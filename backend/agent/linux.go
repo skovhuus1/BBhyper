@@ -57,6 +57,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		Resources:    []Resource{host},
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
+	result.Capabilities.ISOImport = storage.runtime.Available
 	if qemu.runtime.Available {
 		result.Capabilities.ISOMedia = listISOMedia()
 	}

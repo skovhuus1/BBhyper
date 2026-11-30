@@ -106,18 +106,10 @@ func (c *Client) CreateVM(ctx context.Context, agentID, id string, input VMReque
 	if !ValidID(agentID) || input.Definition(id).Validate() != nil {
 		return VMResult{}, VMError{"invalid_vm"}
 	}
-	body, err := json.Marshal(input)
+	request, err := c.operationRequest(ctx, agentID, "/v1/vms/"+id, input)
 	if err != nil {
 		return VMResult{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, c.endpoint+"/v1/vms/"+id, bytes.NewReader(body))
-	if err != nil {
-		return VMResult{}, err
-	}
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+c.token)
-	request.Header.Set("X-BBHyper-Agent-ID", agentID)
 	response, err := c.client.Do(request)
 	if err != nil {
 		return VMResult{}, err
@@ -141,6 +133,22 @@ func (c *Client) CreateVM(ctx context.Context, agentID, id string, input VMReque
 	default:
 		return VMResult{}, ErrProtocol
 	}
+}
+
+func (c *Client) operationRequest(ctx context.Context, agentID, path string, input any) (*http.Request, error) {
+	body, err := json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, c.endpoint+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("X-BBHyper-Agent-ID", agentID)
+	return request, nil
 }
 
 func (c *Client) Close() { c.client.CloseIdleConnections() }

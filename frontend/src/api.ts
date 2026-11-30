@@ -23,6 +23,7 @@ export interface Host {
   capabilities: {
     kvmDevice: boolean;
     vmCreate?: boolean;
+    isoImport?: boolean;
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
@@ -63,20 +64,30 @@ export interface VMRequest {
   start: boolean;
 }
 
-export interface VMJob {
+interface JobBase {
   id: string;
   hostId: string;
-  request: VMRequest;
   status: string;
-  result?: { id: string; state: string };
   errorCode?: string;
   attempts: number;
   createdAt: string;
 }
 
-export interface VMJobDetail extends VMJob {
-  events: { status: string; detail?: string; at: string }[];
+export interface VMJob extends JobBase {
+  kind: "vm.create";
+  request: VMRequest;
+  result?: { id: string; state: string };
 }
+
+export interface ISOJob extends JobBase {
+  kind: "iso.download";
+  request: { name: string; source: string; sha256?: string };
+  result?: { name: string; bytes: number; sha256: string; verified: boolean; reused: boolean };
+  progress?: { bytes: number; total?: number; bytesPerSecond?: number };
+}
+
+export type Job = VMJob | ISOJob;
+export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {
   id: string;

@@ -1,0 +1,462 @@
+package media
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"virtualization-platform/compute-engine"
+)
+
+type Progress struct {
+	Bytes          int64 `json:"bytes"`
+	Total          int64 `json:"total,omitempty"`
+	BytesPerSecond int64 `json:"bytesPerSecond,omitempty"`
+}
+
+type Result struct {
+	Name     string `json:"name"`
+	Bytes    int64  `json:"bytes"`
+	SHA256   string `json:"sha256"`
+	Verified bool   `json:"verified"`
+	Reused   bool   `json:"reused"`
+}
+
+type Event struct {
+	Progress *Progress `json:"progress,omitempty"`
+	Result   *Result   `json:"result,omitempty"`
+	Error    *Error    `json:"error,omitempty"`
+}
+
+type Downloader struct {
+	directory string
+	client    *http.Client
+	download  sync.Mutex
+}
+
+func NewDownloader(directory string) *Downloader {
+	return &Downloader{directory: directory, client: publicClient()}
+}
+
+type receipt struct {
+	Request string `json:"request"`
+	ETag    string `json:"etag,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
+}
+
+const incomingDirectory = ".downloads"
+
+func (d *Downloader) Download(ctx context.Context, id string, input Request, report func(Progress) error) (Result, error) {
+	request, err := input.Normalize()
+	if err != nil {
+		return Result{}, err
+	}
+	if !compute.ValidID(id) {
+		return Result{}, Error{Code: "invalid_iso"}
+	}
+	if !d.download.TryLock() {
+		return Result{}, Error{Code: "host_busy"}
+	}
+	defer d.download.Unlock()
+	root, err := os.OpenRoot(d.directory)
+	if err != nil {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	defer root.Close()
+	if err := root.Mkdir(incomingDirectory, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	info, err := root.Lstat(incomingDirectory)
+	if err != nil || !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		return Result{}, err
+	}
+	operation := fmt.Sprintf("%x", sha256.Sum256(encoded))
+	recordPath := filepath.Join(incomingDirectory, id+".json")
+	temporary := filepath.Join(incomingDirectory, id+".part")
+	state, err := loadReceipt(root, recordPath)
+	if err != nil {
+		return Result{}, err
+	}
+	if state.Request != "" && state.Request != operation {
+		return Result{}, Error{Code: "iso_conflict"}
+	}
+	state.Request = operation
+	if _, err := root.Lstat(request.Name); err == nil {
+		expected := request.SHA256
+		if expected == "" {
+			expected = state.SHA256
+		}
+		if !ValidChecksum(expected) {
+			return Result{}, Error{Code: "iso_conflict"}
+		}
+		result, err := inspect(ctx, root, request.Name, expected)
+		if err != nil {
+			if ctx.Err() != nil {
+				return Result{}, ctx.Err()
+			}
+			return Result{}, Error{Code: "iso_conflict"}
+		}
+		result.Verified, result.Reused = request.SHA256 != "", true
+		_ = root.Remove(temporary)
+		return result, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	file, err := root.OpenFile(temporary, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	defer file.Close()
+	if state.SHA256 == "" {
+		if err := d.transfer(ctx, root, file, recordPath, request, &state, report); err != nil {
+			return Result{}, err
+		}
+	}
+	expected := request.SHA256
+	if state.SHA256 != "" {
+		expected = state.SHA256
+	}
+	result, err := inspect(ctx, root, temporary, expected)
+	if err != nil {
+		var failure Error
+		if errors.As(err, &failure) && (failure.Code == "iso_checksum" || failure.Code == "iso_format") {
+			_ = root.Remove(temporary)
+			_ = root.Remove(recordPath)
+		}
+		return Result{}, err
+	}
+	state.SHA256 = result.SHA256
+	if err := d.saveReceipt(root, recordPath, state); err != nil {
+		return Result{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if err := file.Chmod(0644); err != nil {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	if err := file.Close(); err != nil {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	if err := root.Link(temporary, request.Name); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return Result{}, Error{Code: "iso_conflict"}
+		}
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	_ = root.Remove(temporary)
+	result.Name, result.Verified = request.Name, request.SHA256 != ""
+	return result, nil
+}
+
+func loadReceipt(root *os.Root, name string) (receipt, error) {
+	file, err := root.Open(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return receipt{}, nil
+	}
+	if err != nil {
+		return receipt{}, Error{Code: "iso_storage_unavailable"}
+	}
+	defer file.Close()
+	var state receipt
+	decoder := json.NewDecoder(io.LimitReader(file, 8192))
+	if decoder.Decode(&state) != nil || decoder.Decode(new(any)) != io.EOF ||
+		!ValidChecksum(state.Request) || (state.SHA256 != "" && !ValidChecksum(state.SHA256)) {
+		return receipt{}, Error{Code: "iso_conflict"}
+	}
+	return state, nil
+}
+
+func (d *Downloader) saveReceipt(root *os.Root, name string, value receipt) error {
+	temp, err := os.CreateTemp(filepath.Join(d.directory, incomingDirectory), "record-")
+	if err != nil {
+		return Error{Code: "iso_storage_unavailable"}
+	}
+	relative := filepath.Join(incomingDirectory, filepath.Base(temp.Name()))
+	defer root.Remove(relative)
+	defer temp.Close()
+	if err := json.NewEncoder(temp).Encode(value); err != nil {
+		return Error{Code: "iso_storage_unavailable"}
+	}
+	for _, step := range []func() error{temp.Sync, temp.Close, func() error { return root.Rename(relative, name) }} {
+		if step() != nil {
+			return Error{Code: "iso_storage_unavailable"}
+		}
+	}
+	return nil
+}
+
+func inspect(ctx context.Context, root *os.Root, path, expected string) (Result, error) {
+	info, err := root.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	defer file.Close()
+	actual, err := file.Stat()
+	if err != nil || !os.SameFile(info, actual) {
+		return Result{}, Error{Code: "iso_conflict"}
+	}
+	if !validDisc(file, info.Size()) {
+		return Result{}, Error{Code: "iso_format"}
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, contextReader{ctx, file}); err != nil {
+		return Result{}, err
+	}
+	after, err := file.Stat()
+	if err != nil || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
+		return Result{}, Error{Code: "iso_conflict"}
+	}
+	sum := hex.EncodeToString(hash.Sum(nil))
+	if expected != "" && expected != sum {
+		return Result{}, Error{Code: "iso_checksum"}
+	}
+	return Result{Name: path, Bytes: info.Size(), SHA256: sum}, nil
+}
+
+func validDisc(file *os.File, size int64) bool {
+	if size%2048 != 0 || size < 17*2048 {
+		return false
+	}
+	for sector := int64(16); sector < 32 && sector*2048 < size; sector++ {
+		var standard [5]byte
+		if _, err := file.ReadAt(standard[:], sector*2048+1); err != nil {
+			return false
+		}
+		switch string(standard[:]) {
+		case "CD001", "NSR02", "NSR03":
+			return true
+		}
+	}
+	return false
+}
+
+type contextReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r contextReader) Read(buffer []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(buffer)
+}
+
+func (d *Downloader) transfer(ctx context.Context, root *os.Root, file *os.File, path string, input Request, state *receipt, report func(Progress) error) error {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return Error{Code: "iso_storage_unavailable"}
+	}
+	start := info.Size()
+	if state.ETag == "" && input.SHA256 == "" {
+		start = 0
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, input.URL, nil)
+	if err != nil {
+		return Error{Code: "invalid_iso_source"}
+	}
+	request.Header.Set("Accept-Encoding", "identity")
+	if start > 0 {
+		request.Header.Set("Range", "bytes="+strconv.FormatInt(start, 10)+"-")
+		if state.ETag != "" {
+			request.Header.Set("If-Range", state.ETag)
+		}
+	}
+	response, err := d.client.Do(request)
+	if err != nil {
+		var policy Error
+		if errors.As(err, &policy) {
+			return policy
+		}
+		return Error{Code: "iso_source_unavailable"}
+	}
+	defer response.Body.Close()
+	encoding := strings.ToLower(response.Header.Get("Content-Encoding"))
+	if encoding != "" && encoding != "identity" {
+		return Error{Code: "iso_source_response"}
+	}
+	total := response.ContentLength
+	if response.StatusCode == http.StatusPartialContent && start > 0 {
+		etag := strongETag(response.Header.Get("ETag"))
+		total = fullRange(response.Header.Get("Content-Range"), start, response.ContentLength)
+		if total <= start || (state.ETag != "" && etag != "" && etag != state.ETag) {
+			return resetPartial(file, root, path)
+		}
+	} else {
+		switch response.StatusCode {
+		case http.StatusOK:
+			start = 0
+		case http.StatusRequestedRangeNotSatisfiable:
+			return resetPartial(file, root, path)
+		case http.StatusNotFound, http.StatusGone:
+			return Error{Code: "iso_source_missing"}
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return Error{Code: "iso_source_denied"}
+		default:
+			return Error{Code: "iso_source_unavailable"}
+		}
+	}
+	if start == 0 {
+		state.ETag = strongETag(response.Header.Get("ETag"))
+		if err := file.Truncate(0); err != nil {
+			return Error{Code: "iso_storage_unavailable"}
+		}
+	}
+	if err := d.saveReceipt(root, path, *state); err != nil {
+		return err
+	}
+	if _, err := file.Seek(start, io.SeekStart); err != nil {
+		return Error{Code: "iso_storage_unavailable"}
+	}
+	return d.writeImage(ctx, file, response.Body, start, total, input.MiBPerSecond, report)
+}
+
+func resetPartial(file *os.File, root *os.Root, path string) error {
+	if err := file.Truncate(0); err != nil {
+		return Error{Code: "iso_storage_unavailable"}
+	}
+	if err := root.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Error{Code: "iso_storage_unavailable"}
+	}
+	return Error{Code: "iso_transfer_interrupted"}
+}
+
+func strongETag(value string) string {
+	if len(value) < 2 || len(value) > 1024 || value[0] != '"' || value[len(value)-1] != '"' {
+		return ""
+	}
+	return value
+}
+
+func fullRange(value string, offset, length int64) int64 {
+	ranges, ok := strings.CutPrefix(value, "bytes ")
+	if !ok {
+		return -1
+	}
+	limits, size, ok := strings.Cut(ranges, "/")
+	if !ok {
+		return -1
+	}
+	first, last, ok := strings.Cut(limits, "-")
+	if !ok {
+		return -1
+	}
+	begin, beginErr := strconv.ParseInt(first, 10, 64)
+	end, endErr := strconv.ParseInt(last, 10, 64)
+	total, totalErr := strconv.ParseInt(size, 10, 64)
+	if beginErr != nil || endErr != nil || totalErr != nil || begin != offset || total <= offset ||
+		end != total-1 || (length >= 0 && length != total-offset) {
+		return -1
+	}
+	return total
+}
+
+func (d *Downloader) writeImage(ctx context.Context, file *os.File, source io.Reader, offset, total, rate int64, report func(Progress) error) error {
+	const reserveBytes = 256 << 20
+	remaining := func() (uint64, error) {
+		available, err := freeSpace(d.directory)
+		if err != nil {
+			return 0, Error{Code: "iso_storage_unavailable"}
+		}
+		if available <= reserveBytes {
+			return 0, Error{Code: "iso_disk_space"}
+		}
+		return available - reserveBytes, nil
+	}
+	available, err := remaining()
+	if err != nil {
+		return err
+	}
+	if total >= 0 && uint64(total-offset) > available {
+		return Error{Code: "iso_disk_space"}
+	}
+	read := make([]byte, 256*1024)
+	started := time.Now()
+	last := started
+	written := offset
+	if err := report(Progress{Bytes: offset, Total: max(total, 0)}); err != nil {
+		return err
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, readErr := source.Read(read)
+		if n > 0 {
+			if total >= 0 && int64(n) > total-written {
+				return Error{Code: "iso_source_response"}
+			}
+			if uint64(n) > available {
+				return Error{Code: "iso_disk_space"}
+			}
+			if _, err := file.Write(read[:n]); err != nil {
+				return Error{Code: "iso_disk_space"}
+			}
+			written += int64(n)
+			available -= uint64(n)
+			if rate > 0 {
+				target := time.Duration(float64(written-offset) / float64(rate<<20) * float64(time.Second))
+				if err := limitRate(ctx, target-time.Since(started)); err != nil {
+					return err
+				}
+			}
+			if time.Since(last) >= time.Second {
+				bps := int64(float64(written-offset) / max(time.Since(started).Seconds(), 0.001))
+				if err := report(Progress{Bytes: written, Total: max(total, 0), BytesPerSecond: bps}); err != nil {
+					return err
+				}
+				last = time.Now()
+				available, err = remaining()
+				if err != nil {
+					return err
+				}
+			}
+		}
+		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) || (total >= 0 && written != total) {
+				_ = file.Sync()
+				return Error{Code: "iso_transfer_interrupted"}
+			}
+			break
+		}
+	}
+	if err := file.Sync(); err != nil {
+		return Error{Code: "iso_storage_unavailable"}
+	}
+	return report(Progress{Bytes: written, Total: written})
+}
+
+func limitRate(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}

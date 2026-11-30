@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,24 +10,25 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/media"
 )
 
 const maxAttempts = 3
 
-func (s *Service) Run(ctx context.Context, log *slog.Logger) {
+func (s *Service) Run(ctx context.Context, log *slog.Logger, kind string) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		job, lease, err := s.claim(ctx)
+		job, lease, err := s.claim(ctx, kind)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 		case err != nil:
 			if ctx.Err() == nil {
-				log.Error("claim VM creation job", "error", err.Error())
+				log.Error("claim job", "kind", kind, "error", err.Error())
 			}
 		default:
 			if err := s.execute(ctx, job, lease); err != nil && ctx.Err() == nil {
-				log.Error("record VM creation job", "job", job.ID, "error", err.Error())
+				log.Error("record job", "job", job.ID, "error", err.Error())
 			}
 			continue
 		}
@@ -38,25 +40,25 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	}
 }
 
-func (s *Service) claim(ctx context.Context) (Job, string, error) {
+func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 	var job Job
 	var lease string
 	var empty bool
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `WITH expired AS (
-			UPDATE jobs SET status='recovery_required',error_code='vm_result_unknown',
+			UPDATE jobs SET status='recovery_required',error_code=$3,
 				finished_at=now(),lease_token=NULL,lease_until=NULL
-			WHERE kind='vm.create' AND status='running' AND lease_until<=now() AND attempts>=$1
+			WHERE kind=$2 AND status='running' AND lease_until<=now() AND attempts>=$1
 			RETURNING id
 		)
 		INSERT INTO job_events (job_id,status,detail)
-		SELECT id,'recovery_required','vm_result_unknown' FROM expired`, maxAttempts)
+		SELECT id,'recovery_required',$3 FROM expired`, maxAttempts, kind, unknownResult(kind))
 		if err != nil {
 			return err
 		}
 		err = tx.QueryRow(ctx, `WITH candidate AS (
 			SELECT id AS candidate_id FROM jobs
-			WHERE kind='vm.create' AND attempts<$1 AND (
+			WHERE kind=$2 AND attempts<$1 AND (
 				(status IN ('queued','retrying') AND available_at<=now()) OR
 				(status='running' AND lease_until<=now()))
 			ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -64,7 +66,7 @@ func (s *Service) claim(ctx context.Context) (Job, string, error) {
 		UPDATE jobs SET status='running',attempts=attempts+1,started_at=COALESCE(started_at,now()),
 			lease_token=gen_random_uuid(),lease_until=now()+interval '60 seconds'
 		FROM candidate WHERE jobs.id=candidate.candidate_id RETURNING `+columns+`,lease_token::text`,
-			maxAttempts).Scan(append(job.destinations(), &lease)...)
+			maxAttempts, kind).Scan(append(job.destinations(), &lease)...)
 		if errors.Is(err, pgx.ErrNoRows) {
 			empty = true
 			return nil
@@ -81,24 +83,16 @@ func (s *Service) claim(ctx context.Context) (Job, string, error) {
 }
 
 func (s *Service) execute(ctx context.Context, job Job, lease string) error {
-	work, cancel := context.WithTimeout(ctx, 48*time.Second)
-	defer cancel()
-	result, err := s.createVM(work, job.OrganizationID, job.HostID, job.ID, job.Request)
+	result, err := s.perform(ctx, job, lease)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err == nil && job.Request.Start && result.State != "running" && result.State != "suspended" {
-		err = agent.VMError{Code: "vm_result_unknown"}
-	}
 	status, reason := "completed", ""
-	var output *agent.VMResult
-	if err == nil {
-		output = &result
-	} else {
+	if err != nil {
 		var retry bool
-		reason, retry = failure(err)
+		reason, retry = failure(job.Kind, err)
 		status = "failed"
-		if retry && job.Attempts < maxAttempts {
+		if retry && (job.Attempts < maxAttempts || (job.Kind == DownloadISO && reason == "host_busy")) {
 			status = "retrying"
 		} else if retry {
 			status = "recovery_required"
@@ -109,8 +103,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,result=$5,
 			available_at=now()+make_interval(secs => attempts*3),
+			attempts=CASE WHEN kind='iso.download' AND $4='host_busy' THEN greatest(attempts-1,0) ELSE attempts END,
 			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL
-			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, output)
+			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
 			return err
 		}
@@ -118,7 +113,51 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	})
 }
 
-func failure(err error) (code string, retry bool) {
+func (s *Service) perform(ctx context.Context, job Job, lease string) (any, error) {
+	if job.Kind == DownloadISO {
+		work, cancel := context.WithTimeout(ctx, 12*time.Hour+30*time.Second)
+		defer cancel()
+		result, err := s.importISO(work, job, lease)
+		if err != nil {
+			return nil, err
+		}
+		return result, nil
+	}
+	var request agent.VMRequest
+	if err := json.Unmarshal(job.Request, &request); err != nil {
+		return nil, err
+	}
+	work, cancel := context.WithTimeout(ctx, 48*time.Second)
+	defer cancel()
+	result, err := s.createVM(work, job.OrganizationID, job.HostID, job.ID, request)
+	if err != nil {
+		return nil, err
+	}
+	if request.Start && result.State != "running" && result.State != "suspended" {
+		return nil, agent.VMError{Code: "vm_result_unknown"}
+	}
+	return result, nil
+}
+
+func unknownResult(kind string) string {
+	if kind == DownloadISO {
+		return "iso_transfer_interrupted"
+	}
+	return "vm_result_unknown"
+}
+
+func failure(kind string, err error) (code string, retry bool) {
+	var iso media.Error
+	if errors.As(err, &iso) {
+		switch iso.Code {
+		case "invalid_iso", "invalid_iso_source", "iso_source_blocked", "iso_storage_unavailable",
+			"iso_disk_space", "iso_format", "iso_checksum", "iso_conflict", "iso_source_denied", "iso_source_missing",
+			"iso_source_response", "host_identity":
+			return iso.Code, false
+		case "host_busy", "iso_transfer_interrupted", "iso_source_unavailable":
+			return iso.Code, true
+		}
+	}
 	var input agent.VMError
 	if errors.As(err, &input) {
 		switch input.Code {
@@ -133,6 +172,9 @@ func failure(err error) (code string, retry bool) {
 	if errors.As(err, &response) {
 		switch response.Status {
 		case http.StatusNotFound, http.StatusMethodNotAllowed:
+			if kind == DownloadISO {
+				return "iso_storage_unavailable", false
+			}
 			return "compute_unavailable", false
 		case http.StatusUnauthorized, http.StatusForbidden:
 			return "host_token", false

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
-import { CreateVM, VMJobs } from "./vms";
+import { MediaImports } from "./media";
+import { CreateVM, Jobs } from "./vms";
 
-type View = "overview" | "hosts" | "jobs" | "requirements";
+type View = "overview" | "hosts" | "media" | "jobs" | "requirements";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -86,6 +87,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canCreateVM = user.permissions.includes("vms.create");
+  const canImport = user.permissions.includes("media.import");
   const canReadJobs = user.permissions.includes("tasks.read");
   const canSeeRequirements = user.permissions.includes("features.read");
   const [view, setView] = useState<View>(canRead ? "overview" : canReadJobs ? "jobs" : "requirements");
@@ -99,6 +101,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [showForm, setShowForm] = useState(false);
   const [showVM, setShowVM] = useState(false);
   const [jobID, setJobID] = useState("");
+  const [importHostID, setImportHostID] = useState("");
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -167,11 +170,17 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setShowForm(false);
     setShowVM(false);
     setJobID("");
+    setImportHostID("");
   }
 
   function connect() {
     navigate("hosts");
     setShowForm(true);
+  }
+
+  function showJob(id: string) {
+    navigate("jobs");
+    setJobID(id);
   }
 
   const inventory = data ?? empty;
@@ -269,6 +278,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
           {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Driftsoverblik", "Operations overview")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {canImport && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
           {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>{glyph("list")}{t("Opgaver", "Jobs")}</button>}
           {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
         </nav>
@@ -311,10 +321,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             </div>}
           </header>
           {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
-            csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={id => {
-              navigate("jobs");
-              setJobID(id);
-            }} />}
+            csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob}
+            onImport={canImport ? id => { navigate("media"); setImportHostID(id); } : undefined} />}
           <div className="scope-summary">
             <span>{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
             <span>{clusterCount} {t(clusterCount === 1 ? "klynge" : "klynger", clusterCount === 1 ? "cluster" : "clusters")}</span>
@@ -358,7 +366,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         </> : view === "hosts" && canRead ?
           <HostConnections hosts={hosts} loaded={data !== null} canManage={canManage} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
-          view === "jobs" && canReadJobs ? <VMJobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} /> :
+          view === "media" && canImport ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoImport)}
+            initialHost={importHostID} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>

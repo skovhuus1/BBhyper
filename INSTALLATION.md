@@ -36,6 +36,10 @@ Management vælger IPv4-adressen på sin default route. En lokal administrator k
 
 ## Første VM gennem webpanelet
 
+Åbn **Installationsmedier** for at hente offentlige ISO-filer direkte til en vært. Indsæt én HTTPS-adresse pr. linje og tilføj eventuelt SHA256 og et filnavn adskilt af mellemrum. Du kan vælge en hastighedsgrænse pr. download. Som standard bruges navnet fra adressen, og der kan indsendes op til 30 filer i samme batch.
+
+Under **Opgaver** vises status, overført størrelse, hastighed og forventet resttid, når downloadkilden oplyser størrelsen. Den færdige fil ligger permanent i værtens ISO-lager og kan vælges under **Opret VM**. Når du angiver en SHA256, kontrollerer værten den før import. Ved URL alene beregner BBHyper filens SHA256 og viser den i opgaven.
+
 Åbn **Opret VM** i driftsoverblikket. Vælg den lokale vært, VM-navn, vCPU, RAM og størrelsen på den lokale QCOW2-disk. Panelet viser valide ISO-filer fra `/var/lib/bbhyper/content/iso` på den valgte vært. En tom installation kan også forberedes uden et ISO. Vælg opstart efter oprettelse, når værten har adgang til KVM.
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.

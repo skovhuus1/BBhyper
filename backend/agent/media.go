@@ -1,0 +1,133 @@
+package agent
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"time"
+
+	"virtualization-platform/backend/media"
+)
+
+func isoHandler(agentID string, importer *media.Downloader) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-BBHyper-Agent-ID") != agentID {
+			writeVM(w, http.StatusConflict, VMError{"host_identity"})
+			return
+		}
+		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || contentType != "application/json" {
+			writeVM(w, http.StatusBadRequest, media.Error{Code: "invalid_iso"})
+			return
+		}
+		body := http.MaxBytesReader(w, r.Body, 8192)
+		defer body.Close()
+		var input media.Request
+		decoder := json.NewDecoder(body)
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !ValidID(r.PathValue("id")) {
+			writeVM(w, http.StatusBadRequest, media.Error{Code: "invalid_iso"})
+			return
+		}
+		controller := http.NewResponseController(w)
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		encoder := json.NewEncoder(w)
+		send := func(event media.Event) error {
+			if err := controller.SetWriteDeadline(time.Now().Add(8 * time.Second)); err != nil {
+				return err
+			}
+			defer controller.SetWriteDeadline(time.Time{})
+			if err := encoder.Encode(event); err != nil {
+				return err
+			}
+			return controller.Flush()
+		}
+		if err := controller.SetWriteDeadline(time.Now().Add(8 * time.Second)); err != nil {
+			return
+		}
+		if err := controller.Flush(); err != nil {
+			return
+		}
+		if err := controller.SetWriteDeadline(time.Time{}); err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Hour)
+		defer cancel()
+		result, err := importer.Download(ctx, r.PathValue("id"), input, func(progress media.Progress) error {
+			return send(media.Event{Progress: &progress})
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			var failure media.Error
+			if !errors.As(err, &failure) {
+				failure = media.Error{Code: "iso_transfer_interrupted"}
+			}
+			_ = send(media.Event{Error: &failure})
+			return
+		}
+		_ = send(media.Event{Result: &result})
+	}
+}
+
+func (c *Client) DownloadISO(ctx context.Context, agentID, id string, input media.Request, report func(media.Progress) error) (media.Result, error) {
+	if !ValidID(agentID) || !ValidID(id) {
+		return media.Result{}, media.Error{Code: "invalid_iso"}
+	}
+	request, err := c.operationRequest(ctx, agentID, "/v1/isos/"+id, input)
+	if err != nil {
+		return media.Result{}, err
+	}
+	request.Header.Set("Accept", "application/x-ndjson")
+	stream := *c.client
+	stream.Timeout = 0
+	response, err := stream.Do(request)
+	if err != nil {
+		return media.Result{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		var failure media.Error
+		if json.NewDecoder(http.MaxBytesReader(nil, response.Body, 8192)).Decode(&failure) == nil && failure.Code != "" {
+			return media.Result{}, failure
+		}
+		return media.Result{}, &HTTPError{Status: response.StatusCode}
+	}
+	scanner := bufio.NewScanner(response.Body)
+	scanner.Buffer(make([]byte, 8192), 8192)
+	for scanner.Scan() {
+		var event media.Event
+		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
+			return media.Result{}, ErrProtocol
+		}
+		switch {
+		case event.Error != nil:
+			return media.Result{}, *event.Error
+		case event.Result != nil:
+			if event.Result.Name != input.Name || event.Result.Bytes <= 0 || !media.ValidChecksum(event.Result.SHA256) ||
+				(input.SHA256 != "" && (!event.Result.Verified || event.Result.SHA256 != input.SHA256)) {
+				return media.Result{}, ErrProtocol
+			}
+			return *event.Result, nil
+		case event.Progress != nil:
+			p := *event.Progress
+			if p.Bytes < 0 || p.Total < 0 || p.BytesPerSecond < 0 || (p.Total != 0 && p.Bytes > p.Total) {
+				return media.Result{}, ErrProtocol
+			}
+			if err := report(p); err != nil {
+				return media.Result{}, err
+			}
+		default:
+			return media.Result{}, ErrProtocol
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return media.Result{}, err
+	}
+	return media.Result{}, io.ErrUnexpectedEOF
+}

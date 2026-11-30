@@ -18,6 +18,7 @@ arguments.add_argument("--expect-initialized", action="store_true", help="check 
 arguments.add_argument("--expect-local-node", action="store_true", help="check atomic local agent enrollment")
 arguments.add_argument("--expect-local-node-unavailable", action="store_true", help="verify rollback without the local agent")
 arguments.add_argument("--expect-vm-unsupported", action="store_true", help="exercise the job queue with a node lacking QEMU")
+arguments.add_argument("--expect-iso-queue", action="store_true", help="exercise the real batch queue and verify the node's public-source boundary")
 args = arguments.parse_args()
 state = Path(".bbhyper")
 with (state / "compose.env").open(encoding="utf-8") as settings:
@@ -135,6 +136,32 @@ if args.expect_local_node:
         jobs, _ = request("/api/v1/jobs", 200)
         assert [item["id"] for item in jobs] == [vm["id"]]
         print("VM-job er køsat én gang, afvist af en vært uden QEMU og gemt med fuld statushistorik.")
+    if args.expect_iso_queue:
+        assert node["capabilities"]["isoImport"]
+        private_query_fixture = "synthetic-query-for-redaction-test"
+        items = [{"id": str(uuid.uuid4()), "url": f"https://localhost/{name}.iso?value={private_query_fixture}"}
+                 for name in ("first", "second")]
+        path = "/api/v1/hosts/" + node["id"] + "/isos"
+        request(path, 403, body={"items": items})
+        csrf = session["csrfToken"]
+        queued, _ = request(path, 202, csrf=csrf, body={"items": items})
+        repeated, _ = request(path, 202, csrf=csrf, body={"items": items})
+        assert {job["id"] for job in queued} == {item["id"] for item in items}
+        assert [job["id"] for job in queued] == [job["id"] for job in repeated]
+        assert private_query_fixture not in json.dumps(queued)
+        changed = [dict(items[0], url=items[0]["url"] + "&change=1"), items[1]]
+        conflict, _ = request(path, 409, csrf=csrf, body={"items": changed})
+        assert conflict["code"] == "iso_conflict"
+        for item in items:
+            for attempt in range(25):
+                job, _ = request("/api/v1/jobs/" + item["id"], 200)
+                if job["status"] in ("failed", "completed", "recovery_required"):
+                    break
+                time.sleep(1)
+            assert job["kind"] == "iso.download" and job["status"] == "failed" and job["errorCode"] == "iso_source_blocked", job
+            assert private_query_fixture not in json.dumps(job)
+            assert [event["status"] for event in job["events"]] == ["queued", "running", "failed"]
+        print("ISO-batch er gemt én gang, kildeparametre er skjult, og værtsagenten afviste den interne adresse.")
 else:
     assert not inventory["hosts"] and not inventory["resources"]
 catalog, _ = request("/api/v1/features", 200)

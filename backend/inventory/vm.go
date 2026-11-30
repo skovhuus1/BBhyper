@@ -11,22 +11,7 @@ import (
 )
 
 func (s *Service) CreateVM(ctx context.Context, organizationID, hostID, id string, request agent.VMRequest) (agent.VMResult, error) {
-	var endpoint, expectedID string
-	var ciphertext []byte
-	err := s.db.QueryRow(ctx, `SELECT h.endpoint,h.agent_id::text,c.ciphertext
-		FROM host_connections h JOIN host_credentials c ON c.host_id=h.id
-		WHERE h.organization_id=$1 AND h.id=$2`, organizationID, hostID).Scan(&endpoint, &expectedID, &ciphertext)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return agent.VMResult{}, agent.VMError{Code: "host_not_found"}
-	}
-	if err != nil {
-		return agent.VMResult{}, err
-	}
-	key, err := s.hostCredential(hostID, ciphertext)
-	if err != nil {
-		return agent.VMResult{}, err
-	}
-	client, err := agent.NewClient(endpoint, key.Token, key.TLS, s.identity)
+	client, expectedID, err := s.connectAgent(ctx, organizationID, hostID)
 	if err != nil {
 		return agent.VMResult{}, err
 	}
@@ -35,11 +20,35 @@ func (s *Service) CreateVM(ctx context.Context, organizationID, hostID, id strin
 	if err != nil {
 		return agent.VMResult{}, err
 	}
+	s.refreshAfterOperation(ctx, organizationID, hostID)
+	return result, nil
+}
+
+func (s *Service) connectAgent(ctx context.Context, organizationID, hostID string) (*agent.Client, string, error) {
+	var endpoint, expectedID string
+	var ciphertext []byte
+	err := s.db.QueryRow(ctx, `SELECT h.endpoint,h.agent_id::text,c.ciphertext
+		FROM host_connections h JOIN host_credentials c ON c.host_id=h.id
+		WHERE h.organization_id=$1 AND h.id=$2`, organizationID, hostID).Scan(&endpoint, &expectedID, &ciphertext)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", agent.VMError{Code: "host_not_found"}
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	key, err := s.hostCredential(hostID, ciphertext)
+	if err != nil {
+		return nil, "", err
+	}
+	client, err := agent.NewClient(endpoint, key.Token, key.TLS, s.identity)
+	return client, expectedID, err
+}
+
+func (s *Service) refreshAfterOperation(ctx context.Context, organizationID, hostID string) {
 	refresh, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	// Periodic inventory reconciles separately if the node cannot be read immediately.
 	_ = s.refresh(refresh, organizationID, hostID, nil)
-	return result, nil
 }
 
 func (s *Service) hostCredential(id string, ciphertext []byte) (credential, error) {

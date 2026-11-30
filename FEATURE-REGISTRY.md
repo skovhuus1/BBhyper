@@ -24,13 +24,14 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 Native virtualisering af Windows og Linux.
 
 - Implementering — In development
-- Test — Gæsteboot fra skrivebeskyttet ISO verificeret med TCG og KVM.
+- Test — Gæsteboot verificeret. En KVM-VM oprettet fra API’et fortsatte efter genstart af management.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/3)
 - Verifikationsbevis — CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.
 - Verifikationsbevis — CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.
+- Verifikationsbevis — CI 46529991347 oprettede og startede en VM via management på den offlineinstallerede vært og verificerede aktiv QMP-tilstand efter genstart af management.
 
 **Acceptkriterier**
 
@@ -71,12 +72,14 @@ Full clones, linked clones og masseudrulning.
 
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Manuel HTTPS-import, checksum og genbrug verificeret på agentens mTLS-endpoint.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/6)
+- Verifikationsbevis — Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.
+- Verifikationsbevis — Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.
 
 **Acceptkriterier**
 
@@ -1425,11 +1428,13 @@ Automatisk backup baseret på VM-tags.
 Samlet opgavehistorik og realtime-status.
 
 - Implementering — In development
-- Test — Persistent VM-oprettelse, status og journal under integrationstest.
+- Test — VM-oprettelse og journal verificeret efter genstart af management.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Persistent jobmotor og understøttet realtime-forbindelse
 - Rolle — Read Only
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/96)
+- Verifikationsbevis — CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.
+- Verifikationsbevis — CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.
 
 **Acceptkriterier**
 

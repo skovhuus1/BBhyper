@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"virtualization-platform/backend/media"
 )
 
 func ServerTLS(authority []byte) (*tls.Config, error) {
@@ -28,7 +30,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
-	createVM func(context.Context, string, VMRequest) (VMResult, error)) (http.Handler, error) {
+	createVM func(context.Context, string, VMRequest) (VMResult, error), importer *media.Downloader) (http.Handler, error) {
 	if !ValidToken(token) {
 		return nil, errors.New("agent requires a 32-byte base64url token")
 	}
@@ -56,6 +58,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	})
 	if createVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}", vmHandler(agentID, createVM))
+	}
+	if importer != nil {
+		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

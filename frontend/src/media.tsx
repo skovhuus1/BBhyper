@@ -1,0 +1,90 @@
+import { useRef, useState, type FormEvent } from "react";
+import { api, RequestError, type Host, type ISOJob } from "./api";
+import { errorText, type Translate } from "./i18n";
+
+type Input = { id: string; url: string; name?: string; sha256?: string; mibPerSecond?: number };
+
+export function MediaImports({ hosts, initialHost, csrf, t, onQueued }: {
+  hosts: Host[];
+  initialHost: string;
+  csrf?: string;
+  t: Translate;
+  onQueued: (jobID: string) => void;
+}) {
+  const [hostID, setHostID] = useState(initialHost || hosts[0]?.id || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const pending = useRef<{ host: string; items: Input[] } | null>(null);
+  const busy = useRef(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy.current) return;
+    setError(null);
+    if (!pending.current) {
+      const inputs = new FormData(event.currentTarget);
+      const rate = Number(inputs.get("rate"));
+      const lines = String(inputs.get("sources") ?? "").trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      const items: Input[] = [];
+      for (const line of lines) {
+        const [url, ...fields] = line.split(/\s+/);
+        const sha256 = fields.find(value => /^[0-9a-f]{64}$/i.test(value));
+        const name = fields.find(value => value.toLowerCase().endsWith(".iso"));
+        if (!url.startsWith("https://") || fields.length !== Number(Boolean(name)) + Number(Boolean(sha256))) {
+          setError(new RequestError(400,"invalid_iso"));
+          return;
+        }
+        items.push({ id: crypto.randomUUID(), url, name, sha256, mibPerSecond: rate || undefined });
+      }
+      if (items.length < 1 || items.length > 30 || !hostID) {
+        setError(new RequestError(400,"invalid_iso"));
+        return;
+      }
+      pending.current = { host: hostID, items };
+    }
+
+    busy.current = true;
+    setSaving(true);
+    try {
+      const submitted = pending.current;
+      const jobs = await api<ISOJob[]>("/hosts/" + submitted.host + "/isos", "POST", { items: submitted.items }, csrf);
+      onQueued(jobs[0]?.id ?? "");
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.status < 500) pending.current = null;
+      setError(failure);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  return <>
+    <header className="page-heading"><h1>{t("Installationsmedier", "Installation media")}</h1></header>
+    <section className="surface" aria-labelledby="job-download-heading">
+      <header className="section-heading"><h2 id="job-download-heading">{t("Hent ISO’er til en vært", "Download ISOs to a host")}</h2></header>
+      {!hosts.length && <p className="empty">{t("Ingen tilsluttede værter har et ISO-lager til import.", "No connected host has an ISO store available for imports.")}</p>}
+      {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
+      <form onSubmit={submit}>
+        <fieldset className="fields vm-fields" disabled={saving || pending.current !== null || !hosts.length}>
+          <label>{t("Destinationsvært", "Destination host")}<select name="host" required value={hostID} onChange={event => setHostID(event.target.value)}>
+            <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
+            {hosts.map(host => <option key={host.id} value={host.id}>{[host.datacenter,host.cluster,host.name].filter(Boolean).join(" / ")}</option>)}
+          </select></label>
+          <label>{t("Hastighed pr. download (MiB/s)", "Speed per download (MiB/s)")}<input type="number" name="rate" min={0} max={10000} placeholder={t("Ubegrænset", "Unlimited")} /></label>
+          <label className="full">{t("Downloadadresser", "Download URLs")}
+            <textarea name="sources" rows={6} required aria-describedby="iso-input-help" spellCheck={false} />
+          </label>
+          <small className="full" id="iso-input-help">{t(
+            "Én HTTPS-adresse pr. linje. Tilføj eventuelt SHA256 og filnavn adskilt af mellemrum. Medierne gemmes permanent på den valgte vært.",
+            "Enter one HTTPS URL per line. Optionally add a SHA256 and filename separated by spaces. The selected host stores the media permanently.",
+          )}</small>
+        </fieldset>
+        <div className="vm-form-actions">
+          <button type="submit" className="primary" disabled={saving || (!hostID && !pending.current)}>
+            {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") : t("Hent ISO’er", "Download ISOs")}
+          </button>
+        </div>
+      </form>
+    </section>
+  </>;
+}

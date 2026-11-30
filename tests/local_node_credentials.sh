@@ -4,6 +4,7 @@ umask 077
 
 agent=.bbhyper/smoke-agent
 install -d -m 0700 "$agent"
+install -d -m 0755 "$agent/iso"
 cat /proc/sys/kernel/random/uuid > "$agent/agent-id"
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' > "$agent/token"
 openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \

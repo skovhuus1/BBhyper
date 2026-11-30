@@ -32,6 +32,19 @@ export function errorText(error: unknown, t: Translate) {
     case "kvm_unavailable": return t("KVM er ikke tilgængelig på den valgte vært.", "KVM is unavailable on the selected host.");
     case "vm_start_failed": return t("VM’en blev oprettet, men værten kunne ikke starte den.", "The VM was created, but the host could not start it.");
     case "vm_result_unknown": return t("Værten kunne ikke bekræfte VM’ens tilstand. Kontrollér inventaret.", "The host could not verify the VM state. Check inventory.");
+    case "invalid_iso": return t("Kontrollér ISO-filnavn, SHA256 og antallet af filer.", "Check the ISO filename, SHA256 and number of files.");
+    case "invalid_iso_source": return t("Angiv en gyldig HTTPS-adresse til installationsmediet.", "Enter a valid HTTPS address for the installation media.");
+    case "iso_source_blocked": return t("Adressen peger på et netværk uden adgang for offentlige ISO-kilder.", "The address points to a network that is unavailable to public ISO sources.");
+    case "iso_storage_unavailable": return t("ISO-lageret er utilgængeligt på værten.", "ISO storage is unavailable on the host.");
+    case "iso_disk_space": return t("Værten har for lidt fri plads på ISO-lageret.", "The host has insufficient free space on the ISO storage.");
+    case "iso_format": return t("Den hentede fil blev afvist som ISO-medie.", "The downloaded file was rejected as ISO media.");
+    case "iso_checksum": return t("ISO’en stemmer ikke med den oplyste SHA256.", "The ISO does not match the supplied SHA256.");
+    case "iso_conflict": return t("Filnavnet eller opgave-id’et er allerede i brug. Den eksisterende fil er bevaret.", "The filename or job ID is already in use. The existing file is preserved.");
+    case "iso_source_denied": return t("Downloadkilden afviste adgang.", "The download source denied access.");
+    case "iso_source_missing": return t("Installationsmediet findes ikke længere på downloadadressen.", "The installation media is no longer available at the download address.");
+    case "iso_source_unavailable": return t("Downloadkilden svarer ikke. Kontrollér adressen.", "The download source did not respond. Check the address.");
+    case "iso_source_response": return t("Downloadkilden returnerede et ugyldigt filrespons.", "The download source returned an invalid file response.");
+    case "iso_transfer_interrupted": return t("ISO-overførslen blev afbrudt.", "The ISO transfer was interrupted.");
     default: return t("Handlingens resultat kunne ikke hentes. Kontrollér forbindelsen.", "The request could not be completed. Check the connection.");
   }
 }

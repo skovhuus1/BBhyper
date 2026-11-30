@@ -29,7 +29,7 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	handler, err := Handler(token, id, func(context.Context) (Snapshot, error) { return inventory, nil },
 		func(_ context.Context, id string, request VMRequest) (VMResult, error) {
 			return VMResult{ID: id, State: "stopped"}, nil
-		})
+		}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

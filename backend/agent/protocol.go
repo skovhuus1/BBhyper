@@ -18,6 +18,7 @@ type Runtime struct {
 }
 
 type Capabilities struct {
+	ISOImport bool     `json:"isoImport,omitempty"`
 	VMCreate  bool     `json:"vmCreate,omitempty"`
 	ISOMedia  []string `json:"isoMedia,omitempty"`
 	KVMDevice bool     `json:"kvmDevice"`

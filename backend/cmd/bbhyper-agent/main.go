@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/media"
+	"virtualization-platform/compute-engine"
 )
 
 var version = "0.1.0"
@@ -60,7 +62,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		return err
 	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version}
-	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM)
+	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM, media.NewDownloader(compute.MediaDir))
 	if err != nil {
 		return err
 	}

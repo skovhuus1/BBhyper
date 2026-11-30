@@ -52,10 +52,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Gæsteboot fra skrivebeskyttet ISO verificeret med TCG og KVM.",
+      "testStatus": "Gæsteboot verificeret. En KVM-VM oprettet fra API’et fortsatte efter genstart af management.",
       "validationEvidence": [
         "CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.",
-        "CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM."
+        "CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.",
+        "CI 46529991347 oprettede og startede en VM via management på den offlineinstallerede vært og verificerede aktiv QMP-tilstand efter genstart af management."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Linux-vært med KVM og QEMU samt understøttede gæstedrivere",
@@ -142,9 +143,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Manuel HTTPS-import, checksum og genbrug verificeret på agentens mTLS-endpoint.",
+      "validationEvidence": [
+        "Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.",
+        "Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendt kilde, understøttet ISO-format og autoriseret destinationslager",
       "acceptanceCriteria": [
@@ -2630,8 +2634,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Persistent VM-oprettelse, status og journal under integrationstest.",
-      "validationEvidence": [],
+      "testStatus": "VM-oprettelse og journal verificeret efter genstart af management.",
+      "validationEvidence": [
+        "CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.",
+        "CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Persistent jobmotor og understøttet realtime-forbindelse",
       "acceptanceCriteria": [

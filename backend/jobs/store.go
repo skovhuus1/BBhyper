@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/media"
+	"virtualization-platform/backend/secrets"
 )
 
 var (
@@ -23,9 +26,11 @@ type Job struct {
 	OrganizationID string          `json:"-"`
 	ActorID        string          `json:"actorId"`
 	HostID         string          `json:"hostId"`
-	Request        agent.VMRequest `json:"request"`
+	Kind           string          `json:"kind"`
+	Request        json.RawMessage `json:"request"`
 	Status         string          `json:"status"`
-	Result         *agent.VMResult `json:"result,omitempty"`
+	Result         json.RawMessage `json:"result,omitempty"`
+	Progress       *media.Progress `json:"progress,omitempty"`
 	ErrorCode      string          `json:"errorCode,omitempty"`
 	Attempts       int             `json:"attempts"`
 	CreatedAt      time.Time       `json:"createdAt"`
@@ -45,19 +50,28 @@ type Detail struct {
 }
 
 type Service struct {
-	db       *pgxpool.Pool
-	createVM func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
+	db          *pgxpool.Pool
+	vault       *secrets.Vault
+	createVM    func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
+	downloadISO func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
 }
 
-func New(db *pgxpool.Pool, createVM func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)) *Service {
-	return &Service{db: db, createVM: createVM}
+func New(db *pgxpool.Pool, vault *secrets.Vault,
+	createVM func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error),
+	downloadISO func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)) *Service {
+	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO}
 }
 
-const columns = `id::text,organization_id::text,actor_id::text,host_id::text,request,status,result,error_code,
+const (
+	CreateVM    = "vm.create"
+	DownloadISO = "iso.download"
+)
+
+const columns = `id::text,organization_id::text,actor_id::text,host_id::text,kind,request,status,result,progress,error_code,
 	attempts,created_at,started_at,finished_at`
 
 func (j *Job) destinations() []any {
-	return []any{&j.ID, &j.OrganizationID, &j.ActorID, &j.HostID, &j.Request, &j.Status, &j.Result,
+	return []any{&j.ID, &j.OrganizationID, &j.ActorID, &j.HostID, &j.Kind, &j.Request, &j.Status, &j.Result, &j.Progress,
 		&j.ErrorCode, &j.Attempts, &j.CreatedAt, &j.StartedAt, &j.FinishedAt}
 }
 
@@ -68,45 +82,55 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 	}
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var hostExists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM host_connections
-			WHERE id=$1 AND organization_id=$2)`, hostID, actor.OrganizationID).Scan(&hostExists); err != nil {
+		if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
 			return err
 		}
-		if !hostExists {
-			return ErrNotFound
-		}
-		result, err := tx.Exec(ctx, `INSERT INTO jobs (id,organization_id,actor_id,host_id,kind,request)
-			VALUES ($1,$2,$3,$4,'vm.create',$5) ON CONFLICT (id) DO NOTHING`, id, actor.OrganizationID, actor.ID, hostID, request)
-		if err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, `SELECT `+columns+` FROM jobs WHERE id=$1 AND organization_id=$2 AND kind='vm.create'`,
-			id, actor.OrganizationID).Scan(job.destinations()...); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrConflict
-			}
-			return err
-		}
-		if job.ActorID != actor.ID || job.HostID != hostID || job.Request != request {
-			return ErrConflict
-		}
-		if result.RowsAffected() == 0 {
-			return nil
-		}
-		if err := event(ctx, tx, id, "queued", ""); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO audit_logs (organization_id,actor_id,subject_id,action,result)
-			VALUES ($1,$2,$3,'vm.create','queued')`, actor.OrganizationID, actor.ID, id)
+		var err error
+		job, _, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
 		return err
 	})
 	return job, err
 }
 
+func requireHost(ctx context.Context, tx pgx.Tx, org, host string) error {
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM host_connections
+		WHERE id=$1 AND organization_id=$2)`, host, org).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func enqueue(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id, kind string, payload any) (Job, bool, error) {
+	var job Job
+	result, err := tx.Exec(ctx, `INSERT INTO jobs (id,organization_id,actor_id,host_id,kind,request)
+		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING`, id, actor.OrganizationID, actor.ID, hostID, kind, payload)
+	if err != nil {
+		return Job{}, false, err
+	}
+	var same bool
+	err = tx.QueryRow(ctx, `SELECT `+columns+`,request=$4::jsonb FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3`,
+		id, actor.OrganizationID, kind, payload).Scan(append(job.destinations(), &same)...)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (job.ActorID != actor.ID || job.HostID != hostID || !same)) {
+		return Job{}, false, ErrConflict
+	}
+	if err != nil || result.RowsAffected() == 0 {
+		return job, false, err
+	}
+	if err := event(ctx, tx, id, "queued", ""); err != nil {
+		return Job{}, false, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO audit_logs (organization_id,actor_id,subject_id,action,result)
+		VALUES ($1,$2,$3,$4,'queued')`, actor.OrganizationID, actor.ID, id, kind)
+	return job, true, err
+}
+
 func (s *Service) List(ctx context.Context, organizationID string) ([]Job, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM jobs
-		WHERE organization_id=$1 AND kind='vm.create' ORDER BY created_at DESC,id LIMIT 30`, organizationID)
+		WHERE organization_id=$1 ORDER BY created_at DESC,id LIMIT 30`, organizationID)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +148,7 @@ func (s *Service) Get(ctx context.Context, organizationID, id string) (Detail, e
 	var detail Detail
 	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT `+columns+` FROM jobs
-			WHERE id=$1 AND organization_id=$2 AND kind='vm.create'`, id, organizationID).Scan(detail.destinations()...); err != nil {
+			WHERE id=$1 AND organization_id=$2`, id, organizationID).Scan(detail.destinations()...); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}

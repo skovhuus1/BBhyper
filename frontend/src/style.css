@@ -261,6 +261,8 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .job-events { display: grid; gap: .75rem; margin: 0; padding: 1rem 1rem 1rem 2rem; }
 .job-events time, .job-events small { color: var(--muted); }
 .job-events small { display: block; }
+.digest { overflow-wrap: anywhere; }
+.properties progress { display: block; width: 100%; margin-top: .3rem; }
 .status[data-state="completed"] i { background: var(--meter-active); }
 .status[data-state="retrying"] i, .status[data-state="recovery_required"] i { background: var(--meter-unknown); }
 label { display: grid; gap: .27rem; color: var(--muted); font-size: .81rem; font-weight: 630; }

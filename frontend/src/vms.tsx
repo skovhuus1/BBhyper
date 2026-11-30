@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type VMJob, type VMJobDetail, type VMRequest } from "./api";
+import { api, RequestError, type Host, type ISOJob, type Job, type JobDetail, type VMJob, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
-export function CreateVM({ hosts, csrf, t, onClose, onCreated }: {
+export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   hosts: Host[];
   csrf?: string;
   t: Translate;
   onClose: () => void;
   onCreated: (id: string) => void;
+  onImport?: (id: string) => void;
 }) {
   const [hostID, setHostID] = useState(hosts[0]?.id ?? "");
   const [iso, setISO] = useState("");
@@ -76,6 +77,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated }: {
       {!host?.capabilities.kvmDevice && host && <p className="empty">{t("KVM er utilgængelig på denne vært. VM’en kan oprettes til senere opstart.", "KVM is unavailable on this host. You can create the VM and start it later.")}</p>}
       <div className="vm-form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>{t("Luk", "Close")}</button>
+        {host?.capabilities.isoImport && onImport && <button type="button" className="secondary" disabled={saving} onClick={() => onImport(host.id)}>{t("Hent ISO’er", "Download ISOs")}</button>}
         <button type="submit" className="primary" disabled={saving || (!host && pending.current === null)}>
           {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") : t("Opret VM", "Create VM")}
         </button>
@@ -95,15 +97,15 @@ function stateText(state: string, t: Translate) {
   return states[state] ? t(...states[state]) : state;
 }
 
-export function VMJobs({ hosts, initialID, language, t }: {
+export function Jobs({ hosts, initialID, language, t }: {
   hosts: Host[];
   initialID: string;
   language: Language;
   t: Translate;
 }) {
-  const [rows, setRows] = useState<VMJob[] | null>(null);
+  const [rows, setRows] = useState<Job[] | null>(null);
   const [id, setID] = useState(initialID);
-  const [detail, setDetail] = useState<VMJobDetail | null>(null);
+  const [detail, setDetail] = useState<JobDetail | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   useEffect(() => {
     let active = true;
@@ -111,8 +113,8 @@ export function VMJobs({ hosts, initialID, language, t }: {
     async function read() {
       try {
         const [items, selected] = await Promise.all([
-          api<VMJob[]>("/jobs"),
-          id ? api<VMJobDetail>("/jobs/" + id) : Promise.resolve(null),
+          api<Job[]>("/jobs"),
+          id ? api<JobDetail>("/jobs/" + id) : Promise.resolve(null),
         ]);
         if (active) {
           setRows(items);
@@ -136,27 +138,27 @@ export function VMJobs({ hosts, initialID, language, t }: {
     {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
     <div className="inventory-layout">
       <section className="surface">
-        <header className="section-heading"><h2>{t("VM-oprettelser", "VM creations")}</h2></header>
         <div className="table-wrap">
           <table>
-            <thead><tr><th scope="col">{t("VM", "VM")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
+            <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
             <tbody>{rows?.map(job => <tr key={job.id} data-selected={id === job.id}>
               <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => setID(job.id)}>
-                <span><strong>{job.request.name}</strong><small>{format(job.createdAt)}</small></span>
+                <span><strong>{job.request.name}</strong><small>{job.kind === "iso.download" ? t("ISO-download", "ISO download") : t("VM-oprettelse", "VM creation")} · {format(job.createdAt)}</small></span>
               </button></td>
               <td>{byID.get(job.hostId) ?? "—"}</td>
-              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(job.status,t)}</span></td>
+              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{job.kind === "iso.download" && job.status === "running" ? t("Henter", "Downloading") : stateText(job.status,t)}</span></td>
             </tr>)}</tbody>
           </table>
         </div>
-        {!rows?.length && <p className="empty">{rows ? t("Ingen VM-oprettelser endnu.", "No VM creations yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
+        {!rows?.length && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
         <header className="section-heading"><h2>{detail.request.name}</h2></header>
-        {detail.result && <dl className="properties">
+        {detail.kind === "vm.create" && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}
+        {detail.kind === "iso.download" && <ISOProgress job={detail} t={t} language={language} />}
         <ol className="job-events">{detail.events.map((item, index) => <li key={index}>
           <strong>{stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
           {item.detail && <small>{errorText(new RequestError(0,item.detail),t)}</small>}
@@ -164,4 +166,30 @@ export function VMJobs({ hosts, initialID, language, t }: {
       </aside>}
     </div>
   </>;
+}
+
+function ISOProgress({ job, t, language }: { job: ISOJob; t: Translate; language: Language }) {
+  const format = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
+  const units = (amount: number) => format.format(amount / 2 ** 20) + " MiB";
+  const progress = job.progress;
+  const rate = progress?.bytesPerSecond;
+  return <dl className="properties">
+    <dt>{t("Kilde", "Source")}</dt><dd>{job.request.source}</dd>
+    {progress && !job.result && <>
+      <dt>{t("Hentet", "Downloaded")}</dt><dd>
+        {units(progress.bytes)}{progress.total ? " / " + units(progress.total) : ""}
+        {progress.total ? <progress aria-label={t("ISO-download", "ISO download")} value={progress.bytes} max={progress.total} /> : null}
+      </dd>
+      {job.status === "running" && rate ? <>
+        <dt>{t("Hastighed", "Speed")}</dt><dd>{units(rate)}/s</dd>
+        {progress.total ? <><dt>{t("Tid tilbage", "Time remaining")}</dt><dd>{format.format(Math.ceil((progress.total - progress.bytes) / rate))} s</dd></> : null}
+      </> : null}
+    </>}
+    {job.result && <>
+      <dt>{t("Størrelse", "Size")}</dt><dd>{units(job.result.bytes)}</dd>
+      <dt>SHA256</dt><dd className="mono digest">{job.result.sha256}</dd>
+      <dt>{t("Kontrol", "Verification")}</dt><dd>{job.result.verified ? t("Matcher angivet SHA256", "Matches supplied SHA256") : t("SHA256 beregnet", "SHA256 calculated")}</dd>
+      <dt>{t("Opbevaring", "Retention")}</dt><dd>{t("Permanent", "Permanent")}{job.result.reused ? " · " + t("genbrugt", "reused") : ""}</dd>
+    </>}
+  </dl>;
 }

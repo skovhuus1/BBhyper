@@ -20,6 +20,8 @@ Gæstens serielle konsol bruger en særskilt UNIX-socket i samme private runtime
 
 VM-oprettelse bruger samme UUID for operation og VM. Management gemmer job, aktør, vært, input og statusovergange i PostgreSQL. Arbejdere anvender tidsbegrænsede leases, og agenten accepterer gentagelser med samme definition via mTLS. Den afviser genbrug af UUID’et med en anden definition. Ved udløbne forsøg med uafklaret resultat markeres jobbet til manuel kontrol.
 
+Manuelle ISO-downloads kører som selvstændige job gennem samme motor. Den offentlige opgavehistorik viser kildens vært, og den fulde URL opbevares krypteret. Destinationsagenten henter data direkte over HTTPS og sender status til management over mTLS. Agenten reserverer 256 MiB ledig plads på ISO-lageret, validerer mediets format og kontrollerer en eventuelt oplyst SHA256. Delvist hentede filer ligger skjult, og fuldførte filer publiceres uden at overskrive eksisterende medier.
+
 Tilsluttede noder er grupperet efter datacenter og klynge i inventaret. Kritisk klyngeejerskab og fencing hører til en separat etcd/Raft-baseret klyngemotor i milepæl 4. Dataflytning og HA afhænger af dens write-ownership og quorum.
 
 Appliance-bygget anvender Debian Installer og offline-filsystemet på det samme image. Systemd starter BBHypers services på det installerede system. Første oprettelse af en administrator registrerer den lokale node i samme databasetransaktion. Compose-installationen kan anvendes som isoleret udviklingsmiljø for management.

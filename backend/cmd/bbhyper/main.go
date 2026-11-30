@@ -81,11 +81,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity)
-	jobService := jobs.New(db, inventoryService.CreateVM)
+	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO)
 	pollContext, stopPolling := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
-	workers.Go(func() { jobService.Run(pollContext, logger) })
+	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })
+	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
 	defer func() {
 		stopPolling()
 		workers.Wait()

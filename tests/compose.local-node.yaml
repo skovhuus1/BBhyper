@@ -22,7 +22,10 @@ services:
       - ./.bbhyper/smoke-agent/tls.crt:/etc/bbhyper-agent/tls.crt:ro
       - ./.bbhyper/smoke-agent/tls.key:/etc/bbhyper-agent/tls.key:ro
       - ./.bbhyper/smoke-agent/controller-ca.crt:/etc/bbhyper-agent/controller-ca.crt:ro
-      - ./.bbhyper/smoke-agent/iso:/var/lib/bbhyper/content/iso
+      - smoke-iso:/var/lib/bbhyper/content/iso
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+volumes:
+  smoke-iso:

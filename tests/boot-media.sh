@@ -14,14 +14,12 @@ close_media() {
     rm -rf -- "$work"
 }
 
-one_media_file() {
-    local directory=$1 pattern=$2
-    local files=()
-    mapfile -d '' -t files < <(find "$directory" -maxdepth 1 -type f -name "$pattern" -print0)
-    if ((${#files[@]} != 1)); then
-        printf 'Expected one %s under %s, got %d\n' "$pattern" "$directory" "${#files[@]}" >&2
-        ls -l -- "$directory" >&2
+boot_file() {
+    local file=$1
+    if [[ ! -s $file || ! -f $file || -L $file ]]; then
+        printf 'Missing a regular boot file at %s\n' "$file" >&2
+        ls -l -- "$(dirname -- "$file")" >&2
         return 1
     fi
-    printf '%s\n' "${files[0]}"
+    printf '%s\n' "$file"
 }

@@ -17,8 +17,8 @@ cleanup() {
 trap cleanup EXIT
 
 mount_media "$image" "$work/media"
-kernel=$(one_media_file "$work/media/live" 'vmlinuz*')
-initrd=$(one_media_file "$work/media/live" 'initrd*')
+kernel=$(boot_file "$work/media/live/vmlinuz")
+initrd=$(boot_file "$work/media/live/initrd.img")
 
 acceleration=tcg
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then

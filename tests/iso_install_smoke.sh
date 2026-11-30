@@ -17,19 +17,8 @@ cleanup() {
 trap cleanup EXIT
 
 mount_media "$image" "$work/media"
-installer_paths=()
-for candidate in "$work/media"/install*/vmlinuz; do
-    if [[ -f $candidate && ! -L $candidate ]]; then
-        installer_paths+=("$candidate")
-    fi
-done
-if ((${#installer_paths[@]} != 1)); then
-    echo "Expected a unique Debian Installer kernel." >&2
-    ls -l -- "$work/media" >&2
-    exit 1
-fi
-kernel=${installer_paths[0]}
-initrd=$(one_media_file "${kernel%/*}" 'initrd*')
+kernel=$(boot_file "$work/media/install/vmlinuz")
+initrd=$(boot_file "$work/media/install/initrd.gz")
 cp -- "$initrd" "$work/initrd"
 
 mkdir "$work/overlay"

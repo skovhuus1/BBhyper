@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
+import { CreateVM, VMJobs } from "./vms";
 
-type View = "overview" | "hosts" | "requirements";
+type View = "overview" | "hosts" | "jobs" | "requirements";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -84,8 +85,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 }) {
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
+  const canCreateVM = user.permissions.includes("vms.create");
+  const canReadJobs = user.permissions.includes("tasks.read");
   const canSeeRequirements = user.permissions.includes("features.read");
-  const [view, setView] = useState<View>(canRead ? "overview" : "requirements");
+  const [view, setView] = useState<View>(canRead ? "overview" : canReadJobs ? "jobs" : "requirements");
   const [data, setData] = useState<Inventory | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState("");
@@ -94,6 +97,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [query, setQuery] = useState("");
   const [selectedID, setSelectedID] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [showVM, setShowVM] = useState(false);
+  const [jobID, setJobID] = useState("");
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -150,6 +155,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setKind("");
     setQuery("");
     setSelectedID(resourceID);
+    setShowVM(false);
   }
 
   function navigate(next: View) {
@@ -159,6 +165,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setQuery("");
     setSelectedID("");
     setShowForm(false);
+    setShowVM(false);
+    setJobID("");
   }
 
   function connect() {
@@ -261,6 +269,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
           {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Driftsoverblik", "Operations overview")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>{glyph("list")}{t("Opgaver", "Jobs")}</button>}
           {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
         </nav>
         {canRead && <div className="rail-inventory">
@@ -294,8 +303,18 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         {view === "overview" && canRead ? <>
           <header className="page-heading">
             <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{t("Driftsoverblik", "Operations overview")}</h1></div>
-            {canManage && <button type="button" className="primary" onClick={connect}><span aria-hidden="true">+</span> {t("Tilslut vært", "Connect host")}</button>}
+            {(canCreateVM || canManage) && <div className="vm-heading-actions">
+              {canManage && <button type="button" className={canCreateVM ? "secondary" : "primary"} onClick={connect}>{t("Tilslut vært", "Connect host")}</button>}
+              {canCreateVM && <button type="button" className="primary" aria-expanded={showVM} onClick={() => setShowVM(!showVM)}>
+                <span aria-hidden="true">+</span> {t("Opret VM", "Create VM")}
+              </button>}
+            </div>}
           </header>
+          {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
+            csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={id => {
+              navigate("jobs");
+              setJobID(id);
+            }} />}
           <div className="scope-summary">
             <span>{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
             <span>{clusterCount} {t(clusterCount === 1 ? "klynge" : "klynger", clusterCount === 1 ? "cluster" : "clusters")}</span>
@@ -339,6 +358,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         </> : view === "hosts" && canRead ?
           <HostConnections hosts={hosts} loaded={data !== null} canManage={canManage} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
+          view === "jobs" && canReadJobs ? <VMJobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>

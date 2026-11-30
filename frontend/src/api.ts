@@ -22,6 +22,8 @@ export interface Host {
   kernel: string;
   capabilities: {
     kvmDevice: boolean;
+    vmCreate?: boolean;
+    isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
     storage: RuntimeCapability;
@@ -50,6 +52,30 @@ export interface Resource {
 export interface Inventory {
   hosts: Host[];
   resources: Resource[];
+}
+
+export interface VMRequest {
+  name: string;
+  vcpus: number;
+  memoryMiB: number;
+  diskGiB: number;
+  iso?: string;
+  start: boolean;
+}
+
+export interface VMJob {
+  id: string;
+  hostId: string;
+  request: VMRequest;
+  status: string;
+  result?: { id: string; state: string };
+  errorCode?: string;
+  attempts: number;
+  createdAt: string;
+}
+
+export interface VMJobDetail extends VMJob {
+  events: { status: string; detail?: string; at: string }[];
 }
 
 export interface Feature {

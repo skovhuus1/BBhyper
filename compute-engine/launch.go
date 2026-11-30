@@ -9,10 +9,45 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 const QEMU = "/usr/bin/qemu-system-x86_64"
 const imageTool = "/usr/bin/qemu-img"
+
+// Start runs the definition in its own systemd service and waits for QMP.
+func Start(ctx context.Context, id string) error {
+	if !ValidID(id) {
+		return errors.New("invalid VM identifier")
+	}
+	unit := "bbhyper-vm@" + id + ".service"
+	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(startup, "/usr/bin/systemctl", "start", unit)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		if startup.Err() != nil {
+			return fmt.Errorf("start %s: %w", unit, startup.Err())
+		}
+		return fmt.Errorf("start %s: %w", unit, err)
+	}
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		state, err := State(startup, SocketPath(id))
+		if err == nil && (state.Running || state.State == "paused") {
+			return nil
+		}
+		if err := exec.CommandContext(startup, "/usr/bin/systemctl", "is-failed", "--quiet", unit).Run(); err == nil {
+			return fmt.Errorf("%s failed before QMP became ready", unit)
+		}
+		select {
+		case <-startup.Done():
+			return fmt.Errorf("%s did not report an active VM through QMP: %w", unit, startup.Err())
+		case <-ticker.C:
+		}
+	}
+}
 
 func Run(ctx context.Context, d Definition) error {
 	state := os.Getenv("STATE_DIRECTORY")

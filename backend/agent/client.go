@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -63,16 +64,18 @@ func NewClient(endpoint, token, certificate string, identity *tls.Certificate) (
 		DialContext:           (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
 		TLSClientConfig:       tlsConfig,
 		TLSHandshakeTimeout:   4 * time.Second,
-		ResponseHeaderTimeout: 11 * time.Second,
+		ResponseHeaderTimeout: 35 * time.Second,
 		IdleConnTimeout:       15 * time.Second,
 	}
 	return &Client{endpoint: endpoint, token: token, client: &http.Client{
-		Transport: transport, Timeout: 14 * time.Second,
+		Transport: transport, Timeout: 38 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
 }
 
 func (c *Client) Inventory(ctx context.Context) (Snapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint+"/v1/inventory", nil)
 	if err != nil {
 		return Snapshot{}, err
@@ -97,6 +100,47 @@ func (c *Client) Inventory(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, ErrProtocol
 	}
 	return snapshot, snapshot.Validate()
+}
+
+func (c *Client) CreateVM(ctx context.Context, agentID, id string, input VMRequest) (VMResult, error) {
+	if !ValidID(agentID) || input.Definition(id).Validate() != nil {
+		return VMResult{}, VMError{"invalid_vm"}
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		return VMResult{}, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, c.endpoint+"/v1/vms/"+id, bytes.NewReader(body))
+	if err != nil {
+		return VMResult{}, err
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("X-BBHyper-Agent-ID", agentID)
+	response, err := c.client.Do(request)
+	if err != nil {
+		return VMResult{}, err
+	}
+	defer response.Body.Close()
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, response.Body, 4096))
+	if response.StatusCode != http.StatusOK {
+		var failure VMError
+		if decoder.Decode(&failure) == nil && decoder.Decode(new(any)) == io.EOF && failure.Code != "" {
+			return VMResult{}, failure
+		}
+		return VMResult{}, &HTTPError{Status: response.StatusCode}
+	}
+	var result VMResult
+	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || result.ID != id {
+		return VMResult{}, ErrProtocol
+	}
+	switch result.State {
+	case "stopped", "running", "suspended", "stopping", "crashed", "unknown":
+		return result, nil
+	default:
+		return VMResult{}, ErrProtocol
+	}
 }
 
 func (c *Client) Close() { c.client.CloseIdleConnections() }

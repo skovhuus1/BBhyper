@@ -60,13 +60,13 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		return err
 	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version}
-	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.Inventory)
+	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
 		Addr: listen, Handler: handler, TLSConfig: tlsConfig,
-		ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 6 * time.Second, WriteTimeout: 12 * time.Second,
+		ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 6 * time.Second, WriteTimeout: 36 * time.Second,
 		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024,
 	}
 	result := make(chan error, 1)

@@ -251,6 +251,18 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .error { color: var(--negative); background: var(--negative-bg); border: 1px solid var(--line); border-radius: .35rem; padding: .62rem .8rem; }
 .fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: .8rem; gap: .75rem 1rem; max-width: 58rem; }
 .fields .full { grid-column: 1/ -1; }
+.vm-heading-actions, .vm-form-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.vm-heading-actions { justify-content: flex-end; align-items: center; }
+.vm-form-actions { padding: .8rem; }
+.vm-fields { border: 0; margin: 0; min-width: 0; }
+.vm-fields select { width: 100%; }
+.vm-start { display: flex; flex-direction: row; align-items: center; gap: .45rem; }
+.vm-start input { width: auto; }
+.job-events { display: grid; gap: .75rem; margin: 0; padding: 1rem 1rem 1rem 2rem; }
+.job-events time, .job-events small { color: var(--muted); }
+.job-events small { display: block; }
+.status[data-state="completed"] i { background: var(--meter-active); }
+.status[data-state="retrying"] i, .status[data-state="recovery_required"] i { background: var(--meter-unknown); }
 label { display: grid; gap: .27rem; color: var(--muted); font-size: .81rem; font-weight: 630; }
 input, textarea, select { background: var(--panel); color: var(--ink); width: 100%; border: 1px solid var(--line-strong); border-radius: .29rem; padding: .43rem .56rem; font-weight: 450; }
 td details summary { cursor: pointer; }

@@ -20,6 +20,18 @@ export function errorText(error: unknown, t: Translate) {
     case "setup_complete": return t("Administratoren er allerede oprettet.", "The administrator already exists.");
     case "permission_denied": return t("Din rolle har ikke den nødvendige adgang.", "Your role lacks the required permission.");
     case "authentication_required": return t("Sessionen er udløbet. Log ind igen.", "Your session expired. Sign in again.");
+    case "invalid_vm": return t("Kontrollér VM-navn, CPU, RAM, disk og ISO.", "Check the VM name, CPU, RAM, disk and ISO.");
+    case "vm_job_conflict":
+    case "vm_definition_conflict": return t("Dette VM-id bruges allerede af en anden definition.", "This VM ID already belongs to a different definition.");
+    case "host_not_found": return t("Den valgte vært blev ikke fundet.", "The selected host was not found.");
+    case "host_unavailable": return t("Værtsagenten kunne ikke bekræfte handlingens resultat.", "The host agent could not confirm the result.");
+    case "host_busy": return t("Værten behandler en anden VM-oprettelse.", "The host is processing another VM creation.");
+    case "compute_unavailable": return t("Den valgte vært understøtter ikke VM-oprettelse endnu.", "The selected host does not support VM creation yet.");
+    case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
+    case "vm_iso_missing": return t("ISO’en er ikke længere tilgængelig på værten.", "The ISO is no longer available on the host.");
+    case "kvm_unavailable": return t("KVM er ikke tilgængelig på den valgte vært.", "KVM is unavailable on the selected host.");
+    case "vm_start_failed": return t("VM’en blev oprettet, men værten kunne ikke starte den.", "The VM was created, but the host could not start it.");
+    case "vm_result_unknown": return t("Værten kunne ikke bekræfte VM’ens tilstand. Kontrollér inventaret.", "The host could not verify the VM state. Check inventory.");
     default: return t("Handlingens resultat kunne ikke hentes. Kontrollér forbindelsen.", "The request could not be completed. Check the connection.");
   }
 }

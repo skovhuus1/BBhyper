@@ -1,0 +1,66 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/jobs"
+)
+
+func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.create")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID string `json:"id"`
+		agent.VMRequest
+	}
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	job, err := s.jobs.SubmitVM(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest)
+	switch {
+	case errors.Is(err, jobs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid_vm", "Check the VM name, CPU, memory, disk and ISO filename.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "host_not_found", "The host was not found.")
+	case errors.Is(err, jobs.ErrConflict):
+		writeError(w, http.StatusConflict, "vm_job_conflict", "The operation identifier is already in use.")
+	case err != nil:
+		s.internalError(w, "queue VM creation", err)
+	default:
+		w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+		writeJSON(w, http.StatusAccepted, job)
+	}
+}
+
+func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "tasks.read")
+	if !ok {
+		return
+	}
+	data, err := s.jobs.List(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "list VM jobs", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "tasks.read")
+	if !ok {
+		return
+	}
+	job, err := s.jobs.Get(r.Context(), user.OrganizationID, r.PathValue("id"))
+	switch {
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "job_not_found", "The job was not found.")
+	case err != nil:
+		s.internalError(w, "read VM job", err)
+	default:
+		writeJSON(w, http.StatusOK, job)
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -25,7 +27,8 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 	}, nil
 }
 
-func Handler(token string, inventory func(context.Context) (Snapshot, error)) (http.Handler, error) {
+func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
+	createVM func(context.Context, string, VMRequest) (VMResult, error)) (http.Handler, error) {
 	if !ValidToken(token) {
 		return nil, errors.New("agent requires a 32-byte base64url token")
 	}
@@ -51,6 +54,9 @@ func Handler(token string, inventory func(context.Context) (Snapshot, error)) (h
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	})
+	if createVM != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}", vmHandler(agentID, createVM))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -63,4 +69,58 @@ func Handler(token string, inventory func(context.Context) (Snapshot, error)) (h
 		}
 		mux.ServeHTTP(w, r)
 	}), nil
+}
+
+func vmHandler(agentID string, create func(context.Context, string, VMRequest) (VMResult, error)) http.HandlerFunc {
+	slot := make(chan struct{}, 1)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-BBHyper-Agent-ID") != agentID {
+			writeVM(w, http.StatusConflict, VMError{"host_identity"})
+			return
+		}
+		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || contentType != "application/json" {
+			writeVM(w, http.StatusBadRequest, VMError{"invalid_vm"})
+			return
+		}
+		body := http.MaxBytesReader(w, r.Body, 4096)
+		defer body.Close()
+		var request VMRequest
+		decoder := json.NewDecoder(body)
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF {
+			writeVM(w, http.StatusBadRequest, VMError{"invalid_vm"})
+			return
+		}
+		id := r.PathValue("id")
+		if request.Definition(id).Validate() != nil {
+			writeVM(w, http.StatusBadRequest, VMError{"invalid_vm"})
+			return
+		}
+		select {
+		case slot <- struct{}{}:
+			defer func() { <-slot }()
+		default:
+			writeVM(w, http.StatusServiceUnavailable, VMError{"host_busy"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 32*time.Second)
+		defer cancel()
+		result, err := create(ctx, id, request)
+		var failure VMError
+		switch {
+		case err == nil:
+			writeVM(w, http.StatusOK, result)
+		case errors.As(err, &failure):
+			writeVM(w, http.StatusConflict, failure)
+		default:
+			writeVM(w, http.StatusServiceUnavailable, VMError{"host_unavailable"})
+		}
+	}
+}
+
+func writeVM(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
 }

@@ -21,6 +21,7 @@ import (
 	"virtualization-platform/backend/config"
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
+	"virtualization-platform/backend/jobs"
 )
 
 type Server struct {
@@ -30,16 +31,17 @@ type Server struct {
 	auth       *auth.Service
 	catalog    features.Registry
 	inventory  *inventory.Service
+	jobs       *jobs.Service
 	localAgent *config.LocalAgent
 	origin     string
 	secure     bool
 }
 
 func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authentication *auth.Service,
-	catalog features.Registry, inventoryService *inventory.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool) *Server {
+	catalog features.Registry, inventoryService *inventory.Service, jobService *jobs.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool) *Server {
 	return &Server{
 		log: log, db: db, redis: redisClient, auth: authentication, catalog: catalog,
-		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, localAgent: localAgent,
+		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, jobs: jobService, localAgent: localAgent,
 	}
 }
 
@@ -57,6 +59,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/inventory", s.getInventory)
 	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
+	mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
+	mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
 	return s.securityHeaders(mux)
 }
 

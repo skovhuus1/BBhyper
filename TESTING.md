@@ -6,10 +6,10 @@
 | Go | `go test ./...` | Blandt andet TLS, agenttoken, VM-definitioner, sessioner og krypterede credentials |
 | Web | `npm run build` i `frontend` | TypeScript og versionsbuild |
 | Kode og afhængigheder | GitHub Actions `go-quality` og `web-quality` | Go-formatering, modulintegritet, tests, statisk analyse og sårbarhedsscanning af Go- og npm-afhængigheder |
-| Management | `tests/deployment_smoke.py` efter Compose-opstart | HTTPS, adminopsætning, lokal værtsregistrering via mTLS, session, CSRF, adgangskontrol og persistens efter genstart |
+| Management | `tests/deployment_smoke.py` efter Compose-opstart | HTTPS, adminopsætning, lokal værtsregistrering via mTLS, session, CSRF, adgangskontrol og persistens efter genstart. CI kontrollerer også deduplikering af VM-job, journal og en afvisning fra værten uden QEMU. |
 | QEMU | `BBHYPER_TEST_QEMU=1 go test -v ./compute-engine -run TestNativeQEMU` på Linux med QEMU, binutils og xorriso | QCOW2-oprettelse, boot fra skrivebeskyttet test-ISO, gæstens serielle output, QMP-pause og genoptagelse. CI kræver både TCG og KVM |
 | Image | GitHub Actions `native-iso` | Build fra Debian, BIOS- og EFI-bootposter samt start af det byggede system til konsollen uden netværk |
-| Installeret appliance | `tests/iso_install_smoke.sh` | Offline-installation på en tom QEMU-testdisk, første login, lokal node og genstart af management |
+| Installeret appliance | `tests/iso_install_smoke.sh` | Offline-installation på en tom QEMU-testdisk, første login, lokal node, VM-job via HTTPS og persistens efter genstart. Testen beder også om VM-opstart, når installerens testvært kan eksponere en KVM-enhed i det installerede system. |
 | Releaseintegritet | `go test ./update-engine` og Linux-jobbet `native-iso` | Ed25519-verifikation af manifest, SHA256 for alle releasefiler og separat kontrol af opdateringspakken i et nodemiljø. Linux-jobbet kontrollerer også versionssammenfald mellem de byggede dele. |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"virtualization-platform/compute-engine"
 )
 
 const ProtocolVersion = 1
@@ -16,10 +18,12 @@ type Runtime struct {
 }
 
 type Capabilities struct {
-	KVMDevice bool    `json:"kvmDevice"`
-	QEMU      Runtime `json:"qemu"`
-	LXC       Runtime `json:"lxc"`
-	Storage   Runtime `json:"storage"`
+	VMCreate  bool     `json:"vmCreate,omitempty"`
+	ISOMedia  []string `json:"isoMedia,omitempty"`
+	KVMDevice bool     `json:"kvmDevice"`
+	QEMU      Runtime  `json:"qemu"`
+	LXC       Runtime  `json:"lxc"`
+	Storage   Runtime  `json:"storage"`
 }
 
 type Resource struct {
@@ -65,6 +69,19 @@ func (s Snapshot) Validate() error {
 	if s.Protocol != ProtocolVersion || !ValidID(s.AgentID) || !validLabel(s.Hostname, 253) ||
 		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil {
 		return ErrProtocol
+	}
+	if s.Capabilities.VMCreate && !s.Capabilities.QEMU.Available {
+		return ErrProtocol
+	}
+	if len(s.Capabilities.ISOMedia) > 0 && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	media := make(map[string]bool, len(s.Capabilities.ISOMedia))
+	for _, file := range s.Capabilities.ISOMedia {
+		if !compute.ValidMediaName(file) || media[file] {
+			return ErrProtocol
+		}
+		media[file] = true
 	}
 	for _, runtime := range []Runtime{s.Capabilities.QEMU, s.Capabilities.LXC, s.Capabilities.Storage} {
 		if runtime.Version != "" && !validLabel(runtime.Version, 64) {

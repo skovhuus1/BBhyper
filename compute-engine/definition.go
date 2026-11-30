@@ -37,6 +37,8 @@ var (
 
 func ValidID(id string) bool { return validID.MatchString(id) }
 
+func ValidMediaName(name string) bool { return validMediaName.MatchString(name) }
+
 func NewID() string {
 	var id [16]byte
 	_, _ = rand.Read(id[:])
@@ -56,7 +58,7 @@ func (d Definition) Validate() error {
 		d.DiskGiB == 0 || d.DiskGiB > math.MaxInt64>>30 {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
 	}
-	if d.ISO != "" && !validMediaName.MatchString(d.ISO) {
+	if d.ISO != "" && !ValidMediaName(d.ISO) {
 		return errors.New("use a filename from the BBHyper ISO directory")
 	}
 	return nil

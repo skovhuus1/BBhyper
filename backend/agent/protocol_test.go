@@ -26,7 +26,10 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 		Resources: []Resource{{Kind: "host", ExternalID: id, Name: "bbhyper-test", Node: "bbhyper-test", Status: "online"}},
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{26}, 32))
-	handler, err := Handler(token, func(context.Context) (Snapshot, error) { return inventory, nil })
+	handler, err := Handler(token, id, func(context.Context) (Snapshot, error) { return inventory, nil },
+		func(_ context.Context, id string, request VMRequest) (VMResult, error) {
+			return VMResult{ID: id, State: "stopped"}, nil
+		})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +71,19 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	observed, err := client.Inventory(t.Context())
 	if err != nil || observed.AgentID != id || !slices.Equal(observed.Resources, inventory.Resources) {
 		t.Fatalf("unexpected inventory %v, %v", observed, err)
+	}
+	const vmID = "7befbab0-27eb-4101-837f-6c2b97a8a103"
+	input := VMRequest{Name: "CI", VCPUs: 1, MemoryMiB: 128, DiskGiB: 1}
+	result, err := client.CreateVM(t.Context(), id, vmID, input)
+	if err != nil || result.ID != vmID || result.State != "stopped" {
+		t.Fatalf("unexpected create result %v, %v", result, err)
+	}
+	var failure VMError
+	if _, err := client.CreateVM(t.Context(), vmID, vmID, input); !errors.As(err, &failure) || failure.Code != "host_identity" {
+		t.Fatalf("expected a wrong-agent rejection, got %v", err)
+	}
+	if _, err := withoutIdentity.CreateVM(t.Context(), id, vmID, input); err == nil {
+		t.Fatal("expected mTLS rejection of VM creation with a token alone")
 	}
 
 	wrongToken := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{57}, 32))

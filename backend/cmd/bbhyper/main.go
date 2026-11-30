@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"virtualization-platform/backend/config"
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/migrations"
 )
@@ -79,17 +81,16 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity)
+	jobService := jobs.New(db, inventoryService.CreateVM)
 	pollContext, stopPolling := context.WithCancel(ctx)
-	pollDone := make(chan struct{})
-	go func() {
-		defer close(pollDone)
-		inventoryService.Poll(pollContext, logger)
-	}()
+	var workers sync.WaitGroup
+	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
+	workers.Go(func() { jobService.Run(pollContext, logger) })
 	defer func() {
 		stopPolling()
-		<-pollDone
+		workers.Wait()
 	}()
-	service := api.New(logger, db, redisClient, authentication, catalog, inventoryService, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies)
+	service := api.New(logger, db, redisClient, authentication, catalog, inventoryService, jobService, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies)
 	server := &http.Server{
 		Addr: settings.Bind, Handler: service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

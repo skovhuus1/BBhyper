@@ -7,12 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"syscall"
-	"time"
 
 	"virtualization-platform/compute-engine"
 )
@@ -82,7 +80,7 @@ func run(ctx context.Context, args []string) error {
 		case "run":
 			return compute.Run(ctx, definition)
 		case "start":
-			return start(ctx, definition.ID)
+			return compute.Start(ctx, definition.ID)
 		case "status":
 			status, err := compute.State(ctx, compute.SocketPath(definition.ID))
 			if err != nil {
@@ -94,32 +92,5 @@ func run(ctx context.Context, args []string) error {
 		}
 	default:
 		return errors.New("unknown compute command")
-	}
-}
-
-func start(ctx context.Context, id string) error {
-	unit := "bbhyper-vm@" + id + ".service"
-	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(startup, "/usr/bin/systemctl", "start", unit)
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return err
-	}
-	ticker := time.NewTicker(250 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		state, err := compute.State(startup, compute.SocketPath(id))
-		if err == nil && (state.Running || state.State == "paused") {
-			return nil
-		}
-		if err := exec.CommandContext(startup, "/usr/bin/systemctl", "is-failed", "--quiet", unit).Run(); err == nil {
-			return fmt.Errorf("%s failed before QMP became ready", unit)
-		}
-		select {
-		case <-startup.Done():
-			return fmt.Errorf("%s did not report an active VM through QMP: %w", unit, startup.Err())
-		case <-ticker.C:
-		}
 	}
 }

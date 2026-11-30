@@ -1424,8 +1424,8 @@ Automatisk backup baseret på VM-tags.
 
 Samlet opgavehistorik og realtime-status.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Persistent VM-oprettelse, status og journal under integrationstest.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Persistent jobmotor og understøttet realtime-forbindelse
 - Rolle — Read Only

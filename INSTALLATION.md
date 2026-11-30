@@ -34,6 +34,12 @@ Den lokale vært registreres sammen med den første administrator. Management og
 
 Management vælger IPv4-adressen på sin default route. En lokal administrator kan angive en fast adresse i `/etc/bbhyper/management-address` før opstart. Ændringer af management-adressen skal verificeres efter genstart.
 
+## Første VM gennem webpanelet
+
+Åbn **Opret VM** i driftsoverblikket. Vælg den lokale vært, VM-navn, vCPU, RAM og størrelsen på den lokale QCOW2-disk. Panelet viser valide ISO-filer fra `/var/lib/bbhyper/content/iso` på den valgte vært. En tom installation kan også forberedes uden et ISO. Vælg opstart efter oprettelse, når værten har adgang til KVM.
+
+Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
+
 ## Første VM fra den lokale konsol
 
 Placér et godkendt ISO-medie i `/var/lib/bbhyper/content/iso`. Compute-motoren bruger samme konfiguration, når en VM genstartes.

@@ -56,6 +56,10 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: storage.runtime, LXC: lxc.runtime},
 		Resources:    []Resource{host},
 	}
+	result.Capabilities.VMCreate = qemu.runtime.Available
+	if qemu.runtime.Available {
+		result.Capabilities.ISOMedia = listISOMedia()
+	}
 	result.Resources = append(result.Resources, qemu.resources...)
 	result.Resources = append(result.Resources, lxc.resources...)
 	result.Resources = append(result.Resources, storage.resources...)

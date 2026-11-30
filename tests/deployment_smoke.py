@@ -9,6 +9,7 @@ import ssl
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 
@@ -16,6 +17,7 @@ arguments = argparse.ArgumentParser(description=__doc__)
 arguments.add_argument("--expect-initialized", action="store_true", help="check the persisted setup state after restart")
 arguments.add_argument("--expect-local-node", action="store_true", help="check atomic local agent enrollment")
 arguments.add_argument("--expect-local-node-unavailable", action="store_true", help="verify rollback without the local agent")
+arguments.add_argument("--expect-vm-unsupported", action="store_true", help="exercise the job queue with a node lacking QEMU")
 args = arguments.parse_args()
 state = Path(".bbhyper")
 with (state / "compose.env").open(encoding="utf-8") as settings:
@@ -111,6 +113,28 @@ if args.expect_local_node:
     refresh_path = "/api/v1/hosts/" + node["id"] + "/refresh"
     request(refresh_path, 403, origin_header=origin)
     request(refresh_path, 204, csrf=session["csrfToken"])
+    if args.expect_vm_unsupported:
+        vm = {"id": str(uuid.uuid4()), "name": "CI guest", "vcpus": 1, "memoryMiB": 128, "diskGiB": 1, "start": False}
+        path = "/api/v1/hosts/" + node["id"] + "/vms"
+        request(path, 403, body=vm)
+        csrf = session["csrfToken"]
+        queued, headers = request(path, 202, csrf=csrf, body=vm)
+        location = "/api/v1/jobs/" + vm["id"]
+        assert queued["id"] == vm["id"] and headers["Location"] == location
+        replay, _ = request(path, 202, csrf=csrf, body=vm)
+        assert replay["id"] == queued["id"]
+        conflict, _ = request(path, 409, csrf=csrf, body={**vm, "name": "Different definition"})
+        assert conflict["code"] == "vm_job_conflict"
+        for attempt in range(25):
+            job, _ = request(location, 200)
+            if job["status"] in ("failed", "completed", "recovery_required"):
+                break
+            time.sleep(1)
+        assert job["status"] == "failed" and job["errorCode"] == "compute_unavailable", job
+        assert [event["status"] for event in job["events"]] == ["queued", "running", "failed"]
+        jobs, _ = request("/api/v1/jobs", 200)
+        assert [item["id"] for item in jobs] == [vm["id"]]
+        print("VM-job er køsat én gang, afvist af en vært uden QEMU og gemt med fuld statushistorik.")
 else:
     assert not inventory["hosts"] and not inventory["resources"]
 catalog, _ = request("/api/v1/features", 200)

@@ -39,6 +39,9 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
 fi
 common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -display none -monitor none -no-reboot
     -drive "file=$work/empty-system.qcow2,if=virtio,format=qcow2")
+if [[ $acceleration == kvm ]]; then
+    common+=(-cpu host)
+fi
 
 if ! timeout 780 qemu-system-x86_64 "${common[@]}" -serial "file:$work/install.log" -cdrom "$image" \
     -kernel "$kernel" -initrd "$work/initrd" -append 'auto=true priority=critical console=ttyS0,115200'; then
@@ -50,7 +53,8 @@ qemu-system-x86_64 "${common[@]}" -serial "file:$work/installed.log" -boot c &
 pid=$!
 for ((waited=0; waited<240; waited+=2)); do
     if grep -Fq 'BBHYPER_INSTALLED_SMOKE_OK' "$work/installed.log" 2>/dev/null; then
-        echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment and restart checks."
+        echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment, VM creation and restart checks."
+        grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         exit 0
     fi
     if ! kill -0 "$pid" 2>/dev/null; then

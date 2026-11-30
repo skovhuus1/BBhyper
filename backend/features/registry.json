@@ -2629,8 +2629,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Persistent VM-oprettelse, status og journal under integrationstest.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Persistent jobmotor og understøttet realtime-forbindelse",

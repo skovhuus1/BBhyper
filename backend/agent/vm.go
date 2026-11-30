@@ -1,0 +1,119 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"virtualization-platform/compute-engine"
+)
+
+type VMRequest struct {
+	Name      string `json:"name"`
+	VCPUs     uint   `json:"vcpus"`
+	MemoryMiB uint64 `json:"memoryMiB"`
+	DiskGiB   uint64 `json:"diskGiB"`
+	ISO       string `json:"iso,omitempty"`
+	Start     bool   `json:"start"`
+}
+
+func (request VMRequest) Definition(id string) compute.Definition {
+	return compute.Definition{
+		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
+		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO,
+	}
+}
+
+type VMResult struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+type VMError struct {
+	Code string `json:"code"`
+}
+
+func (e VMError) Error() string { return e.Code }
+
+func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMResult, error) {
+	machine := request.Definition(id)
+	if machine.Validate() != nil {
+		return VMResult{}, VMError{"invalid_vm"}
+	}
+	if runtime.GOOS != "linux" {
+		return VMResult{}, VMError{"compute_unavailable"}
+	}
+	if _, err := os.Stat(compute.QEMU); err != nil {
+		return VMResult{}, VMError{"compute_unavailable"}
+	}
+	_, total := hostMemory()
+	if machine.VCPUs > uint(runtime.NumCPU()) || (total != nil && machine.MemoryMiB > uint64(*total)>>20) {
+		return VMResult{}, VMError{"vm_capacity"}
+	}
+	if machine.ISO != "" {
+		info, err := os.Lstat(filepath.Join(compute.MediaDir, machine.ISO))
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return VMResult{}, VMError{"vm_iso_missing"}
+		}
+	}
+	if request.Start {
+		device, err := os.Stat("/dev/kvm")
+		if err != nil || device.Mode()&os.ModeCharDevice == 0 {
+			return VMResult{}, VMError{"kvm_unavailable"}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return VMResult{}, err
+	}
+	if err := persistVM(compute.DefinitionsDir, machine); err != nil {
+		return VMResult{}, err
+	}
+	if request.Start {
+		if err := compute.Start(ctx, id); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+				return VMResult{}, err
+			}
+			return VMResult{}, VMError{"vm_start_failed"}
+		}
+	}
+	state, err := compute.State(ctx, compute.SocketPath(id))
+	if err != nil {
+		return VMResult{}, err
+	}
+	return VMResult{ID: id, State: domainState(state.State)}, nil
+}
+
+func persistVM(directory string, machine compute.Definition) error {
+	err := compute.Save(directory, machine)
+	if !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	existing, err := compute.Load(directory, machine.ID)
+	if err != nil {
+		return err
+	}
+	if existing != machine {
+		return VMError{"vm_definition_conflict"}
+	}
+	return nil
+}
+
+func listISOMedia() []string {
+	entries, err := os.ReadDir(compute.MediaDir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, entry := range entries {
+		if compute.ValidMediaName(entry.Name()) {
+			info, err := entry.Info()
+			if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+				names = append(names, entry.Name())
+			}
+		}
+	}
+	return names
+}

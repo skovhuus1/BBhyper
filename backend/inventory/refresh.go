@@ -2,7 +2,6 @@ package inventory
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -33,13 +32,8 @@ func (s *Service) refresh(ctx context.Context, organizationID, id string, actor 
 	if err != nil {
 		return err
 	}
-	encoded, err := s.vault.Open("host:"+id, ciphertext)
+	key, err := s.hostCredential(id, ciphertext)
 	if err != nil {
-		return err
-	}
-	defer clear(encoded)
-	var key credential
-	if err := json.Unmarshal(encoded, &key); err != nil {
 		return err
 	}
 	snapshot, probeErr := s.discover(ctx, endpoint, key)

@@ -10,7 +10,7 @@
 | QEMU | `BBHYPER_TEST_QEMU=1 go test -v ./compute-engine -run TestNativeQEMU` på Linux med QEMU, binutils og xorriso | QCOW2-oprettelse, boot fra skrivebeskyttet test-ISO, gæstens serielle output, QMP-pause og genoptagelse. CI kræver både TCG og KVM |
 | Image | GitHub Actions `native-iso` | Build fra Debian, BIOS- og EFI-bootposter samt start af det byggede system til konsollen uden netværk |
 | Installeret appliance | `tests/iso_install_smoke.sh` | Offline-installation på en tom QEMU-testdisk, første login, lokal node og genstart af management |
-| Releaseintegritet | `go test ./update-engine` og Linux-jobbet `native-iso` | Ed25519-verifikation af manifest og SHA256 for ISO, opdateringsarkiv og CycloneDX-SBOM. Linux-jobbet kontrollerer også versionssammenfald mellem de byggede dele. |
+| Releaseintegritet | `go test ./update-engine` og Linux-jobbet `native-iso` | Ed25519-verifikation af manifest, SHA256 for alle releasefiler og separat kontrol af opdateringspakken i et nodemiljø. Linux-jobbet kontrollerer også versionssammenfald mellem de byggede dele. |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
@@ -25,3 +25,5 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - `bbhyper-release` signerede og verificerede en lokal testpakke med en midlertidig Ed25519-nøgle. En efterfølgende ændring af pakkefilen blev afvist.
 - Udviklings-ISO'en fra `8e4bc0a` bestod checksum, live-boot uden netværkskort i QEMU/KVM og installation fra samme medie til en tom virtuel disk. Det installerede system bestod HTTPS, lokal værtsregistrering og genstart af management. [Offline-installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46522396631)
 - To lokale testbyg med identiske Linux-binarier og samme webfixture gav samme SHA256 for opdateringsarkivet. Indhold og versionsfil blev kontrolleret. En separat CycloneDX-test med en Debian-tekstfixture og de faktiske Go- og npm-metadata fandt komponenter fra alle tre kilder uden dubletter.
+- Commit `84455d4` bootede en BIOS-testgæst fra et administreret ISO under både TCG og KVM. Testen modtog et serielt signal fra gæsten, bekræftede skrivebeskyttelse via QMP og gennemførte pause og genoptagelse. [Gæsteboot i Linux-jobbet](https://github.com/skovhuus1/BBhyper/actions/runs/46527156111/job/142231101161)
+- Det lokale releaseværktøj verificerede en udviklingspakke i en mappe med kun opdateringsarkivet. Efter ændring af arkivet afviste værktøjet filen. Forsøget brugte en midlertidigt genereret Ed25519-nøgle og et ISO-fixture til manifestet.

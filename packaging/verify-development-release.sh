@@ -31,5 +31,9 @@ openssl pkey -in "$work/test-signing.pem" -pubout -out "$work/test-trust.pem"
 "$release" sign --manifest "$work/release-manifest.json" --private-key "$work/test-signing.pem" > "$work/test.sig"
 "$release" verify --manifest "$work/release-manifest.json" --signature "$work/test.sig" \
     --public-key "$work/test-trust.pem" --directory "$output"
+mkdir -- "$work/node-import"
+install -m 0600 "$output/bbhyper-update-amd64.tar.zst" "$work/node-import/"
+"$release" verify --manifest "$work/release-manifest.json" --signature "$work/test.sig" \
+    --public-key "$work/test-trust.pem" --directory "$work/node-import" --artifact bbhyper-update-amd64.tar.zst
 install -m 0644 "$work/release-manifest.json" "$output/release-manifest.json"
 (cd -- "$output" && sha256sum BBHyper-amd64.iso bbhyper-update-amd64.tar.zst SBOM.json release-manifest.json > SHA256SUMS)

@@ -24,12 +24,13 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 Native virtualisering af Windows og Linux.
 
 - Implementering — In development
-- Test — QEMU og QMP afprøvet med TCG og KVM.
+- Test — Gæsteboot fra skrivebeskyttet ISO verificeret med TCG og KVM.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/3)
 - Verifikationsbevis — CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.
+- Verifikationsbevis — CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.
 
 **Acceptkriterier**
 

@@ -8,6 +8,8 @@ Management har lokal administration, HTTPS, krypteret opbevaring af agentcredent
 
 Udviklingsgrenens implementering og teststatus registreres i [kravregistret](FEATURE-REGISTRY.md) og [testdokumentationen](TESTING.md). [Roadmap](ROADMAP.md) følger alle syv milepæle frem til fysisk produktionsvalidering.
 
+I Linux CI bootede en BIOS-testgæst fra et skrivebeskyttet ISO under KVM, og BBHyper modtog gæstens serielle output. Med `bbhyper-release verify --artifact` kan en node kontrollere et opdateringsarkiv offline mod det signerede manifest. [Gæsteboot med KVM](https://github.com/skovhuus1/BBhyper/actions/runs/46527156111/job/142231101161) [Offline-verifikation](CONTRIBUTING.md)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

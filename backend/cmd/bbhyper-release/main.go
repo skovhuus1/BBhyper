@@ -80,16 +80,17 @@ func run(args []string) error {
 		signature := flags.String("signature", "release-manifest.sig", "Signature file")
 		key := flags.String("public-key", "", "Trusted Ed25519 public key")
 		dir := flags.String("directory", ".", "Directory holding the release artifacts")
+		artifact := flags.String("artifact", "", "Verify only this filename from the signed release manifest")
 		if err := parseFlags(flags, args[1:]); err != nil {
 			return err
 		}
-		return verify(*manifest, *signature, *key, *dir)
+		return verify(*manifest, *signature, *key, *dir, *artifact)
 	default:
 		return errors.New("unknown release command")
 	}
 }
 
-func verify(manifest, signature, key, directory string) error {
+func verify(manifest, signature, key, directory, artifact string) error {
 	body, err := smallFile(manifest)
 	if err != nil {
 		return err
@@ -120,6 +121,13 @@ func verify(manifest, signature, key, directory string) error {
 		return err
 	}
 	defer root.Close()
+	if artifact != "" {
+		if err := release.VerifyArtifact(root, artifact); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Verified %s for BBHyper %s (%s)\n", artifact, release.Version, release.Channel)
+		return err
+	}
 	if err := release.VerifyArtifacts(root); err != nil {
 		return err
 	}

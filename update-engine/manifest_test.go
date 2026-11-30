@@ -46,10 +46,24 @@ func TestSignedReleaseDetectsTampering(t *testing.T) {
 	if _, err := VerifyManifest(append(body, '\n'), signature, public); err == nil {
 		t.Fatal("changed manifest was accepted")
 	}
+	for _, name := range []string{Image, SBOM} {
+		if err := root.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := verified.VerifyArtifact(root, Package); err != nil {
+		t.Fatalf("standalone update package was rejected: %v", err)
+	}
+	if err := verified.VerifyArtifacts(root); err == nil {
+		t.Fatal("whole-release verification accepted missing artifacts")
+	}
+	if err := verified.VerifyArtifact(root, "../"+Package); err == nil {
+		t.Fatal("unlisted path was accepted")
+	}
 	if err := os.WriteFile(filepath.Join(dir, Package), []byte("tampered"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := verified.VerifyArtifacts(root); err == nil {
+	if err := verified.VerifyArtifact(root, Package); err == nil {
 		t.Fatal("changed update package was accepted")
 	}
 }

@@ -52,9 +52,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "QEMU og QMP afprøvet med TCG og KVM.",
+      "testStatus": "Gæsteboot fra skrivebeskyttet ISO verificeret med TCG og KVM.",
       "validationEvidence": [
-        "CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM."
+        "CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.",
+        "CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Linux-vært med KVM og QEMU samt understøttede gæstedrivere",

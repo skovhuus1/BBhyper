@@ -121,14 +121,33 @@ func (m Manifest) VerifyArtifacts(root *os.Root) error {
 		return err
 	}
 	for _, expected := range m.Artifacts {
-		actual, err := readAsset(root, expected.Name)
-		if err != nil {
-			return fmt.Errorf("hash %s: %w", expected.Name, err)
+		if err := verifyAsset(root, expected); err != nil {
+			return err
 		}
-		if actual.Size != expected.Size ||
-			subtle.ConstantTimeCompare([]byte(actual.SHA256), []byte(expected.SHA256)) != 1 {
-			return fmt.Errorf("%s differs from the signed manifest", expected.Name)
-		}
+	}
+	return nil
+}
+
+// VerifyArtifact checks one file named by a verified release manifest.
+func (m Manifest) VerifyArtifact(root *os.Root, name string) error {
+	if err := m.validate(); err != nil {
+		return err
+	}
+	index := slices.Index(assets, name)
+	if index < 0 {
+		return errors.New("artifact is not listed in the BBHyper release manifest")
+	}
+	return verifyAsset(root, m.Artifacts[index])
+}
+
+func verifyAsset(root *os.Root, expected Asset) error {
+	actual, err := readAsset(root, expected.Name)
+	if err != nil {
+		return fmt.Errorf("hash %s: %w", expected.Name, err)
+	}
+	if actual.Size != expected.Size ||
+		subtle.ConstantTimeCompare([]byte(actual.SHA256), []byte(expected.SHA256)) != 1 {
+		return fmt.Errorf("%s differs from the signed manifest", expected.Name)
 	}
 	return nil
 }

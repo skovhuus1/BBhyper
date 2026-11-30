@@ -29,3 +29,5 @@ bbhyper-release verify --manifest release/release-manifest.json \
   --signature release/release-manifest.sig --directory release \
   --public-key /trusted/bbhyper-release.pem
 ```
+
+En node kan verificere en separat opdateringspakke offline med `--artifact bbhyper-update-amd64.tar.zst`. Pakken kontrolleres mod det fulde signerede manifest med den samme betroede offentlige nøgle.

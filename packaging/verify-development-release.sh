@@ -36,4 +36,8 @@ install -m 0600 "$output/bbhyper-update-amd64.tar.zst" "$work/node-import/"
 "$release" verify --manifest "$work/release-manifest.json" --signature "$work/test.sig" \
     --public-key "$work/test-trust.pem" --directory "$work/node-import" --artifact bbhyper-update-amd64.tar.zst
 install -m 0644 "$work/release-manifest.json" "$output/release-manifest.json"
-(cd -- "$output" && sha256sum BBHyper-amd64.iso bbhyper-update-amd64.tar.zst SBOM.json release-manifest.json > SHA256SUMS)
+checksums=$(mktemp "$output/.SHA256SUMS.XXXXXX")
+trap 'rm -f -- "$checksums"; rm -rf -- "$work"' EXIT
+(cd -- "$output" && sha256sum BBHyper-amd64.iso bbhyper-update-amd64.tar.zst SBOM.json release-manifest.json) > "$checksums"
+chmod 0644 "$checksums"
+mv -fT -- "$checksums" "$output/SHA256SUMS"

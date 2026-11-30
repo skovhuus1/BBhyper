@@ -42,7 +42,9 @@ Under **Manuel URL** kan du angive én HTTPS-adresse pr. linje og tilføje SHA25
 
 Under **Opgaver** vises status, overført størrelse, hastighed og forventet resttid, når downloadkilden oplyser størrelsen. Den færdige fil ligger permanent i værtens ISO-lager og kan vælges under **Opret VM**. Når du angiver en SHA256, kontrollerer værten den før import. Ved URL alene beregner BBHyper filens SHA256 og viser den i opgaven.
 
-Åbn **Opret VM** i driftsoverblikket. Vælg den lokale vært, VM-navn, vCPU, RAM og størrelsen på den lokale QCOW2-disk. Panelet viser valide ISO-filer fra `/var/lib/bbhyper/content/iso` på den valgte vært. En tom installation kan også forberedes uden et ISO. Vælg opstart efter oprettelse, når værten har adgang til KVM.
+Åbn **Opret VM** i driftsoverblikket, vælg vært og skriv VM-navnet. Du kan vælge en udgave fra det signerede OS-katalog, en lokal ISO eller intet installationsmedie. Katalogvalget foreslår vCPU, RAM og QCOW2-disk. Vælg opstart efter oprettelse, når værten har adgang til KVM.
+
+Samme opgave henter eller genbruger den verificerede udgave, tilslutter ISO’en som skrivebeskyttet medie og opretter VM’en. Katalogmediet placeres som udgangspunkt i værtens midlertidige ISO-cache. Vælg **Behold ISO’en permanent på værten**, hvis den også skal kunne vælges som lokal ISO. Opgavehistorikken og VM-inventaret viser mediet og SHA256.
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
 

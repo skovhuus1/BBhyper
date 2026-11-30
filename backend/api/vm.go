@@ -5,7 +5,9 @@ import (
 	"net/http"
 
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/catalog"
 	"virtualization-platform/backend/jobs"
+	"virtualization-platform/backend/media"
 )
 
 func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
@@ -16,12 +18,35 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID string `json:"id"`
 		agent.VMRequest
+		CatalogImageID string `json:"catalogImageId,omitempty"`
+		KeepISO        bool   `json:"keepISO,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 4096) {
 		return
 	}
-	job, err := s.jobs.SubmitVM(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest)
+	var job jobs.Job
+	var err error
+	if input.CatalogImageID == "" {
+		if input.KeepISO {
+			err = jobs.ErrInvalid
+		} else {
+			job, err = s.jobs.SubmitVM(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest)
+		}
+	} else if !media.ValidChecksum(input.CatalogImageID) {
+		err = jobs.ErrInvalid
+	} else {
+		images, lookupErr := s.osCatalog.Resolve(r.Context(), []string{input.CatalogImageID})
+		if lookupErr == nil {
+			image := images[input.CatalogImageID]
+			job, err = s.jobs.SubmitVMWithMedia(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest,
+				catalogISO(input.ID, image, 0, !input.KeepISO))
+		} else {
+			err = lookupErr
+		}
+	}
 	switch {
+	case errors.Is(err, catalog.ErrImageNotFound):
+		writeError(w, http.StatusNotFound, "catalog_image_missing", "The requested verified catalog image was not found.")
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_vm", "Check the VM name, CPU, memory, disk and ISO filename.")
 	case errors.Is(err, jobs.ErrNotFound):

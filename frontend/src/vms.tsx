@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type ISOJob, type Job, type JobDetail, type VMJob, type VMRequest } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
 export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
@@ -12,15 +12,60 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
 }) {
   const [hostID, setHostID] = useState(hosts[0]?.id ?? "");
   const [iso, setISO] = useState("");
+  const [images, setImages] = useState<CatalogImage[]>([]);
+  const [keepISO, setKeepISO] = useState(false);
+  const [resources, setResources] = useState({vcpus: "2", memoryMiB: "2048", diskGiB: "20"});
+  const overrides = useRef(new Set<keyof typeof resources>());
   const [error, setError] = useState<unknown>(null);
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ id: string; hostId: string; request: VMRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
+  const catalogAvailable = Boolean(host?.capabilities.catalogVM);
+  const selectedImage = images.find(image => iso === "catalog:" + image.id);
+
+  useEffect(() => {
+    if (!catalogAvailable) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const catalog = await api<CatalogSnapshot>("/media/catalog");
+        if (active) setImages(catalog.images.filter(image => image.architecture === "amd64"));
+      } catch {
+        // Existing local media remain selectable while the catalog API reconnects.
+      } finally {
+        if (active) timer = setTimeout(read, 15_000);
+      }
+    }
+    void read();
+    return () => { active = false; clearTimeout(timer); };
+  }, [catalogAvailable]);
+
+  function chooseISO(value: string) {
+    setISO(value);
+    setKeepISO(false);
+    const image = images.find(item => value === "catalog:" + item.id);
+    if (!image) return;
+    setResources(previous => ({
+      vcpus: overrides.current.has("vcpus") ? previous.vcpus : String(image.resources.vcpus),
+      memoryMiB: overrides.current.has("memoryMiB") ? previous.memoryMiB : String(image.resources.memoryMiB),
+      diskGiB: overrides.current.has("diskGiB") ? previous.diskGiB : String(image.resources.diskGiB),
+    }));
+  }
+
+  function editResource(key: keyof typeof resources, value: string) {
+    overrides.current.add(key);
+    setResources(previous => ({ ...previous, [key]: value }));
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if ((!host && !pending.current) || busy.current) return;
+    if (!pending.current && iso.startsWith("catalog:") && (!catalogAvailable || !selectedImage)) {
+      setError(new RequestError(404,"catalog_image_missing"));
+      return;
+    }
     const form = new FormData(event.currentTarget);
     const request = pending.current ?? {
       id: crypto.randomUUID(),
@@ -31,7 +76,9 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         memoryMiB: Number(form.get("memory")),
         diskGiB: Number(form.get("disk")),
         start: form.has("start"),
-        iso: iso || undefined,
+        iso: selectedImage ? undefined : iso || undefined,
+        catalogImageId: selectedImage?.id,
+        keepISO: selectedImage && keepISO ? true : undefined,
       },
     };
     pending.current = request;
@@ -39,7 +86,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
     setSaving(true);
     setError(null);
     try {
-      const job = await api<VMJob>("/hosts/" + request.hostId + "/vms", "POST", { id: request.id, ...request.request }, csrf);
+      const job = await api<Job>("/hosts/" + request.hostId + "/vms", "POST", { id: request.id, ...request.request }, csrf);
       onCreated(job.id);
     } catch (failure) {
       if (failure instanceof RequestError && failure.status < 500) pending.current = null;
@@ -58,19 +105,26 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
       <fieldset className="fields vm-fields" disabled={saving || pending.current !== null}>
         <label>{t("Vært", "Host")}<select name="host" required value={hostID} onChange={event => {
           setHostID(event.target.value);
-          setISO("");
+          chooseISO("");
         }}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
         </select></label>
         <label>{t("VM-navn", "VM name")}<input name="name" required maxLength={160} /></label>
-        <label>vCPU<input name="vcpus" type="number" min={1} required defaultValue={2} /></label>
-        <label>RAM (MiB)<input name="memory" type="number" min={1} required defaultValue={2048} /></label>
-        <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={1} required defaultValue={20} /></label>
-        <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={iso} onChange={event => setISO(event.target.value)}>
+        <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
+        <label>RAM (MiB)<input name="memory" type="number" min={1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
+        <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>
+        <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={iso} onChange={event => chooseISO(event.target.value)}>
           <option value="">{t("Intet ISO", "No ISO")}</option>
-          {host?.capabilities.isoMedia?.map(file => <option key={file} value={file}>{file}</option>)}
+          {host?.capabilities.isoMedia?.length ? <optgroup label={t("Lokale ISO-filer", "Local ISO files")}>
+            {host.capabilities.isoMedia.map(file => <option key={file} value={file}>{file}</option>)}
+          </optgroup> : null}
+          {catalogAvailable && images.length > 0 && <optgroup label={t("Verificeret OS-katalog", "Verified OS catalog")}>
+            {images.map(image => <option key={image.id} value={"catalog:" + image.id}>{image.product} {image.version}{image.lts ? " LTS" : ""}</option>)}
+          </optgroup>}
         </select></label>
+        {selectedImage && <label className="vm-start full"><input name="keep-iso" type="checkbox" checked={keepISO} onChange={event => setKeepISO(event.target.checked)} />
+          {t("Behold ISO’en permanent på værten", "Keep the ISO permanently on the host")}</label>}
         <label className="vm-start full"><input name="start" type="checkbox" disabled={!host?.capabilities.kvmDevice} />
           {t("Start VM’en efter oprettelse", "Start the VM after creation")}</label>
       </fieldset>
@@ -91,10 +145,18 @@ const states: Record<string, [string, string]> = {
   completed: ["Fuldført", "Completed"], failed: ["Fejlet", "Failed"], recovery_required: ["Kræver kontrol", "Needs review"],
   stopped: ["Stoppet", "Stopped"], suspended: ["Sat på pause", "Paused"], stopping: ["Lukker ned", "Shutting down"],
   crashed: ["Styrtet", "Crashed"], unknown: ["Ukendt", "Unknown"],
+  downloading: ["Henter ISO", "Downloading ISO"], creating: ["Opretter VM", "Creating VM"],
 };
 
 function stateText(state: string, t: Translate) {
   return states[state] ? t(...states[state]) : state;
+}
+
+function jobState(job: Job) {
+  if (job.status !== "running") return job.status;
+  if (job.kind === "iso.download") return "downloading";
+  if (job.kind === "vm.create-with-media" && job.phase) return job.phase;
+  return job.status;
 }
 
 export function Jobs({ hosts, initialID, language, t }: {
@@ -146,7 +208,7 @@ export function Jobs({ hosts, initialID, language, t }: {
                 <span><strong>{job.request.name}</strong><small>{job.kind === "iso.download" ? t("ISO-download", "ISO download") : t("VM-oprettelse", "VM creation")} · {format(job.createdAt)}</small></span>
               </button></td>
               <td>{byID.get(job.hostId) ?? "—"}</td>
-              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{job.kind === "iso.download" && job.status === "running" ? t("Henter", "Downloading") : stateText(job.status,t)}</span></td>
+              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
             </tr>)}</tbody>
           </table>
         </div>
@@ -154,11 +216,14 @@ export function Jobs({ hosts, initialID, language, t }: {
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
         <header className="section-heading"><h2>{detail.request.name}</h2></header>
-        {detail.kind === "vm.create" && detail.result && <dl className="properties">
+        {detail.kind !== "iso.download" && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}
         {detail.kind === "iso.download" && <ISOProgress job={detail} t={t} language={language} />}
+        {detail.kind === "vm.create-with-media" && <ISOProgress job={{
+          request: detail.request.installation, result: detail.installationMedia, progress: detail.progress, status: detail.status,
+        }} t={t} language={language} />}
         <ol className="job-events">{detail.events.map((item, index) => <li key={index}>
           <strong>{stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
           {item.detail && <small>{errorText(new RequestError(0,item.detail),t)}</small>}
@@ -168,7 +233,7 @@ export function Jobs({ hosts, initialID, language, t }: {
   </>;
 }
 
-function ISOProgress({ job, t, language }: { job: ISOJob; t: Translate; language: Language }) {
+function ISOProgress({ job, t, language }: { job: Pick<ISOJob,"request" | "result" | "progress" | "status">; t: Translate; language: Language }) {
   const format = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
   const units = (amount: number) => format.format(amount / 2 ** 20) + " MiB";
   const progress = job.progress;
@@ -193,7 +258,8 @@ function ISOProgress({ job, t, language }: { job: ISOJob; t: Translate; language
       <dt>{t("Størrelse", "Size")}</dt><dd>{units(job.result.bytes)}</dd>
       <dt>SHA256</dt><dd className="mono digest">{job.result.sha256}</dd>
       <dt>{t("Kontrol", "Verification")}</dt><dd>{job.result.verified ? t("Matcher angivet SHA256", "Matches supplied SHA256") : t("SHA256 beregnet", "SHA256 calculated")}</dd>
-      <dt>{t("Opbevaring", "Retention")}</dt><dd>{t("Permanent", "Permanent")}{job.result.reused ? " · " + t("genbrugt", "reused") : ""}</dd>
+      <dt>{t("Opbevaring", "Retention")}</dt><dd>{job.result.policy === "TEMPORARY" ? t("Midlertidig", "Temporary") : t("Permanent", "Permanent")}
+        {job.result.reused ? " · " + t("genbrugt", "reused") : ""}</dd>
     </>}
   </dl>;
 }

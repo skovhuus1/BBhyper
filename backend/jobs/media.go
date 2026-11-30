@@ -32,6 +32,7 @@ type ISOPublicRequest struct {
 	Source       string         `json:"source"`
 	SHA256       string         `json:"sha256,omitempty"`
 	MiBPerSecond int64          `json:"mibPerSecond,omitempty"`
+	Temporary    bool           `json:"temporary,omitempty"`
 	Catalog      *CatalogOrigin `json:"catalog,omitempty"`
 }
 
@@ -44,7 +45,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 	names := make(map[string]bool, len(items))
 	for i := range items {
 		item := &items[i]
-		if !agent.ValidID(item.ID) || (i > 0 && items[i-1].ID == item.ID) {
+		if !agent.ValidID(item.ID) || item.Temporary || (i > 0 && items[i-1].ID == item.ID) {
 			return nil, ErrInvalid
 		}
 		request, err := item.Normalize()
@@ -75,28 +76,40 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 }
 
 func (s *Service) enqueueISO(ctx context.Context, tx pgx.Tx, actor auth.User, host string, item ISOInput) (Job, error) {
-	source, err := url.Parse(item.URL)
+	request, err := publicISORequest(item)
 	if err != nil {
 		return Job{}, ErrInvalid
 	}
-	request := ISOPublicRequest{Name: item.Name, Source: source.Host, SHA256: item.SHA256, MiBPerSecond: item.MiBPerSecond, Catalog: item.Catalog}
 	job, created, err := enqueue(ctx, tx, actor, host, item.ID, DownloadISO, request)
 	if err != nil {
 		return Job{}, err
 	}
+	return job, s.saveSource(ctx, tx, job.ID, item.URL, created)
+}
+
+func publicISORequest(item ISOInput) (ISOPublicRequest, error) {
+	source, err := url.Parse(item.URL)
+	if err != nil {
+		return ISOPublicRequest{}, err
+	}
+	return ISOPublicRequest{Name: item.Name, Source: source.Host, SHA256: item.SHA256, MiBPerSecond: item.MiBPerSecond,
+		Temporary: item.Temporary, Catalog: item.Catalog}, nil
+}
+
+func (s *Service) saveSource(ctx context.Context, tx pgx.Tx, id, url string, created bool) error {
 	if !created {
-		existing, err := s.source(ctx, tx, job.ID)
-		if err == nil && existing != item.URL {
+		existing, err := s.source(ctx, tx, id)
+		if err == nil && existing != url {
 			err = ErrConflict
 		}
-		return job, err
+		return err
 	}
-	ciphertext, err := s.vault.Seal("iso-job:"+job.ID, []byte(item.URL))
+	ciphertext, err := s.vault.Seal("iso-job:"+id, []byte(url))
 	if err != nil {
-		return Job{}, err
+		return err
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO iso_job_sources (job_id,ciphertext) VALUES ($1,$2)", job.ID, ciphertext)
-	return job, err
+	_, err = tx.Exec(ctx, "INSERT INTO iso_job_sources (job_id,ciphertext) VALUES ($1,$2)", id, ciphertext)
+	return err
 }
 
 type rowQueryer interface {
@@ -121,6 +134,10 @@ func (s *Service) importISO(ctx context.Context, job Job, lease string) (media.R
 	if err := json.Unmarshal(job.Request, &request); err != nil {
 		return media.Result{}, err
 	}
+	return s.transferISO(ctx, job, lease, request)
+}
+
+func (s *Service) transferISO(ctx context.Context, job Job, lease string, request ISOPublicRequest) (media.Result, error) {
 	lookup, stopLookup := context.WithTimeout(ctx, 5*time.Second)
 	source, err := s.source(lookup, s.db, job.ID)
 	stopLookup()
@@ -147,7 +164,7 @@ func (s *Service) importISO(ctx context.Context, job Job, lease string) (media.R
 		}
 	}()
 	result, err := s.downloadISO(work, job.OrganizationID, job.HostID, job.ID,
-		media.Request{Name: request.Name, URL: source, SHA256: request.SHA256, MiBPerSecond: request.MiBPerSecond},
+		media.Request{Name: request.Name, URL: source, SHA256: request.SHA256, MiBPerSecond: request.MiBPerSecond, Temporary: request.Temporary},
 		func(progress media.Progress) error { return s.isoProgress(work, job.ID, lease, &progress) })
 	stop()
 	<-heartbeat

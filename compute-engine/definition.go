@@ -17,27 +17,33 @@ import (
 const (
 	DefinitionsDir = "/etc/bbhyper/vms"
 	MediaDir       = "/var/lib/bbhyper/content/iso"
+	MediaCacheName = ".catalog"
 	Version        = 1
 )
 
 type Definition struct {
-	Version   int    `json:"version"`
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	VCPUs     uint   `json:"vcpus"`
-	MemoryMiB uint64 `json:"memoryMiB"`
-	DiskGiB   uint64 `json:"diskGiB"`
-	ISO       string `json:"iso,omitempty"`
+	Version      int    `json:"version"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	VCPUs        uint   `json:"vcpus"`
+	MemoryMiB    uint64 `json:"memoryMiB"`
+	DiskGiB      uint64 `json:"diskGiB"`
+	ISO          string `json:"iso,omitempty"`
+	ISOSHA256    string `json:"isoSha256,omitempty"`
+	ISOTemporary bool   `json:"isoTemporary,omitempty"`
 }
 
 var (
-	validID        = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	validMediaName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,250}\.[iI][sS][oO]$`)
+	validID          = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	validMediaName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,250}\.[iI][sS][oO]$`)
+	validMediaDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 )
 
 func ValidID(id string) bool { return validID.MatchString(id) }
 
 func ValidMediaName(name string) bool { return validMediaName.MatchString(name) }
+
+func ValidMediaDigest(value string) bool { return validMediaDigest.MatchString(value) }
 
 func NewID() string {
 	var id [16]byte
@@ -61,7 +67,38 @@ func (d Definition) Validate() error {
 	if d.ISO != "" && !ValidMediaName(d.ISO) {
 		return errors.New("use a filename from the BBHyper ISO directory")
 	}
+	if d.ISOSHA256 != "" && (d.ISO == "" || !ValidMediaDigest(d.ISOSHA256)) {
+		return errors.New("invalid ISO SHA256")
+	}
+	if d.ISOTemporary && d.ISOSHA256 == "" {
+		return errors.New("a cached ISO requires a SHA256")
+	}
 	return nil
+}
+
+// ISOFile finds the attached media in its managed store.
+func (d Definition) ISOFile(directory string) (string, error) {
+	if d.ISO == "" {
+		return "", nil
+	}
+	if !ValidMediaName(d.ISO) || (d.ISOTemporary && !ValidMediaDigest(d.ISOSHA256)) {
+		return "", errors.New("invalid ISO reference")
+	}
+	name := d.ISO
+	if d.ISOTemporary {
+		directory = filepath.Join(directory, MediaCacheName)
+		info, err := os.Lstat(directory)
+		if err != nil || !info.IsDir() {
+			return "", errors.New("managed ISO cache is unavailable")
+		}
+		name = d.ISOSHA256 + ".iso"
+	}
+	path := filepath.Join(directory, name)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return "", errors.New("managed ISO is missing or is not a regular file")
+	}
+	return path, nil
 }
 
 func Save(dir string, d Definition) error {

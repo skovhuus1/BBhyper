@@ -32,7 +32,13 @@ type Result struct {
 	SHA256   string `json:"sha256"`
 	Verified bool   `json:"verified"`
 	Reused   bool   `json:"reused"`
+	Policy   string `json:"policy,omitempty"`
 }
+
+const (
+	Permanent = "PERMANENT"
+	Temporary = "TEMPORARY"
+)
 
 type Event struct {
 	Progress *Progress `json:"progress,omitempty"`
@@ -70,6 +76,83 @@ func (d *Downloader) Download(ctx context.Context, id string, input Request, rep
 		return Result{}, Error{Code: "host_busy"}
 	}
 	defer d.download.Unlock()
+	if request.Temporary {
+		return d.downloadTemporary(ctx, id, request, report)
+	}
+	if result, promoted := d.promoteCached(ctx, request); promoted {
+		return result, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	result, err := d.downloadInto(ctx, id, request, report)
+	if err == nil {
+		result.Policy = Permanent
+	}
+	return result, err
+}
+
+// Promote only a verified cache file. Its existing cache path remains usable by active guests.
+func (d *Downloader) promoteCached(ctx context.Context, request Request) (Result, bool) {
+	if request.SHA256 == "" {
+		return Result{}, false
+	}
+	root, err := os.OpenRoot(d.directory)
+	if err != nil {
+		return Result{}, false
+	}
+	defer root.Close()
+	if _, err := root.Lstat(request.Name); !errors.Is(err, os.ErrNotExist) {
+		return Result{}, false
+	}
+	cache, err := root.Lstat(compute.MediaCacheName)
+	if err != nil || !cache.IsDir() {
+		return Result{}, false
+	}
+	path := filepath.Join(compute.MediaCacheName, request.SHA256+".iso")
+	result, err := inspect(ctx, root, path, request.SHA256)
+	if err != nil || ctx.Err() != nil || root.Link(path, request.Name) != nil {
+		return Result{}, false
+	}
+	result.Name, result.Verified, result.Reused, result.Policy = request.Name, true, true, Permanent
+	return result, true
+}
+
+func (d *Downloader) downloadTemporary(ctx context.Context, id string, request Request, report func(Progress) error) (Result, error) {
+	root, err := os.OpenRoot(d.directory)
+	if err != nil {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	defer root.Close()
+	if result, err := inspect(ctx, root, request.Name, request.SHA256); err == nil {
+		result.Verified, result.Reused, result.Policy = true, true, Permanent
+		return result, nil
+	}
+	if ctx.Err() != nil {
+		return Result{}, ctx.Err()
+	}
+	if err := root.Mkdir(compute.MediaCacheName, 0755); err == nil {
+		if err := root.Chmod(compute.MediaCacheName, 0755); err != nil {
+			return Result{}, Error{Code: "iso_storage_unavailable"}
+		}
+	} else if !errors.Is(err, os.ErrExist) {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	info, err := root.Lstat(compute.MediaCacheName)
+	if err != nil || !info.IsDir() {
+		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	cache := Downloader{directory: filepath.Join(d.directory, compute.MediaCacheName), client: d.client}
+	content := request
+	content.Name = request.SHA256 + ".iso"
+	result, err := cache.downloadInto(ctx, id, content, report)
+	if err == nil {
+		result.Name, result.Policy = request.Name, Temporary
+	}
+	return result, err
+}
+
+func (d *Downloader) downloadInto(ctx context.Context, id string, request Request, report func(Progress) error) (Result, error) {
 	root, err := os.OpenRoot(d.directory)
 	if err != nil {
 		return Result{}, Error{Code: "iso_storage_unavailable"}

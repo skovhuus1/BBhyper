@@ -144,11 +144,12 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Signerede officielle Ubuntu- og Debian-lister verificeret. HTTPS-import og genbrug afprøvet på agent.",
+      "testStatus": "Signerede kilder, direkte HTTPS-import og genoptagelse af katalogbaseret VM-oprettelse verificeret.",
       "validationEvidence": [
         "Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.",
         "Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.",
-        "Lokal liveprøve verificerede signaturer og opslag af 12 tilgængelige amd64-medier fra Ubuntu 22.04, 24.04 og 26.04 LTS samt Debian 13."
+        "Lokal liveprøve verificerede signaturer og opslag af 12 tilgængelige amd64-medier fra Ubuntu 22.04, 24.04 og 26.04 LTS samt Debian 13.",
+        "Browserprøve valgte Ubuntu Server 24.04 i VM-guiden. Med en testagent fortsatte oprettelsen efter fejl uden et ekstra downloadtrin, og mediets checksum blev bevaret i jobhistorikken."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendt kilde, understøttet ISO-format og autoriseret destinationslager",

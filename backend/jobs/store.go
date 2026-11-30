@@ -22,20 +22,22 @@ var (
 )
 
 type Job struct {
-	ID             string          `json:"id"`
-	OrganizationID string          `json:"-"`
-	ActorID        string          `json:"actorId"`
-	HostID         string          `json:"hostId"`
-	Kind           string          `json:"kind"`
-	Request        json.RawMessage `json:"request"`
-	Status         string          `json:"status"`
-	Result         json.RawMessage `json:"result,omitempty"`
-	Progress       *media.Progress `json:"progress,omitempty"`
-	ErrorCode      string          `json:"errorCode,omitempty"`
-	Attempts       int             `json:"attempts"`
-	CreatedAt      time.Time       `json:"createdAt"`
-	StartedAt      *time.Time      `json:"startedAt,omitempty"`
-	FinishedAt     *time.Time      `json:"finishedAt,omitempty"`
+	ID                string          `json:"id"`
+	OrganizationID    string          `json:"-"`
+	ActorID           string          `json:"actorId"`
+	HostID            string          `json:"hostId"`
+	Kind              string          `json:"kind"`
+	Request           json.RawMessage `json:"request"`
+	Status            string          `json:"status"`
+	Result            json.RawMessage `json:"result,omitempty"`
+	Progress          *media.Progress `json:"progress,omitempty"`
+	Phase             string          `json:"phase,omitempty"`
+	InstallationMedia *media.Result   `json:"installationMedia,omitempty"`
+	ErrorCode         string          `json:"errorCode,omitempty"`
+	Attempts          int             `json:"attempts"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	StartedAt         *time.Time      `json:"startedAt,omitempty"`
+	FinishedAt        *time.Time      `json:"finishedAt,omitempty"`
 }
 
 type Event struct {
@@ -63,21 +65,22 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 }
 
 const (
-	CreateVM    = "vm.create"
-	DownloadISO = "iso.download"
+	CreateVM          = "vm.create"
+	CreateVMWithMedia = "vm.create-with-media"
+	DownloadISO       = "iso.download"
 )
 
 const columns = `id::text,organization_id::text,actor_id::text,host_id::text,kind,request,status,result,progress,error_code,
-	attempts,created_at,started_at,finished_at`
+	attempts,created_at,started_at,finished_at,phase,installation_media`
 
 func (j *Job) destinations() []any {
 	return []any{&j.ID, &j.OrganizationID, &j.ActorID, &j.HostID, &j.Kind, &j.Request, &j.Status, &j.Result, &j.Progress,
-		&j.ErrorCode, &j.Attempts, &j.CreatedAt, &j.StartedAt, &j.FinishedAt}
+		&j.ErrorCode, &j.Attempts, &j.CreatedAt, &j.StartedAt, &j.FinishedAt, &j.Phase, &j.InstallationMedia}
 }
 
 func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id string, request agent.VMRequest) (Job, error) {
 	request.Name = strings.TrimSpace(request.Name)
-	if !agent.ValidID(hostID) || request.Definition(id).Validate() != nil {
+	if !agent.ValidID(hostID) || request.ISOSHA256 != "" || request.ISOTemporary || request.Definition(id).Validate() != nil {
 		return Job{}, ErrInvalid
 	}
 	var job Job

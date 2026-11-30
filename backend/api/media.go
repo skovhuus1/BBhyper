@@ -75,13 +75,17 @@ func (s *Server) submitCatalogISOs(w http.ResponseWriter, r *http.Request) {
 	items := make([]jobs.ISOInput, 0, len(ids))
 	for _, item := range input.Items {
 		image := images[item.ImageID]
-		items = append(items, jobs.ISOInput{
-			ID: item.ID, Request: media.Request{URL: image.URL, Name: image.Filename, SHA256: image.SHA256, MiBPerSecond: input.MiBPerSecond},
-			Catalog: &jobs.CatalogOrigin{ID: image.ID, Product: image.Product, Version: image.Version, Signer: image.Signer},
-		})
+		items = append(items, catalogISO(item.ID, image, input.MiBPerSecond, false))
 	}
 	data, err := s.jobs.SubmitISOs(r.Context(), user, r.PathValue("id"), items)
 	s.replyISOJobs(w, data, err)
+}
+
+func catalogISO(id string, image catalog.Image, rate int64, temporary bool) jobs.ISOInput {
+	return jobs.ISOInput{
+		ID: id, Request: media.Request{URL: image.URL, Name: image.Filename, SHA256: image.SHA256, MiBPerSecond: rate, Temporary: temporary},
+		Catalog: &jobs.CatalogOrigin{ID: image.ID, Product: image.Product, Version: image.Version, Signer: image.Signer},
+	}
 }
 
 func (s *Server) replyISOJobs(w http.ResponseWriter, data []jobs.Job, err error) {

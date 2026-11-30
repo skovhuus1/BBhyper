@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
-	"regexp"
 	"strings"
 	"time"
 
@@ -20,6 +19,7 @@ type Request struct {
 	Name         string `json:"name"`
 	SHA256       string `json:"sha256,omitempty"`
 	MiBPerSecond int64  `json:"mibPerSecond,omitempty"`
+	Temporary    bool   `json:"temporary,omitempty"`
 }
 
 type Error struct {
@@ -28,9 +28,7 @@ type Error struct {
 
 func (e Error) Error() string { return e.Code }
 
-var checksum = regexp.MustCompile(`^[a-f0-9]{64}$`)
-
-func ValidChecksum(value string) bool { return checksum.MatchString(value) }
+func ValidChecksum(value string) bool { return compute.ValidMediaDigest(value) }
 
 func (r Request) Normalize() (Request, error) {
 	r.URL = strings.TrimSpace(r.URL)
@@ -43,7 +41,7 @@ func (r Request) Normalize() (Request, error) {
 		r.Name = path.Base(source.Path)
 	}
 	r.SHA256 = strings.ToLower(strings.TrimSpace(r.SHA256))
-	if !compute.ValidMediaName(r.Name) || (r.SHA256 != "" && !ValidChecksum(r.SHA256)) ||
+	if !compute.ValidMediaName(r.Name) || ((r.SHA256 != "" || r.Temporary) && !ValidChecksum(r.SHA256)) ||
 		r.MiBPerSecond < 0 || r.MiBPerSecond > 10000 {
 		return Request{}, Error{Code: "invalid_iso"}
 	}

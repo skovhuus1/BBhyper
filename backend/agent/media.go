@@ -113,6 +113,10 @@ func (c *Client) DownloadISO(ctx context.Context, agentID, id string, input medi
 				(input.SHA256 != "" && (!event.Result.Verified || event.Result.SHA256 != input.SHA256)) {
 				return media.Result{}, ErrProtocol
 			}
+			if (input.Temporary && event.Result.Policy != media.Temporary && event.Result.Policy != media.Permanent) ||
+				(!input.Temporary && event.Result.Policy != "" && event.Result.Policy != media.Permanent) {
+				return media.Result{}, ErrProtocol
+			}
 			return *event.Result, nil
 		case event.Progress != nil:
 			p := *event.Progress

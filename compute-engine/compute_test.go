@@ -3,8 +3,10 @@ package compute
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -40,7 +42,7 @@ func TestNativeQEMU(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_QEMU") != "1" {
 		t.Skip("run with BBHYPER_TEST_QEMU=1 on a Linux host with QEMU installed")
 	}
-	t.Run("TCG", func(t *testing.T) { testQEMULifecycle(t, "tcg") })
+	t.Run("TCG", func(t *testing.T) { testQEMUMedia(t, "tcg") })
 	t.Run("KVM", func(t *testing.T) {
 		device, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
 		if err != nil {
@@ -50,15 +52,35 @@ func TestNativeQEMU(t *testing.T) {
 			t.Skipf("the runner lacks access to /dev/kvm: %v", err)
 		}
 		device.Close()
-		testQEMULifecycle(t, "kvm")
+		testQEMUMedia(t, "kvm")
 	})
 }
 
-func testQEMULifecycle(t *testing.T, acceleration string) {
+func testQEMUMedia(t *testing.T, acceleration string) {
+	t.Run("library", func(t *testing.T) { testQEMULifecycle(t, acceleration, false) })
+	t.Run("catalog-cache", func(t *testing.T) { testQEMULifecycle(t, acceleration, true) })
+}
+
+func testQEMULifecycle(t *testing.T, acceleration string, temporary bool) {
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "qmp.sock")
 	machine := Definition{Version: Version, ID: NewID(), Name: "QMP smoke", VCPUs: 1, MemoryMiB: 192, DiskGiB: 1, ISO: "guest.iso"}
-	buildGuestISO(t, filepath.Join(dir, machine.ISO))
+	image := filepath.Join(dir, machine.ISO)
+	buildGuestISO(t, image)
+	if temporary {
+		bytes, err := os.ReadFile(image)
+		if err != nil {
+			t.Fatal(err)
+		}
+		machine.ISOSHA256, machine.ISOTemporary = fmt.Sprintf("%x", sha256.Sum256(bytes)), true
+		cache := filepath.Join(dir, MediaCacheName)
+		if err := os.Mkdir(cache, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(image, filepath.Join(cache, machine.ISOSHA256+".iso")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	stopped := make(chan error, 1)
 	go func() { stopped <- launch(ctx, machine, dir, dir, dir, acceleration) }()

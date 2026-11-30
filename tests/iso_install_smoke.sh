@@ -25,12 +25,16 @@ mkdir "$work/overlay"
 install -m 0755 "$tests/installer-late-check.sh" "$work/overlay/bbh-ci-install-check"
 install -m 0755 "$tests/installed-appliance.sh" "$work/overlay/bbh-ci-test"
 install -m 0600 "$tests/installer-preseed.cfg" "$work/overlay/preseed.cfg"
+mkdir "$work/guest-probe"
+as --32 -o "$work/serial-boot.o" "$tests/../compute-engine/testdata/serial-boot.S"
+objcopy -O binary -j .text "$work/serial-boot.o" "$work/guest-probe/boot.img"
+xorriso -as mkisofs -quiet -o "$work/overlay/bbh-ci-guest.iso" -b boot.img -no-emul-boot -boot-load-size 4 "$work/guest-probe"
 password=$(openssl rand -hex 32)
 hash=$(openssl passwd -6 -stdin <<< "$password")
 unset password
 printf 'd-i passwd/user-password-crypted password %s\n' "$hash" >> "$work/overlay/preseed.cfg"
 unset hash
-(cd -- "$work/overlay" && printf '%s\n' preseed.cfg bbh-ci-install-check bbh-ci-test | cpio --quiet -o -H newc | gzip -n) >> "$work/initrd"
+(cd -- "$work/overlay" && printf '%s\n' preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-guest.iso | cpio --quiet -o -H newc | gzip -n) >> "$work/initrd"
 qemu-img create -f qcow2 "$work/empty-system.qcow2" 14G >/dev/null
 
 acceleration=tcg
@@ -55,6 +59,7 @@ for ((waited=0; waited<240; waited+=2)); do
     if grep -Fq 'BBHYPER_INSTALLED_SMOKE_OK' "$work/installed.log" 2>/dev/null; then
         echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment, VM creation and restart checks."
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
+        grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"
         exit 0
     fi
     if ! kill -0 "$pid" 2>/dev/null; then

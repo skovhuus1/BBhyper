@@ -62,13 +62,9 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	var iso string
-	if d.ISO != "" {
-		iso = filepath.Join(media, d.ISO)
-		info, err := os.Lstat(iso)
-		if err != nil || !info.Mode().IsRegular() {
-			return errors.New("managed ISO is missing or is not a regular file")
-		}
+	iso, err := d.ISOFile(media)
+	if err != nil {
+		return err
 	}
 	disk := filepath.Join(state, "disk.qcow2")
 	if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {

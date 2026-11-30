@@ -24,6 +24,8 @@ Manuelle ISO-downloads kører som selvstændige job gennem samme motor. Den offe
 
 Management opdaterer OS-kataloget fra de udbydere, der er registreret i `backend/catalog/sources.json`. Kataloget verificerer SHA256-lister med de indbyggede udgivernøgler gennem `gpgv`. PostgreSQL bevarer sidste verificerede udvalg, når en kilde er utilgængelig. Bestillinger bruger katalog-id og fastfryser version, nøgleidentitet og SHA256 i opgaven. Selve ISO-filen hentes af destinationsagenten.
 
+En katalogbaseret VM-oprettelse journalfører hentning og oprettelse i samme persistente job. Agenten genbruger en checksumidentisk permanent ISO eller deler en fil under `.catalog` på destinationsværten. Jobbet gemmer den verificerede fil og dens opbevaring, før VM-definitionen oprettes. Ved genforsøg fortsætter oprettelsen med den samme reference. En permanent import kan beholde et verificeret cachemedie uden en ny overførsel, mens eksisterende VM-referencer fortsat virker.
+
 Tilsluttede noder er grupperet efter datacenter og klynge i inventaret. Kritisk klyngeejerskab og fencing hører til en separat etcd/Raft-baseret klyngemotor i milepæl 4. Dataflytning og HA afhænger af dens write-ownership og quorum.
 
 Appliance-bygget anvender Debian Installer og offline-filsystemet på det samme image. Systemd starter BBHypers services på det installerede system. Første oprettelse af en administrator registrerer den lokale node i samme databasetransaktion. Compose-installationen kan anvendes som isoleret udviklingsmiljø for management.

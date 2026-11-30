@@ -18,6 +18,7 @@ type Runtime struct {
 }
 
 type Capabilities struct {
+	CatalogVM bool     `json:"catalogVM,omitempty"`
 	ISOImport bool     `json:"isoImport,omitempty"`
 	VMCreate  bool     `json:"vmCreate,omitempty"`
 	ISOMedia  []string `json:"isoMedia,omitempty"`
@@ -28,16 +29,19 @@ type Capabilities struct {
 }
 
 type Resource struct {
-	Kind        string   `json:"kind"`
-	ExternalID  string   `json:"externalId"`
-	Name        string   `json:"name"`
-	Node        string   `json:"node,omitempty"`
-	Status      string   `json:"status"`
-	CPUCapacity *float64 `json:"cpuCapacity,omitempty"`
-	MemoryBytes *int64   `json:"memoryBytes,omitempty"`
-	TotalMemory *int64   `json:"totalMemory,omitempty"`
-	DiskBytes   *int64   `json:"diskBytes,omitempty"`
-	TotalDisk   *int64   `json:"totalDisk,omitempty"`
+	Kind         string   `json:"kind"`
+	ExternalID   string   `json:"externalId"`
+	Name         string   `json:"name"`
+	Node         string   `json:"node,omitempty"`
+	Status       string   `json:"status"`
+	CPUCapacity  *float64 `json:"cpuCapacity,omitempty"`
+	MemoryBytes  *int64   `json:"memoryBytes,omitempty"`
+	TotalMemory  *int64   `json:"totalMemory,omitempty"`
+	DiskBytes    *int64   `json:"diskBytes,omitempty"`
+	TotalDisk    *int64   `json:"totalDisk,omitempty"`
+	ISO          string   `json:"iso,omitempty"`
+	ISOSHA256    string   `json:"isoSha256,omitempty"`
+	ISOTemporary bool     `json:"isoTemporary,omitempty"`
 }
 
 type Snapshot struct {
@@ -74,6 +78,9 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMCreate && !s.Capabilities.QEMU.Available {
 		return ErrProtocol
 	}
+	if s.Capabilities.CatalogVM && (!s.Capabilities.VMCreate || !s.Capabilities.ISOImport) {
+		return ErrProtocol
+	}
 	if len(s.Capabilities.ISOMedia) > 0 && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
@@ -95,6 +102,11 @@ func (s Snapshot) Validate() error {
 		if !validLabel(r.Name, 255) || !validLabel(r.ExternalID, 300) || r.Node != s.Hostname ||
 			invalidSize(r.MemoryBytes, r.TotalMemory) || invalidSize(r.DiskBytes, r.TotalDisk) ||
 			(r.CPUCapacity != nil && *r.CPUCapacity <= 0) {
+			return ErrProtocol
+		}
+		if (r.ISO != "" && (r.Kind != "vm" || !compute.ValidMediaName(r.ISO))) ||
+			(r.ISOSHA256 != "" && (r.ISO == "" || !compute.ValidMediaDigest(r.ISOSHA256))) ||
+			(r.ISOTemporary && r.ISOSHA256 == "") {
 			return ErrProtocol
 		}
 		key := r.Kind + "/" + r.ExternalID

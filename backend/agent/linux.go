@@ -58,6 +58,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	result.Capabilities.ISOImport = storage.runtime.Available && directoryWritable(compute.MediaDir)
+	result.Capabilities.CatalogVM = result.Capabilities.VMCreate && result.Capabilities.ISOImport
 	if qemu.runtime.Available {
 		result.Capabilities.ISOMedia = listISOMedia()
 	}
@@ -121,6 +122,7 @@ func readQEMU(ctx context.Context, hostname string) observations {
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: domainState(state.State),
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
+			ISO: machine.ISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
 		})
 	}
 	return result

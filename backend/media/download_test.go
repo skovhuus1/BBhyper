@@ -91,6 +91,68 @@ func TestDownloadRejectsChecksumMismatch(t *testing.T) {
 	}
 }
 
+func TestTemporaryDownloadPreservesLibraryAndSharesCache(t *testing.T) {
+	image := make([]byte, 20*2048)
+	copy(image[16*2048+1:], "CD001")
+	sum := fmt.Sprintf("%x", sha256.Sum256(image))
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write(image)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	old := slices.Clone(image)
+	old[0] = 1
+	library := filepath.Join(dir, "test.iso")
+	if err := os.WriteFile(library, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pipeline := testDownloader(t, dir, server)
+	request := Request{URL: "https://mirror.example.test/test.iso", SHA256: sum, Temporary: true}
+	report := func(Progress) error { return nil }
+	result, err := pipeline.Download(t.Context(), compute.NewID(), request, report)
+	if err != nil || !result.Verified || result.Reused || result.Policy != Temporary || result.Name != "test.iso" {
+		t.Fatalf("cached download: %v, %v", result, err)
+	}
+	cache := filepath.Join(dir, compute.MediaCacheName, sum+".iso")
+	got, err := os.ReadFile(cache)
+	if err != nil || !bytes.Equal(got, image) {
+		t.Fatalf("cache does not contain expected image: %v", err)
+	}
+	got, err = os.ReadFile(library)
+	if err != nil || !bytes.Equal(got, old) {
+		t.Fatalf("previous library file has changed: %v", err)
+	}
+	result, err = pipeline.Download(t.Context(), compute.NewID(), request, report)
+	if err != nil || !result.Reused || result.Policy != Temporary || requests.Load() != 1 {
+		t.Fatalf("new VM did not share existing cache: %v, %v", result, err)
+	}
+	keep := request
+	keep.Name, keep.Temporary = "kept.iso", false
+	result, err = pipeline.Download(t.Context(), compute.NewID(), keep, report)
+	if err != nil || !result.Reused || result.Policy != Permanent || requests.Load() != 1 {
+		t.Fatalf("cached image was not kept without a second transfer: %v, %v", result, err)
+	}
+	first, err := os.Stat(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.Stat(filepath.Join(dir, keep.Name))
+	if err != nil || !os.SameFile(first, second) {
+		t.Fatalf("permanent import did not preserve the active cache file: %v", err)
+	}
+	// A matching library image can be mounted without creating another cached file.
+	request.Name = "verified.iso"
+	if err := os.WriteFile(filepath.Join(dir, request.Name), image, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err = pipeline.Download(t.Context(), compute.NewID(), request, report)
+	if err != nil || !result.Reused || result.Policy != Permanent || requests.Load() != 1 {
+		t.Fatalf("matching library image was not reused: %v, %v", result, err)
+	}
+}
+
 func TestPublicDownloadScope(t *testing.T) {
 	for _, address := range []string{"127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "::ffff:192.168.1.1", "fd00::1"} {
 		if publicIP(netip.MustParseAddr(address)) {

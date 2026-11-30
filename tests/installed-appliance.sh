@@ -47,27 +47,64 @@ fi
 printf '{"id":"%s","name":"CI VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":%s}' "$vm" "$start" > "$temp/vm"
 create() {
     request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
-        --data-binary "@$temp/vm" "$origin/api/v1/hosts/$host/vms"
+        --data-binary "@$1" "$origin/api/v1/hosts/$host/vms"
 }
-create > "$temp/accepted"
+create "$temp/vm" > "$temp/accepted"
 grep -q "\"id\":\"$vm\"" "$temp/accepted"
-create > "$temp/replay"
+create "$temp/vm" > "$temp/replay"
 grep -q "\"id\":\"$vm\"" "$temp/replay"
-for ((waited=0; waited<50; waited++)); do
-    request -b "$cookiejar" "$origin/api/v1/jobs/$vm" > "$temp/job"
-    if grep -q '"status":"completed"' "$temp/job"; then
-        break
-    fi
-    if grep -Eq '"status":"(failed|recovery_required)"' "$temp/job"; then
-        cat "$temp/job" >&2
-        exit 1
-    fi
-    sleep 1
-done
+wait_job() {
+    local id=$1 output=$2
+    for ((waited=0; waited<50; waited++)); do
+        request -b "$cookiejar" "$origin/api/v1/jobs/$id" > "$output"
+        if grep -q '"status":"completed"' "$output"; then
+            return 0
+        fi
+        if grep -Eq '"status":"(failed|recovery_required)"' "$output"; then
+            break
+        fi
+        sleep 1
+    done
+    cat "$output" >&2
+    return 1
+}
+wait_job "$vm" "$temp/job"
 grep -q "\"result\":{\"id\":\"$vm\",\"state\":\"$expected\"}" "$temp/job"
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-vm"
 grep -q "\"externalId\":\"$vm\"" "$temp/with-vm"
 test -f "/etc/bbhyper/vms/$vm.json"
+
+# Seed a local probe and a synthetic catalog row inside the offline test appliance.
+probe=/usr/lib/bbhyper/bbh-ci-guest.iso
+digest=$(sha256sum "$probe")
+digest=${digest%% *}
+probe_name=ubuntu-24.04.99-live-server-amd64.iso
+image_id=$(printf '%s\n%s\n%s' ubuntu-24.04 "$probe_name" "$digest" | sha256sum)
+image_id=${image_id%% *}
+cache=/var/lib/bbhyper/content/iso/.catalog
+install -d -m 0755 "$cache"
+install -m 0644 "$probe" "$cache/$digest.iso"
+runuser -u postgres -- psql --no-password --set=ON_ERROR_STOP=1 --dbname=bbhyper \
+    --set=image_id="$image_id" --set=digest="$digest" --set=filename="$probe_name" <<'SQL'
+INSERT INTO os_catalog_sources (id, verified_at) VALUES ('ubuntu-24.04', now());
+INSERT INTO os_catalog_images (id, source_id, image)
+VALUES (:'image_id', 'ubuntu-24.04', jsonb_build_object(
+  'id', :'image_id', 'sourceId', 'ubuntu-24.04', 'product', 'Ubuntu Server',
+  'version', '24.04.99', 'architecture', 'amd64', 'filename', :'filename',
+  'url', 'https://releases.ubuntu.com/noble/' || :'filename', 'sha256', :'digest',
+  'signer', '843938DF228D22F7B3742BC0D94AA3F0EFE21092', 'standardUntil', '2029-05')
+);
+SQL
+catalog_vm=5d109c94-f00c-4c85-8e27-23f50d752d5b
+printf '{"id":"%s","name":"CI catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":%s,"catalogImageId":"%s"}' \
+    "$catalog_vm" "$start" "$image_id" > "$temp/catalog-vm"
+create "$temp/catalog-vm" > "$temp/catalog-accepted"
+wait_job "$catalog_vm" "$temp/catalog-job"
+grep -q "\"result\":{\"id\":\"$catalog_vm\",\"state\":\"$expected\"}" "$temp/catalog-job"
+grep -q '"reused":true' "$temp/catalog-job"
+grep -q '"policy":"TEMPORARY"' "$temp/catalog-job"
+grep -q '"isoTemporary": true' "/etc/bbhyper/vms/$catalog_vm.json"
+grep -q "\"isoSha256\": \"$digest\"" "/etc/bbhyper/vms/$catalog_vm.json"
 
 systemctl restart bbh-manager.service
 for ((waited=0; waited<30; waited++)); do
@@ -83,6 +120,8 @@ grep -q "\"result\":{\"id\":\"$vm\",\"state\":\"$expected\"}" "$temp/recovered"
 grep -q '"events":\[{"status":"queued"' "$temp/recovered"
 if [[ $start == true ]]; then
     /usr/lib/bbhyper/bbhyper-compute status "$vm" | grep -q '"running":true'
+    /usr/lib/bbhyper/bbhyper-compute status "$catalog_vm" | grep -q '"running":true'
 fi
 printf '\nBBHYPER_VM_JOB_OK state=%s\n' "$expected"
+printf 'BBHYPER_CATALOG_VM_OK state=%s\n' "$expected"
 printf '\nBBHYPER_INSTALLED_SMOKE_OK\n'

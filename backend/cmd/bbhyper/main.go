@@ -92,6 +92,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
+	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVMWithMedia) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {
 		stopPolling()

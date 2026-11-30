@@ -24,6 +24,7 @@ export interface Host {
     kvmDevice: boolean;
     vmCreate?: boolean;
     isoImport?: boolean;
+    catalogVM?: boolean;
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
@@ -48,6 +49,9 @@ export interface Resource {
   totalMemory?: number;
   diskBytes?: number;
   totalDisk?: number;
+  iso?: string;
+  isoSha256?: string;
+  isoTemporary?: boolean;
 }
 
 export interface Inventory {
@@ -61,6 +65,8 @@ export interface VMRequest {
   memoryMiB: number;
   diskGiB: number;
   iso?: string;
+  catalogImageId?: string;
+  keepISO?: boolean;
   start: boolean;
 }
 
@@ -79,11 +85,39 @@ export interface VMJob extends JobBase {
   result?: { id: string; state: string };
 }
 
+export interface ISORequest {
+  name: string;
+  source: string;
+  sha256?: string;
+  temporary?: boolean;
+  catalog?: { id: string; product: string; version: string; signer: string };
+}
+
+export interface ISOResult {
+  name: string;
+  bytes: number;
+  sha256: string;
+  verified: boolean;
+  reused: boolean;
+  policy?: "TEMPORARY" | "PERMANENT";
+}
+
+export type ISOProgress = { bytes: number; total?: number; bytesPerSecond?: number };
+
 export interface ISOJob extends JobBase {
   kind: "iso.download";
-  request: { name: string; source: string; sha256?: string; catalog?: { id: string; product: string; version: string; signer: string } };
-  result?: { name: string; bytes: number; sha256: string; verified: boolean; reused: boolean };
-  progress?: { bytes: number; total?: number; bytesPerSecond?: number };
+  request: ISORequest;
+  result?: ISOResult;
+  progress?: ISOProgress;
+}
+
+export interface CatalogVMJob extends JobBase {
+  kind: "vm.create-with-media";
+  request: VMRequest & { installation: ISORequest };
+  phase?: "downloading" | "creating";
+  installationMedia?: ISOResult;
+  progress?: ISOProgress;
+  result?: VMJob["result"];
 }
 
 export interface CatalogImage {
@@ -111,7 +145,7 @@ export interface CatalogSnapshot {
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
-export type Job = VMJob | ISOJob;
+export type Job = VMJob | CatalogVMJob | ISOJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

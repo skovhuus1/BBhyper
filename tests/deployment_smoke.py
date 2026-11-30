@@ -123,6 +123,10 @@ if args.expect_local_node:
     unknown, _ = request("/api/v1/hosts/" + node["id"] + "/isos/catalog", 404, csrf=session["csrfToken"],
                          body={"items": [{"id": str(uuid.uuid4()), "imageId": "0"*64}]})
     assert unknown["code"] == "catalog_image_missing"
+    bad_reference = {"id": str(uuid.uuid4()), "name": "Untrusted reference", "vcpus": 1, "memoryMiB": 128, "diskGiB": 1,
+                     "iso": "file.iso", "isoSha256": "0"*64, "isoTemporary": True}
+    rejected, _ = request("/api/v1/hosts/" + node["id"] + "/vms", 400, csrf=session["csrfToken"], body=bad_reference)
+    assert rejected["code"] == "invalid_vm"
     if args.expect_vm_unsupported:
         vm = {"id": str(uuid.uuid4()), "name": "CI guest", "vcpus": 1, "memoryMiB": 128, "diskGiB": 1, "start": False}
         path = "/api/v1/hosts/" + node["id"] + "/vms"

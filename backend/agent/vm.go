@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -12,18 +11,21 @@ import (
 )
 
 type VMRequest struct {
-	Name      string `json:"name"`
-	VCPUs     uint   `json:"vcpus"`
-	MemoryMiB uint64 `json:"memoryMiB"`
-	DiskGiB   uint64 `json:"diskGiB"`
-	ISO       string `json:"iso,omitempty"`
-	Start     bool   `json:"start"`
+	Name         string `json:"name"`
+	VCPUs        uint   `json:"vcpus"`
+	MemoryMiB    uint64 `json:"memoryMiB"`
+	DiskGiB      uint64 `json:"diskGiB"`
+	ISO          string `json:"iso,omitempty"`
+	ISOSHA256    string `json:"isoSha256,omitempty"`
+	ISOTemporary bool   `json:"isoTemporary,omitempty"`
+	Start        bool   `json:"start"`
 }
 
 func (request VMRequest) Definition(id string) compute.Definition {
 	return compute.Definition{
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO,
+		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary,
 	}
 }
 
@@ -53,11 +55,8 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	if machine.VCPUs > uint(runtime.NumCPU()) || (total != nil && machine.MemoryMiB > uint64(*total)>>20) {
 		return VMResult{}, VMError{"vm_capacity"}
 	}
-	if machine.ISO != "" {
-		info, err := os.Lstat(filepath.Join(compute.MediaDir, machine.ISO))
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return VMResult{}, VMError{"vm_iso_missing"}
-		}
+	if _, err := machine.ISOFile(compute.MediaDir); err != nil {
+		return VMResult{}, VMError{"vm_iso_missing"}
 	}
 	if request.Start {
 		device, err := os.Stat("/dev/kvm")

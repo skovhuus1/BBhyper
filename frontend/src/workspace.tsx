@@ -440,6 +440,10 @@ function ResourceDetails({ resource, host, t, language, onHost }: {
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
+      {resource.kind === "vm" && resource.iso && <><dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.iso}</dd></>}
+      {resource.kind === "vm" && resource.isoSha256 && <><dt>SHA256</dt><dd className="mono digest">{resource.isoSha256}</dd></>}
+      {resource.kind === "vm" && resource.isoSha256 && <><dt>{t("ISO-opbevaring", "ISO retention")}</dt>
+        <dd>{resource.isoTemporary ? t("Midlertidig", "Temporary") : t("Permanent", "Permanent")}</dd></>}
       {resource.node && <><dt>{t("Værtsnavn", "Hostname")}</dt><dd>{resource.node}</dd></>}
       {host && <><dt>{t("Datacenter", "Datacenter")}</dt><dd>{host.datacenter}</dd></>}
       {host?.cluster && <><dt>{t("Klynge", "Cluster")}</dt><dd>{host.cluster}</dd></>}

@@ -3,6 +3,8 @@ set -euo pipefail
 
 image=$(realpath -- "$1")
 test -s "$image"
+tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
+source "$tests/boot-media.sh"
 work=$(mktemp -d)
 pid=
 cleanup() {
@@ -10,17 +12,13 @@ cleanup() {
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
     fi
+    close_media "$work"
 }
 trap cleanup EXIT
 
-iso_entry() {
-    xorriso -indev "$image" -find /live -type f -name "$1" -exec echo 2>/dev/null |
-        sed -n "s|^'\(/live/[^']*\)'$|\1|p"
-}
-kernel=$(iso_entry 'vmlinuz*')
-initrd=$(iso_entry 'initrd*')
-[[ $kernel == /live/* && $initrd == /live/* && $kernel != *$'\n'* && $initrd != *$'\n'* ]]
-xorriso -osirrox on -indev "$image" -extract "$kernel" "$work/vmlinuz" -extract "$initrd" "$work/initrd"
+mount_media "$image" "$work/media"
+kernel=$(one_media_file "$work/media/live" 'vmlinuz*')
+initrd=$(one_media_file "$work/media/live" 'initrd*')
 
 acceleration=tcg
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
@@ -28,7 +26,7 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
 fi
 qemu-system-x86_64 -machine q35 -accel "$acceleration" -m 1792 -smp 2 \
     -nic none -display none -monitor none -serial "file:$work/serial.txt" -no-reboot \
-    -cdrom "$image" -kernel "$work/vmlinuz" -initrd "$work/initrd" \
+    -cdrom "$image" -kernel "$kernel" -initrd "$initrd" \
     -append 'boot=live console=ttyS0,115200' &
 pid=$!
 for ((waited=0; waited<240; waited+=2)); do

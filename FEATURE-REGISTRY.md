@@ -8,11 +8,12 @@ Kompatibilitetskrav angiver forudsætninger. Versionsstøtte og verifikationsbev
 Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clusters og datacentre.
 
 - Implementering — In development
-- Test — Not tested
+- Test — Én lokal node verificeret.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, BBHyper Universal Backup Engine
 - Kompatibilitet — BBHyper-værter og understøttede agentversioner
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/2)
+- Verifikationsbevis — CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.
 
 **Acceptkriterier**
 
@@ -23,11 +24,12 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 Native virtualisering af Windows og Linux.
 
 - Implementering — In development
-- Test — Not tested
+- Test — QEMU og QMP afprøvet med TCG og KVM.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/3)
+- Verifikationsbevis — CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.
 
 **Acceptkriterier**
 
@@ -38,11 +40,12 @@ Native virtualisering af Windows og Linux.
 Native systemcontainere med egen lifecycle management.
 
 - Implementering — In development
-- Test — Not tested
+- Test — Testet LXC-statusfortolkning.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-navnerum, cgroups v2 samt LXC og liblxc
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/4)
+- Verifikationsbevis — Go-tests dækker statusserne running, stopped og frozen fra LXC-inventaret.
 
 **Acceptkriterier**
 
@@ -713,11 +716,12 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — Not tested
+- Test — ISO-byg og checksum verificeret.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/49)
+- Verifikationsbevis — CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256.
 
 **Acceptkriterier**
 
@@ -1223,11 +1227,12 @@ OpenID Connect, TOTP og WebAuthn.
 Granulære adgangsrettigheder.
 
 - Implementering — In development
-- Test — Not tested
+- Test — Afgrænset adgangs- og sessionstest bestået.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Organisationer, ressourcetræ og versioneret rettighedsmodel
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/83)
+- Verifikationsbevis — CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS.
 
 **Acceptkriterier**
 

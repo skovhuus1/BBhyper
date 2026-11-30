@@ -22,8 +22,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "testStatus": "Én lokal node verificeret.",
+      "validationEvidence": [
+        "CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "BBHyper-værter og understøttede agentversioner",
       "acceptanceCriteria": [
@@ -50,8 +52,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "testStatus": "QEMU og QMP afprøvet med TCG og KVM.",
+      "validationEvidence": [
+        "CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Linux-vært med KVM og QEMU samt understøttede gæstedrivere",
       "acceptanceCriteria": [
@@ -78,8 +82,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "testStatus": "Testet LXC-statusfortolkning.",
+      "validationEvidence": [
+        "Go-tests dækker statusserne running, stopped og frozen fra LXC-inventaret."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Linux-navnerum, cgroups v2 samt LXC og liblxc",
       "acceptanceCriteria": [
@@ -1329,8 +1335,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "testStatus": "ISO-byg og checksum verificeret.",
+      "validationEvidence": [
+        "CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibel Debian Stable eller tom server med PXE eller BMC",
       "acceptanceCriteria": [
@@ -2267,8 +2275,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "testStatus": "Afgrænset adgangs- og sessionstest bestået.",
+      "validationEvidence": [
+        "CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Organisationer, ressourcetræ og versioneret rettighedsmodel",
       "acceptanceCriteria": [

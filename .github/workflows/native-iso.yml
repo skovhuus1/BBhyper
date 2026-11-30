@@ -28,6 +28,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends cpio qemu-system-x86 qemu-utils xorriso
           sudo env BBHYPER_TEST_QEMU=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeQEMU$'
       - name: Byg det samlede offline-image
+        id: iso-build
         run: |
           mkdir -p .bbhyper-build/image
           docker build -f iso-builder/Dockerfile -t bbhyper-iso-builder .
@@ -43,6 +44,7 @@ jobs:
       - name: Installér offline på en tom testdisk
         run: sudo bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.iso-build.outcome == 'success'
         with:
           name: BBHyper-amd64-development
           path: .bbhyper-build/image/

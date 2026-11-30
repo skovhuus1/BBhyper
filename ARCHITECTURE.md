@@ -10,6 +10,7 @@ BBHyper kører som en Debian Stable-baseret appliance. Samme image installeres p
 | Compute | `compute-engine`, `backend/cmd/bbhyper-compute` | Versionerede VM-definitioner, kontrolleret QCOW2-oprettelse, QEMU-launch og QMP på afgrænset UNIX-socket |
 | Nodeagent | `backend/agent` | Værts-, QMP-, LXC- og lagerobservationer over mTLS |
 | Management | `backend/api`, `backend/auth`, `backend/inventory` | REST, opstart af første administrator, sessions, rettigheder og overvågning |
+| Releaseintegritet | `update-engine`, `backend/cmd/bbhyper-release` | Versionsformat, Ed25519-manifest og offline-verifikation af releasefiler |
 | Persistens | `migrations` | PostgreSQL, krypterede credential-referencer, inventar og revisionshændelser |
 | Web | `frontend` | Driftsoverblik, ressourcetræ, værtstilknytning og kravregister |
 

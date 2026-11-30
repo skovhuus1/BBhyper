@@ -10,6 +10,7 @@
 | QEMU | `BBHYPER_TEST_QEMU=1 go test -v ./compute-engine -run TestNativeQEMU` på Linux | Faktisk QEMU-proces, diskoprettelse, pause og genoptagelse. KVM-delen afhænger af en tilgængelig KVM-enhed |
 | Image | GitHub Actions `native-iso` | Build fra Debian, BIOS- og EFI-bootposter samt start af det byggede system til konsollen uden netværk |
 | Installeret appliance | `tests/iso_install_smoke.sh` | Offline-installation på en tom QEMU-testdisk, første login, lokal node og genstart af management |
+| Releaseintegritet | `go test ./update-engine` og `bbhyper-release verify` | Gyldig Ed25519-signatur, ændret manifest og ændrede pakkechecksums |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
@@ -20,3 +21,5 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - Commit `ba0b530` bestod samme QEMU-test med både TCG og KVM. Debian-bygget producerede ISO med BIOS- og EFI-bootposter og bestod checksumkontrollen. Det forsøg stoppede under opslagsfasen i bootprøven. [ISO-byg og KVM-test](https://github.com/skovhuus1/BBhyper/actions/runs/46516600518)
 - Lokal analyse med `govulncheck v1.10.0` fandt ingen sårbare symboler eller pakker i den analyserede Linux-kode. Analysen rapporterede 18 sårbarheder i refererede moduler uden påvist kald fra BBHyper. `npm audit --omit=dev` rapporterede 0 sårbarheder for produktionsafhængigheder.
 - Efter opdatering af Vite og esbuild rapporterede `npm audit` 0 kendte sårbarheder i webprojektets afhængigheder.
+- Commit `7900be2` bestod CI-jobbene for Go og web. Den tilhørende Linux-driftsprøve bekræftede, at første login kan gennemføres efter et afvist opsætningsforsøg, hvor den lokale agent var nede. [Kodetest og sikkerhed](https://github.com/skovhuus1/BBhyper/actions/runs/46520621854) [Driftsprøve med genforsøg](https://github.com/skovhuus1/BBhyper/actions/runs/46520621502)
+- `bbhyper-release` signerede og verificerede en lokal testpakke med en midlertidig Ed25519-nøgle. En efterfølgende ændring af pakkefilen blev afvist.

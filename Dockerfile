@@ -5,12 +5,14 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY backend ./backend
 COPY compute-engine ./compute-engine
+COPY update-engine ./update-engine
 COPY migrations ./migrations
 COPY docs/specifikation.md ./docs/specifikation.md
 RUN go test ./... \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper ./backend/cmd/bbhyper \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-agent ./backend/cmd/bbhyper-agent \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-compute ./backend/cmd/bbhyper-compute \
+    && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-release ./backend/cmd/bbhyper-release \
     && CGO_ENABLED=0 go test -c -o /build/bbhyper-qemu.test ./compute-engine
 
 FROM scratch AS agent-artifact

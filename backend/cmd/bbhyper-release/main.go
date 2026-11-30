@@ -1,0 +1,165 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"virtualization-platform/update-engine"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: bbhyper-release <manifest|sign|verify>")
+	}
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	switch args[0] {
+	case "manifest":
+		dir := flags.String("directory", ".", "Directory holding the release artifacts")
+		version := flags.String("version", "", "Semantic version")
+		channel := flags.String("channel", "development", "Release channel")
+		commit := flags.String("commit", "", "Git commit")
+		if err := parseFlags(flags, args[1:]); err != nil {
+			return err
+		}
+		root, err := os.OpenRoot(*dir)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		manifest, err := update.CreateManifest(root, *version, *channel, *commit)
+		if err != nil {
+			return err
+		}
+		encoder := json.NewEncoder(os.Stdout)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(manifest)
+	case "sign":
+		manifest := flags.String("manifest", "release-manifest.json", "Manifest file")
+		key := flags.String("private-key", "", "Ed25519 PKCS#8 private key")
+		if err := parseFlags(flags, args[1:]); err != nil {
+			return err
+		}
+		payload, err := smallFile(*manifest)
+		if err != nil {
+			return err
+		}
+		if _, err := update.Parse(payload); err != nil {
+			return err
+		}
+		der, err := keyBytes(*key, "PRIVATE KEY")
+		if err != nil {
+			return err
+		}
+		defer clear(der)
+		rawKey, err := x509.ParsePKCS8PrivateKey(der)
+		privateKey, ok := rawKey.(ed25519.PrivateKey)
+		if err != nil || !ok {
+			return errors.New("the private key must be Ed25519")
+		}
+		defer clear(privateKey)
+		_, err = fmt.Fprintln(os.Stdout, base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, payload)))
+		return err
+	case "verify":
+		manifest := flags.String("manifest", "release-manifest.json", "Manifest file")
+		signature := flags.String("signature", "release-manifest.sig", "Signature file")
+		key := flags.String("public-key", "", "Trusted Ed25519 public key")
+		dir := flags.String("directory", ".", "Directory holding the release artifacts")
+		if err := parseFlags(flags, args[1:]); err != nil {
+			return err
+		}
+		return verify(*manifest, *signature, *key, *dir)
+	default:
+		return errors.New("unknown release command")
+	}
+}
+
+func verify(manifest, signature, key, directory string) error {
+	body, err := smallFile(manifest)
+	if err != nil {
+		return err
+	}
+	sigBody, err := smallFile(signature)
+	if err != nil {
+		return err
+	}
+	decoded, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(string(sigBody)))
+	if err != nil {
+		return errors.New("invalid release signature format")
+	}
+	der, err := keyBytes(key, "PUBLIC KEY")
+	if err != nil {
+		return err
+	}
+	rawKey, err := x509.ParsePKIXPublicKey(der)
+	public, ok := rawKey.(ed25519.PublicKey)
+	if err != nil || !ok {
+		return errors.New("the public key must be Ed25519")
+	}
+	release, err := update.VerifyManifest(body, decoded, public)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := release.VerifyArtifacts(root); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(os.Stdout, "Verified BBHyper %s (%s)\n", release.Version, release.Channel)
+	return err
+}
+
+func parseFlags(flags *flag.FlagSet, args []string) error {
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unexpected release arguments")
+	}
+	return nil
+}
+
+func keyBytes(path, tag string) ([]byte, error) {
+	body, err := smallFile(path)
+	if err != nil {
+		return nil, errors.New("could not load the release key")
+	}
+	defer clear(body)
+	block, remaining := pem.Decode(body)
+	if block == nil || block.Type != tag || strings.TrimSpace(string(remaining)) != "" {
+		return nil, errors.New("invalid release key PEM")
+	}
+	return block.Bytes, nil
+}
+
+func smallFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	const limit = 128 * 1024
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err == nil && (len(data) == 0 || len(data) > limit) {
+		err = errors.New("invalid release metadata file size")
+	}
+	return data, err
+}

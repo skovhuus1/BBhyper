@@ -9,7 +9,7 @@ fi
 root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 appliance=$(realpath -- "$1")
 output=$(realpath -m -- "$2")
-for file in bbhyper bbhyper-agent bbhyper-compute web/index.html; do
+for file in bbhyper bbhyper-agent bbhyper-compute bbhyper-release web/index.html; do
     test -s "$appliance/$file"
 done
 
@@ -34,7 +34,7 @@ lb config \
 install -d config/includes.chroot/usr/lib/bbhyper config/includes.chroot/usr/share/bbhyper/web config/hooks/normal
 cp -a -- "$root/host-os/rootfs/." config/includes.chroot/
 cp -a -- "$appliance/web/." config/includes.chroot/usr/share/bbhyper/web/
-for file in bbhyper bbhyper-agent bbhyper-compute; do
+for file in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
     install -m 0755 "$appliance/$file" "config/includes.chroot/usr/lib/bbhyper/$file"
 done
 chmod 0755 config/includes.chroot/usr/lib/bbhyper/bbhyper-*

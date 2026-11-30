@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - name: Kontrollér formatering og Go-moduler
         run: |
-          unformatted=$(gofmt -l backend compute-engine migrations)
+          unformatted=$(gofmt -l backend compute-engine update-engine migrations)
           if [ -n "$unformatted" ]; then
             printf '%s\n' "$unformatted"
             exit 1

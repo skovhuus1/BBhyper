@@ -13,3 +13,17 @@ npm run build
 ```
 
 Versionsnumre følger SemVer. Release workflows skal reproducere det versionsbundne installationsimage, opdateringspakke og manifest, og produktionsudgivelse skal have godkendelse i GitHub.
+
+## Signering og offline-verifikation
+
+Udviklingsværktøjet `bbhyper-release` danner manifestet ud fra `BBHyper-amd64.iso`, `bbhyper-update-amd64.tar.zst` og `SBOM.json`. Det signerer de præcise manifestbytes med Ed25519. Verifikatoren bruger den betroede offentlige nøgle, filstørrelserne og de underskrevne SHA256-værdier.
+
+```bash
+bbhyper-release manifest --version 0.1.0-dev.1 --channel development \
+  --commit "$(git rev-parse HEAD)" --directory release > release/release-manifest.json
+bbhyper-release sign --manifest release/release-manifest.json \
+  --private-key /secure/release-key.pem > release/release-manifest.sig
+bbhyper-release verify --manifest release/release-manifest.json \
+  --signature release/release-manifest.sig --directory release \
+  --public-key /trusted/bbhyper-release.pem
+```

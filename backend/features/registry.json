@@ -1,0 +1,2264 @@
+{
+  "schemaVersion": 1,
+  "specificationSHA256": "a9c19833ecf8db13508efab0732dfa7ffd06955a41d9c74d1b07a47d4be019e6",
+  "features": [
+    {
+      "id": "001",
+      "name": "Fælles webpanel",
+      "requirement": "**Fælles webpanel:** Registrer og administrer alle PVE-, PDM- og PBS-instanser på tværs af lokationer. Automatisk discovery af ressourcer efter godkendt tilslutning.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs",
+        "PBS"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "002",
+      "name": "KVM-VM'er",
+      "requirement": "**KVM:** Oprettelse, redigering, start, stop, genstart, suspendering og sletning af Windows- og Linux-VM'er.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "003",
+      "name": "LXC-containere",
+      "requirement": "**LXC:** Komplet administration af privilegerede og uprivilegerede containere.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "004",
+      "name": "Skabeloner og kloner",
+      "requirement": "**Templates:** Oprettelse af skabeloner, linked clones, full clones og masseudrulning.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "005",
+      "name": "ISO- og Content Library",
+      "requirement": "**ISO Library:** Centralt ISO-katalog med direkte serverdownload, batch-download, private mirrors, checksum og distribution.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs",
+        "content-sources",
+        "verified-downloads"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "006",
+      "name": "Cloud-init",
+      "requirement": "**Cloud-init:** Automatisk konfiguration af brugere, SSH-nøgler, DNS, IP-adresser og netværk.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "007",
+      "name": "UEFI og vTPM",
+      "requirement": "**UEFI og TPM:** Administration af BIOS, OVMF, Secure Boot, EFI-diske og vTPM.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs",
+        "OVMF"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "008",
+      "name": "VM-import",
+      "requirement": "**Import:** Guidet import fra VMware ESXi, XCP-ng og andre kompatible formater med konvertering af diske og hardwarekonfiguration.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs",
+        "import-adapter",
+        "disk-conversion"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "009",
+      "name": "VM-eksport",
+      "requirement": "**Eksport:** Eksport af VM-konfiguration og diske i kompatible formater såsom RAW, QCOW2, VMDK og OVF/OVA.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs",
+        "export-adapter"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "010",
+      "name": "PXE og bootrækkefølge",
+      "requirement": "**PXE:** Netværksinstallation og konfigurerbar bootrækkefølge.",
+      "area": "provisioning",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "authorization",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "011",
+      "name": "CPU- og RAM-politikker",
+      "requirement": "CPU- og RAM-grænser, prioritering og ressourcepolitikker. Reservationer håndhæves via understøttede mekanismer og admission control.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "012",
+      "name": "Hotplug",
+      "requirement": "CPU-, RAM-, disk- og NIC-hotplug, hvor gæsten understøtter det.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "013",
+      "name": "Memory ballooning",
+      "requirement": "Dynamisk memory ballooning.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "014",
+      "name": "NUMA og CPU-affinitet",
+      "requirement": "NUMA og CPU-affinitet.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "015",
+      "name": "CPU-kompatibilitet",
+      "requirement": "CPU-kompatibilitetsprofiler mellem værter.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "016",
+      "name": "GPU-passthrough og vGPU",
+      "requirement": "GPU-passthrough og vGPU på understøttet hardware med nødvendige drivere og licenser.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization",
+        "compatible-GPU",
+        "vendor-drivers"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "017",
+      "name": "Nested virtualization",
+      "requirement": "Nested virtualization.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "018",
+      "name": "SR-IOV og PCI-passthrough",
+      "requirement": "SR-IOV og PCI-passthrough.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization",
+        "IOMMU"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "019",
+      "name": "QEMU Guest Agent",
+      "requirement": "QEMU Guest Agent med IP-adresser, gæstestatus og filesystem freeze.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization",
+        "QEMU Guest Agent"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "020",
+      "name": "Opstarts- og nedlukningsrækkefølge",
+      "requirement": "Automatisk opstarts- og nedlukningsrækkefølge med afhængigheder.",
+      "area": "compute",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "021",
+      "name": "Lokalt ZFS",
+      "requirement": "Lokalt ZFS-lager med komprimering, snapshots og redundans.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "022",
+      "name": "Ceph",
+      "requirement": "Ceph med OSD-, MON-, MGR-, pool- og kapacitetsadministration.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs",
+        "Ceph"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "023",
+      "name": "SAN og NAS",
+      "requirement": "NFS, SMB, iSCSI, Fibre Channel og kompatibel SAN/NAS.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "024",
+      "name": "Thin provisioning",
+      "requirement": "Thin provisioning med overvågning af overprovisionering.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "025",
+      "name": "Lagerpolitikker",
+      "requirement": "Lagerpolitikker pr. VM, herunder redundans, ydelse og placering.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "026",
+      "name": "Disk-I/O-grænser",
+      "requirement": "Begrænsning af disk-IOPS og throughput.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "027",
+      "name": "Fysisk diskoversigt",
+      "requirement": "Fysisk diskoversigt med serienummer, model, SMART og diskstatus.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "028",
+      "name": "Multipath",
+      "requirement": "Multipath-management og overvågning af SAN-forbindelser.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs",
+        "SAN",
+        "multipath"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "029",
+      "name": "Automatisk lagerplacering",
+      "requirement": "Automatisk lagerplacering og anbefalinger om diskflytning.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "030",
+      "name": "Udvidelse af virtuelle diske",
+      "requirement": "Udvidelse af virtuelle diske under drift, hvor understøttet.",
+      "area": "storage",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "capability-discovery",
+        "jobs"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Storage Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "031",
+      "name": "Virtuelle switches og uplinks",
+      "requirement": "Central administration af virtuelle switches, bridges, VLAN og uplinks. Distribuerede switchpolitikker implementeres gennem en konfigurations- og synkroniseringsmotor.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "032",
+      "name": "SDN",
+      "requirement": "SDN med understøttelse af VXLAN og EVPN.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization",
+        "SDN"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "033",
+      "name": "Firewall",
+      "requirement": "Firewall pr. VM, container, host og klynge.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "034",
+      "name": "Redundante netforbindelser",
+      "requirement": "Redundante netværksforbindelser via bonding og LACP.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "035",
+      "name": "Dedikerede netværk",
+      "requirement": "Separate management-, storage-, migrations- og backupnetværk.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "036",
+      "name": "IPAM og DHCP",
+      "requirement": "IPAM, DHCP, subnet, IP-puljer og reservationer.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "037",
+      "name": "Netværks-QoS",
+      "requirement": "Trafikprioritering og båndbreddebegrænsninger gennem understøttede QoS-mekanismer.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "038",
+      "name": "BGP og WireGuard",
+      "requirement": "BGP-routing og krypterede WireGuard-forbindelser mellem lokationer.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization",
+        "BGP",
+        "WireGuard"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "039",
+      "name": "Portspejling",
+      "requirement": "Port mirroring gennem kompatible switch- eller hostintegrationer.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization",
+        "compatible-switch-or-host"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "040",
+      "name": "Netværksvalidering og rollback",
+      "requirement": "Automatisk validering af VLAN, MTU, uplinks og netværkstilgængelighed.",
+      "area": "networking",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "network-validation",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Network Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "041",
+      "name": "Live VM-migrering",
+      "requirement": "Live migration mellem kompatible værter.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "042",
+      "name": "Live storage migration",
+      "requirement": "Live storage migration.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "043",
+      "name": "Dynamisk lastbalancering",
+      "requirement": "Dynamisk load balancing med manuel, anbefalet og automatisk tilstand.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "044",
+      "name": "Affinity og anti-affinity",
+      "requirement": "Affinity- og anti-affinity-regler.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "045",
+      "name": "Rullende værtsopdateringer",
+      "requirement": "Rolling host updates.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "maintenance-engine",
+        "backup-verification"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "046",
+      "name": "Værtsprofiler og compliance",
+      "requirement": "Host compliance med standardiserede kernel-, pakke-, driver- og softwareprofiler.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "047",
+      "name": "Migrering mellem klynger",
+      "requirement": "Live migration mellem kompatible, selvstændige klynger.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "compatible-clusters"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "048",
+      "name": "Installation af fysiske værter",
+      "requirement": "Automatisk installation og registrering af fysiske servere.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "bare-metal-installer"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "049",
+      "name": "Vedligeholdelsestilstand",
+      "requirement": "Maintenance mode med automatisk evakuering af egnede VM'er.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "050",
+      "name": "Energistyring",
+      "requirement": "Energistyring med konsolidering, standby og Wake-on-LAN eller BMC-integration.",
+      "area": "cluster",
+      "dependencies": [
+        "PVE",
+        "PDM",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "BMC-or-Wake-on-LAN",
+        "quorum"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Cluster Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "051",
+      "name": "HA-genstart",
+      "requirement": "Automatisk HA-genstart af beskyttede VM'er ved værtsnedbrud.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "052",
+      "name": "HA-kapacitetsreservation",
+      "requirement": "N+1- og N+2-kapacitetsreservation med admission control.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "053",
+      "name": "Synkron Fault Tolerance",
+      "requirement": "Synkron Fault Tolerance med replikering af aktiv VM-kørselstilstand. Implementeres som særskilt R&D-modul og holdes eksperimentelt, indtil reel overtagelse af CPU-, RAM-, disk- og enhedstilstand er valideret.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "R&D",
+        "runtime-state-replication",
+        "failure-isolation"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "R&D"
+    },
+    {
+      "id": "054",
+      "name": "ZFS-replikering",
+      "requirement": "Planlagt inkrementel ZFS-replikering mellem kompatible værter.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "ZFS"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "055",
+      "name": "Replikering mellem datacentre",
+      "requirement": "Replikering af VM'er til andre datacentre med synlig replikeringsforsinkelse.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "replication-target"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "056",
+      "name": "Disaster Recovery-planer",
+      "requirement": "Disaster Recovery-planer med automatisk opstartsrækkefølge, netværksmapping og isoleret testmiljø.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "replication",
+        "network-isolation"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "057",
+      "name": "Quorum, fencing og watchdog",
+      "requirement": "Central overvågning af quorum, fencing og watchdog.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "058",
+      "name": "Proaktiv HA",
+      "requirement": "Proaktiv HA baseret på hardwarefejl og sundhedstilstand.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "hardware-health-provider"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "059",
+      "name": "Guest heartbeat",
+      "requirement": "Guest heartbeat og applikationsovervågning med politisk styrede genstartshandlinger.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "060",
+      "name": "Failback",
+      "requirement": "Kontrolleret failback, reverse replication og tilbageflytning efter nedbrud.",
+      "area": "availability",
+      "dependencies": [
+        "PVE",
+        "inventory",
+        "jobs",
+        "capability-discovery",
+        "reverse-replication",
+        "fencing"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Datacenter Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "061",
+      "name": "Planlagte snapshots",
+      "requirement": "Automatiske snapshots med opbevaringspolitik.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "062",
+      "name": "Inkrementel og deduplikeret backup",
+      "requirement": "Inkrementel og deduplikeret backup via PBS.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "063",
+      "name": "Backupverifikation",
+      "requirement": "Automatisk verifikation af backupintegritet.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "064",
+      "name": "VM-, disk- og filgendannelse",
+      "requirement": "Full VM Restore, Disk Restore og File Restore.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "065",
+      "name": "Automatisk gendannelsestest",
+      "requirement": "Automatisk restore health check med isoleret opstartstest.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization",
+        "isolated-test-network"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "066",
+      "name": "Uforanderlige backups",
+      "requirement": "Immutable og tidslåste backups på understøttede lagersystemer med reel slettebeskyttelse.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization",
+        "storage-enforced-retention"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "067",
+      "name": "Krypteret off-site backup",
+      "requirement": "Krypteret off-site backup og synkronisering.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "068",
+      "name": "Backup af platformen",
+      "requirement": "Backup af administrationsplatformen, PDM-konfiguration, klyngemetadata og VM-konfigurationer.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "069",
+      "name": "Backupopbevaring",
+      "requirement": "Retention policies med daglige, ugentlige, månedlige og årlige backups.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "070",
+      "name": "Live Restore",
+      "requirement": "Live Restore, hvor PBS og gæstetype understøtter det.",
+      "area": "backup",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "authorization",
+        "PBS-live-restore"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "071",
+      "name": "Fleksible backupmål",
+      "requirement": "Fleksible backupmål, herunder lokale datastores, NFS, SMB og understøttet S3.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "072",
+      "name": "Båndbackup",
+      "requirement": "Tape backup, mediesæt og arkivrotation.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery",
+        "tape-hardware"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "073",
+      "name": "Lokale backupgateways",
+      "requirement": "Lokale backup gateways eller PBS-instanser pr. datacenter.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "074",
+      "name": "Backupsekvenser",
+      "requirement": "Backupsekvenser med afhængigheder mellem backup, verificering, replikering og restore test.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "075",
+      "name": "Backup Fleecing",
+      "requirement": "Backup Fleecing.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "076",
+      "name": "Backupnøgler",
+      "requirement": "Krypteringsnøgler og offline recovery keys.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "077",
+      "name": "Backupbegrænsninger",
+      "requirement": "Begrænsning af samtidige jobs, I/O og netværksbelastning.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "078",
+      "name": "Backup namespaces",
+      "requirement": "Backup namespaces med separate adgangsrettigheder og retention.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "079",
+      "name": "Beskyttelsesstatus og RPO",
+      "requirement": "Individuel beskyttelsesstatus, RPO og restore health pr. VM.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "080",
+      "name": "Skrivebeskyttet adgang til backupdisk",
+      "requirement": "Skrivebeskyttet adgang til understøttede backupdiske uden fuld restore.",
+      "area": "backup-operations",
+      "dependencies": [
+        "PVE",
+        "PBS",
+        "jobs",
+        "capability-discovery"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Backup Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "081",
+      "name": "SSO og 2FA",
+      "requirement": "SSO, OpenID Connect og 2FA.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials",
+        "OIDC-provider",
+        "2FA"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "082",
+      "name": "Granulær RBAC",
+      "requirement": "Granulær RBAC på datacenter-, klynge-, host-, VM- og storageniveau.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "083",
+      "name": "Selvbetjening og kvoter",
+      "requirement": "Self-service portal med CPU-, RAM- og storagekvoter.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "084",
+      "name": "API og infrastruktur som kode",
+      "requirement": "REST API, OpenAPI, Terraform- og Ansible-integration.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "085",
+      "name": "Revisionslog",
+      "requirement": "Revisionslog over alle administrative handlinger.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Auditor",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "086",
+      "name": "API-tokens",
+      "requirement": "API-tokens med afgrænsede rettigheder, udløb og tilbagekaldelse.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "087",
+      "name": "AD og LDAP",
+      "requirement": "AD- og LDAP-integration med gruppesynkronisering.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials",
+        "AD-or-LDAP"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "088",
+      "name": "Automatisk TLS via ACME",
+      "requirement": "Automatisk TLS-certifikatfornyelse via ACME.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "089",
+      "name": "VM-diskkryptering",
+      "requirement": "VM-diskkryptering med central nøglestyring gennem understøttede storage- eller hypervisorintegrationer.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials",
+        "key-provider"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "090",
+      "name": "Krypteret migrering",
+      "requirement": "Krypteret migration med validering af transport og certifikater.",
+      "area": "access",
+      "dependencies": [
+        "database",
+        "authorization",
+        "audit",
+        "secure-credentials"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Super Administrator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "091",
+      "name": "Browserkonsol",
+      "requirement": "HTML5-browserkonsol til VM'er og containere.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring",
+        "PVE",
+        "noVNC",
+        "xterm.js"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Support Technician",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "092",
+      "name": "Ydelseshistorik",
+      "requirement": "Historiske grafer for CPU, RAM, netværk, storage og latency.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "093",
+      "name": "Alarmer og notifikationer",
+      "requirement": "Alarmer og notifikationer via e-mail, SMTP og webhooks.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "094",
+      "name": "Tagbaserede backups",
+      "requirement": "Tagbaserede backupjobs.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "095",
+      "name": "Opgavestyring",
+      "requirement": "Central Task Manager med liveopdateringer og opgavelog.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Read Only",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "096",
+      "name": "Eksport af målinger",
+      "requirement": "Eksport af metrics til Prometheus og Grafana.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring",
+        "Prometheus"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "097",
+      "name": "Central logopsamling",
+      "requirement": "Central logopsamling og søgning via syslog.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring",
+        "syslog"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "098",
+      "name": "Fejlfindingspakker",
+      "requirement": "Automatisk generering af support- og diagnostic bundles med fjernelse af følsomme oplysninger.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "099",
+      "name": "Hardwareovervågning",
+      "requirement": "Hardwareovervågning via Redfish, IPMI, iDRAC og understøttede sensorer.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring",
+        "Redfish-or-IPMI-or-iDRAC"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    },
+    {
+      "id": "100",
+      "name": "Kapacitetsprognoser",
+      "requirement": "Kapacitetsprognoser for CPU, RAM, storage og netværk.",
+      "area": "observability",
+      "dependencies": [
+        "inventory",
+        "authorization",
+        "monitoring"
+      ],
+      "requiredPermissions": {
+        "platformRole": "Infrastructure Operator",
+        "providerPrivileges": [],
+        "providerPrivilegesVerified": false
+      },
+      "supportedVersions": [],
+      "status": "Not implemented",
+      "testStatus": "Not tested",
+      "validationEvidence": [],
+      "deliveryTrack": "Product"
+    }
+  ]
+}

@@ -1,0 +1,301 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/features"
+	"virtualization-platform/backend/inventory"
+)
+
+type Server struct {
+	log       *slog.Logger
+	db        *pgxpool.Pool
+	redis     *redis.Client
+	auth      *auth.Service
+	catalog   features.Registry
+	inventory *inventory.Service
+	origin    string
+	secure    bool
+}
+
+func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authentication *auth.Service,
+	catalog features.Registry, inventoryService *inventory.Service, publicOrigin string, secureCookies bool) *Server {
+	return &Server{
+		log: log, db: db, redis: redisClient, auth: authentication, catalog: catalog,
+		origin: publicOrigin, secure: secureCookies, inventory: inventoryService,
+	}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "live"})
+	})
+	mux.HandleFunc("GET /health/ready", s.healthReady)
+	mux.HandleFunc("GET /api/v1/session", s.getSession)
+	mux.HandleFunc("POST /api/v1/setup", s.bootstrap)
+	mux.HandleFunc("POST /api/v1/login", s.login)
+	mux.HandleFunc("POST /api/v1/logout", s.logout)
+	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
+	mux.HandleFunc("GET /api/v1/inventory", s.getInventory)
+	mux.HandleFunc("POST /api/v1/connections", s.registerProvider)
+	mux.HandleFunc("POST /api/v1/connections/{id}/refresh", s.refreshProvider)
+	return s.securityHeaders(mux)
+}
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Frame-Options", "DENY")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Origin") != s.origin {
+			writeError(w, http.StatusForbidden, "invalid_origin", "The request origin does not match the platform.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type sessionResponse struct {
+	SetupRequired bool       `json:"setupRequired"`
+	User          *auth.User `json:"user"`
+	CSRFToken     string     `json:"csrfToken,omitempty"`
+}
+
+func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
+	if token := s.sessionToken(r); token != "" {
+		user, err := s.auth.CurrentUser(r.Context(), token)
+		if err == nil {
+			writeJSON(w, http.StatusOK, sessionResponse{User: &user, CSRFToken: s.auth.CSRFToken(token)})
+			return
+		}
+		if !errors.Is(err, auth.ErrSession) {
+			s.internalError(w, "read session", err)
+			return
+		}
+	}
+	setupRequired, err := s.auth.SetupRequired(r.Context())
+	if err != nil {
+		s.internalError(w, "check first-run setup", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sessionResponse{SetupRequired: setupRequired})
+}
+
+type authenticationInput struct {
+	Email          string `json:"email"`
+	Password       string `json:"password"`
+	BootstrapToken string `json:"bootstrapToken,omitempty"`
+}
+
+func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
+	var input authenticationInput
+	if !decodeBody(w, r, &input, 8192) || !s.allowAuthentication(w, r, input.Email) {
+		return
+	}
+	required, err := s.auth.SetupRequired(r.Context())
+	if err != nil {
+		s.internalError(w, "check first-run setup", err)
+		return
+	}
+	if !required {
+		writeError(w, http.StatusConflict, "setup_complete", "An administrator has already been created.")
+		return
+	}
+	token, err := s.auth.Bootstrap(r.Context(), input.Email, input.Password, input.BootstrapToken)
+	s.finishAuthentication(w, err, token)
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var input authenticationInput
+	if !decodeBody(w, r, &input, 8192) || !s.allowAuthentication(w, r, input.Email) {
+		return
+	}
+	token, err := s.auth.Login(r.Context(), input.Email, input.Password)
+	s.finishAuthentication(w, err, token)
+}
+
+func (s *Server) finishAuthentication(w http.ResponseWriter, err error, token string) {
+	switch {
+	case errors.Is(err, auth.ErrCredentials):
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "The credentials were rejected.")
+	case errors.Is(err, auth.ErrInput):
+		writeError(w, http.StatusBadRequest, "invalid_account", "Use a valid email address and a password of at least 12 characters.")
+	case errors.Is(err, auth.ErrSetupComplete):
+		writeError(w, http.StatusConflict, "setup_complete", "An administrator has already been created.")
+	case err != nil:
+		s.internalError(w, "authenticate account", err)
+	default:
+		s.writeSessionCookie(w, token, int(auth.SessionLifetime.Seconds()))
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "")
+	if !ok {
+		return
+	}
+	if err := s.auth.Logout(r.Context(), user, s.sessionToken(r)); err != nil {
+		s.internalError(w, "revoke session", err)
+		return
+	}
+	s.writeSessionCookie(w, "", -1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) listFeatures(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(w, r, "features.read"); !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.catalog)
+}
+
+func (s *Server) healthReady(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if s.db.Ping(ctx) != nil || s.redis.Ping(ctx).Err() != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not-ready"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+}
+
+func (s *Server) authorize(w http.ResponseWriter, r *http.Request, permission string) (auth.User, bool) {
+	token := s.sessionToken(r)
+	user, err := s.auth.CurrentUser(r.Context(), token)
+	if errors.Is(err, auth.ErrSession) {
+		writeError(w, http.StatusUnauthorized, "authentication_required", "Sign in to continue.")
+		return auth.User{}, false
+	}
+	if err != nil {
+		s.internalError(w, "authorize request", err)
+		return auth.User{}, false
+	}
+	if permission != "" && !user.Can(permission) {
+		writeError(w, http.StatusForbidden, "permission_denied", "The required permission is missing.")
+		return auth.User{}, false
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead &&
+		!s.auth.VerifyCSRF(token, r.Header.Get("X-CSRF-Token")) {
+		writeError(w, http.StatusForbidden, "csrf_rejected", "Refresh the session and try again.")
+		return auth.User{}, false
+	}
+	return user, true
+}
+
+var loginLimit = redis.NewScript(`
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count
+`)
+
+func (s *Server) allowAuthentication(w http.ResponseWriter, r *http.Request, email string) bool {
+	address, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		address = r.RemoteAddr
+	}
+	sources := []struct {
+		prefix string
+		key    string
+		max    int
+	}{
+		{"source", address, 60},
+		{"account", strings.TrimSpace(strings.ToLower(email)), 10},
+	}
+	for _, source := range sources {
+		key := fmt.Sprintf("bbhyper:auth:%s:%x", source.prefix, sha256.Sum256([]byte(source.key)))
+		count, err := loginLimit.Run(r.Context(), s.redis, []string{key}, 60).Int()
+		if err != nil {
+			s.log.Error("authentication rate limiter unavailable")
+			writeError(w, http.StatusServiceUnavailable, "authentication_unavailable", "Authentication is temporarily unavailable.")
+			return false
+		}
+		if count > source.max {
+			w.Header().Set("Retry-After", "60")
+			writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many authentication attempts. Try again shortly.")
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) cookieName() string {
+	if s.secure {
+		return "__Host-bbhyper-session"
+	}
+	return "bbhyper-loopback-session"
+}
+
+func (s *Server) sessionToken(r *http.Request) string {
+	cookie, err := r.Cookie(s.cookieName())
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
+
+func (s *Server) writeSessionCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: s.cookieName(), Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
+	})
+}
+
+func (s *Server) internalError(w http.ResponseWriter, operation string, err error) {
+	s.log.Error(operation, "error_type", fmt.Sprintf("%T", err))
+	writeError(w, http.StatusInternalServerError, "internal_error", "The request could not be completed.")
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, target any, maxBytes int64) bool {
+	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || contentType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "json_required", "Send an application/json body.")
+		return false
+	}
+	reader := http.MaxBytesReader(w, r.Body, maxBytes)
+	defer reader.Close()
+	decoder := json.NewDecoder(reader)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "The request body is invalid.")
+		return false
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Send exactly one JSON object.")
+		return false
+	}
+	return true
+}
+
+type errorResponse struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, errorResponse{Code: code, Message: message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}

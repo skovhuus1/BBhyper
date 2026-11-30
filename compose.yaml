@@ -1,0 +1,104 @@
+name: bbhyper
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: bbhyper
+      POSTGRES_USER: bbhyper
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    networks: [state]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bbhyper", "-d", "bbhyper"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "/run/secrets/redis_conf"]
+    secrets: [redis_conf, redis_password]
+    volumes: [redis_data:/data]
+    networks: [state]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/redis_password) redis-cli ping | grep -qx PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      BBHYPER_BIND: "0.0.0.0:8080"
+      BBHYPER_PUBLIC_ORIGIN: "${BBHYPER_PUBLIC_ORIGIN:-https://localhost:8443}"
+      BBHYPER_POSTGRES_DSN_FILE: /run/secrets/postgres_dsn
+      BBHYPER_REDIS_URL_FILE: /run/secrets/redis_url
+      BBHYPER_BOOTSTRAP_TOKEN_FILE: /run/secrets/bootstrap_token
+      BBHYPER_MASTER_KEY_FILE: /run/secrets/master_key
+    secrets: [postgres_dsn, redis_url, bootstrap_token, master_key]
+    networks: [control, state]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 4s
+      retries: 14
+
+  web:
+    build:
+      context: .
+      target: web
+    ports:
+      - target: 8443
+        published: "${BBHYPER_PORT:-8443}"
+        host_ip: "${BBHYPER_LISTEN_ADDRESS:-127.0.0.1}"
+        protocol: tcp
+    secrets: [tls_cert, tls_key]
+    networks: [control]
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+networks:
+  control: {}
+  state:
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:
+
+secrets:
+  postgres_password:
+    file: ./.bbhyper/postgres-password
+  postgres_dsn:
+    file: ./.bbhyper/postgres-dsn
+  redis_password:
+    file: ./.bbhyper/redis-password
+  redis_url:
+    file: ./.bbhyper/redis-url
+  redis_conf:
+    file: ./.bbhyper/redis.conf
+  bootstrap_token:
+    file: ./.bbhyper/bootstrap-token
+  master_key:
+    file: ./.bbhyper/master-key
+  tls_cert:
+    file: ./.bbhyper/tls.crt
+  tls_key:
+    file: ./.bbhyper/tls.key

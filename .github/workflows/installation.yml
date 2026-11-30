@@ -1,0 +1,48 @@
+name: Installation og driftsprøve
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Klargør installation
+        shell: bash
+        run: |
+          bash -n scripts/install.sh
+          bash scripts/install.sh --prepare-only
+          sha256sum .bbhyper/bootstrap-token .bbhyper/master-key .bbhyper/postgres-password .bbhyper/redis-password > "$RUNNER_TEMP/bbhyper-state-checks"
+          bash scripts/install.sh --prepare-only
+          sha256sum --status -c "$RUNNER_TEMP/bbhyper-state-checks"
+      - name: Byg og start BBhyper
+        run: bash scripts/install.sh
+      - name: Afprøv administration gennem HTTPS
+        run: python3 tests/deployment_smoke.py
+      - name: Verificér data efter genstart
+        run: |
+          docker compose --env-file .bbhyper/compose.env stop api
+          docker compose --env-file .bbhyper/compose.env restart postgres redis
+          docker compose --env-file .bbhyper/compose.env up -d --wait --wait-timeout 90
+          python3 tests/deployment_smoke.py --expect-initialized
+      - name: Vis containertilstand
+        if: always()
+        run: |
+          if [ -f .bbhyper/compose.env ]; then
+            docker compose --env-file .bbhyper/compose.env ps -a
+          fi
+      - name: Stop testinstallationen
+        if: always()
+        run: |
+          if [ -f .bbhyper/compose.env ]; then
+            docker compose --env-file .bbhyper/compose.env down --volumes
+          fi

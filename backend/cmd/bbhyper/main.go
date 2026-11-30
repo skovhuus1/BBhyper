@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+	"virtualization-platform/backend/api"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/config"
+	"virtualization-platform/backend/features"
+	"virtualization-platform/backend/inventory"
+	"virtualization-platform/backend/secrets"
+	"virtualization-platform/migrations"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, logger); err != nil {
+		logger.Error("BBhyper could not start or continue", "error", err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, logger *slog.Logger) error {
+	settings, err := config.Load()
+	if err != nil {
+		return err
+	}
+	catalog, err := features.Load()
+	if err != nil {
+		return err
+	}
+	startup, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	db, err := pgxpool.New(startup, settings.PostgresDSN)
+	if err != nil {
+		return errors.New("invalid PostgreSQL connection configuration")
+	}
+	defer db.Close()
+	if err := db.Ping(startup); err != nil {
+		return errors.New("PostgreSQL is unavailable")
+	}
+	redisOptions, err := redis.ParseURL(settings.RedisURL)
+	if err != nil {
+		return errors.New("invalid Redis connection configuration")
+	}
+	redisClient := redis.NewClient(redisOptions)
+	defer redisClient.Close()
+	if err := redisClient.Ping(startup).Err(); err != nil {
+		return errors.New("Redis is unavailable")
+	}
+	if err := migrations.Apply(startup, db, logger); err != nil {
+		return err
+	}
+	authentication, err := auth.New(db, settings.BootstrapToken, settings.MasterKey)
+	if err != nil {
+		return err
+	}
+	needsSetup, err := authentication.SetupRequired(startup)
+	if err != nil {
+		return errors.New("could not read first-run setup state")
+	}
+	if needsSetup && len(settings.BootstrapToken) < 32 {
+		return errors.New("first-run setup requires a bootstrap token of at least 32 bytes")
+	}
+
+	vault, err := secrets.New(settings.MasterKey)
+	if err != nil {
+		return err
+	}
+	service := api.New(logger, db, redisClient, authentication, catalog, inventory.New(db, vault), settings.PublicOrigin, settings.SecureCookies)
+	server := &http.Server{
+		Addr: settings.Bind, Handler: service.Handler(),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second,
+	}
+	errorsCh := make(chan error, 1)
+	go func() {
+		logger.Info("BBhyper API listening", "address", settings.Bind, "setup_required", needsSetup)
+		errorsCh <- server.ListenAndServe()
+	}()
+	select {
+	case err := <-errorsCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		shutdown, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancelShutdown()
+		return server.Shutdown(shutdown)
+	}
+}

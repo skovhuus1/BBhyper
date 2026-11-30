@@ -1,0 +1,13 @@
+.git
+.github
+.bbhyper
+.bbhyper-init.*
+.env
+.secrets
+deployment/secrets
+frontend/node_modules
+frontend/dist
+bin
+coverage
+**/*.key
+**/*.pem

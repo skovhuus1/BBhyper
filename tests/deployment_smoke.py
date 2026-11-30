@@ -1,0 +1,107 @@
+"""Verify first-run and session handling through a running HTTPS deployment."""
+
+import argparse
+import http.cookiejar
+import json
+import re
+import secrets
+import ssl
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+arguments = argparse.ArgumentParser(description=__doc__)
+arguments.add_argument("--expect-initialized", action="store_true", help="check the persisted setup state after restart")
+args = arguments.parse_args()
+state = Path(".bbhyper")
+with (state / "compose.env").open(encoding="utf-8") as settings:
+    origin = next(line.strip().partition("=")[2] for line in settings if line.startswith("BBHYPER_PUBLIC_ORIGIN="))
+
+cookies = http.cookiejar.CookieJar()
+client = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(state / "tls.crt"))),
+    urllib.request.HTTPCookieProcessor(cookies),
+)
+
+
+def request(path, status, *, body=None, csrf=None, origin_header=None):
+    headers = {"Accept": "application/json"}
+    if body is not None or csrf is not None:
+        headers["Origin"] = origin if origin_header is None else origin_header
+    elif origin_header is not None:
+        headers["Origin"] = origin_header
+    if csrf is not None:
+        headers["X-CSRF-Token"] = csrf
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        origin + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers=headers,
+        method="POST" if body is not None or csrf is not None or origin_header is not None else "GET",
+    )
+    try:
+        response = client.open(req, timeout=15)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        assert response.status == status, f"{req.method} {path}: expected HTTP {status}, got {response.status}"
+        payload = response.read()
+        if response.headers.get_content_type() == "application/json":
+            payload = json.loads(payload)
+        return payload, response.headers
+
+
+for attempt in range(25):
+    try:
+        ready, _ = request("/health/ready", 200)
+        break
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, ssl.SSLCertVerificationError) or attempt == 24:
+            raise
+        time.sleep(1)
+assert ready["status"] == "ready"
+if args.expect_initialized:
+    session, _ = request("/api/v1/session", 200)
+    assert not session["setupRequired"] and session["user"] is None
+    request("/api/v1/inventory", 401)
+    print("Administratoropsætning og adgangskontrol er bevaret efter genstart.")
+    raise SystemExit(0)
+html, page_headers = request("/", 200)
+assert b"<title>BBhyper</title>" in html
+assert "frame-ancestors 'none'" in page_headers["Content-Security-Policy"]
+script = re.search(rb'<script[^>]+src="(/assets/[^"]+\.js)"', html)
+assert script is not None, "Built frontend asset was missing from the index"
+request(script[1].decode("ascii"), 200)
+request("/api/v1/inventory", 401)
+session, _ = request("/api/v1/session", 200)
+assert session["setupRequired"] and session["user"] is None
+
+account = {"email": "smoke@example.test", "password": secrets.token_urlsafe(27)}
+setup = {**account, "bootstrapToken": (state / "bootstrap-token").read_text(encoding="utf-8").strip()}
+request("/api/v1/setup", 403, body=setup, origin_header="https://invalid.example.test")
+request("/api/v1/setup", 401, body={**setup, "bootstrapToken": secrets.token_urlsafe(34)})
+_, headers = request("/api/v1/setup", 204, body=setup)
+cookie = headers.get("Set-Cookie", "")
+assert cookie.startswith("__Host-bbhyper-session=") and all(
+    flag in cookie.split("; ") for flag in ("Secure", "HttpOnly", "SameSite=Strict", "Path=/")
+)
+
+session, _ = request("/api/v1/session", 200)
+assert not session["setupRequired"] and session["user"]["email"] == account["email"]
+inventory, _ = request("/api/v1/inventory", 200)
+assert not inventory["connections"] and not inventory["resources"]
+catalog, _ = request("/api/v1/features", 200)
+assert [item["id"] for item in catalog["features"]] == [f"{i:03d}" for i in range(1, 101)]
+request("/api/v1/setup", 409, body=setup)
+request("/api/v1/logout", 403, origin_header=origin)
+request("/api/v1/logout", 204, csrf=session["csrfToken"])
+request("/api/v1/inventory", 401)
+request("/api/v1/login", 204, body=account)
+session, _ = request("/api/v1/session", 200)
+assert session["user"]["email"] == account["email"]
+
+print("HTTPS, statiske filer, førstegangsopsætning, sessions, CSRF, inventar og kravregister er verificeret.")

@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+cp /bbh-ci-test /target/usr/lib/bbhyper/bbh-ci-test
+chmod 0755 /target/usr/lib/bbhyper/bbh-ci-test
+cat > /target/etc/systemd/system/bbh-ci-test.service <<'UNIT'
+[Unit]
+Description=BBHyper isolated installation test
+Wants=bbh-web.service
+After=bbh-web.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbh-ci-test
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+mkdir -p /target/etc/systemd/system/multi-user.target.wants
+ln -s ../bbh-ci-test.service /target/etc/systemd/system/multi-user.target.wants/bbh-ci-test.service

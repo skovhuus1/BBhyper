@@ -26,23 +26,27 @@ jobs:
           sha256sum --status -c "$RUNNER_TEMP/bbhyper-state-checks"
       - name: Byg og start BBhyper
         run: bash scripts/install.sh
+      - name: Start den lokale værtsagent
+        run: |
+          bash tests/local_node_credentials.sh
+          docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml up -d --build --wait --wait-timeout 90
       - name: Afprøv administration gennem HTTPS
-        run: python3 tests/deployment_smoke.py
+        run: python3 tests/deployment_smoke.py --expect-local-node
       - name: Verificér data efter genstart
         run: |
-          docker compose --env-file .bbhyper/compose.env stop api
-          docker compose --env-file .bbhyper/compose.env restart postgres redis
-          docker compose --env-file .bbhyper/compose.env up -d --wait --wait-timeout 90
+          docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml stop local-node api
+          docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml restart postgres redis
+          docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml up -d --wait --wait-timeout 90
           python3 tests/deployment_smoke.py --expect-initialized
       - name: Vis containertilstand
         if: always()
         run: |
           if [ -f .bbhyper/compose.env ]; then
-            docker compose --env-file .bbhyper/compose.env ps -a
+            docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml ps -a
           fi
       - name: Stop testinstallationen
         if: always()
         run: |
           if [ -f .bbhyper/compose.env ]; then
-            docker compose --env-file .bbhyper/compose.env down --volumes
+            docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml down --volumes
           fi

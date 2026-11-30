@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,13 +51,21 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		return errors.New("cannot load agent token")
 	}
 	defer clear(token)
+	authority, err := os.ReadFile(filepath.Join(stateDir, "controller-ca.crt"))
+	if err != nil {
+		return errors.New("cannot load agent controller trust")
+	}
+	tlsConfig, err := agent.ServerTLS(authority)
+	if err != nil {
+		return err
+	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version}
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.Inventory)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Addr: listen, Handler: handler, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+		Addr: listen, Handler: handler, TLSConfig: tlsConfig,
 		ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 6 * time.Second, WriteTimeout: 12 * time.Second,
 		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024,
 	}

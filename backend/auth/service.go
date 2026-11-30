@@ -73,7 +73,8 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 	return required, err
 }
 
-func (s *Service) Bootstrap(ctx context.Context, email, password, token string) (string, error) {
+func (s *Service) Bootstrap(ctx context.Context, email, password, token string,
+	initialize func(context.Context, pgx.Tx, User) error) (string, error) {
 	tokenDigest := sha256.Sum256([]byte(token))
 	if !s.bootstrapEnabled || subtle.ConstantTimeCompare(tokenDigest[:], s.bootstrapDigest[:]) != 1 {
 		return "", ErrCredentials
@@ -102,7 +103,7 @@ func (s *Service) Bootstrap(ctx context.Context, email, password, token string) 
 		}
 		var orgID, userID string
 		if err := tx.QueryRow(ctx, "INSERT INTO organizations (name) VALUES ($1) RETURNING id::text",
-			"Virtualization Platform").Scan(&orgID); err != nil {
+			"BBHyper").Scan(&orgID); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO users (organization_id, email, password_hash)
@@ -116,6 +117,11 @@ func (s *Service) Bootstrap(ctx context.Context, email, password, token string) 
 		if _, err := tx.Exec(ctx, `INSERT INTO audit_logs (organization_id, actor_id, action, result)
 			VALUES ($1, $2, 'auth.bootstrap', 'success')`, orgID, userID); err != nil {
 			return err
+		}
+		if initialize != nil {
+			if err := initialize(ctx, tx, User{ID: userID, OrganizationID: orgID, Email: email}); err != nil {
+				return err
+			}
 		}
 		sessionToken, err = issueSession(ctx, tx, userID)
 		return err

@@ -42,7 +42,7 @@ func (s *Service) refresh(ctx context.Context, organizationID, id string, actor 
 	if err := json.Unmarshal(encoded, &key); err != nil {
 		return err
 	}
-	snapshot, probeErr := discover(ctx, endpoint, key)
+	snapshot, probeErr := s.discover(ctx, endpoint, key)
 	if probeErr == nil && snapshot.AgentID != expectedID {
 		probeErr = ErrIdentity
 	}

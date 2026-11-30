@@ -14,6 +14,7 @@ from pathlib import Path
 
 arguments = argparse.ArgumentParser(description=__doc__)
 arguments.add_argument("--expect-initialized", action="store_true", help="check the persisted setup state after restart")
+arguments.add_argument("--expect-local-node", action="store_true", help="check atomic local agent enrollment")
 args = arguments.parse_args()
 state = Path(".bbhyper")
 with (state / "compose.env").open(encoding="utf-8") as settings:
@@ -93,7 +94,17 @@ assert cookie.startswith("__Host-bbhyper-session=") and all(
 session, _ = request("/api/v1/session", 200)
 assert not session["setupRequired"] and session["user"]["email"] == account["email"]
 inventory, _ = request("/api/v1/inventory", 200)
-assert not inventory["hosts"] and not inventory["resources"]
+if args.expect_local_node:
+    assert len(inventory["hosts"]) == 1
+    node, = inventory["hosts"]
+    assert node["endpoint"] == "https://127.0.0.1:9450" and node["status"] == "reachable"
+    host, = [entry for entry in inventory["resources"] if entry["kind"] == "host"]
+    assert host["node"] == node["hostname"] and host["hostId"] == node["id"] and not host["stale"]
+    refresh_path = "/api/v1/hosts/" + node["id"] + "/refresh"
+    request(refresh_path, 403, origin_header=origin)
+    request(refresh_path, 204, csrf=session["csrfToken"])
+else:
+    assert not inventory["hosts"] and not inventory["resources"]
 catalog, _ = request("/api/v1/features", 200)
 assert [item["id"] for item in catalog["features"]] == [f"{i:03d}" for i in range(1, 101)]
 request("/api/v1/setup", 409, body=setup)

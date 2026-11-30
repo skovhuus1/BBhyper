@@ -37,7 +37,7 @@ agent_token() {
 }
 
 ensure_tls() {
-    local dir=$1 ip=$2 temp
+    local dir=$1 ip=$2 usage=$3 temp
     if [[ -s $dir/tls.key ]] && openssl verify -partial_chain -trusted "$dir/tls.crt" \
         -verify_ip "$ip" "$dir/tls.crt" >/dev/null 2>&1 &&
         [[ $(openssl x509 -pubkey -noout -in "$dir/tls.crt") == "$(openssl pkey -pubout -in "$dir/tls.key" 2>/dev/null)" ]]; then
@@ -46,7 +46,7 @@ ensure_tls() {
     temp=$(mktemp -d "$dir/tls.XXXXXX")
     openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
         -sha256 -nodes -days 825 -subj "/CN=$ip" -addext "subjectAltName=IP:$ip" \
-        -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=serverAuth" \
+        -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=$usage" \
         -keyout "$temp/tls.key" -out "$temp/tls.crt" >/dev/null 2>&1
     install -m 0600 "$temp/tls.key" "$dir/tls.key"
     install -m 0644 "$temp/tls.crt" "$dir/tls.crt"
@@ -58,8 +58,11 @@ write_once "$credentials/master-key" openssl rand -base64 32
 write_once "$credentials/bootstrap-token" openssl rand -base64 32
 write_once "$agent/agent-id" cat /proc/sys/kernel/random/uuid
 write_once "$agent/token" agent_token
-ensure_tls "$credentials" "$address"
-ensure_tls "$agent" 127.0.0.1
+install -d -m 0700 "$credentials/controller"
+ensure_tls "$credentials" "$address" serverAuth
+ensure_tls "$agent" 127.0.0.1 serverAuth
+ensure_tls "$credentials/controller" 127.0.0.1 clientAuth
+install -m 0644 "$credentials/controller/tls.crt" "$agent/controller-ca.crt"
 
 printf 'BBHYPER_PUBLIC_ORIGIN=https://%s\n' "$address" > "$settings/manager.env"
 printf 'listen %s:443 ssl;\n' "$address" > "$settings/listener.conf"

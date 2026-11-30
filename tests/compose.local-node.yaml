@@ -1,0 +1,27 @@
+services:
+  api:
+    environment:
+      BBHYPER_AGENT_CLIENT_CERT_FILE: /run/bbh-local-controller.crt
+      BBHYPER_AGENT_CLIENT_KEY_FILE: /run/bbh-local-controller.key
+      BBHYPER_LOCAL_AGENT_TOKEN_FILE: /run/bbh-local-token
+      BBHYPER_LOCAL_AGENT_CERT_FILE: /run/bbh-local-server.crt
+    volumes:
+      - ./.bbhyper/smoke-agent/controller-ca.crt:/run/bbh-local-controller.crt:ro
+      - ./.bbhyper/smoke-client.key:/run/bbh-local-controller.key:ro
+      - ./.bbhyper/smoke-agent/token:/run/bbh-local-token:ro
+      - ./.bbhyper/smoke-agent/tls.crt:/run/bbh-local-server.crt:ro
+
+  local-node:
+    build:
+      context: .
+      target: agent-test
+    network_mode: service:api
+    volumes:
+      - ./.bbhyper/smoke-agent/agent-id:/etc/bbhyper-agent/agent-id:ro
+      - ./.bbhyper/smoke-agent/token:/etc/bbhyper-agent/token:ro
+      - ./.bbhyper/smoke-agent/tls.crt:/etc/bbhyper-agent/tls.crt:ro
+      - ./.bbhyper/smoke-agent/tls.key:/etc/bbhyper-agent/tls.key:ro
+      - ./.bbhyper/smoke-agent/controller-ca.crt:/etc/bbhyper-agent/controller-ca.crt:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

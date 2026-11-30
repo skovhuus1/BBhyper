@@ -27,7 +27,8 @@ Ved første opstart på det installerede system vises management-adressen på de
 
 - `/var/lib/bbhyper/credentials/tls.crt` bruges til at verificere webpanelets forbindelse.
 - `/var/lib/bbhyper/credentials/bootstrap-token` bruges én gang til at oprette den første webadministrator.
-- `/etc/bbhyper-agent/tls.crt` og `/etc/bbhyper-agent/token` bruges i værtstilslutning til agenten på `https://127.0.0.1:9450` fra den lokale controller.
+
+Den lokale vært registreres sammen med den første administrator. Management og agent identificerer hinanden med hver sit TLS-certifikat. Agentens lokale token overføres gennem systemd credentials.
 
 Management vælger IPv4-adressen på sin default route. En lokal administrator kan angive en fast adresse i `/etc/bbhyper/management-address` før opstart. Ændringer af management-adressen skal verificeres efter genstart.
 

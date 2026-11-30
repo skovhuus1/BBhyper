@@ -4,12 +4,26 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 )
+
+func ServerTLS(authority []byte) (*tls.Config, error) {
+	trust := x509.NewCertPool()
+	if !trust.AppendCertsFromPEM(authority) {
+		return nil, errors.New("agent requires its controller trust certificate")
+	}
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs:  trust,
+	}, nil
+}
 
 func Handler(token string, inventory func(context.Context) (Snapshot, error)) (http.Handler, error) {
 	if !ValidToken(token) {

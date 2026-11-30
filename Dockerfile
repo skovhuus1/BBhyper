@@ -16,6 +16,9 @@ RUN go test ./... \
 FROM scratch AS agent-artifact
 COPY --from=backend-build /build/bbhyper-agent /bbhyper-agent
 
+FROM agent-artifact AS agent-test
+ENTRYPOINT ["/bbhyper-agent"]
+
 FROM node:24-bookworm-slim AS frontend-build
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./

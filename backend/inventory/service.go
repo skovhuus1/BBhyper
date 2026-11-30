@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,10 +18,11 @@ import (
 )
 
 var (
-	ErrInput    = errors.New("invalid host registration")
-	ErrExists   = errors.New("this BBhyper agent is already registered")
-	ErrNotFound = errors.New("BBhyper host not found")
-	ErrIdentity = errors.New("the host agent reported a different identity")
+	ErrInput      = errors.New("invalid host registration")
+	ErrExists     = errors.New("this BBhyper agent is already registered")
+	ErrNotFound   = errors.New("BBhyper host not found")
+	ErrIdentity   = errors.New("the host agent reported a different identity")
+	ErrLocalAgent = errors.New("the local BBHyper agent is not ready")
 )
 
 type RemoteError struct{ Cause error }
@@ -67,17 +69,24 @@ type Inventory struct {
 }
 
 type Service struct {
-	db    *pgxpool.Pool
-	vault *secrets.Vault
+	db       *pgxpool.Pool
+	vault    *secrets.Vault
+	identity *tls.Certificate
 }
 
-func New(db *pgxpool.Pool, vault *secrets.Vault) *Service {
-	return &Service{db: db, vault: vault}
+func New(db *pgxpool.Pool, vault *secrets.Vault, identity *tls.Certificate) *Service {
+	return &Service{db: db, vault: vault, identity: identity}
 }
 
 type credential struct {
 	Token string `json:"token"`
 	TLS   string `json:"tlsCertificate"`
+}
+
+type enrollment struct {
+	name, datacenter, cluster, endpoint string
+	key                                 credential
+	snapshot                            agent.Snapshot
 }
 
 func (s *Service) Register(ctx context.Context, user auth.User, input RegisterInput) (string, error) {
@@ -90,56 +99,80 @@ func (s *Service) Register(ctx context.Context, user auth.User, input RegisterIn
 		return "", err
 	}
 	key := credential{Token: strings.TrimSpace(input.Token), TLS: strings.TrimSpace(input.TLS)}
-	snapshot, err := discover(ctx, endpoint, key)
+	snapshot, err := s.discover(ctx, endpoint, key)
 	if err != nil {
 		return "", err
 	}
 	var id string
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var datacenterID string
-		if err := tx.QueryRow(ctx, `INSERT INTO datacenters (organization_id,name) VALUES ($1,$2)
-			ON CONFLICT (organization_id,name) DO UPDATE SET name=EXCLUDED.name RETURNING id::text`, user.OrganizationID, datacenter).Scan(&datacenterID); err != nil {
-			return err
-		}
-		var clusterID *string
-		if cluster != "" {
-			var value string
-			if err := tx.QueryRow(ctx, `INSERT INTO host_clusters (organization_id,datacenter_id,name) VALUES ($1,$2,$3)
-				ON CONFLICT (datacenter_id,name) DO UPDATE SET name=EXCLUDED.name RETURNING id::text`, user.OrganizationID, datacenterID, cluster).Scan(&value); err != nil {
-				return err
-			}
-			clusterID = &value
-		}
-		var observed time.Time
-		if err := tx.QueryRow(ctx, `INSERT INTO host_connections (organization_id,datacenter_id,cluster_id,agent_id,name,endpoint,
-			hostname,version,kernel,capabilities,status,last_attempt,last_contact)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'reachable',statement_timestamp(),statement_timestamp())
-			RETURNING id::text,last_contact`, user.OrganizationID, datacenterID, clusterID, snapshot.AgentID, name, endpoint,
-			snapshot.Hostname, snapshot.Version, snapshot.Kernel, snapshot.Capabilities).Scan(&id, &observed); err != nil {
-			var constraint *pgconn.PgError
-			if errors.As(err, &constraint) && constraint.Code == "23505" {
-				return ErrExists
-			}
-			return err
-		}
-		encoded, err := json.Marshal(key)
-		if err != nil {
-			return err
-		}
-		defer clear(encoded)
-		ciphertext, err := s.vault.Seal("host:"+id, encoded)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO host_credentials (host_id,ciphertext) VALUES ($1,$2)", id, ciphertext); err != nil {
-			return err
-		}
-		if err := saveResources(ctx, tx, id, observed, snapshot); err != nil {
-			return err
-		}
-		return audit(ctx, tx, user, id, "host.register", "success")
+		id, err = s.insertHost(ctx, tx, user, enrollment{
+			name: name, datacenter: datacenter, cluster: cluster, endpoint: endpoint, key: key, snapshot: snapshot,
+		})
+		return err
 	})
 	return id, err
+}
+
+func (s *Service) RegisterLocal(ctx context.Context, tx pgx.Tx, user auth.User, token, certificate string) error {
+	const endpoint = "https://127.0.0.1:9450"
+	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	key := credential{Token: token, TLS: certificate}
+	snapshot, err := s.discover(probe, endpoint, key)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrLocalAgent, err)
+	}
+	_, err = s.insertHost(ctx, tx, user, enrollment{
+		name: snapshot.Hostname, datacenter: "Lokal", endpoint: endpoint, key: key, snapshot: snapshot,
+	})
+	return err
+}
+
+func (s *Service) insertHost(ctx context.Context, tx pgx.Tx, user auth.User, entry enrollment) (string, error) {
+	var datacenterID string
+	if err := tx.QueryRow(ctx, `INSERT INTO datacenters (organization_id,name) VALUES ($1,$2)
+		ON CONFLICT (organization_id,name) DO UPDATE SET name=EXCLUDED.name RETURNING id::text`, user.OrganizationID, entry.datacenter).Scan(&datacenterID); err != nil {
+		return "", err
+	}
+	var clusterID *string
+	if entry.cluster != "" {
+		var value string
+		if err := tx.QueryRow(ctx, `INSERT INTO host_clusters (organization_id,datacenter_id,name) VALUES ($1,$2,$3)
+			ON CONFLICT (datacenter_id,name) DO UPDATE SET name=EXCLUDED.name RETURNING id::text`, user.OrganizationID, datacenterID, entry.cluster).Scan(&value); err != nil {
+			return "", err
+		}
+		clusterID = &value
+	}
+	var id string
+	var observed time.Time
+	snapshot := entry.snapshot
+	if err := tx.QueryRow(ctx, `INSERT INTO host_connections (organization_id,datacenter_id,cluster_id,agent_id,name,endpoint,
+		hostname,version,kernel,capabilities,status,last_attempt,last_contact)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'reachable',statement_timestamp(),statement_timestamp())
+		RETURNING id::text,last_contact`, user.OrganizationID, datacenterID, clusterID, snapshot.AgentID, entry.name, entry.endpoint,
+		snapshot.Hostname, snapshot.Version, snapshot.Kernel, snapshot.Capabilities).Scan(&id, &observed); err != nil {
+		var constraint *pgconn.PgError
+		if errors.As(err, &constraint) && constraint.Code == "23505" {
+			return "", ErrExists
+		}
+		return "", err
+	}
+	encoded, err := json.Marshal(entry.key)
+	if err != nil {
+		return "", err
+	}
+	defer clear(encoded)
+	ciphertext, err := s.vault.Seal("host:"+id, encoded)
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO host_credentials (host_id,ciphertext) VALUES ($1,$2)", id, ciphertext); err != nil {
+		return "", err
+	}
+	if err := saveResources(ctx, tx, id, observed, snapshot); err != nil {
+		return "", err
+	}
+	return id, audit(ctx, tx, user, id, "host.register", "success")
 }
 
 func (s *Service) List(ctx context.Context, organizationID string) (Inventory, error) {
@@ -182,8 +215,8 @@ func (s *Service) List(ctx context.Context, organizationID string) (Inventory, e
 	return result, err
 }
 
-func discover(ctx context.Context, endpoint string, key credential) (agent.Snapshot, error) {
-	client, err := agent.NewClient(endpoint, key.Token, key.TLS)
+func (s *Service) discover(ctx context.Context, endpoint string, key credential) (agent.Snapshot, error) {
+	client, err := agent.NewClient(endpoint, key.Token, key.TLS, s.identity)
 	if err != nil {
 		return agent.Snapshot{}, err
 	}

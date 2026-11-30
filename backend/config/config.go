@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -18,6 +19,13 @@ type Settings struct {
 	RedisURL       string
 	MasterKey      []byte
 	BootstrapToken string
+	AgentIdentity  *tls.Certificate
+	LocalAgent     *LocalAgent
+}
+
+type LocalAgent struct {
+	Token       string
+	Certificate string
 }
 
 func Load() (Settings, error) {
@@ -52,10 +60,48 @@ func Load() (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	identity, localAgent, err := agentSettings()
+	if err != nil {
+		return Settings{}, err
+	}
 	return Settings{
 		Bind: bind, PublicOrigin: origin, SecureCookies: secure, PostgresDSN: dsn,
-		RedisURL: redisURL, MasterKey: masterKey, BootstrapToken: bootstrapToken,
+		RedisURL: redisURL, MasterKey: masterKey, BootstrapToken: bootstrapToken, AgentIdentity: identity, LocalAgent: localAgent,
 	}, nil
+}
+
+func agentSettings() (*tls.Certificate, *LocalAgent, error) {
+	cert, err := readSecret("BBHYPER_AGENT_CLIENT_CERT", false)
+	if err != nil {
+		return nil, nil, err
+	}
+	key, err := readSecret("BBHYPER_AGENT_CLIENT_KEY", false)
+	if err != nil {
+		return nil, nil, err
+	}
+	var identity *tls.Certificate
+	if cert != "" || key != "" {
+		loaded, err := tls.X509KeyPair([]byte(cert), []byte(key))
+		if err != nil {
+			return nil, nil, errors.New("cannot load node controller TLS identity")
+		}
+		identity = &loaded
+	}
+	token, err := readSecret("BBHYPER_LOCAL_AGENT_TOKEN", false)
+	if err != nil {
+		return nil, nil, err
+	}
+	trust, err := readSecret("BBHYPER_LOCAL_AGENT_CERT", false)
+	if err != nil {
+		return nil, nil, err
+	}
+	if token == "" && trust == "" {
+		return identity, nil, nil
+	}
+	if token == "" || trust == "" || identity == nil {
+		return nil, nil, errors.New("local node enrollment requires a token, TLS trust and controller identity")
+	}
+	return identity, &LocalAgent{Token: token, Certificate: trust}, nil
 }
 
 func validateOrigin(value string, allowLoopback bool) (string, bool, error) {

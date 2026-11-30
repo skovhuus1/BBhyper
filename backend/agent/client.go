@@ -46,7 +46,7 @@ func NormalizeEndpoint(raw string) (string, error) {
 	return "https://" + net.JoinHostPort(strings.ToLower(endpoint.Hostname()), strconv.FormatUint(number, 10)), nil
 }
 
-func NewClient(endpoint, token, certificate string) (*Client, error) {
+func NewClient(endpoint, token, certificate string, identity *tls.Certificate) (*Client, error) {
 	endpoint, err := NormalizeEndpoint(endpoint)
 	if err != nil || !ValidToken(token) || len(certificate) == 0 || len(certificate) > 64*1024 {
 		return nil, ErrConfiguration
@@ -55,9 +55,13 @@ func NewClient(endpoint, token, certificate string) (*Client, error) {
 	if !trust.AppendCertsFromPEM([]byte(certificate)) {
 		return nil, ErrConfiguration
 	}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: trust}
+	if identity != nil {
+		tlsConfig.Certificates = []tls.Certificate{*identity}
+	}
 	transport := &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: trust},
+		TLSClientConfig:       tlsConfig,
 		TLSHandshakeTimeout:   4 * time.Second,
 		ResponseHeaderTimeout: 11 * time.Second,
 		IdleConnTimeout:       15 * time.Second,

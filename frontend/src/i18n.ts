@@ -15,6 +15,7 @@ export function errorText(error: unknown, t: Translate) {
     case "host_identity": return t("Forbindelsen svarede med en anden værtsidentitet.", "The connection returned a different host identity.");
     case "host_protocol": return t("Værtsagentens inventar kunne ikke læses. Kontrollér agentens version.", "The host agent returned an unsupported inventory. Check the agent version.");
     case "host_timeout": return t("Værtsagenten svarede ikke inden tidsgrænsen.", "The host agent did not respond before the deadline.");
+    case "local_agent_unavailable": return t("Den lokale værtsagent starter. Prøv opsætningen igen, når den er klar.", "The local host agent is starting. Retry setup when it is ready.");
     case "rate_limited": return t("For mange forsøg. Prøv igen om et minut.", "Too many attempts. Try again in a minute.");
     case "setup_complete": return t("Administratoren er allerede oprettet.", "The administrator already exists.");
     case "permission_denied": return t("Din rolle har ikke den nødvendige adgang.", "Your role lacks the required permission.");

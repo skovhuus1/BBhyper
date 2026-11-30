@@ -2,7 +2,7 @@
 
 Managements udviklingsmiljø anvender TLS, sikre sessionscookies, CSRF-validering og login-rate limiting. Credentials er krypteret med en separat masternøgle. Produktionsdata, private nøgler og logfiler med følsomme oplysninger hører til i den lokale installation.
 
-Nodeagentens nuværende læsegrænseflade bruger dedikeret TLS-tillid og unikt token. Den verificerer agentidentitet, også ved senere opdatering af inventaret. Mutual TLS og særskilt SSH-bootstrap bliver del af nodeinstallationen.
+Nodeagentens læsegrænseflade bruger mutual TLS og et unikt token. Den første appliance har lokale server- og klientidentiteter, der overføres til de relevante services gennem systemd credentials. Agentidentiteten verificeres ved hver opdatering af inventaret. Særskilt SSH-bootstrap og clusterbaseret certifikatudstedelse følger nodeinstallationen.
 
 QEMU kører i en systemd-enhed pr. VM med særskilt bruger og private socket- og datamapper. ISO-navne opløses inden for det betroede lokale mediebibliotek. Indlæste ISO-filer åbnes skrivebeskyttet. Hold den lokale management-adresse på et administrativt net.
 

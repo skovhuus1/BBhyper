@@ -14,29 +14,32 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/config"
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
 )
 
 type Server struct {
-	log       *slog.Logger
-	db        *pgxpool.Pool
-	redis     *redis.Client
-	auth      *auth.Service
-	catalog   features.Registry
-	inventory *inventory.Service
-	origin    string
-	secure    bool
+	log        *slog.Logger
+	db         *pgxpool.Pool
+	redis      *redis.Client
+	auth       *auth.Service
+	catalog    features.Registry
+	inventory  *inventory.Service
+	localAgent *config.LocalAgent
+	origin     string
+	secure     bool
 }
 
 func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authentication *auth.Service,
-	catalog features.Registry, inventoryService *inventory.Service, publicOrigin string, secureCookies bool) *Server {
+	catalog features.Registry, inventoryService *inventory.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool) *Server {
 	return &Server{
 		log: log, db: db, redis: redisClient, auth: authentication, catalog: catalog,
-		origin: publicOrigin, secure: secureCookies, inventory: inventoryService,
+		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, localAgent: localAgent,
 	}
 }
 
@@ -117,7 +120,18 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "setup_complete", "An administrator has already been created.")
 		return
 	}
-	token, err := s.auth.Bootstrap(r.Context(), input.Email, input.Password, input.BootstrapToken)
+	var initialize func(context.Context, pgx.Tx, auth.User) error
+	if local := s.localAgent; local != nil {
+		initialize = func(ctx context.Context, tx pgx.Tx, user auth.User) error {
+			return s.inventory.RegisterLocal(ctx, tx, user, local.Token, local.Certificate)
+		}
+	}
+	token, err := s.auth.Bootstrap(r.Context(), input.Email, input.Password, input.BootstrapToken, initialize)
+	if errors.Is(err, inventory.ErrLocalAgent) {
+		s.log.Warn("first-run setup could not reach its node agent", "error", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "local_agent_unavailable", "The local BBHyper agent is not ready. Retry setup after the agent starts.")
+		return
+	}
 	s.finishAuthentication(w, err, token)
 }
 

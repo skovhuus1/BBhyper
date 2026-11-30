@@ -3,13 +3,20 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
@@ -23,10 +30,37 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewTLSServer(handler)
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Minute),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	raw, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := &tls.Certificate{Certificate: [][]byte{raw}, PrivateKey: privateKey}
+	server := httptest.NewUnstartedServer(handler)
+	server.TLS, err = ServerTLS(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.StartTLS()
 	defer server.Close()
 	trust := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
-	client, err := NewClient(server.URL, token, trust)
+	withoutIdentity, err := NewClient(server.URL, token, trust, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer withoutIdentity.Close()
+	if _, err := withoutIdentity.Inventory(t.Context()); err == nil {
+		t.Fatal("expected mTLS rejection with a token alone")
+	}
+	client, err := NewClient(server.URL, token, trust, auth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +71,7 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	}
 
 	wrongToken := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{57}, 32))
-	client, err = NewClient(server.URL, wrongToken, trust)
+	client, err = NewClient(server.URL, wrongToken, trust, auth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +81,7 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	if !errors.As(err, &rejection) || rejection.Status != http.StatusUnauthorized {
 		t.Fatalf("unexpected authentication result: %v", err)
 	}
-	if _, err := NewClient(server.URL, token, ""); !errors.Is(err, ErrConfiguration) {
+	if _, err := NewClient(server.URL, token, "", auth); !errors.Is(err, ErrConfiguration) {
 		t.Fatalf("expected rejection with missing trust, got %v", err)
 	}
 }

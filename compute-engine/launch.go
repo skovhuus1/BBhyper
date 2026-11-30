@@ -126,11 +126,11 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-blockdev", diskJSON, "-device", "virtio-blk-pci,drive=disk0,bootindex=" + diskIndex,
 	}
 	if iso != "" {
-		mediaJSON, err := fileBlock("cd0", "raw", iso, true)
+		mediaJSON, err := fileBlock(installationBlockNode, "raw", iso, true)
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, "-blockdev", mediaJSON, "-device", "ide-cd,bus=ide.1,drive=cd0,bootindex=1")
+		args = append(args, "-blockdev", mediaJSON, "-device", "ide-cd,bus=ide.1,drive="+installationBlockNode+",bootindex=1")
 	}
 	return args, nil
 }

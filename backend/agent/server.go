@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"virtualization-platform/backend/media"
+	"virtualization-platform/compute-engine"
 )
 
 func ServerTLS(authority []byte) (*tls.Config, error) {
@@ -30,7 +31,8 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
-	createVM func(context.Context, string, VMRequest) (VMResult, error), importer *media.Downloader) (http.Handler, error) {
+	createVM func(context.Context, string, VMRequest) (VMResult, error), importer *media.Downloader,
+	finishInstallation func(context.Context, string, compute.ISOAttachment) (VMResult, error)) (http.Handler, error) {
 	if !ValidToken(token) {
 		return nil, errors.New("agent requires a 32-byte base64url token")
 	}
@@ -56,8 +58,14 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	})
+	vmSlot := make(chan struct{}, 1)
 	if createVM != nil {
-		mux.HandleFunc("PUT /v1/vms/{id}", vmHandler(agentID, createVM))
+		mux.HandleFunc("PUT /v1/vms/{id}", vmHandler(agentID, vmSlot, "invalid_vm", createVM,
+			func(id string, input VMRequest) bool { return input.Definition(id).Validate() == nil }))
+	}
+	if finishInstallation != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}/finish-installation", vmHandler(agentID, vmSlot, "invalid_installation", finishInstallation,
+			func(_ string, input compute.ISOAttachment) bool { return input.Valid() }))
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))
@@ -76,8 +84,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}), nil
 }
 
-func vmHandler(agentID string, create func(context.Context, string, VMRequest) (VMResult, error)) http.HandlerFunc {
-	slot := make(chan struct{}, 1)
+func vmHandler[T any](agentID string, slot chan struct{}, invalid string,
+	perform func(context.Context, string, T) (VMResult, error), validate func(string, T) bool,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-BBHyper-Agent-ID") != agentID {
 			writeVM(w, http.StatusConflict, VMError{"host_identity"})
@@ -85,21 +94,21 @@ func vmHandler(agentID string, create func(context.Context, string, VMRequest) (
 		}
 		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || contentType != "application/json" {
-			writeVM(w, http.StatusBadRequest, VMError{"invalid_vm"})
+			writeVM(w, http.StatusBadRequest, VMError{invalid})
 			return
 		}
 		body := http.MaxBytesReader(w, r.Body, 4096)
 		defer body.Close()
-		var request VMRequest
+		var request T
 		decoder := json.NewDecoder(body)
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF {
-			writeVM(w, http.StatusBadRequest, VMError{"invalid_vm"})
+			writeVM(w, http.StatusBadRequest, VMError{invalid})
 			return
 		}
 		id := r.PathValue("id")
-		if request.Definition(id).Validate() != nil {
-			writeVM(w, http.StatusBadRequest, VMError{"invalid_vm"})
+		if !ValidID(id) || !validate(id, request) {
+			writeVM(w, http.StatusBadRequest, VMError{invalid})
 			return
 		}
 		select {
@@ -111,7 +120,7 @@ func vmHandler(agentID string, create func(context.Context, string, VMRequest) (
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 32*time.Second)
 		defer cancel()
-		result, err := create(ctx, id, request)
+		result, err := perform(ctx, id, request)
 		var failure VMError
 		switch {
 		case err == nil:

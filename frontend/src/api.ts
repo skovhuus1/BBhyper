@@ -23,6 +23,7 @@ export interface Host {
   capabilities: {
     kvmDevice: boolean;
     vmCreate?: boolean;
+    vmFinishInstallation?: boolean;
     isoImport?: boolean;
     catalogVM?: boolean;
     isoMedia?: string[];
@@ -52,6 +53,7 @@ export interface Resource {
   iso?: string;
   isoSha256?: string;
   isoTemporary?: boolean;
+  installationFinished?: boolean;
 }
 
 export interface Inventory {
@@ -120,6 +122,12 @@ export interface CatalogVMJob extends JobBase {
   result?: VMJob["result"];
 }
 
+export interface VMInstallationJob extends JobBase {
+  kind: "vm.finish-installation";
+  request: { vmId: string; name: string; media: { name: string; sha256?: string; temporary?: boolean } };
+  result?: VMJob["result"];
+}
+
 export interface CatalogImage {
   id: string;
   sourceId: string;
@@ -145,7 +153,7 @@ export interface CatalogSnapshot {
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -26,6 +26,8 @@ Management opdaterer OS-kataloget fra de udbydere, der er registreret i `backend
 
 En katalogbaseret VM-oprettelse journalfører hentning og oprettelse i samme persistente job. Agenten genbruger en checksumidentisk permanent ISO eller deler en fil under `.catalog` på destinationsværten. Jobbet gemmer den verificerede fil og dens opbevaring, før VM-definitionen oprettes. Ved genforsøg fortsætter oprettelsen med den samme reference. En permanent import kan beholde et verificeret cachemedie uden en ny overførsel, mens eksisterende VM-referencer fortsat virker.
 
+Den manuelle afslutning af en installation bruger et særskilt job-id og en eksplicit administratorbekræftelse. Agenten sammenholder den valgte ISO med VM-definitionen og den aktive QMP-enhed. Når QEMU har frigivet mediet eller systemd har bekræftet, at VM’en er stoppet, gemmer agenten den afsluttede reference atomisk og fjerner ISO’en fra næste boot. En gentaget anmodning kan læse den gemte bekræftelse. ISO-filen bliver på lageret. [QEMU QMP-reference](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)
+
 Tilsluttede noder er grupperet efter datacenter og klynge i inventaret. Kritisk klyngeejerskab og fencing hører til en separat etcd/Raft-baseret klyngemotor i milepæl 4. Dataflytning og HA afhænger af dens write-ownership og quorum.
 
 Appliance-bygget anvender Debian Installer og offline-filsystemet på det samme image. Systemd starter BBHypers services på det installerede system. Første oprettelse af en administrator registrerer den lokale node i samme databasetransaktion. Compose-installationen kan anvendes som isoleret udviklingsmiljø for management.

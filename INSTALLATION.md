@@ -48,6 +48,12 @@ Samme opgave henter eller genbruger den verificerede udgave, tilslutter ISO’en
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
 
+### Afslut en manuel gæsteinstallation
+
+Vælg VM’en i **Driftsoverblik**, og åbn **Afslut installation og frakobl ISO** i detaljepanelet. Bekræft, at operativsystemet er installeret, og vælg **Frakobl ISO**. Følg opgaven under **Opgaver**. Den indbyggede superadministrator har tilladelsen `vms.install.finish`.
+
+På en aktiv VM frakobler værten mediet gennem QMP under drift. Hvis gæsten har låst DVD-drevet, skal det frigives i gæsten, før du prøver igen. På en stoppet VM opdaterer værten opstartsdefinitionen. Frakoblingen bevarer ISO-filen på værten.
+
 ## Første VM fra den lokale konsol
 
 Placér et godkendt ISO-medie i `/var/lib/bbhyper/content/iso`. Compute-motoren bruger samme konfiguration, når en VM genstartes.

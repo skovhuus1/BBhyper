@@ -8,6 +8,7 @@ import (
 	"virtualization-platform/backend/catalog"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/compute-engine"
 )
 
 func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +56,39 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "vm_job_conflict", "The operation identifier is already in use.")
 	case err != nil:
 		s.internalError(w, "queue VM creation", err)
+	default:
+		w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+		writeJSON(w, http.StatusAccepted, job)
+	}
+}
+
+func (s *Server) finishInstallation(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.install.finish")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID        string                `json:"id"`
+		Media     compute.ISOAttachment `json:"media"`
+		Confirmed bool                  `json:"confirmed"`
+	}
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	if !input.Confirmed {
+		writeError(w, http.StatusBadRequest, "invalid_installation", "Confirm that the operating system is installed before ejecting the ISO.")
+		return
+	}
+	job, err := s.jobs.SubmitFinishInstallation(r.Context(), user, r.PathValue("id"), input.ID, r.PathValue("vm"), input.Media)
+	switch {
+	case errors.Is(err, jobs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid_installation", "Check the VM and its attached installation medium.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "vm_not_found", "The virtual machine was not found on this host.")
+	case errors.Is(err, jobs.ErrConflict):
+		writeError(w, http.StatusConflict, "vm_job_conflict", "The operation identifier is already in use.")
+	case err != nil:
+		s.internalError(w, "queue installation completion", err)
 	default:
 		w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
 		writeJSON(w, http.StatusAccepted, job)

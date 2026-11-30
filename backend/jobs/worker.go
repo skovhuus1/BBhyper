@@ -92,7 +92,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		var retry bool
 		reason, retry = failure(job.Kind, err)
 		status = "failed"
-		if retry && (job.Attempts < maxAttempts || (mediaJob(job.Kind) && reason == "host_busy")) {
+		if retry && (job.Attempts < maxAttempts || (reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation))) {
 			status = "retrying"
 		} else if retry {
 			status = "recovery_required"
@@ -103,7 +103,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,result=$5,
 			available_at=now()+make_interval(secs => attempts*3),
-			attempts=CASE WHEN kind IN ('iso.download','vm.create-with-media') AND $4='host_busy' THEN greatest(attempts-1,0) ELSE attempts END,
+			attempts=CASE WHEN kind IN ('iso.download','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0) ELSE attempts END,
 			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL
 			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
@@ -125,6 +125,19 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 			return result, nil
 		}
 		result, err := s.importISO(work, job, lease)
+		if err != nil {
+			return nil, err
+		}
+		return result, nil
+	}
+	if job.Kind == FinishInstallation {
+		var request FinishInstallationRequest
+		if err := json.Unmarshal(job.Request, &request); err != nil {
+			return nil, err
+		}
+		work, cancel := context.WithTimeout(ctx, 48*time.Second)
+		defer cancel()
+		result, err := s.finishInstallation(work, job.OrganizationID, job.HostID, request.VMID, request.Media)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +192,8 @@ func failure(kind string, err error) (code string, retry bool) {
 	if errors.As(err, &input) {
 		switch input.Code {
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
-			"vm_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed":
+			"vm_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
+			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked":
 			return input.Code, false
 		case "host_busy", "vm_result_unknown":
 			return input.Code, true

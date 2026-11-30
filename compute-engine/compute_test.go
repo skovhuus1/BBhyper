@@ -117,6 +117,25 @@ func testQEMULifecycle(t *testing.T, acceleration string, temporary bool) {
 		t.Fatal(err)
 	}
 	await("running")
+	path, err := machine.ISOFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ejectISO(ctx, socket, path+".other"); !errors.Is(err, ErrMediaMismatch) {
+		t.Fatalf("unexpected result for a different ISO: %v", err)
+	}
+	assertReadOnlyMedia(t, ctx, socket)
+	for range 2 {
+		state, err := ejectISO(ctx, socket, path)
+		if err != nil || !state.Running {
+			t.Fatalf("live eject or replay failed: %v, %v", state, err)
+		}
+		assertReleasedISO(t, ctx, socket, path)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("eject changed the on-disk ISO: %v", err)
+	}
+	t.Log("Ejected the exact ISO, confirmed that QEMU released its file and replayed the action while the guest kept running.")
 	if err := Apply(ctx, socket, "shutdown"); err != nil {
 		t.Fatal(err)
 	}
@@ -176,19 +195,14 @@ func awaitGuestSerial(t *testing.T, ctx context.Context, socket string) {
 
 func assertReadOnlyMedia(t *testing.T, ctx context.Context, socket string) {
 	t.Helper()
-	var devices []struct {
-		Inserted *struct {
-			Name     string `json:"node-name"`
-			ReadOnly bool   `json:"ro"`
-		} `json:"inserted"`
-	}
+	var devices []blockDevice
 	if err := withMonitor(ctx, socket, func(monitor *qmp) error {
 		return monitor.call("query-block", &devices)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	for _, device := range devices {
-		if device.Inserted != nil && device.Inserted.Name == "cd0" {
+		if device.Inserted != nil && device.Inserted.Name == installationBlockNode {
 			if !device.Inserted.ReadOnly {
 				t.Fatal("attached ISO was writable")
 			}
@@ -196,4 +210,22 @@ func assertReadOnlyMedia(t *testing.T, ctx context.Context, socket string) {
 		}
 	}
 	t.Fatal("QEMU did not report the attached ISO")
+}
+
+func assertReleasedISO(t *testing.T, ctx context.Context, socket, path string) {
+	t.Helper()
+	if err := withMonitor(ctx, socket, func(monitor *qmp) error {
+		var nodes []blockMedium
+		if err := monitor.call("query-named-block-nodes", &nodes); err != nil {
+			return err
+		}
+		for _, node := range nodes {
+			if node.Name == installationBlockNode || node.File == path {
+				return fmt.Errorf("ISO is still open in QEMU: %v", node)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -124,4 +124,71 @@ if [[ $start == true ]]; then
 fi
 printf '\nBBHYPER_VM_JOB_OK state=%s\n' "$expected"
 printf 'BBHYPER_CATALOG_VM_OK state=%s\n' "$expected"
+
+eject_job=e4bfeb57-ed7c-4ebe-9ddd-e0678d8a2c6e
+eject_api="$origin/api/v1/hosts/$host/vms/$catalog_vm/finish-installation"
+eject_request() {
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "@$temp/eject" "$eject_api"
+}
+printf '{"id":"%s","confirmed":%s,"media":{"name":"%s","sha256":"%s","temporary":true}}' \
+    "$eject_job" false "$probe_name" "$digest" > "$temp/eject"
+if eject_request > /dev/null 2>&1; then
+    echo "Installation confirmation was accepted without consent" >&2
+    exit 1
+fi
+
+guest_unit="bbhyper-vm@$catalog_vm.service"
+guest_has_iso_open() {
+    local proc fd file
+    for proc in /proc/[0-9]*; do
+        if [[ ! "$proc/exe" -ef /usr/bin/qemu-system-x86_64 ]] ||
+            ! grep -zFxq "$catalog_vm" "$proc/cmdline" 2>/dev/null; then
+            continue
+        fi
+        for fd in "$proc"/fd/*; do
+            file=$(readlink "$fd" 2>/dev/null || true)
+            if [[ "$file" == "$cache/$digest.iso" ]]; then
+                return 0
+            fi
+        done
+        return 1
+    done
+    return 2
+}
+if [[ $start == true ]]; then
+    guest_pid=$(systemctl show -p MainPID --value "$guest_unit")
+    test "$guest_pid" -gt 0
+    guest_has_iso_open
+fi
+printf '{"id":"%s","confirmed":%s,"media":{"name":"%s","sha256":"%s","temporary":true}}' \
+    "$eject_job" true "$probe_name" "$digest" > "$temp/eject"
+eject_request > "$temp/eject-accepted"
+grep -q "\"id\":\"$eject_job\"" "$temp/eject-accepted"
+wait_job "$eject_job" "$temp/eject-job"
+grep -q "\"result\":{\"id\":\"$catalog_vm\",\"state\":\"$expected\"}" "$temp/eject-job"
+eject_request > "$temp/eject-replay"
+grep -q "\"id\":\"$eject_job\"" "$temp/eject-replay"
+test -s "$cache/$digest.iso"
+request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/ejected-inventory"
+grep -o '{[^{}]*}' "$temp/ejected-inventory" | grep -F "\"externalId\":\"$catalog_vm\"" |
+    grep -F '"installationFinished":true' | grep -vq '"iso":'
+if [[ $start == true ]]; then
+    test "$(systemctl show -p MainPID --value "$guest_unit")" = "$guest_pid"
+    result=0
+    guest_has_iso_open || result=$?
+    test "$result" = 1
+    systemctl restart "$guest_unit"
+    for ((waited=0; waited<20; waited++)); do
+        if /usr/lib/bbhyper/bbhyper-compute status "$catalog_vm" | grep -q '"running":true'; then
+            break
+        fi
+        sleep 1
+    done
+    /usr/lib/bbhyper/bbhyper-compute status "$catalog_vm" | grep -q '"running":true'
+    result=0
+    guest_has_iso_open || result=$?
+    test "$result" = 1
+fi
+printf 'BBHYPER_FINISH_INSTALLATION_OK state=%s\n' "$expected"
 printf '\nBBHYPER_INSTALLED_SMOKE_OK\n'

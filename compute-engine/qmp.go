@@ -99,11 +99,16 @@ func withMonitor(ctx context.Context, socket string, operation func(*qmp) error)
 }
 
 func (m *qmp) call(command string, result any) error {
+	return m.callWith(command, nil, result)
+}
+
+func (m *qmp) callWith(command string, arguments map[string]string, result any) error {
 	m.nextID++
 	if err := m.request.Encode(struct {
-		Command string `json:"execute"`
-		ID      int    `json:"id"`
-	}{command, m.nextID}); err != nil {
+		Command   string            `json:"execute"`
+		Arguments map[string]string `json:"arguments,omitempty"`
+		ID        int               `json:"id"`
+	}{command, arguments, m.nextID}); err != nil {
 		return err
 	}
 	for {

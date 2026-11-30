@@ -13,6 +13,7 @@ import (
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/backend/secrets"
+	"virtualization-platform/compute-engine"
 )
 
 var (
@@ -52,22 +53,26 @@ type Detail struct {
 }
 
 type Service struct {
-	db          *pgxpool.Pool
-	vault       *secrets.Vault
-	createVM    func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
-	downloadISO func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
+	db                 *pgxpool.Pool
+	vault              *secrets.Vault
+	createVM           func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
+	downloadISO        func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
+	finishInstallation func(context.Context, string, string, string, compute.ISOAttachment) (agent.VMResult, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
 	createVM func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error),
-	downloadISO func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)) *Service {
-	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO}
+	downloadISO func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error),
+	finishInstallation func(context.Context, string, string, string, compute.ISOAttachment) (agent.VMResult, error),
+) *Service {
+	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO, finishInstallation: finishInstallation}
 }
 
 const (
-	CreateVM          = "vm.create"
-	CreateVMWithMedia = "vm.create-with-media"
-	DownloadISO       = "iso.download"
+	CreateVM           = "vm.create"
+	CreateVMWithMedia  = "vm.create-with-media"
+	DownloadISO        = "iso.download"
+	FinishInstallation = "vm.finish-installation"
 )
 
 const columns = `id::text,organization_id::text,actor_id::text,host_id::text,kind,request,status,result,progress,error_code,

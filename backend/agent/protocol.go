@@ -18,30 +18,32 @@ type Runtime struct {
 }
 
 type Capabilities struct {
-	CatalogVM bool     `json:"catalogVM,omitempty"`
-	ISOImport bool     `json:"isoImport,omitempty"`
-	VMCreate  bool     `json:"vmCreate,omitempty"`
-	ISOMedia  []string `json:"isoMedia,omitempty"`
-	KVMDevice bool     `json:"kvmDevice"`
-	QEMU      Runtime  `json:"qemu"`
-	LXC       Runtime  `json:"lxc"`
-	Storage   Runtime  `json:"storage"`
+	VMFinishInstallation bool     `json:"vmFinishInstallation,omitempty"`
+	CatalogVM            bool     `json:"catalogVM,omitempty"`
+	ISOImport            bool     `json:"isoImport,omitempty"`
+	VMCreate             bool     `json:"vmCreate,omitempty"`
+	ISOMedia             []string `json:"isoMedia,omitempty"`
+	KVMDevice            bool     `json:"kvmDevice"`
+	QEMU                 Runtime  `json:"qemu"`
+	LXC                  Runtime  `json:"lxc"`
+	Storage              Runtime  `json:"storage"`
 }
 
 type Resource struct {
-	Kind         string   `json:"kind"`
-	ExternalID   string   `json:"externalId"`
-	Name         string   `json:"name"`
-	Node         string   `json:"node,omitempty"`
-	Status       string   `json:"status"`
-	CPUCapacity  *float64 `json:"cpuCapacity,omitempty"`
-	MemoryBytes  *int64   `json:"memoryBytes,omitempty"`
-	TotalMemory  *int64   `json:"totalMemory,omitempty"`
-	DiskBytes    *int64   `json:"diskBytes,omitempty"`
-	TotalDisk    *int64   `json:"totalDisk,omitempty"`
-	ISO          string   `json:"iso,omitempty"`
-	ISOSHA256    string   `json:"isoSha256,omitempty"`
-	ISOTemporary bool     `json:"isoTemporary,omitempty"`
+	Kind                 string   `json:"kind"`
+	ExternalID           string   `json:"externalId"`
+	Name                 string   `json:"name"`
+	Node                 string   `json:"node,omitempty"`
+	Status               string   `json:"status"`
+	CPUCapacity          *float64 `json:"cpuCapacity,omitempty"`
+	MemoryBytes          *int64   `json:"memoryBytes,omitempty"`
+	TotalMemory          *int64   `json:"totalMemory,omitempty"`
+	DiskBytes            *int64   `json:"diskBytes,omitempty"`
+	TotalDisk            *int64   `json:"totalDisk,omitempty"`
+	ISO                  string   `json:"iso,omitempty"`
+	ISOSHA256            string   `json:"isoSha256,omitempty"`
+	ISOTemporary         bool     `json:"isoTemporary,omitempty"`
+	InstallationFinished bool     `json:"installationFinished,omitempty"`
 }
 
 type Snapshot struct {
@@ -78,6 +80,9 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMCreate && !s.Capabilities.QEMU.Available {
 		return ErrProtocol
 	}
+	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
 	if s.Capabilities.CatalogVM && (!s.Capabilities.VMCreate || !s.Capabilities.ISOImport) {
 		return ErrProtocol
 	}
@@ -106,7 +111,7 @@ func (s Snapshot) Validate() error {
 		}
 		if (r.ISO != "" && (r.Kind != "vm" || !compute.ValidMediaName(r.ISO))) ||
 			(r.ISOSHA256 != "" && (r.ISO == "" || !compute.ValidMediaDigest(r.ISOSHA256))) ||
-			(r.ISOTemporary && r.ISOSHA256 == "") {
+			(r.ISOTemporary && r.ISOSHA256 == "") || (r.InstallationFinished && (r.Kind != "vm" || r.ISO != "")) {
 			return ErrProtocol
 		}
 		key := r.Kind + "/" + r.ExternalID

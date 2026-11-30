@@ -17,6 +17,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"virtualization-platform/compute-engine"
 )
 
 func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
@@ -29,7 +31,12 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	handler, err := Handler(token, id, func(context.Context) (Snapshot, error) { return inventory, nil },
 		func(_ context.Context, id string, request VMRequest) (VMResult, error) {
 			return VMResult{ID: id, State: "stopped"}, nil
-		}, nil)
+		}, nil, func(_ context.Context, id string, input compute.ISOAttachment) (VMResult, error) {
+			if input.Name != "verified.iso" {
+				return VMResult{}, VMError{"vm_iso_changed"}
+			}
+			return VMResult{ID: id, State: "running"}, nil
+		})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +91,17 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	}
 	if _, err := withoutIdentity.CreateVM(t.Context(), id, vmID, input); err == nil {
 		t.Fatal("expected mTLS rejection of VM creation with a token alone")
+	}
+	media := compute.ISOAttachment{Name: "verified.iso"}
+	result, err = client.FinishInstallation(t.Context(), id, vmID, media)
+	if err != nil || result.ID != vmID || result.State != "running" {
+		t.Fatalf("unexpected eject result %v, %v", result, err)
+	}
+	if _, err := client.FinishInstallation(t.Context(), vmID, vmID, media); !errors.As(err, &failure) || failure.Code != "host_identity" {
+		t.Fatalf("expected a wrong-agent rejection, got %v", err)
+	}
+	if _, err := withoutIdentity.FinishInstallation(t.Context(), id, vmID, media); err == nil {
+		t.Fatal("expected mTLS rejection of ISO eject with a token alone")
 	}
 
 	wrongToken := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{57}, 32))

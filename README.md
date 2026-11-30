@@ -12,6 +12,8 @@ I Linux CI bootede en BIOS-testgæst fra et skrivebeskyttet ISO under KVM, og BB
 
 ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-kataloget eller indsætte offentlige HTTPS-adresser. Ubuntu- og Debian-kataloget kontrollerer udgivernes signerede SHA256-lister. Ved katalogvalg i VM-guiden henter eller genbruger destinationsværten den verificerede fil og tilslutter den skrivebeskyttet i samme opgave. [Installationsmedier](INSTALLATION.md)
 
+Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer og frakoble ISO’en. Handlingen ligger i opgavehistorikken, og VM-definitionen angiver systemdisken til næste opstart. [Afslut en manuel gæsteinstallation](INSTALLATION.md#afslut-en-manuel-gæsteinstallation)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

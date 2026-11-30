@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
-import { CreateVM, Jobs } from "./vms";
+import { CreateVM, FinishVMInstallation, Jobs } from "./vms";
 
 type View = "overview" | "hosts" | "media" | "jobs" | "requirements";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
@@ -87,6 +87,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canCreateVM = user.permissions.includes("vms.create");
+  const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canImport = user.permissions.includes("media.import");
   const canReadJobs = user.permissions.includes("tasks.read");
   const canSeeRequirements = user.permissions.includes("features.read");
@@ -358,7 +359,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               </div>
               {!filtered.length && <p className="empty">{data ? t("Ingen ressourcer matcher visningen.", "No resources match this view.") : t("Ingen ressourcer indlæst.", "No resources loaded.")}</p>}
             </section>
-            <ResourceDetails resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language} onHost={id => {
+            <ResourceDetails resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language}
+              installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
+                byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
+                <FinishVMInstallation key={selected.id + "/" + selected.iso + "/" + selected.isoSha256 + "/" + selected.isoTemporary}
+                  resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              onHost={id => {
               navigate("hosts");
               setScope({ kind: "host", id });
             }} />
@@ -416,8 +422,9 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
+  installationAction?: ReactNode;
 }) {
   if (!resource) return <aside className="surface detail" aria-label={t("Detaljer", "Details")}>
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
@@ -440,6 +447,8 @@ function ResourceDetails({ resource, host, t, language, onHost }: {
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
+      {resource.installationFinished && <><dt>{t("Installation", "Installation")}</dt>
+        <dd>{t("Bekræftet af administrator", "Confirmed by administrator")}</dd></>}
       {resource.kind === "vm" && resource.iso && <><dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.iso}</dd></>}
       {resource.kind === "vm" && resource.isoSha256 && <><dt>SHA256</dt><dd className="mono digest">{resource.isoSha256}</dd></>}
       {resource.kind === "vm" && resource.isoSha256 && <><dt>{t("ISO-opbevaring", "ISO retention")}</dt>
@@ -460,6 +469,7 @@ function ResourceDetails({ resource, host, t, language, onHost }: {
         <progress aria-label={label} value={Math.max(0,Math.min(value,capacity))} max={capacity} />
       </div>)}
     </div>}
+    {installationAction}
     {host && <footer className="detail-footer"><button className="secondary" onClick={() => onHost(host.id)}>{t("Se værtsforbindelse", "View host connection")} <span aria-hidden="true">↗</span></button></footer>}
   </aside>;
 }

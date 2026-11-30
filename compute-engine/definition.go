@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"unicode"
 )
@@ -22,15 +23,31 @@ const (
 )
 
 type Definition struct {
-	Version      int    `json:"version"`
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	VCPUs        uint   `json:"vcpus"`
-	MemoryMiB    uint64 `json:"memoryMiB"`
-	DiskGiB      uint64 `json:"diskGiB"`
-	ISO          string `json:"iso,omitempty"`
-	ISOSHA256    string `json:"isoSha256,omitempty"`
-	ISOTemporary bool   `json:"isoTemporary,omitempty"`
+	Version              int           `json:"version"`
+	ID                   string        `json:"id"`
+	Name                 string        `json:"name"`
+	VCPUs                uint          `json:"vcpus"`
+	MemoryMiB            uint64        `json:"memoryMiB"`
+	DiskGiB              uint64        `json:"diskGiB"`
+	ISO                  string        `json:"iso,omitempty"`
+	ISOSHA256            string        `json:"isoSha256,omitempty"`
+	ISOTemporary         bool          `json:"isoTemporary,omitempty"`
+	FinishedInstallation ISOAttachment `json:"finishedInstallation,omitzero"`
+}
+
+type ISOAttachment struct {
+	Name      string `json:"name"`
+	SHA256    string `json:"sha256,omitempty"`
+	Temporary bool   `json:"temporary,omitempty"`
+}
+
+func (a ISOAttachment) Valid() bool {
+	return ValidMediaName(a.Name) &&
+		((a.SHA256 == "" && !a.Temporary) || ValidMediaDigest(a.SHA256))
+}
+
+func (d Definition) AttachedISO() ISOAttachment {
+	return ISOAttachment{Name: d.ISO, SHA256: d.ISOSHA256, Temporary: d.ISOTemporary}
 }
 
 var (
@@ -64,14 +81,13 @@ func (d Definition) Validate() error {
 		d.DiskGiB == 0 || d.DiskGiB > math.MaxInt64>>30 {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
 	}
-	if d.ISO != "" && !ValidMediaName(d.ISO) {
-		return errors.New("use a filename from the BBHyper ISO directory")
+	attachment := d.AttachedISO()
+	if attachment != (ISOAttachment{}) && !attachment.Valid() {
+		return errors.New("invalid BBHyper ISO reference")
 	}
-	if d.ISOSHA256 != "" && (d.ISO == "" || !ValidMediaDigest(d.ISOSHA256)) {
-		return errors.New("invalid ISO SHA256")
-	}
-	if d.ISOTemporary && d.ISOSHA256 == "" {
-		return errors.New("a cached ISO requires a SHA256")
+	if d.FinishedInstallation != (ISOAttachment{}) &&
+		(!d.FinishedInstallation.Valid() || attachment != (ISOAttachment{})) {
+		return errors.New("invalid completed installation")
 	}
 	return nil
 }
@@ -81,19 +97,16 @@ func (d Definition) ISOFile(directory string) (string, error) {
 	if d.ISO == "" {
 		return "", nil
 	}
-	if !ValidMediaName(d.ISO) || (d.ISOTemporary && !ValidMediaDigest(d.ISOSHA256)) {
+	path, err := d.AttachedISO().path(directory)
+	if err != nil {
 		return "", errors.New("invalid ISO reference")
 	}
-	name := d.ISO
 	if d.ISOTemporary {
-		directory = filepath.Join(directory, MediaCacheName)
-		info, err := os.Lstat(directory)
+		info, err := os.Lstat(filepath.Dir(path))
 		if err != nil || !info.IsDir() {
 			return "", errors.New("managed ISO cache is unavailable")
 		}
-		name = d.ISOSHA256 + ".iso"
 	}
-	path := filepath.Join(directory, name)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return "", errors.New("managed ISO is missing or is not a regular file")
@@ -101,7 +114,32 @@ func (d Definition) ISOFile(directory string) (string, error) {
 	return path, nil
 }
 
+func (a ISOAttachment) path(directory string) (string, error) {
+	if !a.Valid() {
+		return "", errors.New("invalid ISO reference")
+	}
+	if a.Temporary {
+		return filepath.Join(directory, MediaCacheName, a.SHA256+".iso"), nil
+	}
+	return filepath.Join(directory, a.Name), nil
+}
+
 func Save(dir string, d Definition) error {
+	return writeDefinition(dir, d, false)
+}
+
+// RecordInstallationFinished updates boot configuration after the node confirms ejection.
+// The agent serializes this operation with VM creation.
+func RecordInstallationFinished(dir string, d Definition) error {
+	d.FinishedInstallation = d.AttachedISO()
+	if !d.FinishedInstallation.Valid() {
+		return errors.New("no installation ISO to record")
+	}
+	d.ISO, d.ISOSHA256, d.ISOTemporary = "", "", false
+	return writeDefinition(dir, d, true)
+}
+
+func writeDefinition(dir string, d Definition, replace bool) error {
 	if err := d.Validate(); err != nil {
 		return err
 	}
@@ -130,8 +168,23 @@ func Save(dir string, d Definition) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	// Link publishes the completed definition without replacing an existing entry.
-	return os.Link(temp.Name(), filepath.Join(dir, d.ID+".json"))
+	destination := filepath.Join(dir, d.ID+".json")
+	if !replace {
+		return os.Link(temp.Name(), destination)
+	}
+	if err := os.Rename(temp.Name(), destination); err != nil {
+		return err
+	}
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	// Flush the directory entry so the next power cycle cannot restore the old boot media.
+	folder, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	return folder.Sync()
 }
 
 func Load(dir, id string) (Definition, error) {

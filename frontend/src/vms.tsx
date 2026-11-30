@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type VMRequest } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type Resource, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
 export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
@@ -140,6 +140,64 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   </section>;
 }
 
+export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
+  resource: Resource;
+  csrf?: string;
+  t: Translate;
+  onQueued: (id: string) => void;
+}) {
+  const [show, setShow] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const pending = useRef("");
+  const busy = useRef(false);
+  const title = t("Afslut installation og frakobl ISO", "Finish Installation & Eject ISO");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!resource.iso || !confirmed || busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      pending.current ||= crypto.randomUUID();
+      const path = "/hosts/" + resource.hostId + "/vms/" + resource.externalId + "/finish-installation";
+      const job = await api<Job>(path, "POST", {
+        id: pending.current,
+        confirmed,
+        media: { name: resource.iso, sha256: resource.isoSha256, temporary: resource.isoTemporary },
+      }, csrf);
+      onQueued(job.id);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  return <section className="detail-footer" aria-label={title}>
+    {show ? <form className="installation-confirmation" onSubmit={submit}>
+      <label>
+        <input type="checkbox" checked={confirmed} disabled={saving} onChange={event => setConfirmed(event.target.checked)} />
+        {t("Jeg bekræfter, at operativsystemet er installeret.", "I confirm that the operating system is installed.")}
+      </label>
+      {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
+      <div className="vm-heading-actions">
+        <button type="submit" className="primary" disabled={!confirmed || saving}>
+          {saving ? t("Sætter i kø…", "Queuing…") : t("Frakobl ISO", "Eject ISO")}
+        </button>
+        <button type="button" className="secondary" disabled={saving} onClick={() => {
+          setShow(false);
+          setConfirmed(false);
+          setError(null);
+        }}>{t("Annuller", "Cancel")}</button>
+      </div>
+    </form> : <button type="button" className="secondary" onClick={() => setShow(true)}>{title}</button>}
+  </section>;
+}
+
 const states: Record<string, [string, string]> = {
   queued: ["I kø", "Queued"], running: ["Kører", "Running"], retrying: ["Prøver igen", "Retrying"],
   completed: ["Fuldført", "Completed"], failed: ["Fejlet", "Failed"], recovery_required: ["Kræver kontrol", "Needs review"],
@@ -157,6 +215,12 @@ function jobState(job: Job) {
   if (job.kind === "iso.download") return "downloading";
   if (job.kind === "vm.create-with-media" && job.phase) return job.phase;
   return job.status;
+}
+
+function jobLabel(job: Job, t: Translate) {
+  if (job.kind === "iso.download") return t("ISO-download", "ISO download");
+  if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
+  return t("VM-oprettelse", "VM creation");
 }
 
 export function Jobs({ hosts, initialID, language, t }: {
@@ -205,7 +269,7 @@ export function Jobs({ hosts, initialID, language, t }: {
             <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
             <tbody>{rows?.map(job => <tr key={job.id} data-selected={id === job.id}>
               <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => setID(job.id)}>
-                <span><strong>{job.request.name}</strong><small>{job.kind === "iso.download" ? t("ISO-download", "ISO download") : t("VM-oprettelse", "VM creation")} · {format(job.createdAt)}</small></span>
+                <span><strong>{job.request.name}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
               </button></td>
               <td>{byID.get(job.hostId) ?? "—"}</td>
               <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
@@ -224,6 +288,10 @@ export function Jobs({ hosts, initialID, language, t }: {
         {detail.kind === "vm.create-with-media" && <ISOProgress job={{
           request: detail.request.installation, result: detail.installationMedia, progress: detail.progress, status: detail.status,
         }} t={t} language={language} />}
+        {detail.kind === "vm.finish-installation" && <dl className="properties">
+          <dt>{detail.status === "completed" ? t("Frakoblet ISO", "Ejected ISO") : t("Installationsmedie", "Installation media")}</dt>
+          <dd className="digest">{detail.request.media.name}</dd>
+        </dl>}
         <ol className="job-events">{detail.events.map((item, index) => <li key={index}>
           <strong>{stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
           {item.detail && <small>{errorText(new RequestError(0,item.detail),t)}</small>}

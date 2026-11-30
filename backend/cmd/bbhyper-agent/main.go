@@ -62,7 +62,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		return err
 	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version}
-	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM, media.NewDownloader(compute.MediaDir))
+	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
+		media.NewDownloader(compute.MediaDir), provider.FinishInstallation)
 	if err != nil {
 		return err
 	}

@@ -60,6 +60,7 @@ for ((waited=0; waited<240; waited+=2)); do
         echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment, VM creation and restart checks."
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"
+        grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         exit 0
     fi
     if ! kill -0 "$pid" 2>/dev/null; then

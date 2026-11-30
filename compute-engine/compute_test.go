@@ -1,9 +1,14 @@
 package compute
 
 import (
+	"bufio"
 	"context"
+	_ "embed"
 	"errors"
+	"io"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -39,6 +44,9 @@ func TestNativeQEMU(t *testing.T) {
 	t.Run("KVM", func(t *testing.T) {
 		device, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
 		if err != nil {
+			if os.Getenv("BBHYPER_REQUIRE_KVM") == "1" {
+				t.Fatalf("the runner lacks access to /dev/kvm: %v", err)
+			}
 			t.Skipf("the runner lacks access to /dev/kvm: %v", err)
 		}
 		device.Close()
@@ -49,7 +57,8 @@ func TestNativeQEMU(t *testing.T) {
 func testQEMULifecycle(t *testing.T, acceleration string) {
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "qmp.sock")
-	machine := Definition{Version: Version, ID: NewID(), Name: "QMP smoke", VCPUs: 1, MemoryMiB: 192, DiskGiB: 1}
+	machine := Definition{Version: Version, ID: NewID(), Name: "QMP smoke", VCPUs: 1, MemoryMiB: 192, DiskGiB: 1, ISO: "guest.iso"}
+	buildGuestISO(t, filepath.Join(dir, machine.ISO))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	stopped := make(chan error, 1)
 	go func() { stopped <- launch(ctx, machine, dir, dir, dir, acceleration) }()
@@ -75,6 +84,9 @@ func testQEMULifecycle(t *testing.T, acceleration string) {
 		t.Fatalf("QMP did not report %s before the deadline", want)
 	}
 	await("running")
+	awaitGuestSerial(t, ctx, filepath.Join(dir, "serial.sock"))
+	assertReadOnlyMedia(t, ctx, socket)
+	t.Log("Guest executed the boot code from its read-only ISO and wrote to the serial console.")
 	if err := Apply(ctx, socket, "pause"); err != nil {
 		t.Fatal(err)
 	}
@@ -89,4 +101,77 @@ func testQEMULifecycle(t *testing.T, acceleration string) {
 	if disk, err := os.Stat(filepath.Join(dir, "disk.qcow2")); err != nil || disk.Size() < 4 {
 		t.Fatalf("managed disk was not provisioned: %v", err)
 	}
+}
+
+//go:embed testdata/serial-boot.S
+var guestBootSource []byte
+
+func buildGuestISO(t *testing.T, iso string) {
+	t.Helper()
+	work := t.TempDir()
+	tree := filepath.Join(work, "cdrom")
+	if err := os.Mkdir(tree, 0755); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(work, "serial-boot.S")
+	if err := os.WriteFile(source, guestBootSource, 0600); err != nil {
+		t.Fatal(err)
+	}
+	object := filepath.Join(work, "serial-boot.o")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	run := func(tool string, args ...string) {
+		t.Helper()
+		if output, err := exec.CommandContext(ctx, tool, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", tool, err, output)
+		}
+	}
+	run("as", "--32", "-o", object, source)
+	run("objcopy", "-O", "binary", "-j", ".text", object, filepath.Join(tree, "boot.img"))
+	run("xorriso", "-as", "mkisofs", "-quiet", "-o", iso, "-b", "boot.img", "-no-emul-boot", "-boot-load-size", "4", tree)
+}
+
+func awaitGuestSerial(t *testing.T, ctx context.Context, socket string) {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	reader := bufio.NewReader(io.LimitReader(conn, 8192))
+	for {
+		frame, err := reader.ReadString('!')
+		if err != nil {
+			t.Fatalf("no guest boot marker on the serial console: %v", err)
+		}
+		if frame == "BBH!" {
+			return
+		}
+	}
+}
+
+func assertReadOnlyMedia(t *testing.T, ctx context.Context, socket string) {
+	t.Helper()
+	var devices []struct {
+		Inserted *struct {
+			Name     string `json:"node-name"`
+			ReadOnly bool   `json:"ro"`
+		} `json:"inserted"`
+	}
+	if err := withMonitor(ctx, socket, func(monitor *qmp) error {
+		return monitor.call("query-block", &devices)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, device := range devices {
+		if device.Inserted != nil && device.Inserted.Name == "cd0" {
+			if !device.Inserted.ReadOnly {
+				t.Fatal("attached ISO was writable")
+			}
+			return
+		}
+	}
+	t.Fatal("QEMU did not report the attached ISO")
 }

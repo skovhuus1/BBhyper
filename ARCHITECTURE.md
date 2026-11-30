@@ -16,6 +16,8 @@ BBHyper kører som en Debian Stable-baseret appliance. Samme image installeres p
 
 QEMU-processer har en systemd-enhed pr. VM samt individuelle data- og runtime-mapper. En genstart af management ændrer dermed ikke QEMUs proceslivscyklus. Nodeagenten læser VM’ens aktuelle tilstand fra dens lokale QMP-socket. En VM-definition er forankret i nodekonfigurationen, og management gemmer sin observation med tidspunktet for kontakt.
 
+Gæstens serielle konsol bruger en særskilt UNIX-socket i samme private runtime-mappe. QEMU åbner konsollen lokalt, og gæsten kan starte, før nogen forbinder sig.
+
 Tilsluttede noder er grupperet efter datacenter og klynge i inventaret. Kritisk klyngeejerskab og fencing hører til en separat etcd/Raft-baseret klyngemotor i milepæl 4. Dataflytning og HA afhænger af dens write-ownership og quorum.
 
 Appliance-bygget anvender Debian Installer og offline-filsystemet på det samme image. Systemd starter BBHypers services på det installerede system. Første oprettelse af en administrator registrerer den lokale node i samme databasetransaktion. Compose-installationen kan anvendes som isoleret udviklingsmiljø for management.

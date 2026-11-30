@@ -7,7 +7,7 @@
 | Web | `npm run build` i `frontend` | TypeScript og versionsbuild |
 | Kode og afhængigheder | GitHub Actions `go-quality` og `web-quality` | Go-formatering, modulintegritet, tests, statisk analyse og sårbarhedsscanning af Go- og npm-afhængigheder |
 | Management | `tests/deployment_smoke.py` efter Compose-opstart | HTTPS, adminopsætning, lokal værtsregistrering via mTLS, session, CSRF, adgangskontrol og persistens efter genstart |
-| QEMU | `BBHYPER_TEST_QEMU=1 go test -v ./compute-engine -run TestNativeQEMU` på Linux | Faktisk QEMU-proces, diskoprettelse, pause og genoptagelse. KVM-delen afhænger af en tilgængelig KVM-enhed |
+| QEMU | `BBHYPER_TEST_QEMU=1 go test -v ./compute-engine -run TestNativeQEMU` på Linux med QEMU, binutils og xorriso | QCOW2-oprettelse, boot fra skrivebeskyttet test-ISO, gæstens serielle output, QMP-pause og genoptagelse. CI kræver både TCG og KVM |
 | Image | GitHub Actions `native-iso` | Build fra Debian, BIOS- og EFI-bootposter samt start af det byggede system til konsollen uden netværk |
 | Installeret appliance | `tests/iso_install_smoke.sh` | Offline-installation på en tom QEMU-testdisk, første login, lokal node og genstart af management |
 | Releaseintegritet | `go test ./update-engine` og Linux-jobbet `native-iso` | Ed25519-verifikation af manifest og SHA256 for ISO, opdateringsarkiv og CycloneDX-SBOM. Linux-jobbet kontrollerer også versionssammenfald mellem de byggede dele. |

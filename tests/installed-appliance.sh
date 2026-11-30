@@ -19,6 +19,7 @@ for ((waited=0; waited<60; waited++)); do
     sleep 1
 done
 grep -q '"status":"ready"' "$temp/ready"
+test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
 request "$origin/" | grep -q '<title>BBhyper</title>'
 test "$(request "$origin/api/v1/session" | grep -c '"setupRequired":true')" = 1
 

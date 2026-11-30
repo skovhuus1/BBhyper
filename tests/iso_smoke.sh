@@ -2,6 +2,7 @@
 set -euo pipefail
 
 image=$(realpath -- "$1")
+version=${2:-0.1.0}
 test -s "$image"
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$tests/boot-media.sh"
@@ -30,7 +31,7 @@ qemu-system-x86_64 -machine q35 -accel "$acceleration" -m 1792 -smp 2 \
     -append 'boot=live console=ttyS0,115200' &
 pid=$!
 for ((waited=0; waited<240; waited+=2)); do
-    if grep -Fq 'BBHyper 0.1.0 Console' "$work/serial.txt" 2>/dev/null; then
+    if grep -Fq "BBHyper $version Console" "$work/serial.txt" 2>/dev/null; then
         echo "BBHyper ISO reached its local console without a network using $acceleration."
         exit 0
     fi

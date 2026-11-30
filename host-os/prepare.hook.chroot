@@ -13,5 +13,3 @@ if [ -d /etc/postgresql/17/main ]; then
 fi
 systemctl disable nginx.service redis-server.service postgresql.service
 systemctl enable bbh-console.service bbh-agent.service bbh-web.service
-
-printf 'BBHyper 0.1.0\n' > /etc/bbhyper/version

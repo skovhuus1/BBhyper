@@ -1335,9 +1335,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "ISO-byg og checksum verificeret.",
+      "testStatus": "Offlineinstallation i QEMU/KVM verificeret.",
       "validationEvidence": [
-        "CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256."
+        "CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256.",
+        "CI 46522396631 installerede udviklings-ISO fra 8e4bc0a uden netværkskort på en tom QEMU-disk og verificerede HTTPS, lokal værtsregistrering og genstart af management."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibel Debian Stable eller tom server med PXE eller BMC",

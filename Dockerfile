@@ -8,12 +8,16 @@ COPY compute-engine ./compute-engine
 COPY update-engine ./update-engine
 COPY migrations ./migrations
 COPY docs/specifikation.md ./docs/specifikation.md
+ARG BBHYPER_VERSION=0.1.0
 RUN go test ./... \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper ./backend/cmd/bbhyper \
-    && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-agent ./backend/cmd/bbhyper-agent \
+    && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$BBHYPER_VERSION" -o /build/bbhyper-agent ./backend/cmd/bbhyper-agent \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-compute ./backend/cmd/bbhyper-compute \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-release ./backend/cmd/bbhyper-release \
-    && CGO_ENABLED=0 go test -c -o /build/bbhyper-qemu.test ./compute-engine
+    && CGO_ENABLED=0 go test -c -o /build/bbhyper-qemu.test ./compute-engine \
+    && for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do \
+        go version -m -json "/build/$binary" > "/build/$binary.build.json"; \
+       done
 
 FROM scratch AS agent-artifact
 COPY --from=backend-build /build/bbhyper-agent /bbhyper-agent

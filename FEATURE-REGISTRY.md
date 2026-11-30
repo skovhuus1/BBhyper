@@ -716,12 +716,13 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-byg og checksum verificeret.
+- Test — Offlineinstallation i QEMU/KVM verificeret.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/49)
 - Verifikationsbevis — CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256.
+- Verifikationsbevis — CI 46522396631 installerede udviklings-ISO fra 8e4bc0a uden netværkskort på en tom QEMU-disk og verificerede HTTPS, lokal værtsregistrering og genstart af management.
 
 **Acceptkriterier**
 

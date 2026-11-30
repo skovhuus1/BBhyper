@@ -18,6 +18,8 @@ Versionsnumre følger SemVer. Release workflows skal reproducere det versionsbun
 
 Udviklingsværktøjet `bbhyper-release` danner manifestet ud fra `BBHyper-amd64.iso`, `bbhyper-update-amd64.tar.zst` og `SBOM.json`. Det signerer de præcise manifestbytes med Ed25519. Verifikatoren bruger den betroede offentlige nøgle, filstørrelserne og de underskrevne SHA256-værdier.
 
+Kør `bash packaging/build-update.sh .bbhyper-build/appliance release 0.1.0-dev.1` for at bygge opdateringsarkivet af de samme byggede programmer, det statiske webpanel og de versionsstyrede systemfiler. Pakken bygges med sorteret filrækkefølge og Git-committens tidsstempel. Linux-jobbet kontrollerer ISO, opdateringsarkiv og CycloneDX-SBOM samlet. Jobbet signerer manifestet med en midlertidig nøgle til testen og udgiver udviklingsfilerne uden den midlertidige signatur.
+
 ```bash
 bbhyper-release manifest --version 0.1.0-dev.1 --channel development \
   --commit "$(git rev-parse HEAD)" --directory release > release/release-manifest.json

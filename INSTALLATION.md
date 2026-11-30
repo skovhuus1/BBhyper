@@ -19,6 +19,8 @@ docker run --rm --privileged \
 
 Outputnavnet er `BBHyper-amd64.iso`. Bygget bruger Debian Live til at pakke de installerede grundpakker sammen med BBHypers binarier og webpanel. Installationsforløbet kopierer det lokale filsystem fra mediet. [Debian Live installationsdokumentation](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
 
+De lokale kommandoer bruger version `0.1.0`. Ved et versionsbundet build sætter du `BBHYPER_VERSION` og sender variablen videre med `--build-arg BBHYPER_VERSION` til binærbygget og `--env BBHYPER_VERSION` til ISO-bygget. CI bruger samme versionsnummer til ISO, agent, opdateringspakke og manifest.
+
 ## Afprøv et udviklingsimage
 
 Boot først i en disponibel test-VM med en tom systemdisk. Vælg installation i bootmenuen og kontrollér installationsdisken, før partitionsændringer gemmes. Installeren spørger om disk, netværk og en lokal konto. Kontroller de faktiske testresultater for denne version i [TESTING.md](TESTING.md).

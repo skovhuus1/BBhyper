@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $# != 3 ]]; then
+    echo "Usage: build-update.sh APPLIANCE_DIR OUTPUT_DIR VERSION" >&2
+    exit 2
+fi
+
+root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+appliance=$(realpath -- "$1")
+output=$(realpath -m -- "$2")
+version=$3
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([+.-][A-Za-z0-9.+-]+)?$ ]]; then
+    echo "Use a SemVer release version." >&2
+    exit 2
+fi
+epoch=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct)}
+[[ $epoch =~ ^[0-9]+$ ]]
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+stage="$work/rootfs"
+install -d -m 0755 "$stage/usr/share/bbhyper/web" "$stage/usr/lib/bbhyper"
+cp -a -- "$root/host-os/rootfs/." "$stage/"
+for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
+    install -m 0755 "$appliance/$binary" "$stage/usr/lib/bbhyper/$binary"
+done
+chmod 0755 "$stage"/usr/lib/bbhyper/bbhyper-*
+cp -a -- "$appliance/web/." "$stage/usr/share/bbhyper/web/"
+test -s "$stage/usr/share/bbhyper/web/index.html"
+printf 'BBHyper %s\n' "$version" > "$stage/etc/bbhyper/version"
+chmod 0644 "$stage/etc/bbhyper/version"
+find "$stage" -type d -exec chmod 0755 {} +
+
+if [[ -n $(find "$stage" -type l -print -quit) ]]; then
+    echo "Release package inputs must consist of regular files and directories." >&2
+    exit 1
+fi
+
+mkdir -p -- "$output"
+package=$(mktemp "$output/.bbhyper-update.XXXXXX")
+trap 'rm -f -- "$package"; rm -rf -- "$work"' EXIT
+tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner --format=gnu \
+    --zstd -cf "$package" -C "$stage" .
+chmod 0644 "$package"
+mv -T -- "$package" "$output/bbhyper-update-amd64.tar.zst"

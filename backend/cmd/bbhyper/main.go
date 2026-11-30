@@ -15,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"virtualization-platform/backend/api"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/catalog"
 	"virtualization-platform/backend/config"
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
@@ -38,7 +39,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	catalog, err := features.Load()
+	registry, err := features.Load()
 	if err != nil {
 		return err
 	}
@@ -82,16 +83,21 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO)
+	osCatalog, err := catalog.New(db)
+	if err != nil {
+		return err
+	}
 	pollContext, stopPolling := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
+	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {
 		stopPolling()
 		workers.Wait()
 	}()
-	service := api.New(logger, db, redisClient, authentication, catalog, inventoryService, jobService, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies)
+	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies)
 	server := &http.Server{
 		Addr: settings.Bind, Handler: service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

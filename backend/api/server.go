@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/catalog"
 	"virtualization-platform/backend/config"
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
@@ -32,16 +33,17 @@ type Server struct {
 	catalog    features.Registry
 	inventory  *inventory.Service
 	jobs       *jobs.Service
+	osCatalog  *catalog.Service
 	localAgent *config.LocalAgent
 	origin     string
 	secure     bool
 }
 
 func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authentication *auth.Service,
-	catalog features.Registry, inventoryService *inventory.Service, jobService *jobs.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool) *Server {
+	features features.Registry, inventoryService *inventory.Service, jobService *jobs.Service, osCatalog *catalog.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool) *Server {
 	return &Server{
-		log: log, db: db, redis: redisClient, auth: authentication, catalog: catalog,
-		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, jobs: jobService, localAgent: localAgent,
+		log: log, db: db, redis: redisClient, auth: authentication, catalog: features,
+		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, jobs: jobService, osCatalog: osCatalog, localAgent: localAgent,
 	}
 }
 
@@ -61,6 +63,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/isos", s.submitISOs)
+	mux.HandleFunc("GET /api/v1/media/catalog", s.listOSCatalog)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/isos/catalog", s.submitCatalogISOs)
 	mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
 	return s.securityHeaders(mux)

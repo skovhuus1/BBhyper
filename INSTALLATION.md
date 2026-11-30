@@ -36,7 +36,9 @@ Management vælger IPv4-adressen på sin default route. En lokal administrator k
 
 ## Første VM gennem webpanelet
 
-Åbn **Installationsmedier** for at hente offentlige ISO-filer direkte til en vært. Indsæt én HTTPS-adresse pr. linje og tilføj eventuelt SHA256 og et filnavn adskilt af mellemrum. Du kan vælge en hastighedsgrænse pr. download. Som standard bruges navnet fra adressen, og der kan indsendes op til 30 filer i samme batch.
+Åbn **Installationsmedier** og vælg udgaver fra **OS-katalog**. BBHyper finder kilde og SHA256 i udgiverens signerede liste. Markér flere udgaver for at hente dem samlet, og vælg destinationsvært og eventuel hastighedsgrænse. Kataloget finder amd64-udgaver af Ubuntu Server og Ubuntu Desktop for 22.04, 24.04 og 26.04 LTS samt Debian 13 Netinst. [Ubuntu ISO-verifikation](https://documentation.ubuntu.com/security/software-integrity/image-verification/) [Debian ISO-verifikation](https://www.debian.org/CD/verify)
+
+Under **Manuel URL** kan du angive én HTTPS-adresse pr. linje og tilføje SHA256 og et filnavn adskilt af mellemrum. Som standard bruges navnet fra adressen. Hver bestilling kan indeholde op til 30 ISO-filer.
 
 Under **Opgaver** vises status, overført størrelse, hastighed og forventet resttid, når downloadkilden oplyser størrelsen. Den færdige fil ligger permanent i værtens ISO-lager og kan vælges under **Opret VM**. Når du angiver en SHA256, kontrollerer værten den før import. Ved URL alene beregner BBHyper filens SHA256 og viser den i opgaven.
 

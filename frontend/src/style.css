@@ -262,6 +262,12 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .job-events time, .job-events small { color: var(--muted); }
 .job-events small { display: block; }
 .digest { overflow-wrap: anywhere; }
+.catalog-table input[type="checkbox"] { width: auto; }
+.catalog-properties { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .25rem .7rem; margin: .55rem 0 0; }
+.catalog-properties dt { color: var(--muted); }
+.catalog-properties dd { margin: 0; }
+.catalog-actions { align-items: center; }
+.catalog-actions small { color: var(--muted); }
 .properties progress { display: block; width: 100%; margin-top: .3rem; }
 .status[data-state="completed"] i { background: var(--meter-active); }
 .status[data-state="retrying"] i, .status[data-state="recovery_required"] i { background: var(--meter-unknown); }

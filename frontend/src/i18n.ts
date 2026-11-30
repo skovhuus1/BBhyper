@@ -45,6 +45,7 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_source_unavailable": return t("Downloadkilden svarer ikke. Kontrollér adressen.", "The download source did not respond. Check the address.");
     case "iso_source_response": return t("Downloadkilden returnerede et ugyldigt filrespons.", "The download source returned an invalid file response.");
     case "iso_transfer_interrupted": return t("ISO-overførslen blev afbrudt.", "The ISO transfer was interrupted.");
+    case "catalog_image_missing": return t("Mediet er ikke tilgængeligt i kataloget. Opdatér visningen og vælg igen.", "The image is unavailable in the catalog. Refresh and choose again.");
     default: return t("Handlingens resultat kunne ikke hentes. Kontrollér forbindelsen.", "The request could not be completed. Check the connection.");
   }
 }

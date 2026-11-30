@@ -175,6 +175,10 @@ function ISOProgress({ job, t, language }: { job: ISOJob; t: Translate; language
   const rate = progress?.bytesPerSecond;
   return <dl className="properties">
     <dt>{t("Kilde", "Source")}</dt><dd>{job.request.source}</dd>
+    {job.request.catalog && <>
+      <dt>{t("Udgave", "Release")}</dt><dd>{job.request.catalog.product} {job.request.catalog.version}</dd>
+      <dt>{t("Kontrol af katalog", "Catalog verification")}</dt><dd>{t("Signeret af udgiveren", "Publisher signature verified")}</dd>
+    </>}
     {progress && !job.result && <>
       <dt>{t("Hentet", "Downloaded")}</dt><dd>
         {units(progress.bytes)}{progress.total ? " / " + units(progress.total) : ""}

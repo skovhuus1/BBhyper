@@ -1,6 +1,7 @@
 ca-certificates
 curl
 e2fsprogs
+gpgv
 iproute2
 iputils-ping
 lxc

@@ -22,6 +22,8 @@ VM-oprettelse bruger samme UUID for operation og VM. Management gemmer job, akt�
 
 Manuelle ISO-downloads kører som selvstændige job gennem samme motor. Den offentlige opgavehistorik viser kildens vært, og den fulde URL opbevares krypteret. Destinationsagenten henter data direkte over HTTPS og sender status til management over mTLS. Agenten reserverer 256 MiB ledig plads på ISO-lageret, validerer mediets format og kontrollerer en eventuelt oplyst SHA256. Delvist hentede filer ligger skjult, og fuldførte filer publiceres uden at overskrive eksisterende medier.
 
+Management opdaterer OS-kataloget fra de udbydere, der er registreret i `backend/catalog/sources.json`. Kataloget verificerer SHA256-lister med de indbyggede udgivernøgler gennem `gpgv`. PostgreSQL bevarer sidste verificerede udvalg, når en kilde er utilgængelig. Bestillinger bruger katalog-id og fastfryser version, nøgleidentitet og SHA256 i opgaven. Selve ISO-filen hentes af destinationsagenten.
+
 Tilsluttede noder er grupperet efter datacenter og klynge i inventaret. Kritisk klyngeejerskab og fencing hører til en separat etcd/Raft-baseret klyngemotor i milepæl 4. Dataflytning og HA afhænger af dens write-ownership og quorum.
 
 Appliance-bygget anvender Debian Installer og offline-filsystemet på det samme image. Systemd starter BBHypers services på det installerede system. Første oprettelse af en administrator registrerer den lokale node i samme databasetransaktion. Compose-installationen kan anvendes som isoleret udviklingsmiljø for management.

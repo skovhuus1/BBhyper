@@ -73,13 +73,14 @@ Full clones, linked clones og masseudrulning.
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
 - Implementering — In development
-- Test — Manuel HTTPS-import, checksum og genbrug verificeret på agentens mTLS-endpoint.
+- Test — Signerede officielle Ubuntu- og Debian-lister verificeret. HTTPS-import og genbrug afprøvet på agent.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/6)
 - Verifikationsbevis — Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.
 - Verifikationsbevis — Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.
+- Verifikationsbevis — Lokal liveprøve verificerede signaturer og opslag af 12 tilgængelige amd64-medier fra Ubuntu 22.04, 24.04 og 26.04 LTS samt Debian 13.
 
 **Acceptkriterier**
 

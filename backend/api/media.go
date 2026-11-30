@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"virtualization-platform/backend/catalog"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/media"
 )
@@ -20,6 +21,70 @@ func (s *Server) submitISOs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, err := s.jobs.SubmitISOs(r.Context(), user, r.PathValue("id"), input.Items)
+	s.replyISOJobs(w, data, err)
+}
+
+func (s *Server) listOSCatalog(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(w, r, "inventory.read"); !ok {
+		return
+	}
+	data, err := s.osCatalog.List(r.Context())
+	if err != nil {
+		s.internalError(w, "read OS catalog", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (s *Server) submitCatalogISOs(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "media.import")
+	if !ok {
+		return
+	}
+	var input struct {
+		Items []struct {
+			ID      string `json:"id"`
+			ImageID string `json:"imageId"`
+		} `json:"items"`
+		MiBPerSecond int64 `json:"mibPerSecond,omitempty"`
+	}
+	if !decodeBody(w, r, &input, 8192) {
+		return
+	}
+	if len(input.Items) == 0 || len(input.Items) > 30 {
+		s.replyISOJobs(w, nil, jobs.ErrInvalid)
+		return
+	}
+	ids := make([]string, 0, len(input.Items))
+	for _, item := range input.Items {
+		if !media.ValidChecksum(item.ImageID) {
+			s.replyISOJobs(w, nil, jobs.ErrInvalid)
+			return
+		}
+		ids = append(ids, item.ImageID)
+	}
+	images, err := s.osCatalog.Resolve(r.Context(), ids)
+	if errors.Is(err, catalog.ErrImageNotFound) {
+		writeError(w, http.StatusNotFound, "catalog_image_missing", "The requested verified catalog image was not found.")
+		return
+	}
+	if err != nil {
+		s.internalError(w, "resolve an OS catalog image", err)
+		return
+	}
+	items := make([]jobs.ISOInput, 0, len(ids))
+	for _, item := range input.Items {
+		image := images[item.ImageID]
+		items = append(items, jobs.ISOInput{
+			ID: item.ID, Request: media.Request{URL: image.URL, Name: image.Filename, SHA256: image.SHA256, MiBPerSecond: input.MiBPerSecond},
+			Catalog: &jobs.CatalogOrigin{ID: image.ID, Product: image.Product, Version: image.Version, Signer: image.Signer},
+		})
+	}
+	data, err := s.jobs.SubmitISOs(r.Context(), user, r.PathValue("id"), items)
+	s.replyISOJobs(w, data, err)
+}
+
+func (s *Server) replyISOJobs(w http.ResponseWriter, data []jobs.Job, err error) {
 	var invalid media.Error
 	switch {
 	case errors.As(err, &invalid):

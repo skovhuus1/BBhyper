@@ -31,3 +31,7 @@ bbhyper-release verify --manifest release/release-manifest.json \
 ```
 
 En node kan verificere en separat opdateringspakke offline med `--artifact bbhyper-update-amd64.tar.zst`. Pakken kontrolleres mod det fulde signerede manifest med den samme betroede offentlige nøgle.
+
+## Kilder til OS-kataloget
+
+Udgivelsesserier er versionsstyret i `backend/catalog/sources.json`. Signaturverifikatoren bruger de offentlige nøgler i `backend/catalog/trust`. Ubuntu bruger nøgle `843938DF228D22F7B3742BC0D94AA3F0EFE21092`, og Debian bruger `DF9B9C49EAA9298432589D76DA87E80D6294BE9B`. Ved nøglerotation skal kildens dokumenterede fingeraftryk kontrolleres sammen med aktuelle signerede checksums. [Canonical](https://documentation.ubuntu.com/security/software-integrity/image-verification/) [Debian](https://www.debian.org/CD/verify)

@@ -37,7 +37,7 @@ COPY --from=backend-build /build/ /
 COPY --from=frontend-build /src/dist/ /web/
 
 FROM alpine:3.24 AS api
-RUN apk add --no-cache ca-certificates && addgroup -g 10001 bbhyper && adduser -D -H -u 10001 -G bbhyper bbhyper
+RUN apk add --no-cache ca-certificates gpgv && addgroup -g 10001 bbhyper && adduser -D -H -u 10001 -G bbhyper bbhyper
 COPY --from=backend-build /build/bbhyper /usr/local/bin/bbhyper
 USER 10001:10001
 EXPOSE 8080

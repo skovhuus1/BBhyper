@@ -82,6 +82,7 @@ script = re.search(rb'<script[^>]+src="(/assets/[^"]+\.js)"', html)
 assert script is not None, "Built frontend asset was missing from the index"
 request(script[1].decode("ascii"), 200)
 request("/api/v1/inventory", 401)
+request("/api/v1/media/catalog", 401)
 session, _ = request("/api/v1/session", 200)
 assert session["setupRequired"] and session["user"] is None
 
@@ -114,6 +115,14 @@ if args.expect_local_node:
     refresh_path = "/api/v1/hosts/" + node["id"] + "/refresh"
     request(refresh_path, 403, origin_header=origin)
     request(refresh_path, 204, csrf=session["csrfToken"])
+    os_catalog, _ = request("/api/v1/media/catalog", 200)
+    assert {source["id"] for source in os_catalog["sources"]} == {"ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04", "debian-13"}
+    for image in os_catalog["images"]:
+        assert image["architecture"] == "amd64" and re.fullmatch(r"[a-f0-9]{64}", image["sha256"])
+        assert re.fullmatch(r"[A-F0-9]{40}", image["signer"])
+    unknown, _ = request("/api/v1/hosts/" + node["id"] + "/isos/catalog", 404, csrf=session["csrfToken"],
+                         body={"items": [{"id": str(uuid.uuid4()), "imageId": "0"*64}]})
+    assert unknown["code"] == "catalog_image_missing"
     if args.expect_vm_unsupported:
         vm = {"id": str(uuid.uuid4()), "name": "CI guest", "vcpus": 1, "memoryMiB": 128, "diskGiB": 1, "start": False}
         path = "/api/v1/hosts/" + node["id"] + "/vms"

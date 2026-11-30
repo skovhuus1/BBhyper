@@ -1,16 +1,34 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type ISOJob } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { CatalogImports } from "./catalog";
 
 type Input = { id: string; url: string; name?: string; sha256?: string; mibPerSecond?: number };
 
-export function MediaImports({ hosts, initialHost, csrf, t, onQueued }: {
+type MediaProps = {
   hosts: Host[];
   initialHost: string;
   csrf?: string;
   t: Translate;
   onQueued: (jobID: string) => void;
-}) {
+};
+
+export function MediaImports(props: MediaProps) {
+  const { t } = props;
+  const [view, setView] = useState<"catalog" | "url">("catalog");
+  return <>
+    <header className="page-heading">
+      <h1>{t("Installationsmedier", "Installation media")}</h1>
+      <div className="vm-heading-actions" aria-label={t("Installationskilde", "Installation source")}>
+        <button type="button" className="filter" aria-pressed={view === "catalog"} onClick={() => setView("catalog")}>{t("OS-katalog", "OS catalog")}</button>
+        <button type="button" className="filter" aria-pressed={view === "url"} onClick={() => setView("url")}>{t("Manuel URL", "Custom URL")}</button>
+      </div>
+    </header>
+    {view === "catalog" ? <CatalogImports {...props} /> : <URLImports {...props} />}
+  </>;
+}
+
+function URLImports({ hosts, initialHost, csrf, t, onQueued }: MediaProps) {
   const [hostID, setHostID] = useState(initialHost || hosts[0]?.id || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -58,9 +76,7 @@ export function MediaImports({ hosts, initialHost, csrf, t, onQueued }: {
     }
   }
 
-  return <>
-    <header className="page-heading"><h1>{t("Installationsmedier", "Installation media")}</h1></header>
-    <section className="surface" aria-labelledby="job-download-heading">
+  return <section className="surface" aria-labelledby="job-download-heading">
       <header className="section-heading"><h2 id="job-download-heading">{t("Hent ISO’er til en vært", "Download ISOs to a host")}</h2></header>
       {!hosts.length && <p className="empty">{t("Ingen tilsluttede værter har et ISO-lager til import.", "No connected host has an ISO store available for imports.")}</p>}
       {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
@@ -85,6 +101,5 @@ export function MediaImports({ hosts, initialHost, csrf, t, onQueued }: {
           </button>
         </div>
       </form>
-    </section>
-  </>;
+    </section>;
 }

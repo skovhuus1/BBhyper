@@ -17,13 +17,22 @@ import (
 type ISOInput struct {
 	ID string `json:"id"`
 	media.Request
+	Catalog *CatalogOrigin `json:"-"`
+}
+
+type CatalogOrigin struct {
+	ID      string `json:"id"`
+	Product string `json:"product"`
+	Version string `json:"version"`
+	Signer  string `json:"signer"`
 }
 
 type ISOPublicRequest struct {
-	Name         string `json:"name"`
-	Source       string `json:"source"`
-	SHA256       string `json:"sha256,omitempty"`
-	MiBPerSecond int64  `json:"mibPerSecond,omitempty"`
+	Name         string         `json:"name"`
+	Source       string         `json:"source"`
+	SHA256       string         `json:"sha256,omitempty"`
+	MiBPerSecond int64          `json:"mibPerSecond,omitempty"`
+	Catalog      *CatalogOrigin `json:"catalog,omitempty"`
 }
 
 func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, items []ISOInput) ([]Job, error) {
@@ -70,7 +79,7 @@ func (s *Service) enqueueISO(ctx context.Context, tx pgx.Tx, actor auth.User, ho
 	if err != nil {
 		return Job{}, ErrInvalid
 	}
-	request := ISOPublicRequest{Name: item.Name, Source: source.Host, SHA256: item.SHA256, MiBPerSecond: item.MiBPerSecond}
+	request := ISOPublicRequest{Name: item.Name, Source: source.Host, SHA256: item.SHA256, MiBPerSecond: item.MiBPerSecond, Catalog: item.Catalog}
 	job, created, err := enqueue(ctx, tx, actor, host, item.ID, DownloadISO, request)
 	if err != nil {
 		return Job{}, err

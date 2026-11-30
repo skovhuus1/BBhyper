@@ -81,9 +81,34 @@ export interface VMJob extends JobBase {
 
 export interface ISOJob extends JobBase {
   kind: "iso.download";
-  request: { name: string; source: string; sha256?: string };
+  request: { name: string; source: string; sha256?: string; catalog?: { id: string; product: string; version: string; signer: string } };
   result?: { name: string; bytes: number; sha256: string; verified: boolean; reused: boolean };
   progress?: { bytes: number; total?: number; bytesPerSecond?: number };
+}
+
+export interface CatalogImage {
+  id: string;
+  sourceId: string;
+  product: string;
+  family: string;
+  series: string;
+  version: string;
+  architecture: string;
+  filename: string;
+  url: string;
+  sha256: string;
+  signer: string;
+  bytes?: number;
+  lts: boolean;
+  standardUntil: string;
+  supportPage: string;
+  unattended?: string;
+  resources: { vcpus: number; memoryMiB: number; diskGiB: number };
+}
+
+export interface CatalogSnapshot {
+  images: CatalogImage[];
+  sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
 export type Job = VMJob | ISOJob;

@@ -1,0 +1,125 @@
+package agent
+
+import (
+	"encoding/base64"
+	"errors"
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+const ProtocolVersion = 1
+
+type Runtime struct {
+	Available bool   `json:"available"`
+	Version   string `json:"version,omitempty"`
+}
+
+type Capabilities struct {
+	KVMDevice bool    `json:"kvmDevice"`
+	QEMU      Runtime `json:"qemu"`
+	LXC       Runtime `json:"lxc"`
+	Storage   Runtime `json:"storage"`
+}
+
+type Resource struct {
+	Kind        string   `json:"kind"`
+	ExternalID  string   `json:"externalId"`
+	Name        string   `json:"name"`
+	Node        string   `json:"node,omitempty"`
+	Status      string   `json:"status"`
+	CPUCapacity *float64 `json:"cpuCapacity,omitempty"`
+	MemoryBytes *int64   `json:"memoryBytes,omitempty"`
+	TotalMemory *int64   `json:"totalMemory,omitempty"`
+	DiskBytes   *int64   `json:"diskBytes,omitempty"`
+	TotalDisk   *int64   `json:"totalDisk,omitempty"`
+}
+
+type Snapshot struct {
+	Protocol     int          `json:"protocol"`
+	AgentID      string       `json:"agentId"`
+	Hostname     string       `json:"hostname"`
+	Version      string       `json:"version"`
+	Kernel       string       `json:"kernel"`
+	Capabilities Capabilities `json:"capabilities"`
+	Resources    []Resource   `json:"resources"`
+}
+
+var (
+	ErrProtocol = errors.New("invalid BBhyper host inventory")
+	identifier  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+func ValidID(value string) bool { return identifier.MatchString(value) }
+
+func ValidToken(value string) bool {
+	if len(value) != 43 {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	defer clear(decoded)
+	return err == nil && len(decoded) == 32
+}
+
+func (s Snapshot) Validate() error {
+	if s.Protocol != ProtocolVersion || !ValidID(s.AgentID) || !validLabel(s.Hostname, 253) ||
+		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil {
+		return ErrProtocol
+	}
+	for _, runtime := range []Runtime{s.Capabilities.QEMU, s.Capabilities.LXC, s.Capabilities.Storage} {
+		if runtime.Version != "" && !validLabel(runtime.Version, 64) {
+			return ErrProtocol
+		}
+	}
+	hasHost := false
+	seen := make(map[string]struct{}, len(s.Resources))
+	for _, r := range s.Resources {
+		if !validLabel(r.Name, 255) || !validLabel(r.ExternalID, 300) || r.Node != s.Hostname ||
+			invalidSize(r.MemoryBytes, r.TotalMemory) || invalidSize(r.DiskBytes, r.TotalDisk) ||
+			(r.CPUCapacity != nil && *r.CPUCapacity <= 0) {
+			return ErrProtocol
+		}
+		key := r.Kind + "/" + r.ExternalID
+		if _, ok := seen[key]; ok {
+			return ErrProtocol
+		}
+		seen[key] = struct{}{}
+		switch r.Kind {
+		case "host":
+			if hasHost || r.ExternalID != s.AgentID || r.Status != "online" {
+				return ErrProtocol
+			}
+			hasHost = true
+		case "vm", "container":
+			if (r.Kind == "vm" && (!s.Capabilities.QEMU.Available || !ValidID(r.ExternalID))) ||
+				(r.Kind == "container" && !s.Capabilities.LXC.Available) {
+				return ErrProtocol
+			}
+			switch r.Status {
+			case "running", "stopped", "suspended", "stopping", "crashed", "unknown":
+			default:
+				return ErrProtocol
+			}
+		case "storage":
+			if !s.Capabilities.Storage.Available || !ValidID(r.ExternalID) ||
+				(r.Status != "available" && r.Status != "unavailable" && r.Status != "unknown") {
+				return ErrProtocol
+			}
+		default:
+			return ErrProtocol
+		}
+	}
+	if !hasHost {
+		return ErrProtocol
+	}
+	return nil
+}
+
+func validLabel(value string, maxLength int) bool {
+	return strings.TrimSpace(value) != "" && len(value) <= maxLength && strings.IndexFunc(value, unicode.IsControl) == -1
+}
+
+func invalidSize(value, capacity *int64) bool {
+	return (value != nil && *value < 0) || (capacity != nil && *capacity < 0) ||
+		(value != nil && capacity != nil && *value > *capacity)
+}

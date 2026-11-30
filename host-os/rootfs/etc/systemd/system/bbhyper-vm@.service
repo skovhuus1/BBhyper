@@ -1,0 +1,26 @@
+[Unit]
+Description=BBHyper virtual machine %i
+AssertPathExists=/dev/kvm
+AssertPathExists=/etc/bbhyper/vms/%i.json
+After=local-fs.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=kvm
+StateDirectory=bbhyper-guest-%i
+StateDirectoryMode=0700
+RuntimeDirectory=bbhyper-guest-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/lib/bbhyper/bbhyper-compute run %i
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw

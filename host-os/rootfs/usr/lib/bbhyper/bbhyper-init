@@ -1,0 +1,70 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+settings=/etc/bbhyper
+credentials=/var/lib/bbhyper/credentials
+agent=/etc/bbhyper-agent
+install -d -m 0700 "$credentials" "$agent"
+
+if [[ -s $settings/management-address ]]; then
+    address=$(<"$settings/management-address")
+else
+    address=$(ip -4 route get 192.0.2.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}' || true)
+    address=${address:-127.0.0.1}
+fi
+if ! awk -v ip="$address" 'BEGIN {
+    if (split(ip, octets, /[.]/) != 4) exit 1
+    for (i=1; i<=4; i++) if (octets[i] !~ /^[0-9]+$/ || length(octets[i]) > 3 || octets[i] > 255) exit 1
+}'; then
+    echo "Set a valid IPv4 address in /etc/bbhyper/management-address." >&2
+    exit 1
+fi
+
+write_once() {
+    local path=$1 temp
+    shift
+    if [[ ! -s $path ]]; then
+        temp=$(mktemp "$path.XXXXXX")
+        "$@" > "$temp"
+        mv -T -- "$temp" "$path"
+    fi
+}
+
+agent_token() {
+    openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'
+    printf '\n'
+}
+
+ensure_tls() {
+    local dir=$1 ip=$2 temp
+    if [[ -s $dir/tls.key ]] && openssl verify -partial_chain -trusted "$dir/tls.crt" \
+        -verify_ip "$ip" "$dir/tls.crt" >/dev/null 2>&1 &&
+        [[ $(openssl x509 -pubkey -noout -in "$dir/tls.crt") == "$(openssl pkey -pubout -in "$dir/tls.key" 2>/dev/null)" ]]; then
+        return
+    fi
+    temp=$(mktemp -d "$dir/tls.XXXXXX")
+    openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+        -sha256 -nodes -days 825 -subj "/CN=$ip" -addext "subjectAltName=IP:$ip" \
+        -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=serverAuth" \
+        -keyout "$temp/tls.key" -out "$temp/tls.crt" >/dev/null 2>&1
+    install -m 0600 "$temp/tls.key" "$dir/tls.key"
+    install -m 0644 "$temp/tls.crt" "$dir/tls.crt"
+    rm -- "$temp/tls.key" "$temp/tls.crt"
+    rmdir -- "$temp"
+}
+
+write_once "$credentials/master-key" openssl rand -base64 32
+write_once "$credentials/bootstrap-token" openssl rand -base64 32
+write_once "$agent/agent-id" cat /proc/sys/kernel/random/uuid
+write_once "$agent/token" agent_token
+ensure_tls "$credentials" "$address"
+ensure_tls "$agent" 127.0.0.1
+
+printf 'BBHYPER_PUBLIC_ORIGIN=https://%s\n' "$address" > "$settings/manager.env"
+printf 'listen %s:443 ssl;\n' "$address" > "$settings/listener.conf"
+
+runuser -u postgres -- psql --no-password --set=ON_ERROR_STOP=1 --dbname=postgres <<'SQL'
+SELECT 'CREATE ROLE bbhyper LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='bbhyper')\gexec
+SELECT 'CREATE DATABASE bbhyper OWNER bbhyper' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='bbhyper')\gexec
+SQL

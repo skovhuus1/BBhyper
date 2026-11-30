@@ -1,0 +1,11 @@
+[Unit]
+Description=BBHyper local console summary
+After=network.target bbh-init.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbhyper-console
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=BBHyper HTTPS web interface
+ConditionKernelCommandLine=!boot=live
+Requires=bbh-manager.service
+After=bbh-manager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/nginx -c /etc/bbhyper/nginx.conf -g "daemon off;"
+ExecReload=/usr/sbin/nginx -c /etc/bbhyper/nginx.conf -s reload
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

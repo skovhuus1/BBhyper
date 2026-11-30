@@ -4,9 +4,17 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY backend ./backend
+COPY compute-engine ./compute-engine
 COPY migrations ./migrations
 COPY docs/specifikation.md ./docs/specifikation.md
-RUN go test ./... && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper ./backend/cmd/bbhyper
+RUN go test ./... \
+    && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper ./backend/cmd/bbhyper \
+    && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-agent ./backend/cmd/bbhyper-agent \
+    && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-compute ./backend/cmd/bbhyper-compute \
+    && CGO_ENABLED=0 go test -c -o /build/bbhyper-qemu.test ./compute-engine
+
+FROM scratch AS agent-artifact
+COPY --from=backend-build /build/bbhyper-agent /bbhyper-agent
 
 FROM node:24-bookworm-slim AS frontend-build
 WORKDIR /src
@@ -14,6 +22,10 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
+
+FROM scratch AS appliance-artifacts
+COPY --from=backend-build /build/ /
+COPY --from=frontend-build /src/dist/ /web/
 
 FROM alpine:3.24 AS api
 RUN apk add --no-cache ca-certificates && addgroup -g 10001 bbhyper && adduser -D -H -u 10001 -G bbhyper bbhyper

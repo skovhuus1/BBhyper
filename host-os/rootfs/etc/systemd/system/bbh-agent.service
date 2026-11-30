@@ -1,0 +1,22 @@
+[Unit]
+Description=BBHyper local node agent
+ConditionKernelCommandLine=!boot=live
+Requires=bbh-init.service
+After=bbh-init.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/bbhyper/bbhyper-agent
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

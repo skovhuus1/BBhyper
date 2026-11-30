@@ -1,0 +1,22 @@
+# Arkitektur
+
+BBHyper kører som en Debian Stable-baseret appliance. Samme image installeres på hver fysisk node. Nodefunktioner tilføjes i samme distribution.
+
+## Implementerede komponenter på udviklingsgrenen
+
+| Komponent | Kode | Ansvar |
+|---|---|---|
+| Debian-appliance | `host-os`, `iso-builder`, `installer` | Debian-pakker i et hybridimage, installationsforløb, systemd-services og lokal konsol |
+| Compute | `compute-engine`, `backend/cmd/bbhyper-compute` | Versionerede VM-definitioner, kontrolleret QCOW2-oprettelse, QEMU-launch og QMP på afgrænset UNIX-socket |
+| Nodeagent | `backend/agent` | Værts-, QMP-, LXC- og lagerobservationer over HTTPS |
+| Management | `backend/api`, `backend/auth`, `backend/inventory` | REST, opstart af første administrator, sessions, rettigheder og overvågning |
+| Persistens | `migrations` | PostgreSQL, krypterede credential-referencer, inventar og revisionshændelser |
+| Web | `frontend` | Driftsoverblik, ressourcetræ, værtstilknytning og kravregister |
+
+QEMU-processer har en systemd-enhed pr. VM samt individuelle data- og runtime-mapper. En genstart af management ændrer dermed ikke QEMUs proceslivscyklus. Nodeagenten læser VM’ens aktuelle tilstand fra dens lokale QMP-socket. En VM-definition er forankret i nodekonfigurationen, og management gemmer sin observation med tidspunktet for kontakt.
+
+Tilsluttede noder er grupperet efter datacenter og klynge i inventaret. Kritisk klyngeejerskab og fencing hører til en separat etcd/Raft-baseret klyngemotor i milepæl 4. Dataflytning og HA afhænger af dens write-ownership og quorum.
+
+Appliance-bygget anvender Debian Installer og offline-filsystemet på det samme image. Systemd starter BBHypers services på det installerede system. Compose-installationen kan anvendes som isoleret udviklingsmiljø for management.
+
+Se [Master-MVP v1.0](docs/specifikation.md) for krav til klynge-, storage-, netværks-, download-, backup-, recovery- og opdateringsmotorerne.

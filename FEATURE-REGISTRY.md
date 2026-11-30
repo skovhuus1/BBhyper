@@ -1,0 +1,1504 @@
+# BBHyper kravregister
+
+De 100 funktioner følger [Master-MVP v1.0](docs/specifikation.md).
+Kompatibilitetskrav angiver forudsætninger. Versionsstøtte og verifikationsbeviser registreres efter test.
+
+## 001 · Fælles administrationsinterface
+
+Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clusters og datacentre.
+
+- Implementering — In development
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, BBHyper Universal Backup Engine
+- Kompatibilitet — BBHyper-værter og understøttede agentversioner
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/2)
+
+**Acceptkriterier**
+
+- Registrér to klynger i forskellige datacentre. Find værter, VM’er, containere, lager og netværk, og afgræns visningen efter placering og adgang.
+
+## 002 · KVM
+
+Native virtualisering af Windows og Linux.
+
+- Implementering — In development
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
+- Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/3)
+
+**Acceptkriterier**
+
+- Opret, redigér, start, luk ned, genstart, sæt på pause, genoptag og slet en Linux-VM og en Windows-VM. Kontrollér fra QMP og gæsten, og genstart management mens gæsterne kører.
+
+## 003 · LXC
+
+Native systemcontainere med egen lifecycle management.
+
+- Implementering — In development
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
+- Kompatibilitet — Linux-navnerum, cgroups v2 samt LXC og liblxc
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/4)
+
+**Acceptkriterier**
+
+- Opret, start, stop, klon og fjern en uprivilegeret systemcontainer. Afprøv en udtrykkeligt godkendt privilegeret container og verificér isoleringen.
+
+## 004 · VM-templates
+
+Full clones, linked clones og masseudrulning.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
+- Kompatibilitet — Understøttet snapshot- og klonfunktion på destinationslageret
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/5)
+
+**Acceptkriterier**
+
+- Byg en skabelon. Udrul samtidigt fulde og linkede kloner, kontrollér identiteter og bekræft, at en linket klon beskytter sine afhængigheder.
+
+## 005 · Dynamisk ISO-katalog
+
+Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
+- Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/6)
+
+**Acceptkriterier**
+
+- Find Ubuntu 24.04 automatisk og download flere valgte medier. Afvis forkert checksum. Afprøv upload, URL, filsti og filbrowser. Genbrug en aktiv ISO og ryd kun platformejede midlertidige filer efter verificeret installation.
+
+## 006 · Cloud-init
+
+Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
+- Kompatibilitet — Kompatibelt image med cloud-init og understøttet datasource
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/7)
+
+**Acceptkriterier**
+
+- Opret en VM fra cloud image med bruger, SSH-nøgle, DNS og statisk IP. Kontrollér værdierne i gæsten og gentag uden at ændre eksisterende konfiguration.
+
+## 007 · UEFI og vTPM
+
+UEFI, Secure Boot, EFI-diske og virtuel TPM.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, OVMF
+- Kompatibilitet — OVMF, kompatibel virtuel disk og vTPM-backend
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/8)
+
+**Acceptkriterier**
+
+- Start en UEFI-gæst med Secure Boot og vTPM. Kontrollér EFI- og TPM-tilstand efter genstart og afprøv BIOS-valget på en separat gæst.
+
+## 008 · Import
+
+Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
+- Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/9)
+
+**Acceptkriterier**
+
+- Importér testgæster fra VMware, XCP-ng, Proxmox og Hyper-V gennem dokumenterede formater eller API’er. Verificér boot, disksnapshotkæde, CPU, RAM og netværk, og sammenlign kilderne før og efter.
+
+## 009 · Eksport
+
+Eksport af VM-diske og konfiguration i transportable formater.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, export-adapter
+- Kompatibilitet — QEMU-diskformat og kompatibel eksportdestination
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/10)
+
+**Acceptkriterier**
+
+- Eksportér VM-konfiguration og diske med checksum. Importér materialet i en kompatibel destination og verificér boot samt indhold på alle eksporterede diske.
+
+## 010 · PXE
+
+Netværksinstallation og konfigurerbar bootrækkefølge.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
+- Kompatibilitet — Kontrolleret PXE-netværk og PXE-kompatibel gæst eller værtsfirmware
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/11)
+
+**Acceptkriterier**
+
+- Boot en gæst fra PXE og en forberedt server til installation. Skift bootrækkefølge og bekræft, at næste opstart bruger valgt disk.
+
+## 011 · Resource policies
+
+CPU- og RAM-reservationer, prioritering og grænser.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
+- Kompatibilitet — QEMU, cgroups v2 og scheduler med admission control
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/12)
+
+**Acceptkriterier**
+
+- Definér reservationer, prioriteter og grænser. Fremprovokér ressourcekonkurrence, mål håndhævelsen og kontrollér, at overbookede reservationer afvises.
+
+## 012 · Hotplug
+
+Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
+- Kompatibilitet — Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/13)
+
+**Acceptkriterier**
+
+- Tilføj vCPU, RAM, NIC og disk til en kørende kompatibel VM. Mål ressourceændringer fra gæsten og verificér et kontrolleret afslag på en inkompatibel VM.
+
+## 013 · Memory ballooning
+
+Dynamisk hukommelsesstyring.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
+- Kompatibilitet — Gæstedriver og VirtIO-balloon
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/14)
+
+**Acceptkriterier**
+
+- Sænk og hæv RAM-tildeling uden nedlukning. Kontrollér ændringen i QMP og gæsten og bekræft, at konfigureret minimums-RAM overholdes.
+
+## 014 · NUMA
+
+CPU-affinitet og NUMA-konfiguration.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
+- Kompatibilitet — NUMA-vært med passende CPU-topologi og QEMU-understøttelse
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/15)
+
+**Acceptkriterier**
+
+- Konfigurér vNUMA og pin vCPU-tråde. Kontrollér faktisk trådaffinitet og hukommelsesplacering og afvis ugyldige CPU-sæt.
+
+## 015 · CPU compatibility
+
+CPU-profiler til migration mellem kompatible processorer.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
+- Kompatibilitet — Værter med kompatibel CPU-model, microcode og gæstemaskintype
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/16)
+
+**Acceptkriterier**
+
+- Udrul en fælles CPU-profil på to værter. Gennemfør migration på profilen og verificér en præcis afvisning ved manglende CPU-feature.
+
+## 016 · GPU
+
+GPU-passthrough og vGPU på understøttet hardware.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, compatible-GPU, vendor-drivers
+- Kompatibilitet — Understøttet IOMMU, GPU, driver og eventuel vGPU-licens
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/17)
+
+**Acceptkriterier**
+
+- Tildel fysisk GPU og en understøttet vGPU til testgæster. Kør en arbejdsbelastning i gæsten og bekræft isolering samt korrekt frigivelse.
+
+## 017 · Nested virtualization
+
+Virtualisering inde i virtuelle maskiner.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
+- Kompatibilitet — KVM med eksponeret nested virtualization og kompatibel CPU
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/18)
+
+**Acceptkriterier**
+
+- Start en VM inde i en BBHyper-VM og verificér hardwareaccelerationen. Vis den konkrete begrænsning, når nested-funktionen mangler.
+
+## 018 · SR-IOV
+
+Direkte adgang til understøttede virtuelle PCI-funktioner.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, IOMMU
+- Kompatibilitet — SR-IOV-kompatibel PCI-enhed, IOMMU og fungerende VF-drivere
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/19)
+
+**Acceptkriterier**
+
+- Opret og tildel to virtuelle funktioner til separate gæster. Verificér trafik, isolation, reservation og frigivelse af VF’er efter stop.
+
+## 019 · Guest Agent
+
+IP-adresser, gæstestatus, shutdown og filesystem freeze.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, QEMU Guest Agent
+- Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/20)
+
+**Acceptkriterier**
+
+- Vis gæstens IP og status, aktiver kontrolleret shutdown og afprøv filesystem freeze og thaw med timeout. Bekræft, at VM-konsollen fungerer uden gæstenet.
+
+## 020 · Startup order
+
+Automatisk opstarts- og nedlukningsrækkefølge.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
+- Kompatibilitet — Definerede VM-afhængigheder og tilgængelige lokale værtsservices
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/21)
+
+**Acceptkriterier**
+
+- Gennemfør kontrolleret opstart og nedlukning af tre afhængige gæster. Genstart værten og verificér rækkefølge, timeouts og afvisning af cykler.
+
+## 021 · ZFS
+
+Lokal storage med checksums, komprimering og redundans.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
+- Kompatibilitet — OpenZFS og kompatibel redundant diskopsætning
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/22)
+
+**Acceptkriterier**
+
+- Opret et testpool, brug komprimering og snapshots, detektér korrupte data under scrub og kontrollér gendannelse på redundant lager.
+
+## 022 · Ceph
+
+Distribueret storage med redundans.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, Ceph
+- Kompatibilitet — Ceph-klynge med quorum, tilstrækkelig redundans og kompatibel RBD-klient
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/23)
+
+**Acceptkriterier**
+
+- Skriv og læs en VM-disk via RBD. Afbryd en lagerkomponent og verificér gæstens adgang, helbredsmelding og efterfølgende rebalancering.
+
+## 023 · NAS og SAN
+
+NFS, SMB, iSCSI og Fibre Channel.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
+- Kompatibilitet — Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/24)
+
+**Acceptkriterier**
+
+- Registrér hver protokol med det relevante udstyr. Kontrollér læse-/skriveadgang, tilgængelig plads og fejlvisning efter afbrudt forbindelse.
+
+## 024 · Thin provisioning
+
+Dynamisk fysisk allokering.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
+- Kompatibilitet — Tyndt provisioneret LVM-, QCOW2-, RBD- eller anden valideret backend
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/25)
+
+**Acceptkriterier**
+
+- Opret en tynd disk og skriv en kendt datamængde. Sammenlign fysisk og logisk plads, og test kapacitetsafslag samt discard på backenden.
+
+## 025 · Storage policies
+
+Krav til redundans, ydelse og placering pr. VM.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
+- Kompatibilitet — Storage med kendt redundans, ydelse og placeringsstatus
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/26)
+
+**Acceptkriterier**
+
+- Tildel VM’er to forskellige politikker. Verificér korrekt placering og blokering, når en destination bryder krav til redundans eller kapacitet.
+
+## 026 · I/O limits
+
+Begræns IOPS og throughput pr. disk.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
+- Kompatibilitet — Backend understøtter den valgte QEMU- eller lagerbaserede throttle
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/27)
+
+**Acceptkriterier**
+
+- Kør reproducerbare disk-I/O-tests. Mål IOPS og throughput før og efter grænser for læsning og skrivning og ændr grænsen under drift.
+
+## 027 · Physical disk inventory
+
+Model, serienummer, placering og SMART-status.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
+- Kompatibilitet — OS- og hardwareadgang til SMART og diskslots
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/28)
+
+**Acceptkriterier**
+
+- Sammenlign model, serienummer, placering og SMART med fysisk inventar for enkeltstående og RAID-tilknyttede diske. Vis ukendte værdier ved manglende adgang.
+
+## 028 · Multipath
+
+Administration og overvågning af SAN-forbindelser.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, SAN, multipath
+- Kompatibilitet — Understøttede SAN-paths og Linux device-mapper multipath
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/29)
+
+**Acceptkriterier**
+
+- Registrér mindst to stier til samme LUN. Fjern en sti under I/O, bekræft fejlhåndtering og kontrollér, at LUN’en kun registreres én gang.
+
+## 029 · Storage balancing
+
+Automatisk placering og flytning efter politikker og kapacitet.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
+- Kompatibilitet — Flere kompatible puljer med målbar kapacitet og dataflytning
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/30)
+
+**Acceptkriterier**
+
+- Fyld en pulje til politikgrænsen. Kontrollér placering og kontrolleret migration med datavalidering samt pause ved manglende redundant plads.
+
+## 030 · Disk resize
+
+Udvidelse af virtuelle diske under drift, hvor understøttet.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
+- Kompatibilitet — Gæstedisk, diskformat, hypervisor og lager understøtter udvidelse
+- Rolle — Storage Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/31)
+
+**Acceptkriterier**
+
+- Udvid en testdisk på en kørende VM. Verificér ny kapacitet og bevarede data fra gæsten samt afvisning af en ikke-understøttet udvidelse.
+
+## 031 · Distributed Virtual Switch
+
+Central administration af virtuelle switches, uplinks og portgrupper.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
+- Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/32)
+
+**Acceptkriterier**
+
+- Konfigurér en switch og portgruppe på to værter. Kør VM-trafik gennem de rigtige uplinks og verificér konsistent konfiguration efter en genstart.
+
+## 032 · SDN
+
+VLAN, VXLAN og EVPN.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
+- Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/33)
+
+**Acceptkriterier**
+
+- Demonstrér VLAN-adskillelse og VXLAN-forbindelse mellem værter. Bekræft korrekte EVPN-ruter samt isolation mellem testsystemer.
+
+## 033 · Firewall
+
+Firewall pr. VM, container, host og cluster.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
+- Kompatibilitet — Kontrollerede firewall- og dataplanregler til alle fire ressourceomfang
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/34)
+
+**Acceptkriterier**
+
+- Anvend forskellige regler på VM, container, vært og klynge. Verificér godkendt og afvist trafik, prioritetsregler og rollback ved fejlet aktivering.
+
+## 034 · Bonding
+
+Active-backup og LACP.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
+- Kompatibilitet — To egnede fysiske interfaces og LACP-kompatibel switch
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/35)
+
+**Acceptkriterier**
+
+- Afprøv active-backup og LACP. Afbryd et kabel under belastning, mål tjenestekontinuitet og kontrollér genindtræden af forbindelsen.
+
+## 035 · Dedicated networks
+
+Separate management-, storage-, migrations- og backupnetværk.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
+- Kompatibilitet — Adskilte interfaces, VLAN eller VRF med dokumenteret routing
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/36)
+
+**Acceptkriterier**
+
+- Konfigurér management-, lager-, migration- og backupnet. Bekræft med trafikmålinger, at hver arbejdsbelastning bruger det tildelte net.
+
+## 036 · IPAM og DHCP
+
+Subnet, puljer og reservationer.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
+- Kompatibilitet — Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/37)
+
+**Acceptkriterier**
+
+- Opret subnet, pool og reservation. Tildel gæster adresser og verificér, at overlappende pools, dubletter og uautoriseret tildeling afvises.
+
+## 037 · Network QoS
+
+Båndbreddebegrænsning og trafikprioritering.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
+- Kompatibilitet — Trafikstyring understøttet af OVS- eller Linux-dataplan
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/38)
+
+**Acceptkriterier**
+
+- Kør båndbreddetest på konkurrerende VM-trafik. Bekræft rategrænser og prioritet under belastning samt korrekt fjernelse af politik.
+
+## 038 · Routing
+
+BGP og WireGuard mellem lokationer.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, BGP, WireGuard
+- Kompatibilitet — FRRouting, kompatible BGP-peers og WireGuard-endpoints
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/39)
+
+**Acceptkriterier**
+
+- Opbyg en krypteret forbindelse mellem to lokationer, udveksl tilladte præfikser og verificér filtrering og routing ved tab af et link.
+
+## 039 · Port mirroring
+
+Kopiér virtuel netværkstrafik til autoriseret analyse.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, compatible-switch-or-host
+- Kompatibilitet — Understøttet portmirroring og særskilt autoriseret analyseport
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/40)
+
+**Acceptkriterier**
+
+- Spejl valgt virtuel port til isoleret analysemaskine. Verificér, at spejlingen kun vedrører valgte porte, og at ændringer logges.
+
+## 040 · Network health check
+
+Valider VLAN, MTU, uplinks og netværksforbindelser.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
+- Kompatibilitet — Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller
+- Rolle — Network Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/41)
+
+**Acceptkriterier**
+
+- Opdag inkonsekvent MTU, forkert VLAN og fejlet uplink før migration. Afprøv sikker tilbagerulning efter tab af management-forbindelsen.
+
+## 041 · Live migration
+
+Flyt aktive VM'er mellem kompatible hosts.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
+- Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/42)
+
+**Acceptkriterier**
+
+- Flyt en aktiv VM under læse-/skrivebelastning. Mål afbrydelsen, bekræft integritet og kontrollér, at kun destinationsværten fortsætter med skriveadgang.
+
+## 042 · Live storage migration
+
+Flyt virtuelle diske mellem storage under drift.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
+- Kompatibilitet — Understøttede lagerpar og QEMU block jobs
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/43)
+
+**Acceptkriterier**
+
+- Flyt en aktiv disk mellem kompatible puljer, mens gæsten skriver. Verificér checksum og datakonsistens samt fortsat drift ved annullering.
+
+## 043 · Dynamic load balancing
+
+Automatisk ressourceoptimering.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
+- Kompatibilitet — Valid metrics, placeringsregler, migration og valgt schedulertilstand
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/44)
+
+**Acceptkriterier**
+
+- Skab skæv belastning. Kontrollér anbefaling i advisory, faktisk flytning i automatic og hysterese, cooldown og HA-kapacitet i begge.
+
+## 044 · Placement rules
+
+Affinity og anti-affinity.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
+- Kompatibilitet — Scheduler med konsistent placering og aktuelle værtskapaciteter
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/45)
+
+**Acceptkriterier**
+
+- Opret affinity- og anti-affinity-regler. Verificér ved oprettelse, migration og HA, at reglerne håndhæves eller at en umulig placering forklares.
+
+## 045 · Rolling updates
+
+Evakuer og opdater én node ad gangen.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
+- Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/46)
+
+**Acceptkriterier**
+
+- Opgradér én node ad gangen gennem en travl klynge. Verificér evakuering og helbred før næste node og stop udrulningen ved en kontrolleret fejl.
+
+## 046 · Host compliance
+
+Versions-, driver- og softwareprofiler.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
+- Kompatibilitet — Valideret pakke-, kernel-, driver- og konfigurationsinventar
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/47)
+
+**Acceptkriterier**
+
+- Anvend en versioneret værtsprofil. Ændr en driver eller tjeneste uden for profilen og verificér detektion, præcis forskel og godkendt genopretning.
+
+## 047 · Cross-cluster migration
+
+Live migration mellem kompatible clusters.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, compatible-clusters
+- Kompatibilitet — To klynger med kompatible CPU’er, lager og tilladte netværk
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/48)
+
+**Acceptkriterier**
+
+- Migrér en aktiv VM mellem klynger med netværksmapping og ejerskabskontrol. Verificér korrekt afslag ved manglende kompatibilitet.
+
+## 048 · Automated node installation
+
+Automatisk installation gennem SSH, PXE og kompatibelt BMC.
+
+- Implementering — In development
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
+- Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/49)
+
+**Acceptkriterier**
+
+- Installér første vært offline fra det samlede ISO. Tilføj en node fra panelet over fingerprint-verificeret SSH med signeret lokal pakke, genoptag efter reboot og verificér mTLS samt fjernelse af bootstrap-credentials. Gentag på PXE og BMC.
+
+## 049 · Maintenance mode
+
+Automatisk evakuering af egnede VM'er.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
+- Kompatibilitet — Klynge med ledig HA-kapacitet og migrerbare gæster
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/50)
+
+**Acceptkriterier**
+
+- Sæt en vært i vedligeholdelse. Verificér evakuering af egnede gæster, forklaring ved bundne gæster, spærring for ny placering og korrekt udtræden.
+
+## 050 · Power management
+
+Konsolidering, standby og automatisk opvågning.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, BMC-or-Wake-on-LAN, quorum
+- Kompatibilitet — Understøttet Wake-on-LAN eller BMC samt bevaret quorum
+- Rolle — Cluster Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/51)
+
+**Acceptkriterier**
+
+- Konsolidér belastning, sæt tom vært i standby, fremprovokér kapacitetsbehov og verificér automatisk start uden tab af redundans eller quorum.
+
+## 051 · HA
+
+Automatisk sikker genstart ved hostnedbrud.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
+- Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/52)
+
+**Acceptkriterier**
+
+- Sluk en fysisk vært under belastning. Verificér fencing, entydigt skriveejerskab, sikker genstart og hændelse. Afvis failover ved ukendt fencing.
+
+## 052 · Admission control
+
+N+1- og N+2-kapacitetsreservation.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
+- Kompatibilitet — Valideret ressourcekapacitet og klynge med redundans til det valgte N-niveau
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/53)
+
+**Acceptkriterier**
+
+- Afprøv både N+1 og N+2, inklusive tab af reserverede værter og afslag på en VM, der bruger den krævede reserve.
+
+## 053 · Fault Tolerance
+
+Synkronisering og overtagelse af aktiv VM-kørselstilstand.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, R&D, runtime-state-replication, failure-isolation
+- Kompatibilitet — Teknisk valideret understøttelse af aktiv tilstand og entydig primær
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/54)
+
+**Acceptkriterier**
+
+- Valider særskilt overtagelse af CPU-, RAM-, disk-, enheds- og netværkstilstand under injicerede fejl. Mål tabt tilstand og kontrollér skriveejerskab i hvert scenarie.
+
+## 054 · Local replication
+
+Inkrementel replikering af lokale VM-diske.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, ZFS
+- Kompatibilitet — ZFS eller anden backend med valideret inkrementel ændringsregistrering
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/55)
+
+**Acceptkriterier**
+
+- Replikér en disk lokalt, skriv kendte blokke, mål ændringsmængden i næste overførsel og verificér replikaens data og kæde.
+
+## 055 · Cross-site replication
+
+Replikering mellem geografiske lokationer.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, replication-target
+- Kompatibilitet — To adskilte lokationer med krypteret dataforbindelse og replikerbare medier
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/56)
+
+**Acceptkriterier**
+
+- Replikér en VM under drift, simuler tab og genopretning af forbindelsen og verificér konsistent recovery point samt faktisk RPO.
+
+## 056 · Recovery plans
+
+Testbare failover-planer med opstartsafhængigheder.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, replication, network-isolation
+- Kompatibilitet — Isoleret testnet, recovery points og replikerede eller gendannede gæster
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/57)
+
+**Acceptkriterier**
+
+- Byg en plan med afhængigheder og netværksmapping. Kør en isoleret øvelse, bekræft opstartsorden og mål opnået RPO og RTO.
+
+## 057 · Quorum og fencing
+
+Forebyg split-brain og samtidige writes.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
+- Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/58)
+
+**Acceptkriterier**
+
+- Afprøv netværkspartition, tab af stemmer og fejlet fencing. Kontrollér, at kun gyldig ejer har skriveadgang i alle sekvenser.
+
+## 058 · Proactive HA
+
+Evakuering ved kritiske hardwarealarmer.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, hardware-health-provider
+- Kompatibilitet — Understøttet helbredstelemetri og egnede migrationsmål
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/59)
+
+**Acceptkriterier**
+
+- Udløs en testalarm fra hardware, verificér proaktiv flytning og valider stop ved utilstrækkelig kapacitet eller inkompatibel destination.
+
+## 059 · Application monitoring
+
+Guest heartbeat og applikations-health checks.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
+- Kompatibilitet — Tilgængelig guest-agent eller forud godkendt health check
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/60)
+
+**Acceptkriterier**
+
+- Udløs tab af agent-heartbeat og separat applikationsfejl. Bekræft forskellige hændelser og den konfigurerede reaktion på hver.
+
+## 060 · Failback
+
+Reverse replication og kontrolleret tilbageflytning.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, reverse-replication, fencing
+- Kompatibilitet — Reverserbar replikering og sikker, verificeret primærisolering
+- Rolle — Datacenter Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/61)
+
+**Acceptkriterier**
+
+- Gennemfør failover, skriv nye data på sekundær og failback. Verificér inklusive disse data og bekræft entydigt skriveejerskab.
+
+## 061 · Rolling snapshots
+
+Automatiske snapshots med retention.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
+- Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/62)
+
+**Acceptkriterier**
+
+- Kør snapshots gennem flere planlagte intervaller, kontroller retention og gendan en valgt generation med dens afhængigheder.
+
+## 062 · Incremental backup
+
+CBT, deduplikering og komprimering.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
+- Kompatibilitet — Valid QEMU-dirty-bitmap eller backend med dokumenterede ændringsdata
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/63)
+
+**Acceptkriterier**
+
+- Kør fuld og inkrementel backup, ændr kendte blokke, bekræft deduplikering og komprimering og sammenlign gendannede data. Invalider CBT og verificér sikker fuld fallback.
+
+## 063 · Backup verification
+
+Kontrol af backupdata og checksums.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
+- Kompatibilitet — Gyldigt backupmanifest og tilgængelige data samt nøgler
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/64)
+
+**Acceptkriterier**
+
+- Verificér samtlige data i en backup. Manipulér en blok og et manifest i et testrepository og kontrollér detektion og korrekt afslagsstatus.
+
+## 064 · Restore
+
+Gendan VM, virtuel disk eller enkelte filer.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
+- Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/65)
+
+**Acceptkriterier**
+
+- Gendan en hel VM, en disk og enkelte filer til forskellige godkendte placeringer. Verificér data og boot samt eksplicit godkendelse af overskrivning.
+
+## 065 · Restore health check
+
+Automatisk gendannelse og opstartstest.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
+- Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/66)
+
+**Acceptkriterier**
+
+- Gendan test-VM automatisk, verificér boot og gæsteservice, mål isolation, registrér separate verifikationstrin og fjern tildelte testressourcer.
+
+## 066 · Immutable backup
+
+Tidslåste backups på understøttet storage.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, storage-enforced-retention
+- Kompatibilitet — S3 Object Lock, WORM eller tilsvarende reel slettebeskyttelse
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/67)
+
+**Acceptkriterier**
+
+- Forsøg ændring og sletning af låst recovery point før udløb på en understøttet destination. Kontrollér korrekt capability på en almindelig filserver.
+
+## 067 · Off-site backup
+
+Krypteret backup til anden lokation.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
+- Kompatibilitet — Krypteringsnøgle og separat godkendt fjernplacering
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/68)
+
+**Acceptkriterier**
+
+- Overfør til fjernrepository, verificér TLS og krypteret lagring og gendan med godkendt nøgle fra en anden lokation.
+
+## 068 · Metadata backup
+
+Backup af hele platformens konfiguration.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
+- Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/69)
+
+**Acceptkriterier**
+
+- Gendan konfiguration, politikker og nøglemateriale efter tab af masterens systemdisk. Genregistrér VM’er fra eksisterende lager uden formatering.
+
+## 069 · Retention
+
+Daglige, ugentlige, månedlige og årlige recovery points.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
+- Kompatibilitet — Gyldige recovery points med dokumenteret referencegraf
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/70)
+
+**Acceptkriterier**
+
+- Kør retention over time-, dags-, uge-, måneds- og årsgrænser. Verificér holds, beskyttede generationer og at refererede blokke overlever oprydning.
+
+## 070 · Live Restore
+
+Start VM, mens gendannelse fortsætter.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, BBHyper Live Restore Gateway
+- Kompatibilitet — Dokumenteret block gateway med læsning og nye writes under restore
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/71)
+
+**Acceptkriterier**
+
+- Start en gæst fra backup, læs og skriv mens materialisering kører, og kontrollér dataintegritet og fortsat drift efter afsluttet overtagelse.
+
+## 071 · Universal backup destinations
+
+BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/72)
+
+**Acceptkriterier**
+
+- Afprøv hver understøttet protokol separat med backup, verifikation og restore. Bekræft, at ekstern filserver kan bruges med protokoltjenesten alene.
+
+## 072 · Tape backup
+
+Mediesæt, rotation og langtidsarkivering.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery, tape-hardware
+- Kompatibilitet — Kompatibelt LTO-drev eller tape library
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/73)
+
+**Acceptkriterier**
+
+- Skriv mediesæt, kør rotation, læs første og sidste volume og verificér katalog og langtidsarkiverede data ved gendannelse.
+
+## 073 · Backup proxies
+
+Lokal dataoverførsel under central styring.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — BBHyper-backupgateway med lokalt net og afgrænsede credentials
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/74)
+
+**Acceptkriterier**
+
+- Kør transfer via en lokal proxy under central styring, afbryd controllerforbindelse og verificér konsistent genoptagelse og korrekt rapportering.
+
+## 074 · Backup sequences
+
+Afhængigheder mellem backup, verificering og kopiering.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — Persistent jobmotor med afhængigheder og idempotency
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/75)
+
+**Acceptkriterier**
+
+- Følg backup med verifikation, kopi og restore-test. Simulér fejl i verifikationen og bekræft, at afhængige jobs venter eller afbrydes korrekt.
+
+## 075 · Backup Fleecing
+
+Midlertidigt hurtigt storage til reduceret backupbelastning.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — QEMU blockjob- og storageunderstøttelse til fleecing
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/76)
+
+**Acceptkriterier**
+
+- Kør livebackup med og uden hurtig midlertidig storage under samme I/O-belastning. Mål effekt på gæsten og kontrollér sikker oprydning efter afbrudt job.
+
+## 076 · Recovery keys
+
+Separate offline recovery keys.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — Krypteringsformat med offline recovery og dokumenteret nøglerotation
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/77)
+
+**Acceptkriterier**
+
+- Gendan med offline recovery key uden master. Verificér afslag med forkert nøgle, rotation og læsning af tidligere snapshots med tilsvarende nøgler.
+
+## 077 · Backup throttling
+
+Styr samtidighed, båndbredde og I/O.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/78)
+
+**Acceptkriterier**
+
+- Kør flere samtidige jobs og verificér grænser for samtidighed, båndbredde og I/O pr. job og repository under belastning.
+
+## 078 · Backup namespaces
+
+Adskilte områder, brugere og retention policies.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — Repository med namespaces, separerede credentials og adgangskontrol
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/79)
+
+**Acceptkriterier**
+
+- Brug separate backupområder og retention for to grupper. Forsøg krydslæsning og krydssletning med de afgrænsede roller og verificér afvisning.
+
+## 079 · Protection status
+
+RPO, backupstatus, replikering og restore-test pr. VM.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — Tilgængelige backup-, replika- og restore-testhændelser
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/80)
+
+**Acceptkriterier**
+
+- Kontrollér status for en beskyttet og en ubeskyttet VM, udløb aftalt RPO og bekræft synlig forskel mellem checksumverifikation og restore-test.
+
+## 080 · Live Mount
+
+Skrivebeskyttet adgang til understøttede backupdiske.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
+- Kompatibilitet — Kompatibel backupdisk og understøttet filsystem
+- Rolle — Backup Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/81)
+
+**Acceptkriterier**
+
+- Montér en backupdisk i skrivebeskyttet tilstand, læs udvalgte filer, forsøg skrivning og verificér uændret checksum ved afmontering.
+
+## 081 · SSO og 2FA
+
+OpenID Connect, TOTP og WebAuthn.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials, OIDC-provider, 2FA
+- Kompatibilitet — OIDC-udbyder, TOTP-enhed og kompatibel WebAuthn-browser
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/82)
+
+**Acceptkriterier**
+
+- Afprøv login med OIDC, TOTP og WebAuthn samt tab af faktor, udløb af session og afvist replay af udfordring.
+
+## 082 · RBAC
+
+Granulære adgangsrettigheder.
+
+- Implementering — In development
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials
+- Kompatibilitet — Organisationer, ressourcetræ og versioneret rettighedsmodel
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/83)
+
+**Acceptkriterier**
+
+- Test alle standardroller på de aftalte niveauer. Bekræft arv og isolation mellem to organisationer gennem web, API og CLI.
+
+## 083 · Self-service
+
+VM-oprettelse med ressourcekvoter.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials
+- Kompatibilitet — Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/84)
+
+**Acceptkriterier**
+
+- Opret VM fra godkendt template som self-service-bruger. Afvis udtømt kvote og uautoriseret net, image eller konsoladgang.
+
+## 084 · Automation
+
+REST API, CLI, Terraform og Ansible.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials
+- Kompatibilitet — Understøttede API-versioner, CLI og gængse Terraform- og Ansible-runtimeversioner
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/85)
+
+**Acceptkriterier**
+
+- Opret og opdatér samme testressource via API, CLI, Terraform og Ansible. Verificér ens RBAC, identitet og idempotent genkørsel.
+
+## 085 · Audit log
+
+Logning af administrative handlinger.
+
+- Implementering — In development
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials
+- Kompatibilitet — Identificerede aktører og sikkert opbevaret auditlog
+- Rolle — Auditor
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/86)
+
+**Acceptkriterier**
+
+- Gennemfør en godkendt, en afvist og en fejlet handling. Kontrollér aktør, tidspunkt, mål, resultat og at loggen udelader hemmeligheder.
+
+## 086 · API tokens
+
+Afgrænsede rettigheder, udløb og tilbagekaldelse.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials
+- Kompatibilitet — Tokenmotor med håndhævet scope, tidskilde og tilbagekaldelse
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/87)
+
+**Acceptkriterier**
+
+- Opret token med læserettighed, afvis ændringer, kontrollér udløb og tilbagekald aktivt token uden at berøre andre sessioner.
+
+## 087 · AD og LDAP
+
+Synkronisering af brugere og grupper.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials, AD-or-LDAP
+- Kompatibilitet — Tilgængelig AD- og LDAP-testserver over verificeret TLS
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/88)
+
+**Acceptkriterier**
+
+- Importér grupper fra AD og LDAP, afprøv ændring og fjernelse af bruger, og verificér korrekt adgang og sikker fejl ved tab af katalogserver.
+
+## 088 · ACME
+
+Automatisk TLS-certifikatfornyelse.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials
+- Kompatibilitet — Tilgængelig ACME-autoritet og understøttet challenge-metode
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/89)
+
+**Acceptkriterier**
+
+- Registrér og forny testcertifikat automatisk. Bekræft sikker certifikatudskiftning uden sessionstab og bevar gyldigt certifikat ved fejl.
+
+## 089 · VM encryption
+
+Diskkryptering og central nøglestyring.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials, key-provider
+- Kompatibilitet — Understøttet krypteret lager og separat nøgleudbyder
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/90)
+
+**Acceptkriterier**
+
+- Opret krypteret VM-disk, roter nøgle og gendan adgangen efter genstart. Verificér, at disken er utilgængelig for ubemyndiget læser.
+
+## 090 · Encrypted migration
+
+Krypteret overførsel af VM-data.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — database, authorization, audit, secure-credentials
+- Kompatibilitet — Kompatible migrationsværter med betroede certifikater
+- Rolle — Super Administrator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
+
+**Acceptkriterier**
+
+- Migrér VM og disk med krypteret transport. Verificér autentificering, afslag ved ugyldigt certifikat og integritet på destinationen.
+
+## 091 · Browser console
+
+HTML5-konsol med tastatur og mus.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring, BBHyper Node Agent, noVNC, xterm.js
+- Kompatibilitet — QEMU-konsolkanal og understøttet browser
+- Rolle — Support Technician
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/92)
+
+**Acceptkriterier**
+
+- Brug tastatur og mus i browseren på en gæst uden netværksforbindelse. Afprøv tilladte og afviste konsolroller samt afbrudte sessions.
+
+## 092 · Historical metrics
+
+Historiske CPU-, RAM-, disk- og netværksgrafer.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring
+- Kompatibilitet — Tilgængelige node-, gæste-, disk- og netværksmålinger
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/93)
+
+**Acceptkriterier**
+
+- Skab kendt belastning, sammenlign tidsserier med lokale målinger og kontrollér retention og markering af forældede observationer efter afbrydelse.
+
+## 093 · Notifications
+
+Alarmer via e-mail, webhooks og webinterface.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring
+- Kompatibilitet — Konfigureret SMTP, testwebhook og autoriseret bruger
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/94)
+
+**Acceptkriterier**
+
+- Generér en alarm i alle tre kanaler, verificér deduplikering, cooldown, kvittering og dæmpning i et vedligeholdelsesvindue.
+
+## 094 · Tag-based backups
+
+Automatisk backup baseret på VM-tags.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring
+- Kompatibilitet — VM-tags og fungerende backupplan
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/95)
+
+**Acceptkriterier**
+
+- Vælg en dynamisk taggruppe, ændr medlemmer og verificér næste jobs nøjagtige udvalg og fravalg.
+
+## 095 · Task Manager
+
+Samlet opgavehistorik og realtime-status.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring
+- Kompatibilitet — Persistent jobmotor og understøttet realtime-forbindelse
+- Rolle — Read Only
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/96)
+
+**Acceptkriterier**
+
+- Følg et job fra kø til slutstatus, kontrollér operation journal og progress og genstart master undervejs. Verificér reattachment uden gentaget destruktiv handling.
+
+## 096 · Metrics export
+
+Prometheus, OpenMetrics og Grafana-integration.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring, Prometheus
+- Kompatibilitet — Prometheus-scraper og understøttet OpenMetrics-format
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/97)
+
+**Acceptkriterier**
+
+- Scrape de beskyttede metrics, vis testserier i Grafana og verificér formater, labels samt kontrol af følsomme metrics og adgang.
+
+## 097 · Central logging
+
+Central logopsamling og syslog.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring, syslog
+- Kompatibilitet — Understøttet syslog-destination og tilladelser pr. afsender
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/98)
+
+**Acceptkriterier**
+
+- Saml logs fra to noder og send til syslog. Verificér kildeidentitet, tidsstempel, historik samt kø ved kort afbrydelse.
+
+## 098 · Support bundles
+
+Diagnostikpakker med fjernelse af følsomme oplysninger.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring
+- Kompatibilitet — Tilgængelig afgrænset diagnostik og gennemprøvet redaktion
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/99)
+
+**Acceptkriterier**
+
+- Generér pakke til en testfejl med indlagte testhemmeligheder. Verificér, at brugbare konfigurationer og tidslinje er med, og at hemmeligheder er fjernet.
+
+## 099 · Hardware monitoring
+
+RAID, diske, temperatur, strømforsyninger og sensorer.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring, Redfish-or-IPMI-or-iDRAC
+- Kompatibilitet — Kompatibelt BMC, SMART, NVMe og controlleradgang
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/100)
+
+**Acceptkriterier**
+
+- Sammenlign RAID, diskslots, temperatur, strømforsyninger og sensorer med hardwarekilder. Verificér alarm ved kontrolleret fejl på relevant udstyr.
+
+## 100 · Capacity planning
+
+Prognoser og kapacitetssimulering.
+
+- Implementering — Not implemented
+- Test — Not tested
+- Afhængigheder — inventory, authorization, monitoring
+- Kompatibilitet — Tilstrækkelig målehistorik og eksplicitte modelleringsantagelser
+- Rolle — Infrastructure Operator
+- [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/101)
+
+**Acceptkriterier**
+
+- Sammenlign prognoser mod holdout-målinger, simuler ekstra VM’er og nedbrud, og verificér synlige usikkerheder og HA-reserve i resultaterne.

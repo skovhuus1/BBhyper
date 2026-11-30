@@ -6,8 +6,8 @@ import (
 	"errors"
 	"net/http"
 
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/inventory"
-	"virtualization-platform/backend/providers"
 )
 
 func (s *Server) getInventory(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +23,7 @@ func (s *Server) getInventory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
-func (s *Server) registerProvider(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerHost(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, "connections.manage")
 	if !ok {
 		return
@@ -40,7 +40,7 @@ func (s *Server) registerProvider(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
-func (s *Server) refreshProvider(w http.ResponseWriter, r *http.Request) {
+func (s *Server) refreshHost(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, "connections.manage")
 	if !ok {
 		return
@@ -54,24 +54,28 @@ func (s *Server) refreshProvider(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) inventoryError(w http.ResponseWriter, err error) {
 	var remote *inventory.RemoteError
-	var status *providers.HTTPError
+	var status *agent.HTTPError
 	var certificate *tls.CertificateVerificationError
 	switch {
-	case errors.Is(err, inventory.ErrInput), errors.Is(err, providers.ErrConfiguration):
-		writeError(w, http.StatusBadRequest, "invalid_provider", "Check the provider type, HTTPS address, API token and optional TLS CA.")
+	case errors.Is(err, inventory.ErrInput), errors.Is(err, agent.ErrConfiguration):
+		writeError(w, http.StatusBadRequest, "invalid_host", "Check the host name, HTTPS address, BBhyper token and TLS certificate.")
 	case errors.Is(err, inventory.ErrExists):
-		writeError(w, http.StatusConflict, "provider_exists", "This provider is already registered.")
+		writeError(w, http.StatusConflict, "host_exists", "This BBhyper host is already registered.")
 	case errors.Is(err, inventory.ErrNotFound):
-		writeError(w, http.StatusNotFound, "provider_not_found", "The provider connection was not found.")
+		writeError(w, http.StatusNotFound, "host_not_found", "The BBhyper host was not found.")
+	case errors.Is(err, inventory.ErrIdentity):
+		writeError(w, http.StatusBadGateway, "host_identity", "The agent reported an unexpected host identity.")
 	case errors.As(err, &certificate):
-		writeError(w, http.StatusBadGateway, "provider_tls", "The provider certificate could not be verified for the supplied address.")
+		writeError(w, http.StatusBadGateway, "host_tls", "The agent certificate could not be verified for the supplied address.")
 	case errors.As(err, &status) && (status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden):
-		writeError(w, http.StatusBadGateway, "provider_permissions", "The provider rejected the API token or its permissions.")
+		writeError(w, http.StatusBadGateway, "host_token", "The agent rejected the BBhyper token.")
+	case errors.Is(err, agent.ErrProtocol):
+		writeError(w, http.StatusBadGateway, "host_protocol", "The agent returned an unsupported inventory response.")
 	case errors.Is(err, context.DeadlineExceeded):
-		writeError(w, http.StatusGatewayTimeout, "provider_timeout", "Discovery timed out.")
+		writeError(w, http.StatusGatewayTimeout, "host_timeout", "The host inventory request timed out.")
 	case errors.As(err, &remote):
-		writeError(w, http.StatusBadGateway, "provider_unavailable", "The provider discovery request did not succeed.")
+		writeError(w, http.StatusBadGateway, "host_unavailable", "The BBhyper agent could not retrieve the host inventory.")
 	default:
-		s.internalError(w, "update provider inventory", err)
+		s.internalError(w, "update host inventory", err)
 	}
 }

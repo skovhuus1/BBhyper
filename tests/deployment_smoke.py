@@ -93,7 +93,7 @@ assert cookie.startswith("__Host-bbhyper-session=") and all(
 session, _ = request("/api/v1/session", 200)
 assert not session["setupRequired"] and session["user"]["email"] == account["email"]
 inventory, _ = request("/api/v1/inventory", 200)
-assert not inventory["connections"] and not inventory["resources"]
+assert not inventory["hosts"] and not inventory["resources"]
 catalog, _ = request("/api/v1/features", 200)
 assert [item["id"] for item in catalog["features"]] == [f"{i:03d}" for i in range(1, 101)]
 request("/api/v1/setup", 409, body=setup)

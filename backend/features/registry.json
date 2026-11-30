@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "specificationSHA256": "a9c19833ecf8db13508efab0732dfa7ffd06955a41d9c74d1b07a47d4be019e6",
+  "specificationSHA256": "44931550cd2767ce6376861f7eb45cf9a8aeef27f99a3bbcbd170d87462918d2",
   "features": [
     {
       "id": "001",
-      "name": "Fælles webpanel",
-      "requirement": "**Fælles webpanel:** Registrer og administrer alle PVE-, PDM- og PBS-instanser på tværs af lokationer. Automatisk discovery af ressourcer efter godkendt tilslutning.",
+      "name": "Fælles administrationsinterface",
+      "requirement": "Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clusters og datacentre.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs",
-        "PBS"
+        "BBHyper Universal Backup Engine"
       ],
       "requiredPermissions": {
         "platformRole": "Super Administrator",
@@ -21,19 +21,24 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
+      "status": "In development",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "BBHyper-værter og understøttede agentversioner",
+      "acceptanceCriteria": [
+        "Registrér to klynger i forskellige datacentre. Find værter, VM’er, containere, lager og netværk, og afgræns visningen efter placering og adgang."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/2"
     },
     {
       "id": "002",
-      "name": "KVM-VM'er",
-      "requirement": "**KVM:** Oprettelse, redigering, start, stop, genstart, suspendering og sletning af Windows- og Linux-VM'er.",
+      "name": "KVM",
+      "requirement": "Native virtualisering af Windows og Linux.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs"
@@ -44,19 +49,24 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
+      "status": "In development",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Linux-vært med KVM og QEMU samt understøttede gæstedrivere",
+      "acceptanceCriteria": [
+        "Opret, redigér, start, luk ned, genstart, sæt på pause, genoptag og slet en Linux-VM og en Windows-VM. Kontrollér fra QMP og gæsten, og genstart management mens gæsterne kører."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/3"
     },
     {
       "id": "003",
-      "name": "LXC-containere",
-      "requirement": "**LXC:** Komplet administration af privilegerede og uprivilegerede containere.",
+      "name": "LXC",
+      "requirement": "Native systemcontainere med egen lifecycle management.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs"
@@ -67,19 +77,24 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
+      "status": "In development",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Linux-navnerum, cgroups v2 samt LXC og liblxc",
+      "acceptanceCriteria": [
+        "Opret, start, stop, klon og fjern en uprivilegeret systemcontainer. Afprøv en udtrykkeligt godkendt privilegeret container og verificér isoleringen."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/4"
     },
     {
       "id": "004",
-      "name": "Skabeloner og kloner",
-      "requirement": "**Templates:** Oprettelse af skabeloner, linked clones, full clones og masseudrulning.",
+      "name": "VM-templates",
+      "requirement": "Full clones, linked clones og masseudrulning.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs"
@@ -93,16 +108,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttet snapshot- og klonfunktion på destinationslageret",
+      "acceptanceCriteria": [
+        "Byg en skabelon. Udrul samtidigt fulde og linkede kloner, kontrollér identiteter og bekræft, at en linket klon beskytter sine afhængigheder."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/5"
     },
     {
       "id": "005",
-      "name": "ISO- og Content Library",
-      "requirement": "**ISO Library:** Centralt ISO-katalog med direkte serverdownload, batch-download, private mirrors, checksum og distribution.",
+      "name": "Dynamisk ISO-katalog",
+      "requirement": "Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs",
@@ -118,16 +138,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Godkendt kilde, understøttet ISO-format og autoriseret destinationslager",
+      "acceptanceCriteria": [
+        "Find Ubuntu 24.04 automatisk og download flere valgte medier. Afvis forkert checksum. Afprøv upload, URL, filsti og filbrowser. Genbrug en aktiv ISO og ryd kun platformejede midlertidige filer efter verificeret installation."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/6"
     },
     {
       "id": "006",
       "name": "Cloud-init",
-      "requirement": "**Cloud-init:** Automatisk konfiguration af brugere, SSH-nøgler, DNS, IP-adresser og netværk.",
+      "requirement": "Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs"
@@ -141,16 +166,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kompatibelt image med cloud-init og understøttet datasource",
+      "acceptanceCriteria": [
+        "Opret en VM fra cloud image med bruger, SSH-nøgle, DNS og statisk IP. Kontrollér værdierne i gæsten og gentag uden at ændre eksisterende konfiguration."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/7"
     },
     {
       "id": "007",
       "name": "UEFI og vTPM",
-      "requirement": "**UEFI og TPM:** Administration af BIOS, OVMF, Secure Boot, EFI-diske og vTPM.",
+      "requirement": "UEFI, Secure Boot, EFI-diske og virtuel TPM.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs",
@@ -165,16 +195,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "OVMF, kompatibel virtuel disk og vTPM-backend",
+      "acceptanceCriteria": [
+        "Start en UEFI-gæst med Secure Boot og vTPM. Kontrollér EFI- og TPM-tilstand efter genstart og afprøv BIOS-valget på en separat gæst."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/8"
     },
     {
       "id": "008",
-      "name": "VM-import",
-      "requirement": "**Import:** Guidet import fra VMware ESXi, XCP-ng og andre kompatible formater med konvertering af diske og hardwarekonfiguration.",
+      "name": "Import",
+      "requirement": "Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs",
@@ -190,16 +225,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev",
+      "acceptanceCriteria": [
+        "Importér testgæster fra VMware, XCP-ng, Proxmox og Hyper-V gennem dokumenterede formater eller API’er. Verificér boot, disksnapshotkæde, CPU, RAM og netværk, og sammenlign kilderne før og efter."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/9"
     },
     {
       "id": "009",
-      "name": "VM-eksport",
-      "requirement": "**Eksport:** Eksport af VM-konfiguration og diske i kompatible formater såsom RAW, QCOW2, VMDK og OVF/OVA.",
+      "name": "Eksport",
+      "requirement": "Eksport af VM-diske og konfiguration i transportable formater.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs",
@@ -214,16 +254,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "QEMU-diskformat og kompatibel eksportdestination",
+      "acceptanceCriteria": [
+        "Eksportér VM-konfiguration og diske med checksum. Importér materialet i en kompatibel destination og verificér boot samt indhold på alle eksporterede diske."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/10"
     },
     {
       "id": "010",
-      "name": "PXE og bootrækkefølge",
-      "requirement": "**PXE:** Netværksinstallation og konfigurerbar bootrækkefølge.",
+      "name": "PXE",
+      "requirement": "Netværksinstallation og konfigurerbar bootrækkefølge.",
       "area": "provisioning",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "authorization",
         "jobs"
@@ -237,15 +282,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kontrolleret PXE-netværk og PXE-kompatibel gæst eller værtsfirmware",
+      "acceptanceCriteria": [
+        "Boot en gæst fra PXE og en forberedt server til installation. Skift bootrækkefølge og bekræft, at næste opstart bruger valgt disk."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/11"
     },
     {
       "id": "011",
-      "name": "CPU- og RAM-politikker",
-      "requirement": "CPU- og RAM-grænser, prioritering og ressourcepolitikker. Reservationer håndhæves via understøttede mekanismer og admission control.",
+      "name": "Resource policies",
+      "requirement": "CPU- og RAM-reservationer, prioritering og grænser.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization"
@@ -259,15 +309,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "QEMU, cgroups v2 og scheduler med admission control",
+      "acceptanceCriteria": [
+        "Definér reservationer, prioriteter og grænser. Fremprovokér ressourcekonkurrence, mål håndhævelsen og kontrollér, at overbookede reservationer afvises."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/12"
     },
     {
       "id": "012",
       "name": "Hotplug",
-      "requirement": "CPU-, RAM-, disk- og NIC-hotplug, hvor gæsten understøtter det.",
+      "requirement": "Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization"
@@ -281,15 +336,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion",
+      "acceptanceCriteria": [
+        "Tilføj vCPU, RAM, NIC og disk til en kørende kompatibel VM. Mål ressourceændringer fra gæsten og verificér et kontrolleret afslag på en inkompatibel VM."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/13"
     },
     {
       "id": "013",
       "name": "Memory ballooning",
-      "requirement": "Dynamisk memory ballooning.",
+      "requirement": "Dynamisk hukommelsesstyring.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization"
@@ -303,15 +363,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Gæstedriver og VirtIO-balloon",
+      "acceptanceCriteria": [
+        "Sænk og hæv RAM-tildeling uden nedlukning. Kontrollér ændringen i QMP og gæsten og bekræft, at konfigureret minimums-RAM overholdes."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/14"
     },
     {
       "id": "014",
-      "name": "NUMA og CPU-affinitet",
-      "requirement": "NUMA og CPU-affinitet.",
+      "name": "NUMA",
+      "requirement": "CPU-affinitet og NUMA-konfiguration.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization"
@@ -325,15 +390,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "NUMA-vært med passende CPU-topologi og QEMU-understøttelse",
+      "acceptanceCriteria": [
+        "Konfigurér vNUMA og pin vCPU-tråde. Kontrollér faktisk trådaffinitet og hukommelsesplacering og afvis ugyldige CPU-sæt."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/15"
     },
     {
       "id": "015",
-      "name": "CPU-kompatibilitet",
-      "requirement": "CPU-kompatibilitetsprofiler mellem værter.",
+      "name": "CPU compatibility",
+      "requirement": "CPU-profiler til migration mellem kompatible processorer.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization"
@@ -347,15 +417,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Værter med kompatibel CPU-model, microcode og gæstemaskintype",
+      "acceptanceCriteria": [
+        "Udrul en fælles CPU-profil på to værter. Gennemfør migration på profilen og verificér en præcis afvisning ved manglende CPU-feature."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/16"
     },
     {
       "id": "016",
-      "name": "GPU-passthrough og vGPU",
-      "requirement": "GPU-passthrough og vGPU på understøttet hardware med nødvendige drivere og licenser.",
+      "name": "GPU",
+      "requirement": "GPU-passthrough og vGPU på understøttet hardware.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization",
@@ -371,15 +446,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttet IOMMU, GPU, driver og eventuel vGPU-licens",
+      "acceptanceCriteria": [
+        "Tildel fysisk GPU og en understøttet vGPU til testgæster. Kør en arbejdsbelastning i gæsten og bekræft isolering samt korrekt frigivelse."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/17"
     },
     {
       "id": "017",
       "name": "Nested virtualization",
-      "requirement": "Nested virtualization.",
+      "requirement": "Virtualisering inde i virtuelle maskiner.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization"
@@ -393,15 +473,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "KVM med eksponeret nested virtualization og kompatibel CPU",
+      "acceptanceCriteria": [
+        "Start en VM inde i en BBHyper-VM og verificér hardwareaccelerationen. Vis den konkrete begrænsning, når nested-funktionen mangler."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/18"
     },
     {
       "id": "018",
-      "name": "SR-IOV og PCI-passthrough",
-      "requirement": "SR-IOV og PCI-passthrough.",
+      "name": "SR-IOV",
+      "requirement": "Direkte adgang til understøttede virtuelle PCI-funktioner.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization",
@@ -416,15 +501,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "SR-IOV-kompatibel PCI-enhed, IOMMU og fungerende VF-drivere",
+      "acceptanceCriteria": [
+        "Opret og tildel to virtuelle funktioner til separate gæster. Verificér trafik, isolation, reservation og frigivelse af VF’er efter stop."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/19"
     },
     {
       "id": "019",
-      "name": "QEMU Guest Agent",
-      "requirement": "QEMU Guest Agent med IP-adresser, gæstestatus og filesystem freeze.",
+      "name": "Guest Agent",
+      "requirement": "IP-adresser, gæstestatus, shutdown og filesystem freeze.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization",
@@ -439,15 +529,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Installeret QEMU Guest Agent med godkendt og tilsluttet kanal",
+      "acceptanceCriteria": [
+        "Vis gæstens IP og status, aktiver kontrolleret shutdown og afprøv filesystem freeze og thaw med timeout. Bekræft, at VM-konsollen fungerer uden gæstenet."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/20"
     },
     {
       "id": "020",
-      "name": "Opstarts- og nedlukningsrækkefølge",
-      "requirement": "Automatisk opstarts- og nedlukningsrækkefølge med afhængigheder.",
+      "name": "Startup order",
+      "requirement": "Automatisk opstarts- og nedlukningsrækkefølge.",
       "area": "compute",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "authorization"
@@ -461,15 +556,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Definerede VM-afhængigheder og tilgængelige lokale værtsservices",
+      "acceptanceCriteria": [
+        "Gennemfør kontrolleret opstart og nedlukning af tre afhængige gæster. Genstart værten og verificér rækkefølge, timeouts og afvisning af cykler."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/21"
     },
     {
       "id": "021",
-      "name": "Lokalt ZFS",
-      "requirement": "Lokalt ZFS-lager med komprimering, snapshots og redundans.",
+      "name": "ZFS",
+      "requirement": "Lokal storage med checksums, komprimering og redundans.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs"
@@ -483,15 +583,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "OpenZFS og kompatibel redundant diskopsætning",
+      "acceptanceCriteria": [
+        "Opret et testpool, brug komprimering og snapshots, detektér korrupte data under scrub og kontrollér gendannelse på redundant lager."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/22"
     },
     {
       "id": "022",
       "name": "Ceph",
-      "requirement": "Ceph med OSD-, MON-, MGR-, pool- og kapacitetsadministration.",
+      "requirement": "Distribueret storage med redundans.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs",
@@ -506,15 +611,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Ceph-klynge med quorum, tilstrækkelig redundans og kompatibel RBD-klient",
+      "acceptanceCriteria": [
+        "Skriv og læs en VM-disk via RBD. Afbryd en lagerkomponent og verificér gæstens adgang, helbredsmelding og efterfølgende rebalancering."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/23"
     },
     {
       "id": "023",
-      "name": "SAN og NAS",
-      "requirement": "NFS, SMB, iSCSI, Fibre Channel og kompatibel SAN/NAS.",
+      "name": "NAS og SAN",
+      "requirement": "NFS, SMB, iSCSI og Fibre Channel.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs"
@@ -528,15 +638,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr",
+      "acceptanceCriteria": [
+        "Registrér hver protokol med det relevante udstyr. Kontrollér læse-/skriveadgang, tilgængelig plads og fejlvisning efter afbrudt forbindelse."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/24"
     },
     {
       "id": "024",
       "name": "Thin provisioning",
-      "requirement": "Thin provisioning med overvågning af overprovisionering.",
+      "requirement": "Dynamisk fysisk allokering.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs"
@@ -550,15 +665,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tyndt provisioneret LVM-, QCOW2-, RBD- eller anden valideret backend",
+      "acceptanceCriteria": [
+        "Opret en tynd disk og skriv en kendt datamængde. Sammenlign fysisk og logisk plads, og test kapacitetsafslag samt discard på backenden."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/25"
     },
     {
       "id": "025",
-      "name": "Lagerpolitikker",
-      "requirement": "Lagerpolitikker pr. VM, herunder redundans, ydelse og placering.",
+      "name": "Storage policies",
+      "requirement": "Krav til redundans, ydelse og placering pr. VM.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs"
@@ -572,15 +692,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Storage med kendt redundans, ydelse og placeringsstatus",
+      "acceptanceCriteria": [
+        "Tildel VM’er to forskellige politikker. Verificér korrekt placering og blokering, når en destination bryder krav til redundans eller kapacitet."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/26"
     },
     {
       "id": "026",
-      "name": "Disk-I/O-grænser",
-      "requirement": "Begrænsning af disk-IOPS og throughput.",
+      "name": "I/O limits",
+      "requirement": "Begræns IOPS og throughput pr. disk.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs"
@@ -594,15 +719,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Backend understøtter den valgte QEMU- eller lagerbaserede throttle",
+      "acceptanceCriteria": [
+        "Kør reproducerbare disk-I/O-tests. Mål IOPS og throughput før og efter grænser for læsning og skrivning og ændr grænsen under drift."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/27"
     },
     {
       "id": "027",
-      "name": "Fysisk diskoversigt",
-      "requirement": "Fysisk diskoversigt med serienummer, model, SMART og diskstatus.",
+      "name": "Physical disk inventory",
+      "requirement": "Model, serienummer, placering og SMART-status.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs"
@@ -616,15 +746,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "OS- og hardwareadgang til SMART og diskslots",
+      "acceptanceCriteria": [
+        "Sammenlign model, serienummer, placering og SMART med fysisk inventar for enkeltstående og RAID-tilknyttede diske. Vis ukendte værdier ved manglende adgang."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/28"
     },
     {
       "id": "028",
       "name": "Multipath",
-      "requirement": "Multipath-management og overvågning af SAN-forbindelser.",
+      "requirement": "Administration og overvågning af SAN-forbindelser.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs",
@@ -640,15 +775,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttede SAN-paths og Linux device-mapper multipath",
+      "acceptanceCriteria": [
+        "Registrér mindst to stier til samme LUN. Fjern en sti under I/O, bekræft fejlhåndtering og kontrollér, at LUN’en kun registreres én gang."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/29"
     },
     {
       "id": "029",
-      "name": "Automatisk lagerplacering",
-      "requirement": "Automatisk lagerplacering og anbefalinger om diskflytning.",
+      "name": "Storage balancing",
+      "requirement": "Automatisk placering og flytning efter politikker og kapacitet.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs"
@@ -662,15 +802,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Flere kompatible puljer med målbar kapacitet og dataflytning",
+      "acceptanceCriteria": [
+        "Fyld en pulje til politikgrænsen. Kontrollér placering og kontrolleret migration med datavalidering samt pause ved manglende redundant plads."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/30"
     },
     {
       "id": "030",
-      "name": "Udvidelse af virtuelle diske",
+      "name": "Disk resize",
       "requirement": "Udvidelse af virtuelle diske under drift, hvor understøttet.",
       "area": "storage",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "capability-discovery",
         "jobs"
@@ -684,15 +829,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Gæstedisk, diskformat, hypervisor og lager understøtter udvidelse",
+      "acceptanceCriteria": [
+        "Udvid en testdisk på en kørende VM. Verificér ny kapacitet og bevarede data fra gæsten samt afvisning af en ikke-understøttet udvidelse."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/31"
     },
     {
       "id": "031",
-      "name": "Virtuelle switches og uplinks",
-      "requirement": "Central administration af virtuelle switches, bridges, VLAN og uplinks. Distribuerede switchpolitikker implementeres gennem en konfigurations- og synkroniseringsmotor.",
+      "name": "Distributed Virtual Switch",
+      "requirement": "Central administration af virtuelle switches, uplinks og portgrupper.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization"
@@ -706,15 +856,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Open vSwitch på kompatible noder og tilgængelige uplinks",
+      "acceptanceCriteria": [
+        "Konfigurér en switch og portgruppe på to værter. Kør VM-trafik gennem de rigtige uplinks og verificér konsistent konfiguration efter en genstart."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/32"
     },
     {
       "id": "032",
       "name": "SDN",
-      "requirement": "SDN med understøttelse af VXLAN og EVPN.",
+      "requirement": "VLAN, VXLAN og EVPN.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization",
@@ -729,15 +884,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "OVS og FRRouting med kompatibelt undernet, VTEP og EVPN",
+      "acceptanceCriteria": [
+        "Demonstrér VLAN-adskillelse og VXLAN-forbindelse mellem værter. Bekræft korrekte EVPN-ruter samt isolation mellem testsystemer."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/33"
     },
     {
       "id": "033",
       "name": "Firewall",
-      "requirement": "Firewall pr. VM, container, host og klynge.",
+      "requirement": "Firewall pr. VM, container, host og cluster.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization"
@@ -751,15 +911,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kontrollerede firewall- og dataplanregler til alle fire ressourceomfang",
+      "acceptanceCriteria": [
+        "Anvend forskellige regler på VM, container, vært og klynge. Verificér godkendt og afvist trafik, prioritetsregler og rollback ved fejlet aktivering."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/34"
     },
     {
       "id": "034",
-      "name": "Redundante netforbindelser",
-      "requirement": "Redundante netværksforbindelser via bonding og LACP.",
+      "name": "Bonding",
+      "requirement": "Active-backup og LACP.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization"
@@ -773,15 +938,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "To egnede fysiske interfaces og LACP-kompatibel switch",
+      "acceptanceCriteria": [
+        "Afprøv active-backup og LACP. Afbryd et kabel under belastning, mål tjenestekontinuitet og kontrollér genindtræden af forbindelsen."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/35"
     },
     {
       "id": "035",
-      "name": "Dedikerede netværk",
+      "name": "Dedicated networks",
       "requirement": "Separate management-, storage-, migrations- og backupnetværk.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization"
@@ -795,15 +965,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Adskilte interfaces, VLAN eller VRF med dokumenteret routing",
+      "acceptanceCriteria": [
+        "Konfigurér management-, lager-, migration- og backupnet. Bekræft med trafikmålinger, at hver arbejdsbelastning bruger det tildelte net."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/36"
     },
     {
       "id": "036",
       "name": "IPAM og DHCP",
-      "requirement": "IPAM, DHCP, subnet, IP-puljer og reservationer.",
+      "requirement": "Subnet, puljer og reservationer.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization"
@@ -817,15 +992,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk",
+      "acceptanceCriteria": [
+        "Opret subnet, pool og reservation. Tildel gæster adresser og verificér, at overlappende pools, dubletter og uautoriseret tildeling afvises."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/37"
     },
     {
       "id": "037",
-      "name": "Netværks-QoS",
-      "requirement": "Trafikprioritering og båndbreddebegrænsninger gennem understøttede QoS-mekanismer.",
+      "name": "Network QoS",
+      "requirement": "Båndbreddebegrænsning og trafikprioritering.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization"
@@ -839,15 +1019,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Trafikstyring understøttet af OVS- eller Linux-dataplan",
+      "acceptanceCriteria": [
+        "Kør båndbreddetest på konkurrerende VM-trafik. Bekræft rategrænser og prioritet under belastning samt korrekt fjernelse af politik."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/38"
     },
     {
       "id": "038",
-      "name": "BGP og WireGuard",
-      "requirement": "BGP-routing og krypterede WireGuard-forbindelser mellem lokationer.",
+      "name": "Routing",
+      "requirement": "BGP og WireGuard mellem lokationer.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization",
@@ -863,15 +1048,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "FRRouting, kompatible BGP-peers og WireGuard-endpoints",
+      "acceptanceCriteria": [
+        "Opbyg en krypteret forbindelse mellem to lokationer, udveksl tilladte præfikser og verificér filtrering og routing ved tab af et link."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/39"
     },
     {
       "id": "039",
-      "name": "Portspejling",
-      "requirement": "Port mirroring gennem kompatible switch- eller hostintegrationer.",
+      "name": "Port mirroring",
+      "requirement": "Kopiér virtuel netværkstrafik til autoriseret analyse.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization",
@@ -886,15 +1076,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttet portmirroring og særskilt autoriseret analyseport",
+      "acceptanceCriteria": [
+        "Spejl valgt virtuel port til isoleret analysemaskine. Verificér, at spejlingen kun vedrører valgte porte, og at ændringer logges."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/40"
     },
     {
       "id": "040",
-      "name": "Netværksvalidering og rollback",
-      "requirement": "Automatisk validering af VLAN, MTU, uplinks og netværkstilgængelighed.",
+      "name": "Network health check",
+      "requirement": "Valider VLAN, MTU, uplinks og netværksforbindelser.",
       "area": "networking",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "network-validation",
         "authorization"
@@ -908,16 +1103,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller",
+      "acceptanceCriteria": [
+        "Opdag inkonsekvent MTU, forkert VLAN og fejlet uplink før migration. Afprøv sikker tilbagerulning efter tab af management-forbindelsen."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/41"
     },
     {
       "id": "041",
-      "name": "Live VM-migrering",
-      "requirement": "Live migration mellem kompatible værter.",
+      "name": "Live migration",
+      "requirement": "Flyt aktive VM'er mellem kompatible hosts.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -931,16 +1131,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine",
+      "acceptanceCriteria": [
+        "Flyt en aktiv VM under læse-/skrivebelastning. Mål afbrydelsen, bekræft integritet og kontrollér, at kun destinationsværten fortsætter med skriveadgang."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/42"
     },
     {
       "id": "042",
       "name": "Live storage migration",
-      "requirement": "Live storage migration.",
+      "requirement": "Flyt virtuelle diske mellem storage under drift.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -954,16 +1159,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttede lagerpar og QEMU block jobs",
+      "acceptanceCriteria": [
+        "Flyt en aktiv disk mellem kompatible puljer, mens gæsten skriver. Verificér checksum og datakonsistens samt fortsat drift ved annullering."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/43"
     },
     {
       "id": "043",
-      "name": "Dynamisk lastbalancering",
-      "requirement": "Dynamisk load balancing med manuel, anbefalet og automatisk tilstand.",
+      "name": "Dynamic load balancing",
+      "requirement": "Automatisk ressourceoptimering.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -977,16 +1187,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Valid metrics, placeringsregler, migration og valgt schedulertilstand",
+      "acceptanceCriteria": [
+        "Skab skæv belastning. Kontrollér anbefaling i advisory, faktisk flytning i automatic og hysterese, cooldown og HA-kapacitet i begge."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/44"
     },
     {
       "id": "044",
-      "name": "Affinity og anti-affinity",
-      "requirement": "Affinity- og anti-affinity-regler.",
+      "name": "Placement rules",
+      "requirement": "Affinity og anti-affinity.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -1000,16 +1215,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Scheduler med konsistent placering og aktuelle værtskapaciteter",
+      "acceptanceCriteria": [
+        "Opret affinity- og anti-affinity-regler. Verificér ved oprettelse, migration og HA, at reglerne håndhæves eller at en umulig placering forklares."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/45"
     },
     {
       "id": "045",
-      "name": "Rullende værtsopdateringer",
-      "requirement": "Rolling host updates.",
+      "name": "Rolling updates",
+      "requirement": "Evakuer og opdater én node ad gangen.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1025,16 +1245,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve",
+      "acceptanceCriteria": [
+        "Opgradér én node ad gangen gennem en travl klynge. Verificér evakuering og helbred før næste node og stop udrulningen ved en kontrolleret fejl."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/46"
     },
     {
       "id": "046",
-      "name": "Værtsprofiler og compliance",
-      "requirement": "Host compliance med standardiserede kernel-, pakke-, driver- og softwareprofiler.",
+      "name": "Host compliance",
+      "requirement": "Versions-, driver- og softwareprofiler.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -1048,16 +1273,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Valideret pakke-, kernel-, driver- og konfigurationsinventar",
+      "acceptanceCriteria": [
+        "Anvend en versioneret værtsprofil. Ændr en driver eller tjeneste uden for profilen og verificér detektion, præcis forskel og godkendt genopretning."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/47"
     },
     {
       "id": "047",
-      "name": "Migrering mellem klynger",
-      "requirement": "Live migration mellem kompatible, selvstændige klynger.",
+      "name": "Cross-cluster migration",
+      "requirement": "Live migration mellem kompatible clusters.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1072,16 +1302,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "To klynger med kompatible CPU’er, lager og tilladte netværk",
+      "acceptanceCriteria": [
+        "Migrér en aktiv VM mellem klynger med netværksmapping og ejerskabskontrol. Verificér korrekt afslag ved manglende kompatibilitet."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/48"
     },
     {
       "id": "048",
-      "name": "Installation af fysiske værter",
-      "requirement": "Automatisk installation og registrering af fysiske servere.",
+      "name": "Automated node installation",
+      "requirement": "Automatisk installation gennem SSH, PXE og kompatibelt BMC.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1093,19 +1328,24 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
+      "status": "In development",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kompatibel Debian Stable eller tom server med PXE eller BMC",
+      "acceptanceCriteria": [
+        "Installér første vært offline fra det samlede ISO. Tilføj en node fra panelet over fingerprint-verificeret SSH med signeret lokal pakke, genoptag efter reboot og verificér mTLS samt fjernelse af bootstrap-credentials. Gentag på PXE og BMC."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/49"
     },
     {
       "id": "049",
-      "name": "Vedligeholdelsestilstand",
-      "requirement": "Maintenance mode med automatisk evakuering af egnede VM'er.",
+      "name": "Maintenance mode",
+      "requirement": "Automatisk evakuering af egnede VM'er.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -1119,16 +1359,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Klynge med ledig HA-kapacitet og migrerbare gæster",
+      "acceptanceCriteria": [
+        "Sæt en vært i vedligeholdelse. Verificér evakuering af egnede gæster, forklaring ved bundne gæster, spærring for ny placering og korrekt udtræden."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/50"
     },
     {
       "id": "050",
-      "name": "Energistyring",
-      "requirement": "Energistyring med konsolidering, standby og Wake-on-LAN eller BMC-integration.",
+      "name": "Power management",
+      "requirement": "Konsolidering, standby og automatisk opvågning.",
       "area": "cluster",
       "dependencies": [
-        "PVE",
-        "PDM",
+        "BBHyper Node Agent",
+        "BBHyper Cluster Engine",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1144,15 +1389,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttet Wake-on-LAN eller BMC samt bevaret quorum",
+      "acceptanceCriteria": [
+        "Konsolidér belastning, sæt tom vært i standby, fremprovokér kapacitetsbehov og verificér automatisk start uden tab af redundans eller quorum."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/51"
     },
     {
       "id": "051",
-      "name": "HA-genstart",
-      "requirement": "Automatisk HA-genstart af beskyttede VM'er ved værtsnedbrud.",
+      "name": "HA",
+      "requirement": "Automatisk sikker genstart ved hostnedbrud.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -1166,15 +1416,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Quorum, verificerbar fencing, redundant lager og kompatibel destination",
+      "acceptanceCriteria": [
+        "Sluk en fysisk vært under belastning. Verificér fencing, entydigt skriveejerskab, sikker genstart og hændelse. Afvis failover ved ukendt fencing."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/52"
     },
     {
       "id": "052",
-      "name": "HA-kapacitetsreservation",
-      "requirement": "N+1- og N+2-kapacitetsreservation med admission control.",
+      "name": "Admission control",
+      "requirement": "N+1- og N+2-kapacitetsreservation.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -1188,15 +1443,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Valideret ressourcekapacitet og klynge med redundans til det valgte N-niveau",
+      "acceptanceCriteria": [
+        "Afprøv både N+1 og N+2, inklusive tab af reserverede værter og afslag på en VM, der bruger den krævede reserve."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/53"
     },
     {
       "id": "053",
-      "name": "Synkron Fault Tolerance",
-      "requirement": "Synkron Fault Tolerance med replikering af aktiv VM-kørselstilstand. Implementeres som særskilt R&D-modul og holdes eksperimentelt, indtil reel overtagelse af CPU-, RAM-, disk- og enhedstilstand er valideret.",
+      "name": "Fault Tolerance",
+      "requirement": "Synkronisering og overtagelse af aktiv VM-kørselstilstand.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1213,15 +1473,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "R&D"
+      "deliveryTrack": "R&D",
+      "compatibility": "Teknisk valideret understøttelse af aktiv tilstand og entydig primær",
+      "acceptanceCriteria": [
+        "Valider særskilt overtagelse af CPU-, RAM-, disk-, enheds- og netværkstilstand under injicerede fejl. Mål tabt tilstand og kontrollér skriveejerskab i hvert scenarie."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/54"
     },
     {
       "id": "054",
-      "name": "ZFS-replikering",
-      "requirement": "Planlagt inkrementel ZFS-replikering mellem kompatible værter.",
+      "name": "Local replication",
+      "requirement": "Inkrementel replikering af lokale VM-diske.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1236,15 +1501,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "ZFS eller anden backend med valideret inkrementel ændringsregistrering",
+      "acceptanceCriteria": [
+        "Replikér en disk lokalt, skriv kendte blokke, mål ændringsmængden i næste overførsel og verificér replikaens data og kæde."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/55"
     },
     {
       "id": "055",
-      "name": "Replikering mellem datacentre",
-      "requirement": "Replikering af VM'er til andre datacentre med synlig replikeringsforsinkelse.",
+      "name": "Cross-site replication",
+      "requirement": "Replikering mellem geografiske lokationer.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1259,15 +1529,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "To adskilte lokationer med krypteret dataforbindelse og replikerbare medier",
+      "acceptanceCriteria": [
+        "Replikér en VM under drift, simuler tab og genopretning af forbindelsen og verificér konsistent recovery point samt faktisk RPO."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/56"
     },
     {
       "id": "056",
-      "name": "Disaster Recovery-planer",
-      "requirement": "Disaster Recovery-planer med automatisk opstartsrækkefølge, netværksmapping og isoleret testmiljø.",
+      "name": "Recovery plans",
+      "requirement": "Testbare failover-planer med opstartsafhængigheder.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1283,15 +1558,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Isoleret testnet, recovery points og replikerede eller gendannede gæster",
+      "acceptanceCriteria": [
+        "Byg en plan med afhængigheder og netværksmapping. Kør en isoleret øvelse, bekræft opstartsorden og mål opnået RPO og RTO."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/57"
     },
     {
       "id": "057",
-      "name": "Quorum, fencing og watchdog",
-      "requirement": "Central overvågning af quorum, fencing og watchdog.",
+      "name": "Quorum og fencing",
+      "requirement": "Forebyg split-brain og samtidige writes.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -1305,15 +1585,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "etcd/Raft-stemmer, witness ved behov og dokumenteret fencing",
+      "acceptanceCriteria": [
+        "Afprøv netværkspartition, tab af stemmer og fejlet fencing. Kontrollér, at kun gyldig ejer har skriveadgang i alle sekvenser."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/58"
     },
     {
       "id": "058",
-      "name": "Proaktiv HA",
-      "requirement": "Proaktiv HA baseret på hardwarefejl og sundhedstilstand.",
+      "name": "Proactive HA",
+      "requirement": "Evakuering ved kritiske hardwarealarmer.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1328,15 +1613,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttet helbredstelemetri og egnede migrationsmål",
+      "acceptanceCriteria": [
+        "Udløs en testalarm fra hardware, verificér proaktiv flytning og valider stop ved utilstrækkelig kapacitet eller inkompatibel destination."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/59"
     },
     {
       "id": "059",
-      "name": "Guest heartbeat",
-      "requirement": "Guest heartbeat og applikationsovervågning med politisk styrede genstartshandlinger.",
+      "name": "Application monitoring",
+      "requirement": "Guest heartbeat og applikations-health checks.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery"
@@ -1350,15 +1640,20 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tilgængelig guest-agent eller forud godkendt health check",
+      "acceptanceCriteria": [
+        "Udløs tab af agent-heartbeat og separat applikationsfejl. Bekræft forskellige hændelser og den konfigurerede reaktion på hver."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/60"
     },
     {
       "id": "060",
       "name": "Failback",
-      "requirement": "Kontrolleret failback, reverse replication og tilbageflytning efter nedbrud.",
+      "requirement": "Reverse replication og kontrolleret tilbageflytning.",
       "area": "availability",
       "dependencies": [
-        "PVE",
+        "BBHyper Node Agent",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1374,16 +1669,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Reverserbar replikering og sikker, verificeret primærisolering",
+      "acceptanceCriteria": [
+        "Gennemfør failover, skriv nye data på sekundær og failback. Verificér inklusive disse data og bekræft entydigt skriveejerskab."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/61"
     },
     {
       "id": "061",
-      "name": "Planlagte snapshots",
-      "requirement": "Automatiske snapshots med opbevaringspolitik.",
+      "name": "Rolling snapshots",
+      "requirement": "Automatiske snapshots med retention.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization"
       ],
@@ -1396,16 +1696,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Snapshot-understøttet gæst, disk og storage backend",
+      "acceptanceCriteria": [
+        "Kør snapshots gennem flere planlagte intervaller, kontroller retention og gendan en valgt generation med dens afhængigheder."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/62"
     },
     {
       "id": "062",
-      "name": "Inkrementel og deduplikeret backup",
-      "requirement": "Inkrementel og deduplikeret backup via PBS.",
+      "name": "Incremental backup",
+      "requirement": "CBT, deduplikering og komprimering.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization"
       ],
@@ -1418,16 +1723,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Valid QEMU-dirty-bitmap eller backend med dokumenterede ændringsdata",
+      "acceptanceCriteria": [
+        "Kør fuld og inkrementel backup, ændr kendte blokke, bekræft deduplikering og komprimering og sammenlign gendannede data. Invalider CBT og verificér sikker fuld fallback."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/63"
     },
     {
       "id": "063",
-      "name": "Backupverifikation",
-      "requirement": "Automatisk verifikation af backupintegritet.",
+      "name": "Backup verification",
+      "requirement": "Kontrol af backupdata og checksums.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization"
       ],
@@ -1440,16 +1750,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Gyldigt backupmanifest og tilgængelige data samt nøgler",
+      "acceptanceCriteria": [
+        "Verificér samtlige data i en backup. Manipulér en blok og et manifest i et testrepository og kontrollér detektion og korrekt afslagsstatus."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/64"
     },
     {
       "id": "064",
-      "name": "VM-, disk- og filgendannelse",
-      "requirement": "Full VM Restore, Disk Restore og File Restore.",
+      "name": "Restore",
+      "requirement": "Gendan VM, virtuel disk eller enkelte filer.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization"
       ],
@@ -1462,16 +1777,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Forstået backupformat, understøttet filsystem og destinationslager",
+      "acceptanceCriteria": [
+        "Gendan en hel VM, en disk og enkelte filer til forskellige godkendte placeringer. Verificér data og boot samt eksplicit godkendelse af overskrivning."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/65"
     },
     {
       "id": "065",
-      "name": "Automatisk gendannelsestest",
-      "requirement": "Automatisk restore health check med isoleret opstartstest.",
+      "name": "Restore health check",
+      "requirement": "Automatisk gendannelse og opstartstest.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization",
         "isolated-test-network"
@@ -1485,16 +1805,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Isoleret testnetværk, kompatibel VM og helbredskontrol",
+      "acceptanceCriteria": [
+        "Gendan test-VM automatisk, verificér boot og gæsteservice, mål isolation, registrér separate verifikationstrin og fjern tildelte testressourcer."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/66"
     },
     {
       "id": "066",
-      "name": "Uforanderlige backups",
-      "requirement": "Immutable og tidslåste backups på understøttede lagersystemer med reel slettebeskyttelse.",
+      "name": "Immutable backup",
+      "requirement": "Tidslåste backups på understøttet storage.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization",
         "storage-enforced-retention"
@@ -1508,16 +1833,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "S3 Object Lock, WORM eller tilsvarende reel slettebeskyttelse",
+      "acceptanceCriteria": [
+        "Forsøg ændring og sletning af låst recovery point før udløb på en understøttet destination. Kontrollér korrekt capability på en almindelig filserver."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/67"
     },
     {
       "id": "067",
-      "name": "Krypteret off-site backup",
-      "requirement": "Krypteret off-site backup og synkronisering.",
+      "name": "Off-site backup",
+      "requirement": "Krypteret backup til anden lokation.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization"
       ],
@@ -1530,16 +1860,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Krypteringsnøgle og separat godkendt fjernplacering",
+      "acceptanceCriteria": [
+        "Overfør til fjernrepository, verificér TLS og krypteret lagring og gendan med godkendt nøgle fra en anden lokation."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/68"
     },
     {
       "id": "068",
-      "name": "Backup af platformen",
-      "requirement": "Backup af administrationsplatformen, PDM-konfiguration, klyngemetadata og VM-konfigurationer.",
+      "name": "Metadata backup",
+      "requirement": "Backup af hele platformens konfiguration.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization"
       ],
@@ -1552,16 +1887,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej",
+      "acceptanceCriteria": [
+        "Gendan konfiguration, politikker og nøglemateriale efter tab af masterens systemdisk. Genregistrér VM’er fra eksisterende lager uden formatering."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/69"
     },
     {
       "id": "069",
-      "name": "Backupopbevaring",
-      "requirement": "Retention policies med daglige, ugentlige, månedlige og årlige backups.",
+      "name": "Retention",
+      "requirement": "Daglige, ugentlige, månedlige og årlige recovery points.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization"
       ],
@@ -1574,19 +1914,24 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Gyldige recovery points med dokumenteret referencegraf",
+      "acceptanceCriteria": [
+        "Kør retention over time-, dags-, uge-, måneds- og årsgrænser. Verificér holds, beskyttede generationer og at refererede blokke overlever oprydning."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/70"
     },
     {
       "id": "070",
       "name": "Live Restore",
-      "requirement": "Live Restore, hvor PBS og gæstetype understøtter det.",
+      "requirement": "Start VM, mens gendannelse fortsætter.",
       "area": "backup",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "authorization",
-        "PBS-live-restore"
+        "BBHyper Live Restore Gateway"
       ],
       "requiredPermissions": {
         "platformRole": "Backup Administrator",
@@ -1597,16 +1942,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Dokumenteret block gateway med læsning og nye writes under restore",
+      "acceptanceCriteria": [
+        "Start en gæst fra backup, læs og skriv mens materialisering kører, og kontrollér dataintegritet og fortsat drift efter afsluttet overtagelse."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/71"
     },
     {
       "id": "071",
-      "name": "Fleksible backupmål",
-      "requirement": "Fleksible backupmål, herunder lokale datastores, NFS, SMB og understøttet S3.",
+      "name": "Universal backup destinations",
+      "requirement": "BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1619,16 +1969,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Godkendte BBHyper-, fil-, objekt- og bånddestinationer",
+      "acceptanceCriteria": [
+        "Afprøv hver understøttet protokol separat med backup, verifikation og restore. Bekræft, at ekstern filserver kan bruges med protokoltjenesten alene."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/72"
     },
     {
       "id": "072",
-      "name": "Båndbackup",
-      "requirement": "Tape backup, mediesæt og arkivrotation.",
+      "name": "Tape backup",
+      "requirement": "Mediesæt, rotation og langtidsarkivering.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery",
         "tape-hardware"
@@ -1642,16 +1997,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kompatibelt LTO-drev eller tape library",
+      "acceptanceCriteria": [
+        "Skriv mediesæt, kør rotation, læs første og sidste volume og verificér katalog og langtidsarkiverede data ved gendannelse."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/73"
     },
     {
       "id": "073",
-      "name": "Lokale backupgateways",
-      "requirement": "Lokale backup gateways eller PBS-instanser pr. datacenter.",
+      "name": "Backup proxies",
+      "requirement": "Lokal dataoverførsel under central styring.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1664,16 +2024,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "BBHyper-backupgateway med lokalt net og afgrænsede credentials",
+      "acceptanceCriteria": [
+        "Kør transfer via en lokal proxy under central styring, afbryd controllerforbindelse og verificér konsistent genoptagelse og korrekt rapportering."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/74"
     },
     {
       "id": "074",
-      "name": "Backupsekvenser",
-      "requirement": "Backupsekvenser med afhængigheder mellem backup, verificering, replikering og restore test.",
+      "name": "Backup sequences",
+      "requirement": "Afhængigheder mellem backup, verificering og kopiering.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1686,16 +2051,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Persistent jobmotor med afhængigheder og idempotency",
+      "acceptanceCriteria": [
+        "Følg backup med verifikation, kopi og restore-test. Simulér fejl i verifikationen og bekræft, at afhængige jobs venter eller afbrydes korrekt."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/75"
     },
     {
       "id": "075",
       "name": "Backup Fleecing",
-      "requirement": "Backup Fleecing.",
+      "requirement": "Midlertidigt hurtigt storage til reduceret backupbelastning.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1708,16 +2078,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "QEMU blockjob- og storageunderstøttelse til fleecing",
+      "acceptanceCriteria": [
+        "Kør livebackup med og uden hurtig midlertidig storage under samme I/O-belastning. Mål effekt på gæsten og kontrollér sikker oprydning efter afbrudt job."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/76"
     },
     {
       "id": "076",
-      "name": "Backupnøgler",
-      "requirement": "Krypteringsnøgler og offline recovery keys.",
+      "name": "Recovery keys",
+      "requirement": "Separate offline recovery keys.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1730,16 +2105,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Krypteringsformat med offline recovery og dokumenteret nøglerotation",
+      "acceptanceCriteria": [
+        "Gendan med offline recovery key uden master. Verificér afslag med forkert nøgle, rotation og læsning af tidligere snapshots med tilsvarende nøgler."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/77"
     },
     {
       "id": "077",
-      "name": "Backupbegrænsninger",
-      "requirement": "Begrænsning af samtidige jobs, I/O og netværksbelastning.",
+      "name": "Backup throttling",
+      "requirement": "Styr samtidighed, båndbredde og I/O.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1752,16 +2132,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser",
+      "acceptanceCriteria": [
+        "Kør flere samtidige jobs og verificér grænser for samtidighed, båndbredde og I/O pr. job og repository under belastning."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/78"
     },
     {
       "id": "078",
       "name": "Backup namespaces",
-      "requirement": "Backup namespaces med separate adgangsrettigheder og retention.",
+      "requirement": "Adskilte områder, brugere og retention policies.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1774,16 +2159,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Repository med namespaces, separerede credentials og adgangskontrol",
+      "acceptanceCriteria": [
+        "Brug separate backupområder og retention for to grupper. Forsøg krydslæsning og krydssletning med de afgrænsede roller og verificér afvisning."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/79"
     },
     {
       "id": "079",
-      "name": "Beskyttelsesstatus og RPO",
-      "requirement": "Individuel beskyttelsesstatus, RPO og restore health pr. VM.",
+      "name": "Protection status",
+      "requirement": "RPO, backupstatus, replikering og restore-test pr. VM.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1796,16 +2186,21 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tilgængelige backup-, replika- og restore-testhændelser",
+      "acceptanceCriteria": [
+        "Kontrollér status for en beskyttet og en ubeskyttet VM, udløb aftalt RPO og bekræft synlig forskel mellem checksumverifikation og restore-test."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/80"
     },
     {
       "id": "080",
-      "name": "Skrivebeskyttet adgang til backupdisk",
-      "requirement": "Skrivebeskyttet adgang til understøttede backupdiske uden fuld restore.",
+      "name": "Live Mount",
+      "requirement": "Skrivebeskyttet adgang til understøttede backupdiske.",
       "area": "backup-operations",
       "dependencies": [
-        "PVE",
-        "PBS",
+        "BBHyper Node Agent",
+        "BBHyper Universal Backup Engine",
         "jobs",
         "capability-discovery"
       ],
@@ -1818,12 +2213,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kompatibel backupdisk og understøttet filsystem",
+      "acceptanceCriteria": [
+        "Montér en backupdisk i skrivebeskyttet tilstand, læs udvalgte filer, forsøg skrivning og verificér uændret checksum ved afmontering."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/81"
     },
     {
       "id": "081",
       "name": "SSO og 2FA",
-      "requirement": "SSO, OpenID Connect og 2FA.",
+      "requirement": "OpenID Connect, TOTP og WebAuthn.",
       "area": "access",
       "dependencies": [
         "database",
@@ -1842,12 +2242,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "OIDC-udbyder, TOTP-enhed og kompatibel WebAuthn-browser",
+      "acceptanceCriteria": [
+        "Afprøv login med OIDC, TOTP og WebAuthn samt tab af faktor, udløb af session og afvist replay af udfordring."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/82"
     },
     {
       "id": "082",
-      "name": "Granulær RBAC",
-      "requirement": "Granulær RBAC på datacenter-, klynge-, host-, VM- og storageniveau.",
+      "name": "RBAC",
+      "requirement": "Granulære adgangsrettigheder.",
       "area": "access",
       "dependencies": [
         "database",
@@ -1861,15 +2266,20 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
+      "status": "In development",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Organisationer, ressourcetræ og versioneret rettighedsmodel",
+      "acceptanceCriteria": [
+        "Test alle standardroller på de aftalte niveauer. Bekræft arv og isolation mellem to organisationer gennem web, API og CLI."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/83"
     },
     {
       "id": "083",
-      "name": "Selvbetjening og kvoter",
-      "requirement": "Self-service portal med CPU-, RAM- og storagekvoter.",
+      "name": "Self-service",
+      "requirement": "VM-oprettelse med ressourcekvoter.",
       "area": "access",
       "dependencies": [
         "database",
@@ -1886,12 +2296,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter",
+      "acceptanceCriteria": [
+        "Opret VM fra godkendt template som self-service-bruger. Afvis udtømt kvote og uautoriseret net, image eller konsoladgang."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/84"
     },
     {
       "id": "084",
-      "name": "API og infrastruktur som kode",
-      "requirement": "REST API, OpenAPI, Terraform- og Ansible-integration.",
+      "name": "Automation",
+      "requirement": "REST API, CLI, Terraform og Ansible.",
       "area": "access",
       "dependencies": [
         "database",
@@ -1908,12 +2323,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttede API-versioner, CLI og gængse Terraform- og Ansible-runtimeversioner",
+      "acceptanceCriteria": [
+        "Opret og opdatér samme testressource via API, CLI, Terraform og Ansible. Verificér ens RBAC, identitet og idempotent genkørsel."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/85"
     },
     {
       "id": "085",
-      "name": "Revisionslog",
-      "requirement": "Revisionslog over alle administrative handlinger.",
+      "name": "Audit log",
+      "requirement": "Logning af administrative handlinger.",
       "area": "access",
       "dependencies": [
         "database",
@@ -1927,15 +2347,20 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
+      "status": "In development",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Identificerede aktører og sikkert opbevaret auditlog",
+      "acceptanceCriteria": [
+        "Gennemfør en godkendt, en afvist og en fejlet handling. Kontrollér aktør, tidspunkt, mål, resultat og at loggen udelader hemmeligheder."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/86"
     },
     {
       "id": "086",
-      "name": "API-tokens",
-      "requirement": "API-tokens med afgrænsede rettigheder, udløb og tilbagekaldelse.",
+      "name": "API tokens",
+      "requirement": "Afgrænsede rettigheder, udløb og tilbagekaldelse.",
       "area": "access",
       "dependencies": [
         "database",
@@ -1952,12 +2377,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tokenmotor med håndhævet scope, tidskilde og tilbagekaldelse",
+      "acceptanceCriteria": [
+        "Opret token med læserettighed, afvis ændringer, kontrollér udløb og tilbagekald aktivt token uden at berøre andre sessioner."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/87"
     },
     {
       "id": "087",
       "name": "AD og LDAP",
-      "requirement": "AD- og LDAP-integration med gruppesynkronisering.",
+      "requirement": "Synkronisering af brugere og grupper.",
       "area": "access",
       "dependencies": [
         "database",
@@ -1975,12 +2405,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tilgængelig AD- og LDAP-testserver over verificeret TLS",
+      "acceptanceCriteria": [
+        "Importér grupper fra AD og LDAP, afprøv ændring og fjernelse af bruger, og verificér korrekt adgang og sikker fejl ved tab af katalogserver."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/88"
     },
     {
       "id": "088",
-      "name": "Automatisk TLS via ACME",
-      "requirement": "Automatisk TLS-certifikatfornyelse via ACME.",
+      "name": "ACME",
+      "requirement": "Automatisk TLS-certifikatfornyelse.",
       "area": "access",
       "dependencies": [
         "database",
@@ -1997,12 +2432,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tilgængelig ACME-autoritet og understøttet challenge-metode",
+      "acceptanceCriteria": [
+        "Registrér og forny testcertifikat automatisk. Bekræft sikker certifikatudskiftning uden sessionstab og bevar gyldigt certifikat ved fejl."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/89"
     },
     {
       "id": "089",
-      "name": "VM-diskkryptering",
-      "requirement": "VM-diskkryptering med central nøglestyring gennem understøttede storage- eller hypervisorintegrationer.",
+      "name": "VM encryption",
+      "requirement": "Diskkryptering og central nøglestyring.",
       "area": "access",
       "dependencies": [
         "database",
@@ -2020,12 +2460,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttet krypteret lager og separat nøgleudbyder",
+      "acceptanceCriteria": [
+        "Opret krypteret VM-disk, roter nøgle og gendan adgangen efter genstart. Verificér, at disken er utilgængelig for ubemyndiget læser."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/90"
     },
     {
       "id": "090",
-      "name": "Krypteret migrering",
-      "requirement": "Krypteret migration med validering af transport og certifikater.",
+      "name": "Encrypted migration",
+      "requirement": "Krypteret overførsel af VM-data.",
       "area": "access",
       "dependencies": [
         "database",
@@ -2042,18 +2487,23 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kompatible migrationsværter med betroede certifikater",
+      "acceptanceCriteria": [
+        "Migrér VM og disk med krypteret transport. Verificér autentificering, afslag ved ugyldigt certifikat og integritet på destinationen."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/91"
     },
     {
       "id": "091",
-      "name": "Browserkonsol",
-      "requirement": "HTML5-browserkonsol til VM'er og containere.",
+      "name": "Browser console",
+      "requirement": "HTML5-konsol med tastatur og mus.",
       "area": "observability",
       "dependencies": [
         "inventory",
         "authorization",
         "monitoring",
-        "PVE",
+        "BBHyper Node Agent",
         "noVNC",
         "xterm.js"
       ],
@@ -2066,12 +2516,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "QEMU-konsolkanal og understøttet browser",
+      "acceptanceCriteria": [
+        "Brug tastatur og mus i browseren på en gæst uden netværksforbindelse. Afprøv tilladte og afviste konsolroller samt afbrudte sessions."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/92"
     },
     {
       "id": "092",
-      "name": "Ydelseshistorik",
-      "requirement": "Historiske grafer for CPU, RAM, netværk, storage og latency.",
+      "name": "Historical metrics",
+      "requirement": "Historiske CPU-, RAM-, disk- og netværksgrafer.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2087,12 +2542,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tilgængelige node-, gæste-, disk- og netværksmålinger",
+      "acceptanceCriteria": [
+        "Skab kendt belastning, sammenlign tidsserier med lokale målinger og kontrollér retention og markering af forældede observationer efter afbrydelse."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/93"
     },
     {
       "id": "093",
-      "name": "Alarmer og notifikationer",
-      "requirement": "Alarmer og notifikationer via e-mail, SMTP og webhooks.",
+      "name": "Notifications",
+      "requirement": "Alarmer via e-mail, webhooks og webinterface.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2108,12 +2568,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Konfigureret SMTP, testwebhook og autoriseret bruger",
+      "acceptanceCriteria": [
+        "Generér en alarm i alle tre kanaler, verificér deduplikering, cooldown, kvittering og dæmpning i et vedligeholdelsesvindue."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/94"
     },
     {
       "id": "094",
-      "name": "Tagbaserede backups",
-      "requirement": "Tagbaserede backupjobs.",
+      "name": "Tag-based backups",
+      "requirement": "Automatisk backup baseret på VM-tags.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2129,12 +2594,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "VM-tags og fungerende backupplan",
+      "acceptanceCriteria": [
+        "Vælg en dynamisk taggruppe, ændr medlemmer og verificér næste jobs nøjagtige udvalg og fravalg."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/95"
     },
     {
       "id": "095",
-      "name": "Opgavestyring",
-      "requirement": "Central Task Manager med liveopdateringer og opgavelog.",
+      "name": "Task Manager",
+      "requirement": "Samlet opgavehistorik og realtime-status.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2150,12 +2620,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Persistent jobmotor og understøttet realtime-forbindelse",
+      "acceptanceCriteria": [
+        "Følg et job fra kø til slutstatus, kontrollér operation journal og progress og genstart master undervejs. Verificér reattachment uden gentaget destruktiv handling."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/96"
     },
     {
       "id": "096",
-      "name": "Eksport af målinger",
-      "requirement": "Eksport af metrics til Prometheus og Grafana.",
+      "name": "Metrics export",
+      "requirement": "Prometheus, OpenMetrics og Grafana-integration.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2172,12 +2647,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Prometheus-scraper og understøttet OpenMetrics-format",
+      "acceptanceCriteria": [
+        "Scrape de beskyttede metrics, vis testserier i Grafana og verificér formater, labels samt kontrol af følsomme metrics og adgang."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/97"
     },
     {
       "id": "097",
-      "name": "Central logopsamling",
-      "requirement": "Central logopsamling og søgning via syslog.",
+      "name": "Central logging",
+      "requirement": "Central logopsamling og syslog.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2194,12 +2674,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Understøttet syslog-destination og tilladelser pr. afsender",
+      "acceptanceCriteria": [
+        "Saml logs fra to noder og send til syslog. Verificér kildeidentitet, tidsstempel, historik samt kø ved kort afbrydelse."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/98"
     },
     {
       "id": "098",
-      "name": "Fejlfindingspakker",
-      "requirement": "Automatisk generering af support- og diagnostic bundles med fjernelse af følsomme oplysninger.",
+      "name": "Support bundles",
+      "requirement": "Diagnostikpakker med fjernelse af følsomme oplysninger.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2215,12 +2700,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tilgængelig afgrænset diagnostik og gennemprøvet redaktion",
+      "acceptanceCriteria": [
+        "Generér pakke til en testfejl med indlagte testhemmeligheder. Verificér, at brugbare konfigurationer og tidslinje er med, og at hemmeligheder er fjernet."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/99"
     },
     {
       "id": "099",
-      "name": "Hardwareovervågning",
-      "requirement": "Hardwareovervågning via Redfish, IPMI, iDRAC og understøttede sensorer.",
+      "name": "Hardware monitoring",
+      "requirement": "RAID, diske, temperatur, strømforsyninger og sensorer.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2237,12 +2727,17 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Kompatibelt BMC, SMART, NVMe og controlleradgang",
+      "acceptanceCriteria": [
+        "Sammenlign RAID, diskslots, temperatur, strømforsyninger og sensorer med hardwarekilder. Verificér alarm ved kontrolleret fejl på relevant udstyr."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/100"
     },
     {
       "id": "100",
-      "name": "Kapacitetsprognoser",
-      "requirement": "Kapacitetsprognoser for CPU, RAM, storage og netværk.",
+      "name": "Capacity planning",
+      "requirement": "Prognoser og kapacitetssimulering.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2258,7 +2753,12 @@
       "status": "Not implemented",
       "testStatus": "Not tested",
       "validationEvidence": [],
-      "deliveryTrack": "Product"
+      "deliveryTrack": "Product",
+      "compatibility": "Tilstrækkelig målehistorik og eksplicitte modelleringsantagelser",
+      "acceptanceCriteria": [
+        "Sammenlign prognoser mod holdout-målinger, simuler ekstra VM’er og nedbrud, og verificér synlige usikkerheder og HA-reserve i resultaterne."
+      ],
+      "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/101"
     }
   ]
 }

@@ -1,0 +1,231 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"virtualization-platform/compute-engine"
+)
+
+type Linux struct {
+	AgentID string
+	Version string
+}
+
+type observations struct {
+	runtime   Runtime
+	resources []Resource
+}
+
+func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
+	if runtime.GOOS != "linux" {
+		return Snapshot{}, errors.New("the BBhyper agent requires Linux")
+	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	kernel, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	virtualMachines := make(chan observations, 1)
+	storagePools := make(chan observations, 1)
+	containers := make(chan observations, 1)
+	go func() { virtualMachines <- readQEMU(ctx, hostname) }()
+	go func() { storagePools <- readStorage(l.AgentID, hostname) }()
+	go func() { containers <- readLXC(ctx, hostname) }()
+
+	cores := float64(runtime.NumCPU())
+	device, err := os.Stat("/dev/kvm")
+	host := Resource{Kind: "host", ExternalID: l.AgentID, Name: hostname, Node: hostname, Status: "online", CPUCapacity: &cores}
+	host.MemoryBytes, host.TotalMemory = hostMemory()
+	qemu, storage, lxc := <-virtualMachines, <-storagePools, <-containers
+	result := Snapshot{
+		Protocol: ProtocolVersion, AgentID: l.AgentID, Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
+		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: storage.runtime, LXC: lxc.runtime},
+		Resources:    []Resource{host},
+	}
+	result.Resources = append(result.Resources, qemu.resources...)
+	result.Resources = append(result.Resources, lxc.resources...)
+	result.Resources = append(result.Resources, storage.resources...)
+	return result, ctx.Err()
+}
+
+func hostMemory() (used, total *int64) {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return nil, nil
+	}
+	var available *int64
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 3 || fields[2] != "kB" || (fields[0] != "MemTotal:" && fields[0] != "MemAvailable:") {
+			continue
+		}
+		kb, err := strconv.ParseUint(fields[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		if fields[0] == "MemTotal:" {
+			total = sizeBytes(kb, 1024)
+		} else {
+			available = sizeBytes(kb, 1024)
+		}
+	}
+	if total != nil && available != nil && *available <= *total {
+		value := *total - *available
+		used = &value
+	}
+	return used, total
+}
+
+func readQEMU(ctx context.Context, hostname string) observations {
+	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	defer cancel()
+	version, err := exec.CommandContext(ctx, compute.QEMU, "--version").Output()
+	if err != nil {
+		return observations{}
+	}
+	firstLine, _, _ := strings.Cut(string(version), "\n")
+	fields := strings.Fields(firstLine)
+	if len(fields) < 4 || fields[0] != "QEMU" {
+		return observations{}
+	}
+	machines, err := compute.List(compute.DefinitionsDir)
+	if err != nil {
+		return observations{}
+	}
+	result := observations{runtime: Runtime{Available: true, Version: fields[3]}}
+	for _, machine := range machines {
+		state, _ := compute.State(ctx, compute.SocketPath(machine.ID))
+		if ctx.Err() != nil {
+			return observations{}
+		}
+		cores := float64(machine.VCPUs)
+		result.resources = append(result.resources, Resource{
+			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: domainState(state.State),
+			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
+		})
+	}
+	return result
+}
+
+func readStorage(agentID, hostname string) observations {
+	used, total := diskUsage(compute.MediaDir)
+	if total == nil {
+		return observations{}
+	}
+	id := sha256.Sum256([]byte("bbhyper-storage:" + agentID + ":" + compute.MediaDir))
+	id[6] = id[6]&0x0f | 0x80
+	id[8] = id[8]&0x3f | 0x80
+	return observations{runtime: Runtime{Available: true}, resources: []Resource{{
+		Kind: "storage", ExternalID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16]),
+		Name: "ISO storage", Node: hostname, Status: "available", DiskBytes: used, TotalDisk: total,
+	}}}
+}
+
+func sizeBytes(value, multiplier uint64) *int64 {
+	if value > math.MaxInt64/multiplier {
+		return nil
+	}
+	result := int64(value * multiplier)
+	return &result
+}
+
+func domainState(state string) string {
+	switch state {
+	case "running":
+		return "running"
+	case "paused", "suspended", "prelaunch":
+		return "suspended"
+	case "shutdown":
+		return "stopping"
+	case "stopped":
+		return "stopped"
+	case "internal-error", "guest-panicked":
+		return "crashed"
+	default:
+		return "unknown"
+	}
+}
+
+func readLXC(ctx context.Context, hostname string) observations {
+	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	defer cancel()
+	data, err := lxcOutput(ctx, "--fancy", "--fancy-format=name,state")
+	if err != nil {
+		return observations{}
+	}
+	containers, err := lxcInventory(string(data), hostname)
+	if err != nil {
+		return observations{}
+	}
+	version, _ := lxcOutput(ctx, "--version")
+	return observations{runtime: Runtime{Available: true, Version: strings.TrimSpace(string(version))}, resources: containers}
+}
+
+func lxcOutput(ctx context.Context, args ...string) ([]byte, error) {
+	command := exec.CommandContext(ctx, "/usr/bin/lxc-ls", args...)
+	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/usr/sbin:/bin:/sbin"}
+	output := limitedOutput{remaining: 16 * 1024 * 1024}
+	command.Stdout = &output
+	command.WaitDelay = time.Second
+	err := command.Run()
+	return output.buffer.Bytes(), err
+}
+
+type limitedOutput struct {
+	buffer    bytes.Buffer
+	remaining int
+}
+
+func (o *limitedOutput) Write(data []byte) (int, error) {
+	if len(data) > o.remaining {
+		return 0, errors.New("LXC inventory response exceeded limit")
+	}
+	o.remaining -= len(data)
+	return o.buffer.Write(data)
+}
+
+func lxcInventory(output, hostname string) ([]Resource, error) {
+	var resources []Resource
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		stateAt := strings.LastIndexAny(line, " \t")
+		if stateAt < 1 {
+			return nil, errors.New("unexpected lxc-ls output")
+		}
+		name := strings.TrimSpace(line[:stateAt])
+		state := line[stateAt+1:]
+		if name == "NAME" && state == "STATE" {
+			continue
+		}
+		status := "unknown"
+		switch state {
+		case "RUNNING":
+			status = "running"
+		case "STOPPED":
+			status = "stopped"
+		case "FROZEN", "FREEZING":
+			status = "suspended"
+		case "STOPPING", "ABORTING":
+			status = "stopping"
+		}
+		resources = append(resources, Resource{Kind: "container", ExternalID: name, Name: name, Node: hostname, Status: status})
+	}
+	return resources, nil
+}

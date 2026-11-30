@@ -1,0 +1,16 @@
+[Unit]
+Description=BBHyper local session rate-limit state
+ConditionKernelCommandLine=!boot=live
+
+[Service]
+Type=notify
+User=bbhyper
+Group=bbhyper
+UMask=0077
+RuntimeDirectory=bbhyper-state
+ExecStart=/usr/bin/redis-server /etc/bbhyper/redis.conf --supervised systemd
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX

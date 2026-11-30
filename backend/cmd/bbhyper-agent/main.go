@@ -1,0 +1,81 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"virtualization-platform/backend/agent"
+)
+
+var version = "0.1.0"
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:9450", "HTTPS management address")
+	stateDir := flag.String("state-dir", "/etc/bbhyper-agent", "Directory containing the identity and TLS files")
+	showVersion := flag.Bool("version", false, "Print agent version")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, *listen, *stateDir, logger); err != nil {
+		logger.Error("BBhyper agent stopped", "error", err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) error {
+	if runtime.GOOS != "linux" {
+		return errors.New("the BBhyper agent requires Linux")
+	}
+	id, err := os.ReadFile(filepath.Join(stateDir, "agent-id"))
+	if err != nil || !agent.ValidID(strings.TrimSpace(string(id))) {
+		return errors.New("cannot load agent identity")
+	}
+	token, err := os.ReadFile(filepath.Join(stateDir, "token"))
+	if err != nil {
+		return errors.New("cannot load agent token")
+	}
+	defer clear(token)
+	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version}
+	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.Inventory)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{
+		Addr: listen, Handler: handler, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+		ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 6 * time.Second, WriteTimeout: 12 * time.Second,
+		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024,
+	}
+	result := make(chan error, 1)
+	go func() {
+		logger.Info("BBhyper host agent listening", "address", listen)
+		result <- server.ListenAndServeTLS(filepath.Join(stateDir, "tls.crt"), filepath.Join(stateDir, "tls.key"))
+	}()
+	select {
+	case err := <-result:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdown)
+	}
+}

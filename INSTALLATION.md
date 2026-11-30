@@ -1,0 +1,45 @@
+# Installation
+
+## Byg det samlede udviklingsimage
+
+Kør kommandoerne fra repositoryets rod på en amd64 Linux-maskine med Docker. Isolér `live-build` på en disponibel buildmaskine. Containeren behøver rettighed til at montere og afmontere sit Debian-filsystem.
+
+```bash
+mkdir -p .bbhyper-build/image
+docker build --platform linux/amd64 --target appliance-artifacts \
+  --output type=local,dest=.bbhyper-build/appliance .
+docker build -f iso-builder/Dockerfile -t bbhyper-iso-builder .
+docker run --rm --privileged \
+  --mount "type=bind,src=$PWD,dst=/src,readonly" \
+  --mount "type=bind,src=$PWD/.bbhyper-build/appliance,dst=/appliance,readonly" \
+  --mount "type=bind,src=$PWD/.bbhyper-build/image,dst=/output" \
+  bbhyper-iso-builder
+(cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
+```
+
+Outputnavnet er `BBHyper-amd64.iso`. Bygget bruger Debian Live til at pakke de installerede grundpakker sammen med BBHypers binarier og webpanel. Installationsforløbet kopierer det lokale filsystem fra mediet. [Debian Live installationsdokumentation](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
+
+## Afprøv et udviklingsimage
+
+Boot først i en disponibel test-VM med en tom systemdisk. Vælg installation i bootmenuen og kontrollér installationsdisken, før partitionsændringer gemmes. Installeren spørger om disk, netværk og en lokal konto. Kontroller de faktiske testresultater for denne version i [TESTING.md](TESTING.md).
+
+Ved første opstart på det installerede system vises management-adressen på den lokale konsol. Brug den lokale konto i installationsforløbet til at hente følgende filer med `sudo`.
+
+- `/var/lib/bbhyper/credentials/tls.crt` bruges til at verificere webpanelets forbindelse.
+- `/var/lib/bbhyper/credentials/bootstrap-token` bruges én gang til at oprette den første webadministrator.
+- `/etc/bbhyper-agent/tls.crt` og `/etc/bbhyper-agent/token` bruges i værtstilslutning til agenten på `https://127.0.0.1:9450` fra den lokale controller.
+
+Management vælger IPv4-adressen på sin default route. En lokal administrator kan angive en fast adresse i `/etc/bbhyper/management-address` før opstart. Ændringer af management-adressen skal verificeres efter genstart.
+
+## Første VM fra den lokale konsol
+
+Placér et godkendt ISO-medie i `/var/lib/bbhyper/content/iso`. Compute-motoren bruger samme konfiguration, når en VM genstartes.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute define --name linux-test --vcpus 2 \
+  --ram 2048 --disk 20 --iso linux.iso
+sudo /usr/lib/bbhyper/bbhyper-compute start <vm-uuid>
+sudo /usr/lib/bbhyper/bbhyper-compute status <vm-uuid>
+```
+
+Sæt den ønskede VM’s UUID ind fra outputtet af `define`. Foretag yderligere installationstest efter [milepæl 1](ROADMAP.md).

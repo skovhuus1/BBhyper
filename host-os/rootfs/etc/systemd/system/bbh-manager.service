@@ -1,0 +1,26 @@
+[Unit]
+Description=BBHyper Management API
+ConditionKernelCommandLine=!boot=live
+Requires=bbh-init.service bbh-state.service
+Wants=bbh-agent.service
+After=bbh-init.service bbh-state.service bbh-agent.service
+
+[Service]
+Type=simple
+User=bbhyper
+Group=bbhyper
+EnvironmentFile=/etc/bbhyper/manager.env
+Environment=BBHYPER_BIND=127.0.0.1:8080
+Environment=BBHYPER_POSTGRES_DSN=postgresql:///bbhyper?host=/var/run/postgresql&user=bbhyper
+Environment=BBHYPER_REDIS_URL=unix:///run/bbhyper-state/redis.sock
+LoadCredential=master-key:/var/lib/bbhyper/credentials/master-key
+LoadCredential=bootstrap-token:/var/lib/bbhyper/credentials/bootstrap-token
+Environment=BBHYPER_MASTER_KEY_FILE=%d/master-key
+Environment=BBHYPER_BOOTSTRAP_TOKEN_FILE=%d/bootstrap-token
+ExecStart=/usr/lib/bbhyper/bbhyper
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

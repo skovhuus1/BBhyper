@@ -1,5 +1,6 @@
 .env
 .bbhyper/
+.bbhyper-build/
 .bbhyper-init.*/
 .secrets/
 deployment/secrets/

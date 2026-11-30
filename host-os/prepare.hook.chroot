@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+if ! getent passwd bbhyper >/dev/null; then
+    useradd --system --user-group --home-dir /var/lib/bbhyper --shell /usr/sbin/nologin bbhyper
+fi
+install -d -m 0755 /etc/bbhyper/vms /var/lib/bbhyper/content/iso
+install -d -m 0700 /etc/bbhyper-agent /var/lib/bbhyper/credentials
+
+# Give each installed system its own PostgreSQL identity.
+if [ -d /etc/postgresql/17/main ]; then
+    pg_dropcluster --stop 17 main
+fi
+systemctl disable nginx.service redis-server.service postgresql.service
+systemctl enable bbh-console.service bbh-agent.service bbh-web.service
+
+printf 'BBHyper 0.1.0\n' > /etc/bbhyper/version

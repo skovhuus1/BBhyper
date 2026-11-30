@@ -1,33 +1,31 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, type Connection, type Feature, type Inventory, type Resource, type Session } from "./api";
+import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
-type View = "overview" | "providers" | "requirements";
-type Scope = { kind: "all" } | { kind: "datacenter" | "provider"; id: string } |
-  { kind: "host"; id: string; providerId: string; node: string };
-type Site = { id: string; name: string; connections: Connection[] };
+type View = "overview" | "hosts" | "requirements";
+type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
+type Cluster = { id: string; name: string; hosts: Host[] };
+type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
 
 const all: Scope = { kind: "all" };
-const empty: Inventory = { connections: [], resources: [] };
+const empty: Inventory = { hosts: [], resources: [] };
 const kinds = [
   ["host", "Værter", "Hosts", "Vært", "Host"],
   ["vm", "VM’er", "VMs", "Virtuel maskine", "Virtual machine"],
   ["container", "Containere", "Containers", "Container", "Container"],
   ["storage", "Lager", "Storage", "Lager", "Storage"],
-  ["backup-datastore", "Backuplagre", "Backup stores", "Backuplager", "Backup datastore"],
-  ["remote", "PDM-ressourcer", "PDM remotes", "PDM-ressource", "PDM remote"],
 ] as const;
 
 const statusLabels: Record<string, [string, string]> = {
   reachable: ["Forbundet", "Reachable"], unreachable: ["Utilgængelig", "Unreachable"],
   running: ["Kører", "Running"], stopped: ["Stoppet", "Stopped"], suspended: ["Suspenderet", "Suspended"],
+  stopping: ["Lukker ned", "Shutting down"], crashed: ["Styrtet", "Crashed"],
   online: ["Online", "Online"], offline: ["Offline", "Offline"], unknown: ["Ukendt", "Unknown"],
   available: ["Tilgængeligt", "Available"], unavailable: ["Utilgængeligt", "Unavailable"],
 };
 
 function kindLabel(resource: Resource, t: Translate) {
-  if (resource.isTemplate) return t("Skabelon", "Template");
   const kind = kinds.find(([name]) => name === resource.kind);
   return kind ? t(kind[3], kind[4]) : resource.kind;
 }
@@ -49,12 +47,12 @@ function isActive(resource: Resource) {
   return ["online", "running", "available"].includes(statusOf(resource));
 }
 
-function scopeIncludesConnection(scope: Scope, connection: Connection) {
+function includesHost(scope: Scope, host: Host) {
   switch (scope.kind) {
     case "all": return true;
-    case "datacenter": return scope.id === connection.datacenterId;
-    case "provider": return scope.id === connection.id;
-    case "host": return scope.providerId === connection.id;
+    case "datacenter": return scope.id === host.datacenterId;
+    case "cluster": return scope.id === host.clusterId;
+    case "host": return scope.id === host.id;
   }
 }
 
@@ -101,9 +99,19 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   useEffect(() => {
     if (!canRead) return;
     let active = true;
-    api<Inventory>("/inventory").then(result => { if (active) setData(result); })
-      .catch(error => { if (active) setFailure(error); });
-    return () => { active = false; };
+    let next: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const result = await api<Inventory>("/inventory");
+        if (active) setData(result);
+      } catch (error) {
+        if (active) setFailure((current: unknown) => current ?? error);
+      } finally {
+        if (active) next = setTimeout(read, 15_000);
+      }
+    }
+    void read();
+    return () => { active = false; clearTimeout(next); };
   }, [canRead]);
 
   useEffect(() => {
@@ -154,55 +162,74 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   function connect() {
-    navigate("providers");
+    navigate("hosts");
     setShowForm(true);
   }
 
   const inventory = data ?? empty;
-  const byID = new Map(inventory.connections.map(connection => [connection.id, connection]));
+  const byID = new Map(inventory.hosts.map(host => [host.id, host]));
   const sites = new Map<string, Site>();
-  const hostsByProvider = new Map<string, Resource[]>();
+  const clusters = new Map<string, Cluster>();
+  const roots = new Map<string, Resource>();
   const guestsByHost = new Map<string, Resource[]>();
-  for (const connection of inventory.connections) {
-    let site = sites.get(connection.datacenterId);
+  for (const host of inventory.hosts) {
+    let site = sites.get(host.datacenterId);
     if (!site) {
-      site = { id: connection.datacenterId, name: connection.datacenter, connections: [] };
+      site = { id: host.datacenterId, name: host.datacenter, standalone: [], clusters: new Map() };
       sites.set(site.id, site);
     }
-    site.connections.push(connection);
+    if (host.clusterId && host.cluster) {
+      let cluster = clusters.get(host.clusterId);
+      if (!cluster) {
+        cluster = { id: host.clusterId, name: host.cluster, hosts: [] };
+        clusters.set(cluster.id, cluster);
+        site.clusters.set(cluster.id, cluster);
+      }
+      cluster.hosts.push(host);
+    } else {
+      site.standalone.push(host);
+    }
   }
   for (const resource of inventory.resources) {
     if (resource.kind === "host") {
-      const hosts = hostsByProvider.get(resource.providerId) ?? [];
-      hosts.push(resource);
-      hostsByProvider.set(resource.providerId, hosts);
+      roots.set(resource.hostId, resource);
     }
-    if (resource.node && (resource.kind === "vm" || resource.kind === "container")) {
-      const key = JSON.stringify([resource.providerId, resource.node]);
-      const guests = guestsByHost.get(key) ?? [];
+    if (resource.kind === "vm" || resource.kind === "container") {
+      const guests = guestsByHost.get(resource.hostId) ?? [];
       guests.push(resource);
-      guestsByHost.set(key, guests);
+      guestsByHost.set(resource.hostId, guests);
     }
   }
 
-  const connections = inventory.connections.filter(connection => scopeIncludesConnection(scope, connection));
-  const scopedIDs = new Set(connections.map(connection => connection.id));
-  const scoped = inventory.resources.filter(resource => scopedIDs.has(resource.providerId) &&
-    (scope.kind !== "host" || resource.id === scope.id || resource.node === scope.node));
+  const hosts = inventory.hosts.filter(host => includesHost(scope, host));
+  const scopedIDs = new Set(hosts.map(host => host.id));
+  const scoped = inventory.resources.filter(resource => scopedIDs.has(resource.hostId));
   const queryText = query.trim().toLocaleLowerCase(language);
   const filtered = scoped.filter(resource => (!kind || resource.kind === kind) &&
-    [resource.name, resource.node, resource.vmid, byID.get(resource.providerId)?.name].some(value =>
+    [resource.name, resource.node, resource.externalId, byID.get(resource.hostId)?.name].some(value =>
       String(value ?? "").toLocaleLowerCase(language).includes(queryText)));
   const selected = filtered.find(resource => resource.id === selectedID) ?? filtered[0];
-  const siteCount = new Set(connections.map(connection => connection.datacenterId)).size;
-  const clusterCount = new Set(connections.flatMap(connection => connection.clusterId ? [connection.clusterId] : [])).size;
+  const siteCount = new Set(hosts.map(host => host.datacenterId)).size;
+  const clusterCount = new Set(hosts.flatMap(host => host.clusterId ? [host.clusterId] : [])).size;
   const scopeName = scope.kind === "all" ? t("Alle datacentre", "All datacenters") :
     scope.kind === "datacenter" ? sites.get(scope.id)?.name :
-      scope.kind === "host" ? scope.node : byID.get(scope.id)?.name;
-  const mostRecent = connections.reduce<string | null>((latest, item) =>
+      scope.kind === "cluster" ? clusters.get(scope.id)?.name : byID.get(scope.id)?.name;
+  const mostRecent = hosts.reduce<string | null>((latest, item) =>
     item.lastContact && (!latest || Date.parse(item.lastContact) > Date.parse(latest)) ? item.lastContact : latest, null);
-  const reachable = inventory.connections.filter(connection => connection.status === "reachable").length;
+  const reachable = inventory.hosts.filter(host => host.status === "reachable").length;
   const currentScope = view === "overview" ? scope : undefined;
+
+  function hostBranch(host: Host) {
+    const root = roots.get(host.id);
+    const hostScope: Scope = { kind: "host", id: host.id };
+    const guests = guestsByHost.get(host.id) ?? [];
+    return <TreeBranch key={host.id} title={host.name} icon="host" active={currentScope && sameScope(currentScope,hostScope) && selectedID === root?.id}
+      onSelect={() => chooseScope(hostScope,root?.id)} t={t}>
+      {guests.length > 0 ? guests.map(guest =>
+        <button key={guest.id} className="tree-select tree-leaf" aria-current={view === "overview" && selected?.id === guest.id ? "true" : undefined}
+          title={guest.name} onClick={() => chooseScope(hostScope,guest.id)}>{glyph(guest.kind)}<span>{guest.name}</span></button>) : null}
+    </TreeBranch>;
+  }
 
   return <div className="shell">
     <header className="global-bar">
@@ -210,7 +237,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       {canRead && <label className="global-search">
         {glyph("search")}
         <input ref={search} type="search" aria-label={t("Søg i hele infrastrukturen", "Search all infrastructure")}
-          placeholder={t("Søg navn, VM-ID eller vært", "Search name, VM ID or host")} value={query} onChange={event => {
+          placeholder={t("Søg navn, ID eller vært", "Search name, ID or host")} value={query} onChange={event => {
             setQuery(event.target.value);
             setScope(all);
             setKind("");
@@ -233,7 +260,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       <aside className="rail">
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
           {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Driftsoverblik", "Operations overview")}</button>}
-          {canRead && <button className="nav-item" aria-current={view === "providers" ? "page" : undefined} onClick={() => navigate("providers")}>{glyph("link")}{t("Forbindelser", "Connections")}</button>}
+          {canRead && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
         </nav>
         {canRead && <div className="rail-inventory">
@@ -245,30 +272,20 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             {[...sites.values()].map(site => {
               const siteScope: Scope = { kind: "datacenter", id: site.id };
               return <TreeBranch key={site.id} title={site.name} icon="site" initialOpen active={currentScope && sameScope(currentScope,siteScope)} onSelect={() => chooseScope(siteScope)} t={t}>
-                {site.connections.map(connection => {
-                  const providerScope: Scope = { kind: "provider", id: connection.id };
-                  const hosts = hostsByProvider.get(connection.id) ?? [];
-                  return <TreeBranch key={connection.id} title={connection.cluster ?? connection.name} icon={connection.cluster ? "cluster" : "link"} initialOpen active={currentScope && sameScope(currentScope,providerScope)} onSelect={() => chooseScope(providerScope)} t={t}>
-                    {hosts.length ? hosts.map(host => {
-                      const node = host.node || host.name;
-                      const hostScope: Scope = { kind: "host", id: host.id, providerId: connection.id, node };
-                      const guests = guestsByHost.get(JSON.stringify([connection.id, node])) ?? [];
-                      return <TreeBranch key={host.id} title={host.name} icon="host" active={currentScope && sameScope(currentScope,hostScope) && selectedID === host.id}
-                        onSelect={() => chooseScope(hostScope,host.id)} t={t}>
-                        {guests.length ? guests.map(guest =>
-                          <button key={guest.id} className="tree-select tree-leaf" aria-current={view === "overview" && selected?.id === guest.id ? "true" : undefined}
-                            title={guest.name} onClick={() => chooseScope(hostScope,guest.id)}>{glyph(guest.kind)}<span>{guest.name}</span></button>) : null}
-                      </TreeBranch>;
-                    }) : null}
+                {[...site.clusters.values()].map(cluster => {
+                  const clusterScope: Scope = { kind: "cluster", id: cluster.id };
+                  return <TreeBranch key={cluster.id} title={cluster.name} icon="cluster" initialOpen active={currentScope && sameScope(currentScope,clusterScope)} onSelect={() => chooseScope(clusterScope)} t={t}>
+                    {cluster.hosts.map(hostBranch)}
                   </TreeBranch>;
                 })}
+                {site.standalone.map(hostBranch)}
               </TreeBranch>;
             })}
           </nav>
         </div>}
         {canRead && <div className="rail-foot" role="status">
-          <i className="connection-dot" data-state={reachable === inventory.connections.length && reachable > 0 ? "reachable" : "unknown"} aria-hidden="true" />
-          {data ? t(reachable + "/" + inventory.connections.length + " forbindelser tilgængelige", reachable + "/" + inventory.connections.length + " connections reachable") : t("Inventar: ikke indlæst", "Inventory: not loaded")}
+          <i className="connection-dot" data-state={reachable === inventory.hosts.length && reachable > 0 ? "reachable" : "unknown"} aria-hidden="true" />
+          {data ? t(reachable + "/" + inventory.hosts.length + " værter tilgængelige", reachable + "/" + inventory.hosts.length + " hosts reachable") : t("Indlæser inventar…", "Loading inventory…")}
         </div>}
       </aside>
       <main className="workspace">
@@ -277,7 +294,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         {view === "overview" && canRead ? <>
           <header className="page-heading">
             <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{t("Driftsoverblik", "Operations overview")}</h1></div>
-            {canManage && <button type="button" className="primary" onClick={connect}><span aria-hidden="true">+</span> {t("Tilslut server", "Connect server")}</button>}
+            {canManage && <button type="button" className="primary" onClick={connect}><span aria-hidden="true">+</span> {t("Tilslut vært", "Connect host")}</button>}
           </header>
           <div className="scope-summary">
             <span>{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
@@ -285,9 +302,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             {mostRecent && <span className="latest">{t("Seneste kontakt", "Last contact")} <strong>{formatTime(mostRecent,language,true)}</strong></span>}
           </div>
           <div className="metrics" aria-label={t("Ressourcestatus", "Resource status")}>
-            {kinds.slice(0,4).map(([id, da, en]) =>
-              <Metric key={id} id={id} title={t(da,en)} resources={scoped.filter(resource => resource.kind === id && !resource.isTemplate)}
-                available={connections.length > 0} pressed={kind === id} onSelect={() => setKind(kind === id ? "" : id)} t={t} />)}
+            {kinds.map(([id, da, en]) =>
+              <Metric key={id} id={id} title={t(da,en)} resources={scoped.filter(resource => resource.kind === id)}
+                available={hosts.length > 0} pressed={kind === id} onSelect={() => setKind(kind === id ? "" : id)} t={t} />)}
           </div>
           <div className="inventory-layout">
             <section className="surface" aria-label={t("Ressourcer", "Resources")}>
@@ -300,13 +317,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <table className="resource-table">
                   <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Placering", "Location")}</th><th scope="col">Status</th></tr></thead>
                   <tbody>{filtered.map(resource => {
-                    const connection = byID.get(resource.providerId);
+                    const host = byID.get(resource.hostId);
                     return <tr key={resource.id} data-selected={resource.id === selected?.id}>
                       <td><button className="resource-link" type="button" aria-pressed={resource.id === selected?.id} onClick={() => setSelectedID(resource.id)}>
                         <span className="resource-icon">{glyph(resource.kind)}</span>
-                        <span><strong>{resource.name}</strong><small>{kindLabel(resource,t)}{resource.vmid !== undefined && " · " + resource.vmid}</small></span>
+                        <span><strong>{resource.kind === "host" ? host?.name ?? resource.name : resource.name}</strong><small>{kindLabel(resource,t)}</small></span>
                       </button></td>
-                      <td>{resource.node || connection?.cluster || connection?.name || "—"}<small>{connection?.datacenter}</small></td>
+                      <td>{host?.name || resource.node || "—"}<small>{host?.datacenter}</small></td>
                       <td><Status value={statusOf(resource)} t={t} /></td>
                     </tr>;
                   })}</tbody>
@@ -314,13 +331,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               </div>
               {!filtered.length && <p className="empty">{data ? t("Ingen ressourcer matcher visningen.", "No resources match this view.") : t("Ingen ressourcer indlæst.", "No resources loaded.")}</p>}
             </section>
-            <ResourceDetails resource={selected} connection={selected && byID.get(selected.providerId)} t={t} language={language} onConnection={id => {
-              navigate("providers");
-              setScope({ kind: "provider", id });
+            <ResourceDetails resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language} onHost={id => {
+              navigate("hosts");
+              setScope({ kind: "host", id });
             }} />
           </div>
-        </> : view === "providers" && canRead ?
-          <Connections connections={connections} loaded={data !== null} canManage={canManage} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
+        </> : view === "hosts" && canRead ?
+          <HostConnections hosts={hosts} loaded={data !== null} canManage={canManage} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
@@ -369,8 +386,8 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, connection, t, language, onConnection }: {
-  resource?: Resource; connection?: Connection; t: Translate; language: Language; onConnection: (id: string) => void;
+function ResourceDetails({ resource, host, t, language, onHost }: {
+  resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
 }) {
   if (!resource) return <aside className="surface detail" aria-label={t("Detaljer", "Details")}>
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
@@ -378,9 +395,6 @@ function ResourceDetails({ resource, connection, t, language, onConnection }: {
   </aside>;
   const units = (bytes: number) => new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 }).format(bytes / 2 ** 30) + " GiB";
   const utilization: { label: string; value: number; capacity: number; text: string }[] = [];
-  if (!resource.stale && resource.cpuFraction !== undefined) {
-    utilization.push({ label: "CPU", value: resource.cpuFraction, capacity: 1, text: Math.round(resource.cpuFraction * 100) + " %" });
-  }
   if (!resource.stale && resource.memoryBytes !== undefined && resource.totalMemory && resource.totalMemory > 0) {
     utilization.push({ label: "RAM", value: resource.memoryBytes, capacity: resource.totalMemory, text: units(resource.memoryBytes) + " / " + units(resource.totalMemory) });
   }
@@ -391,17 +405,20 @@ function ResourceDetails({ resource, connection, t, language, onConnection }: {
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
     <div className="detail-object">
       <span className="resource-icon large">{glyph(resource.kind)}</span>
-      <div><small>{kindLabel(resource,t)}</small><h3>{resource.name}</h3></div>
+      <div><small>{kindLabel(resource,t)}</small><h3>{resource.kind === "host" ? host?.name ?? resource.name : resource.name}</h3></div>
     </div>
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
     <dl className="properties">
-      {resource.vmid !== undefined && <><dt>VM-ID</dt><dd className="mono">{resource.vmid}</dd></>}
-      {resource.node && <><dt>{t("Vært", "Host")}</dt><dd>{resource.node}</dd></>}
-      {connection && <><dt>{t("Datacenter", "Datacenter")}</dt><dd>{connection.datacenter}</dd></>}
-      {connection?.cluster && <><dt>{t("Klynge", "Cluster")}</dt><dd>{connection.cluster}</dd></>}
+      {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
+      {resource.node && <><dt>{t("Værtsnavn", "Hostname")}</dt><dd>{resource.node}</dd></>}
+      {host && <><dt>{t("Datacenter", "Datacenter")}</dt><dd>{host.datacenter}</dd></>}
+      {host?.cluster && <><dt>{t("Klynge", "Cluster")}</dt><dd>{host.cluster}</dd></>}
+      {!resource.stale && resource.cpuCapacity !== undefined && <><dt>{resource.kind === "vm" ? "vCPU" : "CPU"}</dt><dd>{resource.cpuCapacity}</dd></>}
+      {!resource.stale && resource.kind === "vm" && resource.totalMemory !== undefined && <><dt>{t("RAM-grænse", "RAM limit")}</dt><dd>{units(resource.totalMemory)}</dd></>}
+      {resource.kind === "host" && host && <><dt>{t("Linux-kerne", "Linux kernel")}</dt><dd>{host.kernel}</dd></>}
       <dt>{t("Observeret", "Observed")}</dt><dd>{formatTime(resource.observedAt,language)}</dd>
     </dl>
-    {resource.stale && <p className="stale">{t("Forbindelsen er utilgængelig. Tilstanden er ukendt.", "The connection is unavailable. State is unknown.")}</p>}
+    {resource.stale && <p className="stale">{t("Tilstanden er ukendt. Sidste observation vises ovenfor.", "State is unknown. The last observation is shown above.")}</p>}
     {utilization.length > 0 && <div className="utilization">
       <h3>{t("Senest målt", "Last measured")}</h3>
       {utilization.map(({label,value,capacity,text}) => <div key={label}>
@@ -409,19 +426,19 @@ function ResourceDetails({ resource, connection, t, language, onConnection }: {
         <progress aria-label={label} value={Math.max(0,Math.min(value,capacity))} max={capacity} />
       </div>)}
     </div>}
-    {connection && <footer className="detail-footer"><button className="secondary" onClick={() => onConnection(connection.id)}>{t("Se forbindelse", "View connection")} <span aria-hidden="true">↗</span></button></footer>}
+    {host && <footer className="detail-footer"><button className="secondary" onClick={() => onHost(host.id)}>{t("Se værtsforbindelse", "View host connection")} <span aria-hidden="true">↗</span></button></footer>}
   </aside>;
 }
 
-function Connections({ connections, loaded, canManage, showForm, setShowForm, busy, change, clearScope, t, language }: {
-  connections: Connection[]; loaded: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
+function HostConnections({ hosts, loaded, canManage, showForm, setShowForm, busy, change, clearScope, t, language }: {
+  hosts: Host[]; loaded: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
   busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
 }) {
-  async function addConnection(event: FormEvent<HTMLFormElement>) {
+  async function addHost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const form = event.currentTarget;
-    if (await change("/connections", Object.fromEntries(new FormData(form)))) {
+    if (await change("/hosts", Object.fromEntries(new FormData(form)))) {
       form.reset();
       setShowForm(false);
       clearScope?.();
@@ -429,37 +446,37 @@ function Connections({ connections, loaded, canManage, showForm, setShowForm, bu
   }
   return <>
     <header className="page-heading">
-      <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")}</p><h1>{t("Forbindelser", "Connections")}</h1></div>
-      {canManage && <button type="button" className="primary" onClick={() => setShowForm(!showForm)}>{showForm ? t("Luk", "Close") : t("Tilslut server", "Connect server")}</button>}
+      <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")}</p><h1>{t("Værtstilslutning", "Host connections")}</h1></div>
+      {canManage && <button type="button" className="primary" onClick={() => setShowForm(!showForm)}>{showForm ? t("Luk", "Close") : t("Tilslut vært", "Connect host")}</button>}
     </header>
-    {showForm && canManage && <form className="surface connection-form" onSubmit={addConnection}>
-      <header className="section-heading"><h2>{t("Serveroplysninger", "Server details")}</h2></header>
+    {showForm && canManage && <form className="surface connection-form" onSubmit={addHost}>
+      <header className="section-heading"><h2>{t("Tilslut BBhyper-vært", "Connect a BBhyper host")}</h2></header>
       <div className="fields">
         <label>{t("Navn", "Name")}<input name="name" required maxLength={160} /></label>
         <label>{t("Datacenter", "Datacenter")}<input name="datacenter" required maxLength={160} /></label>
-        <label>{t("Type", "Type")}<select name="kind"><option value="pve">Proxmox VE</option><option value="pdm">Proxmox Datacenter Manager</option><option value="pbs">Proxmox Backup Server</option></select></label>
-        <label>{t("HTTPS-adresse", "HTTPS address")}<input name="endpoint" type="url" required placeholder="https://pve.example.net:8006" /></label>
-        <label>{t("API-token-ID", "API token ID")}<input name="tokenId" required autoComplete="off" /></label>
-        <label>{t("Tokenhemmelighed", "Token secret")}<input name="tokenSecret" type="password" required autoComplete="off" /></label>
-        <label className="full">{t("Lokal CA i PEM-format (valgfri)", "Local PEM CA (optional)")}<textarea name="ca" rows={3} /></label>
-        <div className="form-actions full"><button className="primary" disabled={Boolean(busy)}>{busy === "/connections" ? t("Validerer…", "Validating…") : t("Validér og tilslut", "Validate and connect")}</button></div>
+        <label>{t("Klynge (valgfri)", "Cluster (optional)")}<input name="cluster" maxLength={160} /></label>
+        <label>{t("Agentens HTTPS-adresse", "Agent HTTPS address")}<input name="endpoint" type="url" required placeholder="https://bbh-host-01.example.net:9450" /></label>
+        <label className="full">{t("Værtens BBhyper-token", "Host BBhyper token")}<input name="token" type="password" required maxLength={43} autoComplete="off" /></label>
+        <label className="full">{t("Værtens TLS-certifikat i PEM-format", "Host TLS certificate in PEM format")}<textarea name="tlsCertificate" required rows={3} /></label>
+        <div className="form-actions full"><button className="primary" disabled={Boolean(busy)}>{busy === "/hosts" ? t("Validerer…", "Validating…") : t("Validér og tilslut", "Validate and connect")}</button></div>
       </div>
     </form>}
     <section className="surface">
       <header className="section-heading">
-        <h2>{t("Registrerede servere", "Registered servers")}</h2><span className="counter">{connections.length}</span>
-        {clearScope && <button className="secondary trailing" type="button" onClick={clearScope}>{t("Vis alle forbindelser", "Show all connections")}</button>}
+        <h2>{t("Tilsluttede værter", "Connected hosts")}</h2><span className="counter">{hosts.length}</span>
+        {clearScope && <button className="secondary trailing" type="button" onClick={clearScope}>{t("Vis alle værter", "Show all hosts")}</button>}
       </header>
       <div className="table-wrap"><table>
-        <thead><tr>{[t("Server", "Server"), t("Datacenter", "Datacenter"), t("Type", "Type"), "Version", "Status", t("Seneste kontakt", "Last contact"), ...(canManage ? [t("Handling", "Action")] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{connections.map(connection => <tr key={connection.id}>
-          <td><strong>{connection.name}</strong><small>{connection.endpoint}</small></td>
-          <td>{connection.datacenter}</td><td>{connection.kind.toUpperCase()}</td><td>{connection.version || "—"}</td>
-          <td><Status value={connection.status} t={t} /></td><td>{formatTime(connection.lastContact,language)}</td>
-          {canManage && <td><button className="secondary" disabled={Boolean(busy)} onClick={() => change("/connections/" + connection.id + "/refresh")}>{busy.endsWith(connection.id + "/refresh") ? t("Opdaterer…", "Refreshing…") : t("Opdatér", "Refresh")}</button></td>}
+        <thead><tr>{[t("Vært", "Host"), t("Placering", "Location"), t("Motorer", "Runtimes"), t("Agent", "Agent"), "Status", t("Seneste kontakt", "Last contact"), ...(canManage ? [t("Handling", "Action")] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{hosts.map(host => <tr key={host.id}>
+          <td><strong>{host.name}</strong><small>{host.endpoint}</small></td>
+          <td>{host.datacenter}{host.cluster && <small>{host.cluster}</small>}</td>
+          <td>{host.status === "reachable" ? [host.capabilities.qemu.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"), host.capabilities.lxc.available && "LXC"].filter(Boolean).join(" · ") || "—" : "—"}</td><td>{host.version}</td>
+          <td><Status value={host.status} t={t} /></td><td>{formatTime(host.lastContact,language)}</td>
+          {canManage && <td><button className="secondary" disabled={Boolean(busy)} onClick={() => change("/hosts/" + host.id + "/refresh")}>{busy.endsWith(host.id + "/refresh") ? t("Opdaterer…", "Refreshing…") : t("Opdatér", "Refresh")}</button></td>}
         </tr>)}</tbody>
       </table></div>
-      {!connections.length && <p className="empty">{loaded ? t("Ingen servere er tilsluttet.", "No servers are connected.") : t("Ingen forbindelser indlæst.", "No connections loaded.")}</p>}
+      {!hosts.length && <p className="empty">{loaded ? t("Ingen værter er tilsluttet.", "No hosts are connected.") : t("Indlæser værter…", "Loading hosts…")}</p>}
     </section>
   </>;
 }
@@ -484,7 +501,9 @@ function Requirements({ t }: { t: Translate }) {
         <table>
           <thead><tr><th scope="col">ID</th><th scope="col">{t("Krav", "Requirement")}</th><th scope="col">Status</th><th scope="col">Test</th></tr></thead>
           <tbody>{filtered?.map(feature => <tr key={feature.id}><td className="mono">{feature.id}</td>
-            <td><details><summary>{feature.name}</summary><p>{feature.requirement}</p><small>{feature.dependencies.join(" · ")}</small></details></td>
+            <td><details><summary>{feature.name}</summary><p>{feature.requirement}</p><small>{feature.compatibility}</small>
+              <ul>{feature.acceptanceCriteria.map(criterion => <li key={criterion}>{criterion}</li>)}</ul>
+              <small>{feature.dependencies.join(" · ")}</small></details></td>
             <td>{feature.status}{feature.deliveryTrack === "R&D" && <small>R&amp;D</small>}</td><td>{feature.testStatus}</td>
           </tr>)}</tbody>
         </table>

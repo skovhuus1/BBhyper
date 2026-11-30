@@ -1,0 +1,15 @@
+ca-certificates
+curl
+e2fsprogs
+iproute2
+iputils-ping
+lxc
+nginx
+openssl
+postgresql-17
+qemu-system-x86
+qemu-utils
+redis-server
+sudo
+systemd-sysv
+util-linux

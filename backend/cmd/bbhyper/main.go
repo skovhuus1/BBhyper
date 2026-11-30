@@ -78,7 +78,18 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	service := api.New(logger, db, redisClient, authentication, catalog, inventory.New(db, vault), settings.PublicOrigin, settings.SecureCookies)
+	inventoryService := inventory.New(db, vault)
+	pollContext, stopPolling := context.WithCancel(ctx)
+	pollDone := make(chan struct{})
+	go func() {
+		defer close(pollDone)
+		inventoryService.Poll(pollContext, logger)
+	}()
+	defer func() {
+		stopPolling()
+		<-pollDone
+	}()
+	service := api.New(logger, db, redisClient, authentication, catalog, inventoryService, settings.PublicOrigin, settings.SecureCookies)
 	server := &http.Server{
 		Addr: settings.Bind, Handler: service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

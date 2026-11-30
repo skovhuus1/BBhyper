@@ -1,0 +1,9 @@
+[Unit]
+Description=BBHyper database initialization
+ConditionKernelCommandLine=!boot=live
+Before=postgresql@17-main.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbhyper-db-init
+RemainAfterExit=yes

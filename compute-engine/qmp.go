@@ -1,0 +1,131 @@
+package compute
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type Status struct {
+	State   string `json:"status"`
+	Running bool   `json:"running"`
+}
+
+type reply struct {
+	ID     int             `json:"id"`
+	QMP    json.RawMessage `json:"QMP"`
+	Event  string          `json:"event"`
+	Result json.RawMessage `json:"return"`
+	Error  *struct {
+		Class string `json:"class"`
+	} `json:"error"`
+}
+
+type qmp struct {
+	request *json.Encoder
+	reply   *json.Decoder
+	nextID  int
+}
+
+func State(ctx context.Context, socket string) (Status, error) {
+	if _, err := os.Lstat(socket); errors.Is(err, os.ErrNotExist) {
+		return Status{State: "stopped"}, nil
+	} else if err != nil {
+		return Status{State: "unknown"}, err
+	}
+	var state Status
+	err := withMonitor(ctx, socket, func(monitor *qmp) error {
+		return monitor.call("query-status", &state)
+	})
+	if err != nil || state.State == "" {
+		if err == nil {
+			err = errors.New("QMP response did not contain VM state")
+		}
+		return Status{State: "unknown"}, err
+	}
+	return state, nil
+}
+
+func Apply(ctx context.Context, socket, action string) error {
+	var command string
+	switch action {
+	case "pause":
+		command = "stop"
+	case "resume":
+		command = "cont"
+	case "shutdown":
+		command = "system_powerdown"
+	default:
+		return errors.New("unknown VM action")
+	}
+	return withMonitor(ctx, socket, func(monitor *qmp) error {
+		return monitor.call(command, nil)
+	})
+}
+
+func SocketPath(id string) string { return filepath.Join("/run/bbhyper-guest-"+id, "qmp.sock") }
+
+func withMonitor(ctx context.Context, socket string, operation func(*qmp) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	monitor := &qmp{
+		request: json.NewEncoder(conn),
+		reply:   json.NewDecoder(io.LimitReader(conn, 1024*1024)),
+	}
+	var greeting reply
+	if err := monitor.reply.Decode(&greeting); err != nil {
+		return err
+	}
+	if len(greeting.QMP) == 0 || string(greeting.QMP) == "null" {
+		return errors.New("invalid QMP server greeting")
+	}
+	if err := monitor.call("qmp_capabilities", nil); err != nil {
+		return err
+	}
+	return operation(monitor)
+}
+
+func (m *qmp) call(command string, result any) error {
+	m.nextID++
+	if err := m.request.Encode(struct {
+		Command string `json:"execute"`
+		ID      int    `json:"id"`
+	}{command, m.nextID}); err != nil {
+		return err
+	}
+	for {
+		var response reply
+		if err := m.reply.Decode(&response); err != nil {
+			return err
+		}
+		if response.Event != "" {
+			continue
+		}
+		if response.ID != m.nextID {
+			return errors.New("QMP returned an unexpected response ID")
+		}
+		if response.Error != nil {
+			return fmt.Errorf("QMP rejected %s (%s)", command, response.Error.Class)
+		}
+		if len(response.Result) == 0 {
+			return errors.New("QMP response did not contain a result")
+		}
+		if result == nil {
+			return nil
+		}
+		return json.Unmarshal(response.Result, result)
+	}
+}

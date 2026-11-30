@@ -52,8 +52,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
 	mux.HandleFunc("GET /api/v1/inventory", s.getInventory)
-	mux.HandleFunc("POST /api/v1/connections", s.registerProvider)
-	mux.HandleFunc("POST /api/v1/connections/{id}/refresh", s.refreshProvider)
+	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	return s.securityHeaders(mux)
 }
 

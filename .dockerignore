@@ -1,6 +1,7 @@
 .git
 .github
 .bbhyper
+.bbhyper-build
 .bbhyper-init.*
 .env
 .secrets

@@ -1,0 +1,114 @@
+package compute
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+)
+
+const QEMU = "/usr/bin/qemu-system-x86_64"
+const imageTool = "/usr/bin/qemu-img"
+
+func Run(ctx context.Context, d Definition) error {
+	state := os.Getenv("STATE_DIRECTORY")
+	runtime := os.Getenv("RUNTIME_DIRECTORY")
+	if state != "/var/lib/bbhyper-guest-"+d.ID || runtime != "/run/bbhyper-guest-"+d.ID {
+		return errors.New("run the VM through its BBHyper systemd service")
+	}
+	return launch(ctx, d, state, runtime, MediaDir, "kvm")
+}
+
+func launch(ctx context.Context, d Definition, state, runtime, media, acceleration string) error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	var iso string
+	if d.ISO != "" {
+		iso = filepath.Join(media, d.ISO)
+		info, err := os.Lstat(iso)
+		if err != nil || !info.Mode().IsRegular() {
+			return errors.New("managed ISO is missing or is not a regular file")
+		}
+	}
+	disk := filepath.Join(state, "disk.qcow2")
+	if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
+		return err
+	}
+	args, err := qemuArguments(d, disk, filepath.Join(runtime, "qmp.sock"), iso, acceleration)
+	if err != nil {
+		return err
+	}
+	command := exec.CommandContext(ctx, QEMU, args...)
+	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	return command.Run()
+}
+
+func provisionDisk(ctx context.Context, disk string, size uint64) error {
+	info, err := os.Lstat(disk)
+	if err == nil {
+		if !info.Mode().IsRegular() || info.Size() < 4 {
+			return errors.New("invalid VM disk file")
+		}
+		return nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(disk), ".qcow2-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	command := exec.CommandContext(ctx, imageTool, "create", "-f", "qcow2", temp.Name(), strconv.FormatUint(size, 10)+"G")
+	if message, err := command.CombinedOutput(); err != nil {
+		return fmt.Errorf("create VM disk: %w: %s", err, message)
+	}
+	return os.Link(temp.Name(), disk)
+}
+
+func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]string, error) {
+	diskJSON, err := fileBlock("disk0", "qcow2", disk, false)
+	if err != nil {
+		return nil, err
+	}
+	diskIndex := "1"
+	if iso != "" {
+		diskIndex = "2"
+	}
+	args := []string{
+		"-name", "guest=" + d.ID, "-uuid", d.ID, "-no-user-config",
+		"-machine", "q35", "-accel", acceleration,
+		"-smp", strconv.FormatUint(uint64(d.VCPUs), 10), "-m", strconv.FormatUint(d.MemoryMiB, 10) + "M",
+		"-nodefaults", "-display", "none", "-serial", "none", "-monitor", "none", "-nic", "none",
+		"-qmp", "unix:" + socket + ",server=on,wait=off",
+		"-blockdev", diskJSON, "-device", "virtio-blk-pci,drive=disk0,bootindex=" + diskIndex,
+	}
+	if iso != "" {
+		mediaJSON, err := fileBlock("cd0", "raw", iso, true)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "-blockdev", mediaJSON, "-device", "ide-cd,bus=ide.1,drive=cd0,bootindex=1")
+	}
+	return args, nil
+}
+
+func fileBlock(name, driver, path string, readOnly bool) (string, error) {
+	data, err := json.Marshal(map[string]any{
+		"node-name": name,
+		"driver":    driver,
+		"read-only": readOnly,
+		"file":      map[string]string{"driver": "file", "filename": path},
+	})
+	return string(data), err
+}

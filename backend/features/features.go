@@ -21,6 +21,9 @@ type Feature struct {
 	Requirement         string   `json:"requirement"`
 	Area                string   `json:"area"`
 	Dependencies        []string `json:"dependencies"`
+	Compatibility       string   `json:"compatibility"`
+	AcceptanceCriteria  []string `json:"acceptanceCriteria"`
+	GitHubIssue         string   `json:"githubIssue,omitempty"`
 	RequiredPermissions struct {
 		PlatformRole               string   `json:"platformRole"`
 		ProviderPrivileges         []string `json:"providerPrivileges"`
@@ -45,6 +48,7 @@ func Load() (Registry, error) {
 		expectedID := fmt.Sprintf("%03d", index+1)
 		if feature.ID != expectedID || feature.Requirement == "" || feature.Name == "" || feature.Area == "" ||
 			len(feature.Dependencies) == 0 || feature.RequiredPermissions.PlatformRole == "" || feature.TestStatus == "" ||
+			feature.Compatibility == "" || len(feature.AcceptanceCriteria) == 0 ||
 			feature.SupportedVersions == nil || feature.ValidationEvidence == nil {
 			return Registry{}, fmt.Errorf("incomplete feature entry %s", expectedID)
 		}

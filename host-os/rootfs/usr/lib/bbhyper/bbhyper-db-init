@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+if [ ! -f /etc/postgresql/17/main/postgresql.conf ]; then
+    pg_createcluster --start-conf=manual 17 main
+fi

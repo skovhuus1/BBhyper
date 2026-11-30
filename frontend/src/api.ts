@@ -4,16 +4,28 @@ export interface Session {
   csrfToken?: string;
 }
 
-export interface Connection {
+export interface RuntimeCapability {
+  available: boolean;
+  version?: string;
+}
+
+export interface Host {
   id: string;
   name: string;
   datacenter: string;
   datacenterId: string;
   cluster: string | null;
   clusterId: string | null;
-  kind: "pve" | "pdm" | "pbs";
   endpoint: string;
   version: string;
+  hostname: string;
+  kernel: string;
+  capabilities: {
+    kvmDevice: boolean;
+    qemu: RuntimeCapability;
+    lxc: RuntimeCapability;
+    storage: RuntimeCapability;
+  };
   status: string;
   lastContact: string | null;
 }
@@ -22,14 +34,12 @@ export interface Resource {
   id: string;
   name: string;
   kind: string;
+  externalId: string;
   node?: string;
-  vmid?: number;
-  providerId: string;
+  hostId: string;
   observedAt: string;
   status: string;
-  isTemplate?: boolean;
   stale: boolean;
-  cpuFraction?: number;
   cpuCapacity?: number;
   memoryBytes?: number;
   totalMemory?: number;
@@ -38,7 +48,7 @@ export interface Resource {
 }
 
 export interface Inventory {
-  connections: Connection[];
+  hosts: Host[];
   resources: Resource[];
 }
 
@@ -49,6 +59,8 @@ export interface Feature {
   status: string;
   testStatus: string;
   dependencies: string[];
+  compatibility: string;
+  acceptanceCriteria: string[];
   deliveryTrack: string;
 }
 

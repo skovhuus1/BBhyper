@@ -1,0 +1,49 @@
+name: Kodetest og sikkerhed
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go-quality:
+    runs-on: ubuntu-24.04
+    container: golang:1.27.4-bookworm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Kontrollér formatering og Go-moduler
+        run: |
+          unformatted=$(gofmt -l backend compute-engine migrations)
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+          go mod download
+          go mod verify
+      - name: Kør Go-tests og statisk analyse
+        run: |
+          go test ./...
+          go vet ./...
+      - name: Afprøv Go-afhængigheder mod Go Vulnerability Database
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  web-quality:
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Byg webpanelet og kontrollér afhængigheder
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit
+          npm run build

@@ -30,6 +30,11 @@ jobs:
         run: |
           bash tests/local_node_credentials.sh
           docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml up -d --build --wait --wait-timeout 90
+      - name: Kontrollér genforsøg hvis værtsagenten er utilgængelig
+        run: |
+          docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml stop local-node
+          python3 tests/deployment_smoke.py --expect-local-node-unavailable
+          docker compose --env-file .bbhyper/compose.env -f compose.yaml -f tests/compose.local-node.yaml start local-node
       - name: Afprøv administration gennem HTTPS
         run: python3 tests/deployment_smoke.py --expect-local-node
       - name: Verificér data efter genstart

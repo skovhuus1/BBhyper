@@ -15,6 +15,7 @@ from pathlib import Path
 arguments = argparse.ArgumentParser(description=__doc__)
 arguments.add_argument("--expect-initialized", action="store_true", help="check the persisted setup state after restart")
 arguments.add_argument("--expect-local-node", action="store_true", help="check atomic local agent enrollment")
+arguments.add_argument("--expect-local-node-unavailable", action="store_true", help="verify rollback without the local agent")
 args = arguments.parse_args()
 state = Path(".bbhyper")
 with (state / "compose.env").open(encoding="utf-8") as settings:
@@ -83,6 +84,13 @@ assert session["setupRequired"] and session["user"] is None
 
 account = {"email": "smoke@example.test", "password": secrets.token_urlsafe(27)}
 setup = {**account, "bootstrapToken": (state / "bootstrap-token").read_text(encoding="utf-8").strip()}
+if args.expect_local_node_unavailable:
+    rejection, _ = request("/api/v1/setup", 503, body={**setup, "email": "smoke-failure@example.test"})
+    assert rejection["code"] == "local_agent_unavailable"
+    session, _ = request("/api/v1/session", 200)
+    assert session["setupRequired"] and session["user"] is None
+    print("Adminopsætningen kan gentages efter en utilgængelig værtsagent.")
+    raise SystemExit(0)
 request("/api/v1/setup", 403, body=setup, origin_header="https://invalid.example.test")
 request("/api/v1/setup", 401, body={**setup, "bootstrapToken": secrets.token_urlsafe(34)})
 _, headers = request("/api/v1/setup", 204, body=setup)

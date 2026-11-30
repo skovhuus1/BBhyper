@@ -5,6 +5,7 @@
 | Kravregister | `python3 scripts/sync-feature-registry.py --check` | Specifikationens hash, krav 001–100 og genereret oversigt |
 | Go | `go test ./...` | Blandt andet TLS, agenttoken, VM-definitioner, sessioner og krypterede credentials |
 | Web | `npm run build` i `frontend` | TypeScript og versionsbuild |
+| Kode og afhængigheder | GitHub Actions `go-quality` og `web-quality` | Go-formatering, modulintegritet, tests, statisk analyse og sårbarhedsscanning af Go- og npm-afhængigheder |
 | Management | `tests/deployment_smoke.py` efter Compose-opstart | HTTPS, adminopsætning, lokal værtsregistrering via mTLS, session, CSRF, adgangskontrol og persistens efter genstart |
 | QEMU | `BBHYPER_TEST_QEMU=1 go test -v ./compute-engine -run TestNativeQEMU` på Linux | Faktisk QEMU-proces, diskoprettelse, pause og genoptagelse. KVM-delen afhænger af en tilgængelig KVM-enhed |
 | Image | GitHub Actions `native-iso` | Build fra Debian, BIOS- og EFI-bootposter samt start af det byggede system til konsollen uden netværk |
@@ -17,3 +18,5 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - Commit `f5b735d` bestod gennem HTTPS med oprindelig adminopsætning, automatisk lokal værtsregistrering via mTLS, CSRF og persistens af etableret installation efter restart af database, Redis og management. [Linux-driftsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46517905927)
 - Commit `b81a31f` bestod oprettelse af QCOW2-disk, QMP-tilstand, pause og genoptagelse i QEMU med softwareaccelerering. KVM-delen blev sprunget over i det forsøg på grund af runnerens enhedsrettigheder. [Første QEMU-test](https://github.com/skovhuus1/BBhyper/actions/runs/46515591033)
 - Commit `ba0b530` bestod samme QEMU-test med både TCG og KVM. Debian-bygget producerede ISO med BIOS- og EFI-bootposter og bestod checksumkontrollen. Det forsøg stoppede under opslagsfasen i bootprøven. [ISO-byg og KVM-test](https://github.com/skovhuus1/BBhyper/actions/runs/46516600518)
+- Lokal analyse med `govulncheck v1.10.0` fandt ingen sårbare symboler eller pakker i den analyserede Linux-kode. Analysen rapporterede 18 sårbarheder i refererede moduler uden påvist kald fra BBHyper. `npm audit --omit=dev` rapporterede 0 sårbarheder for produktionsafhængigheder.
+- Efter opdatering af Vite og esbuild rapporterede `npm audit` 0 kendte sårbarheder i webprojektets afhængigheder.

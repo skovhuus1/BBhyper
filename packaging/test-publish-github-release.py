@@ -27,6 +27,7 @@ class FixtureGitHub:
         self.interrupt_upload = False
         self.uploads = []
         self.publications = 0
+        self.expected_assets = set(publisher.ASSET_NAMES)
 
     def call(self, *args: str) -> str:
         if args[0] == "api":
@@ -62,7 +63,7 @@ class FixtureGitHub:
             return ""
         if args[:2] == ("release", "edit"):
             assert self.release["draft"] and "--draft=false" in args
-            assert set(self.assets) == set(publisher.ASSET_NAMES)
+            assert set(self.assets) == self.expected_assets
             self.release["draft"] = False
             self.publications += 1
             return ""
@@ -92,6 +93,35 @@ class PublishTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(publisher, "gh", self.github.call).start()
         self.verify = patch.object(publisher.subprocess, "run").start()
+
+    def test_large_iso_uses_parts_and_one_signed_manifest(self):
+        complete = b"fixture-data" * 150
+        (self.directory / publisher.IMAGE).write_bytes(complete)
+        checksums = self.directory / "SHA256SUMS"
+        checksums.write_bytes(
+            (f"{hashlib.sha256(complete).hexdigest()}  {publisher.IMAGE}\n"
+             + "".join(checksums.read_text().splitlines(keepends=True)[1:])).encode()
+        )
+        manifest = (self.directory / "release-manifest.json").read_bytes()
+        first = publisher.IMAGE + ".part0001"
+        second = publisher.IMAGE + ".part0002"
+        self.github.expected_assets.remove(publisher.IMAGE)
+        self.github.expected_assets.update((first, second))
+
+        def verify_or_split(arguments, **_):
+            if arguments[1] == "split-iso":
+                parts = Path(arguments[arguments.index("--output") + 1])
+                parts.mkdir()
+                (parts / first).write_bytes(complete[:900])
+                (parts / second).write_bytes(complete[900:])
+
+        self.verify.side_effect = verify_or_split
+        with patch.object(publisher, "GITHUB_ASSET_LIMIT", 1024):
+            publisher.update_release(self.args)
+        self.assertIn("Saml og verificér én ISO-fil", self.github.release["body"])
+        self.assertEqual(self.github.publications, 1)
+        self.assertEqual(self.github.assets["release-manifest.json"]["digest"], "sha256:" + hashlib.sha256(manifest).hexdigest())
+        self.assertEqual((self.directory / publisher.IMAGE).read_bytes(), complete)
 
     def test_interrupted_upload_resumes_before_publication(self):
         self.github.interrupt_upload = True

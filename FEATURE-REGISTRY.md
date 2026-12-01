@@ -765,6 +765,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/49)
 - Verifikationsbevis — CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256.
 - Verifikationsbevis — CI 46522396631 installerede udviklings-ISO fra 8e4bc0a uden netværkskort på en tom QEMU-disk og verificerede HTTPS, lokal værtsregistrering og genstart af management.
+- Verifikationsbevis — Det installationstestede ISO fra 0.1.0-dev.81 blev delt og rekonstrueret byte for byte mod det signerede manifest. Samme prøve afviste en ændret del og samlede en separat signeret testfil over GitHubs grænse.
 
 **Acceptkriterier**
 

@@ -1387,7 +1387,8 @@
       "testStatus": "Offlineinstallation i QEMU/KVM verificeret.",
       "validationEvidence": [
         "CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256.",
-        "CI 46522396631 installerede udviklings-ISO fra 8e4bc0a uden netværkskort på en tom QEMU-disk og verificerede HTTPS, lokal værtsregistrering og genstart af management."
+        "CI 46522396631 installerede udviklings-ISO fra 8e4bc0a uden netværkskort på en tom QEMU-disk og verificerede HTTPS, lokal værtsregistrering og genstart af management.",
+        "Det installationstestede ISO fra 0.1.0-dev.81 blev delt og rekonstrueret byte for byte mod det signerede manifest. Samme prøve afviste en ændret del og samlede en separat signeret testfil over GitHubs grænse."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibel Debian Stable eller tom server med PXE eller BMC",

@@ -17,6 +17,7 @@ ASSET_NAMES = (
     "release-manifest.json", "release-manifest.sig", "SHA256SUMS",
 )
 GITHUB_ASSET_LIMIT = 2 * 1024**3
+IMAGE = ASSET_NAMES[0]
 
 
 def gh(*arguments: str) -> str:
@@ -44,21 +45,55 @@ def commit_at_tag(repository: str, tag: str) -> str:
     return target["sha"]
 
 
+def inspect_asset(path: Path, allow_large: bool = False) -> tuple[int, str]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing regular release file {path.name}.")
+    size = path.stat().st_size
+    if size <= 0 or (not allow_large and size >= GITHUB_ASSET_LIMIT):
+        raise ValueError(f"{path.name} must be nonempty and smaller than GitHub's 2 GiB per-file limit.")
+    with path.open("rb") as file:
+        return size, hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def local_assets(directory: Path) -> dict[str, tuple[int, str]]:
     assets = {}
     for name in ASSET_NAMES:
-        path = directory / name
-        if path.is_symlink() or not path.is_file():
-            raise ValueError(f"Missing regular release file {name}.")
-        size = path.stat().st_size
-        if not 0 < size < GITHUB_ASSET_LIMIT:
-            raise ValueError(f"{name} must be nonempty and smaller than GitHub's 2 GiB per-file limit.")
-        with path.open("rb") as file:
-            assets[name] = (size, hashlib.file_digest(file, "sha256").hexdigest())
+        assets[name] = inspect_asset(directory / name, allow_large=name == IMAGE)
     canonical = "".join(f"{assets[name][1]}  {name}\n" for name in ASSET_NAMES[:-1])
     if (directory / "SHA256SUMS").read_text(encoding="ascii") != canonical:
         raise ValueError("The final checksum list does not match the release files.")
     return assets
+
+
+def prepare_upload(args: argparse.Namespace, assets: dict, work: Path) -> tuple[dict, dict, bool]:
+    paths = {name: args.directory / name for name in assets}
+    if assets[IMAGE][0] < GITHUB_ASSET_LIMIT:
+        return paths, assets, False
+    parts_directory = work / "parts"
+    subprocess.run([
+        os.fspath(args.release_tool.resolve()), "split-iso", "--directory", os.fspath(args.directory),
+        "--output", os.fspath(parts_directory), "--public-key", os.fspath(args.public_key),
+    ], check=True, stdout=subprocess.DEVNULL)
+    paths = {}
+    physical = {}
+    for index, part in enumerate(sorted(parts_directory.iterdir()), start=1):
+        name = f"{IMAGE}.part{index:04d}"
+        if part.name != name:
+            raise ValueError("The ISO splitter produced an unexpected part sequence.")
+        paths[name] = part
+        physical[name] = inspect_asset(part)
+    if not physical or sum(size for size, _ in physical.values()) != assets[IMAGE][0]:
+        raise ValueError("The split ISO does not cover the signed image size.")
+    for name in ASSET_NAMES[1:-1]:
+        paths[name] = args.directory / name
+        physical[name] = assets[name]
+    sums = work / "SHA256SUMS"
+    sums.write_bytes("".join(f"{digest}  {name}\n" for name, (_, digest) in physical.items()).encode("ascii"))
+    paths[sums.name] = sums
+    physical[sums.name] = inspect_asset(sums)
+    if len(physical) > 1000:
+        raise ValueError("The split release exceeds GitHub's 1000-asset limit.")
+    return paths, physical, True
 
 
 def lookup_release(repository: str, tag: str) -> dict | None:
@@ -101,6 +136,12 @@ def update_release(args: argparse.Namespace) -> str:
         raise ValueError("Release tag, channel or commit differs from the verified manifest.")
     if commit_at_tag(args.repository, args.tag) != args.commit:
         raise ValueError("The remote release tag does not point to the verified commit.")
+    with tempfile.TemporaryDirectory() as work:
+        paths, physical, split = prepare_upload(args, assets, Path(work))
+        return publish_assets(args, paths, physical, split, Path(work))
+
+
+def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: bool, work: Path) -> str:
     prerelease = args.channel != "stable"
     marker = f"<!-- BBHyper signed manifest {assets['release-manifest.json'][1]} -->"
     release = lookup_release(args.repository, args.tag)
@@ -108,19 +149,21 @@ def update_release(args: argparse.Namespace) -> str:
         notes = args.notes.read_text(encoding="utf-8").strip()
         if not notes:
             raise ValueError("Release notes are required.")
-        with tempfile.TemporaryDirectory() as work:
-            body = Path(work) / "notes.md"
-            body.write_text(f"{notes}\n\n{marker}\n", encoding="utf-8")
-            gh("release", "create", args.tag, "--repo", args.repository, "--target", args.commit,
-               "--draft", "--verify-tag", f"--prerelease={str(prerelease).lower()}",
-               "--title", f"BBHyper {args.tag[1:]}", "--notes-file", os.fspath(body))
+        if split:
+            guide = f"https://github.com/{args.repository}/blob/{args.commit}/CONTRIBUTING.md#saml-et-opdelt-installations-iso"
+            notes += f"\n\nInstallations-ISO'et hentes i dele. [Saml og verificér én ISO-fil]({guide})."
+        body = work / "notes.md"
+        body.write_text(f"{notes}\n\n{marker}\n", encoding="utf-8")
+        gh("release", "create", args.tag, "--repo", args.repository, "--target", args.commit,
+           "--draft", "--verify-tag", f"--prerelease={str(prerelease).lower()}",
+           "--title", f"BBHyper {args.tag[1:]}", "--notes-file", os.fspath(body))
         release = lookup_release(args.repository, args.tag)
     if release is None or release["prerelease"] != prerelease or not (release["body"] or "").rstrip().endswith(marker):
         raise ValueError("An existing release with this tag belongs to a different signed build.")
 
     release_id = release["id"]
     present = verified_remote_assets(args.repository, release_id, assets)
-    missing = [os.fspath((args.directory / name).resolve()) for name in assets if name not in present]
+    missing = [os.fspath(paths[name].resolve()) for name in assets if name not in present]
     if missing and not release["draft"]:
         raise ValueError("The published release is missing assets.")
     if missing:

@@ -12,14 +12,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const (
-	gitHubAPI     = "https://api.github.com/repos/"
-	gitHubJSON    = "application/vnd.github+json"
-	gitHubAsset   = "application/octet-stream"
-	gitHubVersion = "2022-11-28"
+	gitHubAPI          = "https://api.github.com/repos/"
+	gitHubJSON         = "application/vnd.github+json"
+	gitHubAsset        = "application/octet-stream"
+	gitHubVersion      = "2022-11-28"
+	maxReleaseResponse = 16 * 1024 * 1024
 )
 
 var gitHubRepository = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$`)
@@ -52,7 +52,7 @@ func NewGitHub(repository, token string) (*GitHub, error) {
 	return &GitHub{
 		repository: repository,
 		token:      token,
-		client:     &http.Client{Timeout: 15 * time.Minute, CheckRedirect: checkGitHubRedirect},
+		client:     &http.Client{CheckRedirect: checkGitHubRedirect},
 	}, nil
 }
 
@@ -93,6 +93,7 @@ func (g *GitHub) Fetch(ctx context.Context, directory string, policy Policy, key
 }
 
 type gitHubRelease struct {
+	ID         int64                `json:"id"`
 	Tag        string               `json:"tag_name"`
 	Draft      bool                 `json:"draft"`
 	Prerelease bool                 `json:"prerelease"`
@@ -199,7 +200,7 @@ func (g *GitHub) releasePage(ctx context.Context, page int) ([]gitHubRelease, bo
 		return nil, false, err
 	}
 	defer response.Body.Close()
-	data, err := readResponse(response.Body, 16*1024*1024)
+	data, err := readResponse(response.Body, maxReleaseResponse)
 	if err != nil {
 		return nil, false, err
 	}

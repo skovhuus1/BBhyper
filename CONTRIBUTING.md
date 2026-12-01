@@ -40,7 +40,25 @@ Konfigurér GitHub-miljøet `bbh-release` med `BBHYPER_RELEASE_SIGNING_KEY` som 
 
 Workflowet signerer manifestet efter de native tests. Det opretter en kladde, uploader ISO, opdateringspakke, manifest, signatur, SHA-256-liste og SBOM og kontrollerer filstørrelser og SHA-256 i GitHubs svar. En afbrudt upload kan genoptages med den allerede testede buildartefakt. Udgivelsen publiceres først, når alle filer matcher og tagget stadig peger på den testede commit. [GitHub Releases](https://cli.github.com/manual/gh_release_create)
 
-GitHub kræver, at hver releasefil er under 2 GiB. Workflowet afviser større enkeltfiler, indtil verificeret opsplitning og samling er understøttet. [GitHubs grænser for releasefiler](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
+GitHub kræver, at hver releasefil er under 2 GiB. Hvis ISO'et når grænsen, deler workflowet det i nummererede dele på højst 1 GiB. Det signerede manifest beskriver stadig den komplette, officielle ISO-fil med dens størrelse og SHA-256. [GitHubs grænser for releasefiler](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
+
+### Saml et opdelt installations-ISO
+
+`bbhyper-release fetch-iso` henter en publiceret release fra GitHub. Det finder automatisk den komplette ISO eller de nummererede dele, validerer signaturen og skriver én `BBHyper-amd64.iso`. Brug `--token-file` med et afgrænset læsetoken til private repositories. Værktøjet kan bygges med `go build -o bbhyper-release ./backend/cmd/bbhyper-release` fra releasetagget før første installation.
+
+```bash
+./bbhyper-release fetch-iso --tag v0.2.0-beta.1 \
+  --public-key /trusted/bbhyper-release.pem --output verified
+```
+
+Hvis filerne allerede er hentet, skal de nummererede dele, `release-manifest.json` og `release-manifest.sig` ligge i samme mappe.
+
+```bash
+./bbhyper-release assemble-iso --directory downloads \
+  --public-key /trusted/bbhyper-release.pem --output verified
+```
+
+Kommandoen publicerer mappen `verified` med `BBHyper-amd64.iso`, når hele imagefilen matcher det signerede manifest. Gennemført samling kan gentages på samme destination, hvor den eksisterende ISO verificeres og genbruges. Kommandolinjen bevarer en eksisterende fil, der har andre bytes.
 
 ### Importér en signeret opdateringspakke offline
 

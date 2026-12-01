@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import quote
 
 ASSET_NAMES = (
@@ -185,7 +186,15 @@ def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: b
            "--draft", "--verify-tag", f"--prerelease={str(prerelease).lower()}",
            "--title", f"BBHyper {args.tag[1:]}", "--notes-file", os.fspath(body))
         release = lookup_release(args.repository, args.tag)
-    if release is None or release["prerelease"] != prerelease or not (release["body"] or "").rstrip().endswith(marker):
+        # GitHub can acknowledge creation before the draft appears in the release list.
+        for delay in (1, 2, 4):
+            if release is not None:
+                break
+            time.sleep(delay)
+            release = lookup_release(args.repository, args.tag)
+    if release is None:
+        raise ValueError("The created draft is not yet visible on GitHub. Retry to resume it.")
+    if release["prerelease"] != prerelease or not (release["body"] or "").rstrip().endswith(marker):
         raise ValueError("An existing release with this tag belongs to a different signed build.")
 
     release_id = release["id"]

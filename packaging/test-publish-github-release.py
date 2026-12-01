@@ -30,6 +30,7 @@ class FixtureGitHub:
         self.expected_assets = set(publisher.ASSET_NAMES)
         self.older_releases = []
         self.deleted = []
+        self.hidden_draft_lookups = 0
 
     def call(self, *args: str) -> str:
         if args[0] == "api":
@@ -40,6 +41,9 @@ class FixtureGitHub:
             if path == f"git/tags/{'c' * 40}":
                 return json.dumps({"object": {"type": "commit", "sha": self.tag_commit}})
             if path == "releases?per_page=100":
+                if self.release and self.release["draft"] and self.hidden_draft_lookups:
+                    self.hidden_draft_lookups -= 1
+                    return json.dumps([self.older_releases])
                 return json.dumps([self.older_releases, [self.release] if self.release else []])
             if path == "releases/17/assets?per_page=100":
                 return json.dumps([list(self.assets.values())])
@@ -145,6 +149,14 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(publisher.update_release(self.args), result)
         self.assertEqual(self.github.publications, 1)
         self.assertEqual(len(self.github.uploads), 2)
+
+    def test_waits_until_new_draft_appears_in_release_list(self):
+        self.github.hidden_draft_lookups = 2
+        with patch.object(publisher.time, "sleep") as wait:
+            result = publisher.update_release(self.args)
+        self.assertEqual(wait.call_count, 2)
+        self.assertEqual(result, self.github.release["html_url"])
+        self.assertEqual(self.github.publications, 1)
 
     def test_wrong_tag_is_rejected_before_creating_a_release(self):
         self.github.tag_commit = "b" * 40

@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/base64"
 	"errors"
+	"math"
 	"regexp"
 	"strings"
 	"unicode"
@@ -45,6 +46,7 @@ type Resource struct {
 	CPUCapacity          *float64        `json:"cpuCapacity,omitempty"`
 	MemoryBytes          *int64          `json:"memoryBytes,omitempty"`
 	TotalMemory          *int64          `json:"totalMemory,omitempty"`
+	MemoryPressure       *float64        `json:"memoryPressure,omitempty"`
 	DiskBytes            *int64          `json:"diskBytes,omitempty"`
 	TotalDisk            *int64          `json:"totalDisk,omitempty"`
 	ISO                  string          `json:"iso,omitempty"`
@@ -135,6 +137,9 @@ func (s Snapshot) Validate() error {
 		if !validLabel(r.Name, 255) || !validLabel(r.ExternalID, 300) || r.Node != s.Hostname ||
 			invalidSize(r.MemoryBytes, r.TotalMemory) || invalidSize(r.DiskBytes, r.TotalDisk) ||
 			(r.CPUCapacity != nil && *r.CPUCapacity <= 0) {
+			return ErrProtocol
+		}
+		if r.MemoryPressure != nil && (r.Kind != "host" || math.IsNaN(*r.MemoryPressure) || *r.MemoryPressure < 0 || *r.MemoryPressure > 100) {
 			return ErrProtocol
 		}
 		if (r.ISO != "" && (r.Kind != "vm" || !compute.ValidMediaName(r.ISO))) ||

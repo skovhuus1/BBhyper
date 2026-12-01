@@ -132,6 +132,10 @@ Ved rotation opretter du et nyt token, opdaterer Prometheus og kontrollerer mål
 
 **Alarmer** viser tilstanden for værter uden kontakt og job, som er fejlet eller kræver manuel genoptagelse. Panelet samler gentagne observationer af samme åbne hændelse. Værter, der bliver tilgængelige igen, og job, der forlader fejltilstanden, flyttes til **Historik**. En superadministrator eller infrastrukturoperatør kan se og kvittere for alarmer.
 
+Værtsagenten genkender uventede VM-stop via QEMU eller en fejlet systemd-tjeneste. Et normalt stop udløser ingen crashalarm. For det administrerede ISO-lager vises en kritisk alarm, hvis stien eller filsystemet ikke kan læses. Lagerforbruget udløser en advarsel ved 90 % og lukker den ved 85 %.
+
+Ved 90 % gennemsnitlig CPU-belastning over 55–90 sekunder åbner BBHyper en advarsel, som lukkes ved højst 80 %. Hukommelsesalarmen bruger Linux PSI og åbner, når opgaver har ventet på hukommelse i mindst 10 % af tiden målt over 60 sekunder. Den lukkes ved højst 5 %. Efter genstart kræver CPU-alarmen målinger fra samme opstart, og et manglende signal efterlader en eksisterende alarm åben. [Linux Pressure Stall Information](https://docs.kernel.org/accounting/psi.html)
+
 I **Alarmer → Indstillinger** kan superadministratoren planlægge vedligeholdelse for én vært eller hele organisationen. Panelet viser alarmen med vedligeholdelsesstatus, mens levering venter. Når vinduet slutter, kan den fortsat åbne og ukvitterede alarm afleveres. BBHyper springer ventende leveringer over, hvis alarmen afsluttes eller kvitteres, eller hvis kanalen deaktiveres. Et vindue kan sluttes før tid.
 
 Ekstern levering er valgfri. Tilføj en eller flere kanaler i samme visning.

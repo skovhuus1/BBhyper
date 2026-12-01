@@ -263,6 +263,9 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("persist host observations: %w", err)
 	}
+	if _, err := tx.Exec(ctx, "SELECT observe_inventory_alerts($1,$2)", id, observed); err != nil {
+		return fmt.Errorf("record inventory alerts: %w", err)
+	}
 	return nil
 }
 

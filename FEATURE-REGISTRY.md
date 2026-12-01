@@ -1425,7 +1425,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer.
 Alarmer via e-mail, webhooks og webinterface.
 
 - Implementering — In development
-- Test — Værts- og jobalarmer, deduplikering, vedligeholdelse, cooldown, kvittering og levering til lokale modtagere er afprøvet. De øvrige hændelseskilder i §37 afventer.
+- Test — Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Konfigureret SMTP, testwebhook og autoriseret bruger
 - Rolle — Infrastructure Operator
@@ -1433,6 +1433,9 @@ Alarmer via e-mail, webhooks og webinterface.
 - Verifikationsbevis — TestNotificationLifecycle leverede samme alarm til SMTP og signeret HTTPS-webhook i PGlite og verificerede cooldown, kvittering, vedligeholdelsesvinduer, retry og genoptagelse af køen.
 - Verifikationsbevis — TestSMTPRequiresTLS accepterede implicit TLS og STARTTLS og afviste SMTP uden TLS. TestWebhookProfilesAndBoundary kontrollerede profiler for Slack, Discord og Teams mod en lokal HTTPS-modtager.
 - Verifikationsbevis — En Chrome-prøve med HTTPS og PGlite viste én dæmpet alarm efter to fejl fra testagenten, operatørens kvittering, afvisning af læserolle og manglende CSRF samt flytning til historik efter genoprettet kontakt.
+- Verifikationsbevis — Compose bestod værts- og jobalarmforløbet på e51bf69 i GitHub Actions 46575039044. Leveringsprøven på PostgreSQL 17 bestod i kørsel 46575038885.
+- Verifikationsbevis — TestInventoryResourceAlerts kontrollerede VM-fejl, utilgængeligt lager, lagerkapacitet, CPU-tærskler og PSI. Testen beviste, at manglende signaler og en ændret opstartsidentitet ikke lukker en aktiv alarm.
+- Verifikationsbevis — Chrome-prøven viste VM-, lager- og hukommelsesalarmer fra testagenten og åbnede den berørte VM fra alarmen.
 
 **Acceptkriterier**
 

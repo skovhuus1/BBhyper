@@ -84,6 +84,7 @@ for ((waited=0; waited<240; waited+=2)); do
         fi
         if [[ -n $console_probe && $acceleration == kvm ]]; then
             grep -F 'BBHYPER_SERIAL_CONSOLE_OK' "$work/installed.log"
+            grep -F 'BBHYPER_VM_CRASH_ALERT_OK' "$work/installed.log"
             if [[ -n $graphical_guest ]]; then
                 grep -F 'BBHYPER_GRAPHICAL_CONSOLE_OK' "$work/installed.log"
             fi

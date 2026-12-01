@@ -1,9 +1,26 @@
 package agent
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestLinuxStorageFailureAndRecovery(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "iso")
+	const agent = "1bf58e21-32f7-44b7-9c4c-fda78319449b"
+	missing := storageDirectory(agent, "local", directory).resources[0]
+	if missing.Status != "unavailable" || missing.TotalDisk != nil || !ValidID(missing.ExternalID) {
+		t.Fatalf("unavailable storage was not reported: %+v", missing)
+	}
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	recovered := storageDirectory(agent, "local", directory).resources[0]
+	if recovered.Status != "available" || recovered.TotalDisk == nil || recovered.DiskBytes == nil || recovered.ExternalID != missing.ExternalID {
+		t.Fatalf("recovered storage did not retain its identifier: %+v", recovered)
+	}
+}
 
 func TestLinuxMetricCounters(t *testing.T) {
 	cpu := readHostCPU("cpu 10 2 3 100 5 1 4 2 7 11\ncpu0 1 2 3 4 5 6 7 8\n")

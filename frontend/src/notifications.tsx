@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type Host } from "./api";
+import { api, type Host, type Resource } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
 type Alert = {
@@ -27,10 +27,19 @@ type View = "active" | "history" | "settings";
 const kinds: Record<string, string> = {
   smtp: "SMTP", webhook: "Webhook", slack: "Slack", teams: "Microsoft Teams", discord: "Discord",
 };
+const alertKinds: Record<string, [string, string]> = {
+  "host.unreachable": ["Vært utilgængelig", "Host unreachable"],
+  "host.cpu-high": ["Høj CPU-belastning", "High CPU usage"],
+  "host.memory-pressure": ["Vedvarende hukommelsespres", "Sustained memory pressure"],
+  "vm.crashed": ["Virtuel maskine stoppet uventet", "Virtual machine stopped unexpectedly"],
+  "storage.unavailable": ["Lager utilgængeligt", "Storage unavailable"],
+  "storage.capacity": ["Lav ledig lagerplads", "Low storage space"],
+  "job.failed": ["Job fejlet", "Job failed"],
+};
 
-export default function Notifications({ csrf, hosts, language, t, canAck, canManage, openHost, openJob }: {
-  csrf?: string; hosts: Host[]; language: Language; t: Translate; canAck: boolean; canManage: boolean;
-  openHost: (id: string) => void; openJob: (id: string) => void;
+export default function Notifications({ csrf, hosts, resources, language, t, canAck, canManage, openResource, openJob }: {
+  csrf?: string; hosts: Host[]; resources: Resource[]; language: Language; t: Translate; canAck: boolean; canManage: boolean;
+  openResource: (hostId: string, resourceId?: string) => void; openJob: (id: string) => void;
 }) {
   const [view, setView] = useState<View>("active");
   const [before, setBefore] = useState("");
@@ -45,6 +54,7 @@ export default function Notifications({ csrf, hosts, language, t, canAck, canMan
   const [confirm, setConfirm] = useState<Channel>();
   const format = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
   const hostNames = new Map(hosts.map(host => [host.id, host.name]));
+  const resourceIds = new Set(resources.map(resource => resource.id));
 
   useEffect(() => {
     let active = true;
@@ -143,10 +153,10 @@ export default function Notifications({ csrf, hosts, language, t, canAck, canMan
           <th scope="col">{t("Handling", "Action")}</th>
         </tr></thead>
         <tbody>{page.alerts.map(alert => <tr key={alert.id}>
-          <td><strong>{alert.kind === "host.unreachable" ? t("Vært utilgængelig", "Host unreachable") :
-            alert.kind === "job.failed" ? t("Job fejlet", "Job failed") : alert.kind}</strong><br />
+          <td><strong>{alertKinds[alert.kind] ? t(...alertKinds[alert.kind]) : alert.kind}</strong><br />
             {(alert.kind === "job.failed" || hostNames.has(alert.hostId)) ?
-              <button type="button" className="notification-link" onClick={() => alert.kind === "job.failed" ? openJob(alert.subjectId) : openHost(alert.hostId)}>
+              <button type="button" className="notification-link" onClick={() => alert.kind === "job.failed" ? openJob(alert.subjectId) :
+                openResource(alert.hostId, resourceIds.has(alert.subjectId) ? alert.subjectId : undefined)}>
                 {alert.source}
               </button> : <span>{alert.source}</span>}</td>
           <td><span className="status" data-state={alert.severity === "critical" ? "unreachable" : alert.severity === "warning" ? "suspended" : "unknown"}>

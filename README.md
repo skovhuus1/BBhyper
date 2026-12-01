@@ -26,7 +26,7 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Målingseksport** forbinder BBHyper med Prometheus og Grafana. En superadministrator kan oprette og tilbagekalde tidsbegrænsede tokens. Eksporten viser organisationens aktuelle målinger via HTTPS og leverer et importérbart Grafana-dashboard. [Prometheus og Grafana](INSTALLATION.md#eksportér-målinger-til-prometheus-og-grafana)
 
-**Alarmer** viser utilgængelige værter og fejlede job. Operatører kan kvittere for alarmer og åbne den berørte vært eller det berørte job. En superadministrator kan planlægge vedligeholdelse og vælge SMTP, HTTPS-webhooks, Microsoft Teams, Slack eller Discord til ekstern levering. [Alarmer og notifikationer](INSTALLATION.md#alarmer-og-notifikationer)
+**Alarmer** viser utilgængelige værter, fejlede job, uventede VM-stop, fejl og kapacitet på ISO-lageret samt CPU- og hukommelsespres. Operatører kan kvittere og åbne den berørte ressource fra alarmen. En superadministrator kan planlægge vedligeholdelse og vælge SMTP, HTTPS-webhooks, Microsoft Teams, Slack eller Discord til ekstern levering. [Alarmer og notifikationer](INSTALLATION.md#alarmer-og-notifikationer)
 
 ## Start udviklingsmiljøet
 

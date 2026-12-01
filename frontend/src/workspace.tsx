@@ -398,9 +398,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <MetricsExport csrf={csrf} language={language} t={t} />
           </Suspense> :
           view === "alerts" && canReadAlerts ? <Suspense fallback={<p className="empty" role="status">{t("Henter alarmer…", "Loading alerts…")}</p>}>
-            <Notifications csrf={csrf} hosts={inventory.hosts} language={language} t={t}
+            <Notifications csrf={csrf} hosts={inventory.hosts} resources={inventory.resources} language={language} t={t}
               canAck={user.permissions.includes("notifications.ack")} canManage={user.permissions.includes("notifications.manage")}
-              openHost={id => chooseScope({ kind: "host", id })} openJob={showJob} />
+              openResource={(id, resourceId) => chooseScope({ kind: "host", id }, resourceId)} openJob={showJob} />
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} canManageVXLAN={canManagePortGroups} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
@@ -504,6 +504,8 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       {host?.cluster && <><dt>{t("Klynge", "Cluster")}</dt><dd>{host.cluster}</dd></>}
       {!resource.stale && resource.cpuCapacity !== undefined && <><dt>{resource.kind === "vm" ? "vCPU" : "CPU"}</dt><dd>{resource.cpuCapacity}</dd></>}
       {!resource.stale && resource.kind === "vm" && resource.totalMemory !== undefined && <><dt>{t("RAM-grænse", "RAM limit")}</dt><dd>{units(resource.totalMemory)}</dd></>}
+      {!resource.stale && resource.memoryPressure !== undefined && <><dt>{t("Hukommelsesventetid (60 sek.)", "Memory stalls (60 sec)")}</dt>
+        <dd>{new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { style: "percent", maximumFractionDigits: 2 }).format(resource.memoryPressure / 100)}</dd></>}
       {resource.kind === "host" && host && <><dt>{t("Linux-kerne", "Linux kernel")}</dt><dd>{host.kernel}</dd></>}
       <dt>{t("Observeret", "Observed")}</dt><dd>{formatTime(resource.observedAt,language)}</dd>
     </dl>

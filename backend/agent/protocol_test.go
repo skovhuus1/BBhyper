@@ -21,6 +21,25 @@ import (
 	"virtualization-platform/compute-engine"
 )
 
+func TestLinuxAlarmObservations(t *testing.T) {
+	value := memoryStallAverage("some avg10=20.00 avg60=10.62 avg300=0.11 total=123\nfull avg10=1.00 avg60=0.33 avg300=0.32 total=5\n")
+	if value == nil || *value != 10.62 {
+		t.Fatalf("unexpected 60-second memory stall value: %v", value)
+	}
+	for _, invalid := range []string{"", "full avg60=1.0", "some avg60=NaN", "some avg60=101", "some avg60=-1"} {
+		if memoryStallAverage(invalid) != nil {
+			t.Fatalf("invalid PSI sample treated as measurement: %q", invalid)
+		}
+	}
+	const vm = "61f7848f-87fd-408a-a77d-f94f289e5b70"
+	states := parseFailedVMServices("bbhyper-vm@" + vm + ".service loaded failed failed guest\n" +
+		"bbhyper-vm@d6bd1f26-c2bf-48f1-a72e-e4df3e0298c4.service loaded inactive dead guest\n" +
+		"bbhyper-vm@invalid.service loaded failed failed wrong unit\n")
+	if len(states) != 1 || !states[vm] || domainState("guest-panicked") != "crashed" || domainState("shutdown") != "stopping" {
+		t.Fatalf("unexpected VM failure classification: %v", states)
+	}
+}
+
 func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	const id = "40e1e2ca-4bfc-4ed8-9948-48406755809f"
 	inventory := Snapshot{

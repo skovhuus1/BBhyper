@@ -484,6 +484,47 @@ if [[ -x $console_probe ]]; then
     unset metric_cookie
     echo BBHYPER_METRIC_HISTORY_OK
 fi
+if [[ $start == true ]]; then
+    test_unit="bbhyper-vm@$vm.service"
+    refresh_alarms() {
+        request -X POST -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" \
+            "$origin/api/v1/hosts/$host/refresh"
+    }
+    wait_vm_running() {
+        local attempt
+        for ((attempt=0; attempt<12; attempt++)); do
+            if /usr/lib/bbhyper/bbhyper-compute status "$vm" | grep -Fq '"running":true'; then return 0; fi
+            sleep 1
+        done
+        return 1
+    }
+    systemctl stop "$test_unit"
+    refresh_alarms
+    request -b "$cookiejar" "$origin/api/v1/alerts" > "$temp/normal-stop-alerts"
+    if grep -o '{[^{}]*}' "$temp/normal-stop-alerts" | grep -F '"kind":"vm.crashed"' | grep -F '"source":"CI VM"' >/dev/null; then
+        echo "Clean VM shutdown opened a crash alert" >&2
+        exit 1
+    fi
+    systemctl start "$test_unit"
+    wait_vm_running
+    systemctl kill --kill-whom=main --signal=KILL "$test_unit"
+    for ((waited=0; waited<12; waited++)); do
+        if systemctl is-failed --quiet "$test_unit"; then break; fi
+        sleep 1
+    done
+    systemctl is-failed --quiet "$test_unit"
+    refresh_alarms
+    request -b "$cookiejar" "$origin/api/v1/alerts" > "$temp/crash-alerts"
+    incident=$(grep -o '{[^{}]*}' "$temp/crash-alerts" | grep -F '"kind":"vm.crashed"' |
+        grep -F '"source":"CI VM"' | sed -n 's/^{"id":"\([0-9a-f-]*\)".*/\1/p')
+    test "${#incident}" -eq 36
+    systemctl start "$test_unit"
+    wait_vm_running
+    refresh_alarms
+    request -b "$cookiejar" "$origin/api/v1/alerts?view=history" > "$temp/recovered-alerts"
+    grep -o '{[^{}]*}' "$temp/recovered-alerts" | grep -F "\"id\":\"$incident\"" | grep -vq '"resolvedAt":null'
+    echo BBHYPER_VM_CRASH_ALERT_OK
+fi
 if ((graphical_failure != 0)); then
     exit 1
 fi

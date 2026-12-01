@@ -52,6 +52,9 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	device, err := os.Stat("/dev/kvm")
 	host := Resource{Kind: "host", ExternalID: l.AgentID, Name: hostname, Node: hostname, Status: "online", CPUCapacity: &cores}
 	host.MemoryBytes, host.TotalMemory = hostMemory()
+	if pressure, err := os.ReadFile("/proc/pressure/memory"); err == nil {
+		host.MemoryPressure = memoryStallAverage(string(pressure))
+	}
 	host.Metrics = hostCounters(clock, host.MemoryBytes)
 	qemu, storage, lxc := <-virtualMachines, <-storagePools, <-containers
 	result := Snapshot{
@@ -63,7 +66,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMFinishInstallation = result.Capabilities.VMCreate
 	result.Capabilities.UbuntuAutoinstall = result.Capabilities.VMCreate && result.Capabilities.KVMDevice &&
 		compute.UbuntuToolReady() && directoryWritable(compute.UbuntuCredentialsDir)
-	result.Capabilities.ISOImport = storage.runtime.Available && directoryWritable(compute.MediaDir)
+	result.Capabilities.ISOImport = storage.resources[0].Status == "available" && directoryWritable(compute.MediaDir)
 	result.Capabilities.CatalogVM = result.Capabilities.VMCreate && result.Capabilities.ISOImport
 	if qemu.runtime.Available {
 		result.Capabilities.ISOMedia = listISOMedia()
@@ -110,6 +113,29 @@ func hostMemory() (used, total *int64) {
 	return used, total
 }
 
+// memoryStallAverage reads the Linux PSI share of time when at least one task
+// was waiting for memory over the last minute.
+func memoryStallAverage(data string) *float64 {
+	for line := range strings.SplitSeq(data, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != "some" {
+			continue
+		}
+		for _, field := range fields[1:] {
+			value, ok := strings.CutPrefix(field, "avg60=")
+			if !ok {
+				continue
+			}
+			percent, err := strconv.ParseFloat(value, 64)
+			if err == nil && percent >= 0 && percent <= 100 {
+				return &percent
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
 func readQEMU(ctx context.Context, hostname string, clock metricClock) observations {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
@@ -127,6 +153,10 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		return observations{}
 	}
 	result := observations{runtime: Runtime{Available: true, Version: fields[3]}}
+	var failed map[string]bool
+	if len(machines) > 0 {
+		failed = failedVMServices(ctx)
+	}
 	for _, machine := range machines {
 		state, _ := compute.State(ctx, compute.SocketPath(machine.ID))
 		if ctx.Err() != nil {
@@ -134,6 +164,12 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		}
 		cores := float64(machine.VCPUs)
 		status := domainState(state.State)
+		switch {
+		case (status == "stopped" || status == "unknown") && failed[machine.ID]:
+			status = "crashed"
+		case status == "stopped" && failed == nil:
+			status = "unknown"
+		}
 		var metrics *MetricCounters
 		if status == "running" || status == "suspended" {
 			metrics = vmCounters(clock, machine)
@@ -165,17 +201,55 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 }
 
 func readStorage(agentID, hostname string) observations {
-	used, total := diskUsage(compute.MediaDir)
-	if total == nil {
-		return observations{}
-	}
-	id := sha256.Sum256([]byte("bbhyper-storage:" + agentID + ":" + compute.MediaDir))
+	return storageDirectory(agentID, hostname, compute.MediaDir)
+}
+
+func storageDirectory(agentID, hostname, directory string) observations {
+	id := sha256.Sum256([]byte("bbhyper-storage:" + agentID + ":" + directory))
 	id[6] = id[6]&0x0f | 0x80
 	id[8] = id[8]&0x3f | 0x80
-	return observations{runtime: Runtime{Available: true}, resources: []Resource{{
+	storage := Resource{
 		Kind: "storage", ExternalID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16]),
-		Name: "ISO storage", Node: hostname, Status: "available", DiskBytes: used, TotalDisk: total,
-	}}}
+		Name: "ISO storage", Node: hostname, Status: "unavailable",
+	}
+	if info, err := os.Stat(directory); err == nil && info.IsDir() {
+		storage.DiskBytes, storage.TotalDisk = diskUsage(directory)
+	}
+	if storage.TotalDisk != nil {
+		storage.Status = "available"
+	}
+	return observations{runtime: Runtime{Available: true}, resources: []Resource{storage}}
+}
+
+func failedVMServices(ctx context.Context) map[string]bool {
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(probe, "/usr/bin/systemctl", "--no-pager", "--no-legend", "--plain",
+		"--type=service", "--state=failed", "list-units", "bbhyper-vm@*.service")
+	cmd.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
+	output := limitedOutput{remaining: 1 << 20}
+	cmd.Stdout = &output
+	cmd.WaitDelay = time.Second
+	if err := cmd.Run(); err != nil {
+		return nil
+	}
+	return parseFailedVMServices(output.buffer.String())
+}
+
+func parseFailedVMServices(output string) map[string]bool {
+	ids := make(map[string]bool)
+	for line := range strings.SplitSeq(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[2] != "failed" {
+			continue
+		}
+		unit, prefix := strings.CutPrefix(fields[0], "bbhyper-vm@")
+		id, suffix := strings.CutSuffix(unit, ".service")
+		if prefix && suffix && ValidID(id) {
+			ids[id] = true
+		}
+	}
+	return ids
 }
 
 func sizeBytes(value, multiplier uint64) *int64 {
@@ -243,7 +317,7 @@ type limitedOutput struct {
 
 func (o *limitedOutput) Write(data []byte) (int, error) {
 	if len(data) > o.remaining {
-		return 0, errors.New("LXC inventory response exceeded limit")
+		return 0, errors.New("inventory command response exceeded limit")
 	}
 	o.remaining -= len(data)
 	return o.buffer.Write(data)

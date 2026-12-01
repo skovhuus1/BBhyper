@@ -54,6 +54,7 @@ export interface Resource {
   cpuCapacity?: number;
   memoryBytes?: number;
   totalMemory?: number;
+  memoryPressure?: number;
   diskBytes?: number;
   totalDisk?: number;
   iso?: string;

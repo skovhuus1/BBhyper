@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+umask 022
 
 if [[ $(id -u) != 0 || $(uname -m) != x86_64 || $# != 2 ]]; then
     echo "Build on amd64 Debian as root with the appliance artifacts and an output directory." >&2
@@ -54,6 +55,17 @@ images=(*.iso)
 boot=$(xorriso -indev "${images[0]}" -report_el_torito plain 2>&1)
 grep -q 'BIOS' <<< "$boot"
 grep -q 'UEFI' <<< "$boot"
+xorriso -osirrox on -indev "${images[0]}" -extract /live/filesystem.squashfs "$work/final-rootfs.squashfs"
+root_listing=$(LC_ALL=C unsquashfs -lln -max-depth 2 "$work/final-rootfs.squashfs")
+for path in / /etc /usr /usr/lib /usr/share; do
+    if ! awk -v path="squashfs-root${path%/}" '
+        $1 == "drwxr-xr-x" && $2 == "0/0" && $NF == path { found = 1 }
+        END { exit !found }
+    ' <<< "$root_listing"; then
+        printf 'The ISO directory %s must have owner 0:0 and mode 0755.\n' "$path" >&2
+        exit 1
+    fi
+done
 mkdir -p -- "$output"
 install -m 0644 "${images[0]}" "$output/.BBHyper-amd64.iso.partial"
 mv -T -- "$output/.BBHyper-amd64.iso.partial" "$output/BBHyper-amd64.iso"

@@ -16,6 +16,12 @@ if [ -f /bbh-ci-graphical.iso ]; then
     cp /bbh-ci-graphical.iso /target/usr/lib/bbhyper/bbh-ci-graphical.iso
     chmod 0644 /target/usr/lib/bbhyper/bbh-ci-graphical.iso
 fi
+install -d /target/etc/systemd/system/bbh-state.service.d
+cat > /target/etc/systemd/system/bbh-state.service.d/90-ci-console.conf <<'UNIT'
+[Service]
+StandardOutput=journal+console
+StandardError=journal+console
+UNIT
 cat > /target/etc/systemd/system/bbh-ci-test.service <<'UNIT'
 [Unit]
 Description=BBHyper isolated installation test

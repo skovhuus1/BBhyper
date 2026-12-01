@@ -2,6 +2,12 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.83
+
+- Denne prerelease omfatter også ændringerne fra udviklingsbygget `0.1.0-dev.82`.
+
+- Installations-ISO’en bygges med faste rettigheder for systemets rodmappe og de systemmapper, tjenesterne skal have adgang til. Bygget og installationstesten kontrollerer rettighederne, så Redis og PostgreSQL kan starte som systembrugere.
+
 - Management finder alle køreklare opgavetyper med ét opslag. Opgavetyperne kan fortsat køre parallelt, og udløbne jobs undersøges også, når der ikke er nye jobs i køen.
 
 - En administrator kan godkende **Genstart og installér** for en planlagt værtsopdatering. Værten blokerer genstart ved aktive gæster eller igangværende gæsteopgaver og spærrer gæstestart, mens den godkendte genstart behandles.

@@ -787,6 +787,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Verifikationsbevis — Offlineinstallationens kvittering skelnede mellem Debian 13 cloud-kernen og den installerede standardkernel. Efter en manuelt valgt engangsopstart i GRUB viste den, at standardkernelen kørte. Chrome og PGlite viste kernelstatus efter genindlæsning og kunne stadig læse gamle kvitteringer.
 - Verifikationsbevis — Chrome-prøven afviste genstart før særskilt godkendelse og genstart ved afvist databasekvittering. En QEMU-VM skiftede derefter fra cloud- til standardkernel og ryddede GRUBs engangsvalg. En ny inventarservice genoptog registreringen fra databasen, bekræftede identitet og kernel over mTLS og ryddede de midlertidige, krypterede oplysninger.
 - Verifikationsbevis — En isoleret Debian 13-VM aktiverede en signeret pakke med watchdog. Efter SIGSTOP registrerede systemd timeout og genstartede agenten. Den præsenterede samme nodeidentitet over mTLS, og værten beholdt sit boot-id.
+- Verifikationsbevis — Installationsprøven af dev.82 fandt 0700 på rodmappen, /etc, /usr og /usr/lib. Systemds journal på installationsdisken viste, at Redis og PostgreSQL manglede adgang til deres systemstier.
 
 **Acceptkriterier**
 

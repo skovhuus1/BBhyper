@@ -16,7 +16,7 @@
 | VM-styring på installeret KVM-vært | `tests/installed-appliance.sh` | Bruger det autoriserede HTTPS-API til start, pause, fortsættelse, hård genstart og tvunget stop af en disponibel gæst. En separat Linux-gæst modtager ACPI-signalet, og prøven afventer observeret nedlukning. |
 | Native LXC-livscyklus | `BBHYPER_TEST_LXC_DISPOSABLE=1 bash tests/native-lxc.sh <Linux-binær> host-os/rootfs/etc/systemd/system/bbhyper-container@.service [agent-testbinær] [job-unit]` som root i en ren Debian-testmaskine med LXC, systemd, uidmap og busybox-static | Afprøver oprettelse, start, frysning, fortsættelse, stop, kloning og sletning. Kontrollerer id-mapping, separate filsystemer, privilegeret godkendelse, beskyttelse af eksterne mounts og sikker genafsendelse. Byg agent-testbinæren med `go test -c ./backend/agent` på Linux. Med `host-os/rootfs/etc/systemd/system/bbhyper-container-job@.service` som fjerde argument afprøves også agentens vedvarende job. |
 | LXC-jobkø | `BBHYPER_TEST_VM_POWER_DB=<disponibel DSN> go test ./backend/jobs -run TestContainerJobQueue` | Afprøver organisations- og rollekrav, blokering af klonekilden, journalstatus, reservation under uafklaret resultat og genoptagelse med samme opgave-id. |
-| Image | GitHub Actions `native-iso` | Build fra Debian, BIOS- og EFI-bootposter samt start af det byggede system til konsollen uden netværk |
+| Image | GitHub Actions `native-iso` | Build fra Debian, BIOS- og EFI-bootposter, ejer og rettigheder for systemmapperne i SquashFS samt start til konsollen uden netværk |
 | Installeret appliance | `tests/iso_install_smoke.sh` | Offline-installation, HTTPS, lokal node, delt ISO-cache, oprydning efter sidste VM- og opgavereference og bevaring ved eksplicit valg. Prøven forhåndsviser, opretter, omdøber og fjerner portgrupper via API’et. Den kontrollerer portgruppeidentitet i en katalogbaseret VM og afviser fjernelse af en gruppe i brug. Med eksponeret KVM kontrolleres switchporten og frakobling under drift og efter genstart. |
 | Ubuntu Server-gæst | `.github/workflows/ubuntu-autoinstall.yml` | Verificerer en officiel ISO og kører Subiquity offline i KVM via værtsagenten og den normale systemd-enhed. Kontrollerer systemd-credentials, første boot fra QCOW2 med den angivne identitet, persisteret ISO-frigivelse og genstart af gæsten. |
 | Lokalt KVM-gæstenetværk | `.github/workflows/guest-network.yml` | Starter tre Linux-gæster gennem værtsagenten og systemd. Kontrollerer VLAN-trafik, isolation, omdøbning under drift, fjernelsesbeskyttelse, genbrug af VLAN og retablering af porte ved genstart. |
@@ -60,6 +60,8 @@
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- Installationsprøven af `dev.82` nåede opstart fra disken. Det installerede filsystem havde `0700` på `/`, `/etc`, `/usr` og `/usr/lib`. Systemds journal viste `200/CHDIR` ved start af Redis-tjenesten og afvist adgang for PostgreSQLs `initdb`. Bygget og prøven af det installerede system kontrollerer nu disse mapper og `/usr/share`.
 
 - På en isoleret Debian 13-vært med PostgreSQL 17 viste `TestJobQueueWakesReadyKinds`, at et opdateringsjob med udløbet reservation blev markeret til gendannelse og fik en journalpost, mens et downloadjob stadig kørte. Et downloadjob med senere starttid blev i køen uden nye forsøg. I to korte målinger uden køreklare jobs faldt databasens registrerede transaktioner fra 297 til 80 efter ændringen.
 

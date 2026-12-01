@@ -7,6 +7,9 @@ finish() {
     local status=$?
     rm -fr -- "$temp"
     if ((status != 0)); then
+        systemctl --no-pager --plain --failed || true
+        systemctl show -p Id -p ActiveState -p Result -p ExecMainStatus \
+            bbh-state.service bbh-init.service bbh-manager.service bbh-web.service || true
         printf '\nBBHYPER_INSTALLED_SMOKE_FAILED\n'
     fi
 }
@@ -19,6 +22,14 @@ cookiejar="$temp/session"
 request() {
     curl --silent --show-error --fail --max-time 15 --cacert "$credentials/tls.crt" "$@"
 }
+
+for path in / /etc /usr /usr/lib /usr/share; do
+    access=$(stat -c '%u:%g %a' "$path")
+    if [[ "$access" != '0:0 755' ]]; then
+        printf 'The installed directory %s must have owner 0:0 and mode 0755, got %s.\n' "$path" "$access" >&2
+        exit 1
+    fi
+done
 
 for ((waited=0; waited<60; waited++)); do
     if request "$origin/health/ready" > "$temp/ready" 2>/dev/null; then

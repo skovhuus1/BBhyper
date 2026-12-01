@@ -1,0 +1,143 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"runtime"
+	"strings"
+
+	"virtualization-platform/compute-engine"
+	"virtualization-platform/network-engine"
+)
+
+type VMEdit struct {
+	Revision          string `json:"revision"`
+	Name              string `json:"name"`
+	VCPUs             uint   `json:"vcpus"`
+	MemoryMiB         uint64 `json:"memoryMiB"`
+	NetworkVLAN       uint16 `json:"networkVlan"`
+	NetworkGeneration string `json:"networkGeneration,omitempty"`
+}
+
+func (input VMEdit) Valid(id string) bool {
+	machine := input.apply(compute.Definition{ID: id, Version: compute.Version, DiskGiB: 1})
+	return compute.ValidMediaDigest(input.Revision) && machine.Validate() == nil
+}
+
+func (input VMEdit) apply(machine compute.Definition) compute.Definition {
+	machine.Name, machine.VCPUs, machine.MemoryMiB = strings.TrimSpace(input.Name), input.VCPUs, input.MemoryMiB
+	machine.NetworkVLAN, machine.NetworkGeneration = input.NetworkVLAN, input.NetworkGeneration
+	return machine
+}
+
+type VMEditInput struct {
+	OperationID string `json:"operationId"`
+	VMEdit
+}
+
+func (input VMEditInput) Valid(id string) bool {
+	return ValidID(input.OperationID) && input.VMEdit.Valid(id)
+}
+
+type VMEditResult struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+}
+
+func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEditResult, error) {
+	if !input.Valid(id) {
+		return VMEditResult{}, VMError{"invalid_vm_edit"}
+	}
+	if runtime.GOOS != "linux" {
+		return VMEditResult{}, VMError{"compute_unavailable"}
+	}
+	check := func(ctx context.Context, next compute.Definition) error {
+		_, ram := hostMemory()
+		if next.VCPUs > uint(runtime.NumCPU()) || (ram != nil && next.MemoryMiB > uint64(*ram)>>20) {
+			return VMError{"vm_capacity"}
+		}
+		if next.NetworkVLAN == 0 {
+			return nil
+		}
+		group, err := network.Group(network.GroupsDir, next.NetworkVLAN)
+		if err != nil {
+			return VMError{"vm_network_missing"}
+		}
+		if next.NetworkGeneration != group.Generation {
+			return VMError{"port_group_plan_changed"}
+		}
+		if !network.Available(ctx) {
+			return VMError{"vm_network_unavailable"}
+		}
+		return nil
+	}
+	dir := compute.DefinitionsDir
+	var result VMEditResult
+	save := func() error {
+		return compute.WithDefinitionLock(ctx, dir, true, func() error {
+			var err error
+			result, err = editVMDefinition(ctx, dir, id, input, compute.PowerState, check)
+			return err
+		})
+	}
+	var err error
+	if input.NetworkVLAN != 0 {
+		err = network.WithGroupLock(ctx, network.GroupsDir, save)
+	} else {
+		err = save()
+	}
+	return result, err
+}
+
+func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
+	stateOf func(context.Context, string) (string, error), check func(context.Context, compute.Definition) error,
+) (VMEditResult, error) {
+	existing, err := compute.Load(dir, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return VMEditResult{}, VMError{"vm_not_found"}
+	}
+	if err != nil {
+		return VMEditResult{}, err
+	}
+	next := input.apply(existing)
+	if existing.LastEditID == input.OperationID {
+		if next != existing {
+			return VMEditResult{}, VMError{"vm_edit_conflict"}
+		}
+		return VMEditResult{ID: id, Revision: existing.Revision()}, compute.SyncDefinitions(dir)
+	}
+	if existing.Revision() != input.Revision {
+		return VMEditResult{}, VMError{"vm_revision_changed"}
+	}
+	if next.Validate() != nil {
+		return VMEditResult{}, VMError{"invalid_vm_edit"}
+	}
+	if err := check(ctx, next); err != nil {
+		return VMEditResult{}, err
+	}
+	state, err := stateOf(ctx, id)
+	if err != nil {
+		return VMEditResult{}, err
+	}
+	if state != "stopped" && state != "failed" {
+		return VMEditResult{}, VMError{"vm_edit_active"}
+	}
+	next.LastEditID = input.OperationID
+	if err := compute.CommitEdit(dir, next); err != nil {
+		return VMEditResult{}, err
+	}
+	return VMEditResult{ID: id, Revision: next.Revision()}, nil
+}
+
+func (c *Client) EditVM(ctx context.Context, agentID, id string, input VMEditInput) (VMEditResult, error) {
+	if !ValidID(agentID) || !input.Valid(id) {
+		return VMEditResult{}, VMError{"invalid_vm_edit"}
+	}
+	var result VMEditResult
+	err := c.jsonOperation(ctx, agentID, "/v1/vms/"+id+"/configuration", input, &result)
+	if err == nil && (result.ID != id || !compute.ValidMediaDigest(result.Revision)) {
+		return VMEditResult{}, ErrProtocol
+	}
+	return result, err
+}

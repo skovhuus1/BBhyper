@@ -2,6 +2,7 @@ package compute
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ type Definition struct {
 	UbuntuAutoinstall    bool          `json:"ubuntuAutoinstall,omitempty"`
 	NetworkVLAN          uint16        `json:"networkVlan,omitempty"`
 	NetworkGeneration    string        `json:"networkGeneration,omitempty"`
+	LastEditID           string        `json:"lastEditId,omitempty"`
 }
 
 type ISOAttachment struct {
@@ -78,7 +80,7 @@ func NewID() string {
 }
 
 func (d Definition) Validate() error {
-	if d.Version != Version || !ValidID(d.ID) {
+	if d.Version != Version || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) {
 		return errors.New("invalid VM identifier or definition version")
 	}
 	if strings.TrimSpace(d.Name) == "" || len(d.Name) > 160 || strings.IndexFunc(d.Name, unicode.IsControl) != -1 {
@@ -109,6 +111,16 @@ func (d Definition) Validate() error {
 		return errors.New("Ubuntu Autoinstall requires a SHA256-verified Ubuntu Server 24.04 ISO, 3072 MiB RAM and 12 GiB disk")
 	}
 	return nil
+}
+
+// Revision identifies the full definition, including mutations by older paths such as ISO ejection.
+func (d Definition) Revision() string {
+	body, _ := json.Marshal(d)
+	return fmt.Sprintf("%x", sha256.Sum256(body))
+}
+
+func CommitEdit(dir string, d Definition) error {
+	return writeDefinition(dir, d, true)
 }
 
 // ISOFile finds the attached media in its managed store.
@@ -196,10 +208,14 @@ func writeDefinition(dir string, d Definition, replace bool) error {
 	} else if err := os.Rename(temp.Name(), destination); err != nil {
 		return err
 	}
+	return SyncDefinitions(dir)
+}
+
+// SyncDefinitions flushes the directory entry before acknowledging a definition update.
+func SyncDefinitions(dir string) error {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
-	// Flush the definition before acknowledging its new state.
 	folder, err := os.Open(dir)
 	if err != nil {
 		return err

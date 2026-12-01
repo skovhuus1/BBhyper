@@ -320,6 +320,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
+  if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
   return t("VM-oprettelse", "VM creation");
 }
 
@@ -409,7 +410,14 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         {detail.kind === "vm.power" && <dl className="properties">
           <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
         </dl>}
-        {detail.kind !== "iso.download" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
+        {detail.kind === "vm.edit" && <dl className="properties">
+          <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
+          <dt>vCPU</dt><dd>{detail.request.vcpus}</dd>
+          <dt>RAM</dt><dd>{detail.request.memoryMiB} MiB</dd>
+          <dt>{t("Portgruppe", "Port group")}</dt><dd>{detail.request.networkVlan || t("Frakoblet", "Disconnected")}</dd>
+          {detail.result?.revision && <><dt>{t("Konfigurationsrevision", "Configuration revision")}</dt><dd className="mono digest">{detail.result.revision}</dd></>}
+        </dl>}
+        {detail.kind !== "vm.edit" && detail.kind !== "iso.download" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

@@ -106,7 +106,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		reason, retry = failure(job.Kind, err)
 		status = "failed"
 		allowBusyRetry := reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation ||
-			(job.Kind == PowerVM && time.Since(job.CreatedAt) < 2*time.Minute))
+			((job.Kind == PowerVM || job.Kind == EditVM) && time.Since(job.CreatedAt) < 2*time.Minute))
 		if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
 		} else if retry {
@@ -117,7 +117,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,result=$5,
 			available_at=now()+make_interval(secs => attempts*3),
 			attempts=CASE WHEN kind IN ('iso.download','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
-				WHEN kind='vm.power' AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
+				WHEN kind IN ('vm.power','vm.edit') AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
 				ELSE attempts END,
 			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL
 			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
@@ -192,6 +192,13 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 		}
 		return s.runPower(ctx, job, input)
 	}
+	if job.Kind == EditVM {
+		var input VMEditRequest
+		if err := json.Unmarshal(job.Request, &input); err != nil {
+			return nil, err
+		}
+		return s.runEditVM(ctx, job, input)
+	}
 	var request agent.VMRequest
 	if err := json.Unmarshal(job.Request, &request); err != nil {
 		return nil, err
@@ -232,6 +239,9 @@ func unknownResult(kind string) string {
 	if kind == PowerVM {
 		return "vm_power_unknown"
 	}
+	if kind == EditVM {
+		return "vm_edit_unknown"
+	}
 	return "vm_result_unknown"
 }
 
@@ -258,7 +268,8 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",
 			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout",
-			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout":
+			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout",
+			"invalid_vm_edit", "vm_edit_conflict", "vm_revision_changed", "vm_edit_active":
 			return input.Code, false
 		case "host_busy", "vm_result_unknown", "vm_power_unknown":
 			return input.Code, true

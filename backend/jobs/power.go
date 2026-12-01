@@ -30,22 +30,26 @@ func (s *Service) SubmitPower(ctx context.Context, actor auth.User, hostID, id s
 		input.Action.Target() == "" || (input.Action.RequiresConfirmation() && !confirmed) {
 		return Job{}, ErrInvalid
 	}
+	return s.submitVMChange(ctx, actor, hostID, id, input.VMID, PowerVM, "vmPower", input)
+}
+
+func (s *Service) submitVMChange(ctx context.Context, actor auth.User, hostID, id, vmID, kind, capability string, input any) (Job, error) {
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var savedHost string
 		err := tx.QueryRow(ctx, `SELECT host_id::text FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3`,
-			id, actor.OrganizationID, PowerVM).Scan(&savedHost)
+			id, actor.OrganizationID, kind).Scan(&savedHost)
 		if err == nil {
 			if hostID != "" && hostID != savedHost {
 				return ErrConflict
 			}
-			job, _, err = enqueue(ctx, tx, actor, savedHost, id, PowerVM, input)
+			job, _, err = enqueue(ctx, tx, actor, savedHost, id, kind, input)
 			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		target, err := locatePowerVM(ctx, tx, actor.OrganizationID, hostID, input.VMID)
+		target, err := locateVM(ctx, tx, actor.OrganizationID, hostID, vmID, capability)
 		if err != nil {
 			return err
 		}
@@ -54,16 +58,16 @@ func (s *Service) SubmitPower(ctx context.Context, actor auth.User, hostID, id s
 			AND status IN ('queued','running','retrying') AND (
 				(kind IN ('vm.create','vm.create-with-media') AND id=$2::uuid) OR
 				(kind='vm.finish-installation' AND request->>'vmId'=$2::text)))`,
-			target, input.VMID).Scan(&installing)
+			target, vmID).Scan(&installing)
 		if err != nil {
 			return err
 		}
 		if installing {
 			return ErrPowerBusy
 		}
-		job, _, err = enqueue(ctx, tx, actor, target, id, PowerVM, input)
+		job, _, err = enqueue(ctx, tx, actor, target, id, kind, input)
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.ConstraintName == "jobs_active_vm_power" {
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "jobs_active_vm_change" {
 			return ErrPowerBusy
 		}
 		return err
@@ -71,15 +75,15 @@ func (s *Service) SubmitPower(ctx context.Context, actor auth.User, hostID, id s
 	return job, err
 }
 
-func locatePowerVM(ctx context.Context, tx pgx.Tx, org, host, vm string) (string, error) {
+func locateVM(ctx context.Context, tx pgx.Tx, org, host, vm, capability string) (string, error) {
 	var target *string
 	if host != "" {
 		target = &host
 	}
-	rows, err := tx.Query(ctx, `SELECT h.id::text,h.status='reachable' AND coalesce((h.capabilities->>'vmPower')::boolean,false)
+	rows, err := tx.Query(ctx, `SELECT h.id::text,h.status='reachable' AND coalesce((h.capabilities->>$4::text)::boolean,false)
 		FROM host_resources r JOIN host_connections h ON h.id=r.host_id
 		WHERE r.present AND r.kind='vm' AND r.external_id=$3 AND h.organization_id=$1 AND ($2::uuid IS NULL OR h.id=$2)
-		LIMIT 2`, org, target, vm)
+		LIMIT 2`, org, target, vm, capability)
 	if err != nil {
 		return "", err
 	}

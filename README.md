@@ -28,7 +28,7 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Alarmer** viser utilgængelige værter, fejlede job, uventede VM-stop, fejl og kapacitet på ISO-lageret samt CPU- og hukommelsespres. Operatører kan kvittere og åbne den berørte ressource fra alarmen. En superadministrator kan planlægge vedligeholdelse og vælge SMTP, HTTPS-webhooks, Microsoft Teams, Slack eller Discord til ekstern levering. [Alarmer og notifikationer](INSTALLATION.md#alarmer-og-notifikationer)
 
-**VM-styring** i inventaret kan starte, lukke ned, sætte på pause og fortsætte en VM. Hård genstart og tvunget stop kræver bekræftelse. Alle handlinger journalføres i **Opgaver** og udføres af BBHypers værtsagent via systemd og QMP. [Styr virtuelle maskiner](INSTALLATION.md#styr-virtuelle-maskiner)
+**VM-styring** i inventaret kan starte, lukke ned, sætte på pause og fortsætte en VM. Hård genstart og tvunget stop kræver bekræftelse. En stoppet VM kan få ændret navn, vCPU, RAM og portgruppe. Handlingerne journalføres i **Opgaver** og udføres af BBHypers værtsagent. [Styr virtuelle maskiner](INSTALLATION.md#styr-virtuelle-maskiner)
 
 ## Start udviklingsmiljøet
 

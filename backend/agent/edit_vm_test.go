@@ -1,0 +1,74 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"virtualization-platform/compute-engine"
+)
+
+func TestEditVMRetainsDiskAndRejectsStaleRevision(t *testing.T) {
+	dir := t.TempDir()
+	initial := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Legacy VM", VCPUs: 1, MemoryMiB: 256, DiskGiB: 12,
+		FinishedInstallation: compute.ISOAttachment{Name: "original.iso", SHA256: strings.Repeat("a", 64), Temporary: true},
+		FinishedCacheID:      compute.NewID()}
+	if err := compute.Save(dir, initial); err != nil {
+		t.Fatal(err)
+	}
+	state := "running"
+	checkErr := error(nil)
+	states := func(context.Context, string) (string, error) { return state, nil }
+	check := func(context.Context, compute.Definition) error { return checkErr }
+	request := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: initial.Revision(), Name: "Edited VM", VCPUs: 2, MemoryMiB: 512, NetworkVLAN: 3, NetworkGeneration: strings.Repeat("b", 64),
+	}}
+	edit := func(input VMEditInput, reason string) VMEditResult {
+		t.Helper()
+		if !input.Valid(initial.ID) {
+			t.Fatal("invalid fixture")
+		}
+		result, err := editVMDefinition(t.Context(), dir, initial.ID, input, states, check)
+		if reason != "" {
+			var failure VMError
+			if !errors.As(err, &failure) || failure.Code != reason {
+				t.Fatalf("want %s, got %v", reason, err)
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	edit(request, "vm_edit_active")
+	state = "stopped"
+	checkErr = VMError{"port_group_plan_changed"}
+	edit(request, "port_group_plan_changed")
+	if checked, err := compute.Load(dir, initial.ID); err != nil || checked != initial {
+		t.Fatalf("rejected edit changed definition: %+v %v", checked, err)
+	}
+	checkErr = nil
+	first := edit(request, "")
+	after, err := compute.Load(dir, initial.ID)
+	if err != nil || after.Name != "Edited VM" || after.VCPUs != 2 || after.MemoryMiB != 512 || after.NetworkVLAN != 3 ||
+		after.DiskGiB != initial.DiskGiB || after.AttachedISO() != initial.AttachedISO() || after.FinishedInstallation != initial.FinishedInstallation ||
+		after.FinishedCacheID != initial.FinishedCacheID || after.Revision() != first.Revision || after.Revision() == initial.Revision() {
+		t.Fatalf("wrong persisted definition: %+v %v", after, err)
+	}
+	state = "running"
+	if got := edit(request, ""); got != first {
+		t.Fatalf("lost response replay: %+v vs %+v", got, first)
+	}
+	changed := request
+	changed.Name = "different payload"
+	edit(changed, "vm_edit_conflict")
+	changed.OperationID = compute.NewID()
+	edit(changed, "vm_revision_changed")
+	state = "stopped"
+	revert := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: first.Revision,
+		Name: initial.Name, VCPUs: initial.VCPUs, MemoryMiB: initial.MemoryMiB}}
+	if reverted := edit(revert, ""); reverted.Revision == initial.Revision() {
+		t.Fatal("restoring earlier values also restored their old revision")
+	}
+	edit(request, "vm_revision_changed")
+}

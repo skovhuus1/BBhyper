@@ -90,7 +90,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	notificationService := notifications.New(db, vault, privateRelay)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
-		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM,
+		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM,
 			VXLAN: jobs.VXLANWorkerOperations{Apply: inventoryService.ApplyVXLAN, Inspect: inventoryService.InspectVXLAN}})
 	osCatalog, err := catalog.New(db)
 	if err != nil {
@@ -103,6 +103,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { notificationService.Run(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.PowerVM) })
+	workers.Go(func() { jobService.Run(pollContext, logger, jobs.EditVM) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.FinishInstallation) })
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })

@@ -64,6 +64,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice
+	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMFinishInstallation = result.Capabilities.VMCreate
 	result.Capabilities.UbuntuAutoinstall = result.Capabilities.VMCreate && result.Capabilities.KVMDevice &&
 		compute.UbuntuToolReady() && directoryWritable(compute.UbuntuCredentialsDir)
@@ -191,12 +192,14 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
 			ISO: machine.ISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
-			InstallationFinished: machine.FinishedInstallation.Name != "",
-			ISOCanPin:            machine.ISOCacheID != "",
-			UbuntuInstallPhase:   ubuntuPhase,
-			NetworkVLAN:          machine.NetworkVLAN,
-			Paused:               state.State == "paused",
-			Metrics:              metrics,
+			InstallationFinished:  machine.FinishedInstallation.Name != "",
+			ISOCanPin:             machine.ISOCacheID != "",
+			UbuntuInstallPhase:    ubuntuPhase,
+			NetworkVLAN:           machine.NetworkVLAN,
+			NetworkGeneration:     machine.NetworkGeneration,
+			Paused:                state.State == "paused",
+			ConfigurationRevision: machine.Revision(),
+			Metrics:               metrics,
 		})
 	}
 	return result

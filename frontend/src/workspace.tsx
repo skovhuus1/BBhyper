@@ -6,6 +6,7 @@ import { MediaImports } from "./media";
 import { GuestNetworks } from "./network";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 import { VMPower } from "./vm-power";
+import { VMEdit } from "./vm-edit";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
@@ -97,6 +98,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canManage = user.permissions.includes("connections.manage");
   const canCreateVM = user.permissions.includes("vms.create");
   const canPowerVM = user.permissions.includes("vms.power");
+  const canEditVM = user.permissions.includes("vms.edit");
   const canManagePortGroups = user.permissions.includes("network.portgroups.manage");
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canOpenConsole = user.permissions.includes("vms.console");
@@ -245,6 +247,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     [resource.name, resource.node, resource.externalId, byID.get(resource.hostId)?.name].some(value =>
       String(value ?? "").toLocaleLowerCase(language).includes(queryText)));
   const selected = filtered.find(resource => resource.id === selectedID) ?? filtered[0];
+  const selectedHost = selected ? byID.get(selected.hostId) : undefined;
   const siteCount = new Set(hosts.map(host => host.datacenterId)).size;
   const clusterCount = new Set(hosts.flatMap(host => host.clusterId ? [host.clusterId] : [])).size;
   const scopeName = scope.kind === "all" ? t("Alle datacentre", "All datacenters") :
@@ -380,11 +383,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               </div>
               {!filtered.length && <p className="empty">{data ? t("Ingen ressourcer matcher visningen.", "No resources match this view.") : t("Ingen ressourcer indlæst.", "No resources loaded.")}</p>}
             </section>
-            <ResourceDetails key={selected?.id} resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language}
+            <ResourceDetails key={selected?.id} resource={selected} host={selectedHost} t={t} language={language}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
                 <VMPower vm={selected} csrf={csrf} t={t} onJob={showJob} onSettled={refreshPowerInventory} /> : null}
+              editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
+                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} /> : null}
               installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
                 (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
                 byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
@@ -457,10 +462,11 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, canOpenConsole, canReadMetrics }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, editAction, canOpenConsole, canReadMetrics }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
+  editAction?: ReactNode;
   canOpenConsole: boolean;
   canReadMetrics: boolean;
 }) {
@@ -497,6 +503,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     </div>
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
     {powerAction}
+    {editAction}
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
       {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}

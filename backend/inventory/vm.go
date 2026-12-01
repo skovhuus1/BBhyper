@@ -50,6 +50,17 @@ func (s *Service) PowerVM(ctx context.Context, organizationID, hostID, vmID stri
 	return result, err
 }
 
+func (s *Service) EditVM(ctx context.Context, organizationID, hostID, vmID string, input agent.VMEditInput) (agent.VMEditResult, error) {
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
+	if err != nil {
+		return agent.VMEditResult{}, err
+	}
+	defer client.Close()
+	result, err := client.EditVM(ctx, expectedID, vmID, input)
+	s.refreshAfterOperation(ctx, organizationID, hostID)
+	return result, err
+}
+
 func (s *Service) VerifyUbuntu(ctx context.Context, organizationID, hostID, id string) (agent.UbuntuResult, error) {
 	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {

@@ -24,6 +24,7 @@ export interface Host {
     kvmDevice: boolean;
     vmCreate?: boolean;
     vmPower?: boolean;
+    vmEdit?: boolean;
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
     catalogVM?: boolean;
@@ -65,6 +66,8 @@ export interface Resource {
   ubuntuInstallPhase?: string;
   networkVlan?: number;
   paused?: boolean;
+  configurationRevision?: string;
+  networkGeneration?: string;
   installationFinished?: boolean;
 }
 
@@ -128,6 +131,12 @@ export interface VMPowerJob extends JobBase {
   kind: "vm.power";
   request: { vmId: string; action: VMPowerAction };
   result?: VMJob["result"];
+}
+
+export interface VMEditJob extends JobBase {
+  kind: "vm.edit";
+  request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string };
+  result?: { id: string; revision: string };
 }
 
 export interface ISORequest {
@@ -267,7 +276,7 @@ export interface CatalogSnapshot {
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | PortGroupJob | VXLANJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | PortGroupJob | VXLANJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

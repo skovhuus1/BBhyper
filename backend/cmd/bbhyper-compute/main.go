@@ -104,7 +104,18 @@ func run(ctx context.Context, args []string) error {
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("provide a valid VM identifier")
 		}
-		definition, err := compute.Load(compute.DefinitionsDir, args[1])
+		var definition compute.Definition
+		load := func() error {
+			var err error
+			definition, err = compute.Load(compute.DefinitionsDir, args[1])
+			return err
+		}
+		var err error
+		if args[0] == "run" || args[0] == "network-up" {
+			err = compute.WithDefinitionLock(ctx, compute.DefinitionsDir, false, load)
+		} else {
+			err = load()
+		}
 		if err != nil {
 			return err
 		}
@@ -120,7 +131,13 @@ func run(ctx context.Context, args []string) error {
 			}
 			return network.ReleasePort(ctx, definition.ID)
 		case "run":
-			return compute.Run(ctx, definition)
+			err := compute.Run(ctx, definition)
+			if ctx.Err() != nil {
+				// systemd sent a stop signal to this supervisor. QEMU exited as
+				// part of that stop, so the unit should not enter failed state.
+				return nil
+			}
+			return err
 		case "start":
 			return compute.Start(ctx, definition.ID)
 		case "status":

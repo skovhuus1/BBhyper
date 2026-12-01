@@ -46,7 +46,7 @@ func TestVMPowerQueue(t *testing.T) {
 	site := id("INSERT INTO datacenters (organization_id,name) VALUES ($1,'power') RETURNING id::text", org)
 	host := id(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,
 		hostname,version,kernel,capabilities,status,last_attempt,last_contact)
-		VALUES ($1,$2,gen_random_uuid(),'Power host','https://fixture.invalid','fixture','1','6.12','{"vmPower":true}','reachable',now(),now()) RETURNING id::text`, org, site)
+		VALUES ($1,$2,gen_random_uuid(),'Power host','https://fixture.invalid','fixture','1','6.12','{"vmPower":true,"vmEdit":true}','reachable',now(),now()) RETURNING id::text`, org, site)
 	vm := compute.NewID()
 	id(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
 		VALUES ($1,'vm',$2,'{"status":"stopped"}',now()) RETURNING id::text`, host, vm)
@@ -77,6 +77,12 @@ func TestVMPowerQueue(t *testing.T) {
 	if !errors.Is(err, ErrPowerBusy) {
 		t.Fatalf("competing operation on the VM: %v", err)
 	}
+	editID := compute.NewID()
+	original := compute.Definition{ID: vm, Version: compute.Version, Name: "Power fixture", VCPUs: 1, MemoryMiB: 256, DiskGiB: 2}
+	editor := VMEditRequest{VMID: vm, VMEdit: agent.VMEdit{Name: "Edited fixture", VCPUs: 2, MemoryMiB: 512, Revision: original.Revision()}}
+	if _, err := service.SubmitEditVM(ctx, actor, host, editID, editor); !errors.Is(err, ErrPowerBusy) {
+		t.Fatalf("edit entered an active power operation: %v", err)
+	}
 	_, err = service.SubmitPower(ctx, actor, host, jobID, PowerRequest{VMID: vm, Action: compute.PowerShutdown}, false)
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("operation identifier bound to altered action: %v", err)
@@ -93,5 +99,24 @@ func TestVMPowerQueue(t *testing.T) {
 	must(err)
 	if second.Status != "completed" {
 		t.Fatalf("a replay requeued a completed job: %+v", second)
+	}
+	service.editVM = func(_ context.Context, organization, target, guest string, input agent.VMEditInput) (agent.VMEditResult, error) {
+		if organization != org || target != host || guest != vm || input.OperationID != editID || input.VMEdit != editor.VMEdit {
+			t.Fatal("worker received a different edit")
+		}
+		return agent.VMEditResult{ID: guest, Revision: compute.Definition{ID: guest, LastEditID: input.OperationID}.Revision()}, nil
+	}
+	_, err = service.SubmitEditVM(ctx, actor, host, editID, editor)
+	must(err)
+	if _, err := service.SubmitPower(ctx, actor, host, compute.NewID(), change, false); !errors.Is(err, ErrPowerBusy) {
+		t.Fatalf("power entered while edit was queued: %v", err)
+	}
+	claimed, lease, err = service.claim(ctx, EditVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, editID)
+	must(err)
+	if detail.Status != "completed" || detail.Kind != EditVM || len(detail.Events) != 3 {
+		t.Fatalf("unexpected edit job: %+v", detail)
 	}
 }

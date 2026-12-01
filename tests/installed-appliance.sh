@@ -546,6 +546,59 @@ if [[ $start == true ]]; then
     request -b "$cookiejar" "$origin/api/v1/alerts?view=history" > "$temp/recovered-alerts"
     grep -o '{[^{}]*}' "$temp/recovered-alerts" | grep -F "\"id\":\"$incident\"" | grep -vq '"resolvedAt":null'
     echo BBHYPER_VM_CRASH_ALERT_OK
+
+    group_generation=$(/usr/lib/bbhyper/bbhyper-compute network list | grep -o '{[^{}]*}' | grep -F '"vlan":203' |
+        sed -n 's/.*"generation":"\([0-9a-f]*\)".*/\1/p')
+    test "${#group_generation}" -eq 64
+    read_vm_revision() {
+        request -b "$cookiejar" "$origin/api/v1/inventory" | grep -o '{[^{}]*}' |
+            grep -F "\"externalId\":\"$vm\"" | sed -n 's/.*"configurationRevision":"\([0-9a-f]*\)".*/\1/p'
+    }
+    queue_edit() {
+        local operation=$1 revision=$2
+        request -X PATCH -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            --data-binary "$(printf '{"id":"%s","revision":"%s","name":"CI VM edited","vcpus":2,"memoryMiB":192,"networkVlan":203,"networkGeneration":"%s"}' "$operation" "$revision" "$group_generation")" \
+            "$origin/api/v1/vms/$vm/configuration" > "$temp/edit-accepted"
+    }
+    old_revision=$(read_vm_revision)
+    test "${#old_revision}" -eq 64
+    edit_active=$(< /proc/sys/kernel/random/uuid)
+    queue_edit "$edit_active" "$old_revision"
+    if wait_job "$edit_active" "$temp/edit-active-job" 2>/dev/null; then
+        echo "Edited a running test guest" >&2
+        exit 1
+    fi
+    grep -Fq '"errorCode":"vm_edit_active"' "$temp/edit-active-job"
+    test "$(read_vm_revision)" = "$old_revision"
+    power_job "$vm" force-stop stopped
+    edit_id=$(< /proc/sys/kernel/random/uuid)
+    queue_edit "$edit_id" "$old_revision"
+    wait_job "$edit_id" "$temp/edit-job"
+    revision=$(read_vm_revision)
+    test "${#revision}" -eq 64
+    test "$revision" != "$old_revision"
+    grep -Fq "\"revision\":\"$revision\"" "$temp/edit-job"
+    queue_edit "$edit_id" "$old_revision"
+    wait_job "$edit_id" "$temp/edit-replayed"
+    test "$(read_vm_revision)" = "$revision"
+    stale_edit=$(< /proc/sys/kernel/random/uuid)
+    queue_edit "$stale_edit" "$old_revision"
+    if wait_job "$stale_edit" "$temp/edit-stale-job" 2>/dev/null; then
+        echo "A stale edit was accepted" >&2
+        exit 1
+    fi
+    grep -Fq '"errorCode":"vm_revision_changed"' "$temp/edit-stale-job"
+    power_job "$vm" start running
+    wait_vm_running
+    pid=$(pgrep -f "^/usr/bin/qemu-system-x86_64 -name guest=$vm ")
+    test "$pid" -gt 1
+    tr '\0' '\n' < "/proc/$pid/cmdline" > "$temp/edited-qemu"
+    grep -Fxq '192M' "$temp/edited-qemu"
+    test "$(grep -Fx -A1 -- '-smp' "$temp/edited-qemu" | tail -1)" = 2
+    edited_tap=$(sed -n 's/^tap,id=guestnet,ifname=\([^,]*\),.*/\1/p' "$temp/edited-qemu")
+    test -n "$edited_tap"
+    test "$(ovs-vsctl get Port "$edited_tap" tag)" = 203
+    echo BBHYPER_VM_EDIT_OK
 fi
 if ((graphical_failure != 0)); then
     exit 1

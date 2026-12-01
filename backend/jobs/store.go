@@ -66,11 +66,13 @@ type Service struct {
 	applyVXLAN         func(context.Context, string, string, string, network.VXLANPlan) error
 	inspectVXLAN       func(context.Context, string, string, string, uint16) (network.VXLANObservation, error)
 	powerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
+	editVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
 }
 
 type NativeWorkerOperations struct {
 	VXLAN   VXLANWorkerOperations
 	PowerVM func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
+	EditVM  func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -87,6 +89,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	if len(native) > 0 {
 		s.applyVXLAN, s.inspectVXLAN = native[0].VXLAN.Apply, native[0].VXLAN.Inspect
 		s.powerVM = native[0].PowerVM
+		s.editVM = native[0].EditVM
 	}
 	return s
 }

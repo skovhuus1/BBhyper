@@ -138,6 +138,10 @@ Det versionerede API tager imod `POST /api/v1/vms/{vm}/start`, `/shutdown`, `/pa
 
 Ved gentagelse af samme anmodning returnerer BBHyper den eksisterende opgave. Værtsagenten gemmer en kvittering på disk, før den ændrer en VM. Hvis en afbrydelse skjuler udfaldet, kontrollerer agenten tilstanden ved næste forsøg. En hård genstart, som QMP ikke har bekræftet, bliver markeret til manuel kontrol i **Opgaver**.
 
+Vælg **Redigér VM** på en stoppet VM for at ændre navn, antal vCPU’er, RAM eller portgruppe. Ændringerne gælder ved næste opstart. Formen bruger revisionen fra den åbnede konfiguration. Agenten afviser ændringen, hvis VM’en er startet, en anden konfiguration er blevet gemt, eller portgruppen er blevet erstattet. Jobbet viser den nye revision ved fuldførelse.
+
+API-klienter med `vms.edit` kan bruge `PATCH /api/v1/vms/{vm}/configuration` eller `PATCH /api/v1/hosts/{host}/vms/{vm}/configuration`. Send et nyt UUID i `id`, inventarets `configurationRevision` i `revision`, samt `name`, `vcpus`, `memoryMiB` og `networkVlan`. VLAN 0 frakobler VM’en. Ved en tilvalgt portgruppe sendes dens `generation` fra inventaret som `networkGeneration`. Et gentaget kald med samme opgave-id returnerer den eksisterende opgave.
+
 ## Alarmer og notifikationer
 
 **Alarmer** viser tilstanden for værter uden kontakt og job, som er fejlet eller kræver manuel genoptagelse. Panelet samler gentagne observationer af samme åbne hændelse. Værter, der bliver tilgængelige igen, og job, der forlader fejltilstanden, flyttes til **Historik**. En superadministrator eller infrastrukturoperatør kan se og kvittere for alarmer.

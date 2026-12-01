@@ -26,6 +26,7 @@ type Capabilities struct {
 	ISOImport            bool                `json:"isoImport,omitempty"`
 	VMCreate             bool                `json:"vmCreate,omitempty"`
 	VMPower              bool                `json:"vmPower,omitempty"`
+	VMEdit               bool                `json:"vmEdit,omitempty"`
 	PortGroups           []network.PortGroup `json:"portGroups,omitempty"`
 	PortGroupManagement  bool                `json:"portGroupManagement,omitempty"`
 	PortGroupLifecycle   bool                `json:"portGroupLifecycle,omitempty"`
@@ -39,26 +40,28 @@ type Capabilities struct {
 }
 
 type Resource struct {
-	Kind                 string          `json:"kind"`
-	ExternalID           string          `json:"externalId"`
-	Name                 string          `json:"name"`
-	Node                 string          `json:"node,omitempty"`
-	Status               string          `json:"status"`
-	CPUCapacity          *float64        `json:"cpuCapacity,omitempty"`
-	MemoryBytes          *int64          `json:"memoryBytes,omitempty"`
-	TotalMemory          *int64          `json:"totalMemory,omitempty"`
-	MemoryPressure       *float64        `json:"memoryPressure,omitempty"`
-	DiskBytes            *int64          `json:"diskBytes,omitempty"`
-	TotalDisk            *int64          `json:"totalDisk,omitempty"`
-	ISO                  string          `json:"iso,omitempty"`
-	ISOSHA256            string          `json:"isoSha256,omitempty"`
-	ISOTemporary         bool            `json:"isoTemporary,omitempty"`
-	InstallationFinished bool            `json:"installationFinished,omitempty"`
-	ISOCanPin            bool            `json:"isoCanPin,omitempty"`
-	UbuntuInstallPhase   string          `json:"ubuntuInstallPhase,omitempty"`
-	NetworkVLAN          uint16          `json:"networkVlan,omitempty"`
-	Paused               bool            `json:"paused,omitempty"`
-	Metrics              *MetricCounters `json:"metrics,omitempty"`
+	Kind                  string          `json:"kind"`
+	ExternalID            string          `json:"externalId"`
+	Name                  string          `json:"name"`
+	Node                  string          `json:"node,omitempty"`
+	Status                string          `json:"status"`
+	CPUCapacity           *float64        `json:"cpuCapacity,omitempty"`
+	MemoryBytes           *int64          `json:"memoryBytes,omitempty"`
+	TotalMemory           *int64          `json:"totalMemory,omitempty"`
+	MemoryPressure        *float64        `json:"memoryPressure,omitempty"`
+	DiskBytes             *int64          `json:"diskBytes,omitempty"`
+	TotalDisk             *int64          `json:"totalDisk,omitempty"`
+	ISO                   string          `json:"iso,omitempty"`
+	ISOSHA256             string          `json:"isoSha256,omitempty"`
+	ISOTemporary          bool            `json:"isoTemporary,omitempty"`
+	InstallationFinished  bool            `json:"installationFinished,omitempty"`
+	ISOCanPin             bool            `json:"isoCanPin,omitempty"`
+	UbuntuInstallPhase    string          `json:"ubuntuInstallPhase,omitempty"`
+	NetworkVLAN           uint16          `json:"networkVlan,omitempty"`
+	NetworkGeneration     string          `json:"networkGeneration,omitempty"`
+	Paused                bool            `json:"paused,omitempty"`
+	ConfigurationRevision string          `json:"configurationRevision,omitempty"`
+	Metrics               *MetricCounters `json:"metrics,omitempty"`
 }
 
 type Snapshot struct {
@@ -92,7 +95,7 @@ func (s Snapshot) Validate() error {
 		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil {
 		return ErrProtocol
 	}
-	if (s.Capabilities.VMCreate || s.Capabilities.VMPower) && !s.Capabilities.QEMU.Available {
+	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit) && !s.Capabilities.QEMU.Available {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
@@ -147,6 +150,9 @@ func (s Snapshot) Validate() error {
 		if r.Paused && (r.Kind != "vm" || r.Status != "suspended") {
 			return ErrProtocol
 		}
+		if r.ConfigurationRevision != "" && (r.Kind != "vm" || !compute.ValidMediaDigest(r.ConfigurationRevision)) {
+			return ErrProtocol
+		}
 		if (r.ISO != "" && (r.Kind != "vm" || !compute.ValidMediaName(r.ISO))) ||
 			(r.ISOSHA256 != "" && (r.ISO == "" || !compute.ValidMediaDigest(r.ISOSHA256))) ||
 			(r.ISOTemporary && r.ISOSHA256 == "") || (r.InstallationFinished && (r.Kind != "vm" || r.ISO != "")) ||
@@ -154,6 +160,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.NetworkVLAN > network.MaxVLAN || (r.NetworkVLAN != 0 && r.Kind != "vm") {
+			return ErrProtocol
+		}
+		if r.NetworkGeneration != "" && (r.NetworkVLAN == 0 || !network.ValidRevision(r.NetworkGeneration)) {
 			return ErrProtocol
 		}
 		switch r.UbuntuInstallPhase {

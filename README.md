@@ -10,6 +10,8 @@ Udviklingsgrenens implementering og teststatus registreres i [kravregistret](FEA
 
 I Linux CI bootede en BIOS-testgæst fra et skrivebeskyttet ISO under KVM, og BBHyper modtog gæstens serielle output. Webpanelet opretter VM-definitioner via en persistent jobkø og kan anmode værten om at starte VM’en. Opgavevisningen læser status og journal fra management. Med `bbhyper-release verify --artifact` kan en node kontrollere et opdateringsarkiv offline mod det signerede manifest. [Gæsteboot med KVM](https://github.com/skovhuus1/BBhyper/actions/runs/46527156111/job/142231101161) [Offline-verifikation](CONTRIBUTING.md)
 
+Med `bbhyper-release stage` kan managementserveren importere en signeret pakke fra et lokalt medie. Kommandoen kontrollerer udgivelseskanal, versionsrækkefølge og SHA-256, før pakken og manifestet bliver tilgængelige i den lokale cache. [Import af opdateringspakker](CONTRIBUTING.md#importér-en-signeret-opdateringspakke-offline)
+
 ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-kataloget eller indsætte offentlige HTTPS-adresser. Ubuntu- og Debian-kataloget kontrollerer udgivernes signerede SHA256-lister. Ved katalogvalg i VM-guiden henter eller genbruger destinationsværten den verificerede fil og tilslutter den skrivebeskyttet i samme opgave. [Installationsmedier](INSTALLATION.md)
 
 Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer, frakoble ISO’en og vælge at beholde mediet. BBHyper rydder en midlertidig ISO, når sidste VM-reference og aktive opgave er væk. Opgavehistorikken viser, om filen afventer oprydning, blev ryddet eller blev bevaret. [Afslut en manuel gæsteinstallation](INSTALLATION.md#afslut-en-manuel-gæsteinstallation)

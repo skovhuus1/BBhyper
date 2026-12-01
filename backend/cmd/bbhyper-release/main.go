@@ -25,7 +25,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-release <manifest|sign|verify>")
+		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage>")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	switch args[0] {
@@ -50,7 +50,7 @@ func run(args []string) error {
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(manifest)
 	case "sign":
-		manifest := flags.String("manifest", "release-manifest.json", "Manifest file")
+		manifest := flags.String("manifest", update.ManifestFile, "Manifest file")
 		key := flags.String("private-key", "", "Ed25519 PKCS#8 private key")
 		if err := parseFlags(flags, args[1:]); err != nil {
 			return err
@@ -76,8 +76,8 @@ func run(args []string) error {
 		_, err = fmt.Fprintln(os.Stdout, base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, payload)))
 		return err
 	case "verify":
-		manifest := flags.String("manifest", "release-manifest.json", "Manifest file")
-		signature := flags.String("signature", "release-manifest.sig", "Signature file")
+		manifest := flags.String("manifest", update.ManifestFile, "Manifest file")
+		signature := flags.String("signature", update.SignatureFile, "Signature file")
 		key := flags.String("public-key", "", "Trusted Ed25519 public key")
 		dir := flags.String("directory", ".", "Directory holding the release artifacts")
 		artifact := flags.String("artifact", "", "Verify only this filename from the signed release manifest")
@@ -85,6 +85,8 @@ func run(args []string) error {
 			return err
 		}
 		return verify(*manifest, *signature, *key, *dir, *artifact)
+	case "stage":
+		return stageUpdate(flags, args[1:])
 	default:
 		return errors.New("unknown release command")
 	}
@@ -99,18 +101,13 @@ func verify(manifest, signature, key, directory, artifact string) error {
 	if err != nil {
 		return err
 	}
-	decoded, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(string(sigBody)))
-	if err != nil {
-		return errors.New("invalid release signature format")
-	}
-	der, err := keyBytes(key, "PUBLIC KEY")
+	decoded, err := update.DecodeSignature(sigBody)
 	if err != nil {
 		return err
 	}
-	rawKey, err := x509.ParsePKIXPublicKey(der)
-	public, ok := rawKey.(ed25519.PublicKey)
-	if err != nil || !ok {
-		return errors.New("the public key must be Ed25519")
+	public, err := loadPublicKey(key)
+	if err != nil {
+		return err
 	}
 	release, err := update.VerifyManifest(body, decoded, public)
 	if err != nil {
@@ -133,6 +130,19 @@ func verify(manifest, signature, key, directory, artifact string) error {
 	}
 	_, err = fmt.Fprintf(os.Stdout, "Verified BBHyper %s (%s)\n", release.Version, release.Channel)
 	return err
+}
+
+func loadPublicKey(path string) (ed25519.PublicKey, error) {
+	der, err := keyBytes(path, "PUBLIC KEY")
+	if err != nil {
+		return nil, err
+	}
+	rawKey, err := x509.ParsePKIXPublicKey(der)
+	public, ok := rawKey.(ed25519.PublicKey)
+	if err != nil || !ok {
+		return nil, errors.New("the public key must be Ed25519")
+	}
+	return public, nil
 }
 
 func parseFlags(flags *flag.FlagSet, args []string) error {

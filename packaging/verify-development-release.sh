@@ -35,6 +35,33 @@ mkdir -- "$work/node-import"
 install -m 0600 "$output/bbhyper-update-amd64.tar.zst" "$work/node-import/"
 "$release" verify --manifest "$work/release-manifest.json" --signature "$work/test.sig" \
     --public-key "$work/test-trust.pem" --directory "$work/node-import" --artifact bbhyper-update-amd64.tar.zst
+install -m 0600 "$work/release-manifest.json" "$work/node-import/release-manifest.json"
+install -m 0600 "$work/test.sig" "$work/node-import/release-manifest.sig"
+stage=(
+    --directory "$work/node-import" --public-key "$work/test-trust.pem"
+    --cache "$work/update-cache" --channel development
+)
+"$release" stage "${stage[@]}" --installed-version 0.0.0-0 > "$work/staged.json"
+"$release" stage "${stage[@]}" --installed-version 0.0.0-0 > "$work/reused.json"
+python3 - "$work" "$version" <<'PYTHON'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+work = Path(sys.argv[1])
+first = json.loads((work / "staged.json").read_bytes())
+second = json.loads((work / "reused.json").read_bytes())
+release_id = hashlib.sha256((work / "release-manifest.json").read_bytes()).hexdigest()
+assert first["id"] == second["id"] == release_id
+assert first["manifest"]["version"] == sys.argv[2]
+assert not first["reused"] and second["reused"]
+PYTHON
+if "$release" stage "${stage[@]}" --installed-version "$version" > "$work/blocked.txt" 2>&1; then
+    echo "The update cache accepted the installed version." >&2
+    exit 1
+fi
+grep -Fxq 'release must be newer than the installed BBHyper version' "$work/blocked.txt"
 install -m 0644 "$work/release-manifest.json" "$output/release-manifest.json"
 checksums=$(mktemp "$output/.SHA256SUMS.XXXXXX")
 trap 'rm -f -- "$checksums"; rm -rf -- "$work"' EXIT

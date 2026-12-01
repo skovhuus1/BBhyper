@@ -1279,6 +1279,7 @@
       "dependencies": [
         "BBHyper Node Agent",
         "BBHyper Cluster Engine",
+        "update-engine",
         "inventory",
         "jobs",
         "capability-discovery",
@@ -1291,9 +1292,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Offline pakkeimport verificeret. En fuld klyngeopdatering afventer.",
+      "validationEvidence": [
+        "En disponibel Debian 13-VM importerede opdateringspakken fra 0.1.0-dev.81 offline med en midlertidig signeringsnøgle. Prøven verificerede genbrug og afviste ændrede pakkebytes og en ældre version."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve",
       "acceptanceCriteria": [

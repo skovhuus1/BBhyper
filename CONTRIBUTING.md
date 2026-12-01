@@ -32,6 +32,19 @@ bbhyper-release verify --manifest release/release-manifest.json \
 
 En node kan verificere en separat opdateringspakke offline med `--artifact bbhyper-update-amd64.tar.zst`. Pakken kontrolleres mod det fulde signerede manifest med den samme betroede offentlige nøgle.
 
+### Importér en signeret opdateringspakke offline
+
+Læg `bbhyper-update-amd64.tar.zst`, `release-manifest.json` og `release-manifest.sig` i en mappe på managementserveren. Hent den betroede offentlige nøgle gennem en separat kanal.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-release stage \
+  --directory /mnt/release --public-key /etc/bbhyper/trust/release.pem
+```
+
+Kommandoen bruger `/etc/bbhyper/version` og kan også få en bestemt målversion med `--installed-version`. Kanalen er som standard `stable`. Vælg `--channel beta` eller `--channel development` for en testinstallation. Under nøglerotation kan administratoren angive flere betroede nøgler ved at gentage `--public-key`.
+
+Kommandoen tjekker versionsrækkefølgen, signaturen og pakkens SHA-256, før den publicerer pakken og det signerede manifest samlet i `/var/lib/bbhyper/update-cache`. En ny import af samme manifest genbruger den verificerede kopi. Kommandoen forbereder pakken til senere distribution og installation.
+
 ## Kilder til OS-kataloget
 
 Udgivelsesserier er versionsstyret i `backend/catalog/sources.json`. Signaturverifikatoren bruger de offentlige nøgler i `backend/catalog/trust`. Ubuntu bruger nøgle `843938DF228D22F7B3742BC0D94AA3F0EFE21092`, og Debian bruger `DF9B9C49EAA9298432589D76DA87E80D6294BE9B`. Ved nøglerotation skal kildens dokumenterede fingeraftryk kontrolleres sammen med aktuelle signerede checksums. [Canonical](https://documentation.ubuntu.com/security/software-integrity/image-verification/) [Debian](https://www.debian.org/CD/verify)

@@ -708,12 +708,13 @@ Affinity og anti-affinity.
 
 Evakuer og opdater én node ad gangen.
 
-- Implementering — Not implemented
-- Test — Not tested
-- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
+- Implementering — In development
+- Test — Offline pakkeimport verificeret. En fuld klyngeopdatering afventer.
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/46)
+- Verifikationsbevis — En disponibel Debian 13-VM importerede opdateringspakken fra 0.1.0-dev.81 offline med en midlertidig signeringsnøgle. Prøven verificerede genbrug og afviste ændrede pakkebytes og en ældre version.
 
 **Acceptkriterier**
 

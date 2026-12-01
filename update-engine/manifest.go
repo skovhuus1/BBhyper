@@ -13,13 +13,14 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strings"
 )
 
 const (
-	Image   = "BBHyper-amd64.iso"
-	Package = "bbhyper-update-amd64.tar.zst"
-	SBOM    = "SBOM.json"
+	Image         = "BBHyper-amd64.iso"
+	Package       = "bbhyper-update-amd64.tar.zst"
+	SBOM          = "SBOM.json"
+	ManifestFile  = "release-manifest.json"
+	SignatureFile = "release-manifest.sig"
 )
 
 var (
@@ -62,21 +63,16 @@ func CreateManifest(root *os.Root, releaseVersion, channel, commit string) (Mani
 }
 
 func (m Manifest) validateMetadata() error {
-	match := version.FindStringSubmatch(m.Version)
+	parsed, err := parseVersion(m.Version)
 	if m.Schema != 1 || m.Product != "BBHyper" || m.Architecture != "amd64" || m.Debian != "trixie" ||
-		match == nil || !revision.MatchString(m.Commit) {
+		err != nil || !revision.MatchString(m.Commit) {
 		return errors.New("invalid BBHyper release metadata")
 	}
-	prerelease := strings.TrimPrefix(match[4], "-")
-	if (m.Channel == "stable" && prerelease != "") ||
-		((m.Channel == "development" || m.Channel == "beta") && prerelease == "") ||
+	prerelease := len(parsed.prerelease) > 0
+	if (m.Channel == "stable" && prerelease) ||
+		((m.Channel == "development" || m.Channel == "beta") && !prerelease) ||
 		!slices.Contains([]string{"stable", "beta", "development"}, m.Channel) {
 		return errors.New("release channel does not match the SemVer version")
-	}
-	for _, identifier := range strings.Split(prerelease, ".") {
-		if len(identifier) > 1 && identifier[0] == '0' && strings.Trim(identifier, "0123456789") == "" {
-			return errors.New("SemVer numeric prerelease identifiers cannot have leading zeros")
-		}
 	}
 	return nil
 }
@@ -153,22 +149,11 @@ func verifyAsset(root *os.Root, expected Asset) error {
 }
 
 func readAsset(root *os.Root, name string) (Asset, error) {
-	before, err := root.Lstat(name)
-	if err != nil {
-		return Asset{}, err
-	}
-	if !before.Mode().IsRegular() || before.Size() <= 0 {
-		return Asset{}, errors.New("expected a non-empty regular release file")
-	}
-	file, err := root.Open(name)
+	file, before, err := openRegular(root, name)
 	if err != nil {
 		return Asset{}, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) {
-		return Asset{}, errors.New("release file changed before hashing")
-	}
 	hash := sha256.New()
 	count, err := io.Copy(hash, file)
 	if err != nil {
@@ -179,4 +164,24 @@ func readAsset(root *os.Root, name string) (Asset, error) {
 		return Asset{}, errors.New("release file changed during hashing")
 	}
 	return Asset{Name: name, Size: count, SHA256: hex.EncodeToString(hash.Sum(nil))}, nil
+}
+
+func openRegular(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !before.Mode().IsRegular() || before.Size() <= 0 {
+		return nil, nil, errors.New("expected a non-empty regular release file")
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) || info.Size() != before.Size() {
+		file.Close()
+		return nil, nil, errors.New("release file changed before it could be read")
+	}
+	return file, info, nil
 }

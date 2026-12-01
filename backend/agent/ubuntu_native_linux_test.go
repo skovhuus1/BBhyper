@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bufio"
 	"context"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,12 +30,17 @@ func TestNativeUbuntuAgent(t *testing.T) {
 	}
 	id := compute.NewID()
 	unit := "bbhyper-vm@" + id + ".service"
+	diagnostics := make(chan string, 8)
+	go watchUbuntuDiagnostics(ctx, "/run/bbhyper-guest-"+id+"/serial.sock", diagnostics)
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
 		if t.Failed() {
 			log, _ := exec.CommandContext(cleanup, "/usr/bin/journalctl", "--no-pager", "-u", unit, "-n", "60").Output()
 			t.Log(string(log))
+			for line := range diagnostics {
+				t.Log(line)
+			}
 		}
 		_ = exec.CommandContext(cleanup, "/usr/bin/systemctl", "stop", unit).Run()
 	})
@@ -86,4 +93,31 @@ func TestNativeUbuntuAgent(t *testing.T) {
 		t.Fatalf("verified installation did not survive service restart: %v, %v", replayed, err)
 	}
 	t.Log("BBHYPER_UBUNTU_AGENT_OK systemd credentials, installed guest receipt and persisted ISO release")
+}
+
+func watchUbuntuDiagnostics(ctx context.Context, socket string, target chan<- string) {
+	defer close(target)
+	for ctx.Err() == nil {
+		connection, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+		if err == nil {
+			stop := context.AfterFunc(ctx, func() { _ = connection.Close() })
+			lines := bufio.NewScanner(connection)
+			for lines.Scan() {
+				line := lines.Text()
+				if strings.Contains(line, "BBHyper guest verification") {
+					select {
+					case target <- line:
+					default:
+					}
+				}
+			}
+			stop()
+			_ = connection.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }

@@ -86,12 +86,25 @@ func TestUbuntuProfileCredentialIsPrivateAndIdempotent(t *testing.T) {
 	if err != nil || first.Proof != second.Proof || second.Profile.Timezone != "Etc/UTC" {
 		t.Fatalf("credential replay changed the proof: %v", err)
 	}
+	private := ubuntuCredentialPath(dir, id)
+	if err := os.Chmod(private, 0440); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadUbuntuCredential(private); err == nil {
+		t.Fatal("a group-readable source credential was accepted")
+	}
+	if copied, err := readUbuntuCredential(private, 0037); err != nil || copied.Proof != first.Proof {
+		t.Fatalf("a private systemd credential copy was rejected: %v", err)
+	}
+	if err := os.Chmod(private, 0600); err != nil {
+		t.Fatal(err)
+	}
 	profile.Username = "another"
 	if err := SaveUbuntuProfile(dir, id, profile); err == nil {
 		t.Fatal("changed credentials were allowed to replace a VM's installation profile")
 	}
 	profile.PasswordHash = "plaintext password"
-	if _, err := profile.normalize(); err == nil {
+	if _, err := profile.Normalize(); err == nil {
 		t.Fatal("an unhashed password was accepted")
 	}
 }
@@ -135,7 +148,7 @@ func TestNativeUbuntuAutoinstall(t *testing.T) {
 	}
 	profile := UbuntuProfile{Hostname: "bbhyper-ubuntu", Username: "bbhyperqa",
 		Timezone: "Europe/Copenhagen", PasswordHash: strings.TrimSpace(string(hash))}
-	profile, err = profile.normalize()
+	profile, err = profile.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -96,11 +96,13 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.
 
 - Implementering — In development
-- Test — NoCloud-profil og værtsvalidering implementeret. Native Ubuntu-gæstetest etableret.
+- Test — Ubuntu-profil, webflow, sikker opbevaring og genoptagelse af installationsjob afprøvet. Den første KVM-prøve nåede Ubuntu-login.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kompatibelt image med cloud-init og understøttet datasource
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/7)
+- Verifikationsbevis — Chrome-prøve med management, PGlite og testagent genoptog installationsjobbet efter genstart af worker. Profilen forblev krypteret, gentagelser var idempotente, og oprydning blev først køsat ved testagentens verificerede kvittering.
+- Verifikationsbevis — Ubuntu 24.04.5 fra Canonicals signerede ISO nåede konsollogin fra QCOW2 med det angivne hostname. Den tidligere verifikationstjeneste sluttede, før konfigurationsfasen var færdig. Den seneste test kontrollerer rækkefølgen via systemd.
 
 **Acceptkriterier**
 

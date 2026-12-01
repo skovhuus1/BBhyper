@@ -37,6 +37,9 @@ func (l Linux) VerifyUbuntu(ctx context.Context, id string, _ UbuntuVerification
 	if phase == compute.UbuntuFailed {
 		return UbuntuResult{}, VMError{"vm_autoinstall_failed"}
 	}
+	if phase == compute.UbuntuGuestFailed {
+		return UbuntuResult{}, VMError{"vm_autoinstall_verification"}
+	}
 	if phase != compute.UbuntuVerified {
 		stopped, err := compute.UbuntuServiceFailed(ctx, id, phase)
 		if err != nil {

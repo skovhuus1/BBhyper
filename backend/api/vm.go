@@ -19,16 +19,19 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID string `json:"id"`
 		agent.VMRequest
-		CatalogImageID string `json:"catalogImageId,omitempty"`
-		KeepISO        bool   `json:"keepISO,omitempty"`
+		CatalogImageID string              `json:"catalogImageId,omitempty"`
+		KeepISO        bool                `json:"keepISO,omitempty"`
+		Autoinstall    *jobs.UbuntuOptions `json:"autoinstall,omitempty"`
 	}
-	if !decodeBody(w, r, &input, 4096) {
+	if !decodeBody(w, r, &input, 16*1024) {
 		return
 	}
 	var job jobs.Job
 	var err error
 	if input.CatalogImageID == "" {
-		if input.KeepISO {
+		if input.Autoinstall != nil {
+			err = jobs.ErrUbuntuProfile
+		} else if input.KeepISO {
 			err = jobs.ErrInvalid
 		} else {
 			job, err = s.jobs.SubmitVM(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest)
@@ -39,8 +42,14 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		images, lookupErr := s.osCatalog.Resolve(r.Context(), []string{input.CatalogImageID})
 		if lookupErr == nil {
 			image := images[input.CatalogImageID]
-			job, err = s.jobs.SubmitVMWithMedia(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest,
-				catalogISO(input.ID, image, 0, !input.KeepISO))
+			iso := catalogISO(input.ID, image, 0, !input.KeepISO)
+			if input.Autoinstall == nil {
+				job, err = s.jobs.SubmitVMWithMedia(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest, iso)
+			} else if image.Family != "ubuntu" || image.Series != "24.04" || image.Product != "Ubuntu Server" || image.Architecture != "amd64" {
+				err = jobs.ErrUbuntuProfile
+			} else {
+				job, err = s.jobs.SubmitUbuntuVM(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest, iso, *input.Autoinstall)
+			}
 		} else {
 			err = lookupErr
 		}
@@ -50,6 +59,10 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "catalog_image_missing", "The requested verified catalog image was not found.")
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_vm", "Check the VM name, CPU, memory, disk and ISO filename.")
+	case errors.Is(err, jobs.ErrUbuntuProfile):
+		writeError(w, http.StatusBadRequest, "vm_autoinstall_profile", "Check the Ubuntu Server profile and minimum hardware requirements.")
+	case errors.Is(err, jobs.ErrUbuntuUnavailable):
+		writeError(w, http.StatusConflict, "vm_autoinstall_unavailable", "The host does not support Ubuntu Autoinstall.")
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "host_not_found", "The host was not found.")
 	case errors.Is(err, jobs.ErrConflict):

@@ -3,7 +3,10 @@ package secrets
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 )
@@ -11,7 +14,8 @@ import (
 const formatVersion = 1
 
 type Vault struct {
-	aead cipher.AEAD
+	aead          cipher.AEAD
+	ubuntuSaltKey [sha256.Size]byte
 }
 
 func New(key []byte) (*Vault, error) {
@@ -26,7 +30,19 @@ func New(key []byte) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Vault{aead: aead}, nil
+	derive := hmac.New(sha256.New, key)
+	_, _ = derive.Write([]byte("bbhyper/ubuntu/password-salt/v1"))
+	vault := &Vault{aead: aead}
+	copy(vault.ubuntuSaltKey[:], derive.Sum(nil))
+	return vault, nil
+}
+
+// UbuntuPasswordSalt gives each operation a stable, unpredictable crypt salt.
+func (v *Vault) UbuntuPasswordSalt(jobID string) string {
+	tag := hmac.New(sha256.New, v.ubuntuSaltKey[:])
+	_, _ = tag.Write([]byte(jobID))
+	encoding := base64.NewEncoding("./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+	return encoding.EncodeToString(tag.Sum(nil)[:12])
 }
 
 func (v *Vault) Seal(recordID string, plaintext []byte) ([]byte, error) {

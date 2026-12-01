@@ -255,6 +255,7 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .error { color: var(--negative); background: var(--negative-bg); border: 1px solid var(--line); border-radius: .35rem; padding: .62rem .8rem; }
 .fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: .8rem; gap: .75rem 1rem; max-width: 58rem; }
 .fields .full { grid-column: 1/ -1; }
+.fields .field-note { margin: 0; color: var(--muted); font-size: .82rem; }
 .vm-heading-actions, .vm-form-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .vm-heading-actions { justify-content: flex-end; align-items: center; }
 .vm-form-actions { padding: .8rem; }

@@ -14,6 +14,8 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   const [iso, setISO] = useState("");
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [keepISO, setKeepISO] = useState(false);
+  const [start, setStart] = useState(false);
+  const [autoinstall, setAutoinstall] = useState(false);
   const [resources, setResources] = useState({vcpus: "2", memoryMiB: "2048", diskGiB: "20"});
   const overrides = useRef(new Set<keyof typeof resources>());
   const [error, setError] = useState<unknown>(null);
@@ -23,6 +25,9 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   const host = hosts.find(item => item.id === hostID);
   const catalogAvailable = Boolean(host?.capabilities.catalogVM);
   const selectedImage = images.find(image => iso === "catalog:" + image.id);
+  const ubuntuSupported = Boolean(host?.capabilities.ubuntuAutoinstall && selectedImage?.family === "ubuntu" &&
+    selectedImage.series === "24.04" && selectedImage.product === "Ubuntu Server");
+  const automatic = ubuntuSupported && autoinstall;
 
   useEffect(() => {
     if (!catalogAvailable) return;
@@ -45,6 +50,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   function chooseISO(value: string) {
     setISO(value);
     setKeepISO(false);
+    setAutoinstall(false);
     const image = images.find(item => value === "catalog:" + item.id);
     if (!image) return;
     setResources(previous => ({
@@ -52,6 +58,17 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
       memoryMiB: overrides.current.has("memoryMiB") ? previous.memoryMiB : String(image.resources.memoryMiB),
       diskGiB: overrides.current.has("diskGiB") ? previous.diskGiB : String(image.resources.diskGiB),
     }));
+  }
+
+  function chooseAutoinstall(enabled: boolean) {
+    setAutoinstall(enabled);
+    if (enabled) {
+      setResources(previous => ({
+        ...previous,
+        memoryMiB: String(Math.max(Number(previous.memoryMiB) || 0, 3072)),
+        diskGiB: String(Math.max(Number(previous.diskGiB) || 0, 12)),
+      }));
+    }
   }
 
   function editResource(key: keyof typeof resources, value: string) {
@@ -67,6 +84,17 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
       return;
     }
     const form = new FormData(event.currentTarget);
+    const profile = automatic && !pending.current ? {
+      hostname: String(form.get("hostname") ?? "").trim(),
+      username: String(form.get("username") ?? "").trim(),
+      password: String(form.get("guest-password") ?? "") || undefined,
+      sshKeys: String(form.get("ssh-keys") ?? "").split(/\r?\n/).map(key => key.trim()).filter(Boolean),
+      timezone: String(form.get("timezone") ?? "").trim(),
+    } : undefined;
+    if (profile && !profile.password && !profile.sshKeys.length) {
+      setError(new RequestError(400,"vm_autoinstall_profile"));
+      return;
+    }
     const request = pending.current ?? {
       id: crypto.randomUUID(),
       hostId: hostID,
@@ -75,10 +103,11 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         vcpus: Number(form.get("vcpus")),
         memoryMiB: Number(form.get("memory")),
         diskGiB: Number(form.get("disk")),
-        start: form.has("start"),
+        start: automatic || Boolean(host?.capabilities.kvmDevice && start),
         iso: selectedImage ? undefined : iso || undefined,
         catalogImageId: selectedImage?.id,
         keepISO: selectedImage && keepISO ? true : undefined,
+        autoinstall: profile,
       },
     };
     pending.current = request;
@@ -87,6 +116,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
     setError(null);
     try {
       const job = await api<Job>("/hosts/" + request.hostId + "/vms", "POST", { id: request.id, ...request.request }, csrf);
+      pending.current = null;
       onCreated(job.id);
     } catch (failure) {
       if (failure instanceof RequestError && failure.status < 500) pending.current = null;
@@ -112,8 +142,8 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         </select></label>
         <label>{t("VM-navn", "VM name")}<input name="name" required maxLength={160} /></label>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
-        <label>RAM (MiB)<input name="memory" type="number" min={1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
-        <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>
+        <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
+        <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={iso} onChange={event => chooseISO(event.target.value)}>
           <option value="">{t("Intet ISO", "No ISO")}</option>
           {host?.capabilities.isoMedia?.length ? <optgroup label={t("Lokale ISO-filer", "Local ISO files")}>
@@ -125,7 +155,20 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         </select></label>
         {selectedImage && <label className="vm-start full"><input name="keep-iso" type="checkbox" checked={keepISO} onChange={event => setKeepISO(event.target.checked)} />
           {t("Behold ISO’en permanent på værten", "Keep the ISO permanently on the host")}</label>}
-        <label className="vm-start full"><input name="start" type="checkbox" disabled={!host?.capabilities.kvmDevice} />
+        {ubuntuSupported && <label className="vm-start full"><input type="checkbox" checked={automatic} onChange={event => chooseAutoinstall(event.target.checked)} />
+          {t("Installér Ubuntu automatisk", "Install Ubuntu automatically")}</label>}
+        {automatic && <>
+          <label>{t("Gæstens hostname", "Guest hostname")}<input name="hostname" autoComplete="off" maxLength={63} required /></label>
+          <label>{t("Gæstens brugernavn", "Guest username")}<input name="username" autoComplete="off" maxLength={31} required /></label>
+          <label>{t("Tidszone", "Time zone")}<input name="timezone" defaultValue="Etc/UTC" maxLength={80} required /></label>
+          <label>{t("Gæstens adgangskode", "Guest password")}<input name="guest-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} /></label>
+          <label className="full">{t("Offentlige SSH-nøgler", "Public SSH keys")}
+            <textarea name="ssh-keys" rows={3} maxLength={9607} placeholder={t("Én nøgle pr. linje", "One key per line")} /></label>
+          <p className="field-note full">{t("Angiv en adgangskode på mindst 12 tegn eller en offentlig SSH-nøgle. Installationen kører offline.",
+            "Enter a password of at least 12 characters or a public SSH key. Installation runs offline.")}</p>
+        </>}
+        <label className="vm-start full"><input name="start" type="checkbox" checked={automatic || start}
+          disabled={automatic || !host?.capabilities.kvmDevice} onChange={event => setStart(event.target.checked)} />
           {t("Start VM’en efter oprettelse", "Start the VM after creation")}</label>
       </fieldset>
       {!host?.capabilities.kvmDevice && host && <p className="empty">{t("KVM er utilgængelig på denne vært. VM’en kan oprettes til senere opstart.", "KVM is unavailable on this host. You can create the VM and start it later.")}</p>}
@@ -211,6 +254,10 @@ const states: Record<string, [string, string]> = {
   stopped: ["Stoppet", "Stopped"], suspended: ["Sat på pause", "Paused"], stopping: ["Lukker ned", "Shutting down"],
   crashed: ["Styrtet", "Crashed"], unknown: ["Ukendt", "Unknown"],
   downloading: ["Henter ISO", "Downloading ISO"], creating: ["Opretter VM", "Creating VM"],
+  ubuntu_ready: ["Venter på installeren", "Waiting for installer"],
+  ubuntu_installing: ["Installerer Ubuntu", "Installing Ubuntu"],
+  ubuntu_booting: ["Starter fra systemdisken", "Starting from the system disk"],
+  ubuntu_verified: ["Første opstart verificeret", "First boot verified"],
   iso_cleanup_pending: ["Afventer ISO-oprydning", "Waiting for ISO cleanup"],
   iso_cache_released: ["Midlertidig ISO fjernet", "Temporary ISO removed"],
   iso_cache_retained: ["Midlertidig ISO bevaret", "Temporary ISO retained"],
@@ -222,6 +269,9 @@ function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
+  if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
+    return job.phase;
+  }
   if (job.status !== "running") return job.status;
   if (job.kind === "iso.download") return "downloading";
   if (job.kind === "vm.create-with-media" && job.phase) return job.phase;
@@ -230,6 +280,7 @@ function jobState(job: Job) {
 
 function jobLabel(job: Job, t: Translate) {
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
+  if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   return t("VM-oprettelse", "VM creation");
 }

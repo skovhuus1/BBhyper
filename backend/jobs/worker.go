@@ -74,7 +74,10 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		if err != nil {
 			return err
 		}
-		return event(ctx, tx, job.ID, "running", "")
+		if job.InstallationDeadline == nil {
+			return event(ctx, tx, job.ID, "running", "")
+		}
+		return nil
 	})
 	if err == nil && empty {
 		return Job{}, "", pgx.ErrNoRows
@@ -87,6 +90,12 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	record, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	var pending ubuntuPending
+	if errors.As(err, &pending) {
+		return s.deferUbuntu(record, job, lease, pending.phase)
+	}
 	status, reason := "completed", ""
 	if err != nil {
 		var retry bool
@@ -98,8 +107,6 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			status = "recovery_required"
 		}
 	}
-	record, stop := context.WithTimeout(ctx, 5*time.Second)
-	defer stop()
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,result=$5,
 			available_at=now()+make_interval(secs => attempts*3),
@@ -109,11 +116,20 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		if err != nil || change.RowsAffected() == 0 {
 			return err
 		}
+		ubuntuVerified := status == "completed" && job.Kind == CreateVMWithMedia && job.InstallationDeadline != nil
+		if ubuntuVerified {
+			if err := event(record, tx, job.ID, "ubuntu_verified", ""); err != nil {
+				return err
+			}
+		}
 		if err := event(record, tx, job.ID, status, reason); err != nil {
 			return err
 		}
 		if status == "completed" && job.Kind == FinishInstallation {
 			return queueISOCleanup(record, tx, job)
+		}
+		if ubuntuVerified {
+			return queueUbuntuISOCleanup(record, tx, job)
 		}
 		return nil
 	})
@@ -170,7 +186,8 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 	if err != nil {
 		return agent.VMResult{}, err
 	}
-	if request.Start && result.State != "running" && result.State != "suspended" {
+	if request.Start && result.State != "running" && result.State != "suspended" &&
+		(request.UbuntuProfile == nil || result.State != "starting") {
 		return agent.VMResult{}, agent.VMError{Code: "vm_result_unknown"}
 	}
 	return result, nil
@@ -202,7 +219,8 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
 			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable", "vm_autoinstall_pending":
 			return input.Code, false
-		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed", "vm_autoinstall_interrupted":
+		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",
+			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout":
 			return input.Code, false
 		case "host_busy", "vm_result_unknown":
 			return input.Code, true

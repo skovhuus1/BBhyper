@@ -123,7 +123,7 @@ func (s Snapshot) Validate() error {
 		}
 		switch r.UbuntuInstallPhase {
 		case "":
-		case compute.UbuntuReady, compute.UbuntuInstalling, compute.UbuntuBooting, compute.UbuntuVerified, compute.UbuntuFailed, "unknown":
+		case compute.UbuntuReady, compute.UbuntuInstalling, compute.UbuntuBooting, compute.UbuntuVerified, compute.UbuntuFailed, compute.UbuntuGuestFailed, "unknown":
 			if r.Kind != "vm" {
 				return ErrProtocol
 			}

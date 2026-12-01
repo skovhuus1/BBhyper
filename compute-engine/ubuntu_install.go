@@ -17,18 +17,20 @@ import (
 )
 
 const (
-	UbuntuReady      = "ready"
-	UbuntuInstalling = "installing"
-	UbuntuBooting    = "booting_installed_guest"
-	UbuntuVerified   = "verified"
-	UbuntuFailed     = "installer_failed"
+	UbuntuReady       = "ready"
+	UbuntuInstalling  = "installing"
+	UbuntuBooting     = "booting_installed_guest"
+	UbuntuVerified    = "verified"
+	UbuntuFailed      = "installer_failed"
+	UbuntuGuestFailed = "guest_verification_failed"
 
-	ubuntuAttempt = "ubuntu-install.attempt"
-	ubuntuInstall = "ubuntu-install.receipt"
-	ubuntuBoot    = "ubuntu-boot.receipt"
-	ubuntuFailure = "ubuntu-install.error"
-	ubuntuPort    = "org.bbhyper.install"
-	xorriso       = "/usr/bin/xorriso"
+	ubuntuAttempt     = "ubuntu-install.attempt"
+	ubuntuInstall     = "ubuntu-install.receipt"
+	ubuntuBoot        = "ubuntu-boot.receipt"
+	ubuntuFailure     = "ubuntu-install.error"
+	ubuntuBootFailure = "ubuntu-boot.error"
+	ubuntuPort        = "org.bbhyper.install"
+	xorriso           = "/usr/bin/xorriso"
 )
 
 // UbuntuInstallation reports receipts from the installer and the installed OS.
@@ -83,6 +85,10 @@ func ubuntuProgress(state, proof string) (string, error) {
 	installed, err := readUbuntuReceipt(state, ubuntuInstall, proof)
 	if err != nil || !installed {
 		return UbuntuInstalling, err
+	}
+	failed, err = readUbuntuReceipt(state, ubuntuBootFailure, proof)
+	if err != nil || failed {
+		return UbuntuGuestFailed, err
 	}
 	booted, err := readUbuntuReceipt(state, ubuntuBoot, proof)
 	if err != nil || !booted {
@@ -145,7 +151,7 @@ func launchUbuntu(ctx context.Context, d Definition, credential ubuntuCredential
 	if err != nil {
 		return err
 	}
-	if phase == UbuntuInstalling || phase == UbuntuFailed {
+	if phase == UbuntuInstalling || phase == UbuntuFailed || phase == UbuntuGuestFailed {
 		return errors.New("Ubuntu installation already attempted; keep the existing disk and inspect the installer")
 	}
 	disk := filepath.Join(state, "disk.qcow2")
@@ -291,6 +297,10 @@ func collectUbuntuReceipt(input io.Reader, state, receipt, proof string) error {
 			if receipt == ubuntuInstall {
 				return writeUbuntuReceipt(state, ubuntuFailure, proof)
 			}
+		case ubuntuBootFailure + " " + proof:
+			if receipt == ubuntuBoot {
+				return writeUbuntuReceipt(state, ubuntuBootFailure, proof)
+			}
 		}
 	}
 	if err := records.Err(); err != nil {
@@ -357,12 +367,17 @@ func ubuntuCloudConfig(credential ubuntuCredentialData) ([]byte, error) {
 
 func ubuntuLateCommand(credential ubuntuCredentialData) []string {
 	unit := "[Unit]\nDescription=Verify the installed BBHyper Ubuntu guest\n" +
+		"Wants=cloud-config.service\nAfter=cloud-config.service\n" +
 		"ConditionPathExists=!/var/lib/bbhyper-install-verified\n\n" +
-		"[Service]\nType=oneshot\nExecStart=/bin/sh /usr/lib/bbhyper-install-verify\n\n" +
+		"[Service]\nType=oneshot\nExecStart=/bin/sh /usr/lib/bbhyper-install-verify\n" +
+		"StandardOutput=journal+console\nStandardError=journal+console\n\n" +
 		"[Install]\nWantedBy=multi-user.target\n"
 	check := strings.NewReplacer("@hostname@", credential.Profile.Hostname, "@username@", credential.Profile.Username,
 		"@timezone@", credential.Profile.Timezone).Replace(ubuntuGuestCheck)
-	script := check + "\n" + ubuntuWriteReceipt(ubuntuBoot, credential.Proof) + "\ntouch /var/lib/bbhyper-install-verified\n"
+	reportFailure := "set -eu\nfailed() {\n" +
+		"printf 'BBHyper guest verification: %s\\n' \"$1\" >&2\n" +
+		ubuntuWriteReceipt(ubuntuBootFailure, credential.Proof) + "\nexit 1\n}\n"
+	script := reportFailure + check + "\n" + ubuntuWriteReceipt(ubuntuBoot, credential.Proof) + "\ntouch /var/lib/bbhyper-install-verified\n"
 	stage := "test -s /target/etc/os-release\n" +
 		"printf '%s' \"$1\" > /target/etc/systemd/system/bbhyper-install-verify.service\n" +
 		"printf '%s' \"$2\" > /target/usr/lib/bbhyper-install-verify\n" +
@@ -372,18 +387,18 @@ func ubuntuLateCommand(credential ubuntuCredentialData) []string {
 	return []string{"/bin/sh", "-eu", "-c", stage, "bbhyper", unit, script}
 }
 
-const ubuntuGuestCheck = `set -eu
-grep -qx 'ID=ubuntu' /etc/os-release
-test "$(hostname -s)" = '@hostname@'
-getent passwd '@username@' > /dev/null
-test "$(readlink -f /etc/localtime)" = "$(readlink -f '/usr/share/zoneinfo/@timezone@')"
+const ubuntuGuestCheck = `grep -qx 'ID=ubuntu' /etc/os-release || failed "unexpected OS"
+test "$(hostname -s)" = '@hostname@' || failed "hostname differs from profile"
+getent passwd '@username@' > /dev/null || failed "configured account was not found"
+test -e /etc/localtime && test -e '/usr/share/zoneinfo/@timezone@' || failed "time zone data is missing"
+test "$(readlink -f /etc/localtime)" = "$(readlink -f '/usr/share/zoneinfo/@timezone@')" || failed "time zone differs from profile"
 `
 
 func ubuntuWriteReceipt(state, proof string) string {
 	return `modprobe virtio_console
 attempt=0
 while ! test -c /dev/virtio-ports/org.bbhyper.install; do
-    test "$attempt" -lt 20 || exit 1
+    test "$attempt" -lt 20 || { printf '%s\n' 'BBHyper guest verification port unavailable' >&2; exit 1; }
     attempt=$((attempt + 1))
     sleep 1
 done

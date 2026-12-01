@@ -40,11 +40,29 @@ func queueISOCleanup(ctx context.Context, tx pgx.Tx, job Job) error {
 	if err != nil {
 		return err
 	}
+	return registerISOCleanup(ctx, tx, job.ID, request.VMID, ref)
+}
+
+func queueUbuntuISOCleanup(ctx context.Context, tx pgx.Tx, job Job) error {
+	if job.InstallationMedia == nil || !job.InstallationMedia.Verified {
+		return ErrConflict
+	}
+	if job.InstallationMedia.Policy != media.Temporary {
+		return nil
+	}
+	ref := media.CacheReference{ID: job.InstallationMedia.CacheID, SHA256: job.InstallationMedia.SHA256}
+	if !ref.Valid() {
+		return event(ctx, tx, job.ID, "iso_cache_retained", "")
+	}
+	return registerISOCleanup(ctx, tx, job.ID, job.ID, ref)
+}
+
+func registerISOCleanup(ctx context.Context, tx pgx.Tx, jobID, vmID string, ref media.CacheReference) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO iso_cleanup_candidates (job_id,vm_id,cache_id,sha256)
-		VALUES ($1,$2,$3,$4) ON CONFLICT (job_id) DO NOTHING`, job.ID, request.VMID, ref.ID, ref.SHA256); err != nil {
+		VALUES ($1,$2,$3,$4) ON CONFLICT (job_id) DO NOTHING`, jobID, vmID, ref.ID, ref.SHA256); err != nil {
 		return err
 	}
-	return event(ctx, tx, job.ID, "iso_cleanup_pending", "")
+	return event(ctx, tx, jobID, "iso_cleanup_pending", "")
 }
 
 func (s *Service) RunISOCleanup(ctx context.Context, log *slog.Logger) {

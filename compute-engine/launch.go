@@ -67,7 +67,8 @@ func Run(ctx context.Context, d Definition) error {
 		if credentials == "" {
 			return errors.New("systemd did not supply the Ubuntu installation credential")
 		}
-		profile, err := loadUbuntuCredential(filepath.Join(credentials, ubuntuCredential))
+		// In the private systemd directory the group-read bit can be the ACL mask for this unit's dynamic UID.
+		profile, err := readUbuntuCredential(filepath.Join(credentials, ubuntuCredential), 0037)
 		if err != nil {
 			return err
 		}

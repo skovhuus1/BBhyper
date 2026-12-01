@@ -83,7 +83,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
-		inventoryService.FinishInstallation, inventoryService.CleanupISO)
+		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu)
 	osCatalog, err := catalog.New(db)
 	if err != nil {
 		return err

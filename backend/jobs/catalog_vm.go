@@ -10,14 +10,31 @@ import (
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/compute-engine"
 )
 
 type CatalogVMRequest struct {
 	agent.VMRequest
 	Installation ISOPublicRequest `json:"installation"`
+	Autoinstall  bool             `json:"autoinstall,omitempty"`
 }
 
 func (s *Service) SubmitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput) (Job, error) {
+	return s.submitVMWithMedia(ctx, actor, host, id, vm, iso, nil)
+}
+
+func (s *Service) SubmitUbuntuVM(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput, options UbuntuOptions) (Job, error) {
+	if !agent.ValidID(id) || iso.Catalog == nil || iso.Catalog.Product != "Ubuntu Server" || !vm.Start {
+		return Job{}, ErrUbuntuProfile
+	}
+	profile, err := s.ubuntuProfile(ctx, id, options)
+	if err != nil {
+		return Job{}, err
+	}
+	return s.submitVMWithMedia(ctx, actor, host, id, vm, iso, &profile)
+}
+
+func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput, profile *compute.UbuntuProfile) (Job, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
 	if !agent.ValidID(host) || vm.ISO != "" || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
 		vm.UbuntuProfile != nil || vm.Definition(id).Validate() != nil || iso.Catalog == nil || !media.ValidChecksum(iso.SHA256) {
@@ -28,6 +45,13 @@ func (s *Service) SubmitVMWithMedia(ctx context.Context, actor auth.User, host, 
 		return Job{}, err
 	}
 	iso.Request = request
+	if profile != nil {
+		boot := vm
+		boot.ISO, boot.ISOSHA256, boot.UbuntuProfile = request.Name, request.SHA256, profile
+		if boot.Definition(id).Validate() != nil {
+			return Job{}, ErrUbuntuProfile
+		}
+	}
 	public, err := publicISORequest(iso)
 	if err != nil {
 		return Job{}, err
@@ -43,10 +67,25 @@ func (s *Service) SubmitVMWithMedia(ctx context.Context, actor auth.User, host, 
 		var created bool
 		var err error
 		job, created, err = enqueue(ctx, tx, actor, host, id, CreateVMWithMedia, CatalogVMRequest{
-			VMRequest: vm, Installation: public,
+			VMRequest: vm, Installation: public, Autoinstall: profile != nil,
 		})
 		if err != nil {
 			return err
+		}
+		if profile != nil {
+			if created {
+				var supported bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"ubuntuAutoinstall":true,"catalogVM":true}'
+					FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID).Scan(&supported); err != nil {
+					return err
+				}
+				if !supported {
+					return ErrUbuntuUnavailable
+				}
+			}
+			if err := s.saveUbuntuProfile(ctx, tx, job.ID, *profile, created); err != nil {
+				return err
+			}
 		}
 		return s.saveSource(ctx, tx, job.ID, iso.URL, created)
 	})
@@ -57,6 +96,9 @@ func (s *Service) createVMWithMedia(ctx context.Context, job Job, lease string) 
 	var request CatalogVMRequest
 	if err := json.Unmarshal(job.Request, &request); err != nil {
 		return agent.VMResult{}, err
+	}
+	if request.Autoinstall && job.InstallationDeadline != nil {
+		return s.verifyUbuntuInstall(ctx, job)
 	}
 	verified := job.InstallationMedia
 	if verified == nil {
@@ -81,7 +123,23 @@ func (s *Service) createVMWithMedia(ctx context.Context, job Job, lease string) 
 	vm := request.VMRequest
 	vm.ISO, vm.ISOSHA256, vm.ISOTemporary = verified.Name, verified.SHA256, verified.Policy == media.Temporary
 	vm.ISOCacheID = verified.CacheID
-	return s.provisionVM(ctx, job, vm)
+	if request.Autoinstall {
+		body, err := s.readUbuntuProfile(ctx, s.db, job.ID)
+		if err != nil {
+			return agent.VMResult{}, err
+		}
+		defer clear(body)
+		var profile compute.UbuntuProfile
+		if err := json.Unmarshal(body, &profile); err != nil {
+			return agent.VMResult{}, err
+		}
+		vm.UbuntuProfile = &profile
+	}
+	result, err := s.provisionVM(ctx, job, vm)
+	if err != nil || !request.Autoinstall {
+		return result, err
+	}
+	return agent.VMResult{}, ubuntuPending{phase: ubuntuReady}
 }
 
 func (s *Service) setInstallationPhase(ctx context.Context, id, lease, phase string, verified *media.Result) error {

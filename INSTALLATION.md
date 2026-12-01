@@ -48,6 +48,12 @@ Samme opgave henter eller genbruger den verificerede udgave, tilslutter ISO’en
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
 
+### Installér Ubuntu Server automatisk fra VM-guiden
+
+Vælg en Ubuntu Server 24.04 amd64-udgave fra kataloget på en vært med Autoinstall og KVM. Vælg **Installér Ubuntu automatisk**, og udfyld gæstens hostname, brugernavn og tidszone. Angiv en adgangskode på mindst 12 tegn eller offentlige SSH-nøgler. Installationen kræver mindst 3072 MiB RAM og 12 GiB disk og kører offline.
+
+**Opgaver** viser hentning, installation og første opstart fra systemdisken. Når gæsten har bekræftet profilen, kan BBHyper rydde sit midlertidige medie efter sidste aktive reference. Vælg **Behold ISO’en permanent på værten**, hvis ISO’en skal ligge i det blivende lager.
+
 ### Afslut en manuel gæsteinstallation
 
 Vælg VM’en i **Driftsoverblik**, og åbn **Afslut installation og frakobl ISO** i detaljepanelet. Bekræft, at operativsystemet er installeret, og vælg **Frakobl ISO**. Følg opgaven under **Opgaver**. Den indbyggede superadministrator har tilladelsen `vms.install.finish`.

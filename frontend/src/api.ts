@@ -26,6 +26,7 @@ export interface Host {
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
     catalogVM?: boolean;
+    ubuntuAutoinstall?: boolean;
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
@@ -71,6 +72,7 @@ export interface VMRequest {
   iso?: string;
   catalogImageId?: string;
   keepISO?: boolean;
+  autoinstall?: { hostname: string; username: string; timezone?: string; password?: string; sshKeys?: string[] };
   start: boolean;
 }
 
@@ -117,8 +119,8 @@ export interface ISOJob extends JobBase {
 
 export interface CatalogVMJob extends JobBase {
   kind: "vm.create-with-media";
-  request: VMRequest & { installation: ISORequest };
-  phase?: "downloading" | "creating";
+  request: Omit<VMRequest,"autoinstall"> & { installation: ISORequest; autoinstall?: boolean };
+  phase?: "downloading" | "creating" | "ubuntu_ready" | "ubuntu_installing" | "ubuntu_booting";
   installationMedia?: ISOResult;
   progress?: ISOProgress;
   result?: VMJob["result"];

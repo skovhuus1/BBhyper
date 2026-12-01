@@ -181,8 +181,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "NoCloud-profil og værtsvalidering implementeret. Native Ubuntu-gæstetest etableret.",
-      "validationEvidence": [],
+      "testStatus": "Ubuntu-profil, webflow, sikker opbevaring og genoptagelse af installationsjob afprøvet. Den første KVM-prøve nåede Ubuntu-login.",
+      "validationEvidence": [
+        "Chrome-prøve med management, PGlite og testagent genoptog installationsjobbet efter genstart af worker. Profilen forblev krypteret, gentagelser var idempotente, og oprydning blev først køsat ved testagentens verificerede kvittering.",
+        "Ubuntu 24.04.5 fra Canonicals signerede ISO nåede konsollogin fra QCOW2 med det angivne hostname. Den tidligere verifikationstjeneste sluttede, før konfigurationsfasen var færdig. Den seneste test kontrollerer rækkefølgen via systemd."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibelt image med cloud-init og understøttet datasource",
       "acceptanceCriteria": [

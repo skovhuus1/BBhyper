@@ -35,6 +35,12 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_iso_locked": return t("Gæsten har låst DVD-drevet. Frigiv drevet i gæsten, og prøv igen.", "The guest has locked the DVD drive. Release it in the guest and retry.");
     case "vm_iso_pin_unavailable": return t("Værten kunne ikke bekræfte bevaring af ISO’en. Kontrollér lageret.", "The host could not confirm that the ISO can be kept. Check storage.");
     case "vm_autoinstall_pending": return t("Ubuntu-installationen har endnu ingen bekræftelse fra den installerede gæst.", "Ubuntu installation has no confirmation from the installed guest yet.");
+    case "vm_autoinstall_profile": return t("Kontrollér Ubuntu-profilen. Angiv en adgangskode på mindst 12 tegn eller en offentlig SSH-nøgle.", "Check the Ubuntu profile. Provide a password of at least 12 characters or a public SSH key.");
+    case "vm_autoinstall_unavailable": return t("Den valgte vært understøtter ikke Ubuntu Autoinstall.", "The selected host does not support Ubuntu Autoinstall.");
+    case "vm_autoinstall_failed": return t("Ubuntu-installeren meldte fejl.", "The Ubuntu installer reported an error.");
+    case "vm_autoinstall_verification": return t("Den installerede gæst kunne ikke bekræfte den valgte profil.", "The installed guest could not verify the selected profile.");
+    case "vm_autoinstall_interrupted": return t("Ubuntu-installationen blev afbrudt. Gæstens systemdisk er bevaret.", "Ubuntu installation was interrupted. The guest disk was retained.");
+    case "vm_autoinstall_timeout": return t("Tidsgrænsen udløb, før den installerede gæst sendte sin kvittering.", "The deadline expired before the installed guest sent its receipt.");
     case "kvm_unavailable": return t("KVM er ikke tilgængelig på den valgte vært.", "KVM is unavailable on the selected host.");
     case "vm_start_failed": return t("VM’en blev oprettet, men værten kunne ikke starte den.", "The VM was created, but the host could not start it.");
     case "vm_result_unknown": return t("Værten kunne ikke bekræfte VM’ens tilstand. Kontrollér inventaret.", "The host could not verify the VM state. Check inventory.");

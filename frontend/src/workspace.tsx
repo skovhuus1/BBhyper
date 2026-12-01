@@ -438,6 +438,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     booting_installed_guest: ["Starter fra systemdisken", "Booting from the installed disk"],
     verified: ["Første opstart verificeret", "First boot verified"],
     installer_failed: ["Installationsfejl", "Installation failed"],
+    guest_verification_failed: ["Fejl ved verificering af gæsten", "Guest verification failed"],
   };
   const utilization: { label: string; value: number; capacity: number; text: string }[] = [];
   if (!resource.stale && resource.memoryBytes !== undefined && resource.totalMemory && resource.totalMemory > 0) {
@@ -455,7 +456,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
-      {resource.installationFinished && <><dt>{t("Installation", "Installation")}</dt>
+      {resource.installationFinished && !resource.ubuntuInstallPhase && <><dt>{t("Installation", "Installation")}</dt>
         <dd>{t("Bekræftet af administrator", "Confirmed by administrator")}</dd></>}
       {resource.ubuntuInstallPhase && <><dt>Ubuntu Autoinstall</dt>
         <dd>{t(...(ubuntuPhases[resource.ubuntuInstallPhase] ?? ["Ukendt", "Unknown"]))}</dd></>}

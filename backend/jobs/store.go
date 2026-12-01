@@ -22,22 +22,23 @@ var (
 )
 
 type Job struct {
-	ID                string          `json:"id"`
-	OrganizationID    string          `json:"-"`
-	ActorID           string          `json:"actorId"`
-	HostID            string          `json:"hostId"`
-	Kind              string          `json:"kind"`
-	Request           json.RawMessage `json:"request"`
-	Status            string          `json:"status"`
-	Result            json.RawMessage `json:"result,omitempty"`
-	Progress          *media.Progress `json:"progress,omitempty"`
-	Phase             string          `json:"phase,omitempty"`
-	InstallationMedia *media.Result   `json:"installationMedia,omitempty"`
-	ErrorCode         string          `json:"errorCode,omitempty"`
-	Attempts          int             `json:"attempts"`
-	CreatedAt         time.Time       `json:"createdAt"`
-	StartedAt         *time.Time      `json:"startedAt,omitempty"`
-	FinishedAt        *time.Time      `json:"finishedAt,omitempty"`
+	ID                   string          `json:"id"`
+	OrganizationID       string          `json:"-"`
+	ActorID              string          `json:"actorId"`
+	HostID               string          `json:"hostId"`
+	Kind                 string          `json:"kind"`
+	Request              json.RawMessage `json:"request"`
+	Status               string          `json:"status"`
+	Result               json.RawMessage `json:"result,omitempty"`
+	Progress             *media.Progress `json:"progress,omitempty"`
+	Phase                string          `json:"phase,omitempty"`
+	InstallationMedia    *media.Result   `json:"installationMedia,omitempty"`
+	InstallationDeadline *time.Time      `json:"-"`
+	ErrorCode            string          `json:"errorCode,omitempty"`
+	Attempts             int             `json:"attempts"`
+	CreatedAt            time.Time       `json:"createdAt"`
+	StartedAt            *time.Time      `json:"startedAt,omitempty"`
+	FinishedAt           *time.Time      `json:"finishedAt,omitempty"`
 }
 
 type Event struct {
@@ -58,6 +59,7 @@ type Service struct {
 	downloadISO        func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
 	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error)
 	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
+	verifyUbuntu       func(context.Context, string, string, string) (agent.UbuntuResult, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -65,9 +67,10 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	downloadISO func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error),
 	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error),
 	cleanupISO func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error),
+	verifyUbuntu func(context.Context, string, string, string) (agent.UbuntuResult, error),
 ) *Service {
 	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
-		finishInstallation: finishInstallation, cleanupISO: cleanupISO}
+		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu}
 }
 
 const (
@@ -78,11 +81,11 @@ const (
 )
 
 const columns = `id::text,organization_id::text,actor_id::text,host_id::text,kind,request,status,result,progress,error_code,
-	attempts,created_at,started_at,finished_at,phase,installation_media`
+	attempts,created_at,started_at,finished_at,phase,installation_media,installation_deadline`
 
 func (j *Job) destinations() []any {
 	return []any{&j.ID, &j.OrganizationID, &j.ActorID, &j.HostID, &j.Kind, &j.Request, &j.Status, &j.Result, &j.Progress,
-		&j.ErrorCode, &j.Attempts, &j.CreatedAt, &j.StartedAt, &j.FinishedAt, &j.Phase, &j.InstallationMedia}
+		&j.ErrorCode, &j.Attempts, &j.CreatedAt, &j.StartedAt, &j.FinishedAt, &j.Phase, &j.InstallationMedia, &j.InstallationDeadline}
 }
 
 func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id string, request agent.VMRequest) (Job, error) {

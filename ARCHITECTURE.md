@@ -36,6 +36,8 @@ Ubuntu Server 24.04 Autoinstall indlæser en privat profil fra systemd-credentia
 
 Værtsagenten kan oprette en Ubuntu-profil som privat credential, køsætte opstart i systemd og returnere installationsfasen via mTLS. Når kvitteringen fra den installerede gæst er verificeret, journalfører agenten mediets frigivelse i VM-definitionen. Inventaret indeholder kun fasen.
 
+VM-guiden sender Autoinstall-profilen til management via HTTPS. Management beregner adgangskodehash via OpenSSL og krypterer den normaliserede profil i en separat tabel, mens den offentlige opgave kun viser, at Autoinstall er valgt. Hvert statusopslag frigiver opgaveleasen og registrerer tidspunktet for næste opslag. Efter genstart kan en ny worker fortsætte fra PostgreSQL og registrere den verificerede afslutning og eventuel ISO-oprydning i samme transaktion. [OpenSSL passwd](https://docs.openssl.org/3.5/man1/openssl-passwd/)
+
 Appliance-bygget anvender Debian Installer og offline-filsystemet på det samme image. Systemd starter BBHypers services på det installerede system. Første oprettelse af en administrator registrerer den lokale node i samme databasetransaktion. Compose-installationen kan anvendes som isoleret udviklingsmiljø for management.
 
 Se [Master-MVP v1.0](docs/specifikation.md) for krav til klynge-, storage-, netværks-, download-, backup-, recovery- og opdateringsmotorerne.

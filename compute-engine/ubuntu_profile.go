@@ -40,9 +40,10 @@ var (
 	guestHostname   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 	guestUsername   = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
 	guestPassword   = regexp.MustCompile(`^\$6\$(?:rounds=[0-9]{4,8}\$)?[A-Za-z0-9./]{1,16}\$[A-Za-z0-9./]{86}$`)
+	guestTimezone   = regexp.MustCompile(`^[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*$`)
 )
 
-func (p UbuntuProfile) normalize() (UbuntuProfile, error) {
+func (p UbuntuProfile) Normalize() (UbuntuProfile, error) {
 	if !guestHostname.MatchString(p.Hostname) || !guestUsername.MatchString(p.Username) || p.Username == "root" {
 		return UbuntuProfile{}, errors.New("invalid guest hostname or username")
 	}
@@ -55,8 +56,7 @@ func (p UbuntuProfile) normalize() (UbuntuProfile, error) {
 	if p.Timezone == "" {
 		p.Timezone = "Etc/UTC"
 	}
-	if p.Timezone == "Local" || len(p.Timezone) > 80 || strings.ContainsAny(p.Timezone, " \t\r\n\\") ||
-		strings.HasPrefix(p.Timezone, "/") || strings.Contains(p.Timezone, "..") {
+	if p.Timezone == "Local" || len(p.Timezone) > 80 || !guestTimezone.MatchString(p.Timezone) {
 		return UbuntuProfile{}, errors.New("invalid guest time zone")
 	}
 	if _, err := time.LoadLocation(p.Timezone); err != nil {
@@ -96,7 +96,7 @@ func ReadUbuntuProfile(path string) (UbuntuProfile, error) {
 	if decoder.Decode(&profile) != nil || decoder.Decode(new(any)) != io.EOF {
 		return UbuntuProfile{}, errors.New("invalid Ubuntu profile JSON")
 	}
-	return profile.normalize()
+	return profile.Normalize()
 }
 
 // SaveUbuntuProfile publishes a private per-VM systemd credential.
@@ -104,7 +104,7 @@ func SaveUbuntuProfile(directory, id string, profile UbuntuProfile) error {
 	if !ValidID(id) {
 		return errors.New("invalid VM identifier")
 	}
-	profile, err := profile.normalize()
+	profile, err := profile.Normalize()
 	if err != nil {
 		return err
 	}
@@ -161,12 +161,16 @@ func publishUbuntuCredential(directory, path string, credential ubuntuCredential
 }
 
 func loadUbuntuCredential(path string) (ubuntuCredentialData, error) {
+	return readUbuntuCredential(path, 0077)
+}
+
+func readUbuntuCredential(path string, forbidden os.FileMode) (ubuntuCredentialData, error) {
 	var credential ubuntuCredentialData
 	info, err := os.Lstat(path)
 	if err != nil {
 		return credential, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > 16*1024 || info.Mode().Perm()&0077 != 0 {
+	if !info.Mode().IsRegular() || info.Size() > 16*1024 || info.Mode().Perm()&forbidden != 0 {
 		return credential, errors.New("invalid Ubuntu credential file")
 	}
 	file, err := os.Open(path)
@@ -180,6 +184,6 @@ func loadUbuntuCredential(path string) (ubuntuCredentialData, error) {
 		!ValidMediaDigest(credential.Proof) {
 		return ubuntuCredentialData{}, errors.New("invalid Ubuntu installation credential")
 	}
-	credential.Profile, err = credential.Profile.normalize()
+	credential.Profile, err = credential.Profile.Normalize()
 	return credential, err
 }

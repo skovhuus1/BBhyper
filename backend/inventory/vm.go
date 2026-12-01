@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/compute-engine"
 )
 
 func (s *Service) CreateVM(ctx context.Context, organizationID, hostID, id string, request agent.VMRequest) (agent.VMResult, error) {
@@ -36,6 +37,19 @@ func (s *Service) FinishInstallation(ctx context.Context, organizationID, hostID
 	}
 	s.refreshAfterOperation(ctx, organizationID, hostID)
 	return result, nil
+}
+
+func (s *Service) VerifyUbuntu(ctx context.Context, organizationID, hostID, id string) (agent.UbuntuResult, error) {
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
+	if err != nil {
+		return agent.UbuntuResult{}, err
+	}
+	defer client.Close()
+	result, err := client.VerifyUbuntu(ctx, expectedID, id)
+	if err == nil && result.Phase == compute.UbuntuVerified {
+		s.refreshAfterOperation(ctx, organizationID, hostID)
+	}
+	return result, err
 }
 
 type agentQueryer interface {

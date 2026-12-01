@@ -52,22 +52,35 @@ printf 'd-i passwd/user-password-crypted password %s\n' "$hash" >> "$work/overla
 unset hash
 (cd -- "$work/overlay" && printf '%s\n' "${overlay[@]}" | cpio --quiet -o -H newc | gzip -n) >> "$work/initrd"
 qemu-img create -f qcow2 "$work/empty-system.qcow2" 14G >/dev/null
+mkdir "$work/existing-storage-files"
+printf 'BBHyper existing storage preservation check\n' > "$work/existing-storage-files/existing-data"
+truncate -s 64M "$work/existing-storage.raw"
+mkfs.ext4 -q -F -d "$work/existing-storage-files" -L BBH_EXISTING "$work/existing-storage.raw"
+existing_storage_sha=$(sha256sum "$work/existing-storage.raw")
 
 acceleration=tcg
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
     acceleration=kvm
 fi
 common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -display none -monitor none -no-reboot
-    -drive "file=$work/empty-system.qcow2,if=virtio,format=qcow2")
+    -drive "file=$work/empty-system.qcow2,if=none,format=qcow2,id=systemdisk"
+    -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install-target,bootindex=1)
 if [[ $acceleration == kvm ]]; then
     common+=(-cpu host)
 fi
 
 if ! timeout 780 qemu-system-x86_64 "${common[@]}" -serial "file:$work/install.log" -cdrom "$image" \
+    -drive "file=$work/existing-storage.raw,if=none,format=raw,id=existingstorage" \
+    -device virtio-blk-pci,drive=existingstorage,serial=bbh-ci-existing-storage \
     -kernel "$kernel" -initrd "$work/initrd" -append 'auto=true priority=critical console=ttyS0,115200'; then
     tail -100 "$work/install.log" >&2
     exit 1
 fi
+if [[ $(sha256sum "$work/existing-storage.raw") != "$existing_storage_sha" ]]; then
+    echo 'The secondary disk changed during BBHyper installation.' >&2
+    exit 1
+fi
+echo 'BBHYPER_EXISTING_STORAGE_PRESERVED'
 
 qemu-system-x86_64 "${common[@]}" -serial "file:$work/installed.log" -boot c &
 pid=$!

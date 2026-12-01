@@ -46,6 +46,8 @@ chmod 0755 config/includes.chroot/usr/lib/bbhyper/bbhyper config/includes.chroot
 install -m 0755 "$root/host-os/prepare.hook.chroot" config/hooks/normal/0900-bbhyper.hook.chroot
 install -Dm0644 "$root/host-os/packages.list.chroot" config/package-lists/bbhyper.list.chroot
 install -Dm0644 "$root/installer/preseed.cfg" config/includes.installer/preseed.cfg
+install -Dm0644 "$root/installer/storage.templates" config/includes.installer/usr/share/bbhyper-installer/storage.templates
+install -Dm0755 "$root/installer/storage-preflight.sh" config/includes.installer/usr/lib/partman/init.d/15bbh_storage_preflight
 
 lb build
 
@@ -55,6 +57,21 @@ images=(*.iso)
 boot=$(xorriso -indev "${images[0]}" -report_el_torito plain 2>&1)
 grep -q 'BIOS' <<< "$boot"
 grep -q 'UEFI' <<< "$boot"
+xorriso -osirrox on -indev "${images[0]}" -extract /install/initrd.gz "$work/final-installer-initrd.gz"
+install -d "$work/installed-initrd-files"
+installer_hook=usr/lib/partman/init.d/15bbh_storage_preflight
+installer_templates=usr/share/bbhyper-installer/storage.templates
+(
+    cd -- "$work/installed-initrd-files"
+    gzip -dc "$work/final-installer-initrd.gz" |
+        cpio --extract --make-directories --no-absolute-filenames --quiet \
+            "$installer_hook" "./$installer_hook" "$installer_templates" "./$installer_templates"
+    if [[ ! -x $installer_hook ]] || ! cmp --silent "$installer_hook" "$root/installer/storage-preflight.sh" ||
+        ! cmp --silent "$installer_templates" "$root/installer/storage.templates"; then
+        printf 'The ISO installer initramfs does not contain the expected executable storage check and templates.\n' >&2
+        exit 1
+    fi
+)
 xorriso -osirrox on -indev "${images[0]}" -extract /live/filesystem.squashfs "$work/final-rootfs.squashfs"
 root_listing=$(LC_ALL=C unsquashfs -lln -max-depth 2 "$work/final-rootfs.squashfs")
 for path in / /etc /usr /usr/lib /usr/share; do

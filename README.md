@@ -4,6 +4,8 @@ BBHyper er en selvhostet virtualiseringsplatform baseret på Debian Stable, Linu
 
 ## Status på udviklingsgrenen
 
+Installationsguiden viser blandt andet firmwaretilstand, RAM, CPU-flag for hardwarevirtualisering og fundne diske før partitioneringen. Ved automatisk installation kontrollerer BBHyper de valgte diske og gør de øvrige fundne diske skrivebeskyttede i installatørens kernel. Disktjekket er afprøvet med to diske i QEMU før partitionering. [Installationsguide](INSTALLATION.md#afprøv-et-udviklingsimage) [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)
+
 Management har lokal administration, HTTPS, krypteret opbevaring af agentcredentials og organisationsbaseret adgangskontrol. Værtsagenten læser BBHyper-VM’er via QMP og opdager LXC og det lokale ISO-lager. Compute-motoren kan definere en VM, oprette dens QCOW2-disk og styre den gennem en lokal systemd-enhed. Udviklings-ISO'en er installeret offline på en tom QEMU-testdisk med KVM. På det installerede system er HTTPS, første login, lokal værtsregistrering og genstart af management verificeret. [Installationsguide](INSTALLATION.md) [Offline-installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46522396631)
 
 ISO-bygget kontrollerer ejer og rettigheder for rodmappen og de systemmapper, Redis og PostgreSQL bruger under opstart. Installationsprøven gentager kontrollen efter opstart på den nye disk. [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)

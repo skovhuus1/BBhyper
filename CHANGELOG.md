@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Installationsguiden viser hardwareoplysninger og registreret lager før partitioneringen. Ved automatisk installation kræver BBHyper et eksplicit diskvalg og gør de øvrige fundne diske skrivebeskyttede i installatøren.
 - **Fysiske diske** viser diskmodel, serienummer, identifikatorer, placering, RAID-medlemskab og SMART, når værten kan aflæse dem. Oversigten er tilgængelig for lager- og superadministratorer.
 - En forsinket kvittering fra værten kan afslutte et opdateringsjob, som er markeret til genforsøg eller gendannelse. Management kontrollerer værten, jobbet og planen.
 

@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 
+test "$(blockdev --getro /dev/disk/by-id/virtio-bbh-ci-existing-storage)" = 1
+
 cp /bbh-ci-test /target/usr/lib/bbhyper/bbh-ci-test
 chmod 0755 /target/usr/lib/bbhyper/bbh-ci-test
 cp /bbh-ci-guest.iso /target/usr/lib/bbhyper/bbh-ci-guest.iso

@@ -25,6 +25,8 @@ De lokale kommandoer bruger version `0.1.0`. Ved et versionsbundet build sætter
 
 Boot først i en disponibel test-VM med en tom systemdisk. Vælg **Start installer** i bootmenuen. Den tekstbaserede guide spørger om netværk, lokal konto og installationsdisk. Kontrollér diskvalget og partitionerne, før du bekræfter ændringerne. Se testresultaterne for udviklingsgrenen i [TESTING.md](TESTING.md).
 
+Udviklingsbyg med BBHypers disktjek viser en oversigt før partitioneringen. Den viser arkitektur, firmwaretilstand, RAM, antal netværksgrænseflader og det CPU-flag for hardwarevirtualisering, som Linux rapporterer. Diskoversigten viser tilgængelige diskidentiteter, kapacitet og registreret partitions- eller filsystemsignatur. En disk kan indeholde data i et format, som installatøren ikke kan genkende. [Linux CPU-flag](https://docs.kernel.org/6.8/arch/x86/cpuinfo.html)
+
 Ved første opstart på det installerede system vises management-adressen på den lokale konsol. Brug den lokale konto i installationsforløbet til at hente følgende filer med `sudo`.
 
 - `/var/lib/bbhyper/credentials/tls.crt` bruges til at verificere webpanelets forbindelse.
@@ -33,6 +35,12 @@ Ved første opstart på det installerede system vises management-adressen på de
 Den lokale vært registreres sammen med den første administrator. Management og agent identificerer hinanden med hver sit TLS-certifikat. Agentens lokale token overføres gennem systemd credentials.
 
 Management vælger IPv4-adressen på sin default route. En lokal administrator kan angive en fast adresse i `/etc/bbhyper/management-address` før opstart. Ændringer af management-adressen skal verificeres efter genstart.
+
+### Valg af diske ved automatisk installation
+
+Angiv installationsdiskene i `partman-auto/disk` i profilen. Foretræk stabile stier under `/dev/disk/by-id/`. Hvis profilen må geninstallere en disk med registreret lager, angiv dens stabile sti i `bbhyper-installer/overwrite-disks`. Begge felter tager en mellemrumsepareret liste.
+
+Installatøren kontrollerer måldiskene før partitioneringen og slår skrivebeskyttelse til på de øvrige fundne diske i installatørens kernel. Manglende mål, ukendte diskidentiteter og uoverensstemmelser stopper det automatiske forløb før partitioneringen. [Debian Installer-profiler](https://www.debian.org/releases/trixie/example-preseed.txt) [Linux-blokenheder](https://manpages.debian.org/trixie/util-linux/blockdev.8.en.html)
 
 ## Kontrollér en ny node
 

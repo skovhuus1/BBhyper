@@ -777,6 +777,8 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/49)
+- Verifikationsbevis — En QEMU-prøve med Debian Installer fra dev.81 og et separat initramfs-tillæg fandt systemdisken via en stabil enhedssti. Systemdisken forblev skrivbar, og den separate datadisk blev skrivebeskyttet før partitionering med uændret SHA-256. Byggets filkontrol accepterede et test-ISO med de forventede installerfiler og afviste en ændret skabelon.
+- Verifikationsbevis — BBHypers oversigt blev vist med installatørens cdebconf og simulerede systemoplysninger for UEFI og Legacy. En prøve med simulerede blokenheder genoptog en valgt disk med samme kernelidentitet og afviste ændret identitet eller eksisterende lager uden godkendelse. Et stabilt disk-ID autoriserede eksplicit geninstallation.
 - Verifikationsbevis — CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256.
 - Verifikationsbevis — CI 46522396631 installerede udviklings-ISO fra 8e4bc0a uden netværkskort på en tom QEMU-disk og verificerede HTTPS, lokal værtsregistrering og genstart af management.
 - Verifikationsbevis — Det installationstestede ISO fra 0.1.0-dev.81 blev delt og rekonstrueret byte for byte mod det signerede manifest. Samme prøve afviste en ændret del og samlede en separat signeret testfil over GitHubs grænse.

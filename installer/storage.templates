@@ -1,0 +1,27 @@
+Template: bbhyper-installer/storage-overview
+Type: note
+Description: BBHyper hardware and installation disks
+ Architecture ${ARCHITECTURE}, boot mode ${FIRMWARE} and RAM ${MEMORY}. Network interface count ${NETWORK_COUNT}. CPU virtualization flag ${VIRTUALIZATION}.
+ .
+ Confirm the installation disk in the next step. Disks with detected storage may contain existing workloads or backups. Review the disk identity before approving partition changes.
+ .
+ ${DISKS}
+Description-da.UTF-8: BBHyper-hardware og installationsdiske
+ Arkitektur ${ARCHITECTURE}, opstartstilstand ${FIRMWARE} og RAM ${MEMORY}. Antal netværksgrænseflader ${NETWORK_COUNT}. CPU-flag for hardwarevirtualisering ${VIRTUALIZATION}.
+ .
+ Bekræft installationsdisken i det næste trin. Diske med registreret lager kan indeholde eksisterende gæster eller sikkerhedskopier. Kontrollér diskens identitet, før du godkender ændringer af partitionerne.
+ .
+ ${DISKS}
+
+Template: bbhyper-installer/storage-rejected
+Type: error
+Description: BBHyper could not validate the automatic installation disks
+ ${REASON}
+ .
+ Set partman-auto/disk to the intended whole disks. Existing installations require the matching stable disk identifiers in bbhyper-installer/overwrite-disks.
+
+Template: bbhyper-installer/overwrite-disks
+Type: string
+Default:
+Description: Stable identifiers of existing installation disks approved for reinstallation
+ For internal use by automatic installation profiles.

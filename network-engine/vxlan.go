@@ -56,6 +56,7 @@ func (plan VXLANPlan) MatchesDesired(vlan uint16, desired *VXLAN) bool {
 type VXLANUnderlay struct {
 	Interface string `json:"interface"`
 	MTU       int    `json:"mtu"`
+	LinkDown  bool   `json:"linkDown,omitempty"`
 }
 
 func (u VXLANUnderlay) valid() bool {
@@ -79,7 +80,7 @@ func (p VXLANPreview) ValidUnderlay() bool {
 	if p.After == nil {
 		return p.Underlay == nil
 	}
-	return p.Underlay != nil && p.Underlay.valid() && p.Underlay.MTU >= p.After.underlayMTU()
+	return p.Underlay != nil && p.Underlay.valid() && !p.Underlay.LinkDown && p.Underlay.MTU >= p.After.underlayMTU()
 }
 
 const (
@@ -112,11 +113,11 @@ func (o VXLANObservation) Valid() bool {
 	}
 	switch o.State {
 	case VXLANReady:
-		return o.Underlay != nil && o.Underlay.MTU >= o.Binding.underlayMTU()
+		return o.Underlay != nil && !o.Underlay.LinkDown && o.Underlay.MTU >= o.Binding.underlayMTU()
 	case VXLANPortFault:
 		return o.Underlay == nil
 	case VXLANUnderlayFault:
-		return o.Underlay == nil || o.Underlay.MTU < o.Binding.underlayMTU()
+		return o.Underlay == nil || o.Underlay.LinkDown || o.Underlay.MTU < o.Binding.underlayMTU()
 	}
 	return false
 }

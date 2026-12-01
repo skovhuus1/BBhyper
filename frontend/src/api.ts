@@ -167,7 +167,7 @@ export interface VXLANEndpoint {
   generation: string;
   before: VXLANBinding | null;
   after: VXLANBinding | null;
-  underlay?: { interface: string; mtu: number };
+  underlay?: { interface: string; mtu: number; linkDown?: boolean };
 }
 
 export interface VXLANPair {
@@ -198,7 +198,7 @@ export interface VXLANHealthEndpoint extends VXLANHealthTarget {
     vlan: number;
     state: "absent" | "ready" | "port_fault" | "underlay_fault";
     binding?: VXLANBinding;
-    underlay?: { interface: string; mtu: number };
+    underlay?: { interface: string; mtu: number; linkDown?: boolean };
     rxPackets?: string;
     txPackets?: string;
   };

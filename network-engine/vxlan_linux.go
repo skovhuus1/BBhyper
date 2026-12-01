@@ -392,7 +392,7 @@ func vxlanRoute(ctx context.Context, binding VXLAN) (*VXLANUnderlay, error) {
 	if err != nil {
 		return nil, err
 	}
-	if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || iface.Name == Switch ||
+	if iface.Flags&net.FlagLoopback != 0 || iface.Name == Switch ||
 		strings.HasPrefix(iface.Name, "bbv") || strings.HasPrefix(iface.Name, "bbx") {
 		return nil, errors.New("provide a reachable VXLAN peer over an external underlay interface")
 	}
@@ -406,7 +406,11 @@ func vxlanRoute(ctx context.Context, binding VXLAN) (*VXLANUnderlay, error) {
 		}
 	}
 	required := binding.underlayMTU()
-	underlay := &VXLANUnderlay{Interface: iface.Name, MTU: mtu}
+	const usable = net.FlagUp | net.FlagRunning
+	underlay := &VXLANUnderlay{Interface: iface.Name, MTU: mtu, LinkDown: iface.Flags&usable != usable}
+	if underlay.LinkDown {
+		return underlay, fmt.Errorf("VXLAN underlay interface %s is operationally down", iface.Name)
+	}
 	if mtu < required {
 		return underlay, fmt.Errorf("VXLAN underlay MTU is %d on %s and must be at least %d for 1500-byte guests", mtu, iface.Name, required)
 	}

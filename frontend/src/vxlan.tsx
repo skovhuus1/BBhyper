@@ -165,7 +165,8 @@ function TunnelHealth({health, hosts, t}: {health: VXLANHealth; hosts: Host[]; t
       <tbody>{[health.first, health.second].map(end => <tr key={end.hostId}>
         <td>{hosts.find(host => host.id === end.hostId)?.name ?? end.hostId}</td>
         <td>{end.vlan} / {end.observation?.binding?.vni ?? "—"}</td>
-        <td>{end.observation ? states[end.observation.state] : t("Status utilgængelig", "Status unavailable")}</td>
+        <td>{end.observation?.underlay?.linkDown ? t("Transportlink nede", "Underlay link down") :
+          end.observation ? states[end.observation.state] : t("Status utilgængelig", "Status unavailable")}</td>
         <td>
           {end.observation?.underlay ? end.observation.underlay.interface + " · MTU " + end.observation.underlay.mtu : "—"}
           {end.observation?.binding && <small>{end.observation.binding.local} ↔ {end.observation.binding.peer}</small>}

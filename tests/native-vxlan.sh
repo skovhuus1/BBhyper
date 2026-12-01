@@ -196,6 +196,26 @@ on_node "$side_a" "$compute" network vxlan status --vlan 203 > "$scratch/observa
 grep -q '"state":"underlay_fault"' "$scratch/observation"
 grep -q '"mtu":1500' "$scratch/observation"
 ip -n "$side_a" link set dev bbh-underlay-a mtu 1600
+ip -n "$side_b" link set dev bbh-underlay-b down
+for ((attempt=0; attempt<12; attempt++)); do
+    on_node "$side_a" "$compute" network vxlan status --vlan 203 > "$scratch/observation"
+    if grep -q '"linkDown":true' "$scratch/observation"; then
+        break
+    fi
+    sleep .25
+done
+grep -q '"state":"underlay_fault"' "$scratch/observation"
+grep -q '"linkDown":true' "$scratch/observation"
+ip -n "$side_b" link set dev bbh-underlay-b up
+for ((attempt=0; attempt<12; attempt++)); do
+    on_node "$side_a" "$compute" network vxlan status --vlan 203 > "$scratch/observation"
+    if grep -q '"state":"ready"' "$scratch/observation"; then
+        break
+    fi
+    sleep .25
+done
+grep -q '"state":"ready"' "$scratch/observation"
+echo BBHYPER_VXLAN_LINK_STATE_OK
 
 on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/undo-a"
 on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/undo-b"

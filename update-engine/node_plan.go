@@ -153,42 +153,41 @@ func ParseInstalledVersion(data []byte) (string, error) {
 }
 
 func snapshotNodePackage(ctx context.Context, source *os.Root, expected Asset) (*os.File, error) {
-	if expected.Size > maxNodePackage {
-		return nil, errors.New("update archive exceeds the node package size limit")
-	}
-	file, info, err := openRegular(source, Package)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	if info.Size() != expected.Size {
-		return nil, errors.New("update package size differs from the signed manifest")
-	}
 	archive, err := os.CreateTemp("", ".bbhyper-node-package-*")
 	if err != nil {
 		return nil, err
 	}
-	verified := false
-	defer func() {
-		if !verified {
-			archive.Close()
-			os.Remove(archive.Name())
-		}
-	}()
+	if err := copyVerifiedNodePackage(ctx, source, expected, archive); err != nil {
+		archive.Close()
+		os.Remove(archive.Name())
+		return nil, err
+	}
+	return archive, nil
+}
+
+func copyVerifiedNodePackage(ctx context.Context, source *os.Root, expected Asset, archive *os.File) error {
+	if expected.Size > maxNodePackage {
+		return errors.New("update archive exceeds the node package size limit")
+	}
+	file, info, err := openRegular(source, Package)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if info.Size() != expected.Size {
+		return errors.New("update package size differs from the signed manifest")
+	}
 	hash := sha256.New()
 	reader := contextReader{ctx: ctx, reader: file}
 	count, err := io.Copy(io.MultiWriter(archive, hash), io.LimitReader(reader, expected.Size+1))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if count != expected.Size || hex.EncodeToString(hash.Sum(nil)) != expected.SHA256 {
-		return nil, errors.New("update package differs from the signed manifest")
+		return errors.New("update package differs from the signed manifest")
 	}
-	if _, err := archive.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	verified = true
-	return archive, nil
+	_, err = archive.Seek(0, io.SeekStart)
+	return err
 }
 
 func inspectNodeArchive(ctx context.Context, archive io.Reader, system *os.Root, target string, stage *os.Root) ([]NodeUpdateFile, error) {

@@ -77,6 +77,10 @@ func UpdateOfflineNode(ctx context.Context, system *os.Root, directory, planID, 
 }
 
 func lockOfflineNode(system *os.Root) (*os.File, error) {
+	return lockNodeRoot(system, true)
+}
+
+func lockNodeRoot(system *os.Root, offline bool) (*os.File, error) {
 	lock, err := system.Open(".")
 	if err != nil {
 		return nil, err
@@ -87,7 +91,7 @@ func lockOfflineNode(system *os.Root) (*os.File, error) {
 		lock.Close()
 		return nil, err
 	}
-	if os.SameFile(target, live) {
+	if offline && os.SameFile(target, live) {
 		lock.Close()
 		return nil, errors.New("select an offline system root; the running system cannot be updated here")
 	}

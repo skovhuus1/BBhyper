@@ -9,7 +9,8 @@ import (
 	"runtime"
 )
 
-const BootstrapCache = "/var/lib/bbhyper/bootstrap-cache"
+const bootstrapCachePath = "var/lib/bbhyper/bootstrap-cache"
+const BootstrapCache = "/" + bootstrapCachePath
 
 const MaxBootstrapKeys = 32
 

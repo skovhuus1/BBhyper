@@ -44,3 +44,31 @@ func offlineNodeUpdate(flags *flag.FlagSet, args []string, recoverFiles bool) er
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
+
+func installBootstrap(flags *flag.FlagSet, args []string) error {
+	root := flags.String("system-root", "/", "Root of the fresh Debian node")
+	id := flags.String("expect-manifest", "", "Approved release manifest SHA-256")
+	options := releaseTargetFlags(flags)
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if *root == "" || !update.ValidID(*id) || !update.ValidChannel(options.channel) {
+		return errors.New("provide the approved --expect-manifest and release channel")
+	}
+	keys, err := readReleaseKeys(options.keyPaths)
+	if err != nil {
+		return err
+	}
+	system, err := os.OpenRoot(*root)
+	if err != nil {
+		return err
+	}
+	defer system.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	result, err := update.InstallBootstrapApplication(ctx, system, *id, options.channel, keys)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}

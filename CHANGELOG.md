@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- En frisk Debian-node kan installere BBHypers signerede applikationsfiler fra sin lokale bootstrap-cache. En afbrudt installation kan fortsættes med samme manifest, og versionsfilen skrives til sidst.
 - En godkendt nodekontrol kan overføre den signerede BBHyper-pakke fra managementcachen via SSH. Noden genverificerer pakken og kan genbruge en allerede bekræftet kopi.
 - Værtstilslutning kan kontrollere en ny Debian-node via SSH med bekræftet værtsnøgle. Nodekontrollen gemmer inventar, kompatibilitetsvurdering og risici med revisionsspor.
 - GitHub-publiceringen bevarer de tre seneste publicerede releases. Kladder og Git-tags bevares.

@@ -48,7 +48,19 @@ Hent pakkens manifest-id fra **Opdateringer** eller importér udgivelsen i manag
 
 Åbn **Klargør installationspakke** i den gemte nodekontrol. Angiv manifest-id og kanal, godkend overførslen og indtast SSH-adgangsoplysningerne. Management forbinder til rapportens IP-adresse og SSH-fingeraftryk og gentager inventarkontrollen i samme forbindelse. Hvis rapportens inventar eller risici har ændret sig, kræver BBHyper en ny nodekontrol.
 
-Management sender sit eget verifikationsværktøj og de betroede offentlige signeringsnøgler via SSH. Noden kontrollerer Debian-udgave, arkitektur, signatur og SHA-256 og gemmer pakken i `/var/lib/bbhyper/bootstrap-cache/<manifest-id>`. Den gemte rapport viser kvitteringen. Et nyt forsøg genverificerer en allerede modtaget kopi og genbruger den, når den matcher. Klargøringen dækker BBHyper-applikationspakken. Installation af offline Linux-afhængigheder og applikationen, eventuel genstart og mTLS-tilslutning gennemføres i særskilte trin.
+Management sender sit eget verifikationsværktøj og de betroede offentlige signeringsnøgler via SSH. Noden kontrollerer Debian-udgave, arkitektur, signatur og SHA-256 og gemmer pakken i `/var/lib/bbhyper/bootstrap-cache/<manifest-id>`. Den gemte rapport viser kvitteringen. Et nyt forsøg genverificerer en allerede modtaget kopi og genbruger den, når den matcher.
+
+### Installér de signerede applikationsfiler
+
+Brug en betroet kopi af `bbhyper-release` fra managementinstallationen på den nye Debian 13-node. Kør kommandoen som root med det godkendte manifest-id, pakkens kanal og den betroede offentlige nøgle. Eksemplet viser en udviklingspakke.
+
+```bash
+sudo /sti/til/bbhyper-release install-bootstrap \
+  --expect-manifest "$MANIFEST_ID" --channel development \
+  --public-key /sti/til/bbhyper-release-trust.pem
+```
+
+Kommandoen genverificerer signaturen og pakkens SHA-256 før installation. Den afviser konflikt med en eksisterende applikationsfil og skriver versionsfilen efter de øvrige filer. Ved afbrydelse kan samme kommando fortsætte fra den private transaktion med det samme manifest. En gennemført installation genverificeres ved gentagelse. Installation af Linux-afhængigheder, aktivering af tjenester og mTLS-tilslutning til management er særskilte trin.
 
 ## Find og hent opdateringer fra webpanelet
 

@@ -10,3 +10,7 @@ import (
 func offlineNodeUpdate(*flag.FlagSet, []string, bool) error {
 	return errors.New("offline node installation requires Linux")
 }
+
+func installBootstrap(*flag.FlagSet, []string) error {
+	return errors.New("bootstrap application installation requires Linux")
+}

@@ -16,6 +16,10 @@ import (
 )
 
 func validateOfflineParent(system *os.Root, name string, create bool) error {
+	return validateNodeParent(system, name, create, true)
+}
+
+func validateNodeParent(system *os.Root, name string, create, offline bool) error {
 	directory := "."
 	for component := range strings.SplitSeq(path.Dir(name), "/") {
 		directory = path.Join(directory, component)
@@ -45,10 +49,12 @@ func validateOfflineParent(system *os.Root, name string, create bool) error {
 		if !info.IsDir() || uid != 0 || info.Mode().Perm()&0022 != 0 {
 			return fmt.Errorf("offline directory %q must be a root-owned directory without group or public write access", directory)
 		}
-		if live, err := os.Stat("/" + directory); err == nil && os.SameFile(info, live) {
-			return fmt.Errorf("offline directory %q refers to a running system directory", directory)
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		if offline {
+			if live, err := os.Stat("/" + directory); err == nil && os.SameFile(info, live) {
+				return fmt.Errorf("offline directory %q refers to a running system directory", directory)
+			} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 	}
 	return nil
@@ -271,6 +277,10 @@ func writeOfflineConstant(system *os.Root, name, data string, mode os.FileMode) 
 }
 
 func replaceOfflineFile(system *os.Root, name, temp string, input io.Reader, state NodeFileState) error {
+	return publishNodeFile(system, name, temp, input, state, true)
+}
+
+func publishNodeFile(system *os.Root, name, temp string, input io.Reader, state NodeFileState, replace bool) error {
 	file, err := system.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
@@ -280,8 +290,18 @@ func replaceOfflineFile(system *os.Root, name, temp string, input io.Reader, sta
 	if err := errors.Join(err, file.Close()); err != nil {
 		return fmt.Errorf("write offline file %q: %w", name, err)
 	}
-	if err := system.Rename(temp, name); err != nil {
+	if replace {
+		err = system.Rename(temp, name)
+	} else {
+		err = system.Link(temp, name)
+	}
+	if err != nil {
 		return err
+	}
+	if !replace {
+		if err := system.Remove(temp); err != nil {
+			return err
+		}
 	}
 	return syncNodeSubdirectory(system, path.Dir(name))
 }

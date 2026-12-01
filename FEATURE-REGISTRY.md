@@ -618,12 +618,13 @@ Kopiér virtuel netværkstrafik til autoriseret analyse.
 Valider VLAN, MTU, uplinks og netværksforbindelser.
 
 - Implementering — In development
-- Test — VXLAN-status, rute-MTU og pakketal verificeret i KVM. Migration og watchdog for management afventer.
+- Test — VXLAN-status, rute-MTU, transportlink og pakketal verificeret i KVM. Migration og watchdog for management afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/41)
 - Verifikationsbevis — CI 46561695221 viste aktive tunnelporte, pakketal og MTU-fejl på virkelige Open vSwitch-endepunkter før og efter rollback.
+- Verifikationsbevis — CI 46562070926 registrerede tab og genoprettelse af transportlinket mellem to Linux-netværksmiljøer.
 - Verifikationsbevis — En lokal Chrome-prøve af cfa2f36 viste status fra to HTTPS-testagenter og genoptog verifikation efter et simuleret rutesvigt.
 
 **Acceptkriterier**

@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,8 +139,8 @@ func CleanVMState(ctx context.Context, id string) error {
 		if power != "stopped" {
 			return ErrPowerState
 		}
-		if err := exec.CommandContext(ctx, "/usr/bin/systemctl", "clean", "--what=state", "bbhyper-vm@"+id+".service").Run(); err != nil {
-			return err
+		if output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "clean", "--what=state", "bbhyper-vm@"+id+".service").CombinedOutput(); err != nil {
+			return fmt.Errorf("clean VM state with systemd: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 	}
 	state, err = InspectVMState("/var/lib", id)

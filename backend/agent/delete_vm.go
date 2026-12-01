@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -124,6 +125,10 @@ func (l Linux) DeleteVM(ctx context.Context, id string, input VMDeleteInput) (VM
 		})
 		return err
 	})
+	var known VMError
+	if err != nil && !errors.As(err, &known) {
+		slog.Error("VM deletion failed", "vm", id, "error", err)
+	}
 	return result, err
 }
 

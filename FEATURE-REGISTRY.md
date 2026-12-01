@@ -717,6 +717,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — En disponibel Debian 13-VM importerede opdateringspakken fra 0.1.0-dev.81 offline med en midlertidig signeringsnøgle. Prøven verificerede genbrug og afviste ændrede pakkebytes og en ældre version.
 - Verifikationsbevis — På Debian 13 valgte GitHub-klienten en signeret udgivelse fra flere HTTPS-sider og gemte pakken i den lokale cache. Prøven verificerede kanalvalg, tokenafgrænsning, genbrug og oprydning efter afbrudt hentning.
 - Verifikationsbevis — En lokal Chrome-prøve med HTTPS og PGlite kontrollerede rolle og CSRF, opslag af en signeret udgivelse, annullering, afvisning af en ændret pakke, genforsøg og cachegenbrug via Update Center og Opgaver.
+- Verifikationsbevis — Det eksisterende test-ISO og opdateringspakken fra 0.1.0-dev.81 blev signeret og verificeret lokalt med en midlertidig nøgle. Genkørsel gav samme signatur, en forkert nøgle blev afvist, og pakkeimporten genkendte signaturen.
 
 **Acceptkriterier**
 

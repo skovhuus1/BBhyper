@@ -1,0 +1,144 @@
+name: Udgiv signeret BBHyper
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Udgivelseskanal
+        type: choice
+        options: [stable, beta, development]
+        required: true
+      release_notes:
+        description: Ændringer i denne version
+        type: string
+        required: true
+      known_limitations:
+        description: Kendte begrænsninger for denne version
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: bbh-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      commit: ${{ steps.source.outputs.commit }}
+      quality: ${{ steps.source.outputs.quality }}
+      installation: ${{ steps.source.outputs.installation }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        name: Kontrollér tag og beståede prøver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BBHYPER_CHANNEL: ${{ inputs.channel }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          KNOWN_LIMITATIONS: ${{ inputs.known_limitations }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_TYPE" = tag
+          [[ "$RELEASE_NOTES" =~ [^[:space:]] && "$KNOWN_LIMITATIONS" =~ [^[:space:]] ]]
+          commit=$(git rev-parse HEAD)
+          branch=$(bash packaging/check-release-ref.sh "$BBHYPER_CHANNEL" "$GITHUB_REF_NAME" "$commit")
+          for check in quality installation; do
+            url=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$check.yml/runs" \
+              -f head_sha="$commit" -f branch="$branch" -f event=push -f status=success -f per_page=1 \
+              --jq '.workflow_runs[0].html_url // empty')
+            if [[ -z "$url" ]]; then
+              echo "Missing a successful $check run for $commit on $branch." >&2
+              exit 1
+            fi
+            printf '%s=%s\n' "$check" "$url" >> "$GITHUB_OUTPUT"
+          done
+          printf 'version=%s\ncommit=%s\n' "${GITHUB_REF_NAME#v}" "$commit" >> "$GITHUB_OUTPUT"
+
+  test-release:
+    needs: release-source
+    uses: ./.github/workflows/native-iso.yml
+    with:
+      version: ${{ needs.release-source.outputs.version }}
+      channel: ${{ inputs.channel }}
+
+  publish:
+    needs: [release-source, test-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: bbh-release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      BBHYPER_VERSION: ${{ needs.release-source.outputs.version }}
+      BBHYPER_COMMIT: ${{ needs.release-source.outputs.commit }}
+      BBHYPER_CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.test-release.outputs.artifact-id }}
+          path: .bbhyper-build/approved
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Byg udgivelsesværktøjet
+        run: CGO_ENABLED=0 go build -trimpath -o .bbhyper-build/bbhyper-release ./backend/cmd/bbhyper-release
+      - name: Signér og verificér de testede filer
+        env:
+          BBHYPER_SIGNING_KEY: ${{ secrets.BBHYPER_RELEASE_SIGNING_KEY }}
+          BBHYPER_TRUST_KEY: ${{ vars.BBHYPER_RELEASE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$BBHYPER_SIGNING_KEY"
+          test -n "$BBHYPER_TRUST_KEY"
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf -- "$keys"' EXIT
+          printf '%s\n' "$BBHYPER_SIGNING_KEY" > "$keys/private.pem"
+          printf '%s\n' "$BBHYPER_TRUST_KEY" > "$keys/public.pem"
+          unset BBHYPER_SIGNING_KEY BBHYPER_TRUST_KEY
+          bash packaging/sign-release.sh .bbhyper-build/bbhyper-release .bbhyper-build/approved \
+            "$BBHYPER_VERSION" "$BBHYPER_CHANNEL" "$BBHYPER_COMMIT" "$keys/private.pem" "$keys/public.pem"
+      - name: Publicér den verificerede udgivelse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          KNOWN_LIMITATIONS: ${{ inputs.known_limitations }}
+          QUALITY_RUN: ${{ needs.release-source.outputs.quality }}
+          INSTALLATION_RUN: ${{ needs.release-source.outputs.installation }}
+          BBHYPER_TRUST_KEY: ${{ vars.BBHYPER_RELEASE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          notes="$work/notes.md"
+          printf '%s\n' "$BBHYPER_TRUST_KEY" > "$work/public.pem"
+          {
+            printf '## Ændringer\n\n%s\n\n' "$RELEASE_NOTES"
+            printf '## Kompatibilitet\n\n- Platform: Debian Stable (trixie), amd64\n'
+            printf -- '- Installationsmedie: hybrid-ISO med BIOS- og UEFI-bootposter\n'
+            printf -- '- Testet installation: tom virtuel disk under QEMU og KVM\n\n'
+            printf '## Beståede prøver\n\n- [Kodetest og sikkerhed](%s)\n- [Installation og driftsprøve](%s)\n' \
+              "$QUALITY_RUN" "$INSTALLATION_RUN"
+            printf -- '- [Offline-ISO, gæsteboot og pakkeintegritet](%s/%s/actions/runs/%s)\n\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf '## Kendte begrænsninger\n\n%s\n' "$KNOWN_LIMITATIONS"
+          } > "$notes"
+          python3 packaging/publish-github-release.py "$GITHUB_REPOSITORY" .bbhyper-build/approved \
+            "$GITHUB_REF_NAME" "$BBHYPER_COMMIT" "$BBHYPER_CHANNEL" "$notes" \
+            --release-tool .bbhyper-build/bbhyper-release --public-key "$work/public.pem"

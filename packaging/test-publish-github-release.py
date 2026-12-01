@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+
+import argparse
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+spec = importlib.util.spec_from_file_location("publish_release", Path(__file__).with_name("publish-github-release.py"))
+publisher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(publisher)
+
+COMMIT = "a" * 40
+REPO = "example/BBHyper"
+
+
+class FixtureGitHub:
+    def __init__(self):
+        self.tag_commit = COMMIT
+        self.release = None
+        self.assets = {}
+        self.interrupt_upload = False
+        self.uploads = []
+        self.publications = 0
+
+    def call(self, *args: str) -> str:
+        if args[0] == "api":
+            path = args[-1].removeprefix(f"repos/{REPO}/")
+            if path == "git/ref/tags/v1.1.0":
+                return json.dumps({"object": {"type": "tag", "sha": "c" * 40}})
+            if path == f"git/tags/{'c' * 40}":
+                return json.dumps({"object": {"type": "commit", "sha": self.tag_commit}})
+            if path == "releases?per_page=100":
+                return json.dumps([[self.release] if self.release else []])
+            if path == "releases/17/assets?per_page=100":
+                return json.dumps([list(self.assets.values())])
+            if path == "releases/17":
+                return json.dumps(self.release)
+        if args[:2] == ("release", "create"):
+            assert self.release is None and "--draft" in args and "--verify-tag" in args
+            notes = Path(args[args.index("--notes-file") + 1]).read_text(encoding="utf-8")
+            self.release = {"id": 17, "draft": True, "prerelease": False, "tag_name": "v1.1.0",
+                            "body": notes, "html_url": f"https://github.com/{REPO}/releases/tag/v1.1.0"}
+            return ""
+        if args[:2] == ("release", "upload"):
+            assert self.release["draft"] and "--clobber" not in args
+            paths = tuple(map(Path, args[5:]))
+            self.uploads.append(tuple(path.name for path in paths))
+            for path in paths:
+                assert path.name not in self.assets
+                data = path.read_bytes()
+                self.assets[path.name] = {"name": path.name, "state": "uploaded", "size": len(data),
+                                          "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+                if self.interrupt_upload:
+                    self.interrupt_upload = False
+                    raise subprocess.CalledProcessError(1, args)
+            return ""
+        if args[:2] == ("release", "edit"):
+            assert self.release["draft"] and "--draft=false" in args
+            assert set(self.assets) == set(publisher.ASSET_NAMES)
+            self.release["draft"] = False
+            self.publications += 1
+            return ""
+        raise AssertionError(f"Unexpected GitHub CLI call: {args}")
+
+
+class PublishTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        for name in publisher.ASSET_NAMES[:-1]:
+            (self.directory / name).write_bytes(f"fixture-{name}".encode())
+        manifest = {"version": "1.1.0", "commit": COMMIT, "channel": "stable"}
+        (self.directory / "release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        sums = "".join(
+            f"{hashlib.sha256((self.directory / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in publisher.ASSET_NAMES[:-1]
+        )
+        (self.directory / "SHA256SUMS").write_bytes(sums.encode())
+        notes = self.directory / "notes.md"
+        notes.write_text("Test release notes", encoding="utf-8")
+        self.args = argparse.Namespace(repository=REPO, directory=self.directory, notes=notes, tag="v1.1.0",
+                                       commit=COMMIT, channel="stable", public_key=Path("fixture.pem"),
+                                       release_tool=Path("bbhyper-release"))
+        self.github = FixtureGitHub()
+        self.addCleanup(patch.stopall)
+        patch.object(publisher, "gh", self.github.call).start()
+        self.verify = patch.object(publisher.subprocess, "run").start()
+
+    def test_interrupted_upload_resumes_before_publication(self):
+        self.github.interrupt_upload = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            publisher.update_release(self.args)
+        self.assertTrue(self.github.release["draft"])
+        self.assertEqual(len(self.github.assets), 1)
+        result = publisher.update_release(self.args)
+        self.assertEqual(result, self.github.release["html_url"])
+        self.assertEqual(self.github.uploads[1], publisher.ASSET_NAMES[1:])
+        self.assertEqual(publisher.update_release(self.args), result)
+        self.assertEqual(self.github.publications, 1)
+        self.assertEqual(len(self.github.uploads), 2)
+
+    def test_wrong_tag_is_rejected_before_creating_a_release(self):
+        self.github.tag_commit = "b" * 40
+        with self.assertRaisesRegex(ValueError, "remote release tag"):
+            publisher.update_release(self.args)
+        self.assertIsNone(self.github.release)
+
+    def test_bad_signature_is_rejected_before_upload(self):
+        self.verify.side_effect = subprocess.CalledProcessError(1, ["bbhyper-release", "verify"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            publisher.update_release(self.args)
+        self.assertIsNone(self.github.release)
+
+    def test_wrong_remote_digest_leaves_release_in_draft(self):
+        self.github.interrupt_upload = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            publisher.update_release(self.args)
+        self.github.assets[publisher.ASSET_NAMES[0]]["digest"] = "sha256:" + "f" * 64
+        with self.assertRaisesRegex(ValueError, "does not match the signed release"):
+            publisher.update_release(self.args)
+        self.assertTrue(self.github.release["draft"])
+        self.assertEqual(self.github.publications, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

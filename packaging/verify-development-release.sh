@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-if [[ $# != 3 ]]; then
-    echo "Usage: verify-development-release.sh APPLIANCE_DIR IMAGE_DIR VERSION" >&2
+if [[ $# != 3 && $# != 4 ]]; then
+    echo "Usage: verify-development-release.sh APPLIANCE_DIR IMAGE_DIR VERSION [CHANNEL]" >&2
     exit 2
 fi
 
@@ -11,6 +11,7 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 appliance=$(realpath -- "$1")
 output=$(realpath -- "$2")
 version=$3
+channel=${4:-development}
 release="$appliance/bbhyper-release"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -24,7 +25,7 @@ python3 "$root/packaging/sbom.py" --debian-manifest "$work/debian-packages" \
     --appliance "$appliance" --npm-lock "$root/frontend/package-lock.json" \
     --version "$version" > "$work/SBOM.json"
 install -m 0644 "$work/SBOM.json" "$output/SBOM.json"
-"$release" manifest --directory "$output" --version "$version" \
+"$release" manifest --directory "$output" --version "$version" --channel "$channel" \
     --commit "$(git -C "$root" rev-parse HEAD)" > "$work/release-manifest.json"
 openssl genpkey -algorithm ED25519 -out "$work/test-signing.pem"
 openssl pkey -in "$work/test-signing.pem" -pubout -out "$work/test-trust.pem"
@@ -39,7 +40,7 @@ install -m 0600 "$work/release-manifest.json" "$work/node-import/release-manifes
 install -m 0600 "$work/test.sig" "$work/node-import/release-manifest.sig"
 stage=(
     --directory "$work/node-import" --public-key "$work/test-trust.pem"
-    --cache "$work/update-cache" --channel development
+    --cache "$work/update-cache" --channel "$channel"
 )
 "$release" stage "${stage[@]}" --installed-version 0.0.0-0 > "$work/staged.json"
 "$release" stage "${stage[@]}" --installed-version 0.0.0-0 > "$work/reused.json"

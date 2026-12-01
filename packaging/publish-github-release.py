@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Publish a previously signed, checked BBHyper build as a GitHub Release."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from urllib.parse import quote
+
+ASSET_NAMES = (
+    "BBHyper-amd64.iso", "bbhyper-update-amd64.tar.zst", "SBOM.json",
+    "release-manifest.json", "release-manifest.sig", "SHA256SUMS",
+)
+GITHUB_ASSET_LIMIT = 2 * 1024**3
+
+
+def gh(*arguments: str) -> str:
+    return subprocess.check_output(["gh", *arguments], encoding="utf-8")
+
+
+def api(repository: str, resource: str, paginate: bool = False):
+    flags = ["--paginate", "--slurp"] if paginate else []
+    return json.loads(gh("api", *flags, f"repos/{repository}/{resource}"))
+
+
+def commit_at_tag(repository: str, tag: str) -> str:
+    ref = api(repository, f"git/ref/tags/{quote(tag, safe='')}")
+    target = ref["object"]
+    # Git permits annotated tags to point to other annotated tags.
+    seen = set()
+    while target["type"] == "tag":
+        sha = target["sha"]
+        if sha in seen or not re.fullmatch(r"[a-f0-9]{40}", sha):
+            raise ValueError("Invalid annotated release tag.")
+        seen.add(sha)
+        target = api(repository, f"git/tags/{sha}")["object"]
+    if target["type"] != "commit":
+        raise ValueError("The release tag does not reference a commit.")
+    return target["sha"]
+
+
+def local_assets(directory: Path) -> dict[str, tuple[int, str]]:
+    assets = {}
+    for name in ASSET_NAMES:
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Missing regular release file {name}.")
+        size = path.stat().st_size
+        if not 0 < size < GITHUB_ASSET_LIMIT:
+            raise ValueError(f"{name} must be nonempty and smaller than GitHub's 2 GiB per-file limit.")
+        with path.open("rb") as file:
+            assets[name] = (size, hashlib.file_digest(file, "sha256").hexdigest())
+    canonical = "".join(f"{assets[name][1]}  {name}\n" for name in ASSET_NAMES[:-1])
+    if (directory / "SHA256SUMS").read_text(encoding="ascii") != canonical:
+        raise ValueError("The final checksum list does not match the release files.")
+    return assets
+
+
+def lookup_release(repository: str, tag: str) -> dict | None:
+    pages = api(repository, "releases?per_page=100", paginate=True)
+    matches = [release for page in pages for release in page if release["tag_name"] == tag]
+    if len(matches) > 1:
+        raise ValueError("Multiple GitHub releases have this tag.")
+    return matches[0] if matches else None
+
+
+def verified_remote_assets(repository: str, release_id: int, expected: dict) -> set[str]:
+    pages = api(repository, f"releases/{release_id}/assets?per_page=100", paginate=True)
+    present = set()
+    for page in pages:
+        for asset in page:
+            name = asset["name"]
+            if name in present or name not in expected:
+                raise ValueError(f"Unexpected or duplicate GitHub asset {name!r}.")
+            size, digest = expected[name]
+            if asset["state"] != "uploaded" or asset["size"] != size or asset.get("digest") != f"sha256:{digest}":
+                raise ValueError(f"GitHub asset {name!r} does not match the signed release.")
+            present.add(name)
+    return present
+
+
+def update_release(args: argparse.Namespace) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repository):
+        raise ValueError("Expected a GitHub repository in owner/name form.")
+    if not re.fullmatch(r"v[0-9][A-Za-z0-9.+-]*", args.tag) or not re.fullmatch(r"[a-f0-9]{40}", args.commit):
+        raise ValueError("Invalid release tag or commit.")
+    assets = local_assets(args.directory)
+    subprocess.run([
+        os.fspath(args.release_tool.resolve()), "verify", "--directory", os.fspath(args.directory),
+        "--manifest", os.fspath(args.directory / "release-manifest.json"),
+        "--signature", os.fspath(args.directory / "release-manifest.sig"),
+        "--public-key", os.fspath(args.public_key),
+    ], check=True, stdout=subprocess.DEVNULL)
+    manifest = json.loads((args.directory / "release-manifest.json").read_bytes())
+    if (manifest["version"], manifest["channel"], manifest["commit"]) != (args.tag[1:], args.channel, args.commit):
+        raise ValueError("Release tag, channel or commit differs from the verified manifest.")
+    if commit_at_tag(args.repository, args.tag) != args.commit:
+        raise ValueError("The remote release tag does not point to the verified commit.")
+    prerelease = args.channel != "stable"
+    marker = f"<!-- BBHyper signed manifest {assets['release-manifest.json'][1]} -->"
+    release = lookup_release(args.repository, args.tag)
+    if release is None:
+        notes = args.notes.read_text(encoding="utf-8").strip()
+        if not notes:
+            raise ValueError("Release notes are required.")
+        with tempfile.TemporaryDirectory() as work:
+            body = Path(work) / "notes.md"
+            body.write_text(f"{notes}\n\n{marker}\n", encoding="utf-8")
+            gh("release", "create", args.tag, "--repo", args.repository, "--target", args.commit,
+               "--draft", "--verify-tag", f"--prerelease={str(prerelease).lower()}",
+               "--title", f"BBHyper {args.tag[1:]}", "--notes-file", os.fspath(body))
+        release = lookup_release(args.repository, args.tag)
+    if release is None or release["prerelease"] != prerelease or not (release["body"] or "").rstrip().endswith(marker):
+        raise ValueError("An existing release with this tag belongs to a different signed build.")
+
+    release_id = release["id"]
+    present = verified_remote_assets(args.repository, release_id, assets)
+    missing = [os.fspath((args.directory / name).resolve()) for name in assets if name not in present]
+    if missing and not release["draft"]:
+        raise ValueError("The published release is missing assets.")
+    if missing:
+        gh("release", "upload", args.tag, "--repo", args.repository, *missing)
+    if verified_remote_assets(args.repository, release_id, assets) != set(assets):
+        raise ValueError("GitHub has not confirmed the full release.")
+    if commit_at_tag(args.repository, args.tag) != args.commit:
+        raise ValueError("The remote release tag changed before publication.")
+    if release["draft"]:
+        gh("release", "edit", args.tag, "--repo", args.repository, "--draft=false")
+    published = api(args.repository, f"releases/{release_id}")
+    if (published["draft"] or published["tag_name"] != args.tag or published["prerelease"] != prerelease
+            or not (published["body"] or "").rstrip().endswith(marker)):
+        raise ValueError("GitHub has not confirmed publication of the expected release.")
+    return published["html_url"]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("repository")
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("tag")
+    parser.add_argument("commit")
+    parser.add_argument("channel", choices=("stable", "beta", "development"))
+    parser.add_argument("notes", type=Path)
+    parser.add_argument("--release-tool", type=Path, required=True)
+    parser.add_argument("--public-key", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        print(update_release(args))
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()

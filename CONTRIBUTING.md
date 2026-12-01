@@ -32,6 +32,16 @@ bbhyper-release verify --manifest release/release-manifest.json \
 
 En node kan verificere en separat opdateringspakke offline med `--artifact bbhyper-update-amd64.tar.zst`. Pakken kontrolleres mod det fulde signerede manifest med den samme betroede offentlige nøgle.
 
+### Publicér en signeret release
+
+Workflowet **Udgiv signeret BBHyper** køres manuelt fra et eksisterende SemVer-tag som `v0.2.0-beta.1`. Stable bruger en commit fra `main`. Beta og Development bruger en prerelease fra `development`. Kodetest og installationsprøve skal være bestået for samme commit, før workflowet bygger og tester det versionsbundne ISO og opdateringspakken.
+
+Konfigurér GitHub-miljøet `bbh-release` med `BBHYPER_RELEASE_SIGNING_KEY` som en Ed25519-privatnøgle i PKCS#8-PEM og `BBHYPER_RELEASE_PUBLIC_KEY` som den separate, betroede offentlige PEM-nøgle. Angiv godkendere og tilladte tags i miljøbeskyttelsen, når repositoryets GitHub-plan understøtter det. Både ændringer og kendte begrænsninger er påkrævet ved start af en udgivelse. [GitHub-miljøer og adgangsregler](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+Workflowet signerer manifestet efter de native tests. Det opretter en kladde, uploader ISO, opdateringspakke, manifest, signatur, SHA-256-liste og SBOM og kontrollerer filstørrelser og SHA-256 i GitHubs svar. En afbrudt upload kan genoptages med den allerede testede buildartefakt. Udgivelsen publiceres først, når alle filer matcher og tagget stadig peger på den testede commit. [GitHub Releases](https://cli.github.com/manual/gh_release_create)
+
+GitHub kræver, at hver releasefil er under 2 GiB. Workflowet afviser større enkeltfiler, indtil verificeret opsplitning og samling er understøttet. [GitHubs grænser for releasefiler](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
+
 ### Importér en signeret opdateringspakke offline
 
 Læg `bbhyper-update-amd64.tar.zst`, `release-manifest.json` og `release-manifest.sig` i en mappe på managementserveren. Hent den betroede offentlige nøgle gennem en separat kanal.

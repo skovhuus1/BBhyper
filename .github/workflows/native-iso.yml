@@ -4,6 +4,17 @@ on:
   push:
     branches: [main, development]
   pull_request:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      channel:
+        type: string
+        required: true
+    outputs:
+      artifact-id:
+        value: ${{ jobs.native-iso.outputs.artifact-id }}
 
 permissions:
   contents: read
@@ -13,13 +24,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
-      BBHYPER_VERSION: 0.1.0-dev.${{ github.run_number }}
+      BBHYPER_VERSION: ${{ inputs.version || format('0.1.0-dev.{0}', github.run_number) }}
+      BBHYPER_RELEASE_CHANNEL: ${{ inputs.channel || 'development' }}
+    outputs:
+      artifact-id: ${{ steps.image.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validér specifikation og kravregister
-        run: python3 scripts/sync-feature-registry.py --check
+        run: |
+          python3 scripts/sync-feature-registry.py --check
+          python3 packaging/test-publish-github-release.py
       - name: Byg BBHyper-binarier og webpanel
         run: >
           docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts
@@ -44,7 +60,7 @@ jobs:
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
       - name: Byg opdateringspakke og kontrollér releaseindhold
         run: |
-          bash packaging/verify-development-release.sh .bbhyper-build/appliance .bbhyper-build/image "$BBHYPER_VERSION"
+          bash packaging/verify-development-release.sh .bbhyper-build/appliance .bbhyper-build/image "$BBHYPER_VERSION" "$BBHYPER_RELEASE_CHANNEL"
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
       - name: Start det byggede system uden netværk
         run: sudo bash tests/iso_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso "$BBHYPER_VERSION"
@@ -57,10 +73,11 @@ jobs:
           sudo bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
           .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test
           .bbhyper-build/console-guest-debian.iso
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push'
+      - id: image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' || inputs.version != ''
         with:
-          name: BBHyper-amd64-development
+          name: ${{ inputs.version != '' && format('BBHyper-amd64-release-{0}', inputs.version) || 'BBHyper-amd64-development' }}
           path: .bbhyper-build/image/
           if-no-files-found: error
-          retention-days: 3
+          retention-days: ${{ inputs.version != '' && 14 || 3 }}

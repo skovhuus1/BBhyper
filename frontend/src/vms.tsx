@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type PortGroupJob, type Resource, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
+import { powerActionName } from "./vm-power";
 
 export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   hosts: Host[];
@@ -318,6 +319,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
+  if (job.kind === "vm.power") return powerActionName(job.request.action,t);
   return t("VM-oprettelse", "VM creation");
 }
 
@@ -325,8 +327,9 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, initialID, language, t, canManageVXLAN, csrf }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, csrf }: {
   hosts: Host[];
+  resources: Resource[];
   initialID: string;
   language: Language;
   t: Translate;
@@ -364,6 +367,11 @@ export function Jobs({ hosts, initialID, language, t, canManageVXLAN, csrf }: {
   }, [id]);
 
   const byID = new Map(hosts.map(host => [host.id, host.name]));
+  const vmNames = new Map(resources.filter(resource => resource.kind === "vm")
+    .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
+  const title = (job: Job) => job.kind === "vm.power"
+    ? vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId
+    : job.request.name;
   async function resume() {
     setResuming(true);
     setResumeFailure(null);
@@ -387,7 +395,7 @@ export function Jobs({ hosts, initialID, language, t, canManageVXLAN, csrf }: {
             <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
             <tbody>{rows?.map(job => <tr key={job.id} data-selected={id === job.id}>
               <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => {setID(job.id); setResumeFailure(null);}}>
-                <span><strong>{job.request.name}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
+                <span><strong>{title(job)}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
               </button></td>
               <td>{byID.get(job.hostId) ?? "—"}{job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
               <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
@@ -397,7 +405,10 @@ export function Jobs({ hosts, initialID, language, t, canManageVXLAN, csrf }: {
         {!rows?.length && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
-        <header className="section-heading"><h2>{detail.request.name}</h2></header>
+        <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {detail.kind === "vm.power" && <dl className="properties">
+          <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
+        </dl>}
         {detail.kind !== "iso.download" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>

@@ -32,6 +32,11 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 	}, nil
 }
 
+type NativeOperations struct {
+	PowerVM func(context.Context, string, PowerInput) (VMResult, error)
+	VXLAN   VXLANOperations
+}
+
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
 	createVM func(context.Context, string, VMRequest) (VMResult, error), importer *media.Downloader,
 	finishInstallation func(context.Context, string, FinishInstallationInput) (VMResult, error),
@@ -39,12 +44,16 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	planPortGroup func(context.Context, string, PortGroupChange) (PortGroupPlan, error),
 	applyPortGroup func(context.Context, string, PortGroupPlan) (PortGroupPlan, error),
 	openConsole func(context.Context, string, ConsoleKind) (net.Conn, error),
-	vxlan ...VXLANOperations,
+	native ...NativeOperations,
 ) (http.Handler, error) {
 	if !ValidToken(token) {
 		return nil, errors.New("agent requires a 32-byte base64url token")
 	}
 	tokenDigest := sha256.Sum256([]byte(token))
+	var operations NativeOperations
+	if len(native) > 0 {
+		operations = native[0]
+	}
 	mux := http.NewServeMux()
 	// Limit concurrent native reads even if the manager is restarted or has several replicas.
 	slots := make(chan struct{}, 2)
@@ -71,6 +80,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/vms/{id}", operationHandler(agentID, vmSlot, "invalid_vm", createVM,
 			func(id string, input VMRequest) bool { return input.Definition(id).Validate() == nil }))
 	}
+	if operations.PowerVM != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}/power", operationHandler(agentID, vmSlot, "invalid_vm_power", operations.PowerVM,
+			func(_ string, input PowerInput) bool { return input.Valid() }))
+	}
 	if finishInstallation != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/finish-installation", operationHandler(agentID, vmSlot, "invalid_installation", finishInstallation,
 			func(_ string, input FinishInstallationInput) bool { return input.Valid() }))
@@ -93,18 +106,18 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 			operationHandler(agentID, networkSlot, "invalid_port_group", applyPortGroup,
 				func(_ string, input PortGroupPlan) bool { return input.Valid() }))
 	}
-	if len(vxlan) > 0 && vxlan[0].Preview != nil && vxlan[0].Apply != nil {
+	if operations.VXLAN.Preview != nil && operations.VXLAN.Apply != nil {
 		mux.HandleFunc("PUT /v1/network/vxlan/{id}/preview",
-			operationHandler(agentID, networkSlot, "invalid_vxlan", vxlan[0].Preview,
+			operationHandler(agentID, networkSlot, "invalid_vxlan", operations.VXLAN.Preview,
 				func(_ string, input VXLANChange) bool { return input.Valid() }))
 		mux.HandleFunc("PUT /v1/network/vxlan/{id}",
-			operationHandler(agentID, networkSlot, "invalid_vxlan", vxlan[0].Apply,
+			operationHandler(agentID, networkSlot, "invalid_vxlan", operations.VXLAN.Apply,
 				func(_ string, input network.VXLANPlan) bool { return input.Valid() }))
 	}
-	if len(vxlan) > 0 && vxlan[0].Inspect != nil {
+	if operations.VXLAN.Inspect != nil {
 		statusSlots := make(chan struct{}, 2)
 		mux.HandleFunc("PUT /v1/network/vxlan/{id}/status",
-			operationHandler(agentID, statusSlots, "invalid_vxlan", vxlan[0].Inspect,
+			operationHandler(agentID, statusSlots, "invalid_vxlan", operations.VXLAN.Inspect,
 				func(_ string, input VXLANStatusRequest) bool { return input.Valid() }))
 	}
 	if importer != nil {

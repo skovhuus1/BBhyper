@@ -105,7 +105,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		var retry bool
 		reason, retry = failure(job.Kind, err)
 		status = "failed"
-		if retry && (job.Attempts < maxAttempts || (reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation))) {
+		allowBusyRetry := reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation ||
+			(job.Kind == PowerVM && time.Since(job.CreatedAt) < 2*time.Minute))
+		if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
 		} else if retry {
 			status = "recovery_required"
@@ -114,7 +116,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,result=$5,
 			available_at=now()+make_interval(secs => attempts*3),
-			attempts=CASE WHEN kind IN ('iso.download','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0) ELSE attempts END,
+			attempts=CASE WHEN kind IN ('iso.download','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
+				WHEN kind='vm.power' AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
+				ELSE attempts END,
 			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL
 			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
@@ -181,6 +185,13 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if job.Kind == ChangeVXLAN {
 		return s.changeVXLAN(ctx, job)
 	}
+	if job.Kind == PowerVM {
+		var input PowerRequest
+		if err := json.Unmarshal(job.Request, &input); err != nil {
+			return nil, err
+		}
+		return s.runPower(ctx, job, input)
+	}
 	var request agent.VMRequest
 	if err := json.Unmarshal(job.Request, &request); err != nil {
 		return nil, err
@@ -218,6 +229,9 @@ func unknownResult(kind string) string {
 	if kind == ChangeVXLAN {
 		return "vxlan_apply_unconfirmed"
 	}
+	if kind == PowerVM {
+		return "vm_power_unknown"
+	}
 	return "vm_result_unknown"
 }
 
@@ -243,9 +257,10 @@ func failure(kind string, err error) (code string, retry bool) {
 			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable", "vm_autoinstall_pending":
 			return input.Code, false
 		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",
-			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout":
+			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout",
+			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout":
 			return input.Code, false
-		case "host_busy", "vm_result_unknown":
+		case "host_busy", "vm_result_unknown", "vm_power_unknown":
 			return input.Code, true
 		case "vxlan_apply_unconfirmed", "vxlan_rollback_unconfirmed":
 			return input.Code, true

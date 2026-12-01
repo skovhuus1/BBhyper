@@ -25,6 +25,7 @@ type Capabilities struct {
 	CatalogVM            bool                `json:"catalogVM,omitempty"`
 	ISOImport            bool                `json:"isoImport,omitempty"`
 	VMCreate             bool                `json:"vmCreate,omitempty"`
+	VMPower              bool                `json:"vmPower,omitempty"`
 	PortGroups           []network.PortGroup `json:"portGroups,omitempty"`
 	PortGroupManagement  bool                `json:"portGroupManagement,omitempty"`
 	PortGroupLifecycle   bool                `json:"portGroupLifecycle,omitempty"`
@@ -56,6 +57,7 @@ type Resource struct {
 	ISOCanPin            bool            `json:"isoCanPin,omitempty"`
 	UbuntuInstallPhase   string          `json:"ubuntuInstallPhase,omitempty"`
 	NetworkVLAN          uint16          `json:"networkVlan,omitempty"`
+	Paused               bool            `json:"paused,omitempty"`
 	Metrics              *MetricCounters `json:"metrics,omitempty"`
 }
 
@@ -90,7 +92,7 @@ func (s Snapshot) Validate() error {
 		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMCreate && !s.Capabilities.QEMU.Available {
+	if (s.Capabilities.VMCreate || s.Capabilities.VMPower) && !s.Capabilities.QEMU.Available {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
@@ -140,6 +142,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.MemoryPressure != nil && (r.Kind != "host" || math.IsNaN(*r.MemoryPressure) || *r.MemoryPressure < 0 || *r.MemoryPressure > 100) {
+			return ErrProtocol
+		}
+		if r.Paused && (r.Kind != "vm" || r.Status != "suspended") {
 			return ErrProtocol
 		}
 		if (r.ISO != "" && (r.Kind != "vm" || !compute.ValidMediaName(r.ISO))) ||

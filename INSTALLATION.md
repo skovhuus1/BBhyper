@@ -128,6 +128,16 @@ På `/metrics` accepterer BBHyper kun et gyldigt Bearer-token til målingsekspor
 
 Ved rotation opretter du et nyt token, opdaterer Prometheus og kontrollerer målet. Vælg derefter **Tilbagekald** på det gamle token. Tilbagekaldelse påvirker det valgte målingstoken.
 
+## Styr virtuelle maskiner
+
+Vælg en VM i inventaret som superadministrator eller infrastrukturoperatør. Panelet viser handlingerne for den senest observerede tilstand. Værtsagenten kontrollerer tilstanden igen, før den udfører handlingen. Start bruger VM’ens egen systemd-tjeneste. Pause stopper de virtuelle CPU’er i hukommelsen, og **Fortsæt VM** genoptager dem.
+
+**Luk gæsten ned** sender et ACPI-signal. Gæsten skal behandle signalet, og opgaven afventer observeret nedlukning. **Genstart (hård)** bruger QMP’s resetfunktion, og **Gennemtving stop** stopper VM-processen via systemd. Panelet kræver bekræftelse for begge handlinger. [QEMU Machine Protocol](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)
+
+Det versionerede API tager imod `POST /api/v1/vms/{vm}/start`, `/shutdown`, `/pause`, `/resume`, `/reboot` og `/force-stop`. Brug samme VM-UUID for hver sti. Send et nyt UUID i JSON-feltet `id`, og send `"confirmed": true` ved hård genstart eller tvunget stop. Ved flere mulige værter kan du angive værten via `POST /api/v1/hosts/{host}/vms/{vm}/power` med `id` og `action`. Mutationer kræver login, samme origin og sessionens CSRF-token. Ved HTTP 202 peger `Location` på opgaven.
+
+Ved gentagelse af samme anmodning returnerer BBHyper den eksisterende opgave. Værtsagenten gemmer en kvittering på disk, før den ændrer en VM. Hvis en afbrydelse skjuler udfaldet, kontrollerer agenten tilstanden ved næste forsøg. En hård genstart, som QMP ikke har bekræftet, bliver markeret til manuel kontrol i **Opgaver**.
+
 ## Alarmer og notifikationer
 
 **Alarmer** viser tilstanden for værter uden kontakt og job, som er fejlet eller kræver manuel genoptagelse. Panelet samler gentagne observationer af samme åbne hændelse. Værter, der bliver tilgængelige igen, og job, der forlader fejltilstanden, flyttes til **Historik**. En superadministrator eller infrastrukturoperatør kan se og kvittere for alarmer.

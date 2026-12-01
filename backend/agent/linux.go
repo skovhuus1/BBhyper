@@ -63,6 +63,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		Resources:    []Resource{host},
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
+	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice
 	result.Capabilities.VMFinishInstallation = result.Capabilities.VMCreate
 	result.Capabilities.UbuntuAutoinstall = result.Capabilities.VMCreate && result.Capabilities.KVMDevice &&
 		compute.UbuntuToolReady() && directoryWritable(compute.UbuntuCredentialsDir)
@@ -194,6 +195,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			ISOCanPin:            machine.ISOCacheID != "",
 			UbuntuInstallPhase:   ubuntuPhase,
 			NetworkVLAN:          machine.NetworkVLAN,
+			Paused:               state.State == "paused",
 			Metrics:              metrics,
 		})
 	}

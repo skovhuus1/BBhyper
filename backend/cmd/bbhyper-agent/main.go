@@ -65,7 +65,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
 		media.NewDownloader(compute.MediaDir), provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
-		agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN})
+		agent.NativeOperations{PowerVM: provider.PowerVM,
+			VXLAN: agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}})
 	if err != nil {
 		return err
 	}

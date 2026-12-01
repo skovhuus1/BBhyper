@@ -76,6 +76,15 @@ wait_job() {
     cat "$output" >&2
     return 1
 }
+power_job() {
+    local guest=$1 action=$2 state=$3 operation
+    operation=$(< /proc/sys/kernel/random/uuid)
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "$(printf '{"id":"%s","confirmed":true}' "$operation")" \
+        "$origin/api/v1/vms/$guest/$action" > "$temp/power-accepted" || return 1
+    wait_job "$operation" "$temp/power-job" || return 1
+    grep -Fq "\"result\":{\"id\":\"$guest\",\"state\":\"$state\"}" "$temp/power-job"
+}
 wait_job "$vm" "$temp/job"
 grep -q "\"result\":{\"id\":\"$vm\",\"state\":\"$expected\"}" "$temp/job"
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-vm"
@@ -293,6 +302,11 @@ SQL
             BBHYPER_CI_CONSOLE_ORIGIN="$origin" BBHYPER_CI_CONSOLE_CERT="$credentials/tls.crt" \
             "$console_probe" -test.v -test.run '^TestInstalledGraphicalConsole$'; then
             echo BBHYPER_GRAPHICAL_CONSOLE_OK
+            if power_job "$graphical_vm" shutdown stopped; then
+                echo BBHYPER_VM_GRACEFUL_SHUTDOWN_OK
+            else
+                graphical_failure=1
+            fi
         else
             graphical_failure=1
         fi
@@ -505,8 +519,16 @@ if [[ $start == true ]]; then
         echo "Clean VM shutdown opened a crash alert" >&2
         exit 1
     fi
-    systemctl start "$test_unit"
+    power_job "$vm" start running
     wait_vm_running
+    power_job "$vm" pause suspended
+    /usr/lib/bbhyper/bbhyper-compute status "$vm" | grep -Fq '"status":"paused"'
+    power_job "$vm" resume running
+    power_job "$vm" reboot running
+    power_job "$vm" force-stop stopped
+    test "$(systemctl show -p ActiveState --value "$test_unit")" = inactive
+    power_job "$vm" start running
+    echo BBHYPER_VM_POWER_OK
     systemctl kill --kill-whom=main --signal=KILL "$test_unit"
     for ((waited=0; waited<12; waited++)); do
         if systemctl is-failed --quiet "$test_unit"; then break; fi
@@ -518,7 +540,7 @@ if [[ $start == true ]]; then
     incident=$(grep -o '{[^{}]*}' "$temp/crash-alerts" | grep -F '"kind":"vm.crashed"' |
         grep -F '"source":"CI VM"' | sed -n 's/^{"id":"\([0-9a-f-]*\)".*/\1/p')
     test "${#incident}" -eq 36
-    systemctl start "$test_unit"
+    power_job "$vm" start running
     wait_vm_running
     refresh_alarms
     request -b "$cookiejar" "$origin/api/v1/alerts?view=history" > "$temp/recovered-alerts"

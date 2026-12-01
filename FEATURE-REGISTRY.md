@@ -24,7 +24,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 Native virtualisering af Windows og Linux.
 
 - Implementering — In development
-- Test — Gæsteboot verificeret. En KVM-VM oprettet fra API’et fortsatte efter genstart af management.
+- Test — Native gæsteboot og overlevelse efter managementgenstart er verificeret. Seks VM-handlinger er afprøvet i Chrome med testagent. Den installerede power-prøve, redigering, sletning og Windows afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
 - Rolle — Infrastructure Operator
@@ -32,6 +32,8 @@ Native virtualisering af Windows og Linux.
 - Verifikationsbevis — CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.
 - Verifikationsbevis — CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.
 - Verifikationsbevis — CI 46529991347 oprettede og startede en VM via management på den offlineinstallerede vært og verificerede aktiv QMP-tilstand efter genstart af management.
+- Verifikationsbevis — En HTTPS-prøve i Chrome sendte start, nedlukning, pause, fortsættelse, hård genstart og tvunget stop gennem management og en testagent med rolle- og bekræftelseskontrol.
+- Verifikationsbevis — TestVMPowerQueue verificerede genbrug af opgave-id samt afvisning af en anden organisation og konkurrerende handlinger. Værtsagentens kvitteringsprøve afviste genafsendelse af et reset med ukendt udfald.
 
 **Acceptkriterier**
 

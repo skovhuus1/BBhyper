@@ -103,6 +103,21 @@ func TestNativeGraphicalGuest(t *testing.T) {
 		if strings.Contains(line, "BBHYPER_GRAPHICAL_VM_READY") {
 			verifyPrivateVNC(t, ctx, graphicalSocketForMonitor(filepath.Join(dir, "qmp.sock")))
 			t.Log("The Linux graphical probe booted with a keyboard and mouse.")
+			if os.Getenv("BBHYPER_TEST_GUEST_ACPI") == "1" {
+				if err := Apply(ctx, filepath.Join(dir, "qmp.sock"), "shutdown"); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case err := <-stopped:
+					stopped <- err
+					if err != nil {
+						t.Fatalf("guest power-off failed: %v", err)
+					}
+					t.Log("The Linux fixture shut down cleanly after the QMP ACPI signal.")
+				case <-ctx.Done():
+					t.Fatal("the graphical fixture did not shut down after the ACPI signal")
+				}
+			}
 			return
 		}
 		if len(recent) == 24 {
@@ -175,6 +190,12 @@ func testQEMULifecycle(t *testing.T, acceleration string, temporary bool) {
 		t.Fatal(err)
 	}
 	await("running")
+	if err := resetGuest(ctx, socket); err != nil {
+		t.Fatal(err)
+	}
+	await("running")
+	awaitGuestSerial(t, ctx, filepath.Join(dir, "serial.sock"))
+	t.Log("Received the QMP host reset event and read the boot probe again.")
 	path, err := machine.ISOFile(dir)
 	if err != nil {
 		t.Fatal(err)

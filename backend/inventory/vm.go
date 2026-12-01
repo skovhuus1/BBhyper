@@ -39,6 +39,17 @@ func (s *Service) FinishInstallation(ctx context.Context, organizationID, hostID
 	return result, nil
 }
 
+func (s *Service) PowerVM(ctx context.Context, organizationID, hostID, vmID string, input agent.PowerInput) (agent.VMResult, error) {
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
+	if err != nil {
+		return agent.VMResult{}, err
+	}
+	defer client.Close()
+	result, err := client.PowerVM(ctx, expectedID, vmID, input)
+	s.refreshAfterOperation(ctx, organizationID, hostID)
+	return result, err
+}
+
 func (s *Service) VerifyUbuntu(ctx context.Context, organizationID, hostID, id string) (agent.UbuntuResult, error) {
 	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {

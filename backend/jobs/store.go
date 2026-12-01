@@ -65,6 +65,12 @@ type Service struct {
 	applyPortGroup     func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
 	applyVXLAN         func(context.Context, string, string, string, network.VXLANPlan) error
 	inspectVXLAN       func(context.Context, string, string, string, uint16) (network.VXLANObservation, error)
+	powerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
+}
+
+type NativeWorkerOperations struct {
+	VXLAN   VXLANWorkerOperations
+	PowerVM func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -74,12 +80,13 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	cleanupISO func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error),
 	verifyUbuntu func(context.Context, string, string, string) (agent.UbuntuResult, error),
 	applyPortGroup func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error),
-	vxlan ...VXLANWorkerOperations,
+	native ...NativeWorkerOperations,
 ) *Service {
 	s := &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
 		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, applyPortGroup: applyPortGroup}
-	if len(vxlan) > 0 {
-		s.applyVXLAN, s.inspectVXLAN = vxlan[0].Apply, vxlan[0].Inspect
+	if len(native) > 0 {
+		s.applyVXLAN, s.inspectVXLAN = native[0].VXLAN.Apply, native[0].VXLAN.Inspect
+		s.powerVM = native[0].PowerVM
 	}
 	return s
 }

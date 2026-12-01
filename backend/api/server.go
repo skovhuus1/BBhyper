@@ -72,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
+	s.registerVMPower(mux)
 	for _, kind := range []agent.ConsoleKind{agent.SerialConsole, agent.GraphicalConsole} {
 		mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/"+string(kind), func(w http.ResponseWriter, r *http.Request) {
 			s.vmConsole(w, r, kind)

@@ -21,6 +21,7 @@ type reply struct {
 	ID     int             `json:"id"`
 	QMP    json.RawMessage `json:"QMP"`
 	Event  string          `json:"event"`
+	Data   json.RawMessage `json:"data"`
 	Result json.RawMessage `json:"return"`
 	Error  *struct {
 		Class string `json:"class"`
@@ -28,9 +29,11 @@ type reply struct {
 }
 
 type qmp struct {
-	request *json.Encoder
-	reply   *json.Decoder
-	nextID  int
+	request    *json.Encoder
+	reply      *json.Decoder
+	nextID     int
+	watchReset bool
+	sawReset   bool
 }
 
 func State(ctx context.Context, socket string) (Status, error) {
@@ -124,8 +127,8 @@ func (m *qmp) callWith(command string, arguments map[string]string, result any) 
 		return err
 	}
 	for {
-		var response reply
-		if err := m.reply.Decode(&response); err != nil {
+		response, err := m.readReply()
+		if err != nil {
 			return err
 		}
 		if response.Event != "" {
@@ -145,4 +148,18 @@ func (m *qmp) callWith(command string, arguments map[string]string, result any) 
 		}
 		return json.Unmarshal(response.Result, result)
 	}
+}
+
+func (m *qmp) readReply() (reply, error) {
+	var response reply
+	err := m.reply.Decode(&response)
+	if err == nil && m.watchReset && response.Event == "RESET" {
+		var event struct {
+			Guest *bool `json:"guest"`
+		}
+		if json.Unmarshal(response.Data, &event) == nil && event.Guest != nil && !*event.Guest {
+			m.sawReset = true
+		}
+	}
+	return response, err
 }

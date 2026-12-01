@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
 import { GuestNetworks } from "./network";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
+import { VMPower } from "./vm-power";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
@@ -29,7 +30,7 @@ const kinds = [
 
 const statusLabels: Record<string, [string, string]> = {
   reachable: ["Forbundet", "Reachable"], unreachable: ["Utilgængelig", "Unreachable"],
-  running: ["Kører", "Running"], stopped: ["Stoppet", "Stopped"], suspended: ["Suspenderet", "Suspended"],
+  running: ["Kører", "Running"], stopped: ["Stoppet", "Stopped"], suspended: ["Suspenderet", "Suspended"], paused: ["På pause", "Paused"],
   stopping: ["Lukker ned", "Shutting down"], crashed: ["Styrtet", "Crashed"],
   online: ["Online", "Online"], offline: ["Offline", "Offline"], unknown: ["Ukendt", "Unknown"],
   available: ["Tilgængeligt", "Available"], unavailable: ["Utilgængeligt", "Unavailable"],
@@ -50,7 +51,7 @@ function formatTime(value: string | null, language: Language, timeOnly = false) 
 }
 
 function statusOf(resource: Resource) {
-  return resource.stale ? "unknown" : resource.status;
+  return resource.stale ? "unknown" : resource.paused ? "paused" : resource.status;
 }
 
 function isActive(resource: Resource) {
@@ -95,6 +96,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canCreateVM = user.permissions.includes("vms.create");
+  const canPowerVM = user.permissions.includes("vms.power");
   const canManagePortGroups = user.permissions.includes("network.portgroups.manage");
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canOpenConsole = user.permissions.includes("vms.console");
@@ -117,6 +119,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [jobID, setJobID] = useState("");
   const [importHostID, setImportHostID] = useState("");
   const search = useRef<HTMLInputElement>(null);
+  const refreshPowerInventory = useCallback(() => {
+    void api<Inventory>("/inventory").then(setData, setFailure);
+  }, []);
 
   useEffect(() => {
     if (!canRead) return;
@@ -378,6 +383,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <ResourceDetails key={selected?.id} resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
+              powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
+                <VMPower vm={selected} csrf={csrf} t={t} onJob={showJob} onSettled={refreshPowerInventory} /> : null}
               installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
                 (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
                 byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
@@ -402,7 +409,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canAck={user.permissions.includes("notifications.ack")} canManage={user.permissions.includes("notifications.manage")}
               openResource={(id, resourceId) => chooseScope({ kind: "host", id }, resourceId)} openJob={showJob} />
           </Suspense> :
-          view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} canManageVXLAN={canManagePortGroups} csrf={csrf} /> :
+          view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t} canManageVXLAN={canManagePortGroups} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>
@@ -450,9 +457,10 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, canOpenConsole, canReadMetrics }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, canOpenConsole, canReadMetrics }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
+  powerAction?: ReactNode;
   canOpenConsole: boolean;
   canReadMetrics: boolean;
 }) {
@@ -488,6 +496,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       <div><small>{kindLabel(resource,t)}</small><h3>{resource.kind === "host" ? host?.name ?? resource.name : resource.name}</h3></div>
     </div>
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
+    {powerAction}
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
       {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}

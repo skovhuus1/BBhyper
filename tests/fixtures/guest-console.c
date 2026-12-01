@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <sys/ioctl.h>
+#include <sys/reboot.h>
 #include <unistd.h>
 
 int main(void)
@@ -31,7 +32,8 @@ int main(void)
             }
             bool has_key = (keys[KEY_A / 8] >> (KEY_A % 8)) & 1;
             bool has_button = (keys[BTN_LEFT / 8] >> (BTN_LEFT % 8)) & 1;
-            if (has_key || has_button) {
+            bool has_power = (keys[KEY_POWER / 8] >> (KEY_POWER % 8)) & 1;
+            if (has_key || has_button || has_power) {
                 keyboard |= has_key;
                 pointer |= has_button;
                 devices[count++] = (struct pollfd){.fd = fd, .events = POLLIN};
@@ -82,6 +84,11 @@ int main(void)
                     } else if (event.code == BTN_LEFT) {
                         received_input = true;
                         puts("BBHYPER_GRAPHICAL_MOUSE_OK");
+                    } else if (event.code == KEY_POWER) {
+                        if (reboot(RB_POWER_OFF) < 0) {
+                            perror("Could not power off the console test guest");
+                            return 1;
+                        }
                     }
                 }
             }

@@ -51,7 +51,7 @@ jobs:
       - name: Byg og afprøv grafisk gæst med appliance-kernen
         run: |
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest-debian.iso .bbhyper-build/image/BBHyper-amd64.iso
-          sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest-debian.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
+          sudo env BBHYPER_TEST_GUEST_ACPI=1 BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest-debian.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
       - name: Installér offline på en tom testdisk
         run: >-
           sudo bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso

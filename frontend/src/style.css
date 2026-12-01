@@ -229,7 +229,7 @@ tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--se
 .status i { width: .37rem; height: .37rem; border-radius: 50%; background: currentColor; }
 .status:is([data-state="online"],[data-state="reachable"],[data-state="running"],[data-state="available"]) { color: var(--positive); background: var(--positive-bg); }
 .status:is([data-state="offline"],[data-state="unreachable"],[data-state="unavailable"]) { color: var(--negative); background: var(--negative-bg); }
-.status[data-state="suspended"] { color: var(--warning); background: var(--warning-bg); }
+.status:is([data-state="paused"],[data-state="suspended"]) { color: var(--warning); background: var(--warning-bg); }
 .detail { position: sticky; top: 4.65rem; }
 .detail-object { display: flex; align-items: center; gap: .56rem; padding: .7rem .8rem .34rem; min-width: 0; }
 .detail-object h3 { font-size: .97rem; line-height: 1.24; overflow-wrap: anywhere; }
@@ -315,6 +315,10 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .surface > .notification-actions { padding: .7rem .8rem; }
 .surface > .table-scroll { overflow-x: auto; }
 .installation-confirmation { display: grid; gap: .55rem; }
+.vm-power-controls { display: grid; gap: .55rem; padding: 0 .85rem .65rem; }
+.vm-power-controls:empty { display: none; }
+.vm-power-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.vm-power-actions [role="status"], .vm-power-controls .installation-confirmation p { color: var(--muted); font-size: .79rem; }
 .installation-confirmation label { display: flex; align-items: flex-start; gap: .45rem; font-size: .78rem; line-height: 1.45; }
 .installation-confirmation input { width: auto; margin: .15rem 0 0; }
 .installation-confirmation .primary, .installation-confirmation .secondary { width: auto; font-size: .78rem; min-height: 1.94rem; }

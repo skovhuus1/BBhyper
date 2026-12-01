@@ -57,6 +57,14 @@ export function errorText(error: unknown, t: Translate) {
     case "vxlan_monitoring_required": return t("Begge værtsagenter skal understøtte VXLAN-status.", "Both host agents need to support VXLAN status.");
     case "invalid_installation": return t("Kontrollér VM’ens ISO, og bekræft at installationen er færdig.", "Check the VM’s ISO and confirm the installation is complete.");
     case "vm_not_found": return t("VM’en blev ikke fundet på værten.", "The VM was not found on the host.");
+    case "invalid_vm_power": return t("Kontrollér VM-handlingen og den krævede bekræftelse.", "Check the VM action and its required confirmation.");
+    case "vm_power_busy": return t("VM’en har allerede en aktiv opgave.", "The VM already has an active job.");
+    case "vm_power_unavailable": return t("Værten kan ikke udføre VM-handlingen.", "The host cannot perform the VM action.");
+    case "vm_power_ambiguous": return t("Vælg en bestemt vært for VM’en.", "Select a specific host for the VM.");
+    case "vm_power_state": return t("VM’ens aktuelle tilstand tillader ikke den valgte handling.", "The VM’s current state does not allow this action.");
+    case "vm_power_conflict": return t("Opgavens id er allerede knyttet til en anden VM-handling.", "The operation ID is already bound to another VM action.");
+    case "vm_power_unknown": return t("Resultatet kunne ikke bekræftes. Kontrollér VM’ens aktuelle tilstand.", "The result could not be confirmed. Check the VM’s current state.");
+    case "vm_shutdown_timeout": return t("Gæsten lukkede ikke ned inden tidsgrænsen.", "The guest did not shut down before the deadline.");
     case "vm_iso_changed": return t("VM’ens installationsmedie er ændret. Opdatér inventaret.", "The VM’s installation medium has changed. Refresh the inventory.");
     case "vm_iso_locked": return t("Gæsten har låst DVD-drevet. Frigiv drevet i gæsten, og prøv igen.", "The guest has locked the DVD drive. Release it in the guest and retry.");
     case "vm_iso_pin_unavailable": return t("Værten kunne ikke bekræfte bevaring af ISO’en. Kontrollér lageret.", "The host could not confirm that the ISO can be kept. Check storage.");

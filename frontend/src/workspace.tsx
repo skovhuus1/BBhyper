@@ -379,7 +379,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "media" && canImport ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoImport)}
             initialHost={importHostID} csrf={csrf} t={t} onQueued={showJob} /> :
-          view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} /> :
+          view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} canManageVXLAN={canManagePortGroups} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>

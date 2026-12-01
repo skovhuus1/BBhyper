@@ -67,6 +67,10 @@ Brug VLAN 2–4094 til egne portgrupper. To gæster på samme vært og portgrupp
 
 Opret en portgruppe på hver vært. Vælg et fælles VNI mellem 1 og 16777215 og et dedikeret, betroet transportnet med unicast-adresser. Brug UDP-port 4789 mellem de to endepunkter. Gæster med MTU 1500 kræver en transportvej med mindst 1550 byte over IPv4 eller 1570 byte over IPv6.
 
+I **Gæstenetværk** vælger du begge værter, deres portgrupper, transportadresser og VNI under **VXLAN mellem værter**. Vælg **Forhåndsvis VXLAN** for at se begge lokale ruter og MTU, og bekræft derefter forbindelsen. I **Opgaver** kan du følge begge ender. Ved en ubekræftet tilstand kan du genoptage samme opgave. Brug handlingen **Fjern VXLAN-forbindelse** med de to portgrupper for at forhåndsvise en fjernelse.
+
+Værtskonsollen kan anvende en plan for et enkelt tunnelendepunkt.
+
 Forhåndsvis forbindelsen på den første vært. Kommandoen viser den aktuelle og den planlagte tilstand samt den validerede lokale rute og MTU.
 
 ```bash

@@ -69,6 +69,8 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.PortGroups, _ = network.Groups(network.GroupsDir)
 			result.Capabilities.PortGroupManagement = len(result.Capabilities.PortGroups) > 0 && directoryWritable(network.GroupsDir)
 			result.Capabilities.PortGroupLifecycle = result.Capabilities.PortGroupManagement
+			_, module := os.Stat("/sys/module/vxlan")
+			result.Capabilities.VXLANManagement = result.Capabilities.PortGroupLifecycle && module == nil
 		}
 	}
 	result.Resources = append(result.Resources, qemu.resources...)

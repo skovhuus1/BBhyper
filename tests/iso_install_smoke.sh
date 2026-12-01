@@ -66,6 +66,8 @@ for ((waited=0; waited<240; waited+=2)); do
         echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment, VM creation and restart checks."
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"
+        grep -F 'BBHYPER_PORT_GROUP_LIFECYCLE_API_OK' "$work/installed.log"
+        grep -F 'BBHYPER_VXLAN_AGENT_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         if [[ -n $cache_probe ]]; then
             grep -F 'BBHYPER_ISO_CACHE_CLEANUP_OK' "$work/installed.log"

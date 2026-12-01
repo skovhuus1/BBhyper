@@ -261,6 +261,7 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-form-actions { padding: .8rem; }
 .vm-fields { border: 0; margin: 0; min-width: 0; }
 .vm-fields select { width: 100%; }
+.vxlan-endpoint { display: grid; align-content: start; gap: .75rem; min-width: 0; }
 .vm-start { display: flex; flex-direction: row; align-items: center; gap: .45rem; }
 .vm-start input { width: auto; }
 .job-events { display: grid; gap: .75rem; margin: 0; padding: 1rem 1rem 1rem 2rem; }

@@ -96,6 +96,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	if errors.As(err, &pending) {
 		return s.deferUbuntu(record, job, lease, pending.phase)
 	}
+	var pendingTunnel vxlanPending
+	if errors.As(err, &pendingTunnel) {
+		return s.deferVXLAN(record, job, lease, pendingTunnel.phase)
+	}
 	status, reason := "completed", ""
 	if err != nil {
 		var retry bool
@@ -124,6 +128,11 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		}
 		if err := event(record, tx, job.ID, status, reason); err != nil {
 			return err
+		}
+		if job.Kind == ChangeVXLAN && (status == "completed" || status == "failed") {
+			if _, err := tx.Exec(record, "DELETE FROM vxlan_endpoint_reservations WHERE job_id=$1", job.ID); err != nil {
+				return err
+			}
 		}
 		if status == "completed" && job.Kind == FinishInstallation {
 			return queueISOCleanup(record, tx, job)
@@ -169,6 +178,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if portGroupJob(job.Kind) {
 		return s.changePortGroup(ctx, job)
 	}
+	if job.Kind == ChangeVXLAN {
+		return s.changeVXLAN(ctx, job)
+	}
 	var request agent.VMRequest
 	if err := json.Unmarshal(job.Request, &request); err != nil {
 		return nil, err
@@ -203,6 +215,9 @@ func unknownResult(kind string) string {
 	if portGroupJob(kind) {
 		return "network_apply_unconfirmed"
 	}
+	if kind == ChangeVXLAN {
+		return "vxlan_apply_unconfirmed"
+	}
 	return "vm_result_unknown"
 }
 
@@ -232,6 +247,10 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "host_busy", "vm_result_unknown":
 			return input.Code, true
+		case "vxlan_apply_unconfirmed", "vxlan_rollback_unconfirmed":
+			return input.Code, true
+		case "invalid_vxlan", "vxlan_change_rejected", "vxlan_rolled_back":
+			return input.Code, false
 		case "vm_network_unavailable":
 			return input.Code, portGroupJob(kind)
 		}

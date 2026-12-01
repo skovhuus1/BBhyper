@@ -70,11 +70,19 @@ func (s *Server) portGroupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "network_job_conflict", "The operation identifier is already in use.")
 	case errors.Is(err, jobs.ErrPortGroupPreview):
 		writeError(w, http.StatusConflict, "port_group_preview_required", "Preview this exact change on the selected host before applying it.")
+	case errors.Is(err, jobs.ErrVXLANPreview):
+		writeError(w, http.StatusConflict, "vxlan_preview_required", "Preview both endpoints before applying the VXLAN change.")
+	case errors.Is(err, jobs.ErrVXLANBusy):
+		writeError(w, http.StatusConflict, "vxlan_endpoints_busy", "Another VXLAN job has reserved an endpoint.")
+	case errors.Is(err, jobs.ErrVXLANResume):
+		writeError(w, http.StatusConflict, "vxlan_resume_unavailable", "This VXLAN job is not awaiting recovery.")
+	case failure.Code == "invalid_vxlan":
+		writeError(w, http.StatusBadRequest, "invalid_vxlan", "Check the selected hosts, VLANs, VNI and underlay addresses.")
 	case errors.Is(err, jobs.ErrInvalid), failure.Code == "invalid_port_group":
 		writeError(w, http.StatusBadRequest, "invalid_port_group", "Check the port group name and VLAN.")
 	case failure.Code == "port_group_exists", failure.Code == "port_group_switch_conflict", failure.Code == "vm_network_unavailable",
 		failure.Code == "port_group_in_use", failure.Code == "port_group_plan_changed", failure.Code == "port_group_name_unchanged",
-		failure.Code == "vm_network_missing":
+		failure.Code == "vm_network_missing", failure.Code == "vxlan_change_rejected", failure.Code == "vxlan_endpoints_conflict":
 		writeError(w, http.StatusConflict, failure.Code, "The requested port group is unavailable.")
 	case failure.Code == "host_identity":
 		writeError(w, http.StatusBadGateway, "host_identity", "The agent reported an unexpected host identity.")

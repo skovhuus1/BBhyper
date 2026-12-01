@@ -14,6 +14,7 @@ import (
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/backend/secrets"
+	"virtualization-platform/network-engine"
 )
 
 var (
@@ -62,6 +63,7 @@ type Service struct {
 	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
 	verifyUbuntu       func(context.Context, string, string, string) (agent.UbuntuResult, error)
 	applyPortGroup     func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
+	applyVXLAN         func(context.Context, string, string, string, network.VXLANPlan) error
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -71,9 +73,14 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	cleanupISO func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error),
 	verifyUbuntu func(context.Context, string, string, string) (agent.UbuntuResult, error),
 	applyPortGroup func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error),
+	vxlan ...func(context.Context, string, string, string, network.VXLANPlan) error,
 ) *Service {
-	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
+	s := &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
 		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, applyPortGroup: applyPortGroup}
+	if len(vxlan) > 0 {
+		s.applyVXLAN = vxlan[0]
+	}
+	return s
 }
 
 const (

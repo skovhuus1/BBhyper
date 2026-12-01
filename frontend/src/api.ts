@@ -30,6 +30,7 @@ export interface Host {
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
+    vxlanManagement?: boolean;
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
@@ -157,6 +158,35 @@ export interface PortGroupJob extends JobBase {
   result?: PortGroupPlan;
 }
 
+type VXLANBinding = { vni: number; local: string; peer: string };
+
+export interface VXLANEndpoint {
+  hostId: string;
+  vlan: number;
+  generation: string;
+  before: VXLANBinding | null;
+  after: VXLANBinding | null;
+  underlay?: { interface: string; mtu: number };
+}
+
+export interface VXLANPair {
+  name: string;
+  first: VXLANEndpoint;
+  second: VXLANEndpoint;
+  remove?: boolean;
+}
+
+export interface VXLANPreview extends VXLANPair {
+  previewToken: string;
+}
+
+export interface VXLANJob extends JobBase {
+  kind: "network.vxlan.change";
+  request: VXLANPair;
+  result?: VXLANPair;
+  phase?: "vxlan_peer" | "vxlan_rollback";
+}
+
 export interface CatalogImage {
   id: string;
   sourceId: string;
@@ -182,7 +212,7 @@ export interface CatalogSnapshot {
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | PortGroupJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | PortGroupJob | VXLANJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

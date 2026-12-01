@@ -62,7 +62,7 @@ func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtim
 		if err := CheckVMGroup(GroupsDir, vlan, generation); err != nil {
 			return err
 		}
-		return withLock(ctx, "/run/lock/bbhyper-ovs.lock", func() error {
+		return withLock(ctx, ovsLockPath(), func() error {
 			if err := ensureSwitch(ctx); err != nil {
 				return err
 			}
@@ -78,8 +78,10 @@ func ReleasePort(ctx context.Context, id string) error {
 	if !vmID.MatchString(id) {
 		return errors.New("invalid VM identifier")
 	}
-	return withLock(ctx, "/run/lock/bbhyper-ovs.lock", func() error { return releasePort(ctx, id) })
+	return withLock(ctx, ovsLockPath(), func() error { return releasePort(ctx, id) })
 }
+
+func ovsLockPath() string { return filepath.Join(GroupsDir, ".ovs.lock") }
 
 func WithGroupLock(ctx context.Context, dir string, work func() error) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {

@@ -83,7 +83,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
-		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup)
+		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
+		inventoryService.ApplyVXLAN)
 	osCatalog, err := catalog.New(db)
 	if err != nil {
 		return err
@@ -99,6 +100,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreatePortGroup) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.RenamePortGroup) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.RemovePortGroup) })
+	workers.Go(func() { jobService.Run(pollContext, logger, jobs.ChangeVXLAN) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {
 		stopPolling()

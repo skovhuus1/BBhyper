@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,10 +35,13 @@ func PreviewVXLAN(ctx context.Context, vlan uint16, desired *VXLAN) (VXLANPrevie
 		}
 		preview.VXLANPlan = VXLANPlan{VLAN: vlan, Generation: group.Generation, Before: current, After: desired}
 		if !preview.Valid() {
-			return errors.New("this VLAN has no managed VXLAN to remove")
+			return fmt.Errorf("%w: this VLAN has no managed VXLAN to remove", ErrVXLANRejected)
 		}
 		if desired != nil {
 			preview.Underlay, err = validateVXLAN(ctx, group, *desired)
+			if err != nil && ctx.Err() == nil {
+				err = errors.Join(ErrVXLANRejected, err)
+			}
 		}
 		return err
 	})
@@ -50,17 +54,20 @@ func ApplyVXLAN(ctx context.Context, plan VXLANPlan) (VXLANPlan, error) {
 	}
 	err := WithGroupLock(ctx, GroupsDir, func() error {
 		group, err := Group(GroupsDir, plan.VLAN)
+		if errors.Is(err, os.ErrNotExist) {
+			return errors.Join(ErrVXLANRejected, err)
+		}
 		if err != nil {
 			return err
 		}
 		if group.Generation != plan.Generation {
-			return errors.New("the port group was replaced after the VXLAN preview")
+			return fmt.Errorf("%w: the port group was replaced after preview", ErrVXLANRejected)
 		}
-		return withLock(ctx, "/run/lock/bbhyper-ovs.lock", func() error {
+		return withLock(ctx, ovsLockPath(), func() error {
 			return applyVXLAN(ctx, group, plan)
 		})
 	})
-	return VXLANPlan{VLAN: plan.VLAN, Generation: plan.Generation, Before: plan.After, After: plan.Before}, err
+	return plan.Inverse(), err
 }
 
 func applyVXLAN(ctx context.Context, group PortGroup, plan VXLANPlan) error {
@@ -71,24 +78,34 @@ func applyVXLAN(ctx context.Context, group PortGroup, plan VXLANPlan) error {
 	if err != nil {
 		return err
 	}
-	if !sameVXLAN(current, plan.Before) && !sameVXLAN(current, plan.After) {
-		return errors.New("the VXLAN configuration changed after preview")
-	}
-	if plan.After != nil {
-		if _, err := validateVXLAN(ctx, group, *plan.After); err != nil {
-			return err
-		}
-	}
 	if sameVXLAN(current, plan.After) {
 		return verifyVXLAN(ctx, group, plan.After)
 	}
+	if !sameVXLAN(current, plan.Before) {
+		return fmt.Errorf("%w: the configuration changed after preview", ErrVXLANRejected)
+	}
+	if plan.After != nil {
+		if _, err := validateVXLAN(ctx, group, *plan.After); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errors.Join(ErrVXLANRejected, err)
+		}
+	}
 	if err := changeVXLAN(ctx, group, current, plan.After); err != nil {
-		return errors.Join(err, restoreVXLAN(ctx, group, current, plan.After))
+		return rollbackFailedVXLAN(ctx, group, current, plan.After, err)
 	}
 	if err := verifyVXLAN(ctx, group, plan.After); err != nil {
-		return errors.Join(err, restoreVXLAN(ctx, group, current, plan.After))
+		return rollbackFailedVXLAN(ctx, group, current, plan.After, err)
 	}
 	return nil
+}
+
+func rollbackFailedVXLAN(ctx context.Context, group PortGroup, before, attempted *VXLAN, cause error) error {
+	if err := restoreVXLAN(ctx, group, before, attempted); err != nil {
+		return errors.Join(cause, err)
+	}
+	return errors.Join(ErrVXLANRejected, cause)
 }
 
 func restoreVXLAN(ctx context.Context, group PortGroup, before, attempted *VXLAN) error {

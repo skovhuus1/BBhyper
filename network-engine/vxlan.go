@@ -1,8 +1,15 @@
 package network
 
-import "net/netip"
+import (
+	"errors"
+	"net/netip"
+	"strings"
+	"unicode"
+)
 
 const MaxVNI = 1<<24 - 1
+
+var ErrVXLANRejected = errors.New("VXLAN change rejected")
 
 type VXLAN struct {
 	VNI   uint32     `json:"vni"`
@@ -32,6 +39,20 @@ func (plan VXLANPlan) Valid() bool {
 		(plan.Before == nil || plan.Before.Valid()) && (plan.After == nil || plan.After.Valid())
 }
 
+func (plan VXLANPlan) Inverse() VXLANPlan {
+	plan.Before, plan.After = plan.After, plan.Before
+	return plan
+}
+
+func (plan VXLANPlan) Equal(other VXLANPlan) bool {
+	return plan.VLAN == other.VLAN && plan.Generation == other.Generation &&
+		sameVXLAN(plan.Before, other.Before) && sameVXLAN(plan.After, other.After)
+}
+
+func (plan VXLANPlan) MatchesDesired(vlan uint16, desired *VXLAN) bool {
+	return plan.Valid() && plan.VLAN == vlan && sameVXLAN(plan.After, desired)
+}
+
 type VXLANUnderlay struct {
 	Interface string `json:"interface"`
 	MTU       int    `json:"mtu"`
@@ -40,6 +61,18 @@ type VXLANUnderlay struct {
 type VXLANPreview struct {
 	VXLANPlan
 	Underlay *VXLANUnderlay `json:"underlay,omitempty"`
+}
+
+func (p VXLANPreview) ValidUnderlay() bool {
+	if p.After == nil {
+		return p.Underlay == nil
+	}
+	minimum := 1550
+	if p.After.Local.Is6() {
+		minimum = 1570
+	}
+	return p.Underlay != nil && len(p.Underlay.Interface) > 0 && len(p.Underlay.Interface) <= 15 &&
+		strings.IndexFunc(p.Underlay.Interface, unicode.IsControl) < 0 && p.Underlay.MTU >= minimum
 }
 
 func sameVXLAN(a, b *VXLAN) bool {

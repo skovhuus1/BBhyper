@@ -40,6 +40,15 @@ export function errorText(error: unknown, t: Translate) {
     case "port_group_preview_required": return t("Forhåndsvis ændringen igen før oprettelse.", "Preview the change again before creating it.");
     case "network_job_conflict": return t("Opgavens id er allerede i brug.", "The job identifier is already in use.");
     case "network_apply_unconfirmed": return t("Ændringen kunne ikke bekræftes. Kontrollér værtens portgrupper.", "The change could not be confirmed. Check the host's port groups.");
+    case "invalid_vxlan": return t("Kontrollér værter, portgrupper, VNI og transportadresser.", "Check the hosts, port groups, VNI and underlay addresses.");
+    case "vxlan_preview_required": return t("Forhåndsvis begge værter igen.", "Preview both hosts again.");
+    case "vxlan_endpoints_busy": return t("En anden VXLAN-opgave har reserveret en af portgrupperne.", "Another VXLAN job has reserved one of the port groups.");
+    case "vxlan_endpoints_conflict": return t("Endepunkterne passer ikke sammen. Kontrollér de eksisterende tunnelbindinger.", "The endpoints do not match. Check the current tunnel bindings.");
+    case "vxlan_change_rejected": return t("Værten afviste VXLAN-ændringen. Kontrollér portgruppe, rute og MTU.", "The host rejected the VXLAN change. Check the port group, route and MTU.");
+    case "vxlan_rolled_back": return t("Den anden vært afviste ændringen. Første vært er tilbageført.", "The second host rejected the change. The first host was rolled back.");
+    case "vxlan_apply_unconfirmed": return t("VXLAN-ændringen kunne ikke bekræftes. Genoptag opgaven, når værterne er tilgængelige.", "The VXLAN change could not be confirmed. Resume the job when the hosts are reachable.");
+    case "vxlan_rollback_unconfirmed": return t("Tilbagerulningen kunne ikke bekræftes. Genoptag opgaven for at kontrollere første vært.", "Rollback could not be confirmed. Resume the job to check the first host.");
+    case "vxlan_resume_unavailable": return t("VXLAN-opgaven afventer ikke genoptagelse.", "The VXLAN job is not awaiting recovery.");
     case "invalid_installation": return t("Kontrollér VM’ens ISO, og bekræft at installationen er færdig.", "Check the VM’s ISO and confirm the installation is complete.");
     case "vm_not_found": return t("VM’en blev ikke fundet på værten.", "The VM was not found on the host.");
     case "vm_iso_changed": return t("VM’ens installationsmedie er ændret. Opdatér inventaret.", "The VM’s installation medium has changed. Refresh the inventory.");

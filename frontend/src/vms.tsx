@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type PortGroupJob, type Resource, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
@@ -291,6 +291,8 @@ const states: Record<string, [string, string]> = {
   iso_cache_released: ["Midlertidig ISO fjernet", "Temporary ISO removed"],
   iso_cache_retained: ["Midlertidig ISO bevaret", "Temporary ISO retained"],
   iso_cache_pinned: ["ISO markeret til bevaring", "ISO pinned"],
+  vxlan_peer: ["Første vært bekræftet", "First host confirmed"],
+  vxlan_rollback: ["Tilbagefører første vært", "Rolling back first host"],
 };
 
 function stateText(state: string, t: Translate) {
@@ -308,6 +310,7 @@ function jobState(job: Job) {
 }
 
 function jobLabel(job: Job, t: Translate) {
+  if (job.kind === "network.vxlan.change") return job.request.remove ? t("Fjern VXLAN", "Remove VXLAN") : t("Forbind portgrupper", "Connect port groups");
   if (job.kind === "network.portgroup.create") return t("Opret portgruppe", "Create port group");
   if (job.kind === "network.portgroup.rename") return t("Omdøb portgruppe", "Rename port group");
   if (job.kind === "network.portgroup.remove") return t("Fjern portgruppe", "Remove port group");
@@ -321,16 +324,20 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, initialID, language, t }: {
+export function Jobs({ hosts, initialID, language, t, canManageVXLAN, csrf }: {
   hosts: Host[];
   initialID: string;
   language: Language;
   t: Translate;
+  canManageVXLAN: boolean;
+  csrf?: string;
 }) {
   const [rows, setRows] = useState<Job[] | null>(null);
   const [id, setID] = useState(initialID);
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
+  const [resumeFailure, setResumeFailure] = useState<unknown>(null);
+  const [resuming, setResuming] = useState(false);
   useEffect(() => {
     let active = true;
     let next: ReturnType<typeof setTimeout>;
@@ -356,6 +363,18 @@ export function Jobs({ hosts, initialID, language, t }: {
   }, [id]);
 
   const byID = new Map(hosts.map(host => [host.id, host.name]));
+  async function resume() {
+    setResuming(true);
+    setResumeFailure(null);
+    try {
+      await api("/network/vxlan/jobs/" + id + "/resume", "POST", undefined, csrf);
+      setDetail(await api<JobDetail>("/jobs/" + id));
+    } catch (error) {
+      setResumeFailure(error);
+    } finally {
+      setResuming(false);
+    }
+  }
   const format = (value: string) => new Date(value).toLocaleString(language === "da" ? "da-DK" : "en-GB");
   return <>
     <header className="page-heading"><h1>{t("Opgaver", "Jobs")}</h1></header>
@@ -366,10 +385,10 @@ export function Jobs({ hosts, initialID, language, t }: {
           <table>
             <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
             <tbody>{rows?.map(job => <tr key={job.id} data-selected={id === job.id}>
-              <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => setID(job.id)}>
+              <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => {setID(job.id); setResumeFailure(null);}}>
                 <span><strong>{job.request.name}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
               </button></td>
-              <td>{byID.get(job.hostId) ?? "—"}</td>
+              <td>{byID.get(job.hostId) ?? "—"}{job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
               <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
             </tr>)}</tbody>
           </table>
@@ -378,10 +397,21 @@ export function Jobs({ hosts, initialID, language, t }: {
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
         <header className="section-heading"><h2>{detail.request.name}</h2></header>
-        {detail.kind !== "iso.download" && !portGroupJob(detail) && detail.result && <dl className="properties">
+        {detail.kind !== "iso.download" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}
+        {detail.kind === "network.vxlan.change" && <>
+          <dl className="properties">
+            {[detail.request.first, detail.request.second].map(end => <Fragment key={end.hostId}>
+              <dt>{byID.get(end.hostId) ?? end.hostId}</dt>
+              <dd>VLAN {end.vlan} · {(end.after ?? end.before)?.local}</dd>
+            </Fragment>)}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canManageVXLAN && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" onClick={resume} disabled={resuming}>{t("Genoptag VXLAN-opgaven", "Resume VXLAN job")}</button>}
+        </>}
         {portGroupJob(detail) && <dl className="properties">
           <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
           {detail.request.previousName && <><dt>{t("Tidligere navn", "Previous name")}</dt><dd>{detail.request.previousName}</dd></>}

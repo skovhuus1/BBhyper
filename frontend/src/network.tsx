@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { VXLANConnections } from "./vxlan";
 
 export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
   hosts: Host[];
@@ -127,5 +128,6 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
         </div>
       </form>}
     </div>}
+    {canManage && <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />}
   </>;
 }

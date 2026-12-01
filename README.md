@@ -18,7 +18,7 @@ Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)
 
-Værts-CLI’en kan forbinde en lokal portgruppe med en portgruppe på en anden vært via en punkt-til-punkt VXLAN-tunnel. Begge ender forhåndsvises og anvendes fra deres respektive værtskonsoller. [Forbind to værter med VXLAN](INSTALLATION.md#forbind-to-værter-med-vxlan)
+**VXLAN mellem værter** forbinder to portgrupper fra webpanelet. Begge værter validerer deres endepunkt, og den fælles opgave viser anvendelse og eventuel tilbagerulning. Værts-CLI’en kan også konfigurere et lokalt tunnelendepunkt. [Forbind to værter med VXLAN](INSTALLATION.md#forbind-to-værter-med-vxlan)
 
 ## Start udviklingsmiljøet
 

@@ -27,6 +27,7 @@ type Capabilities struct {
 	PortGroups           []network.PortGroup `json:"portGroups,omitempty"`
 	PortGroupManagement  bool                `json:"portGroupManagement,omitempty"`
 	PortGroupLifecycle   bool                `json:"portGroupLifecycle,omitempty"`
+	VXLANManagement      bool                `json:"vxlanManagement,omitempty"`
 	ISOMedia             []string            `json:"isoMedia,omitempty"`
 	KVMDevice            bool                `json:"kvmDevice"`
 	QEMU                 Runtime             `json:"qemu"`
@@ -100,7 +101,8 @@ func (s Snapshot) Validate() error {
 	if len(s.Capabilities.ISOMedia) > 0 && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
-	if (s.Capabilities.PortGroupLifecycle && !s.Capabilities.PortGroupManagement) ||
+	if (s.Capabilities.VXLANManagement && !s.Capabilities.PortGroupLifecycle) ||
+		(s.Capabilities.PortGroupLifecycle && !s.Capabilities.PortGroupManagement) ||
 		(s.Capabilities.PortGroupManagement && len(s.Capabilities.PortGroups) == 0) || len(s.Capabilities.PortGroups) > network.MaxVLAN ||
 		(len(s.Capabilities.PortGroups) > 0 && !s.Capabilities.VMCreate) {
 		return ErrProtocol

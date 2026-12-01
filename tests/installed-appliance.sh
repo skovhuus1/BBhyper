@@ -186,6 +186,35 @@ apply_network_change "$removed_group" "$(printf '{"id":"%s","vlan":207,"action":
 grep -q '"kind":"network.portgroup.remove"' "$temp/change-job"
 test ! -e /etc/bbhyper/networks/207.json
 echo BBHYPER_PORT_GROUP_LIFECYCLE_API_OK
+
+# Exercise the real network-agent service and its systemd sandbox on the appliance.
+ip link add bbh-ci-underlay type dummy
+ip addr add 192.0.2.1/30 dev bbh-ci-underlay
+ip link set dev bbh-ci-underlay mtu 1600 up
+local_agent=/etc/bbhyper-agent
+agent_id=$(<"$local_agent/agent-id")
+agent_token=$(<"$local_agent/token")
+vxlan_id=72304d91-f0b6-46ce-a277-ab0841a944ba
+agent_request() {
+    curl --silent --show-error --fail-with-body --max-time 20 \
+        --cacert "$local_agent/tls.crt" --cert "$credentials/controller/tls.crt" --key "$credentials/controller/tls.key" \
+        -H "Authorization: Bearer $agent_token" -H "X-BBHyper-Agent-ID: $agent_id" \
+        "$@"
+}
+agent_request https://127.0.0.1:9450/v1/inventory > "$temp/vxlan-inventory"
+grep -q '"vxlanManagement":true' "$temp/vxlan-inventory"
+vxlan_agent_url="https://127.0.0.1:9450/v1/network/vxlan/$vxlan_id"
+printf '{"vlan":203,"desired":{"vni":74203,"local":"192.0.2.1","peer":"192.0.2.2"}}' > "$temp/vxlan-preview"
+agent_request -X PUT -H 'Content-Type: application/json' --data-binary "@$temp/vxlan-preview" "$vxlan_agent_url/preview" > "$temp/vxlan-plan"
+grep -q '"interface":"bbh-ci-underlay","mtu":1600' "$temp/vxlan-plan"
+sed 's/,"underlay":{[^}]*}//' "$temp/vxlan-plan" > "$temp/vxlan-apply"
+agent_request -X PUT -H 'Content-Type: application/json' --data-binary "@$temp/vxlan-apply" "$vxlan_agent_url" > "$temp/vxlan-rollback"
+test "$(ovs-vsctl --timeout=3 get Port bbx203 tag)" = 203
+agent_request -X PUT -H 'Content-Type: application/json' --data-binary "@$temp/vxlan-rollback" "$vxlan_agent_url" > "$temp/vxlan-restored"
+test -z "$(ovs-vsctl --timeout=3 --if-exists get Port bbx203 name)"
+ip link del bbh-ci-underlay
+unset agent_token
+echo BBHYPER_VXLAN_AGENT_API_OK
 if [[ -x $cache_probe ]]; then
     shared_vm=b3f2a9fb-b916-47a3-bd87-e9ea200d66a4
     printf '{"id":"%s","name":"CI second catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false,"catalogImageId":"%s"}' \

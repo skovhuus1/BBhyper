@@ -40,7 +40,9 @@ Konfigurér GitHub-miljøet `bbh-release` med `BBHYPER_RELEASE_SIGNING_KEY` som 
 
 Workflowet signerer manifestet efter de native tests. Det opretter en kladde, uploader ISO, opdateringspakke, manifest, signatur, SHA-256-liste og SBOM og kontrollerer filstørrelser og SHA-256 i GitHubs svar. En afbrudt upload kan genoptages med den allerede testede buildartefakt. Udgivelsen publiceres først, når alle filer matcher og tagget stadig peger på den testede commit. [GitHub Releases](https://cli.github.com/manual/gh_release_create)
 
-Tilføj versionsnoter og verificerede testresultater til [versionshistorikken](CHANGELOG.md) og GitHub-releasen. Efter vellykket publicering bevarer udgivelsesværktøjet de tre senest publicerede releases på tværs af kanalerne, målt efter GitHubs publiceringstidspunkt. Det sletter overskydende GitHub-releases og bevarer kladder og Git-tags.
+Tilføj en versionspost i [versionshistorikken](CHANGELOG.md) som del af den commit, der skal bygges og testes. Brug samme ændringer i GitHub-release-noterne, og link til de beståede prøver. Fremfør `main` med fast-forward til den commit, der har bestået releasebuild og installationsprøve. Kontrollér, at den på GitHub matcher releasetaggets commit.
+
+Efter vellykket publicering bevarer udgivelsesværktøjet de tre senest publicerede releases på tværs af kanalerne, målt efter GitHubs publiceringstidspunkt. Det sletter overskydende GitHub-releases og bevarer kladder og Git-tags.
 
 GitHub kræver, at hver releasefil er under 2 GiB. Hvis ISO'et når grænsen, deler workflowet det i nummererede dele på højst 1 GiB. Det signerede manifest beskriver stadig den komplette, officielle ISO-fil med dens størrelse og SHA-256. [GitHubs grænser for releasefiler](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
 

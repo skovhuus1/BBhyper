@@ -44,6 +44,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## Verificeret på udviklingsgrenen
 
+- GitHub publicerede `0.1.0-dev.81` med seks filer, hvis størrelser og SHA-256 matchede den signerede udgivelse. Opdateringspakken, manifestet og signaturen blev hentet igen fra GitHub. `bbhyper-release stage` verificerede signaturen og pakkens SHA-256 med den betroede udviklingsnøgle. Release-tagget og `main` pegede på den samme installationstestede commit `f90439d`. GitHub havde én publiceret release efter oprydningstjekket. [GitHub-release](https://github.com/skovhuus1/BBhyper/releases/tag/v0.1.0-dev.81)
+
 - På Debian 13 i QEMU importerede `bbhyper-release stage` den byggede opdateringspakke fra `0.1.0-dev.81` med en midlertidig testnøgle. Den gentagne import genbrugte samme cachepost, og en ændring af én byte og forsøg på nedgradering blev afvist.
 
 - CLI-prøven slog GitHub Releases op i et offentligt repository uden token og i det private BBHyper-repository med en eksisterende godkendt forbindelse. Begge opslag returnerede `null`. BBHypers repository havde endnu ingen publicerede releases. `TestGitHub` bestod på Windows og på Debian 13 i QEMU med en lokal HTTPS-server og signerede testpakker.

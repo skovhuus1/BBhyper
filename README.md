@@ -20,6 +20,8 @@ Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer
 
 **VXLAN mellem værter** forbinder to portgrupper fra webpanelet. Den fælles opgave kontrollerer begge aktive tunnelporte efter anvendelse. **Tjek forbindelse** viser aktuelle VNI’er, transportveje, MTU og pakketal. Værts-CLI’en kan også konfigurere et lokalt tunnelendepunkt. [Forbind to værter med VXLAN](INSTALLATION.md#forbind-to-værter-med-vxlan)
 
+**Åbn seriel konsol** i VM’ens detaljer forbinder browseren med VM’ens QEMU-serieport gennem management og værtsagenten. Den kan bruges uden gæstenet, når gæsten bruger serieporten til opstartsoutput eller login. [Seriel VM-konsol](INSTALLATION.md#åbn-en-seriel-vm-konsol)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

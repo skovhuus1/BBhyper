@@ -221,6 +221,58 @@ grep -q '"state":"absent"' "$temp/vxlan-status"
 ip link del bbh-ci-underlay
 unset agent_token
 echo BBHYPER_VXLAN_AGENT_API_OK
+
+console_probe=/usr/lib/bbhyper/bbh-ci-console
+if [[ -x $console_probe && $start == true ]]; then
+    console_vm=cdd5ba1b-c08e-41fa-9d62-970ac2575268
+    printf '{"id":"%s","name":"CI serial console VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"catalogImageId":"%s"}' \
+        "$console_vm" "$image_id" > "$temp/console-vm"
+    create "$temp/console-vm" > "$temp/console-accepted"
+    wait_job "$console_vm" "$temp/console-job"
+    grep -q "\"result\":{\"id\":\"$console_vm\",\"state\":\"running\"}" "$temp/console-job"
+
+    console_cookie() {
+        local role=$1 cookie
+        openssl rand -out "$temp/console-session" 32
+        # Match Go's base64url alphabet and store only a digest in the database.
+        cookie=$(openssl base64 -A < "$temp/console-session" | tr '+/' '-_' | tr -d '=')
+        local session_digest
+        session_digest=$(sha256sum "$temp/console-session")
+        session_digest=${session_digest%% *}
+        runuser -u postgres -- psql --no-password --quiet --set=ON_ERROR_STOP=1 --dbname=bbhyper \
+            --set=role="$role" --set=digest="$session_digest" <<'SQL'
+WITH created AS (
+    INSERT INTO users (organization_id, email, password_hash)
+    SELECT organization_id, :'role' || '@example.test', password_hash FROM users WHERE email='ci@example.test'
+    RETURNING id, organization_id
+), assigned AS (
+    INSERT INTO role_assignments (user_id, role_id, scope_kind, scope_id)
+    SELECT id, :'role', 'organization', organization_id FROM created
+)
+INSERT INTO sessions (token_digest, user_id, expires_at)
+SELECT decode(:'digest', 'hex'), id, now()+interval '3 minutes' FROM created;
+SQL
+        rm -- "$temp/console-session"
+        printf '__Host-bbhyper-session=%s' "$cookie"
+    }
+
+    support_cookie=$(console_cookie support-technician)
+    readonly_cookie=$(console_cookie read-only)
+    BBHYPER_CI_SUPPORT_COOKIE="$support_cookie" BBHYPER_CI_READONLY_COOKIE="$readonly_cookie" \
+        BBHYPER_CI_CONSOLE_URL="$origin/api/v1/hosts/$host/vms/$console_vm/serial-console" \
+        BBHYPER_CI_CONSOLE_ORIGIN="$origin" BBHYPER_CI_CONSOLE_CERT="$credentials/tls.crt" \
+        "$console_probe" -test.v -test.run '^TestInstalledSerialConsole$'
+    unset support_cookie readonly_cookie
+    test "$(runuser -u postgres -- psql --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 \
+        --dbname=bbhyper --command="SELECT count(*) FROM audit_logs WHERE subject_id='$console_vm' AND action='vm.console.open'")" -ge 2
+    console_eject=69349fe0-a8cc-49d5-9278-058875278043
+    network_request --data-binary "$(printf '{"id":"%s","confirmed":true,"media":{"name":"%s","sha256":"%s","temporary":true}}' \
+        "$console_eject" "$probe_name" "$digest")" "$origin/api/v1/hosts/$host/vms/$console_vm/finish-installation" > "$temp/console-eject"
+    wait_job "$console_eject" "$temp/console-eject-job"
+    systemctl stop "bbhyper-vm@$console_vm.service"
+    echo BBHYPER_SERIAL_CONSOLE_OK
+fi
+
 if [[ -x $cache_probe ]]; then
     shared_vm=b3f2a9fb-b916-47a3-bd87-e9ea200d66a4
     printf '{"id":"%s","name":"CI second catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false,"catalogImageId":"%s"}' \

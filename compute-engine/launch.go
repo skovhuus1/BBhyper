@@ -147,7 +147,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-smp", strconv.FormatUint(uint64(d.VCPUs), 10), "-m", strconv.FormatUint(d.MemoryMiB, 10) + "M",
 		"-nodefaults", "-display", "none", "-monitor", "none",
 		"-qmp", "unix:" + socket + ",server=on,wait=off",
-		"-serial", "unix:" + filepath.Join(filepath.Dir(socket), "serial.sock") + ",server=on,wait=off",
+		"-serial", "unix:" + serialSocketForMonitor(socket) + ",server=on,wait=off",
 		"-blockdev", diskJSON, "-device", "virtio-blk-pci,drive=disk0,bootindex=" + diskIndex,
 	}
 	if d.NetworkVLAN == 0 {

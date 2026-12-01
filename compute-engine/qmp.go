@@ -71,6 +71,12 @@ func Apply(ctx context.Context, socket, action string) error {
 
 func SocketPath(id string) string { return filepath.Join("/run/bbhyper-guest-"+id, "qmp.sock") }
 
+func SerialSocketPath(id string) string { return serialSocketForMonitor(SocketPath(id)) }
+
+func serialSocketForMonitor(socket string) string {
+	return filepath.Join(filepath.Dir(socket), "serial.sock")
+}
+
 func withMonitor(ctx context.Context, socket string, operation func(*qmp) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()

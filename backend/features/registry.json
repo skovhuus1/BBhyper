@@ -2554,8 +2554,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Seriel xterm.js-konsol med WebSocket og rollebeskyttelse. Grafisk noVNC og fuld acceptprøve afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "QEMU-konsolkanal og understøttet browser",

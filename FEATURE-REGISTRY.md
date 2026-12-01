@@ -1388,8 +1388,8 @@ Krypteret overførsel af VM-data.
 
 HTML5-konsol med tastatur og mus.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Seriel xterm.js-konsol med WebSocket og rollebeskyttelse. Grafisk noVNC og fuld acceptprøve afventer.
 - Afhængigheder — inventory, authorization, monitoring, BBHyper Node Agent, noVNC, xterm.js
 - Kompatibilitet — QEMU-konsolkanal og understøttet browser
 - Rolle — Support Technician

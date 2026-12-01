@@ -99,6 +99,12 @@ På en aktiv VM frakobler værten mediet gennem QMP under drift. Hvis gæsten ha
 
 **Opgaver** viser status for oprydning. En midlertidig ISO kan deles mellem flere VM’er. BBHyper rydder først den registrerede cachefil, når alle har frigivet den, og aktive eller uafklarede opgaver er afsluttet. Ved afslutning kan du vælge **Behold ISO’en på værten** for at mærke den verificerede cachefil til bevaring. **Behold ISO’en permanent på værten** i VM-guiden placerer mediet i det blivende ISO-lager. Ældre cachefiler uden dokumenteret ejerskab bevares også.
 
+## Åbn en seriel VM-konsol
+
+Vælg en kørende VM i **Inventar** og tryk **Åbn seriel konsol**. Browseren kan læse opstartsoutput og sende tastetryk til COM1 gennem værtsagenten. Gæsten skal være konfigureret til at bruge serieporten, eksempelvis som `ttyS0` på Linux. Den serielle forbindelse virker også for en VM uden netkort.
+
+Superadministratorer, infrastrukturoperatører og supportteknikere kan åbne konsollen inden for organisationen. Der kan være én aktiv seriel konsol pr. VM. Et brud frigiver forbindelsen, og du kan trykke **Forbind igen**. Management journalfører åbning og lukning. Journalen indeholder sessionsmetadata.
+
 ## Første VM fra den lokale konsol
 
 Placér et godkendt ISO-medie i `/var/lib/bbhyper/content/iso`. Compute-motoren bruger samme konfiguration, når en VM genstartes.

@@ -4,6 +4,7 @@ set -euo pipefail
 image=$(realpath -- "$1")
 test -s "$image"
 cache_probe=${2:-}
+console_probe=${3:-}
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$tests/boot-media.sh"
 work=$(mktemp -d)
@@ -30,6 +31,10 @@ overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-guest.iso)
 if [[ -n $cache_probe ]]; then
     install -m 0755 -- "$cache_probe" "$work/overlay/bbh-ci-media"
     overlay+=(bbh-ci-media)
+fi
+if [[ -n $console_probe ]]; then
+    install -m 0755 -- "$console_probe" "$work/overlay/bbh-ci-console"
+    overlay+=(bbh-ci-console)
 fi
 mkdir "$work/guest-probe"
 as --32 -o "$work/serial-boot.o" "$tests/../compute-engine/testdata/serial-boot.S"
@@ -69,6 +74,9 @@ for ((waited=0; waited<240; waited+=2)); do
         grep -F 'BBHYPER_PORT_GROUP_LIFECYCLE_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_VXLAN_AGENT_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
+        if [[ -n $console_probe && $acceleration == kvm ]]; then
+            grep -F 'BBHYPER_SERIAL_CONSOLE_OK' "$work/installed.log"
+        fi
         if [[ -n $cache_probe ]]; then
             grep -F 'BBHYPER_ISO_CACHE_CLEANUP_OK' "$work/installed.log"
             grep -F 'BBHYPER_ISO_CACHE_PIN_OK' "$work/installed.log"

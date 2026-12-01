@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
 import { GuestNetworks } from "./network";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
+
+const SerialConsole = lazy(() => import("./console"));
 
 type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
@@ -90,6 +92,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canCreateVM = user.permissions.includes("vms.create");
   const canManagePortGroups = user.permissions.includes("network.portgroups.manage");
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
+  const canOpenConsole = user.permissions.includes("vms.console");
   const canImport = user.permissions.includes("media.import");
   const canReadJobs = user.permissions.includes("tasks.read");
   const canSeeRequirements = user.permissions.includes("features.read");
@@ -362,7 +365,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               </div>
               {!filtered.length && <p className="empty">{data ? t("Ingen ressourcer matcher visningen.", "No resources match this view.") : t("Ingen ressourcer indlæst.", "No resources loaded.")}</p>}
             </section>
-            <ResourceDetails resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language}
+            <ResourceDetails key={selected?.id} resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language}
+              canOpenConsole={canOpenConsole}
               installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
                 (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
                 byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
@@ -427,10 +431,12 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, canOpenConsole }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
+  canOpenConsole: boolean;
 }) {
+  const [consoleOpen, setConsoleOpen] = useState(false);
   if (!resource) return <aside className="surface detail" aria-label={t("Detaljer", "Details")}>
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
     <p className="empty">{t("Vælg en ressource i inventaret.", "Choose a resource in the inventory.")}</p>
@@ -489,6 +495,16 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       </div>)}
     </div>}
     {installationAction}
+    {canOpenConsole && resource.kind === "vm" && host && <>
+      <footer className="detail-footer">
+        <button type="button" className="secondary" disabled={consoleOpen || resource.status === "stopped"} onClick={() => setConsoleOpen(true)}>
+          {t("Åbn seriel konsol", "Open serial console")} <span aria-hidden="true">↗</span>
+        </button>
+      </footer>
+      {consoleOpen && <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
+        <SerialConsole resource={resource} t={t} onClose={() => setConsoleOpen(false)} />
+      </Suspense>}
+    </>}
     {host && <footer className="detail-footer"><button className="secondary" onClick={() => onHost(host.id)}>{t("Se værtsforbindelse", "View host connection")} <span aria-hidden="true">↗</span></button></footer>}
   </aside>;
 }

@@ -41,7 +41,7 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 			return VMResult{ID: id, State: "running"}, nil
 		}, func(_ context.Context, id string, _ UbuntuVerification) (UbuntuResult, error) {
 			return UbuntuResult{Phase: compute.UbuntuBooting, VMResult: VMResult{ID: id, State: "starting"}}, nil
-		}, nil, nil)
+		}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

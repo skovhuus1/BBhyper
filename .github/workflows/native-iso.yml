@@ -47,7 +47,9 @@ jobs:
       - name: Start det byggede system uden netværk
         run: sudo bash tests/iso_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso "$BBHYPER_VERSION"
       - name: Installér offline på en tom testdisk
-        run: sudo bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso .bbhyper-build/appliance/bbhyper-media.test
+        run: >-
+          sudo bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
+          .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:

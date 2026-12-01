@@ -58,6 +58,8 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	result.Capabilities.VMFinishInstallation = result.Capabilities.VMCreate
+	result.Capabilities.UbuntuAutoinstall = result.Capabilities.VMCreate && result.Capabilities.KVMDevice &&
+		compute.UbuntuToolReady() && directoryWritable(compute.UbuntuCredentialsDir)
 	result.Capabilities.ISOImport = storage.runtime.Available && directoryWritable(compute.MediaDir)
 	result.Capabilities.CatalogVM = result.Capabilities.VMCreate && result.Capabilities.ISOImport
 	if qemu.runtime.Available {

@@ -19,6 +19,7 @@ type Runtime struct {
 
 type Capabilities struct {
 	VMFinishInstallation bool     `json:"vmFinishInstallation,omitempty"`
+	UbuntuAutoinstall    bool     `json:"ubuntuAutoinstall,omitempty"`
 	CatalogVM            bool     `json:"catalogVM,omitempty"`
 	ISOImport            bool     `json:"isoImport,omitempty"`
 	VMCreate             bool     `json:"vmCreate,omitempty"`
@@ -83,6 +84,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	if s.Capabilities.UbuntuAutoinstall && (!s.Capabilities.VMFinishInstallation || !s.Capabilities.KVMDevice) {
 		return ErrProtocol
 	}
 	if s.Capabilities.CatalogVM && (!s.Capabilities.VMCreate || !s.Capabilities.ISOImport) {

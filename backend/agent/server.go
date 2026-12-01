@@ -32,7 +32,9 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
 	createVM func(context.Context, string, VMRequest) (VMResult, error), importer *media.Downloader,
-	finishInstallation func(context.Context, string, FinishInstallationInput) (VMResult, error)) (http.Handler, error) {
+	finishInstallation func(context.Context, string, FinishInstallationInput) (VMResult, error),
+	verifyUbuntu func(context.Context, string, UbuntuVerification) (UbuntuResult, error),
+) (http.Handler, error) {
 	if !ValidToken(token) {
 		return nil, errors.New("agent requires a 32-byte base64url token")
 	}
@@ -66,6 +68,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if finishInstallation != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/finish-installation", operationHandler(agentID, vmSlot, "invalid_installation", finishInstallation,
 			func(_ string, input FinishInstallationInput) bool { return input.Valid() }))
+	}
+	if verifyUbuntu != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}/verify-ubuntu-install", operationHandler(agentID, vmSlot, "invalid_installation", verifyUbuntu,
+			func(_ string, _ UbuntuVerification) bool { return true }))
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))
@@ -104,7 +110,7 @@ func operationHandler[T, R any](agentID string, slot chan struct{}, invalid stri
 			writeVM(w, http.StatusBadRequest, VMError{invalid})
 			return
 		}
-		body := http.MaxBytesReader(w, r.Body, 4096)
+		body := http.MaxBytesReader(w, r.Body, 16*1024)
 		defer body.Close()
 		var request T
 		decoder := json.NewDecoder(body)

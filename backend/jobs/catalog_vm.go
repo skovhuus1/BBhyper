@@ -20,7 +20,7 @@ type CatalogVMRequest struct {
 func (s *Service) SubmitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput) (Job, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
 	if !agent.ValidID(host) || vm.ISO != "" || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
-		vm.Definition(id).Validate() != nil || iso.Catalog == nil || !media.ValidChecksum(iso.SHA256) {
+		vm.UbuntuProfile != nil || vm.Definition(id).Validate() != nil || iso.Catalog == nil || !media.ValidChecksum(iso.SHA256) {
 		return Job{}, ErrInvalid
 	}
 	request, err := iso.Normalize()

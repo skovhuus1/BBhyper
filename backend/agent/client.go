@@ -106,17 +106,17 @@ func (c *Client) CreateVM(ctx context.Context, agentID, id string, input VMReque
 	if !ValidID(agentID) || input.Definition(id).Validate() != nil {
 		return VMResult{}, VMError{"invalid_vm"}
 	}
-	return c.vmOperation(ctx, agentID, id, "/v1/vms/"+id, input)
+	return c.vmOperation(ctx, agentID, id, "/v1/vms/"+id, input, input.UbuntuProfile != nil)
 }
 
 func (c *Client) FinishInstallation(ctx context.Context, agentID, id string, input FinishInstallationInput) (VMResult, error) {
 	if !ValidID(agentID) || !ValidID(id) || !input.Valid() {
 		return VMResult{}, VMError{"invalid_installation"}
 	}
-	return c.vmOperation(ctx, agentID, id, "/v1/vms/"+id+"/finish-installation", input)
+	return c.vmOperation(ctx, agentID, id, "/v1/vms/"+id+"/finish-installation", input, false)
 }
 
-func (c *Client) vmOperation(ctx context.Context, agentID, id, path string, input any) (VMResult, error) {
+func (c *Client) vmOperation(ctx context.Context, agentID, id, path string, input any, starting bool) (VMResult, error) {
 	var result VMResult
 	if err := c.jsonOperation(ctx, agentID, path, input, &result); err != nil {
 		return VMResult{}, err
@@ -127,9 +127,12 @@ func (c *Client) vmOperation(ctx context.Context, agentID, id, path string, inpu
 	switch result.State {
 	case "stopped", "running", "suspended", "stopping", "crashed", "unknown":
 		return result, nil
-	default:
-		return VMResult{}, ErrProtocol
+	case "starting":
+		if starting {
+			return result, nil
+		}
 	}
+	return VMResult{}, ErrProtocol
 }
 
 func (c *Client) jsonOperation(ctx context.Context, agentID, path string, input, result any) error {

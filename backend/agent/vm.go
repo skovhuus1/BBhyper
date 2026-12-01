@@ -12,15 +12,16 @@ import (
 )
 
 type VMRequest struct {
-	Name         string `json:"name"`
-	VCPUs        uint   `json:"vcpus"`
-	MemoryMiB    uint64 `json:"memoryMiB"`
-	DiskGiB      uint64 `json:"diskGiB"`
-	ISO          string `json:"iso,omitempty"`
-	ISOSHA256    string `json:"isoSha256,omitempty"`
-	ISOTemporary bool   `json:"isoTemporary,omitempty"`
-	ISOCacheID   string `json:"isoCacheId,omitempty"`
-	Start        bool   `json:"start"`
+	Name          string                 `json:"name"`
+	VCPUs         uint                   `json:"vcpus"`
+	MemoryMiB     uint64                 `json:"memoryMiB"`
+	DiskGiB       uint64                 `json:"diskGiB"`
+	ISO           string                 `json:"iso,omitempty"`
+	ISOSHA256     string                 `json:"isoSha256,omitempty"`
+	ISOTemporary  bool                   `json:"isoTemporary,omitempty"`
+	ISOCacheID    string                 `json:"isoCacheId,omitempty"`
+	Start         bool                   `json:"start"`
+	UbuntuProfile *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
 }
 
 func (request VMRequest) Definition(id string) compute.Definition {
@@ -28,6 +29,7 @@ func (request VMRequest) Definition(id string) compute.Definition {
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
+		UbuntuAutoinstall: request.UbuntuProfile != nil,
 	}
 }
 
@@ -45,6 +47,9 @@ func (e VMError) Error() string { return e.Code }
 func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMResult, error) {
 	machine := request.Definition(id)
 	if machine.Validate() != nil {
+		return VMResult{}, VMError{"invalid_vm"}
+	}
+	if request.UbuntuProfile != nil && !request.Start {
 		return VMResult{}, VMError{"invalid_vm"}
 	}
 	if runtime.GOOS != "linux" {
@@ -76,10 +81,27 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	if err := ctx.Err(); err != nil {
 		return VMResult{}, err
 	}
+	if request.UbuntuProfile != nil {
+		if !compute.UbuntuToolReady() || !directoryWritable(compute.UbuntuCredentialsDir) {
+			return VMResult{}, VMError{"vm_autoinstall_unavailable"}
+		}
+		if err := compute.SaveUbuntuProfile(compute.UbuntuCredentialsDir, id, *request.UbuntuProfile); err != nil {
+			return VMResult{}, VMError{"vm_autoinstall_profile"}
+		}
+	}
 	if err := persistVM(compute.DefinitionsDir, machine); err != nil {
 		return VMResult{}, err
 	}
 	if request.Start {
+		if request.UbuntuProfile != nil {
+			if err := compute.QueueUbuntuStart(ctx, id); err != nil {
+				if ctx.Err() != nil {
+					return VMResult{}, ctx.Err()
+				}
+				return VMResult{}, VMError{"vm_start_failed"}
+			}
+			return VMResult{ID: id, State: "starting"}, nil
+		}
 		if err := compute.Start(ctx, id); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 				return VMResult{}, err

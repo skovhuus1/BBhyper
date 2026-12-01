@@ -34,6 +34,8 @@ Tilsluttede noder er grupperet efter datacenter og klynge i inventaret. Kritisk 
 
 Ubuntu Server 24.04 Autoinstall indlæser en privat profil fra systemd-credentials og bygger et NoCloud-medie i VM’ens runtime-mappe. Compute verificerer Ubuntu-ISO’ens SHA256 og indlæser kernel og initrd fra mediet. Den første QEMU-proces kører Ubuntu-installeren med adgang til den nye VirtIO-disk. Compute starter fra systemdisken, når installeren har sendt en autentificeret slutkvittering. Gæsten verificerer hostname, konto og tidszone ved første opstart og kvitterer via en dedikeret VirtIO-port. Værten gemmer kun godkendte kvitteringer. Efter en afbrudt installation bevares systemdisken til kontrol. [Canonical Autoinstall](https://canonical-subiquity.readthedocs-hosted.com/en/latest/howto/autoinstall-quickstart.html) [NoCloud](https://docs.cloud-init.io/en/latest/reference/datasources/nocloud.html) [Systemd-credentials](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec)
 
+Værtsagenten kan oprette en Ubuntu-profil som privat credential, køsætte opstart i systemd og returnere installationsfasen via mTLS. Når kvitteringen fra den installerede gæst er verificeret, journalfører agenten mediets frigivelse i VM-definitionen. Inventaret indeholder kun fasen.
+
 Appliance-bygget anvender Debian Installer og offline-filsystemet på det samme image. Systemd starter BBHypers services på det installerede system. Første oprettelse af en administrator registrerer den lokale node i samme databasetransaktion. Compose-installationen kan anvendes som isoleret udviklingsmiljø for management.
 
 Se [Master-MVP v1.0](docs/specifikation.md) for krav til klynge-, storage-, netværks-, download-, backup-, recovery- og opdateringsmotorerne.

@@ -44,6 +44,33 @@ func UbuntuInstallation(id string) (string, error) {
 	return ubuntuProgress("/var/lib/bbhyper-guest-"+id, credential.Proof)
 }
 
+func UbuntuToolReady() bool {
+	info, err := os.Stat(xorriso)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
+}
+
+func QueueUbuntuStart(ctx context.Context, id string) error {
+	if !ValidID(id) {
+		return errors.New("invalid VM identifier")
+	}
+	command := exec.CommandContext(ctx, "/usr/bin/systemctl", "--no-block", "start", "bbhyper-vm@"+id+".service")
+	command.Stderr = os.Stderr
+	return command.Run()
+}
+
+func UbuntuServiceFailed(ctx context.Context, id, phase string) (bool, error) {
+	if !ValidID(id) {
+		return false, errors.New("invalid VM identifier")
+	}
+	output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value",
+		"bbhyper-vm@"+id+".service").Output()
+	if err != nil {
+		return false, err
+	}
+	state := strings.TrimSpace(string(output))
+	return state == "failed" || (state == "inactive" && phase != UbuntuReady), nil
+}
+
 func ubuntuProgress(state, proof string) (string, error) {
 	attempted, err := readUbuntuReceipt(state, ubuntuAttempt, proof)
 	if err != nil || !attempted {

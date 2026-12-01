@@ -6,6 +6,7 @@ on:
     paths:
       - 'compute-engine/**'
       - 'backend/cmd/bbhyper-compute/**'
+      - 'backend/agent/**'
       - 'host-os/rootfs/etc/systemd/system/bbhyper-vm@.service'
       - '.github/workflows/ubuntu-autoinstall.yml'
   workflow_dispatch:
@@ -27,7 +28,10 @@ jobs:
             --mount "type=bind,src=$PWD,dst=/src,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP,dst=/output" \
             --workdir /src --env CGO_ENABLED=0 \
-            golang:1.27.4-bookworm go test -c -o /output/bbhyper-ubuntu.test ./compute-engine
+            golang:1.27.4-bookworm sh -eu -c '
+              go build -o /output/bbhyper-compute ./backend/cmd/bbhyper-compute
+              go test -c -o /output/bbhyper-ubuntu-agent.test ./backend/agent
+            '
       - name: Hent og verificér Ubuntu Server 24.04
         run: |
           sudo apt-get update
@@ -51,5 +55,10 @@ jobs:
           printf 'BBHYPER_TEST_UBUNTU_ISO=%s/%s\nBBHYPER_TEST_UBUNTU_SHA256=%s\n' "$scratch" "$name" "$digest" >> "$GITHUB_ENV"
       - name: Installér gæsten og verificér boot fra systemdisken
         run: |
-          sudo env BBHYPER_TEST_UBUNTU_ISO="$BBHYPER_TEST_UBUNTU_ISO" BBHYPER_TEST_UBUNTU_SHA256="$BBHYPER_TEST_UBUNTU_SHA256" \
-            "$RUNNER_TEMP/bbhyper-ubuntu.test" -test.v -test.run '^TestNativeUbuntuAutoinstall$' -test.timeout 17m
+          sudo install -d -m 0755 /usr/lib/bbhyper /etc/bbhyper/vms /etc/credstore /var/lib/bbhyper/content/iso
+          sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
+          sudo install -m 0644 host-os/rootfs/etc/systemd/system/bbhyper-vm@.service /etc/systemd/system/bbhyper-vm@.service
+          sudo install -m 0644 "$BBHYPER_TEST_UBUNTU_ISO" /var/lib/bbhyper/content/iso/"$(basename "$BBHYPER_TEST_UBUNTU_ISO")"
+          sudo systemctl daemon-reload
+          sudo env BBHYPER_TEST_UBUNTU_AGENT_ISO="$BBHYPER_TEST_UBUNTU_ISO" BBHYPER_TEST_UBUNTU_SHA256="$BBHYPER_TEST_UBUNTU_SHA256" \
+            "$RUNNER_TEMP/bbhyper-ubuntu-agent.test" -test.v -test.run '^TestNativeUbuntuAgent$' -test.timeout 17m

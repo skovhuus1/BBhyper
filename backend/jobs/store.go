@@ -87,7 +87,8 @@ func (j *Job) destinations() []any {
 
 func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id string, request agent.VMRequest) (Job, error) {
 	request.Name = strings.TrimSpace(request.Name)
-	if !agent.ValidID(hostID) || request.ISOSHA256 != "" || request.ISOTemporary || request.ISOCacheID != "" || request.Definition(id).Validate() != nil {
+	if !agent.ValidID(hostID) || request.ISOSHA256 != "" || request.ISOTemporary || request.ISOCacheID != "" ||
+		request.UbuntuProfile != nil || request.Definition(id).Validate() != nil {
 		return Job{}, ErrInvalid
 	}
 	var job Job

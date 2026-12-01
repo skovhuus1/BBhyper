@@ -30,12 +30,17 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{26}, 32))
 	handler, err := Handler(token, id, func(context.Context) (Snapshot, error) { return inventory, nil },
 		func(_ context.Context, id string, request VMRequest) (VMResult, error) {
+			if request.UbuntuProfile != nil {
+				return VMResult{ID: id, State: "starting"}, nil
+			}
 			return VMResult{ID: id, State: "stopped"}, nil
 		}, nil, func(_ context.Context, id string, input FinishInstallationInput) (VMResult, error) {
 			if input.Name != "verified.iso" {
 				return VMResult{}, VMError{"vm_iso_changed"}
 			}
 			return VMResult{ID: id, State: "running"}, nil
+		}, func(_ context.Context, id string, _ UbuntuVerification) (UbuntuResult, error) {
+			return UbuntuResult{Phase: compute.UbuntuBooting, VMResult: VMResult{ID: id, State: "starting"}}, nil
 		})
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +107,24 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	}
 	if _, err := withoutIdentity.FinishInstallation(t.Context(), id, vmID, media); err == nil {
 		t.Fatal("expected mTLS rejection of ISO eject with a token alone")
+	}
+	ubuntu := VMRequest{Name: "CI Ubuntu", VCPUs: 2, MemoryMiB: 4096, DiskGiB: 16,
+		ISO: "ubuntu-24.04-live-server-amd64.iso", Start: true,
+		ISOSHA256:     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		UbuntuProfile: &compute.UbuntuProfile{Hostname: "ci-ubuntu", Username: "ubuntuqa"}}
+	result, err = client.CreateVM(t.Context(), id, vmID, ubuntu)
+	if err != nil || result.ID != vmID || result.State != "starting" {
+		t.Fatalf("unexpected Ubuntu start result %v, %v", result, err)
+	}
+	verification, err := client.VerifyUbuntu(t.Context(), id, vmID)
+	if err != nil || verification.Phase != compute.UbuntuBooting || verification.ID != vmID {
+		t.Fatalf("invalid Ubuntu stage from agent: %v, %v", verification, err)
+	}
+	if _, err := client.VerifyUbuntu(t.Context(), vmID, vmID); !errors.As(err, &failure) || failure.Code != "host_identity" {
+		t.Fatalf("expected a wrong-agent rejection, got %v", err)
+	}
+	if _, err := withoutIdentity.VerifyUbuntu(t.Context(), id, vmID); err == nil {
+		t.Fatal("expected mTLS rejection of Ubuntu verification with a token alone")
 	}
 
 	wrongToken := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{57}, 32))

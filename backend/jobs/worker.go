@@ -202,6 +202,8 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
 			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable", "vm_autoinstall_pending":
 			return input.Code, false
+		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed", "vm_autoinstall_interrupted":
+			return input.Code, false
 		case "host_busy", "vm_result_unknown":
 			return input.Code, true
 		}

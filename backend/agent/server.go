@@ -17,6 +17,7 @@ import (
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
 )
 
@@ -33,10 +34,11 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
-	PowerVM  func(context.Context, string, PowerInput) (VMResult, error)
-	EditVM   func(context.Context, string, VMEditInput) (VMEditResult, error)
-	DeleteVM func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
-	VXLAN    VXLANOperations
+	PowerVM      func(context.Context, string, PowerInput) (VMResult, error)
+	EditVM       func(context.Context, string, VMEditInput) (VMEditResult, error)
+	DeleteVM     func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
+	ContainerJob func(context.Context, string, container.JobInput) (container.JobStatus, error)
+	VXLAN        VXLANOperations
 }
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
@@ -93,6 +95,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.DeleteVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/deletion", operationHandler(agentID, vmSlot, "invalid_vm_delete",
 			operations.DeleteVM, func(_ string, input VMDeleteInput) bool { return input.Valid() }))
+	}
+	if operations.ContainerJob != nil {
+		mux.HandleFunc("PUT /v1/container-jobs/{id}", operationHandler(agentID, make(chan struct{}, 2),
+			"invalid_container", operations.ContainerJob, func(id string, input container.JobInput) bool { return input.Valid(id) }))
 	}
 	if finishInstallation != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/finish-installation", operationHandler(agentID, vmSlot, "invalid_installation", finishInstallation,

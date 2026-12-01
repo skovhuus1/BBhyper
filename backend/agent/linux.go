@@ -67,6 +67,10 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice
 	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMDelete = result.Capabilities.VMCreate
+	result.Capabilities.ContainerManagement = lxc.runtime.Available && container.JobReady()
+	if result.Capabilities.ContainerManagement {
+		result.Capabilities.ContainerTemplates = container.Templates()
+	}
 	result.Capabilities.VMFinishInstallation = result.Capabilities.VMCreate
 	result.Capabilities.UbuntuAutoinstall = result.Capabilities.VMCreate && result.Capabilities.KVMDevice &&
 		compute.UbuntuToolReady() && directoryWritable(compute.UbuntuCredentialsDir)

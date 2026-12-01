@@ -14,6 +14,7 @@ import (
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/backend/secrets"
+	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
 )
 
@@ -36,6 +37,7 @@ type Job struct {
 	Phase                string          `json:"phase,omitempty"`
 	InstallationMedia    *media.Result   `json:"installationMedia,omitempty"`
 	InstallationDeadline *time.Time      `json:"-"`
+	ContainerAttempt     int             `json:"-"`
 	ErrorCode            string          `json:"errorCode,omitempty"`
 	Attempts             int             `json:"attempts"`
 	CreatedAt            time.Time       `json:"createdAt"`
@@ -68,13 +70,15 @@ type Service struct {
 	powerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 	editVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
 	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
+	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 }
 
 type NativeWorkerOperations struct {
-	VXLAN    VXLANWorkerOperations
-	PowerVM  func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
-	EditVM   func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
-	DeleteVM func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
+	VXLAN        VXLANWorkerOperations
+	PowerVM      func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
+	EditVM       func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
+	DeleteVM     func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
+	ContainerJob func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -93,6 +97,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.powerVM = native[0].PowerVM
 		s.editVM = native[0].EditVM
 		s.deleteVM = native[0].DeleteVM
+		s.containerJob = native[0].ContainerJob
 	}
 	return s
 }
@@ -108,11 +113,11 @@ const (
 )
 
 const columns = `id::text,organization_id::text,actor_id::text,host_id::text,kind,request,status,result,progress,error_code,
-	attempts,created_at,started_at,finished_at,phase,installation_media,installation_deadline`
+	attempts,created_at,started_at,finished_at,phase,installation_media,installation_deadline,container_attempt`
 
 func (j *Job) destinations() []any {
 	return []any{&j.ID, &j.OrganizationID, &j.ActorID, &j.HostID, &j.Kind, &j.Request, &j.Status, &j.Result, &j.Progress,
-		&j.ErrorCode, &j.Attempts, &j.CreatedAt, &j.StartedAt, &j.FinishedAt, &j.Phase, &j.InstallationMedia, &j.InstallationDeadline}
+		&j.ErrorCode, &j.Attempts, &j.CreatedAt, &j.StartedAt, &j.FinishedAt, &j.Phase, &j.InstallationMedia, &j.InstallationDeadline, &j.ContainerAttempt}
 }
 
 func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id string, request agent.VMRequest) (Job, error) {

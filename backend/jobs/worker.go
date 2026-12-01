@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/container-engine"
 )
 
 const maxAttempts = 3
@@ -74,7 +75,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		if err != nil {
 			return err
 		}
-		if job.InstallationDeadline == nil {
+		if job.InstallationDeadline == nil && job.Phase != containerOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -100,6 +101,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	if errors.As(err, &pendingTunnel) {
 		return s.deferVXLAN(record, job, lease, pendingTunnel.phase)
 	}
+	var pendingContainer containerPending
+	if errors.As(err, &pendingContainer) {
+		return s.deferContainer(record, job, lease)
+	}
 	status, reason := "completed", ""
 	if err != nil {
 		var retry bool
@@ -107,7 +112,11 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		status = "failed"
 		allowBusyRetry := reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation ||
 			((job.Kind == PowerVM || job.Kind == EditVM || job.Kind == DeleteVM) && time.Since(job.CreatedAt) < 2*time.Minute))
-		if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
+		if job.Kind == ChangeContainer && (reason == container.JobUnknown ||
+			((job.Phase == containerOnHost || job.Attempts > 1) && unconfirmedContainerHost(reason))) {
+			status = "recovery_required"
+			reason = container.JobUnknown
+		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
 		} else if retry {
 			status = "recovery_required"
@@ -146,6 +155,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		}
 		if deleted, ok := result.(agent.VMDeleteResult); status == "completed" && job.Kind == DeleteVM && ok {
 			return completeVMDeletion(record, tx, job, deleted)
+		}
+		if job.Kind == ChangeContainer && (status == "completed" || status == "failed") {
+			return completeContainer(record, tx, job, status, result)
 		}
 		return nil
 	})
@@ -209,6 +221,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 		}
 		return s.runDeleteVM(ctx, job, input)
 	}
+	if job.Kind == ChangeContainer {
+		return s.runContainer(ctx, job)
+	}
 	var request agent.VMRequest
 	if err := json.Unmarshal(job.Request, &request); err != nil {
 		return nil, err
@@ -255,6 +270,9 @@ func unknownResult(kind string) string {
 	if kind == DeleteVM {
 		return "vm_delete_unknown"
 	}
+	if kind == ChangeContainer {
+		return container.JobUnknown
+	}
 	return "vm_result_unknown"
 }
 
@@ -272,6 +290,9 @@ func failure(kind string, err error) (code string, retry bool) {
 	}
 	var input agent.VMError
 	if errors.As(err, &input) {
+		if kind == ChangeContainer && container.ValidJobError(input.Code) {
+			return input.Code, false
+		}
 		switch input.Code {
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
 			"vm_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",

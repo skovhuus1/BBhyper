@@ -38,6 +38,8 @@ export interface Host {
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
+    containerManagement?: boolean;
+    containerTemplates?: string[];
     storage: RuntimeCapability;
   };
   status: string;
@@ -145,6 +147,24 @@ export interface VMDeleteJob extends JobBase {
   kind: "vm.delete";
   request: { vmId: string; revision: string; name: string; diskPolicy: "keep" | "delete" };
   result?: { id: string; disk: "retained" | "removed" | "absent"; diskPath?: string };
+}
+
+export type ContainerAction = "create" | "clone" | "start" | "stop" | "freeze" | "thaw" | "delete";
+
+export interface ContainerRequest {
+  action: ContainerAction;
+  name?: string;
+  template?: string;
+  source?: string;
+  privileged?: boolean;
+  confirmed?: boolean;
+}
+
+export interface ContainerJob extends JobBase {
+  kind: "container.change";
+  request: ContainerRequest & { containerId: string; targetPrivileged: boolean };
+  phase?: "container_on_host";
+  result?: { id: string; state: "stopped" | "running" | "suspended" | "removed" };
 }
 
 export interface ISORequest {
@@ -284,7 +304,7 @@ export interface CatalogSnapshot {
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | PortGroupJob | VXLANJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -31,6 +31,23 @@ const (
 	Delete Action = "delete"
 )
 
+func (a Action) Provisions() bool { return a == Create || a == Clone }
+
+func (a Action) ResultState() string {
+	switch a {
+	case Create, Clone, Stop:
+		return "stopped"
+	case Start, Thaw:
+		return "running"
+	case Freeze:
+		return "suspended"
+	case Delete:
+		return "removed"
+	default:
+		return ""
+	}
+}
+
 var (
 	ErrInvalid     = errors.New("invalid container operation")
 	ErrConflict    = errors.New("container operation identifier is already in use")
@@ -41,6 +58,7 @@ var (
 	ErrUnavailable = errors.New("BBHyper LXC runtime is unavailable")
 	ErrUnknown     = errors.New("container operation could not be verified")
 	ErrCapacity    = errors.New("all BBHyper container identity ranges are allocated")
+	ErrPrivilege   = errors.New("container privilege mode changed")
 )
 
 type Request struct {
@@ -53,6 +71,8 @@ type Request struct {
 }
 
 var templateKey = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+func ValidTemplate(key string) bool { return templateKey.MatchString(key) }
 
 func validName(name string) bool {
 	return name != "" && len(name) <= 160 && strings.TrimSpace(name) == name &&

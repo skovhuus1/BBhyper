@@ -38,6 +38,11 @@ func manageContainers(ctx context.Context, args []string) error {
 			return container.ErrInvalid
 		}
 		return container.CheckStart(args[1])
+	case "run-job":
+		if len(args) != 2 {
+			return container.ErrInvalid
+		}
+		return container.RunJob(ctx, args[1])
 	}
 	request := container.Request{Action: container.Action(args[0])}
 	options := flag.NewFlagSet(args[0], flag.ContinueOnError)

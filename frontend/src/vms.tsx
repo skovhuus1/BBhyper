@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type PortGroupJob, type Resource, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
+import { containerActionName } from "./containers";
 
 export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   hosts: Host[];
@@ -295,6 +296,8 @@ const states: Record<string, [string, string]> = {
   vxlan_peer: ["Første vært bekræftet", "First host confirmed"],
   vxlan_rollback: ["Tilbagefører første vært", "Rolling back first host"],
   vxlan_verify: ["Kontrollerer begge værter", "Checking both hosts"],
+  container_on_host: ["Udføres på værten", "Running on host"],
+  removed: ["Slettet", "Deleted"],
 };
 
 function stateText(state: string, t: Translate) {
@@ -302,6 +305,7 @@ function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
+  if (job.kind === "container.change" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
@@ -322,6 +326,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
   if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
+  if (job.kind === "container.change") return containerActionName(job.request.action,t);
   return t("VM-oprettelse", "VM creation");
 }
 
@@ -329,7 +334,7 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canDeleteVM, canDeleteDisk, csrf }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canDeleteVM, canDeleteDisk, canManageContainers, canUsePrivilegedContainers, csrf }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
@@ -338,6 +343,8 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   canManageVXLAN: boolean;
   canDeleteVM: boolean;
   canDeleteDisk: boolean;
+  canManageContainers: boolean;
+  canUsePrivilegedContainers: boolean;
   csrf?: string;
 }) {
   const [rows, setRows] = useState<Job[] | null>(null);
@@ -373,14 +380,20 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   const byID = new Map(hosts.map(host => [host.id, host.name]));
   const vmNames = new Map(resources.filter(resource => resource.kind === "vm")
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
-  const title = (job: Job) => job.kind === "vm.power"
-    ? vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId
-    : job.request.name;
+  const containerNames = new Map(resources.filter(resource => resource.containerManaged)
+    .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
+  const title = (job: Job) => {
+    if (job.kind === "vm.power") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
+    if (job.kind === "container.change") return job.request.name ??
+      containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
+    return job.request.name;
+  };
   async function resume() {
     setResuming(true);
     setResumeFailure(null);
     try {
-      const path = detail?.kind === "vm.delete" ? "/jobs/" + id + "/resume-deletion" : "/network/vxlan/jobs/" + id + "/resume";
+      const path = detail?.kind === "vm.delete" ? "/jobs/" + id + "/resume-deletion" :
+        detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", undefined, csrf);
       setDetail(await api<JobDetail>("/jobs/" + id));
     } catch (error) {
@@ -439,7 +452,21 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag sletningen", "Resume deletion")}
             </button>}
         </>}
-        {detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "iso.download" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
+        {detail.kind === "container.change" && <>
+          <dl className="properties">
+            <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
+            <dt>Container UUID</dt><dd className="mono">{detail.request.containerId}</dd>
+            {detail.request.template && <><dt>{t("Skabelon", "Template")}</dt><dd>{detail.request.template}</dd></>}
+            {detail.result && <><dt>{t("Containertilstand", "Container state")}</dt><dd>{stateText(detail.result.state,t)}</dd></>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canManageContainers && (!detail.request.targetPrivileged || canUsePrivilegedContainers) && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={resuming || !csrf} onClick={resume}>
+              {t("Genoptag containeropgaven", "Resume container job")}
+            </button>}
+        </>}
+        {detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
+          detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

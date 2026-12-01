@@ -4,6 +4,7 @@ set -euo pipefail
 compute=${1:?provide the Linux bbhyper-compute binary}
 unit=${2:?provide the installed systemd unit template}
 probe=${3:-}
+job_unit=${4:-}
 if [[ ${BBHYPER_TEST_LXC_DISPOSABLE:-} != 1 || $EUID != 0 || -e /var/lib/bbhyper-lxc ]]; then
     echo "Use a clean disposable Debian system with LXC, systemd and busybox-static." >&2
     exit 1
@@ -11,6 +12,10 @@ fi
 
 install -D -m 0755 "$compute" /usr/lib/bbhyper/bbhyper-compute
 install -D -m 0644 "$unit" /etc/systemd/system/bbhyper-container@.service
+if [[ -n $job_unit ]]; then
+    test -n "$probe"
+    install -D -m 0644 "$job_unit" /etc/systemd/system/bbhyper-container-job@.service
+fi
 systemctl daemon-reload
 compute=/usr/lib/bbhyper/bbhyper-compute
 root=/var/lib/bbhyper-lxc
@@ -133,4 +138,12 @@ test -f "$media/local-test.tar.gz"
 "$compute" container delete --id "$privileged_id" --name "LXC privileged" --confirm
 test "$("$compute" container list)" = '[]'
 if [[ -n $probe ]]; then test -f "/var/lib/lxc/$source_id/config"; fi
+if [[ -n $job_unit ]]; then
+    systemd-run --wait --collect --pipe --property=ProtectSystem=strict --property=NoNewPrivileges=yes \
+        --property=ReadWritePaths="/run/lxc/lock /var/lib/bbhyper/lxc-jobs" --property=ProtectControlGroups=yes \
+        --setenv=BBHYPER_TEST_CONTAINER_JOBS=1 /usr/lib/bbhyper/bbhyper-lxc-inventory.test \
+        -test.v -test.run '^TestContainerJobsOnLinux$'
+    test "$("$compute" container list)" = '[]'
+    echo BBHYPER_NATIVE_LXC_JOBS_OK
+fi
 echo BBHYPER_NATIVE_LXC_OK

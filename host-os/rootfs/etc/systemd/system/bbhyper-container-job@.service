@@ -1,0 +1,9 @@
+[Unit]
+Description=BBHyper LXC operation %i
+After=local-fs.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute container run-job %i

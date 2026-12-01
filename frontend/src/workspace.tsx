@@ -8,6 +8,7 @@ import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 import { VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
 import { VMDelete } from "./vm-delete";
+import { ContainerControls, ContainerCreation } from "./containers";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
@@ -102,6 +103,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canEditVM = user.permissions.includes("vms.edit");
   const canDeleteVM = user.permissions.includes("vms.delete");
   const canDeleteDisk = user.permissions.includes("vms.delete.disk");
+  const canManageContainers = user.permissions.includes("containers.manage");
+  const canUsePrivilegedContainers = user.permissions.includes("containers.privileged");
   const canManagePortGroups = user.permissions.includes("network.portgroups.manage");
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canOpenConsole = user.permissions.includes("vms.console");
@@ -121,6 +124,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [selectedID, setSelectedID] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [showVM, setShowVM] = useState(false);
+  const [showContainer, setShowContainer] = useState(false);
   const [jobID, setJobID] = useState("");
   const [importHostID, setImportHostID] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -183,6 +187,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setQuery("");
     setSelectedID(resourceID);
     setShowVM(false);
+    setShowContainer(false);
   }
 
   function navigate(next: View) {
@@ -193,6 +198,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setSelectedID("");
     setShowForm(false);
     setShowVM(false);
+    setShowContainer(false);
     setJobID("");
     setImportHostID("");
   }
@@ -341,9 +347,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         {view === "overview" && canRead ? <>
           <header className="page-heading">
             <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{t("Driftsoverblik", "Operations overview")}</h1></div>
-            {(canCreateVM || canManage) && <div className="vm-heading-actions">
+            {(canCreateVM || canManage || canManageContainers) && <div className="vm-heading-actions">
               {canManage && <button type="button" className={canCreateVM ? "secondary" : "primary"} onClick={connect}>{t("Tilslut vært", "Connect host")}</button>}
-              {canCreateVM && <button type="button" className="primary" aria-expanded={showVM} onClick={() => setShowVM(!showVM)}>
+              {canManageContainers && <button type="button" className="secondary" aria-expanded={showContainer}
+                onClick={() => { setShowContainer(!showContainer); setShowVM(false); }}>{t("Opret container", "Create container")}</button>}
+              {canCreateVM && <button type="button" className="primary" aria-expanded={showVM} onClick={() => { setShowVM(!showVM); setShowContainer(false); }}>
                 <span aria-hidden="true">+</span> {t("Opret VM", "Create VM")}
               </button>}
             </div>}
@@ -351,6 +359,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
             csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob}
             onImport={canImport ? id => { navigate("media"); setImportHostID(id); } : undefined} />}
+          {showContainer && canManageContainers && <ContainerCreation hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.containerManagement)}
+            csrf={csrf} t={t} canPrivileged={canUsePrivilegedContainers} onClose={() => setShowContainer(false)} onQueued={showJob} />}
           <div className="scope-summary">
             <span>{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
             <span>{clusterCount} {t(clusterCount === 1 ? "klynge" : "klynger", clusterCount === 1 ? "cluster" : "clusters")}</span>
@@ -391,6 +401,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canReadMetrics={canReadMetrics}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
                 <VMPower vm={selected} csrf={csrf} t={t} onJob={showJob} onSettled={refreshPowerInventory} /> : null}
+              containerActions={canManageContainers && selected?.containerManaged && selectedHost?.status === "reachable" &&
+                selectedHost.capabilities.containerManagement && (!selected.containerPrivileged || canUsePrivilegedContainers) ?
+                <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} /> : null}
               deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
@@ -420,7 +433,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               openResource={(id, resourceId) => chooseScope({ kind: "host", id }, resourceId)} openJob={showJob} />
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
-            canManageVXLAN={canManagePortGroups} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} csrf={csrf} /> :
+            canManageVXLAN={canManagePortGroups} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canManageContainers={canManageContainers}
+            canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>
@@ -468,10 +482,11 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, editAction, deleteAction, canOpenConsole, canReadMetrics }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, deleteAction, canOpenConsole, canReadMetrics }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
+  containerActions?: ReactNode;
   editAction?: ReactNode;
   deleteAction?: ReactNode;
   canOpenConsole: boolean;
@@ -510,6 +525,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     </div>
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
     {powerAction}
+    {containerActions}
     {editAction}
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}

@@ -20,7 +20,11 @@ type receipt struct {
 }
 
 func Apply(ctx context.Context, id, operation string, input Request) (Result, error) {
-	if !input.Valid(id) || !compute.ValidID(operation) || ((input.Action == Create || input.Action == Clone) && operation != id) {
+	return apply(ctx, id, operation, input, nil)
+}
+
+func apply(ctx context.Context, id, operation string, input Request, targetPrivilege *bool) (Result, error) {
+	if !input.Valid(id) || !compute.ValidID(operation) || (input.Action.Provisions() && operation != id) {
 		return Result{}, ErrInvalid
 	}
 	if !Available() {
@@ -44,6 +48,9 @@ func Apply(ctx context.Context, id, operation string, input Request) (Result, er
 		existing := readRecord(path, &r)
 		switch {
 		case errors.Is(existing, os.ErrNotExist):
+			if err := verifyTargetPrivilege(id, input.Action, targetPrivilege, false); err != nil {
+				return err
+			}
 			// A later command supersedes any previous unconfirmed transition.
 			if err := writeRecord(latest, operation); err != nil {
 				return err
@@ -66,6 +73,9 @@ func Apply(ctx context.Context, id, operation string, input Request) (Result, er
 			if owner != operation {
 				return ErrConflict
 			}
+			if err := verifyTargetPrivilege(id, input.Action, targetPrivilege, true); err != nil {
+				return err
+			}
 		}
 		var err error
 		switch input.Action {
@@ -83,6 +93,23 @@ func Apply(ctx context.Context, id, operation string, input Request) (Result, er
 		return writeRecord(path, r)
 	})
 	return result, err
+}
+
+func verifyTargetPrivilege(id string, action Action, expected *bool, replay bool) error {
+	if expected == nil || action.Provisions() {
+		return nil
+	}
+	definition, err := load(id)
+	if replay && action == Delete && errors.Is(err, ErrNotFound) {
+		return nil // Retirement still requires the original durable operation ID.
+	}
+	if err != nil {
+		return err
+	}
+	if definition.Privileged != *expected {
+		return ErrPrivilege
+	}
+	return nil
 }
 
 func List(ctx context.Context) ([]Status, error) {

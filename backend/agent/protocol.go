@@ -38,6 +38,8 @@ type Capabilities struct {
 	KVMDevice            bool                `json:"kvmDevice"`
 	QEMU                 Runtime             `json:"qemu"`
 	LXC                  Runtime             `json:"lxc"`
+	ContainerManagement  bool                `json:"containerManagement,omitempty"`
+	ContainerTemplates   []string            `json:"containerTemplates,omitempty"`
 	Storage              Runtime             `json:"storage"`
 }
 
@@ -104,6 +106,18 @@ func (s Snapshot) Validate() error {
 	}
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
 		return ErrProtocol
+	}
+	if (s.Capabilities.ContainerManagement && !s.Capabilities.LXC.Available) ||
+		(len(s.Capabilities.ContainerTemplates) > 0 && !s.Capabilities.ContainerManagement) ||
+		len(s.Capabilities.ContainerTemplates) > container.MaxTemplates {
+		return ErrProtocol
+	}
+	templates := make(map[string]bool, len(s.Capabilities.ContainerTemplates))
+	for _, key := range s.Capabilities.ContainerTemplates {
+		if !container.ValidTemplate(key) || templates[key] {
+			return ErrProtocol
+		}
+		templates[key] = true
 	}
 	if s.Capabilities.UbuntuAutoinstall && (!s.Capabilities.VMFinishInstallation || !s.Capabilities.KVMDevice) {
 		return ErrProtocol

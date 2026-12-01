@@ -67,7 +67,7 @@ func Prepare(ctx context.Context) error {
 			return fmt.Errorf("reserve BBHyper container identities: %w", err)
 		}
 	}
-	for _, directory := range []string{Root, TemplateDir} {
+	for _, directory := range []string{Root, TemplateDir, JobDir} {
 		if err := os.MkdirAll(directory, 0700); err != nil {
 			return err
 		}

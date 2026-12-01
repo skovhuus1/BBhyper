@@ -183,6 +183,9 @@ func Templates() []string {
 		if template, err := templateFile(key); err == nil {
 			template.Close()
 			result = append(result, key)
+			if len(result) == MaxTemplates {
+				break
+			}
 		}
 	}
 	return result

@@ -158,6 +158,14 @@ BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte s�
 
 Placér en betroet, root-ejet `.tar.gz`-skabelon med nummeriske Linux-ejere og en `/sbin/init` i `/var/lib/bbhyper/container-templates`. Giv pakken et navn som `debian-13.tar.gz`. Arkivets indhold skal starte ved roden af gæstens filsystem. `bbhyper-compute container templates` viser de tilgængelige navne.
 
+I **Driftsoverblik** vælger du **Opret container**, vælger værten og en af dens lokale skabeloner og indtaster et navn. Vælg en administreret container i inventaret for at se de handlinger, dens tilstand tillader. Kilden skal være stoppet før kloning eller sletning. Ved sletning skal du skrive det nøjagtige navn, før BBHyper kan fjerne filsystemet. En infrastrukturoperatør kan styre uprivilegerede containere. En superadministrator kan styre privilegerede containere og skal aktivt bekræfte privilegeret oprettelse og kloning.
+
+**Opgaver** viser, når en handling er sendt til værten eller har et bekræftet resultat. Værten lagrer anmodningen, inden en separat systemd-opgave udfører den. Opgaven fortsætter, hvis browseren eller management mister forbindelsen. En aktiv eller uafklaret opgave reserverer containeren og en eventuel klonekilde. Brug **Genoptag containeropgaven**, hvis BBHyper ikke kan bekræfte udfaldet.
+
+API-klienter med `containers.manage` bruger `POST /api/v1/hosts/{id}/containers` til `create` og `clone`. Brug `POST /api/v1/hosts/{id}/containers/{container}/operations` til `start`, `stop`, `freeze`, `thaw` og `delete`. Send et nyt opgave-UUID i `id` samt `action`. `create` kræver `name` og `template`, mens `clone` kræver `name` og kilde-UUID i `source`. Sletning kræver det nøjagtige `name` og `"confirmed": true`. Privilegeret oprettelse og kloning kræver `"privileged": true`, `"confirmed": true` og tilladelsen `containers.privileged`. Den tilladelse kræves også for øvrige handlinger på privilegerede containere. Genoptagelse bruger `POST /api/v1/jobs/{id}/resume-container`. Skrivehandlinger bruger samme origin og sessionens CSRF-token.
+
+### Brug værtskonsollen
+
 Opret containeren fra værtskonsollen og brug det returnerede UUID i de efterfølgende kommandoer. Nye containere er frakoblet værtsnetværket.
 
 ```bash

@@ -49,7 +49,7 @@ Native virtualisering af Windows og Linux.
 Native systemcontainere med egen lifecycle management.
 
 - Implementering — In development
-- Test — Oprettelse, start, stop, frysning, fortsættelse, kloning og sletning er afprøvet med LXC 6.0.4 på Debian 13. Livscyklushandlinger i webpanelet afventer.
+- Test — Alle syv livscyklushandlinger er afprøvet fra Chrome gennem management og mTLS-agenten mod LXC 6.0.4 på Debian 13. Det komplette installationsimage afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-navnerum, cgroups v2 samt LXC og liblxc
 - Rolle — Infrastructure Operator
@@ -58,6 +58,9 @@ Native systemcontainere med egen lifecycle management.
 - Verifikationsbevis — Go-tests afviser overlappende UID- og GID-reservationer, brug af vilkårlige skabelonstier og privilegeret oprettelse eller sletning uden eksplicit godkendelse.
 - Verifikationsbevis — På Debian 13 afprøvede en native LXC-prøve hele den lokale livscyklus, særskilte UID-områder og filisolation for en klonet container samt eksplicit godkendelse og start af en privilegeret container.
 - Verifikationsbevis — Værtsagenten læste separate inventarposter og cgroup-målinger ved samme lokale UUID for en BBHyper-container og en ekstern container. Sletning afviste et aktivt bind-mount.
+- Verifikationsbevis — På Debian 13 kørte værtsagentens systemd-jobenhed alle syv operationer, og en ny HTTPS-forbindelse læste det samme gemte svar. Den afviste forkert privilegietype og ændret jobinput.
+- Verifikationsbevis — Chrome-prøven med testagent afprøvede rollekrav, genoptagelse, blokering af klonekilden og eksplicit bekræftelse af privilegeret oprettelse. Databasetesten afprøvede, at en uafklaret opgave beholdt begge reservationer frem til genoptagelse.
+- Verifikationsbevis — Den samlede lokale Chrome-prøve kørte alle syv handlinger gennem HTTPS, management-jobkøen, mTLS-agenten og de native systemd- og LXC-enheder på Debian 13.
 
 **Acceptkriterier**
 

@@ -23,27 +23,40 @@ type OfflineNodeUpdate struct {
 	Reused  bool   `json:"reused"`
 }
 
+type nodeInstallSystem struct {
+	*os.Root
+	boot bool
+}
+
+func (s nodeInstallSystem) validateParent(name string, create bool) error {
+	return validateNodeParent(s.Root, name, create, !s.boot)
+}
+
 // UpdateOfflineNode installs an approved transaction on a mounted, inactive
 // appliance filesystem. Recover undoes interrupted writes before commit.
 func UpdateOfflineNode(ctx context.Context, system *os.Root, directory, planID, channel string, keys []ed25519.PublicKey, replaceConfig, recoverFiles bool) (OfflineNodeUpdate, error) {
-	if !ValidID(planID) {
-		return OfflineNodeUpdate{}, errors.New("provide the approved node plan ID")
-	}
 	if os.Geteuid() != 0 {
 		return OfflineNodeUpdate{}, errors.New("offline node installation requires root to preserve file ownership")
 	}
-	if err := ctx.Err(); err != nil {
-		return OfflineNodeUpdate{}, err
-	}
-	lock, err := lockOfflineNode(system)
+	lock, err := lockNodeRoot(system, true)
 	if err != nil {
 		return OfflineNodeUpdate{}, err
 	}
 	defer lock.Close()
-	if err := validateOfflineParent(system, offlineUpdateMarker, false); err != nil {
+	return updateOfflineNode(ctx, nodeInstallSystem{Root: system}, directory, planID, channel, keys, replaceConfig, recoverFiles)
+}
+
+func updateOfflineNode(ctx context.Context, system nodeInstallSystem, directory, planID, channel string, keys []ed25519.PublicKey, replaceConfig, recoverFiles bool) (OfflineNodeUpdate, error) {
+	if !ValidID(planID) {
+		return OfflineNodeUpdate{}, errors.New("provide the approved node plan ID")
+	}
+	if err := ctx.Err(); err != nil {
 		return OfflineNodeUpdate{}, err
 	}
-	marker, err := pendingOfflinePlan(system)
+	if err := system.validateParent(offlineUpdateMarker, false); err != nil {
+		return OfflineNodeUpdate{}, err
+	}
+	marker, err := pendingOfflinePlan(system.Root)
 	if err != nil {
 		return OfflineNodeUpdate{}, err
 	}
@@ -67,15 +80,11 @@ func UpdateOfflineNode(ctx context.Context, system *os.Root, directory, planID, 
 	if err != nil {
 		return OfflineNodeUpdate{}, err
 	}
-	current, err := readNodeVersion(system, plan.Manifest)
+	current, err := readNodeVersion(system.Root, plan.Manifest)
 	if err != nil {
 		return OfflineNodeUpdate{}, err
 	}
 	return runOfflineNodeUpdate(ctx, system, stage, plan, current, marker != "", replaceConfig, recoverFiles)
-}
-
-func lockOfflineNode(system *os.Root) (*os.File, error) {
-	return lockNodeRoot(system, true)
 }
 
 func lockNodeRoot(system *os.Root, offline bool) (*os.File, error) {
@@ -173,7 +182,7 @@ func verifyOfflinePlan(ctx context.Context, stage *os.Root, planID, channel stri
 	return plan, nil
 }
 
-func runOfflineNodeUpdate(ctx context.Context, system, stage *os.Root, plan NodeUpdatePlan, current string, interrupted, replaceConfig, recoverFiles bool) (OfflineNodeUpdate, error) {
+func runOfflineNodeUpdate(ctx context.Context, system nodeInstallSystem, stage *os.Root, plan NodeUpdatePlan, current string, interrupted, replaceConfig, recoverFiles bool) (OfflineNodeUpdate, error) {
 	if current == plan.Manifest.Version {
 		if err := checkOfflineFiles(ctx, system, plan, true, true); err != nil {
 			return OfflineNodeUpdate{}, err
@@ -197,26 +206,24 @@ func runOfflineNodeUpdate(ctx context.Context, system, stage *os.Root, plan Node
 		}
 		return OfflineNodeUpdate{PlanID: plan.PlanID, Version: current, State: "restored"}, nil
 	}
-	for _, file := range plan.Files {
-		if file.Action == "review-config" && !replaceConfig {
-			return OfflineNodeUpdate{}, fmt.Errorf("approved plan changes %q; confirm replacement of the reviewed configuration", file.Path)
-		}
+	if err := requireConfigurationApproval(plan, replaceConfig); err != nil {
+		return OfflineNodeUpdate{}, err
 	}
-	if _, err := readNodeInstallReceipt(system); err != nil {
+	if _, err := readNodeInstallReceipt(system.Root); err != nil {
 		return OfflineNodeUpdate{}, err
 	}
 	if err := installOfflineGuards(system); err != nil {
 		return OfflineNodeUpdate{}, err
 	}
 	if !interrupted {
-		if err := writeOfflineConstant(system, offlineUpdateMarker, plan.PlanID+"\n", 0600); err != nil {
+		if err := writeOfflineConstant(system.Root, offlineUpdateMarker, plan.PlanID+"\n", 0600); err != nil {
 			return OfflineNodeUpdate{}, err
 		}
 	}
 	if err := installOfflineFiles(ctx, system, stage, plan); err != nil {
 		// A failed install before publication of the version record can roll back
 		// all managed files. A published version is reconciled as a commit.
-		if installed, versionErr := readNodeVersion(system, plan.Manifest); versionErr == nil && installed == plan.InstalledVersion {
+		if installed, versionErr := readNodeVersion(system.Root, plan.Manifest); versionErr == nil && installed == plan.InstalledVersion {
 			rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 			defer cancel()
 			if restoreErr := restoreOfflineFiles(rollback, system, stage, plan); restoreErr != nil {
@@ -235,13 +242,22 @@ func runOfflineNodeUpdate(ctx context.Context, system, stage *os.Root, plan Node
 	return OfflineNodeUpdate{PlanID: plan.PlanID, Version: plan.Manifest.Version, State: "installed"}, nil
 }
 
-func commitOfflineNode(system *os.Root, plan NodeUpdatePlan) error {
-	if err := validateOfflineParent(system, offlineReceiptFile, false); err != nil {
+func requireConfigurationApproval(plan NodeUpdatePlan, replaceConfig bool) error {
+	for _, file := range plan.Files {
+		if file.Action == "review-config" && !replaceConfig {
+			return fmt.Errorf("approved plan changes %q; confirm replacement of the reviewed configuration", file.Path)
+		}
+	}
+	return nil
+}
+
+func commitOfflineNode(system nodeInstallSystem, plan NodeUpdatePlan) error {
+	if err := system.validateParent(offlineReceiptFile, false); err != nil {
 		return err
 	}
 	receipt := NodeInstallReceipt{PlanID: plan.PlanID, ManifestID: plan.ID, Channel: plan.Manifest.Channel,
 		PreviousVersion: plan.InstalledVersion, Version: plan.Manifest.Version}
-	previous, err := readNodeInstallReceipt(system)
+	previous, err := readNodeInstallReceipt(system.Root)
 	if err != nil {
 		return err
 	}
@@ -250,9 +266,9 @@ func commitOfflineNode(system *os.Root, plan NodeUpdatePlan) error {
 		if err != nil {
 			return err
 		}
-		if err := writeOfflineConstant(system, offlineReceiptFile, string(data)+"\n", 0600); err != nil {
+		if err := writeOfflineConstant(system.Root, offlineReceiptFile, string(data)+"\n", 0600); err != nil {
 			return err
 		}
 	}
-	return finishOfflineNode(system)
+	return finishOfflineNode(system.Root)
 }

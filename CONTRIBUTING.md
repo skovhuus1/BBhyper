@@ -128,6 +128,21 @@ Ved en afbrydelse kan det samme `install-node`-kald fortsætte installationen. B
 
 Når den nye versionsfil er skrevet, færdiggør et genforsøg en uafsluttet installation efter verifikation af de installerede filer. Rollback af en startet node med databasemigreringer kræver separat kompatibilitetskontrol og er endnu under udvikling.
 
+### Installér under værtens opstart
+
+Brug den godkendte `planId` fra en klargjort transaktion på værten i `/var/lib/bbhyper/update-transactions`. Læg de betroede offentlige Ed25519-nøgler i `/etc/bbhyper/update-keys` som root-ejede `.pem`-filer, som kun root kan ændre. Følgende eksempel vælger udviklingskanalen.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-release schedule-node --channel development --expect-plan "$PLAN_ID"
+sudo /usr/lib/bbhyper/bbhyper-release scheduled-node
+```
+
+Tilføj `--replace-config` efter gennemgang og godkendelse af en plan, der vil udskifte lokal konfiguration. Mens reservationen er aktiv, kan du annullere den med `sudo /usr/lib/bbhyper/bbhyper-release cancel-scheduled-node --expect-plan "$PLAN_ID"`.
+
+Stop eller evakuér kørende gæster, og genstart værten i vedligeholdelsesvinduet. Systemd starter BBHypers opdateringsenhed før normal opstart. Enheden genverificerer den lokale pakke, signaturen og de godkendte filer. Efter opdateringen genstarter værten i normal tilstand. [Systemds opdateringstilstand](https://www.freedesktop.org/software/systemd/man/latest/systemd.offline-updates.html)
+
+Brug `scheduled-node` efter opstart for at se resultatet. Ved `failed` viser feltet `error` årsagen. Ved `recovery_required` beskytter opstartsspærringen management og agenten, indtil den samme transaktion er genoptaget eller de berørte filer er gendannet. [Installér eller gendan fra en monteret systemdisk](#installér-en-godkendt-opdatering-på-en-nedlukket-node)
+
 ### Find og hent en udgivelse på GitHub
 
 `bbhyper-release check` finder den højeste signerede SemVer-udgivelse, der er nyere end den installerede version og passer til den valgte kanal. Svaret indeholder manifest, release notes og et manifest-id. Svaret er `null`, når der ikke findes en passende udgivelse. `fetch` henter og verificerer opdateringspakken og bruger samme lokale cache som `stage`.

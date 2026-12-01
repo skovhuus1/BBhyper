@@ -143,6 +143,8 @@ Gennemgå planen, og vælg **Godkend og klargør plan**. Noden genberegner plan-
 
 ### Bekræft den installerede version
 
+En lokal administrator kan godkende den klargjorte plan til næste planlagte genstart med `bbhyper-release schedule-node`. Værten gennemfører installationen på sin egen systemdisk i systemds opdateringstilstand. Gennemgå lokale konfigurationsændringer og håndtér aktive gæster før genstart. [Installér under værtens opstart](CONTRIBUTING.md#installér-under-værtens-opstart)
+
 Start værten efter en godkendt offline-opdatering. Når management får en inventarkvittering over mTLS fra den opdaterede agent, viser **Opdateringer → Bekræftede nodeopdateringer** tidligere og ny version, kanal, kørende kernel og tidspunktet for første kontakt med den nye version. **Se godkendt plan** åbner den tilsvarende opgave, hvis planen blev klargjort fra panelet og stadig er i opgavevisningen.
 
 Både installationsværktøjet og agenten i den nye pakke skal understøtte kvitteringen. Kørsel af `install-node` og gendannelse af afbrudte skrivninger er beskrevet i vejledningen til offlineinstallation. [Installér en godkendt opdatering på en nedlukket node](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)

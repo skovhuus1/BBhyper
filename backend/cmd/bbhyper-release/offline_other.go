@@ -11,6 +11,10 @@ func offlineNodeUpdate(*flag.FlagSet, []string, bool) error {
 	return errors.New("offline node installation requires Linux")
 }
 
+func bootNodeUpdateCommand(*flag.FlagSet, []string) error {
+	return errors.New("boot updates require a Linux BBHyper node")
+}
+
 func installBootstrap(*flag.FlagSet, []string) error {
 	return errors.New("bootstrap application installation requires Linux")
 }

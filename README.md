@@ -36,6 +36,8 @@ Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet sig
 
 Opdateringscenteret gemmer den første bekræftede kontakt, når en opdateret vært svarer over mTLS med sin installationskvittering og den nye version. Historikken viser værten, versionsskiftet, kanalen og den kørende kernel. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
 
+Med `bbhyper-release schedule-node` kan en administrator godkende en klargjort plan til installation på værtens egen systemdisk ved næste genstart. BBHyper genkontrollerer den signerede plan og systemfilerne i systemds opdateringstilstand. [Installér under værtens opstart](CONTRIBUTING.md#installér-under-værtens-opstart)
+
 I **Opdateringer** kan en superadministrator se management- og agentversioner, vælge kanal, søge efter en signeret udgivelse og køsætte hentning. **Downloadhistorik** og **Opgaver** viser status og fejl. Ventende hentninger kan annulleres, og en tidligere hentning kan prøves igen med samme manifest. [Konfigurér og brug opdateringscentret](INSTALLATION.md#find-og-hent-opdateringer-fra-webpanelet)
 
 Management kan sende en signeret pakke fra sin cache til en valgt node via mTLS. Noden genverificerer pakken og returnerer en kvittering til opgavehistorikken. [Distribuér pakken til en node](INSTALLATION.md#distribuér-pakken-til-en-node)

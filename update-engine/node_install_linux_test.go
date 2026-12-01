@@ -59,7 +59,8 @@ func (fixture offlineTestFixture) update(ctx context.Context, consent, recoverFi
 
 func (fixture offlineTestFixture) simulateInterruption(t *testing.T, installed ...string) {
 	t.Helper()
-	if err := installOfflineGuards(fixture.system); err != nil {
+	target := nodeInstallSystem{Root: fixture.system}
+	if err := installOfflineGuards(target); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeOfflineConstant(fixture.system, offlineUpdateMarker, fixture.plan.PlanID+"\n", 0600); err != nil {
@@ -70,7 +71,7 @@ func (fixture offlineTestFixture) simulateInterruption(t *testing.T, installed .
 		for _, file := range fixture.plan.Files {
 			if file.Path == name {
 				found = true
-				if err := applyOfflineFile(t.Context(), fixture.system, fixture.stage, fixture.plan.PlanID, file, false); err != nil {
+				if err := applyOfflineFile(t.Context(), target, fixture.stage, fixture.plan.PlanID, file, false); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -93,7 +94,7 @@ func TestInstallOfflineNode(t *testing.T) {
 	if err != nil || installed.State != "installed" || installed.Version != "1.2.0" || installed.Reused {
 		t.Fatalf("unexpected result: %+v, %v", installed, err)
 	}
-	if err := checkOfflineFiles(t.Context(), fixture.system, fixture.plan, true, true); err != nil {
+	if err := checkOfflineFiles(t.Context(), nodeInstallSystem{Root: fixture.system}, fixture.plan, true, true); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := fixture.system.ReadFile("etc/bbhyper/listener.conf"); err != nil || string(data) != "preserve this generated configuration" {
@@ -130,7 +131,7 @@ func TestRecoverOfflineNode(t *testing.T) {
 	if err != nil || restored.State != "restored" || restored.Version != "1.1.0" {
 		t.Fatalf("unexpected recovery: %+v, %v", restored, err)
 	}
-	if err := checkOfflineFiles(t.Context(), fixture.system, fixture.plan, false, false); err != nil {
+	if err := checkOfflineFiles(t.Context(), nodeInstallSystem{Root: fixture.system}, fixture.plan, false, false); err != nil {
 		t.Fatal(err)
 	}
 	info, err := fixture.system.Lstat(testConfigName)
@@ -168,7 +169,7 @@ func TestInstallOfflineNodeRestoresOnCancellation(t *testing.T) {
 	if _, err := fixture.update(ctx, true, false); !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "managed files were restored") {
 		t.Fatalf("expected cancellation with automatic recovery, got %v", err)
 	}
-	if err := checkOfflineFiles(t.Context(), fixture.system, fixture.plan, false, false); err != nil {
+	if err := checkOfflineFiles(t.Context(), nodeInstallSystem{Root: fixture.system}, fixture.plan, false, false); err != nil {
 		t.Fatal(err)
 	}
 	if marker, err := pendingOfflinePlan(fixture.system); err != nil || marker != "" {
@@ -220,7 +221,7 @@ func TestOfflineNodeRejectsThirdStateAndCorruptSnapshot(t *testing.T) {
 
 func TestOfflineNodeLockAndActiveSystem(t *testing.T) {
 	fixture := makeOfflineTestFixture(t)
-	lock, err := lockOfflineNode(fixture.system)
+	lock, err := lockNodeRoot(fixture.system, true)
 	if err != nil {
 		t.Fatal(err)
 	}

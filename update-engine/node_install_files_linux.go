@@ -15,10 +15,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func validateOfflineParent(system *os.Root, name string, create bool) error {
-	return validateNodeParent(system, name, create, true)
-}
-
 func validateNodeParent(system *os.Root, name string, create, offline bool) error {
 	directory := "."
 	for component := range strings.SplitSeq(path.Dir(name), "/") {
@@ -68,16 +64,16 @@ func syncNodeSubdirectory(system *os.Root, directory string) error {
 	return errors.Join(syncDirectory(root), root.Close())
 }
 
-func installOfflineGuards(system *os.Root) error {
+func installOfflineGuards(system nodeInstallSystem) error {
 	guard := "[Unit]\nAssertPathExists=!/" + offlineUpdateMarker + "\n"
 	for _, unit := range []string{"bbh-manager.service", "bbh-agent.service", remoteAgentUnit} {
 		name := "etc/systemd/system/" + unit + ".d/90-bbhyper-offline-update.conf"
-		if err := validateOfflineParent(system, name, true); err != nil {
+		if err := system.validateParent(name, true); err != nil {
 			return err
 		}
-		data, err := readMetadata(system, name, int64(len(guard)))
+		data, err := readMetadata(system.Root, name, int64(len(guard)))
 		if errors.Is(err, os.ErrNotExist) {
-			if err := writeOfflineConstant(system, name, guard, 0644); err != nil {
+			if err := writeOfflineConstant(system.Root, name, guard, 0644); err != nil {
 				return err
 			}
 			continue
@@ -107,22 +103,22 @@ func sameNodeFile(first, second *NodeFileState) bool {
 	return *first == *second
 }
 
-func readOfflineFile(ctx context.Context, system *os.Root, file NodeUpdateFile) (*NodeFileState, error) {
-	if err := validateOfflineParent(system, file.Path, false); err != nil {
+func readOfflineFile(ctx context.Context, system nodeInstallSystem, file NodeUpdateFile) (*NodeFileState, error) {
+	if err := system.validateParent(file.Path, false); err != nil {
 		return nil, err
 	}
 	maxSize := file.Size
 	if file.Before != nil {
 		maxSize = max(maxSize, file.Before.Size)
 	}
-	state, err := inspectInstalledFile(ctx, system, file.Path, nil, maxSize)
+	state, err := inspectInstalledFile(ctx, system.Root, file.Path, nil, maxSize)
 	if err != nil {
 		return nil, fmt.Errorf("check offline file %q: %w", file.Path, err)
 	}
 	return state, nil
 }
 
-func checkOfflineFiles(ctx context.Context, system *os.Root, plan NodeUpdatePlan, allowInstalled, requireInstalled bool) error {
+func checkOfflineFiles(ctx context.Context, system nodeInstallSystem, plan NodeUpdatePlan, allowInstalled, requireInstalled bool) error {
 	for _, file := range plan.Files {
 		current, err := readOfflineFile(ctx, system, file)
 		if err != nil {
@@ -135,7 +131,7 @@ func checkOfflineFiles(ctx context.Context, system *os.Root, plan NodeUpdatePlan
 			return fmt.Errorf("offline file %q changed since approval", file.Path)
 		}
 		if current != nil && file.Action != "keep" {
-			if err := checkRestorableMetadata(system, file.Path); err != nil {
+			if err := checkRestorableMetadata(system.Root, file.Path); err != nil {
 				return err
 			}
 		}
@@ -165,7 +161,7 @@ func checkRestorableMetadata(system *os.Root, name string) error {
 	return nil
 }
 
-func installOfflineFiles(ctx context.Context, system, stage *os.Root, plan NodeUpdatePlan) error {
+func installOfflineFiles(ctx context.Context, system nodeInstallSystem, stage *os.Root, plan NodeUpdatePlan) error {
 	var version NodeUpdateFile
 	for _, file := range plan.Files {
 		if file.Path == versionPath {
@@ -182,7 +178,7 @@ func installOfflineFiles(ctx context.Context, system, stage *os.Root, plan NodeU
 	return applyOfflineFile(ctx, system, stage, plan.PlanID, version, false)
 }
 
-func restoreOfflineFiles(ctx context.Context, system, stage *os.Root, plan NodeUpdatePlan) error {
+func restoreOfflineFiles(ctx context.Context, system nodeInstallSystem, stage *os.Root, plan NodeUpdatePlan) error {
 	if err := checkOfflineFiles(ctx, system, plan, true, false); err != nil {
 		return err
 	}
@@ -191,10 +187,10 @@ func restoreOfflineFiles(ctx context.Context, system, stage *os.Root, plan NodeU
 			return err
 		}
 	}
-	return finishOfflineNode(system)
+	return finishOfflineNode(system.Root)
 }
 
-func applyOfflineFile(ctx context.Context, system, stage *os.Root, planID string, file NodeUpdateFile, restore bool) error {
+func applyOfflineFile(ctx context.Context, system nodeInstallSystem, stage *os.Root, planID string, file NodeUpdateFile, restore bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -212,17 +208,17 @@ func applyOfflineFile(ctx context.Context, system, stage *os.Root, planID string
 		return fmt.Errorf("offline file %q changed while installing", file.Path)
 	}
 	temp := offlineTemporaryName(file.Path, planID)
-	if err := removeOfflineTemporary(system, temp); err != nil {
+	if err := removeOfflineTemporary(system.Root, temp); err != nil {
 		return err
 	}
 	if sameNodeFile(current, desired) {
 		if current != nil {
-			return syncNodeSubdirectory(system, path.Dir(file.Path))
+			return syncNodeSubdirectory(system.Root, path.Dir(file.Path))
 		}
 		return nil
 	}
 	if current != nil {
-		if err := checkRestorableMetadata(system, file.Path); err != nil {
+		if err := checkRestorableMetadata(system.Root, file.Path); err != nil {
 			return err
 		}
 	}
@@ -230,9 +226,9 @@ func applyOfflineFile(ctx context.Context, system, stage *os.Root, planID string
 		if err := system.Remove(file.Path); err != nil {
 			return err
 		}
-		return syncNodeSubdirectory(system, path.Dir(file.Path))
+		return syncNodeSubdirectory(system.Root, path.Dir(file.Path))
 	}
-	if err := validateOfflineParent(system, file.Path, true); err != nil {
+	if err := system.validateParent(file.Path, true); err != nil {
 		return err
 	}
 	input, err := stage.Open(nodeSnapshotPath(phase, file.Path))
@@ -240,7 +236,7 @@ func applyOfflineFile(ctx context.Context, system, stage *os.Root, planID string
 		return err
 	}
 	defer input.Close()
-	return replaceOfflineFile(system, file.Path, temp, contextReader{ctx: ctx, reader: input}, *desired)
+	return replaceOfflineFile(system.Root, file.Path, temp, contextReader{ctx: ctx, reader: input}, *desired)
 }
 
 func offlineTemporaryName(name, planID string) string {

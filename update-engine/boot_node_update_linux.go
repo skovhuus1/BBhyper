@@ -1,0 +1,177 @@
+package update
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// ScheduleBootNodeUpdate approves a prepared transaction for the next boot.
+// The caller remains responsible for regular host shutdown and guest evacuation.
+func ScheduleBootNodeUpdate(ctx context.Context, planID, channel string, replaceConfig bool) (BootNodeUpdate, error) {
+	if !ValidID(planID) || !ValidChannel(channel) {
+		return BootNodeUpdate{}, errors.New("provide the approved node plan ID and release channel")
+	}
+	system, unlock, err := lockBootUpdateRoot()
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	defer unlock()
+	return scheduleBootNode(ctx, system, planID, channel, replaceConfig)
+}
+
+func scheduleBootNode(ctx context.Context, system *os.Root, planID, channel string, replaceConfig bool) (BootNodeUpdate, error) {
+	if err := rejectOtherUpdateTrigger(system); err != nil {
+		return BootNodeUpdate{}, err
+	}
+	owned, exists, err := bootUpdateTrigger(system)
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	if exists {
+		if !owned {
+			return BootNodeUpdate{}, errors.New("another offline updater has reserved the next boot")
+		}
+		pending, err := readBootUpdate(system)
+		if err != nil {
+			return BootNodeUpdate{}, err
+		}
+		if pending != nil && pending.State == "scheduled" && pending.PlanID == planID && pending.Channel == channel && pending.ReplaceConfig == replaceConfig {
+			return *pending, nil
+		}
+		return BootNodeUpdate{}, errors.New("another BBHyper update is already scheduled")
+	}
+	marker, err := pendingOfflinePlan(system)
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	if marker != "" && marker != planID {
+		return BootNodeUpdate{}, errors.New("resolve the interrupted offline update first")
+	}
+	if err := validateNodeParent(system, bootUpdateRequest, false, false); err != nil {
+		return BootNodeUpdate{}, err
+	}
+	keys, err := loadBootUpdateTrust(system)
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	store, err := openNodeStore(bootUpdateDirectory)
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	defer store.Close()
+	stage, err := openPreparedNode(store, planID)
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	defer stage.Close()
+	plan, err := verifyOfflinePlan(ctx, stage, planID, channel, keys)
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	current, err := readNodeVersion(system, plan.Manifest)
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	if marker == "" && current == plan.Manifest.Version {
+		return BootNodeUpdate{}, errors.New("this node already has the requested version")
+	}
+	if current != plan.InstalledVersion && current != plan.Manifest.Version {
+		return BootNodeUpdate{}, errors.New("node version differs from the approved plan")
+	}
+	if err := requireConfigurationApproval(plan, replaceConfig); err != nil {
+		return BootNodeUpdate{}, err
+	}
+	if err := checkOfflineFiles(ctx, nodeInstallSystem{Root: system, boot: true}, plan, marker != "", current == plan.Manifest.Version); err != nil {
+		return BootNodeUpdate{}, err
+	}
+	boot, err := currentBootID()
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	support, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(support, "/usr/bin/systemctl", "is-enabled", "--quiet", "system-update-cleanup.service").Run(); err != nil {
+		return BootNodeUpdate{}, errors.New("systemd must provide its offline update cleanup service")
+	}
+	if err := installBootUpdateUnit(ctx, system); err != nil {
+		return BootNodeUpdate{}, err
+	}
+	request := BootNodeUpdate{PlanID: planID, Channel: channel, Version: plan.Manifest.Version, State: "scheduled", ScheduledBoot: boot, ReplaceConfig: replaceConfig}
+	if err := saveBootUpdate(system, request); err != nil {
+		return BootNodeUpdate{}, err
+	}
+	if err := createBootUpdateTrigger(system); err != nil {
+		return BootNodeUpdate{}, err
+	}
+	return request, nil
+}
+
+// ApplyBootNodeUpdate is the entry point of the BBHyper systemd update service.
+func ApplyBootNodeUpdate(ctx context.Context) error {
+	system, unlock, err := lockBootUpdateRoot()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	owned, _, err := bootUpdateTrigger(system)
+	if err != nil || !owned {
+		return err
+	}
+	if err := rejectOtherUpdateTrigger(system); err != nil {
+		return err
+	}
+	request, err := readBootUpdate(system)
+	if err != nil {
+		return err
+	}
+	if request == nil || request.State != "scheduled" {
+		return errors.New("there is no approved BBHyper update for this boot")
+	}
+	if err := requireSystemUpdateBoot(ctx, request.ScheduledBoot); err != nil {
+		return err
+	}
+	keys, applyErr := loadBootUpdateTrust(system)
+	if applyErr == nil {
+		_, applyErr = updateOfflineNode(ctx, nodeInstallSystem{Root: system, boot: true}, bootUpdateDirectory,
+			request.PlanID, request.Channel, keys, request.ReplaceConfig, false)
+	}
+	request.State = "installed"
+	if applyErr != nil {
+		request.State = "failed"
+		request.Error = applyErr.Error()
+		if marker, err := pendingOfflinePlan(system); err != nil || marker != "" {
+			request.State = "recovery_required"
+		}
+	}
+	// system-update-cleanup.service runs after this unit. It clears the trigger
+	// and reboots once the result has been recorded, even if installation fails.
+	return errors.Join(applyErr, saveBootUpdate(system, *request))
+}
+
+func requireSystemUpdateBoot(ctx context.Context, scheduledBoot string) error {
+	current, err := currentBootID()
+	if err != nil {
+		return err
+	}
+	unit, err := os.Readlink("/run/systemd/generator.early/default.target")
+	if err != nil || (unit != "/usr/lib/systemd/system/system-update.target" && unit != "/lib/systemd/system/system-update.target") || current == scheduledBoot {
+		return errors.New("the update can only run on a new boot into systemd's update target")
+	}
+	groups, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil || !strings.Contains("\n"+string(groups), "\n0::/system.slice/"+bootUpdateUnit+"\n") {
+		return errors.New("the update must run in the BBHyper systemd update service")
+	}
+	check, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	err = exec.CommandContext(check, "/usr/bin/systemctl", "is-active", "--quiet", "multi-user.target", "graphical.target",
+		"bbh-manager.service", "bbh-agent.service", remoteAgentUnit, "bbhyper-vm@*.service", "bbhyper-container@*.service").Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || (exit.ExitCode() != 3 && exit.ExitCode() != 4) {
+		return errors.New("could not establish that BBHyper and its workloads are offline in the update target")
+	}
+	return nil
+}

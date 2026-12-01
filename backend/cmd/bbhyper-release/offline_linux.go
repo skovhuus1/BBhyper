@@ -47,6 +47,39 @@ func offlineNodeUpdate(flags *flag.FlagSet, args []string, recoverFiles bool) er
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
+func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
+	var planID, channel string
+	var replaceConfig bool
+	if flags.Name() == "schedule-node" || flags.Name() == "cancel-scheduled-node" {
+		flags.StringVar(&planID, "expect-plan", "", "Approved planId returned by plan-node")
+	}
+	if flags.Name() == "schedule-node" {
+		flags.StringVar(&channel, "channel", "stable", "Release channel of the prepared transaction")
+		flags.BoolVar(&replaceConfig, "replace-config", false, "Allow every reviewed configuration change in the approved plan")
+	}
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	var result any
+	var err error
+	switch flags.Name() {
+	case "schedule-node":
+		result, err = update.ScheduleBootNodeUpdate(ctx, planID, channel, replaceConfig)
+	case "scheduled-node":
+		result, err = update.BootNodeUpdateStatus()
+	case "cancel-scheduled-node":
+		result, err = update.CancelBootNodeUpdate(planID)
+	case "apply-system-update":
+		return update.ApplyBootNodeUpdate(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
 func installBootstrap(flags *flag.FlagSet, args []string) error {
 	root := flags.String("system-root", "/", "Root of the fresh Debian node")
 	id := flags.String("expect-manifest", "", "Approved release manifest SHA-256")

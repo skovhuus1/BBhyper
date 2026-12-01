@@ -30,6 +30,10 @@ func LoadPublicKeys(directory string) ([]ed25519.PublicKey, error) {
 		return nil, err
 	}
 	defer root.Close()
+	return readPublicKeys(root)
+}
+
+func readPublicKeys(root *os.Root) ([]ed25519.PublicKey, error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, err

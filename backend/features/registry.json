@@ -875,11 +875,13 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokal switch og oprettelse af portgrupper delvist verificeret. Omdøbning, fjernelse og genbrug af VLAN tilføjet til den native test. Distribution på tværs af værter afventer.",
+      "testStatus": "Lokal switch og portgrupper verificeret i KVM. Distribution på tværs af værter afventer.",
       "validationEvidence": [
         "CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart.",
         "CI 46554611424 verificerede forhåndsvisning, gentaget oprettelse og afvisning af en modstridende lokal portgruppedefinition.",
-        "En lokal Chrome-prøve på c49da7f brugte PGlite og en testagent til at afprøve plankontrol, opgavehistorik og valg af portgruppen i VM-guiden."
+        "CI 46554611352 oprettede en portgruppe over HTTPS på en offline-installeret vært og valgte den i en katalogbaseret KVM-gæst.",
+        "CI 46556754130 verificerede omdøbning under drift, beskyttelse af VM-referencer og switchporte samt afvisning af ældre VM-anmodninger ved genbrug af et VLAN.",
+        "En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Open vSwitch på kompatible noder og tilgængelige uplinks",

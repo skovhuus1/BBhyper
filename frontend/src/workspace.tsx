@@ -9,8 +9,9 @@ import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
 const MetricHistory = lazy(() => import("./metric-history"));
+const MetricsExport = lazy(() => import("./metrics-export"));
 
-type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements";
+type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements" | "metrics";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -97,6 +98,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canOpenConsole = user.permissions.includes("vms.console");
   const canReadMetrics = user.permissions.includes("metrics.read");
+  const canManageMetricTokens = user.permissions.includes("metrics.tokens.manage");
   const canImport = user.permissions.includes("media.import");
   const canReadJobs = user.permissions.includes("tasks.read");
   const canSeeRequirements = user.permissions.includes("features.read");
@@ -290,6 +292,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {canRead && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
           {canImport && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
+          {canManageMetricTokens && <button className="nav-item" aria-current={view === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
           {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>{glyph("list")}{t("Opgaver", "Jobs")}</button>}
           {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
         </nav>
@@ -388,6 +391,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "media" && canImport ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoImport)}
             initialHost={importHostID} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
+            <MetricsExport csrf={csrf} language={language} t={t} />
+          </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} canManageVXLAN={canManagePortGroups} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>

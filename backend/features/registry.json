@@ -2415,9 +2415,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Token med scope til målingseksport afprøvet. Generelle API-scopes afventer.",
+      "validationEvidence": [
+        "En lokal Chrome-prøve verificerede en enkelt visning af hemmeligheden, afvisning af skrivning, udløb og tilbagekaldelse uden at lukke websessionen."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tokenmotor med håndhævet scope, tidskilde og tilbagekaldelse",
       "acceptanceCriteria": [
@@ -2694,9 +2696,13 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Prometheus 3.16.0 og Grafana 13.3.2 afprøvet sammen med TLS og kontrollerede testmålinger. Compose-prøve med installeret agent afventer.",
+      "validationEvidence": [
+        "Prometheus 3.16.0 hentede de forventede målinger gennem HTTPS i Prometheus Text 0.0.4 og OpenMetrics 1.0.0.",
+        "Chrome-prøven verificerede organisationernes afgrænsning, stabile labels og afvisning af udløbne og tilbagekaldte tokens.",
+        "Grafana 13.3.2 indlæste dashboardet, hentede RAM-serien for den valgte test-VM fra Prometheus og viste dashboardet i Chrome."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Prometheus-scraper og understøttet OpenMetrics-format",
       "acceptanceCriteria": [

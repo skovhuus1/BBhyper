@@ -3,6 +3,7 @@
 import argparse
 import http.cookiejar
 import json
+import os
 import re
 import secrets
 import ssl
@@ -19,6 +20,7 @@ arguments.add_argument("--expect-local-node", action="store_true", help="check a
 arguments.add_argument("--expect-local-node-unavailable", action="store_true", help="verify rollback without the local agent")
 arguments.add_argument("--expect-vm-unsupported", action="store_true", help="exercise the job queue with a node lacking QEMU")
 arguments.add_argument("--expect-iso-queue", action="store_true", help="exercise the real batch queue and verify the node's public-source boundary")
+arguments.add_argument("--monitoring-token-file", type=Path, help="create a private temporary token for the monitoring integration test")
 args = arguments.parse_args()
 state = Path(".bbhyper")
 with (state / "compose.env").open(encoding="utf-8") as settings:
@@ -32,8 +34,9 @@ client = urllib.request.build_opener(
 )
 
 
-def request(path, status, *, body=None, csrf=None, origin_header=None):
+def request(path, status, *, body=None, csrf=None, origin_header=None, extra_headers=None):
     headers = {"Accept": "application/json"}
+    headers.update(extra_headers or {})
     if body is not None or csrf is not None:
         headers["Origin"] = origin if origin_header is None else origin_header
     elif origin_header is not None:
@@ -83,6 +86,7 @@ assert script is not None, "Built frontend asset was missing from the index"
 request(script[1].decode("ascii"), 200)
 request("/api/v1/inventory", 401)
 request("/api/v1/media/catalog", 401)
+request("/metrics", 401)
 session, _ = request("/api/v1/session", 200)
 assert session["setupRequired"] and session["user"] is None
 
@@ -181,6 +185,38 @@ else:
     assert not inventory["hosts"] and not inventory["resources"]
 catalog, _ = request("/api/v1/features", 200)
 assert [item["id"] for item in catalog["features"]] == [f"{i:03d}" for i in range(1, 101)]
+if args.monitoring_token_file is not None:
+    request("/metrics", 401)
+    request("/api/v1/metrics/tokens", 403, body={"name": "No CSRF", "days": 1})
+    created, headers = request(
+        "/api/v1/metrics/tokens", 201, body={"name": "CI token lifecycle", "days": 1}, csrf=session["csrfToken"]
+    )
+    assert headers["Cache-Control"] == "no-store"
+    secret = created["secret"]
+    assert re.fullmatch(r"bbhmt_[A-Za-z0-9_-]{43}", secret)
+    bearer = {"Authorization": "Bearer " + secret}
+    listed, _ = request("/api/v1/metrics/tokens", 200)
+    assert listed["tokens"] == [created["token"]] and secret not in json.dumps(listed)
+    plain, headers = request("/metrics", 200, extra_headers={**bearer, "Accept": "text/plain;version=0.0.4"})
+    assert headers.get_content_type() == "text/plain" and headers.get_param("version") == "0.0.4"
+    assert b"bbhyper_resource_metrics_available{" in plain and b'name=' not in plain and b'endpoint=' not in plain
+    extended, headers = request(
+        "/metrics", 200, extra_headers={**bearer, "Accept": "application/openmetrics-text;version=1.0.0"}
+    )
+    assert headers.get_content_type() == "application/openmetrics-text" and headers.get_param("version") == "1.0.0"
+    assert extended.endswith(b"# EOF\n") and secret.encode() not in extended
+    revoke = f'/api/v1/metrics/tokens/{created["token"]["id"]}/revoke'
+    request(revoke, 204, csrf=session["csrfToken"])
+    request(revoke, 204, csrf=session["csrfToken"])
+    request("/metrics", 401, extra_headers=bearer)
+
+    scrape, _ = request(
+        "/api/v1/metrics/tokens", 201, body={"name": "CI Prometheus", "days": 1}, csrf=session["csrfToken"]
+    )
+    with os.fdopen(os.open(args.monitoring_token_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as credential_file:
+        credential_file.write(scrape["secret"] + "\n")
+    print("Målingseksportens adgang, formater, labels og tilbagekaldelse er verificeret.")
+
 request("/api/v1/setup", 409, body=setup)
 request("/api/v1/logout", 403, origin_header=origin)
 request("/api/v1/logout", 204, csrf=session["csrfToken"])

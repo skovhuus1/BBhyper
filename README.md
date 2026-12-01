@@ -24,6 +24,8 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Se forbrugshistorik** viser målte CPU-, RAM-, disk- og netværksserier for værter, VM’er og LXC-containere. Management gemmer målingerne i PostgreSQL og markerer både manglende intervaller og forældede data. [Forbrugshistorik og opbevaring](INSTALLATION.md#se-forbrugshistorik)
 
+**Målingseksport** forbinder BBHyper med Prometheus og Grafana. En superadministrator kan oprette og tilbagekalde tidsbegrænsede tokens. Eksporten viser organisationens aktuelle målinger via HTTPS og leverer et importérbart Grafana-dashboard. [Prometheus og Grafana](INSTALLATION.md#eksportér-målinger-til-prometheus-og-grafana)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

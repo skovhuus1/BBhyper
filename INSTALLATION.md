@@ -118,6 +118,16 @@ Værtsagenten læser Linux’ CPU- og hukommelsestal, disk I/O fra værtsdiske o
 
 Tilgangen kræver superadministrator eller infrastrukturoperatør. Historik gemmes som standard i 30 dage. Indstil `BBHYPER_METRICS_RETENTION_DAYS` til 1–90 på managementtjenesten. På den installerede appliance kan variablen sættes i et systemd-drop-in til `bbh-manager.service`. I Compose kan variablen sættes i miljøet ved opstart. Management rydder udløbne målinger ved opstart og derefter en gang i timen.
 
+## Eksportér målinger til Prometheus og Grafana
+
+1. Åbn **Målingseksport** som superadministrator. Opret et nyt token med navnet på din Prometheus-instans og en gyldighed på 1–365 dage. Gem værdien i en lokal fil, som kun Prometheus kan læse. BBHyper viser værdien ved oprettelsen.
+2. Hent **Prometheus-konfiguration** fra samme side. Brug den viste HTTPS-adresse som mål, og ret stierne til tokenfilen og certifikatet. Prometheus skal stole på BBHypers HTTPS-certifikat eller den CA, der udstedte det. Genindlæs konfigurationen og kontrollér målet i Prometheus. [Prometheus scrape-konfiguration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#scrape_config)
+3. Vælg din Prometheus-instans som datakilde i Grafana. Importér filen fra **Grafana-dashboard** i BBHyper, og vælg derefter Prometheus, ressourcetype og den ønskede ressourceregistrering i dashboardet. [Grafana Prometheus-datakilde](https://grafana.com/docs/grafana/latest/datasources/prometheus/) [Import af dashboard](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/import-dashboards/)
+
+På `/metrics` accepterer BBHyper kun et gyldigt Bearer-token til målingseksport. Prometheus kan forhandle Prometheus Text 0.0.4 og OpenMetrics 1.0.0. Målinger bruger `resource_id`, `resource_kind` og `host_id` som labels. Disk- og netværksserier viser rater i byte pr. sekund. CPU-serien viser en brøkdel fra 0 til 1. Ved afbrud udelader BBHyper de aktuelle forbrugsværdier og viser i stedet målingernes tilgængelighed og tidspunktet for seneste indsamlede måling. [Prometheus formater](https://prometheus.io/docs/instrumenting/exposition_formats/)
+
+Ved rotation opretter du et nyt token, opdaterer Prometheus og kontrollerer målet. Vælg derefter **Tilbagekald** på det gamle token. Tilbagekaldelse påvirker det valgte målingstoken.
+
 ## Første VM fra den lokale konsol
 
 Placér et godkendt ISO-medie i `/var/lib/bbhyper/content/iso`. Compute-motoren bruger samme konfiguration, når en VM genstartes.

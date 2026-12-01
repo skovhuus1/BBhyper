@@ -61,7 +61,7 @@ func (s *Service) MetricHistory(ctx context.Context, organizationID, resourceID,
 		if history.LastSampleAt != nil && history.LastSampleAt.Before(retainedSince) {
 			history.LastSampleAt = nil
 		}
-		history.Stale = history.Stale || history.LastSampleAt == nil || history.LastSampleAt.Before(history.To.Add(-90*time.Second))
+		history.Stale = history.Stale || history.LastSampleAt == nil || history.LastSampleAt.Before(history.To.Add(-metricStaleAfter))
 
 		rows, err := tx.Query(ctx, metricSeriesSQL, resourceID, start, history.To,
 			pgtype.Interval{Microseconds: bucket.Microseconds(), Valid: true}, retainedSince)

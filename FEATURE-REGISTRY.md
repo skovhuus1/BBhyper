@@ -1313,12 +1313,13 @@ Logning af administrative handlinger.
 
 Afgrænsede rettigheder, udløb og tilbagekaldelse.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Token med scope til målingseksport afprøvet. Generelle API-scopes afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Tokenmotor med håndhævet scope, tidskilde og tilbagekaldelse
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/87)
+- Verifikationsbevis — En lokal Chrome-prøve verificerede en enkelt visning af hemmeligheden, afvisning af skrivning, udløb og tilbagekaldelse uden at lukke websessionen.
 
 **Acceptkriterier**
 
@@ -1469,12 +1470,15 @@ Samlet opgavehistorik og realtime-status.
 
 Prometheus, OpenMetrics og Grafana-integration.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Prometheus 3.16.0 og Grafana 13.3.2 afprøvet sammen med TLS og kontrollerede testmålinger. Compose-prøve med installeret agent afventer.
 - Afhængigheder — inventory, authorization, monitoring, Prometheus
 - Kompatibilitet — Prometheus-scraper og understøttet OpenMetrics-format
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/97)
+- Verifikationsbevis — Prometheus 3.16.0 hentede de forventede målinger gennem HTTPS i Prometheus Text 0.0.4 og OpenMetrics 1.0.0.
+- Verifikationsbevis — Chrome-prøven verificerede organisationernes afgrænsning, stabile labels og afvisning af udløbne og tilbagekaldte tokens.
+- Verifikationsbevis — Grafana 13.3.2 indlæste dashboardet, hentede RAM-serien for den valgte test-VM fra Prometheus og viste dashboardet i Chrome.
 
 **Acceptkriterier**
 

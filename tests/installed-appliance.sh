@@ -5,11 +5,16 @@ umask 077
 temp=$(mktemp -d)
 finish() {
     local status=$?
+    local unit
     rm -fr -- "$temp"
     if ((status != 0)); then
         systemctl --no-pager --plain --failed || true
         systemctl show -p Id -p ActiveState -p Result -p ExecMainStatus \
             bbh-state.service bbh-init.service bbh-manager.service bbh-web.service || true
+        while read -r unit _; do
+            systemctl show -p Id -p Result -p ExecStartPre -p ExecMainStatus "$unit" || true
+            journalctl --boot --unit "$unit" --no-pager --lines 16 || true
+        done < <(systemctl --no-pager --plain --no-legend list-units --state=failed 'bbhyper-vm@*.service')
         printf '\nBBHYPER_INSTALLED_SMOKE_FAILED\n'
     fi
 }

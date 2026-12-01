@@ -32,7 +32,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
 	createVM func(context.Context, string, VMRequest) (VMResult, error), importer *media.Downloader,
-	finishInstallation func(context.Context, string, compute.ISOAttachment) (VMResult, error)) (http.Handler, error) {
+	finishInstallation func(context.Context, string, FinishInstallationInput) (VMResult, error)) (http.Handler, error) {
 	if !ValidToken(token) {
 		return nil, errors.New("agent requires a 32-byte base64url token")
 	}
@@ -65,7 +65,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if finishInstallation != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/finish-installation", operationHandler(agentID, vmSlot, "invalid_installation", finishInstallation,
-			func(_ string, input compute.ISOAttachment) bool { return input.Valid() }))
+			func(_ string, input FinishInstallationInput) bool { return input.Valid() }))
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))

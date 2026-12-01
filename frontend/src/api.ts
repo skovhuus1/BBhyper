@@ -53,6 +53,7 @@ export interface Resource {
   iso?: string;
   isoSha256?: string;
   isoTemporary?: boolean;
+  isoCanPin?: boolean;
   installationFinished?: boolean;
 }
 
@@ -124,7 +125,7 @@ export interface CatalogVMJob extends JobBase {
 
 export interface VMInstallationJob extends JobBase {
   kind: "vm.finish-installation";
-  request: { vmId: string; name: string; media: { name: string; sha256?: string; temporary?: boolean } };
+  request: { vmId: string; name: string; keepISO?: boolean; media: { name: string; sha256?: string; temporary?: boolean } };
   result?: VMJob["result"];
 }
 

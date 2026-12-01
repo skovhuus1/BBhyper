@@ -144,14 +144,16 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Signerede kilder, HTTPS-import, genoptagelse, manuel frakobling og lokale VM-referencer ved cacheoprydning testet.",
+      "testStatus": "Signeret katalog, HTTPS-import, frakobling, cacheidentitet, VM- og opgavereferencer samt valg af bevaring testet.",
       "validationEvidence": [
         "Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.",
         "Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.",
         "Lokal liveprøve verificerede signaturer og opslag af 12 tilgængelige amd64-medier fra Ubuntu 22.04, 24.04 og 26.04 LTS samt Debian 13.",
         "Browserprøve valgte Ubuntu Server 24.04 i VM-guiden. Med en testagent fortsatte oprettelsen efter fejl uden et ekstra downloadtrin, og mediets checksum blev bevaret i jobhistorikken.",
         "Agenttest afviste et ændret eller låst ISO og bekræftede, at en gentaget afslutning genbrugte den persistente bekræftelse, efter at bootkonfigurationen var opdateret.",
-        "Agenttest beskyttede delt cache med en aktiv VM-reference, og en tidligere afslutning kunne ikke godkende oprydning af en nyere cachefil med samme SHA256."
+        "Linux-test af cacheoprydning bevarede permanente hardlinks, ukendt eller ændret filidentitet og en senere udgave med samme SHA256.",
+        "Prøve af oprydningskøen i PGlite bekræftede, at køsatte opgaver, opgaver til manuel kontrol og afventende bevaringsvalg blokerede oprydning. En ny manager fortsatte den persisterede kandidat.",
+        "Agenttest kontrollerede, at et mislykket bevaringsvalg ikke frakoblede ISO’en, og at genforsøg pegede på den samme cachefil."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendt kilde, understøttet ISO-format og autoriseret destinationslager",

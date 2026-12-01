@@ -15,8 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"virtualization-platform/compute-engine"
 )
 
 var ErrConfiguration = errors.New("invalid agent address, token or TLS certificate")
@@ -111,7 +109,7 @@ func (c *Client) CreateVM(ctx context.Context, agentID, id string, input VMReque
 	return c.vmOperation(ctx, agentID, id, "/v1/vms/"+id, input)
 }
 
-func (c *Client) FinishInstallation(ctx context.Context, agentID, id string, input compute.ISOAttachment) (VMResult, error) {
+func (c *Client) FinishInstallation(ctx context.Context, agentID, id string, input FinishInstallationInput) (VMResult, error) {
 	if !ValidID(agentID) || !ValidID(id) || !input.Valid() {
 		return VMResult{}, VMError{"invalid_installation"}
 	}

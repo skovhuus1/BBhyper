@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
-	"virtualization-platform/compute-engine"
 )
 
 func (s *Service) CreateVM(ctx context.Context, organizationID, hostID, id string, request agent.VMRequest) (agent.VMResult, error) {
@@ -25,13 +24,13 @@ func (s *Service) CreateVM(ctx context.Context, organizationID, hostID, id strin
 	return result, nil
 }
 
-func (s *Service) FinishInstallation(ctx context.Context, organizationID, hostID, vmID string, attachment compute.ISOAttachment) (agent.VMResult, error) {
+func (s *Service) FinishInstallation(ctx context.Context, organizationID, hostID, vmID string, input agent.FinishInstallationInput) (agent.VMResult, error) {
 	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {
 		return agent.VMResult{}, err
 	}
 	defer client.Close()
-	result, err := client.FinishInstallation(ctx, expectedID, vmID, attachment)
+	result, err := client.FinishInstallation(ctx, expectedID, vmID, input)
 	if err != nil {
 		return agent.VMResult{}, err
 	}

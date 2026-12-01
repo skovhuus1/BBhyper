@@ -44,6 +44,7 @@ type Resource struct {
 	ISOSHA256            string   `json:"isoSha256,omitempty"`
 	ISOTemporary         bool     `json:"isoTemporary,omitempty"`
 	InstallationFinished bool     `json:"installationFinished,omitempty"`
+	ISOCanPin            bool     `json:"isoCanPin,omitempty"`
 }
 
 type Snapshot struct {
@@ -111,7 +112,8 @@ func (s Snapshot) Validate() error {
 		}
 		if (r.ISO != "" && (r.Kind != "vm" || !compute.ValidMediaName(r.ISO))) ||
 			(r.ISOSHA256 != "" && (r.ISO == "" || !compute.ValidMediaDigest(r.ISOSHA256))) ||
-			(r.ISOTemporary && r.ISOSHA256 == "") || (r.InstallationFinished && (r.Kind != "vm" || r.ISO != "")) {
+			(r.ISOTemporary && r.ISOSHA256 == "") || (r.InstallationFinished && (r.Kind != "vm" || r.ISO != "")) ||
+			(r.ISOCanPin && (r.Kind != "vm" || !r.ISOTemporary || !s.Capabilities.VMFinishInstallation)) {
 			return ErrProtocol
 		}
 		key := r.Kind + "/" + r.ExternalID

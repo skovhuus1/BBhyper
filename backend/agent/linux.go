@@ -125,6 +125,7 @@ func readQEMU(ctx context.Context, hostname string) observations {
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
 			ISO: machine.ISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
 			InstallationFinished: machine.FinishedInstallation.Name != "",
+			ISOCanPin:            machine.ISOCacheID != "",
 		})
 	}
 	return result

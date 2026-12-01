@@ -143,7 +143,8 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 		}
 		work, cancel := context.WithTimeout(ctx, 48*time.Second)
 		defer cancel()
-		result, err := s.finishInstallation(work, job.OrganizationID, job.HostID, request.VMID, request.Media)
+		result, err := s.finishInstallation(work, job.OrganizationID, job.HostID, request.VMID,
+			agent.FinishInstallationInput{ISOAttachment: request.Media, KeepISO: request.KeepISO})
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +200,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		switch input.Code {
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
 			"vm_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
-			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked":
+			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable":
 			return input.Code, false
 		case "host_busy", "vm_result_unknown":
 			return input.Code, true

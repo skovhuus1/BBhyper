@@ -86,6 +86,27 @@ func TestOwnedISOCacheCleanup(t *testing.T) {
 			t.Fatalf("permanent ISO changed: %v", err)
 		}
 	})
+	t.Run("explicit pin survives a new downloader", func(t *testing.T) {
+		pipeline, ref, path := setup(t)
+		wrong := ref
+		wrong.ID = compute.NewID()
+		if err := wrong.Pin(path); err == nil {
+			t.Fatal("an unrelated cache generation accepted a pin")
+		}
+		for range 2 {
+			if err := ref.Pin(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		another := testDownloader(t, pipeline.directory, server)
+		if state, err := another.CleanupCache(t.Context(), ref, allow); state != CacheRetained || err != nil || !ref.Matches(path) {
+			t.Fatalf("pinned ISO was not retained: %s, %v", state, err)
+		}
+		result, err := another.Download(t.Context(), compute.NewID(), request, report)
+		if err != nil || !result.Reused || result.CacheID != ref.ID {
+			t.Fatalf("pinned cache could not be reused: %v, %v", result, err)
+		}
+	})
 	t.Run("unowned, replaced and edited files are preserved", func(t *testing.T) {
 		pipeline, ref, path := setup(t)
 		original, err := os.Stat(path)

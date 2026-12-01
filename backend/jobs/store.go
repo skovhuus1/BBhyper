@@ -13,7 +13,6 @@ import (
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/backend/secrets"
-	"virtualization-platform/compute-engine"
 )
 
 var (
@@ -57,14 +56,14 @@ type Service struct {
 	vault              *secrets.Vault
 	createVM           func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
 	downloadISO        func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
-	finishInstallation func(context.Context, string, string, string, compute.ISOAttachment) (agent.VMResult, error)
+	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error)
 	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
 	createVM func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error),
 	downloadISO func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error),
-	finishInstallation func(context.Context, string, string, string, compute.ISOAttachment) (agent.VMResult, error),
+	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error),
 	cleanupISO func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error),
 ) *Service {
 	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,

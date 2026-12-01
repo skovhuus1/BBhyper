@@ -71,6 +71,7 @@ func (s *Server) finishInstallation(w http.ResponseWriter, r *http.Request) {
 		ID        string                `json:"id"`
 		Media     compute.ISOAttachment `json:"media"`
 		Confirmed bool                  `json:"confirmed"`
+		KeepISO   bool                  `json:"keepISO,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 4096) {
 		return
@@ -79,7 +80,8 @@ func (s *Server) finishInstallation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_installation", "Confirm that the operating system is installed before ejecting the ISO.")
 		return
 	}
-	job, err := s.jobs.SubmitFinishInstallation(r.Context(), user, r.PathValue("id"), input.ID, r.PathValue("vm"), input.Media)
+	job, err := s.jobs.SubmitFinishInstallation(r.Context(), user, r.PathValue("id"), input.ID, r.PathValue("vm"),
+		agent.FinishInstallationInput{ISOAttachment: input.Media, KeepISO: input.KeepISO})
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_installation", "Check the VM and its attached installation medium.")

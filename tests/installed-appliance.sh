@@ -84,8 +84,11 @@ image_id=${image_id%% *}
 store=/var/lib/bbhyper/content/iso
 cache="$store/.catalog"
 cache_probe=/usr/lib/bbhyper/bbh-ci-media
-if [[ -x $cache_probe ]]; then
+seed_owned_iso() {
     BBHYPER_CI_ISO_STORE="$store" BBHYPER_CI_ISO_PROBE="$probe" "$cache_probe" -test.run '^TestInstalledCacheProbe$' -test.v
+}
+if [[ -x $cache_probe ]]; then
+    seed_owned_iso
 else
     install -d -m 0755 "$cache"
     install -m 0644 "$probe" "$cache/$digest.iso"
@@ -267,6 +270,21 @@ SQL
     test ! -e "$cache/$digest.iso"
     test -s "$probe"
     printf 'BBHYPER_ISO_CACHE_CLEANUP_OK vm-and-job-references-protected\n'
+
+    seed_owned_iso
+    kept_vm=f97dcea7-504b-432a-ab1e-2ff5fbf0431a
+    printf '{"id":"%s","name":"CI pinned catalogue ISO","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false,"catalogImageId":"%s"}' \
+        "$kept_vm" "$image_id" > "$temp/kept-vm"
+    create "$temp/kept-vm" > "$temp/kept-accepted"
+    wait_job "$kept_vm" "$temp/kept-job"
+    keep_job=d02f5221-3951-4412-a51c-821a5dd1fcef
+    printf '{"id":"%s","confirmed":true,"keepISO":true,"media":{"name":"%s","sha256":"%s","temporary":true}}' \
+        "$keep_job" "$probe_name" "$digest" > "$temp/eject"
+    eject_request "$origin/api/v1/hosts/$host/vms/$kept_vm/finish-installation" > "$temp/pin-accepted"
+    wait_job "$keep_job" "$temp/pin-job"
+    grep -Fq '"status":"iso_cache_pinned"' "$temp/pin-job"
+    test -s "$cache/$digest.iso"
+    printf 'BBHYPER_ISO_CACHE_PIN_OK\n'
 else
     grep -Fq '"status":"iso_cache_retained"' "$temp/eject-job"
 fi

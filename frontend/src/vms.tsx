@@ -148,6 +148,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
 }) {
   const [show, setShow] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [keepISO, setKeepISO] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const pending = useRef("");
@@ -166,6 +167,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
       const job = await api<Job>(path, "POST", {
         id: pending.current,
         confirmed,
+        keepISO: keepISO || undefined,
         media: { name: resource.iso, sha256: resource.isoSha256, temporary: resource.isoTemporary },
       }, csrf);
       onQueued(job.id);
@@ -183,6 +185,11 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
         <input type="checkbox" checked={confirmed} disabled={saving} onChange={event => setConfirmed(event.target.checked)} />
         {t("Jeg bekræfter, at operativsystemet er installeret.", "I confirm that the operating system is installed.")}
       </label>
+      {resource.isoCanPin && <label>
+        <input type="checkbox" checked={keepISO} disabled={saving || pending.current !== ""}
+          onChange={event => setKeepISO(event.target.checked)} />
+        {t("Behold ISO’en på værten", "Keep ISO on this host")}
+      </label>}
       {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
       <div className="vm-heading-actions">
         <button type="submit" className="primary" disabled={!confirmed || saving}>
@@ -207,6 +214,7 @@ const states: Record<string, [string, string]> = {
   iso_cleanup_pending: ["Afventer ISO-oprydning", "Waiting for ISO cleanup"],
   iso_cache_released: ["Midlertidig ISO fjernet", "Temporary ISO removed"],
   iso_cache_retained: ["Midlertidig ISO bevaret", "Temporary ISO retained"],
+  iso_cache_pinned: ["ISO markeret til bevaring", "ISO pinned"],
 };
 
 function stateText(state: string, t: Translate) {

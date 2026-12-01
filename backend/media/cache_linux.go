@@ -2,6 +2,7 @@ package media
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -9,6 +10,7 @@ import (
 )
 
 const ownerAttribute = "user.bbhyper.iso-cache"
+const pinAttribute = "user.bbhyper.iso-cache-pinned"
 
 type cacheIdentity struct {
 	Device   uint64 `json:"device"`
@@ -65,5 +67,17 @@ func ownedCache(file *os.File, digest string) (string, bool) {
 	if json.Unmarshal(data[:size], &record) != nil || !record.Valid() || record.SHA256 != digest || record.Identity != identity {
 		return "", false
 	}
-	return record.ID, singleLink
+	if !singleLink {
+		return record.ID, false
+	}
+	_, pinErr := unix.Fgetxattr(int(file.Fd()), pinAttribute, nil)
+	return record.ID, errors.Is(pinErr, unix.ENODATA)
+}
+
+func pinOwnedCache(file *os.File) error {
+	err := unix.Fsetxattr(int(file.Fd()), pinAttribute, []byte{1}, unix.XATTR_CREATE)
+	if err != nil && !errors.Is(err, unix.EEXIST) {
+		return err
+	}
+	return file.Sync()
 }

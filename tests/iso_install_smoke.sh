@@ -69,6 +69,7 @@ for ((waited=0; waited<240; waited+=2)); do
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         if [[ -n $cache_probe ]]; then
             grep -F 'BBHYPER_ISO_CACHE_CLEANUP_OK' "$work/installed.log"
+            grep -F 'BBHYPER_ISO_CACHE_PIN_OK' "$work/installed.log"
         fi
         exit 0
     fi

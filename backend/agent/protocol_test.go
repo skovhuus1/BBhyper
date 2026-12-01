@@ -31,7 +31,7 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	handler, err := Handler(token, id, func(context.Context) (Snapshot, error) { return inventory, nil },
 		func(_ context.Context, id string, request VMRequest) (VMResult, error) {
 			return VMResult{ID: id, State: "stopped"}, nil
-		}, nil, func(_ context.Context, id string, input compute.ISOAttachment) (VMResult, error) {
+		}, nil, func(_ context.Context, id string, input FinishInstallationInput) (VMResult, error) {
 			if input.Name != "verified.iso" {
 				return VMResult{}, VMError{"vm_iso_changed"}
 			}
@@ -92,7 +92,7 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	if _, err := withoutIdentity.CreateVM(t.Context(), id, vmID, input); err == nil {
 		t.Fatal("expected mTLS rejection of VM creation with a token alone")
 	}
-	media := compute.ISOAttachment{Name: "verified.iso"}
+	media := FinishInstallationInput{ISOAttachment: compute.ISOAttachment{Name: "verified.iso"}}
 	result, err = client.FinishInstallation(t.Context(), id, vmID, media)
 	if err != nil || result.ID != vmID || result.State != "running" {
 		t.Fatalf("unexpected eject result %v, %v", result, err)

@@ -4,22 +4,36 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 
+	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 )
 
-func (l Linux) FinishInstallation(ctx context.Context, id string, attachment compute.ISOAttachment) (VMResult, error) {
-	return finishInstallation(ctx, id, attachment, compute.DefinitionsDir, compute.EjectInstallation,
+type FinishInstallationInput struct {
+	compute.ISOAttachment
+	KeepISO bool `json:"keepISO,omitempty"`
+}
+
+func (input FinishInstallationInput) Valid() bool {
+	return input.ISOAttachment.Valid() && (!input.KeepISO || input.Temporary)
+}
+
+func (l Linux) FinishInstallation(ctx context.Context, id string, input FinishInstallationInput) (VMResult, error) {
+	return finishInstallation(ctx, id, input, compute.DefinitionsDir, func(ref media.CacheReference) error {
+		return ref.Pin(filepath.Join(compute.MediaDir, compute.MediaCacheName, ref.SHA256+".iso"))
+	}, compute.EjectInstallation,
 		func(ctx context.Context, id string) (compute.Status, error) {
 			return compute.State(ctx, compute.SocketPath(id))
 		})
 }
 
-func finishInstallation(ctx context.Context, id string, attachment compute.ISOAttachment, dir string,
+func finishInstallation(ctx context.Context, id string, input FinishInstallationInput, dir string,
+	pin func(media.CacheReference) error,
 	eject func(context.Context, compute.Definition) (compute.Status, error),
 	currentState func(context.Context, string) (compute.Status, error),
 ) (VMResult, error) {
-	if !ValidID(id) || !attachment.Valid() {
+	if !ValidID(id) || !input.Valid() {
 		return VMResult{}, VMError{"invalid_installation"}
 	}
 	machine, err := compute.Load(dir, id)
@@ -29,12 +43,24 @@ func finishInstallation(ctx context.Context, id string, attachment compute.ISOAt
 	if err != nil {
 		return VMResult{}, err
 	}
-	if machine.FinishedInstallation == attachment {
+	attachment := input.ISOAttachment
+	finished := machine.FinishedInstallation == attachment
+	if !finished && machine.AttachedISO() != attachment {
+		return VMResult{}, VMError{"vm_iso_changed"}
+	}
+	if input.KeepISO {
+		cacheID := machine.ISOCacheID
+		if finished {
+			cacheID = machine.FinishedCacheID
+		}
+		ref := media.CacheReference{ID: cacheID, SHA256: attachment.SHA256}
+		if !ref.Valid() || pin(ref) != nil {
+			return VMResult{}, VMError{"vm_iso_pin_unavailable"}
+		}
+	}
+	if finished {
 		state, err := currentState(ctx, id)
 		return VMResult{ID: id, State: domainState(state.State)}, err
-	}
-	if machine.AttachedISO() != attachment {
-		return VMResult{}, VMError{"vm_iso_changed"}
 	}
 	state, err := eject(ctx, machine)
 	switch {

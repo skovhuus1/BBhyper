@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 )
 
@@ -38,24 +39,37 @@ func TestFinishInstallationPersistsOnlyAfterEjectAndCanReplay(t *testing.T) {
 	wrongMedia := attachment
 	wrongMedia.SHA256 = strings.Repeat("b", 64)
 	var failure VMError
-	if _, err := finishInstallation(t.Context(), machine.ID, wrongMedia, dir, eject, state); !errors.As(err, &failure) || failure.Code != "vm_iso_changed" || calls != 0 {
+	if _, err := finishInstallation(t.Context(), machine.ID, FinishInstallationInput{ISOAttachment: wrongMedia}, dir, nil, eject, state); !errors.As(err, &failure) || failure.Code != "vm_iso_changed" || calls != 0 {
 		t.Fatalf("expected mismatch with no eject, got %v", err)
 	}
-	if _, err := finishInstallation(t.Context(), machine.ID, attachment, dir, eject, state); !errors.As(err, &failure) || failure.Code != "vm_iso_locked" {
+	if _, err := finishInstallation(t.Context(), machine.ID, FinishInstallationInput{ISOAttachment: attachment}, dir, nil, eject, state); !errors.As(err, &failure) || failure.Code != "vm_iso_locked" {
 		t.Fatalf("expected a locked ISO, got %v", err)
 	}
 	if actual, err := compute.Load(dir, machine.ID); err != nil || actual != machine {
 		t.Fatalf("failed eject changed the VM: %v, %v", actual, err)
 	}
+	keep := FinishInstallationInput{ISOAttachment: attachment, KeepISO: true}
+	failPin := func(media.CacheReference) error { return errors.New("unable to record pin") }
+	if _, err := finishInstallation(t.Context(), machine.ID, keep, dir, failPin, eject, state); !errors.As(err, &failure) || failure.Code != "vm_iso_pin_unavailable" || calls != 1 {
+		t.Fatalf("failed pin still ejected the ISO: %v", err)
+	}
+	pinned := 0
+	pin := func(ref media.CacheReference) error {
+		if !ref.Valid() || ref.ID != machine.ISOCacheID || ref.SHA256 != machine.ISOSHA256 {
+			t.Fatalf("wrong ISO generation was pinned: %v", ref)
+		}
+		pinned++
+		return nil
+	}
 	for range 2 {
-		got, err := finishInstallation(t.Context(), machine.ID, attachment, dir, eject, state)
+		got, err := finishInstallation(t.Context(), machine.ID, keep, dir, pin, eject, state)
 		if err != nil || got != (VMResult{ID: machine.ID, State: "running"}) {
 			t.Fatalf("eject or replay failed: %v, %v", got, err)
 		}
 	}
 	actual, err := compute.Load(dir, machine.ID)
 	if err != nil || actual.AttachedISO() != (compute.ISOAttachment{}) || actual.FinishedInstallation != attachment ||
-		actual.ISOCacheID != "" || actual.FinishedCacheID != machine.ISOCacheID || calls != 2 {
+		actual.ISOCacheID != "" || actual.FinishedCacheID != machine.ISOCacheID || calls != 2 || pinned != 2 {
 		t.Fatalf("unexpected persisted definition or extra eject: %v, %v, calls=%d", actual, err, calls)
 	}
 	if iso, err := actual.ISOFile(t.TempDir()); err != nil || iso != "" {

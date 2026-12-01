@@ -30,6 +30,34 @@ func (r CacheReference) Matches(path string) bool {
 	return id == r.ID
 }
 
+// Pin records an explicit request to retain this precise cache object.
+func (r CacheReference) Pin(path string) error {
+	if !r.Valid() {
+		return Error{Code: "invalid_iso"}
+	}
+	entry, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !entry.Mode().IsRegular() {
+		return Error{Code: "iso_conflict"}
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	actual, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	id, _ := ownedCache(file, r.SHA256)
+	if !os.SameFile(entry, actual) || id != r.ID {
+		return Error{Code: "iso_conflict"}
+	}
+	return pinOwnedCache(file)
+}
+
 type CacheDisposition string
 
 const (
@@ -104,8 +132,8 @@ func releaseCacheISO(ctx context.Context, root *os.Root, ref CacheReference,
 	if !os.SameFile(entry, opened) {
 		return CacheRetained, nil
 	}
-	owner, singleLink := ownedCache(file, ref.SHA256)
-	if owner != ref.ID || !singleLink {
+	owner, removable := ownedCache(file, ref.SHA256)
+	if owner != ref.ID || !removable {
 		return CacheRetained, nil
 	}
 	if state, err := checkVMs(); state != "" || err != nil {
@@ -118,8 +146,8 @@ func releaseCacheISO(ctx context.Context, root *os.Root, ref CacheReference,
 	if err != nil {
 		return "", err
 	}
-	owner, singleLink = ownedCache(file, ref.SHA256)
-	if !latest.Mode().IsRegular() || !os.SameFile(opened, latest) || owner != ref.ID || !singleLink {
+	owner, removable = ownedCache(file, ref.SHA256)
+	if !latest.Mode().IsRegular() || !os.SameFile(opened, latest) || owner != ref.ID || !removable {
 		return CacheRetained, nil
 	}
 	if err := root.Remove(name); err != nil {

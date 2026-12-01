@@ -474,7 +474,7 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokal switch og portgrupper verificeret i KVM. Central VXLAN-styring mellem to værter under afprøvning.
+- Test — Lokale portgrupper verificeret i KVM. Central VXLAN-styring verificeret med to testagenter. Automatisk distribution over flere værter afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -484,6 +484,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — CI 46554611352 oprettede en portgruppe over HTTPS på en offline-installeret vært og valgte den i en katalogbaseret KVM-gæst.
 - Verifikationsbevis — CI 46556754130 verificerede omdøbning under drift, beskyttelse af VM-referencer og switchporte samt afvisning af ældre VM-anmodninger ved genbrug af et VLAN.
 - Verifikationsbevis — En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven.
+- Verifikationsbevis — En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet.
 
 **Acceptkriterier**
 

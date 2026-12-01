@@ -20,6 +20,8 @@ Når Debian-pakkerne er installeret, kan en administrator aktivere en klargjort 
 
 Ved et godkendt kernelskift kan management forberede en engangsopstart i GRUB og genoptage registreringen efter genstart. Den gemte rapport viser, hvilken kernel management venter på. [Genstart som del af nodeaktivering](INSTALLATION.md#aktivér-og-registrér-noden)
 
+Værtsagentens systemd-watchdog kan genstarte en fastlåst agent. Den indgår i appliance-installationen og på nye SSH-tilsluttede noder, når den signerede udgivelse indeholder watchdogkonfigurationen. På en isoleret Debian 13-node kom mTLS-inventaret tilbage med samme nodeidentitet efter agentgenstart. [Nodeaktivering](INSTALLATION.md#aktivér-og-registrér-noden) [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)
+
 Udviklingsgrenens implementering og teststatus registreres i [kravregistret](FEATURE-REGISTRY.md) og [testdokumentationen](TESTING.md). [Roadmap](ROADMAP.md) følger alle syv milepæle frem til fysisk produktionsvalidering.
 
 I Linux CI bootede en BIOS-testgæst fra et skrivebeskyttet ISO under KVM, og BBHyper modtog gæstens serielle output. Webpanelet opretter VM-definitioner via en persistent jobkø og kan anmode værten om at starte VM’en. Opgavevisningen læser status og journal fra management. Med `bbhyper-release verify --artifact` kan en node kontrollere et opdateringsarkiv offline mod det signerede manifest. [Gæsteboot med KVM](https://github.com/skovhuus1/BBhyper/actions/runs/46527156111/job/142231101161) [Offline-verifikation](CONTRIBUTING.md)

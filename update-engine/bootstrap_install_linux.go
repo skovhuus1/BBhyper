@@ -17,11 +17,12 @@ const bootstrapJournal = "application-manifest"
 const bootstrapWorkspace = ".application-stage"
 
 type BootstrapApplication struct {
-	ManifestID string `json:"manifestId"`
-	Version    string `json:"version"`
-	Files      int    `json:"files"`
-	Resumed    bool   `json:"resumed"`
-	Reused     bool   `json:"reused"`
+	ManifestID      string `json:"manifestId"`
+	Version         string `json:"version"`
+	Files           int    `json:"files"`
+	Resumed         bool   `json:"resumed"`
+	Reused          bool   `json:"reused"`
+	agentUnitSHA256 string
 }
 
 // InstallBootstrapApplication installs the signed application files of a fresh
@@ -144,6 +145,9 @@ func applyBootstrapApplication(ctx context.Context, system, store, stage *os.Roo
 	var pending []NodeUpdateFile
 	var commit NodeUpdateFile
 	for _, file := range files {
+		if file.Path == localAgentUnitPath {
+			result.agentUnitSHA256 = file.SHA256
+		}
 		if err := validateNodeParent(system, file.Path, false, false); err != nil {
 			return BootstrapApplication{}, err
 		}

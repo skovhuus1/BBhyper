@@ -25,12 +25,12 @@ cp -a -- "$root/host-os/rootfs/." "$stage/"
 for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
     install -m 0755 "$appliance/$binary" "$stage/usr/lib/bbhyper/$binary"
 done
-chmod 0755 "$stage"/usr/lib/bbhyper/bbhyper-*
 cp -a -- "$appliance/web/." "$stage/usr/share/bbhyper/web/"
 test -s "$stage/usr/share/bbhyper/web/index.html"
 printf 'BBHyper %s\n' "$version" > "$stage/etc/bbhyper/version"
-chmod 0644 "$stage/etc/bbhyper/version"
 find "$stage" -type d -exec chmod 0755 {} +
+find "$stage" -type f -exec chmod 0644 {} +
+chmod 0755 "$stage/usr/lib/bbhyper/bbhyper" "$stage"/usr/lib/bbhyper/bbhyper-*
 
 if [[ -n $(find "$stage" -type l -print -quit) ]]; then
     echo "Release package inputs must consist of regular files and directories." >&2

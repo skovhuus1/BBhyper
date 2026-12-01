@@ -2,6 +2,9 @@
 
 ## Under udvikling
 
+- En systemd-watchdog genstarter værtsagenten, hvis den holder op med at sende livstegn. Den følger med i appliance-installationen og aktiveres ved SSH-tilslutning med en signeret udgivelse, der understøtter watchdoggen.
+- ISO- og opdateringsbygget fastsætter filrettighederne for webfiler, systemkonfiguration og programmer, også ved overførsel fra Windows.
+
 - En SSH-installation kan efter særskilt godkendelse vælge den installerede Debian-kernel til næste GRUB-opstart. Management kan genoptage registreringen over mTLS efter genstart uden at genbruge SSH-oplysninger.
 
 - Nodekontrollen gemmer, hvilken Debian-kernel pakkesættet installerede, hvilken kernel der kørte, og om der skulle genstartes for at skifte kernel.

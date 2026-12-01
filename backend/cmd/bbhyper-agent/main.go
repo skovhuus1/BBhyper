@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -78,21 +79,56 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 6 * time.Second, WriteTimeout: 36 * time.Second,
 		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024,
 	}
+	notifier, err := openSystemdNotifier()
+	if err != nil {
+		return err
+	}
+	defer notifier.close()
+	var sockets net.ListenConfig
+	listener, err := sockets.Listen(ctx, "tcp", listen)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	started := make(chan struct{})
+	server.BaseContext = func(net.Listener) context.Context {
+		close(started)
+		return context.Background()
+	}
 	result := make(chan error, 1)
 	go func() {
-		logger.Info("BBhyper host agent listening", "address", listen)
-		result <- server.ListenAndServeTLS(filepath.Join(stateDir, "tls.crt"), filepath.Join(stateDir, "tls.key"))
+		result <- server.ServeTLS(listener, filepath.Join(stateDir, "tls.crt"), filepath.Join(stateDir, "tls.key"))
 	}()
-	select {
-	case err := <-result:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+	var ready <-chan struct{} = started
+	var watchdog <-chan time.Time
+	for {
+		select {
+		case <-ready:
+			ready = nil
+			if err := notifier.send("READY=1"); err != nil {
+				return err
+			}
+			logger.Info("BBhyper host agent listening", "address", listener.Addr().String())
+			if notifier.interval > 0 {
+				pulse := time.NewTicker(notifier.interval / 2)
+				defer pulse.Stop()
+				watchdog = pulse.C
+			}
+		case <-watchdog:
+			if err := notifier.send("WATCHDOG=1"); err != nil {
+				return err
+			}
+		case err := <-result:
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		case <-ctx.Done():
+			_ = notifier.send("STOPPING=1")
+			shutdown, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer cancel()
+			return server.Shutdown(shutdown)
 		}
-		return err
-	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		defer cancel()
-		return server.Shutdown(shutdown)
 	}
 }
 

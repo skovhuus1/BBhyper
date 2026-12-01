@@ -31,6 +31,8 @@ import (
 
 const remoteAgentUnit = "bbh-remote-agent.service"
 const remoteAgentConfig = "etc/bbhyper-agent"
+const localAgentUnitPath = "etc/systemd/system/bbh-agent.service"
+const agentWatchdogSettings = "Type=notify\nNotifyAccess=main\nWatchdogSec=30s\nWatchdogSignal=SIGKILL\nTimeoutStartSec=45s\n"
 const remoteAgentUnitBody = `[Unit]
 Description=BBHyper managed node agent
 AssertPathExists=/etc/bbhyper/version
@@ -131,6 +133,9 @@ func ActivateBootstrapAgent(ctx context.Context, manifestID, channel, id, addres
 			return BootstrapAgentReceipt{}, err
 		}
 	}
+	if err := installRemoteWatchdog(ctx, system, id, application.agentUnitSHA256); err != nil {
+		return BootstrapAgentReceipt{}, err
+	}
 	if err := runActivationCommand(ctx, "/usr/bin/systemctl", "daemon-reload"); err != nil {
 		return BootstrapAgentReceipt{}, err
 	}
@@ -148,6 +153,39 @@ func ActivateBootstrapAgent(ctx context.Context, manifestID, channel, id, addres
 	}
 	return BootstrapAgentReceipt{AgentID: id, ManifestID: manifestID, Version: application.Version,
 		Endpoint: "https://" + listener, Token: token, Certificate: cert, Kernel: reboot.Kernel, Reboot: bootEntry != ""}, nil
+}
+
+// The signed appliance unit describes the watchdog contract of the agent in
+// the same release. Reuse it for remote agents without changing archive paths.
+func installRemoteWatchdog(ctx context.Context, system *os.Root, id, approvedUnit string) error {
+	if approvedUnit == "" {
+		return nil
+	}
+	unit, err := readMetadata(system, localAgentUnitPath, 32<<10)
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(unit)
+	if hex.EncodeToString(digest[:]) != approvedUnit {
+		return errors.New("the local agent unit no longer matches the approved release")
+	}
+	if !bytes.Contains(unit, []byte("\n"+agentWatchdogSettings)) {
+		return nil
+	}
+	path := "etc/systemd/system/" + remoteAgentUnit + ".d/10-bbhyper-watchdog.conf"
+	if err := validateNodeParent(system, path, true, false); err != nil {
+		return err
+	}
+	body := "[Service]\n" + agentWatchdogSettings
+	want := bootstrapConstantState(body, 0644)
+	current, err := inspectInstalledFile(ctx, system, path, nil, want.Size)
+	if err != nil || (current != nil && !sameNodeFile(current, &want)) {
+		return errors.New("an existing remote agent watchdog configuration conflicts with activation")
+	}
+	if current == nil {
+		return writeBootstrapConstant(system, path, body, 0644, id)
+	}
+	return nil
 }
 
 func requireAssignedAddress(wanted netip.Addr) error {

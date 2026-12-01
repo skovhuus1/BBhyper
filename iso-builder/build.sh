@@ -38,8 +38,10 @@ cp -a -- "$appliance/web/." config/includes.chroot/usr/share/bbhyper/web/
 for file in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
     install -m 0755 "$appliance/$file" "config/includes.chroot/usr/lib/bbhyper/$file"
 done
-chmod 0755 config/includes.chroot/usr/lib/bbhyper/bbhyper-*
 printf 'BBHyper %s\n' "$version" > config/includes.chroot/etc/bbhyper/version
+find config/includes.chroot -type d -exec chmod 0755 {} +
+find config/includes.chroot -type f -exec chmod 0644 {} +
+chmod 0755 config/includes.chroot/usr/lib/bbhyper/bbhyper config/includes.chroot/usr/lib/bbhyper/bbhyper-*
 install -m 0755 "$root/host-os/prepare.hook.chroot" config/hooks/normal/0900-bbhyper.hook.chroot
 install -Dm0644 "$root/host-os/packages.list.chroot" config/package-lists/bbhyper.list.chroot
 install -Dm0644 "$root/installer/preseed.cfg" config/includes.installer/preseed.cfg

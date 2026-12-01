@@ -5,7 +5,11 @@ Requires=bbh-init.service
 After=bbh-init.service
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+WatchdogSec=30s
+WatchdogSignal=SIGKILL
+TimeoutStartSec=45s
 ExecStart=/usr/lib/bbhyper/bbhyper-agent
 Restart=on-failure
 UMask=0077

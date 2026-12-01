@@ -28,6 +28,13 @@ for ((waited=0; waited<60; waited++)); do
 done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
+web=/usr/share/bbhyper/web
+test "$(stat -c '%a' /etc/bbhyper/nginx.conf)" = 644
+test "$(stat -c '%a' /etc/systemd/system/bbh-agent.service)" = 644
+for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
+    test "$(stat -c '%a' "/usr/lib/bbhyper/$binary")" = 755
+done
+test -z "$(find "$web" \( -type f ! -perm 0644 -o -type d ! -perm 0755 \) -print -quit)"
 request "$origin/" | grep -q '<title>BBhyper</title>'
 test "$(request "$origin/api/v1/session" | grep -c '"setupRequired":true')" = 1
 

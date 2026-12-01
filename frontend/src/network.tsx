@@ -12,12 +12,24 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
   const [hostID, setHostID] = useState("");
   const [name, setName] = useState("");
   const [vlan, setVlan] = useState("");
+  const [action, setAction] = useState<"rename" | "remove">();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const [preview, setPreview] = useState<{ id: string; hostId: string; plan: PortGroupPreview }>();
   const host = hosts.find(item => item.id === hostID) ?? hosts[0];
   const groups = host?.capabilities.portGroups ?? [];
   const writable = host?.status === "reachable" && host.capabilities.portGroupManagement;
+  const canEditExisting = canManage && host?.capabilities.portGroupLifecycle;
+  const title = action === "rename" ? t("Omdøb portgruppe", "Rename port group") :
+    action === "remove" ? t("Fjern portgruppe", "Remove port group") : t("Opret portgruppe", "Create port group");
+
+  function chooseAction(next?: "rename" | "remove", group?: { vlan: number; name: string }) {
+    setAction(next);
+    setName(group?.name ?? "");
+    setVlan(group ? String(group.vlan) : "");
+    setPreview(undefined);
+    setFailure(null);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,7 +45,7 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
       } else {
         const id = crypto.randomUUID();
         const plan = await api<PortGroupPreview>("/hosts/" + host.id + "/network/port-groups/preview", "POST", {
-          id, name: name.trim(), vlan: Number(vlan),
+          id, name: action === "remove" ? undefined : name.trim(), vlan: Number(vlan), action,
         }, csrf);
         setPreview({ id, hostId: host.id, plan });
       }
@@ -55,8 +67,7 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
           <label>{t("Vært", "Host")}
             <select value={host.id} disabled={busy} onChange={event => {
               setHostID(event.target.value);
-              setPreview(undefined);
-              setFailure(null);
+              chooseAction();
             }}>
               {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
             </select>
@@ -64,10 +75,17 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
         </div>
         {groups.length > 0 ? <div className="table-wrap">
           <table>
-            <thead><tr><th scope="col">{t("Portgruppe", "Port group")}</th><th scope="col">VLAN</th></tr></thead>
+            <thead><tr><th scope="col">{t("Portgruppe", "Port group")}</th><th scope="col">VLAN</th>
+              {canEditExisting && <th scope="col">{t("Handlinger", "Actions")}</th>}</tr></thead>
             <tbody>{groups.map(group => <tr key={group.vlan}>
               <td>{group.vlan === 1 ? t("Lokalt gæstenet", "Local guest network") : group.name}</td>
               <td>{group.vlan}</td>
+              {canEditExisting && <td>{group.vlan > 1 && <div className="vm-heading-actions">
+                <button className="secondary" type="button" disabled={busy || !writable}
+                  aria-label={t("Omdøb ", "Rename ") + group.name} onClick={() => chooseAction("rename", group)}>{t("Omdøb", "Rename")}</button>
+                <button className="secondary" type="button" disabled={busy || !writable}
+                  aria-label={t("Fjern ", "Remove ") + group.name} onClick={() => chooseAction("remove", group)}>{t("Fjern", "Remove")}</button>
+              </div>}</td>}
             </tr>)}</tbody>
           </table>
         </div> : <p className="empty">{t("Værten rapporterer ingen tilgængelige portgrupper.", "The host reports no available port groups.")}</p>}
@@ -75,19 +93,26 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
           <p className="empty">{t("Værten er utilgængelig. Sidste observation vises.", "The host is unreachable. The last observation is shown.")}</p>}
       </section>
       {canManage && <form className="surface detail" onSubmit={submit}>
-        <header className="section-heading"><h2>{t("Opret portgruppe", "Create port group")}</h2></header>
+        <header className="section-heading"><h2>{title}</h2></header>
         {failure !== null && <p className="error" role="alert">{errorText(failure,t)}</p>}
         {preview ? <>
           <dl className="properties">
             <dt>{t("Vært", "Host")}</dt><dd>{hosts.find(item => item.id === preview.hostId)?.name ?? preview.hostId}</dd>
             <dt>{t("Portgruppe", "Port group")}</dt><dd>{preview.plan.name}</dd>
+            {preview.plan.previousName && <><dt>{t("Tidligere navn", "Previous name")}</dt><dd>{preview.plan.previousName}</dd></>}
             <dt>{t("Virtuel switch", "Virtual switch")}</dt><dd>{preview.plan.switch}</dd>
             <dt>VLAN</dt><dd>{preview.plan.vlan}</dd>
           </dl>
-          <p className="empty">{t("Portgruppen bliver tilgængelig i VM-guiden.", "The port group becomes available in the VM wizard.")}</p>
+          <p className="empty">{preview.plan.action === "remove" ?
+            t("Portgruppen fjernes fra værtens inventar og VM-guide.", "The port group is removed from the host inventory and VM wizard.") :
+            preview.plan.action === "rename" ?
+              t("Det nye navn vises i inventaret og VM-guiden.", "The new name appears in the inventory and VM wizard.") :
+              t("Portgruppen bliver tilgængelig i VM-guiden.", "The port group becomes available in the VM wizard.")}</p>
         </> : <fieldset className="fields vm-fields" disabled={busy || !writable}>
-          <label className="full">{t("Navn", "Name")}<input value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></label>
-          <label className="full">VLAN<input value={vlan} onChange={event => setVlan(event.target.value)} type="number" min={2} max={4094} required /></label>
+          <label className="full">{action === "rename" ? t("Nyt navn", "New name") : t("Navn", "Name")}
+            <input value={name} onChange={event => setName(event.target.value)} required maxLength={80} readOnly={action === "remove"} /></label>
+          <label className="full">VLAN<input value={vlan} onChange={event => setVlan(event.target.value)}
+            type="number" min={2} max={4094} required readOnly={Boolean(action)} /></label>
         </fieldset>}
         {!writable && <p className="empty">{t("Værten kan ikke ændre portgrupper lige nu.", "The host cannot change port groups right now.")}</p>}
         <div className="vm-form-actions">
@@ -95,8 +120,9 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
             setPreview(undefined);
             setFailure(null);
           }}>{t("Tilbage", "Back")}</button>}
+          {action && !preview && <button className="secondary" type="button" disabled={busy} onClick={() => chooseAction()}>{t("Annuller", "Cancel")}</button>}
           <button type="submit" className="primary" disabled={busy || !writable}>
-            {busy ? t("Arbejder…", "Working…") : preview ? t("Opret portgruppe", "Create port group") : t("Forhåndsvis", "Preview")}
+            {busy ? t("Arbejder…", "Working…") : preview ? title : t("Forhåndsvis", "Preview")}
           </button>
         </div>
       </form>}

@@ -64,6 +64,9 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 		if err := lockMediaSubmissions(ctx, tx, host); err != nil {
 			return err
 		}
+		if err := bindVMPortGroup(ctx, tx, host, id, CreateVMWithMedia, &vm); err != nil {
+			return err
+		}
 		var created bool
 		var err error
 		job, created, err = enqueue(ctx, tx, actor, host, id, CreateVMWithMedia, CatalogVMRequest{
@@ -71,11 +74,6 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 		})
 		if err != nil {
 			return err
-		}
-		if created {
-			if err := requireVMNetwork(ctx, tx, host, vm.NetworkVLAN); err != nil {
-				return err
-			}
 		}
 		if profile != nil {
 			if created {

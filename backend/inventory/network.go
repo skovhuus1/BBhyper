@@ -5,10 +5,9 @@ import (
 	"time"
 
 	"virtualization-platform/backend/agent"
-	"virtualization-platform/network-engine"
 )
 
-func (s *Service) PlanPortGroup(ctx context.Context, organizationID, hostID, id string, group network.PortGroup) (agent.PortGroupPlan, error) {
+func (s *Service) PlanPortGroup(ctx context.Context, organizationID, hostID, id string, change agent.PortGroupChange) (agent.PortGroupPlan, error) {
 	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
 	defer cancel()
 	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
@@ -16,16 +15,16 @@ func (s *Service) PlanPortGroup(ctx context.Context, organizationID, hostID, id 
 		return agent.PortGroupPlan{}, err
 	}
 	defer client.Close()
-	return client.PlanPortGroup(ctx, expectedID, id, group)
+	return client.PlanPortGroup(ctx, expectedID, id, change)
 }
 
-func (s *Service) CreatePortGroup(ctx context.Context, organizationID, hostID, id string, plan agent.PortGroupPlan) (agent.PortGroupPlan, error) {
+func (s *Service) ApplyPortGroup(ctx context.Context, organizationID, hostID, id string, plan agent.PortGroupPlan) (agent.PortGroupPlan, error) {
 	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {
 		return agent.PortGroupPlan{}, err
 	}
 	defer client.Close()
-	result, err := client.CreatePortGroup(ctx, expectedID, id, plan)
+	result, err := client.ApplyPortGroup(ctx, expectedID, id, plan)
 	if err == nil {
 		s.refreshAfterOperation(ctx, organizationID, hostID)
 	}

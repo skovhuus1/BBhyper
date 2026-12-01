@@ -7,7 +7,6 @@ import (
 
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/jobs"
-	"virtualization-platform/network-engine"
 )
 
 func (s *Server) previewPortGroup(w http.ResponseWriter, r *http.Request) {
@@ -17,17 +16,17 @@ func (s *Server) previewPortGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		ID string `json:"id"`
-		network.PortGroup
+		agent.PortGroupChange
 	}
 	if !decodeBody(w, r, &input, 2048) {
 		return
 	}
 	hostID := r.PathValue("id")
-	if !agent.ValidID(hostID) || !agent.ValidID(input.ID) || !input.PortGroup.Valid() || input.VLAN == 1 {
+	if !agent.ValidID(hostID) || !agent.ValidID(input.ID) || !input.PortGroupChange.Valid() {
 		s.portGroupError(w, jobs.ErrInvalid)
 		return
 	}
-	plan, err := s.inventory.PlanPortGroup(r.Context(), user.OrganizationID, hostID, input.ID, input.PortGroup)
+	plan, err := s.inventory.PlanPortGroup(r.Context(), user.OrganizationID, hostID, input.ID, input.PortGroupChange)
 	if err != nil {
 		s.portGroupError(w, err)
 		return
@@ -73,7 +72,9 @@ func (s *Server) portGroupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "port_group_preview_required", "Preview this exact change on the selected host before applying it.")
 	case errors.Is(err, jobs.ErrInvalid), failure.Code == "invalid_port_group":
 		writeError(w, http.StatusBadRequest, "invalid_port_group", "Check the port group name and VLAN.")
-	case failure.Code == "port_group_exists", failure.Code == "port_group_switch_conflict", failure.Code == "vm_network_unavailable":
+	case failure.Code == "port_group_exists", failure.Code == "port_group_switch_conflict", failure.Code == "vm_network_unavailable",
+		failure.Code == "port_group_in_use", failure.Code == "port_group_plan_changed", failure.Code == "port_group_name_unchanged",
+		failure.Code == "vm_network_missing":
 		writeError(w, http.StatusConflict, failure.Code, "The requested port group is unavailable.")
 	case failure.Code == "host_identity":
 		writeError(w, http.StatusBadGateway, "host_identity", "The agent reported an unexpected host identity.")

@@ -474,7 +474,7 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokal switch og oprettelse af portgrupper delvist verificeret. Distribution på tværs af værter afventer.
+- Test — Lokal switch og oprettelse af portgrupper delvist verificeret. Omdøbning, fjernelse og genbrug af VLAN tilføjet til den native test. Distribution på tværs af værter afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator

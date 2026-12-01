@@ -1,7 +1,9 @@
 package network
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,10 +11,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -22,39 +26,113 @@ const (
 )
 
 type PortGroup struct {
-	VLAN uint16 `json:"vlan"`
-	Name string `json:"name"`
+	VLAN       uint16 `json:"vlan"`
+	Name       string `json:"name"`
+	Generation string `json:"generation,omitempty"`
 }
 
 func (g PortGroup) Valid() bool {
 	return g.VLAN > 0 && g.VLAN <= MaxVLAN && g.Name == strings.TrimSpace(g.Name) &&
-		len(g.Name) > 0 && len(g.Name) <= 80 && strings.IndexFunc(g.Name, unicode.IsControl) == -1
+		len(g.Name) > 0 && len(g.Name) <= 80 && utf8.ValidString(g.Name) && strings.IndexFunc(g.Name, unicode.IsControl) == -1 &&
+		(g.Generation == "" || ValidRevision(g.Generation))
+}
+
+type GroupRecord struct {
+	PortGroup
+	Revision string `json:"revision"`
+	Removed  bool   `json:"removed,omitempty"`
+}
+
+func ValidRevision(value string) bool {
+	if len(value) != 64 || strings.ToLower(value) != value {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func GroupRevision(identity string) string {
+	digest := sha256.Sum256([]byte("bbhyper-port-group:" + identity))
+	return hex.EncodeToString(digest[:])
 }
 
 func Group(dir string, vlan uint16) (PortGroup, error) {
 	if vlan == 1 {
-		return PortGroup{VLAN: 1, Name: "Local guest network"}, nil
+		return PortGroup{VLAN: 1, Name: "Local guest network", Generation: GroupRevision("builtin:1")}, nil
 	}
-	if vlan == 0 || vlan > MaxVLAN {
-		return PortGroup{}, errors.New("invalid VM network VLAN")
-	}
-	path := groupPath(dir, vlan)
-	info, err := os.Lstat(path)
+	record, err := ReadGroupRecord(dir, vlan)
 	if err != nil {
 		return PortGroup{}, err
 	}
+	if record.Removed {
+		return PortGroup{}, fs.ErrNotExist
+	}
+	return record.PortGroup, nil
+}
+
+var ErrGroupChanged = errors.New("the VM port group was replaced")
+
+func CheckVMGroup(dir string, vlan uint16, generation string) error {
+	group, err := Group(dir, vlan)
+	if err != nil {
+		return err
+	}
+	if generation != "" {
+		if generation != group.Generation {
+			return ErrGroupChanged
+		}
+		return nil
+	}
+	// Requests queued before generations were recorded cannot select a reused VLAN.
+	_, err = os.Lstat(removedGroupPath(dir, vlan))
+	if err == nil {
+		return ErrGroupChanged
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func ReadGroupRecord(dir string, vlan uint16) (GroupRecord, error) {
+	if vlan < 2 || vlan > MaxVLAN {
+		return GroupRecord{}, errors.New("invalid configurable VLAN")
+	}
+	record, err := readGroupRecord(groupPath(dir, vlan), vlan, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return readGroupRecord(removedGroupPath(dir, vlan), vlan, true)
+	}
+	return record, err
+}
+
+func readGroupRecord(path string, vlan uint16, removed bool) (GroupRecord, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return GroupRecord{}, err
+	}
 	if !info.Mode().IsRegular() || info.Size() > 1024 {
-		return PortGroup{}, errors.New("invalid port group file")
+		return GroupRecord{}, errors.New("invalid port group file")
 	}
 	body, err := os.ReadFile(path)
 	if err != nil {
-		return PortGroup{}, err
+		return GroupRecord{}, err
 	}
-	var group PortGroup
-	if err := json.Unmarshal(body, &group); err != nil || group.VLAN != vlan || !group.Valid() {
-		return PortGroup{}, errors.New("invalid port group configuration")
+	var record GroupRecord
+	if err := json.Unmarshal(body, &record); err != nil || record.VLAN != vlan ||
+		record.Removed != removed || !record.PortGroup.Valid() {
+		return GroupRecord{}, errors.New("invalid port group configuration")
 	}
-	return group, nil
+	if record.Revision == "" && !record.Removed {
+		record.Revision = GroupRevision("legacy:" + strconv.Itoa(int(vlan)) + ":" + record.Name + ":" +
+			strconv.FormatInt(info.ModTime().UnixNano(), 10))
+	}
+	if !ValidRevision(record.Revision) {
+		return GroupRecord{}, errors.New("invalid port group revision")
+	}
+	if record.Generation == "" {
+		record.Generation = record.Revision
+	}
+	return record, nil
 }
 
 func Groups(dir string) ([]PortGroup, error) {
@@ -74,6 +152,9 @@ func Groups(dir string) ([]PortGroup, error) {
 			continue
 		}
 		group, err := Group(dir, uint16(vlan))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("load VLAN %d: %w", vlan, err)
 		}
@@ -84,14 +165,22 @@ func Groups(dir string) ([]PortGroup, error) {
 }
 
 func Define(dir string, group PortGroup) error {
-	if !group.Valid() {
-		return errors.New("provide a valid VLAN and port group name")
+	current, err := ReadGroupRecord(dir, group.VLAN)
+	if err == nil && !current.Removed {
+		return fs.ErrExist
 	}
-	if group.VLAN == 1 {
-		return errors.New("VLAN 1 is reserved for the built-in local guest network")
-	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	revision := GroupRevision(rand.Text())
+	group.Generation = revision
+	return PublishGroupRecord(dir, GroupRecord{PortGroup: group, Revision: revision}, false)
+}
+
+// PublishGroupRecord atomically replaces an already validated revision under the group lock.
+func PublishGroupRecord(dir string, record GroupRecord, replace bool) error {
+	if !record.PortGroup.Valid() || record.VLAN == 1 || !ValidRevision(record.Revision) || !ValidRevision(record.Generation) {
+		return errors.New("invalid port group configuration")
 	}
 	file, err := os.CreateTemp(dir, ".portgroup-*")
 	if err != nil {
@@ -102,7 +191,7 @@ func Define(dir string, group PortGroup) error {
 	if err := file.Chmod(0644); err != nil {
 		return err
 	}
-	if err := json.NewEncoder(file).Encode(group); err != nil {
+	if err := json.NewEncoder(file).Encode(record); err != nil {
 		return err
 	}
 	if err := file.Sync(); err != nil {
@@ -111,11 +200,47 @@ func Define(dir string, group PortGroup) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.Link(file.Name(), groupPath(dir, group.VLAN))
+	publish := os.Link
+	destination := groupPath(dir, record.VLAN)
+	if record.Removed {
+		destination = removedGroupPath(dir, record.VLAN)
+	}
+	if replace || record.Removed {
+		publish = os.Rename
+	}
+	if err := publish(file.Name(), destination); err != nil {
+		return err
+	}
+	if record.Removed {
+		// Commit the removal receipt before unpublishing the active definition.
+		if err := SyncGroups(dir); err != nil {
+			return err
+		}
+		if err := os.Remove(groupPath(dir, record.VLAN)); err != nil {
+			return err
+		}
+	}
+	return SyncGroups(dir)
+}
+
+func SyncGroups(dir string) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	folder, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	return folder.Sync()
 }
 
 func groupPath(dir string, vlan uint16) string {
 	return filepath.Join(dir, strconv.Itoa(int(vlan))+".json")
+}
+
+func removedGroupPath(dir string, vlan uint16) string {
+	return filepath.Join(dir, "."+strconv.Itoa(int(vlan))+".removed")
 }
 
 func TapName(id string) string {

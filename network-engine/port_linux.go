@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,12 +47,9 @@ func CheckExistingSwitch(ctx context.Context) error {
 	return checkSwitch(ctx)
 }
 
-func PreparePort(ctx context.Context, id string, vlan uint16, runtimeDir string) error {
+func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtimeDir string) error {
 	if !vmID.MatchString(id) || runtimeDir != "/run/bbhyper-guest-"+id {
 		return errors.New("invalid VM runtime directory")
-	}
-	if _, err := Group(GroupsDir, vlan); err != nil {
-		return err
 	}
 	var directory unix.Stat_t
 	if err := unix.Lstat(runtimeDir, &directory); err != nil {
@@ -60,14 +58,19 @@ func PreparePort(ctx context.Context, id string, vlan uint16, runtimeDir string)
 	if directory.Mode&unix.S_IFMT != unix.S_IFDIR || directory.Uid == 0 || directory.Uid == 65534 {
 		return errors.New("VM runtime directory has no dedicated user")
 	}
-	return withPortLock(ctx, func() error {
-		if err := ensureSwitch(ctx); err != nil {
+	return WithGroupLock(ctx, GroupsDir, func() error {
+		if err := CheckVMGroup(GroupsDir, vlan, generation); err != nil {
 			return err
 		}
-		if err := releasePort(ctx, id); err != nil {
-			return err
-		}
-		return createPort(ctx, id, int(directory.Uid), vlan)
+		return withLock(ctx, "/run/lock/bbhyper-ovs.lock", func() error {
+			if err := ensureSwitch(ctx); err != nil {
+				return err
+			}
+			if err := releasePort(ctx, id); err != nil {
+				return err
+			}
+			return createPort(ctx, id, int(directory.Uid), vlan)
+		})
 	})
 }
 
@@ -75,22 +78,29 @@ func ReleasePort(ctx context.Context, id string) error {
 	if !vmID.MatchString(id) {
 		return errors.New("invalid VM identifier")
 	}
-	return withPortLock(ctx, func() error { return releasePort(ctx, id) })
+	return withLock(ctx, "/run/lock/bbhyper-ovs.lock", func() error { return releasePort(ctx, id) })
 }
 
-func withPortLock(ctx context.Context, work func() error) error {
-	file, err := os.OpenFile("/run/lock/bbhyper-ovs.lock", os.O_CREATE|os.O_RDWR, 0600)
+func WithGroupLock(ctx context.Context, dir string, work func() error) error {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	return withLock(ctx, filepath.Join(dir, ".lock"), work)
+}
+
+func withLock(ctx context.Context, path string, work func() error) error {
+	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer unix.Close(fd)
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
 			return work()
 		}
@@ -103,6 +113,27 @@ func withPortLock(ctx context.Context, work func() error) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+func HasVLANPort(ctx context.Context, vlan uint16) (bool, error) {
+	if exists, err := switchExists(ctx); err != nil || !exists {
+		return false, err
+	}
+	ports, err := ovs(ctx, "list-ports", Switch)
+	if err != nil || ports == "" {
+		return false, err
+	}
+	tagged, err := ovs(ctx, "--no-heading", "--data=bare", "--columns=name", "find", "Port", "tag="+strconv.Itoa(int(vlan)))
+	if err != nil {
+		return false, err
+	}
+	switchPorts := strings.Split(ports, "\n")
+	for name := range strings.SplitSeq(tagged, "\n") {
+		if slices.Contains(switchPorts, name) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func ensureSwitch(ctx context.Context) error {

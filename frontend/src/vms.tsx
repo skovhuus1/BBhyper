@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type Resource, type VMRequest } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type PortGroupJob, type Resource, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
 export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
@@ -13,6 +13,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   const [hostID, setHostID] = useState(hosts[0]?.id ?? "");
   const [iso, setISO] = useState("");
   const [networkVlan, setNetworkVlan] = useState(0);
+  const [networkGeneration, setNetworkGeneration] = useState<string>();
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [keepISO, setKeepISO] = useState(false);
   const [start, setStart] = useState(false);
@@ -25,6 +26,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   const pending = useRef<{ id: string; hostId: string; request: VMRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
   const portGroups = host?.capabilities.portGroups ?? [];
+  const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
   const catalogAvailable = Boolean(host?.capabilities.catalogVM);
   const selectedImage = images.find(image => iso === "catalog:" + image.id);
   const ubuntuSupported = Boolean(host?.capabilities.ubuntuAutoinstall && selectedImage?.family === "ubuntu" &&
@@ -85,8 +87,8 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
       setError(new RequestError(404,"catalog_image_missing"));
       return;
     }
-    if (!pending.current && networkVlan !== 0 && !portGroups.some(group => group.vlan === networkVlan)) {
-      setError(new RequestError(409, "vm_network_missing"));
+    if (!pending.current && networkVlan !== 0 && !networkChoice) {
+      setError(new RequestError(409, "port_group_plan_changed"));
       return;
     }
     const form = new FormData(event.currentTarget);
@@ -114,6 +116,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         catalogImageId: selectedImage?.id,
         keepISO: selectedImage && keepISO ? true : undefined,
         networkVlan: networkVlan || undefined,
+        networkGeneration,
         autoinstall: profile,
       },
     };
@@ -144,6 +147,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
           setHostID(event.target.value);
           chooseISO("");
           setNetworkVlan(0);
+          setNetworkGeneration(undefined);
         }}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
@@ -153,11 +157,15 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
         <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>
         {(portGroups.length > 0 || networkVlan !== 0) && <label>{t("Lokalt gæstenetværk", "Local guest network")}
-          <select name="network-vlan" value={networkVlan} onChange={event => setNetworkVlan(Number(event.target.value))}>
+          <select name="network-vlan" value={networkVlan !== 0 && !networkChoice ? "stale" : networkVlan} onChange={event => {
+            const vlan = Number(event.target.value);
+            setNetworkVlan(vlan);
+            setNetworkGeneration(portGroups.find(group => group.vlan === vlan)?.generation);
+          }}>
             <option value={0}>{t("Frakoblet", "Disconnected")}</option>
             {portGroups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
-            {networkVlan !== 0 && !portGroups.some(group => group.vlan === networkVlan) &&
-              <option value={networkVlan} disabled>{t("Utilgængelig portgruppe", "Unavailable port group")} · VLAN {networkVlan}</option>}
+            {networkVlan !== 0 && !networkChoice &&
+              <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
           </select>
         </label>}
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={iso} onChange={event => chooseISO(event.target.value)}>
@@ -301,10 +309,16 @@ function jobState(job: Job) {
 
 function jobLabel(job: Job, t: Translate) {
   if (job.kind === "network.portgroup.create") return t("Opret portgruppe", "Create port group");
+  if (job.kind === "network.portgroup.rename") return t("Omdøb portgruppe", "Rename port group");
+  if (job.kind === "network.portgroup.remove") return t("Fjern portgruppe", "Remove port group");
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   return t("VM-oprettelse", "VM creation");
+}
+
+function portGroupJob(job: Job): job is PortGroupJob {
+  return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
 export function Jobs({ hosts, initialID, language, t }: {
@@ -364,11 +378,13 @@ export function Jobs({ hosts, initialID, language, t }: {
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
         <header className="section-heading"><h2>{detail.request.name}</h2></header>
-        {detail.kind !== "iso.download" && detail.kind !== "network.portgroup.create" && detail.result && <dl className="properties">
+        {detail.kind !== "iso.download" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}
-        {detail.kind === "network.portgroup.create" && <dl className="properties">
+        {portGroupJob(detail) && <dl className="properties">
+          <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
+          {detail.request.previousName && <><dt>{t("Tidligere navn", "Previous name")}</dt><dd>{detail.request.previousName}</dd></>}
           <dt>{t("Virtuel switch", "Virtual switch")}</dt><dd>{detail.request.switch}</dd>
           <dt>VLAN</dt><dd>{detail.request.vlan}</dd>
         </dl>}

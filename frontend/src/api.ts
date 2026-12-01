@@ -27,8 +27,9 @@ export interface Host {
     isoImport?: boolean;
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
-    portGroups?: { vlan: number; name: string }[];
+    portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
+    portGroupLifecycle?: boolean;
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
@@ -77,6 +78,7 @@ export interface VMRequest {
   keepISO?: boolean;
   networkVlan?: number;
   autoinstall?: { hostname: string; username: string; timezone?: string; password?: string; sshKeys?: string[] };
+  networkGeneration?: string;
   start: boolean;
 }
 
@@ -140,6 +142,9 @@ export interface PortGroupPlan {
   name: string;
   vlan: number;
   switch: string;
+  action?: "rename" | "remove";
+  revision?: string;
+  previousName?: string;
 }
 
 export interface PortGroupPreview extends PortGroupPlan {
@@ -147,7 +152,7 @@ export interface PortGroupPreview extends PortGroupPlan {
 }
 
 export interface PortGroupJob extends JobBase {
-  kind: "network.portgroup.create";
+  kind: "network.portgroup.create" | "network.portgroup.rename" | "network.portgroup.remove";
   request: PortGroupPlan;
   result?: PortGroupPlan;
 }

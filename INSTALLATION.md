@@ -54,6 +54,8 @@ Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er so
 
 En netværksadministrator kan vælge en vært i **Gæstenetværk**, angive navn og VLAN og vælge **Forhåndsvis**. Efter bekræftelse kan du følge oprettelsen i **Opgaver**. En værtsadministrator kan også oprette en portgruppe fra BBHyper-værtens konsol.
 
+Brug **Omdøb** ved en eksisterende portgruppe for at ændre det viste navn. Ved **Fjern** kontrollerer værten både kørende og stoppede VM-definitioner samt aktive switchporte. En ændring på værten kan kræve en ny forhåndsvisning. Opret portgruppen igen med samme VLAN, hvis du vil tage segmentet i brug på ny. VM-opgaver til den tidligere gruppe skal bruge et nyt valg i guiden.
+
 ```bash
 sudo /usr/lib/bbhyper/bbhyper-compute network list
 sudo /usr/lib/bbhyper/bbhyper-compute network define --vlan 203 --name "Testnet"

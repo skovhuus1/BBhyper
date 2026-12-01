@@ -53,11 +53,6 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("invalid VM network VLAN")
 		}
 		definition.NetworkVLAN = uint16(*vlan)
-		if definition.NetworkVLAN != 0 {
-			if _, err := network.Group(network.GroupsDir, definition.NetworkVLAN); err != nil {
-				return err
-			}
-		}
 		definition.UbuntuAutoinstall = *ubuntuProfile != ""
 		if err := definition.Validate(); err != nil {
 			return err
@@ -65,16 +60,32 @@ func run(ctx context.Context, args []string) error {
 		if _, err := definition.ISOFile(compute.MediaDir); err != nil {
 			return err
 		}
-		if definition.UbuntuAutoinstall {
-			profile, err := compute.ReadUbuntuProfile(*ubuntuProfile)
-			if err != nil {
-				return err
+		save := func() error {
+			if definition.UbuntuAutoinstall {
+				profile, err := compute.ReadUbuntuProfile(*ubuntuProfile)
+				if err != nil {
+					return err
+				}
+				if err := compute.SaveUbuntuProfile(compute.UbuntuCredentialsDir, definition.ID, profile); err != nil {
+					return err
+				}
 			}
-			if err := compute.SaveUbuntuProfile(compute.UbuntuCredentialsDir, definition.ID, profile); err != nil {
-				return err
-			}
+			return compute.Save(compute.DefinitionsDir, definition)
 		}
-		if err := compute.Save(compute.DefinitionsDir, definition); err != nil {
+		var err error
+		if definition.NetworkVLAN != 0 {
+			err = network.WithGroupLock(ctx, network.GroupsDir, func() error {
+				group, err := network.Group(network.GroupsDir, definition.NetworkVLAN)
+				if err != nil {
+					return err
+				}
+				definition.NetworkGeneration = group.Generation
+				return save()
+			})
+		} else {
+			err = save()
+		}
+		if err != nil {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(definition)
@@ -88,7 +99,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(definitions)
 	case "network":
-		return manageNetworks(args[1:])
+		return manageNetworks(ctx, args[1:])
 	case "start", "status", "ubuntu-status", "pause", "resume", "shutdown", "run", "network-up", "network-down":
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("provide a valid VM identifier")
@@ -102,7 +113,7 @@ func run(ctx context.Context, args []string) error {
 			if definition.NetworkVLAN == 0 {
 				return nil
 			}
-			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, os.Getenv("RUNTIME_DIRECTORY"))
+			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, definition.NetworkGeneration, os.Getenv("RUNTIME_DIRECTORY"))
 		case "network-down":
 			if definition.NetworkVLAN == 0 {
 				return nil
@@ -135,7 +146,7 @@ func run(ctx context.Context, args []string) error {
 	}
 }
 
-func manageNetworks(args []string) error {
+func manageNetworks(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == "list" {
 		groups, err := network.Groups(network.GroupsDir)
 		if err != nil {
@@ -156,7 +167,9 @@ func manageNetworks(args []string) error {
 		return errors.New("provide a valid VLAN and port group name")
 	}
 	group := network.PortGroup{VLAN: uint16(*vlan), Name: *name}
-	if err := network.Define(network.GroupsDir, group); err != nil {
+	if err := network.WithGroupLock(ctx, network.GroupsDir, func() error {
+		return network.Define(network.GroupsDir, group)
+	}); err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(group)

@@ -166,8 +166,8 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 		}
 		return result, nil
 	}
-	if job.Kind == CreatePortGroup {
-		return s.applyPortGroup(ctx, job)
+	if portGroupJob(job.Kind) {
+		return s.changePortGroup(ctx, job)
 	}
 	var request agent.VMRequest
 	if err := json.Unmarshal(job.Request, &request); err != nil {
@@ -200,7 +200,7 @@ func unknownResult(kind string) string {
 	if kind == DownloadISO {
 		return "iso_transfer_interrupted"
 	}
-	if kind == CreatePortGroup {
+	if portGroupJob(kind) {
 		return "network_apply_unconfirmed"
 	}
 	return "vm_result_unknown"
@@ -224,6 +224,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
 			"vm_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
 			"vm_network_missing", "invalid_port_group", "port_group_exists", "port_group_switch_conflict",
+			"port_group_in_use", "port_group_plan_changed", "port_group_name_unchanged",
 			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable", "vm_autoinstall_pending":
 			return input.Code, false
 		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",
@@ -232,7 +233,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "host_busy", "vm_result_unknown":
 			return input.Code, true
 		case "vm_network_unavailable":
-			return input.Code, kind == CreatePortGroup
+			return input.Code, portGroupJob(kind)
 		}
 	}
 	var response *agent.HTTPError

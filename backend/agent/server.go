@@ -16,7 +16,6 @@ import (
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
-	"virtualization-platform/network-engine"
 )
 
 func ServerTLS(authority []byte) (*tls.Config, error) {
@@ -35,8 +34,8 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	createVM func(context.Context, string, VMRequest) (VMResult, error), importer *media.Downloader,
 	finishInstallation func(context.Context, string, FinishInstallationInput) (VMResult, error),
 	verifyUbuntu func(context.Context, string, UbuntuVerification) (UbuntuResult, error),
-	planPortGroup func(context.Context, string, network.PortGroup) (PortGroupPlan, error),
-	createPortGroup func(context.Context, string, PortGroupPlan) (PortGroupPlan, error),
+	planPortGroup func(context.Context, string, PortGroupChange) (PortGroupPlan, error),
+	applyPortGroup func(context.Context, string, PortGroupPlan) (PortGroupPlan, error),
 ) (http.Handler, error) {
 	if !ValidToken(token) {
 		return nil, errors.New("agent requires a 32-byte base64url token")
@@ -76,13 +75,13 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/vms/{id}/verify-ubuntu-install", operationHandler(agentID, vmSlot, "invalid_installation", verifyUbuntu,
 			func(_ string, _ UbuntuVerification) bool { return true }))
 	}
-	if planPortGroup != nil && createPortGroup != nil {
+	if planPortGroup != nil && applyPortGroup != nil {
 		networkSlot := make(chan struct{}, 1)
 		mux.HandleFunc("PUT /v1/network/port-groups/{id}/preview",
 			operationHandler(agentID, networkSlot, "invalid_port_group", planPortGroup,
-				func(_ string, input network.PortGroup) bool { return input.Valid() && input.VLAN != 1 }))
+				func(_ string, input PortGroupChange) bool { return input.Valid() }))
 		mux.HandleFunc("PUT /v1/network/port-groups/{id}",
-			operationHandler(agentID, networkSlot, "invalid_port_group", createPortGroup,
+			operationHandler(agentID, networkSlot, "invalid_port_group", applyPortGroup,
 				func(_ string, input PortGroupPlan) bool { return input.Valid() }))
 	}
 	if importer != nil {

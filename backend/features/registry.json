@@ -875,7 +875,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokal switch og oprettelse af portgrupper delvist verificeret. Distribution på tværs af værter afventer.",
+      "testStatus": "Lokal switch og oprettelse af portgrupper delvist verificeret. Omdøbning, fjernelse og genbrug af VLAN tilføjet til den native test. Distribution på tværs af værter afventer.",
       "validationEvidence": [
         "CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart.",
         "CI 46554611424 verificerede forhåndsvisning, gentaget oprettelse og afvisning af en modstridende lokal portgruppedefinition.",

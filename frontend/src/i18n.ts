@@ -33,6 +33,9 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_network_unavailable": return t("Gæstenetværket er midlertidigt utilgængeligt på værten.", "Guest networking is temporarily unavailable on the host.");
     case "invalid_port_group": return t("Kontrollér portgruppens navn og VLAN. Brug VLAN 2–4094.", "Check the port group name and VLAN. Use VLAN 2–4094.");
     case "port_group_exists": return t("VLAN’et er allerede i brug på værten.", "The VLAN is already in use on the host.");
+    case "port_group_in_use": return t("Portgruppen bruges af en VM-definition eller switchport.", "A VM definition or switch port uses this port group.");
+    case "port_group_plan_changed": return t("Portgruppen er ændret. Vælg den igen for at fortsætte.", "The port group has changed. Select it again to continue.");
+    case "port_group_name_unchanged": return t("Indtast et nyt navn til portgruppen.", "Enter a new name for the port group.");
     case "port_group_switch_conflict": return t("Værtens lokale switch har en konfliktende konfiguration.", "The host's local switch configuration conflicts with this change.");
     case "port_group_preview_required": return t("Forhåndsvis ændringen igen før oprettelse.", "Preview the change again before creating it.");
     case "network_job_conflict": return t("Opgavens id er allerede i brug.", "The job identifier is already in use.");

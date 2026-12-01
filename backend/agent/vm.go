@@ -13,17 +13,18 @@ import (
 )
 
 type VMRequest struct {
-	Name          string                 `json:"name"`
-	VCPUs         uint                   `json:"vcpus"`
-	MemoryMiB     uint64                 `json:"memoryMiB"`
-	DiskGiB       uint64                 `json:"diskGiB"`
-	ISO           string                 `json:"iso,omitempty"`
-	ISOSHA256     string                 `json:"isoSha256,omitempty"`
-	ISOTemporary  bool                   `json:"isoTemporary,omitempty"`
-	ISOCacheID    string                 `json:"isoCacheId,omitempty"`
-	Start         bool                   `json:"start"`
-	UbuntuProfile *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
-	NetworkVLAN   uint16                 `json:"networkVlan,omitempty"`
+	Name              string                 `json:"name"`
+	VCPUs             uint                   `json:"vcpus"`
+	MemoryMiB         uint64                 `json:"memoryMiB"`
+	DiskGiB           uint64                 `json:"diskGiB"`
+	ISO               string                 `json:"iso,omitempty"`
+	ISOSHA256         string                 `json:"isoSha256,omitempty"`
+	ISOTemporary      bool                   `json:"isoTemporary,omitempty"`
+	ISOCacheID        string                 `json:"isoCacheId,omitempty"`
+	Start             bool                   `json:"start"`
+	UbuntuProfile     *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
+	NetworkVLAN       uint16                 `json:"networkVlan,omitempty"`
+	NetworkGeneration string                 `json:"networkGeneration,omitempty"`
 }
 
 func (request VMRequest) Definition(id string) compute.Definition {
@@ -31,7 +32,7 @@ func (request VMRequest) Definition(id string) compute.Definition {
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
-		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN,
+		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN, NetworkGeneration: request.NetworkGeneration,
 	}
 }
 
@@ -91,15 +92,32 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	if err := ctx.Err(); err != nil {
 		return VMResult{}, err
 	}
-	if request.UbuntuProfile != nil {
-		if !compute.UbuntuToolReady() || !directoryWritable(compute.UbuntuCredentialsDir) {
-			return VMResult{}, VMError{"vm_autoinstall_unavailable"}
+	persist := func() error {
+		if request.UbuntuProfile != nil {
+			if !compute.UbuntuToolReady() || !directoryWritable(compute.UbuntuCredentialsDir) {
+				return VMError{"vm_autoinstall_unavailable"}
+			}
+			if err := compute.SaveUbuntuProfile(compute.UbuntuCredentialsDir, id, *request.UbuntuProfile); err != nil {
+				return VMError{"vm_autoinstall_profile"}
+			}
 		}
-		if err := compute.SaveUbuntuProfile(compute.UbuntuCredentialsDir, id, *request.UbuntuProfile); err != nil {
-			return VMResult{}, VMError{"vm_autoinstall_profile"}
-		}
+		return persistVM(compute.DefinitionsDir, machine)
 	}
-	if err := persistVM(compute.DefinitionsDir, machine); err != nil {
+	if machine.NetworkVLAN != 0 {
+		err = network.WithGroupLock(ctx, network.GroupsDir, func() error {
+			err := network.CheckVMGroup(network.GroupsDir, machine.NetworkVLAN, machine.NetworkGeneration)
+			if errors.Is(err, network.ErrGroupChanged) {
+				return VMError{"port_group_plan_changed"}
+			}
+			if err != nil {
+				return VMError{"vm_network_missing"}
+			}
+			return persist()
+		})
+	} else {
+		err = persist()
+	}
+	if err != nil {
 		return VMResult{}, err
 	}
 	if request.Start {

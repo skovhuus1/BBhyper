@@ -39,6 +39,7 @@ type Definition struct {
 	FinishedCacheID      string        `json:"finishedCacheId,omitempty"`
 	UbuntuAutoinstall    bool          `json:"ubuntuAutoinstall,omitempty"`
 	NetworkVLAN          uint16        `json:"networkVlan,omitempty"`
+	NetworkGeneration    string        `json:"networkGeneration,omitempty"`
 }
 
 type ISOAttachment struct {
@@ -87,7 +88,8 @@ func (d Definition) Validate() error {
 		d.DiskGiB == 0 || d.DiskGiB > math.MaxInt64>>30 {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
 	}
-	if d.NetworkVLAN > network.MaxVLAN {
+	if d.NetworkVLAN > network.MaxVLAN ||
+		(d.NetworkGeneration != "" && (d.NetworkVLAN == 0 || !network.ValidRevision(d.NetworkGeneration))) {
 		return errors.New("invalid VM network VLAN")
 	}
 	attachment := d.AttachedISO()
@@ -188,15 +190,16 @@ func writeDefinition(dir string, d Definition, replace bool) error {
 	}
 	destination := filepath.Join(dir, d.ID+".json")
 	if !replace {
-		return os.Link(temp.Name(), destination)
-	}
-	if err := os.Rename(temp.Name(), destination); err != nil {
+		if err := os.Link(temp.Name(), destination); err != nil {
+			return err
+		}
+	} else if err := os.Rename(temp.Name(), destination); err != nil {
 		return err
 	}
 	if runtime.GOOS != "linux" {
 		return nil
 	}
-	// Flush the directory entry so the next power cycle cannot restore the old boot media.
+	// Flush the definition before acknowledging its new state.
 	folder, err := os.Open(dir)
 	if err != nil {
 		return err

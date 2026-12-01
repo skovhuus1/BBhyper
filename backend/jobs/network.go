@@ -62,13 +62,20 @@ func (s *Service) SubmitPortGroup(ctx context.Context, actor auth.User, hostID, 
 		return Job{}, ErrInvalid
 	}
 	var job Job
+	kind := CreatePortGroup
+	switch plan.Action {
+	case "rename":
+		kind = RenamePortGroup
+	case "remove":
+		kind = RemovePortGroup
+	}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
 			return err
 		}
 		var created bool
 		var err error
-		job, created, err = enqueue(ctx, tx, actor, hostID, id, CreatePortGroup, plan)
+		job, created, err = enqueue(ctx, tx, actor, hostID, id, kind, plan)
 		if err != nil {
 			return err
 		}
@@ -80,16 +87,20 @@ func (s *Service) SubmitPortGroup(ctx context.Context, actor auth.User, hostID, 
 	return job, err
 }
 
-func (s *Service) applyPortGroup(ctx context.Context, job Job) (any, error) {
+func (s *Service) changePortGroup(ctx context.Context, job Job) (any, error) {
 	var plan agent.PortGroupPlan
 	if err := json.Unmarshal(job.Request, &plan); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 48*time.Second)
 	defer cancel()
-	result, err := s.createPortGroup(ctx, job.OrganizationID, job.HostID, job.ID, plan)
+	result, err := s.applyPortGroup(ctx, job.OrganizationID, job.HostID, job.ID, plan)
 	if err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+func portGroupJob(kind string) bool {
+	return kind == CreatePortGroup || kind == RenamePortGroup || kind == RemovePortGroup
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,7 +61,7 @@ type Service struct {
 	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error)
 	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
 	verifyUbuntu       func(context.Context, string, string, string) (agent.UbuntuResult, error)
-	createPortGroup    func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
+	applyPortGroup     func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -69,10 +70,10 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error),
 	cleanupISO func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error),
 	verifyUbuntu func(context.Context, string, string, string) (agent.UbuntuResult, error),
-	createPortGroup func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error),
+	applyPortGroup func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error),
 ) *Service {
 	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
-		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, createPortGroup: createPortGroup}
+		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, applyPortGroup: applyPortGroup}
 }
 
 const (
@@ -81,6 +82,8 @@ const (
 	DownloadISO        = "iso.download"
 	FinishInstallation = "vm.finish-installation"
 	CreatePortGroup    = "network.portgroup.create"
+	RenamePortGroup    = "network.portgroup.rename"
+	RemovePortGroup    = "network.portgroup.remove"
 )
 
 const columns = `id::text,organization_id::text,actor_id::text,host_id::text,kind,request,status,result,progress,error_code,
@@ -102,13 +105,12 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 		if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
 			return err
 		}
-		var created bool
-		var err error
-		job, created, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
-		if err != nil || !created {
+		if err := bindVMPortGroup(ctx, tx, hostID, id, CreateVM, &request); err != nil {
 			return err
 		}
-		return requireVMNetwork(ctx, tx, hostID, request.NetworkVLAN)
+		var err error
+		job, _, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
+		return err
 	})
 	return job, err
 }
@@ -125,23 +127,42 @@ func requireHost(ctx context.Context, tx pgx.Tx, org, host string) error {
 	return nil
 }
 
-func requireVMNetwork(ctx context.Context, tx pgx.Tx, host string, vlan uint16) error {
-	if vlan == 0 {
+func bindVMPortGroup(ctx context.Context, tx pgx.Tx, host, id, kind string, request *agent.VMRequest) error {
+	if request.NetworkVLAN == 0 {
 		return nil
 	}
-	var available, found bool
-	err := tx.QueryRow(ctx, `SELECT coalesce(jsonb_array_length(capabilities->'portGroups'),0) > 0,
-		capabilities @> jsonb_build_object('portGroups',jsonb_build_array(jsonb_build_object('vlan',$2::int)))
-		FROM host_connections WHERE id=$1`, host, int(vlan)).Scan(&available, &found)
+	var saved string
+	err := tx.QueryRow(ctx, `SELECT COALESCE(request->>'networkGeneration','')
+		FROM jobs WHERE id=$1 AND host_id=$2 AND kind=$3`, id, host, kind).Scan(&saved)
+	if err == nil {
+		if request.NetworkGeneration == "" {
+			request.NetworkGeneration = saved
+		}
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	var available bool
+	var current *string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(jsonb_array_length(capabilities->'portGroups'),0) > 0,
+		(SELECT COALESCE(port_group->>'generation','')
+		 FROM jsonb_array_elements(capabilities->'portGroups') AS groups(port_group)
+		 WHERE port_group->>'vlan'=$2 LIMIT 1)
+		FROM host_connections WHERE id=$1`, host, strconv.Itoa(int(request.NetworkVLAN))).Scan(&available, &current)
 	if err != nil {
 		return err
 	}
 	if !available {
 		return agent.VMError{Code: "vm_network_unavailable"}
 	}
-	if !found {
+	if current == nil {
 		return agent.VMError{Code: "vm_network_missing"}
 	}
+	if request.NetworkGeneration != "" && request.NetworkGeneration != *current {
+		return agent.VMError{Code: "port_group_plan_changed"}
+	}
+	request.NetworkGeneration = *current
 	return nil
 }
 

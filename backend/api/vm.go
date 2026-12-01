@@ -60,7 +60,7 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "catalog_image_missing", "The requested verified catalog image was not found.")
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_vm", "Check the VM name, CPU, memory, disk, network and ISO filename.")
-	case errors.As(err, &vmError) && (vmError.Code == "vm_network_missing" || vmError.Code == "vm_network_unavailable"):
+	case errors.As(err, &vmError) && (vmError.Code == "vm_network_missing" || vmError.Code == "vm_network_unavailable" || vmError.Code == "port_group_plan_changed"):
 		writeError(w, http.StatusConflict, vmError.Code, "The selected guest network is unavailable on the host.")
 	case errors.Is(err, jobs.ErrUbuntuProfile):
 		writeError(w, http.StatusBadRequest, "vm_autoinstall_profile", "Check the Ubuntu Server profile and minimum hardware requirements.")

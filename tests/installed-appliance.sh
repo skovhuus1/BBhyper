@@ -154,12 +154,38 @@ grep -q '"reused":true' "$temp/catalog-job"
 grep -q '"policy":"TEMPORARY"' "$temp/catalog-job"
 grep -q '"isoTemporary": true' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -q '"networkVlan": 203' "/etc/bbhyper/vms/$catalog_vm.json"
+grep -Eq '"networkGeneration": "[0-9a-f]{64}"' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -q "\"isoSha256\": \"$digest\"" "/etc/bbhyper/vms/$catalog_vm.json"
 if [[ $start == true ]]; then
     test "$(ovs-vsctl --timeout=3 list-ports bbhyper-sw0 | wc -l)" -eq 1
     port=$(ovs-vsctl --timeout=3 list-ports bbhyper-sw0)
     test "$(ovs-vsctl --timeout=3 get Port "$port" tag)" = 203
 fi
+
+apply_network_change() {
+    local id=$1 payload=$2 response
+    response=$(network_request --data-binary "$payload" "$port_group_url/preview")
+    printf '{"id":"%s",%s' "$id" "${response#\{}" > "$temp/network-change"
+    network_request --data-binary "@$temp/network-change" "$port_group_url" > "$temp/change-accepted"
+    wait_job "$id" "$temp/change-job"
+}
+rename_group=abec6252-13bc-4b54-a452-1cc1240b64a4
+apply_network_change "$rename_group" "$(printf '{"id":"%s","vlan":203,"action":"rename","name":"Renamed Testnet"}' "$rename_group")"
+grep -q '"kind":"network.portgroup.rename"' "$temp/change-job"
+grep -q '"previousName":"Testnet"' "$temp/change-job"
+busy_group=7174d59c-cb49-4112-8bda-8ddeef42ae04
+test "$(network_request --no-fail -o "$temp/network-in-use" -w '%{http_code}' \
+    --data-binary "$(printf '{"id":"%s","vlan":203,"action":"remove"}' "$busy_group")" "$port_group_url/preview")" = 409
+grep -q '"code":"port_group_in_use"' "$temp/network-in-use"
+
+unused_group=a2d24d5e-a98e-41c5-9966-6b59ad8f98dd
+apply_network_change "$unused_group" "$(printf '{"id":"%s","vlan":207,"name":"Temporary net"}' "$unused_group")"
+test -f /etc/bbhyper/networks/207.json
+removed_group=589eb4a3-3cf1-4de7-b126-cd75d72dc1d2
+apply_network_change "$removed_group" "$(printf '{"id":"%s","vlan":207,"action":"remove"}' "$removed_group")"
+grep -q '"kind":"network.portgroup.remove"' "$temp/change-job"
+test ! -e /etc/bbhyper/networks/207.json
+echo BBHYPER_PORT_GROUP_LIFECYCLE_API_OK
 if [[ -x $cache_probe ]]; then
     shared_vm=b3f2a9fb-b916-47a3-bd87-e9ea200d66a4
     printf '{"id":"%s","name":"CI second catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false,"catalogImageId":"%s"}' \

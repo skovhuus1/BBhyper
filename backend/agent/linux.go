@@ -68,6 +68,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		if network.Available(ctx) {
 			result.Capabilities.PortGroups, _ = network.Groups(network.GroupsDir)
 			result.Capabilities.PortGroupManagement = len(result.Capabilities.PortGroups) > 0 && directoryWritable(network.GroupsDir)
+			result.Capabilities.PortGroupLifecycle = result.Capabilities.PortGroupManagement
 		}
 	}
 	result.Resources = append(result.Resources, qemu.resources...)

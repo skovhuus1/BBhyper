@@ -20,6 +20,7 @@ import (
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
+	"virtualization-platform/backend/notifications"
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/migrations"
 )
@@ -38,6 +39,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	settings, err := config.Load()
 	if err != nil {
 		return err
+	}
+	privateRelay := os.Getenv("BBHYPER_NOTIFICATION_SMTP_RELAY")
+	if privateRelay != "" && !notifications.ValidRelay(privateRelay) {
+		return errors.New("BBHYPER_NOTIFICATION_SMTP_RELAY must be a host and port")
 	}
 	registry, err := features.Load()
 	if err != nil {
@@ -82,6 +87,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity, settings.MetricsRetention)
+	notificationService := notifications.New(db, vault, privateRelay)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.VXLANWorkerOperations{Apply: inventoryService.ApplyVXLAN, Inspect: inventoryService.InspectVXLAN})
@@ -93,6 +99,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	var workers sync.WaitGroup
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
 	workers.Go(func() { inventoryService.PruneMetricHistory(pollContext, logger) })
+	workers.Go(func() { notificationService.Run(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.FinishInstallation) })
@@ -107,7 +114,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		stopPolling()
 		workers.Wait()
 	}()
-	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies)
+	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, notificationService, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies)
 	server := &http.Server{
 		Addr: settings.Bind, Handler: service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

@@ -155,7 +155,7 @@ func TestTemporaryDownloadPreservesLibraryAndSharesCache(t *testing.T) {
 
 func TestPublicDownloadScope(t *testing.T) {
 	for _, address := range []string{"127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "::ffff:192.168.1.1", "fd00::1"} {
-		if publicIP(netip.MustParseAddr(address)) {
+		if PublicIP(netip.MustParseAddr(address)) {
 			t.Errorf("non-public address accepted: %s", address)
 		}
 	}

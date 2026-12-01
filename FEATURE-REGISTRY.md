@@ -1407,13 +1407,14 @@ HTML5-konsol med tastatur og mus.
 Historiske CPU-, RAM-, disk- og netværksgrafer.
 
 - Implementering — In development
-- Test — Tidsserier, retention og organisationsafgrænsning verificeret i PGlite. Chrome viste fire grafer og markerede forældelse efter afbrud. Installeret KVM-prøve afventer.
+- Test — Tidsserier og retention verificeret i PGlite og Chrome. Den installerede KVM-prøve observerede kendt værtsbelastning og sammenlignede VM-målinger med QEMU-cgroup.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilgængelige node-, gæste-, disk- og netværksmålinger
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/93)
 - Verifikationsbevis — TestMetricHistoryDatabase verificerede fire måletyper, nulstillede tællere, forældelse, deduplikering, retention og organisationsafgrænsning i PGlite.
 - Verifikationsbevis — En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten.
+- Verifikationsbevis — TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa.
 
 **Acceptkriterier**
 
@@ -1423,12 +1424,15 @@ Historiske CPU-, RAM-, disk- og netværksgrafer.
 
 Alarmer via e-mail, webhooks og webinterface.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Værts- og jobalarmer, deduplikering, vedligeholdelse, cooldown, kvittering og levering til lokale modtagere er afprøvet. De øvrige hændelseskilder i §37 afventer.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Konfigureret SMTP, testwebhook og autoriseret bruger
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/94)
+- Verifikationsbevis — TestNotificationLifecycle leverede samme alarm til SMTP og signeret HTTPS-webhook i PGlite og verificerede cooldown, kvittering, vedligeholdelsesvinduer, retry og genoptagelse af køen.
+- Verifikationsbevis — TestSMTPRequiresTLS accepterede implicit TLS og STARTTLS og afviste SMTP uden TLS. TestWebhookProfilesAndBoundary kontrollerede profiler for Slack, Discord og Teams mod en lokal HTTPS-modtager.
+- Verifikationsbevis — En Chrome-prøve med HTTPS og PGlite viste én dæmpet alarm efter to fejl fra testagenten, operatørens kvittering, afvisning af læserolle og manglende CSRF samt flytning til historik efter genoprettet kontakt.
 
 **Acceptkriterier**
 
@@ -1471,7 +1475,7 @@ Samlet opgavehistorik og realtime-status.
 Prometheus, OpenMetrics og Grafana-integration.
 
 - Implementering — In development
-- Test — Prometheus 3.16.0 og Grafana 13.3.2 afprøvet sammen med TLS og kontrollerede testmålinger. Compose-prøve med installeret agent afventer.
+- Test — Prometheus 3.16.0 og Grafana 13.3.2 er afprøvet med TLS, kontrollerede testmålinger og en BBHyper-vært i Compose.
 - Afhængigheder — inventory, authorization, monitoring, Prometheus
 - Kompatibilitet — Prometheus-scraper og understøttet OpenMetrics-format
 - Rolle — Infrastructure Operator
@@ -1479,6 +1483,7 @@ Prometheus, OpenMetrics og Grafana-integration.
 - Verifikationsbevis — Prometheus 3.16.0 hentede de forventede målinger gennem HTTPS i Prometheus Text 0.0.4 og OpenMetrics 1.0.0.
 - Verifikationsbevis — Chrome-prøven verificerede organisationernes afgrænsning, stabile labels og afvisning af udløbne og tilbagekaldte tokens.
 - Verifikationsbevis — Grafana 13.3.2 indlæste dashboardet, hentede RAM-serien for den valgte test-VM fra Prometheus og viste dashboardet i Chrome.
+- Verifikationsbevis — GitHub Actions 46572319755 på f2f80aa bekræftede begge scrape-formater og Grafana-forespørgslen mod den registrerede BBHyper-vært i Compose.
 
 **Acceptkriterier**
 

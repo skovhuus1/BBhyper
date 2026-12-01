@@ -10,8 +10,9 @@ const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
 const MetricHistory = lazy(() => import("./metric-history"));
 const MetricsExport = lazy(() => import("./metrics-export"));
+const Notifications = lazy(() => import("./notifications"));
 
-type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements" | "metrics";
+type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements" | "metrics" | "alerts";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -99,6 +100,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canOpenConsole = user.permissions.includes("vms.console");
   const canReadMetrics = user.permissions.includes("metrics.read");
   const canManageMetricTokens = user.permissions.includes("metrics.tokens.manage");
+  const canReadAlerts = user.permissions.includes("notifications.read");
   const canImport = user.permissions.includes("media.import");
   const canReadJobs = user.permissions.includes("tasks.read");
   const canSeeRequirements = user.permissions.includes("features.read");
@@ -292,6 +294,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {canRead && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
           {canImport && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
+          {canReadAlerts && <button className="nav-item" aria-current={view === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
           {canManageMetricTokens && <button className="nav-item" aria-current={view === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
           {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>{glyph("list")}{t("Opgaver", "Jobs")}</button>}
           {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
@@ -393,6 +396,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             initialHost={importHostID} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
             <MetricsExport csrf={csrf} language={language} t={t} />
+          </Suspense> :
+          view === "alerts" && canReadAlerts ? <Suspense fallback={<p className="empty" role="status">{t("Henter alarmer…", "Loading alerts…")}</p>}>
+            <Notifications csrf={csrf} hosts={inventory.hosts} language={language} t={t}
+              canAck={user.permissions.includes("notifications.ack")} canManage={user.permissions.includes("notifications.manage")}
+              openHost={id => chooseScope({ kind: "host", id })} openJob={showJob} />
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} canManageVXLAN={canManagePortGroups} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}

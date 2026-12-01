@@ -24,27 +24,31 @@ import (
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
+	"virtualization-platform/backend/notifications"
 )
 
 type Server struct {
-	log        *slog.Logger
-	db         *pgxpool.Pool
-	redis      *redis.Client
-	auth       *auth.Service
-	catalog    features.Registry
-	inventory  *inventory.Service
-	jobs       *jobs.Service
-	osCatalog  *catalog.Service
-	localAgent *config.LocalAgent
-	origin     string
-	secure     bool
+	log           *slog.Logger
+	db            *pgxpool.Pool
+	redis         *redis.Client
+	auth          *auth.Service
+	catalog       features.Registry
+	inventory     *inventory.Service
+	jobs          *jobs.Service
+	osCatalog     *catalog.Service
+	notifications *notifications.Service
+	localAgent    *config.LocalAgent
+	origin        string
+	secure        bool
 }
 
 func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authentication *auth.Service,
-	features features.Registry, inventoryService *inventory.Service, jobService *jobs.Service, osCatalog *catalog.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool) *Server {
+	features features.Registry, inventoryService *inventory.Service, jobService *jobs.Service, osCatalog *catalog.Service,
+	notificationService *notifications.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool) *Server {
 	return &Server{
 		log: log, db: db, redis: redisClient, auth: authentication, catalog: features,
 		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, jobs: jobService, osCatalog: osCatalog, localAgent: localAgent,
+		notifications: notificationService,
 	}
 }
 
@@ -85,6 +89,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/isos/catalog", s.submitCatalogISOs)
 	mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
+	if s.notifications != nil {
+		s.registerNotifications(mux)
+	}
 	return s.securityHeaders(mux)
 }
 

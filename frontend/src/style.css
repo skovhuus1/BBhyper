@@ -95,6 +95,8 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .symbol-link::after { width: .4rem; top: .44rem; left: .28rem; border-top: 1.3px solid currentColor; transform: rotate(-37deg); }
 .symbol-list::before { inset: 1px 2px; border: 1.4px solid currentColor; border-radius: 2px; }
 .symbol-list::after { top: 5px; left: 5px; right: 5px; height: 5px; border-block: 1.2px solid currentColor; }
+.symbol-alert::before { inset: 3px 1px 3px; border: 1.4px solid currentColor; border-radius: 6px 6px 2px 2px; }
+.symbol-alert::after { bottom: 1px; left: 6px; right: 6px; border-bottom: 1.4px solid currentColor; }
 .symbol-site::before { inset: 1px 3px 0; border: 1.35px solid currentColor; border-radius: 1px; }
 .symbol-site::after { inset: 4px 7px 3px 6px; border-block: 1.35px solid currentColor; }
 .symbol-cluster::before { inset: 1px 3px 3px 1px; border: 1.3px solid currentColor; border-radius: 2px; }
@@ -297,6 +299,21 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .metric-tokens { width: 100%; text-align: left; }
 .metric-tokens :is(th,td) { padding: .55rem .8rem; border-bottom: 1px solid var(--line); }
 .metric-tokens time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.notification-tabs, .notification-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.notification-tabs { margin-block: .8rem; }
+.notification-tabs button[aria-pressed="true"] { background: var(--selection); color: var(--selection-ink); border-color: var(--line-strong); }
+.notification-table { width: 100%; text-align: left; }
+.notification-table :is(th,td) { padding: .55rem .8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.notification-table :is(time,small) { color: var(--muted); font-variant-numeric: tabular-nums; }
+.notification-table th { background: var(--soft); font-size: .79rem; }
+.notification-link { color: var(--selection-ink); text-align: left; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; }
+.notification-section { margin-block: .75rem; }
+.notification-section > :is(h2,p:not(.empty)) { margin: .75rem .8rem 0; }
+.notification-section > p:not(.empty) { color: var(--muted); font-size: .82rem; }
+.notification-settings-list { margin: 0; padding: 0; list-style: none; }
+.notification-settings-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; padding: .7rem .8rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.surface > .notification-actions { padding: .7rem .8rem; }
+.surface > .table-scroll { overflow-x: auto; }
 .installation-confirmation { display: grid; gap: .55rem; }
 .installation-confirmation label { display: flex; align-items: flex-start; gap: .45rem; font-size: .78rem; line-height: 1.45; }
 .installation-confirmation input { width: auto; margin: .15rem 0 0; }

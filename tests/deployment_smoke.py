@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import ssl
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -20,6 +21,7 @@ arguments.add_argument("--expect-local-node", action="store_true", help="check a
 arguments.add_argument("--expect-local-node-unavailable", action="store_true", help="verify rollback without the local agent")
 arguments.add_argument("--expect-vm-unsupported", action="store_true", help="exercise the job queue with a node lacking QEMU")
 arguments.add_argument("--expect-iso-queue", action="store_true", help="exercise the real batch queue and verify the node's public-source boundary")
+arguments.add_argument("--expect-notifications", action="store_true", help="interrupt the disposable Compose test node and check alerts")
 arguments.add_argument("--monitoring-token-file", type=Path, help="create a private temporary token for the monitoring integration test")
 args = arguments.parse_args()
 state = Path(".bbhyper")
@@ -56,7 +58,8 @@ def request(path, status, *, body=None, csrf=None, origin_header=None, extra_hea
     except urllib.error.HTTPError as error:
         response = error
     with response:
-        assert response.status == status, f"{req.method} {path}: expected HTTP {status}, got {response.status}"
+        allowed = status if isinstance(status, tuple) else (status,)
+        assert response.status in allowed, f"{req.method} {path}: expected HTTP {status}, got {response.status}"
         payload = response.read()
         if response.headers.get_content_type() == "application/json":
             payload = json.loads(payload)
@@ -86,6 +89,7 @@ assert script is not None, "Built frontend asset was missing from the index"
 request(script[1].decode("ascii"), 200)
 request("/api/v1/inventory", 401)
 request("/api/v1/media/catalog", 401)
+request("/api/v1/alerts", 401)
 request("/metrics", 401)
 session, _ = request("/api/v1/session", 200)
 assert session["setupRequired"] and session["user"] is None
@@ -155,6 +159,41 @@ if args.expect_local_node:
         jobs, _ = request("/api/v1/jobs", 200)
         assert [item["id"] for item in jobs] == [vm["id"]]
         print("VM-job er køsat én gang, afvist af en vært uden QEMU og gemt med fuld statushistorik.")
+    if args.expect_notifications:
+        assert args.expect_vm_unsupported, "notification test requires the failed fixture job"
+        alerts, _ = request("/api/v1/alerts", 200)
+        failed, = [item for item in alerts["alerts"] if item["subjectId"] == vm["id"]]
+        assert failed["kind"] == "job.failed" and failed["severity"] == "warning"
+        ack = f'/api/v1/alerts/{failed["id"]}/ack'
+        request(ack, 403, origin_header=origin)
+        request(ack, 204, csrf=session["csrfToken"])
+        window_path = "/api/v1/alerts/maintenance"
+        request(window_path, 204, csrf=session["csrfToken"], body={"hostId": node["id"], "reason": "CI", "minutes": 5})
+        windows, _ = request(window_path, 200)
+        window, = windows["windows"]
+        compose = ["docker", "compose", "--env-file", ".bbhyper/compose.env", "-f", "compose.yaml",
+                   "-f", "tests/compose.local-node.yaml"]
+        subprocess.run([*compose, "stop", "local-node"], check=True, timeout=30)
+        try:
+            request(refresh_path, 502, csrf=session["csrfToken"])
+            request(refresh_path, 502, csrf=session["csrfToken"])
+            alerts, _ = request("/api/v1/alerts", 200)
+            offline, = [item for item in alerts["alerts"] if item["kind"] == "host.unreachable"]
+            assert offline["subjectId"] == node["id"] and offline["suppressed"] and offline["observations"] >= 2
+        finally:
+            subprocess.run([*compose, "up", "-d", "--wait", "--wait-timeout", "45", "local-node"], check=True, timeout=60)
+        for attempt in range(10):
+            payload, _ = request(refresh_path, (204, 502), csrf=session["csrfToken"])
+            if payload == b"":
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("The restarted test agent did not become reachable")
+        history, _ = request("/api/v1/alerts?view=history", 200)
+        archived, = [item for item in history["alerts"] if item["id"] == offline["id"]]
+        assert archived["resolvedAt"] is not None
+        request(f'{window_path}/{window["id"]}/cancel', 204, csrf=session["csrfToken"])
+        print("BBHYPER_DEPLOYED_ALERTS_OK")
     if args.expect_iso_queue:
         assert node["capabilities"]["isoImport"]
         private_query_fixture = "synthetic-query-for-redaction-test"

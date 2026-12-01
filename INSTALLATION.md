@@ -128,6 +128,20 @@ På `/metrics` accepterer BBHyper kun et gyldigt Bearer-token til målingsekspor
 
 Ved rotation opretter du et nyt token, opdaterer Prometheus og kontrollerer målet. Vælg derefter **Tilbagekald** på det gamle token. Tilbagekaldelse påvirker det valgte målingstoken.
 
+## Alarmer og notifikationer
+
+**Alarmer** viser tilstanden for værter uden kontakt og job, som er fejlet eller kræver manuel genoptagelse. Panelet samler gentagne observationer af samme åbne hændelse. Værter, der bliver tilgængelige igen, og job, der forlader fejltilstanden, flyttes til **Historik**. En superadministrator eller infrastrukturoperatør kan se og kvittere for alarmer.
+
+I **Alarmer → Indstillinger** kan superadministratoren planlægge vedligeholdelse for én vært eller hele organisationen. Panelet viser alarmen med vedligeholdelsesstatus, mens levering venter. Når vinduet slutter, kan den fortsat åbne og ukvitterede alarm afleveres. BBHyper springer ventende leveringer over, hvis alarmen afsluttes eller kvitteres, eller hvis kanalen deaktiveres. Et vindue kan sluttes før tid.
+
+Ekstern levering er valgfri. Tilføj en eller flere kanaler i samme visning.
+
+- **SMTP.** Angiv server og port, afsender og modtager. Brug STARTTLS eller implicit TLS med et certifikat, som management stoler på. SMTP AUTH PLAIN er valgfri og kører efter TLS. En lokal relay kan tillades ved at sætte `BBHYPER_NOTIFICATION_SMTP_RELAY` til den præcise værtsadresse og port. Sæt den i Compose-miljøet eller i et systemd-drop-in til `bbh-manager.service` på appliance-installationen. Certifikatkontrollen gælder også den lokale relay.
+- **Webhook.** Angiv en offentlig HTTPS-URL. Modtageren får et JSON-objekt med alarmens id, type, alvorlighed, kilde, værts-id, emne-id og første observation. Ved en konfigureret HMAC-nøgle er `X-BBHyper-Signature-256` HMAC-SHA256 af requestens nøjagtige body i formatet `sha256=<hex>`. Brug `Idempotency-Key` til at genkende et gentaget leveringsforsøg. BBHyper følger ingen omdirigeringer.
+- **Slack, Microsoft Teams og Discord.** Vælg kanaltypen og indsæt den modtagende HTTPS-webhook. Til Teams skal workflowet acceptere Adaptive Cards fra webhook-URL'en. [Slack Incoming Webhooks](https://api.slack.com/messaging/webhooks) [Microsoft Teams Workflows](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook) [Discord webhooks](https://discord.com/developers/docs/resources/webhook#execute-webhook)
+
+Kanalindstillinger krypteres ved lagring, og URL'er, adgangskoder og signeringsnøgler vises kun ved indtastning. En ny observation kan lægge en leverance til en ny kanal for en stadig åben alarm. BBHyper gemmer leveringskøen i PostgreSQL, genoptager afbrudte leveringer efter genstart og forsøger midlertidigt fejlede leveringer op til fem gange. Efter et leveringsforsøg venter BBHyper mindst 15 minutter, før kanalen kan afsende en ny alarm for samme kilde. En SMTP-modtager eller webhook kan modtage den samme leverance igen, hvis management mister bekræftelsen efter afsendelse.
+
 ## Første VM fra den lokale konsol
 
 Placér et godkendt ISO-medie i `/var/lib/bbhyper/content/iso`. Compute-motoren bruger samme konfiguration, når en VM genstartes.

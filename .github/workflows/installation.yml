@@ -38,6 +38,7 @@ jobs:
       - name: Afprøv administration gennem HTTPS
         run: >-
           python3 tests/deployment_smoke.py --expect-local-node --expect-vm-unsupported --expect-iso-queue
+          --expect-notifications
           --monitoring-token-file "$RUNNER_TEMP/bbhyper-monitoring-token"
       - name: Afprøv Prometheus og Grafana
         run: python3 tests/monitoring_smoke.py "$RUNNER_TEMP/bbhyper-monitoring-token"

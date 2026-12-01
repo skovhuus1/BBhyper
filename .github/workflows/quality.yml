@@ -13,6 +13,18 @@ jobs:
     runs-on: ubuntu-24.04
     container: golang:1.27.4-bookworm
     timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: notifications
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: local-ci-fixture
+        options: >-
+          --health-cmd "pg_isready -U fixture -d notifications"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,6 +39,8 @@ jobs:
           go mod download
           go mod verify
       - name: Kør Go-tests og statisk analyse
+        env:
+          BBHYPER_TEST_NOTIFICATIONS_DB: postgres://fixture:local-ci-fixture@postgres:5432/notifications?sslmode=disable
         run: |
           go test ./...
           go vet ./...

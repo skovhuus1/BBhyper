@@ -54,7 +54,7 @@ func endpoint(raw string) (*url.URL, error) {
 		parsed.Fragment != "" || parsed.Opaque != "" || strings.Contains(parsed.Hostname(), "%") {
 		return nil, Error{Code: "invalid_iso_source"}
 	}
-	if address, err := netip.ParseAddr(parsed.Hostname()); err == nil && !publicIP(address) {
+	if address, err := netip.ParseAddr(parsed.Hostname()); err == nil && !PublicIP(address) {
 		return nil, Error{Code: "iso_source_blocked"}
 	}
 	return parsed, nil
@@ -70,7 +70,8 @@ var reserved = []netip.Prefix{
 }
 var globalIPv6 = netip.MustParsePrefix("2000::/3")
 
-func publicIP(addr netip.Addr) bool {
+// PublicIP rejects private and special-use addresses for Internet-only downloads and notifications.
+func PublicIP(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	if !addr.IsGlobalUnicast() || addr.IsPrivate() || (addr.Is6() && !globalIPv6.Contains(addr)) {
 		return false
@@ -86,7 +87,7 @@ func publicIP(addr netip.Addr) bool {
 func publicClient() *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
-			DialContext: publicDial, TLSHandshakeTimeout: 10 * time.Second,
+			DialContext: DialPublic, TLSHandshakeTimeout: 10 * time.Second,
 			ResponseHeaderTimeout: 20 * time.Second, IdleConnTimeout: 30 * time.Second,
 			DisableCompression: true, MaxIdleConns: 8,
 		},
@@ -101,7 +102,8 @@ func publicClient() *http.Client {
 	}
 }
 
-func publicDial(ctx context.Context, network, target string) (net.Conn, error) {
+// DialPublic resolves a name once and dials only a checked address from that answer.
+func DialPublic(ctx context.Context, network, target string) (net.Conn, error) {
 	name, port, err := net.SplitHostPort(target)
 	if err != nil {
 		return nil, err
@@ -114,7 +116,7 @@ func publicDial(ctx context.Context, network, target string) (net.Conn, error) {
 	}
 	var dialError error
 	for _, ip := range addresses {
-		if !publicIP(ip) {
+		if !PublicIP(ip) {
 			continue
 		}
 		conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, net.JoinHostPort(ip.String(), port))

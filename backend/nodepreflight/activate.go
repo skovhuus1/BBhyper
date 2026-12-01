@@ -40,21 +40,15 @@ func (s *Service) Activate(ctx context.Context, request Request, approved Report
 		(approved.Status != "compatible" && approved.Status != "review_required") {
 		return update.BootstrapAgentReceipt{}, ErrBootstrapReview
 	}
+	trust, err := bootstrapKeys(settings.Keys)
+	if err != nil {
+		return update.BootstrapAgentReceipt{}, err
+	}
 	verifier, size, err := openVerifier(settings.Verifier)
 	if err != nil {
 		return update.BootstrapAgentReceipt{}, err
 	}
 	defer verifier.Close()
-	if len(settings.Keys) == 0 || len(settings.Keys) > update.MaxBootstrapKeys {
-		return update.BootstrapAgentReceipt{}, ErrBootstrapSource
-	}
-	var trust []byte
-	for _, key := range settings.Keys {
-		if len(key) != ed25519.PublicKeySize {
-			return update.BootstrapAgentReceipt{}, ErrBootstrapSource
-		}
-		trust = append(trust, key...)
-	}
 	request.Target, request.IP, request.Fingerprint = approved.Target, approved.IP, approved.Fingerprint
 	ctx, cancel := context.WithTimeout(ctx, BootstrapTimeout)
 	defer cancel()

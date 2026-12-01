@@ -1,6 +1,8 @@
 # Versionshistorik
 
-## Under udvikling
+## 0.1.0-dev.82
+
+- Management kan sende et signeret Debian-pakkesæt direkte til en ny node over SSH. Noden verificerer og installerer pakkerne offline, og den gemte nodekontrol viser installationskvitteringen.
 
 - En klargjort Debian-node kan installere BBHyper og starte en værtsagent med sin egen identitet fra **Værtstilslutning**. Management verificerer agenten over mTLS, indlæser inventaret og gemmer registreringen.
 
@@ -14,6 +16,8 @@
 - En godkendt opdatering kan installeres på en nedlukket nodes systemdisk. En afbrudt installation kan fortsættes eller gendannes frem til versionsskiftet.
 - Opdateringscenteret kan sende en hentet eller offline-importeret pakke til en valgt node. Noden genverificerer pakken via det signerede manifest og kvitterer i opgavehistorikken.
 - Opdateringscenteret viser kompatibilitet og filændringer på destinationsnoden og kan klargøre en godkendt plan med lokal backup. Ændringer på noden kræver en ny forhåndsvisning.
+- Webpanelet har grafisk browserkonsol, vedvarende VM-job til strømstyring, redigering og sletning samt LXC-styring.
+- Management kan vise ressourcehistorik, eksportere Prometheus-målinger og oprette alarmer for gæstefejl og ressourcepres. Repositoryet indeholder et Grafana-dashboard.
 
 ## Lokalt testbuild 0.1.0-local.6b94f9c · 1. december 2026
 

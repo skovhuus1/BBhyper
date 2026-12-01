@@ -104,6 +104,50 @@ func installDependencies(flags *flag.FlagSet, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(receipt)
 }
 
+func receiveDependencies(flags *flag.FlagSet, args []string) error {
+	expected := flags.String("expect-manifest", "", "Approved dependency manifest SHA-256")
+	trust := flags.String("trust-file", "", "Raw Ed25519 public keys provided by management")
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if !update.ValidID(*expected) {
+		return update.ErrDeliveryRejected
+	}
+	keys, err := bootstrapTrustFile(*trust)
+	if err != nil {
+		return err
+	}
+	directory, err := update.NodeBootstrapCache()
+	if err != nil {
+		return err
+	}
+	cache, err := os.OpenRoot(directory)
+	if err != nil {
+		return err
+	}
+	defer cache.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	encoder := json.NewEncoder(os.Stdout)
+	root, err := update.OpenCachedDependencies(cache, *expected)
+	reused := err == nil
+	if errors.Is(err, os.ErrNotExist) {
+		if err := encoder.Encode(update.DependencyBootstrapResponse{State: "send"}); err != nil {
+			return err
+		}
+		root, err = update.ReceiveDependencies(ctx, os.Stdin, cache, *expected, keys)
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	receipt, err := update.InstallDebianDependencies(ctx, root, *expected, keys, false, os.Stderr)
+	if err != nil {
+		return err
+	}
+	return encoder.Encode(update.DependencyBootstrapResponse{State: "installed", Receipt: &receipt, Reused: reused})
+}
+
 func activateBootstrap(flags *flag.FlagSet, args []string) error {
 	manifest := flags.String("expect-manifest", "", "Approved release manifest SHA-256")
 	node := flags.String("node-id", "", "Stable UUID for this agent")

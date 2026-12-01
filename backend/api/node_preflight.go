@@ -20,6 +20,7 @@ type nodeInspector interface {
 	Inspect(context.Context, nodepreflight.Request) (nodepreflight.Report, error)
 	StageBootstrap(context.Context, nodepreflight.Request, nodepreflight.Report, bool, *update.Delivery, string, []ed25519.PublicKey) (update.StagedUpdate, error)
 	Activate(context.Context, nodepreflight.Request, nodepreflight.Report, nodepreflight.Activation) (update.BootstrapAgentReceipt, error)
+	InstallDependencies(context.Context, nodepreflight.Request, nodepreflight.Report, *update.DependencyDelivery, string, []ed25519.PublicKey) (update.DependencyBootstrapResponse, error)
 }
 
 type nodeSSHCredentials struct {
@@ -36,9 +37,10 @@ func (in *nodeSSHCredentials) request() nodepreflight.Request {
 }
 
 type savedNodePreflight struct {
-	ID         string                         `json:"id"`
-	Stages     []nodeBootstrapStage           `json:"stages,omitempty"`
-	Enrollment *inventory.BootstrapEnrollment `json:"enrollment,omitempty"`
+	ID           string                         `json:"id"`
+	Stages       []nodeBootstrapStage           `json:"stages,omitempty"`
+	Enrollment   *inventory.BootstrapEnrollment `json:"enrollment,omitempty"`
+	Dependencies []nodeDependencyInstallation   `json:"dependencies,omitempty"`
 	nodepreflight.Report
 }
 
@@ -125,6 +127,11 @@ func (s *Server) readNodePreflight(w http.ResponseWriter, r *http.Request) {
 		result.Stages, err = s.readBootstrapStages(r.Context(), user.OrganizationID, id)
 		if err != nil {
 			s.internalError(w, "read node bootstrap stages", err)
+			return
+		}
+		result.Dependencies, err = s.readNodeDependencyInstallations(r.Context(), user.OrganizationID, id)
+		if err != nil {
+			s.internalError(w, "read node dependency installations", err)
 			return
 		}
 		if s.inventory != nil {

@@ -763,7 +763,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, offline Debian-afhængigheder og aktivering og registrering fra panelet over mTLS er afprøvet. Automatisk afhængighedsinstallation fra panelet, genoptagelse af installation efter genstart, rolleaktivering, PXE og BMC afventer.
+- Test — ISO-installation, overførsel og installation af offline Debian-afhængigheder fra panelet samt aktivering og registrering via mTLS er afprøvet. Genoptagelse efter genstart, øvrige noderoller, PXE og BMC afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
@@ -778,6 +778,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Verifikationsbevis — En Debian 13-buildvært signerede en lokal kilde med 216 Debian-arkiver. En separat Debian 13-VM afviste et ændret indeks og installerede alle 74 manglende pakker fra den godkendte kilde i et isoleret netværksnavnerum. Prøven verificerede en tom dpkg-audit og kontrollerede, at de nye tjenester var stoppet.
 - Verifikationsbevis — Med Debian-afhængighederne installeret på forhånd aktiverede Chrome den signerede 0.1.0-dev.81-pakke på en isoleret Debian 13-VM. Management læste agentens identitet og inventar over mTLS og gemte placering og kvittering. Agenten afviste et kald uden controllerens certifikat.
 - Verifikationsbevis — Nodeagenten genbrugte samme identitet ved gentagen aktivering og afviste et andet node-id. Efter sluk og ny opstart var systemd-enheden aktiv, og identitetsfilerne var uændrede. Prøven kørte med Debian-cloud-kernen.
+- Verifikationsbevis — Chrome sendte 216 signerede Debian-arkiver fra management til en frisk Debian 13-VM uden ekstern netadgang. APT installerede kernelpakken, QEMU, LXC og Open vSwitch. Efter en afbrudt kvittering genbrugte noden de lokale filer og kvitterede til management. Prøven fortsatte med aktivering og mTLS-registrering fra samme rapport.
 
 **Acceptkriterier**
 

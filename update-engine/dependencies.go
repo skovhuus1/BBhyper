@@ -36,6 +36,13 @@ type DependenciesManifest struct {
 	Archives     []Asset  `json:"archives"`
 }
 
+type DependencyInstallation struct {
+	ManifestID string   `json:"manifestId"`
+	Packages   []string `json:"packages"`
+	Simulated  bool     `json:"simulated"`
+	Resumed    bool     `json:"resumed"`
+}
+
 var debPackage = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,127}$`)
 
 func CreateDependenciesManifest(root *os.Root, packages []string) (DependenciesManifest, error) {
@@ -143,14 +150,18 @@ func VerifyDependencies(root *os.Root, keys []ed25519.PublicKey, expected string
 	if err != nil {
 		return DependenciesManifest{}, "", err
 	}
+	encoded, err := readMetadata(root, DependenciesSignatureFile, maxSignatureSize)
+	if err != nil {
+		return DependenciesManifest{}, "", err
+	}
+	return verifyDependencyManifest(payload, encoded, keys, expected)
+}
+
+func verifyDependencyManifest(payload, encoded []byte, keys []ed25519.PublicKey, expected string) (DependenciesManifest, string, error) {
 	sum := sha256.Sum256(payload)
 	id := hex.EncodeToString(sum[:])
 	if expected != "" && expected != id {
 		return DependenciesManifest{}, "", errors.New("dependency manifest differs from the approved identifier")
-	}
-	encoded, err := readMetadata(root, DependenciesSignatureFile, maxSignatureSize)
-	if err != nil {
-		return DependenciesManifest{}, "", err
 	}
 	signature, err := DecodeSignature(encoded)
 	if err != nil {

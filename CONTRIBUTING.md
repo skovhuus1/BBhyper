@@ -44,6 +44,16 @@ Tilføj en versionspost i [versionshistorikken](CHANGELOG.md) som del af den com
 
 Efter vellykket publicering bevarer udgivelsesværktøjet de tre senest publicerede releases på tværs af kanalerne, målt efter GitHubs publiceringstidspunkt. Det sletter overskydende GitHub-releases og bevarer kladder og Git-tags.
 
+### Byg og publicér en lokal udviklingsrelease
+
+Brug en ren checkout af udgivelsescommittet på en Linux-buildvært. Skriv versionsposten i changelog før buildet, og vælg samme SemVer-version i binarier, ISO, manifest og tag. Kør kodetest og installationsprøverne fra `.github/workflows/native-iso.yml` lokalt. Workflowet viser kommandoerne til at bygge de versionsbundne filer, kontrollere BIOS- og UEFI-bootposterne og afprøve installationen uden netværk. Gem testloggen for den præcise commit og det SHA-256-verificerede ISO.
+
+Kør `packaging/sign-release.sh` på de testede filer med den eksisterende nøgle til udviklingskanalen. Bevar den private nøgle i den lokale signeringsopsætning, og brug den offentlige nøgle som tillidsanker på værterne. Forbered release-noterne fra changelog med testmiljø, testresultater og kendte begrænsninger.
+
+Push tagget til GitHub, når det matcher det verificerede manifest. Kør `packaging/publish-github-release.py` med repository, filmappe, tag, commit, kanal, noter, verifikationsværktøj og den betroede offentlige nøgle. Værktøjet uploader og verificerer filerne i en kladde, publicerer release og håndhæver grænsen på tre publicerede releases. Fremfør derefter `main` med fast-forward til udgivelsescommittet, når build og installationsprøve er bestået.
+
+Ved lokal publicering bruges GitHub til tag, versionshistorik og download. [ISO-build og installationsprøver](.github/workflows/native-iso.yml) [Signeringsværktøj](packaging/sign-release.sh) [Publiceringsværktøj](packaging/publish-github-release.py)
+
 GitHub kræver, at hver releasefil er under 2 GiB. Hvis ISO'et når grænsen, deler workflowet det i nummererede dele på højst 1 GiB. Det signerede manifest beskriver stadig den komplette, officielle ISO-fil med dens størrelse og SHA-256. [GitHubs grænser for releasefiler](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
 
 ### Saml et opdelt installations-ISO

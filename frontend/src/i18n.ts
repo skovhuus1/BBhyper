@@ -40,6 +40,13 @@ export function errorText(error: unknown, t: Translate) {
     case "node_enrollment_changed": return t("Nodens inventar er ændret siden nodekontrollen.", "The node inventory changed since preflight.");
     case "node_inventory_unavailable": return t("Management kunne ikke verificere agentens identitet og inventar over mTLS.", "Management could not verify the agent identity and inventory over mutual TLS.");
     case "node_enrollment_interrupted": return t("Registreringen blev afbrudt. Prøv igen med samme godkendelse.", "Enrollment was interrupted. Retry with the same approval.");
+    case "node_dependencies_missing": return t("Management mangler et signeret Debian-pakkesæt.", "Management is missing a signed Debian dependency profile.");
+    case "node_dependencies_invalid": return t("Debian-pakkesættet er ændret eller kunne ikke verificeres. Hent profilen igen.", "The Debian dependency profile has changed or could not be verified. Reload the profile.");
+    case "node_dependencies_stage": return t("Klargør først en signeret BBHyper-pakke på noden.", "Stage a signed BBHyper package on the node first.");
+    case "node_dependencies_approval": return t("Gennemgå Debian-pakkesættet, og godkend installationen.", "Review the Debian dependency profile and approve installation.");
+    case "node_dependencies_rejected": return t("Noden kunne ikke verificere eller installere Debian-afhængighederne. Kontrollér pakkestatus, før du prøver igen.", "The node could not verify or install the Debian dependencies. Check its package state before retrying.");
+    case "node_dependencies_changed": return t("Nodens inventar er ændret siden nodekontrollen.", "The node inventory has changed since inspection.");
+    case "node_dependencies_interrupted": return t("Installationen blev afbrudt. Prøv igen med samme godkendte pakkesæt.", "Installation was interrupted. Retry the same approved dependency profile.");
     case "local_agent_unavailable": return t("Den lokale værtsagent starter. Prøv opsætningen igen, når den er klar.", "The local host agent is starting. Retry setup when it is ready.");
     case "rate_limited": return t("For mange forsøg. Prøv igen om et minut.", "Too many attempts. Try again in a minute.");
     case "setup_complete": return t("Administratoren er allerede oprettet.", "The administrator already exists.");

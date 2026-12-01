@@ -60,7 +60,17 @@ sudo bash packaging/build-node-dependencies.sh \
 sha256sum ./node-dependencies/node-dependencies.json
 ```
 
-Overfør mappen til noden. Brug manifest-id'et fra buildværten og den betroede offentlige nøgle. Kør først med `--simulate` for at kontrollere, at pakkesættet dækker nodens aktuelle afhængigheder.
+### Installér Debian-pakker via management
+
+Placér det signerede pakkesæt fra buildværten i `/var/lib/bbhyper/node-dependencies` på managementserveren. Managementservicen skal kunne læse mappen, `node-dependencies.json`, `node-dependencies.sig`, `Packages` og arkiverne under `pool`. På en installation med en separat cache kan `BBHYPER_NODE_DEPENDENCIES_DIR` sættes i et drop-in til `bbh-manager.service`. Management skal have den offentlige signeringsnøgle i sin tillidsmappe.
+
+Klargør først den signerede BBHyper-applikationspakke i nodens gemte kontrol. Åbn derefter **Installér Debian-afhængigheder**, vælg **Vis signeret pakkesæt**, og gennemgå manifest-id og pakkemål. Godkend installationen, og indtast SSH-adgangsoplysningerne. Management forbinder til det godkendte SSH-fingeraftryk, gentager nodekontrollen og sender de signerede arkiver. Noden kontrollerer hvert arkiv og afvikler APT mod den lokale kopi i et isoleret netværksnavnerum.
+
+Kvitteringen vises i den gemte rapport. Hvis forbindelsen afbrydes, åbn samme rapport og prøv samme manifest-id igen. En allerede modtaget kopi kan genbruges. Hvis pakken var under installation, forsøger værktøjet at færdigkonfigurere den tidligere transaktion.
+
+### Installér Debian-pakker manuelt
+
+Hvis du kører installationen fra nodens konsol, skal du først overføre mappen til noden. Brug manifest-id'et fra buildværten og den betroede offentlige nøgle. Kør først med `--simulate` for at kontrollere, at pakkesættet dækker nodens aktuelle afhængigheder.
 
 ```bash
 sudo /sti/til/bbhyper-release install-dependencies \

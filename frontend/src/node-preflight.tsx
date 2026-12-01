@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { api, RequestError, type NodeBootstrapEnrollment, type NodeBootstrapStage, type NodeHostKey, type NodePreflightDisk, type NodePreflightReport, type NodePreflightSummary } from "./api";
+import { api, RequestError, type NodeBootstrapEnrollment, type NodeBootstrapStage, type NodeDependencyInstallation, type NodeDependencyProfile,
+  type NodeHostKey, type NodePreflightDisk, type NodePreflightReport, type NodePreflightSummary } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
 const statuses = {
@@ -127,6 +128,11 @@ export default function NodePreflight({ canEnroll, csrf, t, language }: { canEnr
         report={report} csrf={csrf} t={t} language={language} onStaged={stage => setReport(current => current?.id === report.id ? {
           ...current, stages: [stage, ...(current.stages ?? []).filter(item => item.manifestId !== stage.manifestId)].slice(0, 10),
         } : current)} />}
+      {(!!report.dependencies?.length || (!report.enrollment && canEnroll && !!report.stages?.length)) && <BootstrapDependencies key={report.id}
+        report={report} canInstall={canEnroll && !report.enrollment} csrf={csrf} language={language} t={t}
+        onInstalled={result => setReport(current => current?.id === report.id ? {
+          ...current, dependencies: [result, ...(current.dependencies ?? []).filter(item => item.manifestId !== result.manifestId)].slice(0, 10),
+        } : current)} />}
       {(report.enrollment || (canEnroll && !!report.stages?.length)) && <BootstrapEnrollment key={report.id}
         report={report} csrf={csrf} language={language} t={t}
         onEnrolled={enrollment => setReport(current => current?.id === report.id ? { ...current, enrollment } : current)} />}
@@ -223,6 +229,78 @@ function BootstrapStaging({ report, csrf, language, t, onStaged }: {
   </section>;
 }
 
+function BootstrapDependencies({ report, canInstall, csrf, language, t, onInstalled }: {
+  report: NodePreflightReport; canInstall: boolean; csrf?: string; language: Language; t: Translate; onInstalled: (result: NodeDependencyInstallation) => void;
+}) {
+  const [profile, setProfile] = useState<NodeDependencyProfile | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [failure, setFailure] = useState<unknown>(null);
+  const title = t("Installér Debian-afhængigheder", "Install Debian dependencies");
+  const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
+  const number = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
+  const installed = report.dependencies?.find(item => item.manifestId === profile?.manifestId);
+
+  async function loadProfile() {
+    setProfile(null);
+    setConfirmed(false);
+    setFailure(null);
+    setBusy("profile");
+    try {
+      setProfile(await api<NodeDependencyProfile>("/nodes/dependencies/profile"));
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!profile || !confirmed || installed || busy || !csrf) return;
+    const form = event.currentTarget;
+    const credentials = Object.fromEntries(new FormData(form));
+    form.reset();
+    setConfirmed(false);
+    setFailure(null);
+    setBusy("install");
+    try {
+      onInstalled(await api<NodeDependencyInstallation>(`/nodes/preflights/${report.id}/dependencies`, "POST",
+        { ...credentials, manifestId: profile.manifestId, confirmed }, csrf));
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return <section className="surface" aria-label={title}>
+    <header className="section-heading"><h2>{title}</h2></header>
+    {canInstall && <div className="form-actions"><button type="button" className="secondary" disabled={!!busy} onClick={() => void loadProfile()}>
+      {busy === "profile" ? t("Henter pakkesæt…", "Retrieving profile…") : t("Vis signeret pakkesæt", "Show signed profile")}
+    </button></div>}
+    {canInstall && profile && !installed && <form className="fields" onSubmit={submit}>
+      <p className="field-note full mono digest">{profile.manifestId} · {number.format(profile.bytes / 1024 ** 2)} MiB</p>
+      <details className="full"><summary>{t(`${profile.packages.length} pakkemål`, `${profile.packages.length} package targets`)}</summary>
+        <p>{profile.packages.join(", ")}</p></details>
+      <label className="vm-start full"><input type="checkbox" checked={confirmed} disabled={!!busy}
+        onChange={event => setConfirmed(event.currentTarget.checked)} />
+        {t("Jeg godkender installation af det viste pakkesæt på noden.", "I approve installation of this package profile on the node.")}</label>
+      {confirmed && <SSHCredentials busy={!!busy} t={t} />}
+      <div className="form-actions full"><button className="primary" disabled={!confirmed || !!busy || !csrf}>
+        {busy === "install" ? t("Overfører og installerer…", "Transferring and installing…") : title}</button></div>
+    </form>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {!!report.dependencies?.length && <div className="table-wrap"><table>
+      <thead><tr><th scope="col">{t("Manifest-id", "Manifest ID")}</th><th scope="col">Status</th><th scope="col">{t("Tidspunkt", "Time")}</th></tr></thead>
+      <tbody>{report.dependencies.map(item => <tr key={item.manifestId}>
+        <td className="mono digest">{item.manifestId}</td>
+        <td>{t("Installeret på noden", "Installed on the node")}</td><td>{date.format(new Date(item.installedAt))}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </section>;
+}
+
 function BootstrapEnrollment({ report, csrf, language, t, onEnrolled }: {
   report: NodePreflightReport; csrf?: string; language: Language; t: Translate; onEnrolled: (receipt: NodeBootstrapEnrollment) => void;
 }) {
@@ -283,8 +361,8 @@ function BootstrapEnrollment({ report, csrf, language, t, onEnrolled }: {
       <label>{t("Klynge (valgfri)", "Cluster (optional)")}<input value={cluster} maxLength={160} disabled={busy}
         onChange={event => { setCluster(event.currentTarget.value); setConfirmed(false); }} /></label>
       <p className="field-note full">{t(
-        "Installér først de signerede Debian-afhængigheder på noden. Management registrerer først noden, når værtsagenten svarer over mTLS.",
-        "Install the signed Debian dependencies on the node first. Management registers the node when its agent responds over mutual TLS.")}</p>
+        "Installér Debian-afhængighederne, før du aktiverer noden. Management registrerer noden, når værtsagenten svarer over mTLS.",
+        "Install the Debian dependencies before activating the node. Management registers the node when its agent responds over mutual TLS.")}</p>
       <label className="vm-start full"><input type="checkbox" checked={confirmed} disabled={busy || !ready}
         onChange={event => setConfirmed(event.currentTarget.checked)} />
         {t("Jeg godkender installation af BBHyper og aktivering af værtsagenten.", "I approve BBHyper installation and host agent activation.")}</label>

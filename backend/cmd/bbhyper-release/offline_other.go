@@ -19,6 +19,10 @@ func installDependencies(*flag.FlagSet, []string) error {
 	return errors.New("offline Debian dependency installation requires Linux")
 }
 
+func receiveDependencies(*flag.FlagSet, []string) error {
+	return errors.New("offline Debian dependency installation requires Linux")
+}
+
 func activateBootstrap(*flag.FlagSet, []string) error {
 	return errors.New("managed node activation requires Linux")
 }

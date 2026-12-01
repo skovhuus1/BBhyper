@@ -16,13 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type DependencyInstallation struct {
-	ManifestID string   `json:"manifestId"`
-	Packages   []string `json:"packages"`
-	Simulated  bool     `json:"simulated"`
-	Resumed    bool     `json:"resumed"`
-}
-
 const dependencyPolicy = "usr/sbin/policy-rc.d"
 
 func InstallDebianDependencies(ctx context.Context, source *os.Root, expected string, keys []ed25519.PublicKey, simulate bool, log io.Writer) (DependencyInstallation, error) {

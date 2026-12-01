@@ -42,21 +42,15 @@ func (s *Service) StageBootstrap(ctx context.Context, request Request, approved 
 		transfer.Size <= 0 || transfer.Size > update.MaxDeliveryBytes {
 		return update.StagedUpdate{}, ErrBootstrapSource
 	}
+	trust, err := bootstrapKeys(keys)
+	if err != nil {
+		return update.StagedUpdate{}, err
+	}
 	tool, size, err := openVerifier(verifier)
 	if err != nil {
 		return update.StagedUpdate{}, err
 	}
 	defer tool.Close()
-	if len(keys) == 0 || len(keys) > update.MaxBootstrapKeys {
-		return update.StagedUpdate{}, ErrBootstrapSource
-	}
-	var trust []byte
-	for _, key := range keys {
-		if len(key) != ed25519.PublicKeySize {
-			return update.StagedUpdate{}, ErrBootstrapSource
-		}
-		trust = append(trust, key...)
-	}
 	request.Target, request.IP, request.Fingerprint = approved.Target, approved.IP, approved.Fingerprint
 	ctx, stop := context.WithTimeout(ctx, BootstrapTimeout)
 	defer stop()
@@ -76,6 +70,20 @@ func (s *Service) StageBootstrap(ctx context.Context, request Request, approved 
 		return update.StagedUpdate{}, ctx.Err()
 	}
 	return staged, err
+}
+
+func bootstrapKeys(keys []ed25519.PublicKey) ([]byte, error) {
+	if len(keys) == 0 || len(keys) > update.MaxBootstrapKeys {
+		return nil, ErrBootstrapSource
+	}
+	trust := make([]byte, 0, len(keys)*ed25519.PublicKeySize)
+	for _, key := range keys {
+		if len(key) != ed25519.PublicKeySize {
+			return nil, ErrBootstrapSource
+		}
+		trust = append(trust, key...)
+	}
+	return trust, nil
 }
 
 func sameBootstrapInventory(approved, current Report) bool {

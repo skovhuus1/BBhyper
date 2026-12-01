@@ -83,7 +83,7 @@ func locateVM(ctx context.Context, tx pgx.Tx, org, host, vm, capability string) 
 	rows, err := tx.Query(ctx, `SELECT h.id::text,h.status='reachable' AND coalesce((h.capabilities->>$4::text)::boolean,false)
 		FROM host_resources r JOIN host_connections h ON h.id=r.host_id
 		WHERE r.present AND r.kind='vm' AND r.external_id=$3 AND h.organization_id=$1 AND ($2::uuid IS NULL OR h.id=$2)
-		LIMIT 2`, org, target, vm, capability)
+		LIMIT 2 FOR UPDATE OF r`, org, target, vm, capability)
 	if err != nil {
 		return "", err
 	}

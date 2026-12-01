@@ -93,6 +93,11 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	stateOf func(context.Context, string) (string, error), check func(context.Context, compute.Definition) error,
 ) (VMEditResult, error) {
+	if retired, err := compute.DefinitionRetired(dir, id); err != nil {
+		return VMEditResult{}, err
+	} else if retired {
+		return VMEditResult{}, VMError{"vm_retired"}
+	}
 	existing, err := compute.Load(dir, id)
 	if errors.Is(err, os.ErrNotExist) {
 		return VMEditResult{}, VMError{"vm_not_found"}

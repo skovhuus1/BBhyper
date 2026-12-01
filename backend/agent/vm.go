@@ -146,6 +146,9 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 
 func persistVM(directory string, machine compute.Definition) error {
 	err := compute.Save(directory, machine)
+	if errors.Is(err, compute.ErrVMRetired) {
+		return VMError{"vm_retired"}
+	}
 	if !errors.Is(err, os.ErrExist) {
 		return err
 	}

@@ -34,6 +34,11 @@ func (l Linux) PowerVM(ctx context.Context, id string, input PowerInput) (VMResu
 	if runtime.GOOS != "linux" {
 		return VMResult{}, VMError{"compute_unavailable"}
 	}
+	if retired, err := compute.DefinitionRetired(compute.DefinitionsDir, id); err != nil {
+		return VMResult{}, err
+	} else if retired {
+		return VMResult{}, VMError{"vm_retired"}
+	}
 	if _, err := compute.Load(compute.DefinitionsDir, id); errors.Is(err, os.ErrNotExist) {
 		return VMResult{}, VMError{"vm_not_found"}
 	} else if err != nil {
@@ -48,7 +53,7 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 	observe func(context.Context, string) (string, error), change func(context.Context, string, compute.PowerAction) (string, error),
 ) (VMResult, error) {
 	if err := os.Mkdir(dir, 0700); err == nil {
-		if err := syncPowerDir(filepath.Dir(dir)); err != nil {
+		if err := compute.SyncDefinitions(filepath.Dir(dir)); err != nil {
 			return VMResult{}, err
 		}
 	} else if !errors.Is(err, os.ErrExist) {
@@ -76,7 +81,7 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 				return VMResult{}, VMError{"vm_power_unknown"}
 			}
 			receipt.State = state
-			if err := savePowerReceipt(filename, receipt); err != nil {
+			if err := saveVMRecord(filename, receipt); err != nil {
 				return VMResult{}, VMError{"vm_power_unknown"}
 			}
 		}
@@ -84,7 +89,7 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 		if ctx.Err() != nil {
 			return VMResult{}, ctx.Err()
 		}
-		if err := savePowerReceipt(filename, receipt); err != nil {
+		if err := saveVMRecord(filename, receipt); err != nil {
 			return VMResult{}, err
 		}
 		state, err := change(ctx, id, input.Action)
@@ -98,7 +103,7 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 		default:
 			receipt.State = state
 		}
-		if err := savePowerReceipt(filename, receipt); err != nil {
+		if err := saveVMRecord(filename, receipt); err != nil {
 			return VMResult{}, VMError{"vm_power_unknown"}
 		}
 		if receipt.ErrorCode != "" {
@@ -113,9 +118,9 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 	return VMResult{ID: id, State: domainState(receipt.State)}, nil
 }
 
-func savePowerReceipt(path string, receipt powerReceipt) error {
+func saveVMRecord(path string, receipt any) error {
 	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, ".power-*")
+	f, err := os.CreateTemp(dir, ".operation-*")
 	if err != nil {
 		return err
 	}
@@ -133,20 +138,7 @@ func savePowerReceipt(path string, receipt powerReceipt) error {
 	if err := os.Rename(f.Name(), path); err != nil {
 		return err
 	}
-	return syncPowerDir(dir)
-}
-
-func syncPowerDir(path string) error {
-	// Linux supports directory fsync. Windows only runs the isolated receipt tests.
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	dir, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return compute.SyncDefinitions(dir)
 }
 
 func (c *Client) PowerVM(ctx context.Context, agentID, id string, input PowerInput) (VMResult, error) {

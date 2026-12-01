@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
 )
@@ -46,10 +47,10 @@ func TestVMPowerQueue(t *testing.T) {
 	site := id("INSERT INTO datacenters (organization_id,name) VALUES ($1,'power') RETURNING id::text", org)
 	host := id(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,
 		hostname,version,kernel,capabilities,status,last_attempt,last_contact)
-		VALUES ($1,$2,gen_random_uuid(),'Power host','https://fixture.invalid','fixture','1','6.12','{"vmPower":true,"vmEdit":true}','reachable',now(),now()) RETURNING id::text`, org, site)
+		VALUES ($1,$2,gen_random_uuid(),'Power host','https://fixture.invalid','fixture','1','6.12','{"vmPower":true,"vmEdit":true,"vmDelete":true}','reachable',now(),now()) RETURNING id::text`, org, site)
 	vm := compute.NewID()
 	id(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
-		VALUES ($1,'vm',$2,'{"status":"stopped"}',now()) RETURNING id::text`, host, vm)
+		VALUES ($1,'vm',$2,'{"status":"stopped","name":"Edited fixture"}',now()) RETURNING id::text`, host, vm)
 	jobID := compute.NewID()
 	change := PowerRequest{VMID: vm, Action: compute.PowerStart}
 	service := &Service{db: db, powerVM: func(_ context.Context, organization, target, guest string, input agent.PowerInput) (agent.VMResult, error) {
@@ -118,5 +119,75 @@ func TestVMPowerQueue(t *testing.T) {
 	must(err)
 	if detail.Status != "completed" || detail.Kind != EditVM || len(detail.Events) != 3 {
 		t.Fatalf("unexpected edit job: %+v", detail)
+	}
+	deleteID := compute.NewID()
+	deletion := VMDeleteRequest{VMID: vm, VMDelete: agent.VMDelete{Revision: original.Revision(), Name: "Edited fixture", DiskPolicy: "delete"}}
+	if _, err := service.SubmitDeleteVM(ctx, actor, host, deleteID, deletion); !errors.Is(err, ErrDeleteDiskPermission) {
+		t.Fatalf("disk removal was allowed without its permission: %v", err)
+	}
+	admin := actor
+	admin.Permissions = []string{DeleteDiskPermission}
+	finishID := compute.NewID()
+	finish := agent.FinishInstallationInput{
+		ISOAttachment: compute.ISOAttachment{Name: "guest.iso", SHA256: original.Revision(), Temporary: true},
+		KeepISO:       true,
+	}
+	_, err = service.SubmitFinishInstallation(ctx, admin, host, finishID, vm, finish)
+	must(err)
+	if _, err := service.SubmitDeleteVM(ctx, admin, host, deleteID, deletion); !errors.Is(err, ErrPowerBusy) {
+		t.Fatalf("deletion entered while installation completion was queued: %v", err)
+	}
+	_, err = db.Exec(ctx, "UPDATE jobs SET status='completed' WHERE id=$1", finishID)
+	must(err)
+	_, err = service.SubmitDeleteVM(ctx, admin, host, deleteID, deletion)
+	must(err)
+	_, err = db.Exec(ctx, "UPDATE jobs SET attempts=$2 WHERE id=$1", deleteID, maxAttempts-1)
+	must(err)
+	calls := 0
+	ref := media.CacheReference{ID: compute.NewID(), SHA256: original.Revision()}
+	service.deleteVM = func(_ context.Context, organization, target, guest string, input agent.VMDeleteInput) (agent.VMDeleteResult, error) {
+		if organization != org || target != host || guest != vm || input.OperationID != deleteID || input.VMDelete != deletion.VMDelete {
+			t.Fatal("worker received a different deletion")
+		}
+		calls++
+		if calls == 1 {
+			return agent.VMDeleteResult{}, agent.VMError{Code: "vm_delete_unknown"}
+		}
+		return agent.VMDeleteResult{ID: vm, Disk: "removed", TemporaryISO: &ref}, nil
+	}
+	claimed, lease, err = service.claim(ctx, DeleteVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, deleteID)
+	must(err)
+	if detail.Status != "recovery_required" {
+		t.Fatalf("interrupted deletion did not require recovery: %+v", detail)
+	}
+	if _, err := service.SubmitPower(ctx, actor, host, compute.NewID(), change, false); !errors.Is(err, ErrPowerBusy) {
+		t.Fatalf("power entered while deletion was unresolved: %v", err)
+	}
+	if _, err := service.SubmitFinishInstallation(ctx, admin, host, compute.NewID(), vm, finish); !errors.Is(err, ErrPowerBusy) {
+		t.Fatalf("installation completion entered while deletion was unresolved: %v", err)
+	}
+	if replay, err := service.SubmitFinishInstallation(ctx, admin, host, finishID, vm, finish); err != nil || replay.Status != "completed" {
+		t.Fatalf("installation completion replay lost its known result: %+v, %v", replay, err)
+	}
+	if err := service.ResumeDeleteVM(ctx, actor, deleteID); !errors.Is(err, ErrDeleteDiskPermission) {
+		t.Fatalf("resume bypassed disk permission: %v", err)
+	}
+	must(service.ResumeDeleteVM(ctx, admin, deleteID))
+	claimed, lease, err = service.claim(ctx, DeleteVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, deleteID)
+	must(err)
+	if detail.Status != "completed" || calls != 2 || id("SELECT present::text FROM host_resources WHERE host_id=$1 AND external_id=$2", host, vm) != "false" ||
+		id("SELECT cache_id::text FROM iso_cleanup_candidates WHERE job_id=$1", deleteID) != ref.ID {
+		t.Fatalf("resumed deletion did not retire the VM and queue eligible ISO cleanup: %+v", detail)
+	}
+	replayed, err := service.SubmitDeleteVM(ctx, admin, "", deleteID, deletion)
+	must(err)
+	if replayed.Status != "completed" {
+		t.Fatalf("replayed deletion was requeued: %+v", replayed)
 	}
 }

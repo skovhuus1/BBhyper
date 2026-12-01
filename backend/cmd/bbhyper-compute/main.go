@@ -112,7 +112,16 @@ func run(ctx context.Context, args []string) error {
 		}
 		var err error
 		if args[0] == "run" || args[0] == "network-up" {
-			err = compute.WithDefinitionLock(ctx, compute.DefinitionsDir, false, load)
+			err = compute.WithDefinitionLock(ctx, compute.DefinitionsDir, false, func() error {
+				retired, err := compute.DefinitionRetired(compute.DefinitionsDir, args[1])
+				if err != nil {
+					return err
+				}
+				if retired {
+					return compute.ErrVMRetired
+				}
+				return load()
+			})
 		} else {
 			err = load()
 		}

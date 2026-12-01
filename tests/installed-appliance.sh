@@ -551,8 +551,9 @@ if [[ $start == true ]]; then
         sed -n 's/.*"generation":"\([0-9a-f]*\)".*/\1/p')
     test "${#group_generation}" -eq 64
     read_vm_revision() {
+        local guest=${1:-$vm}
         request -b "$cookiejar" "$origin/api/v1/inventory" | grep -o '{[^{}]*}' |
-            grep -F "\"externalId\":\"$vm\"" | sed -n 's/.*"configurationRevision":"\([0-9a-f]*\)".*/\1/p'
+            grep -F "\"externalId\":\"$guest\"" | sed -n 's/.*"configurationRevision":"\([0-9a-f]*\)".*/\1/p'
     }
     queue_edit() {
         local operation=$1 revision=$2
@@ -599,6 +600,66 @@ if [[ $start == true ]]; then
     test -n "$edited_tap"
     test "$(ovs-vsctl get Port "$edited_tap" tag)" = 203
     echo BBHYPER_VM_EDIT_OK
+
+    queue_delete() {
+        local guest=$1 operation=$2 expected_revision=$3 display_name=$4 disk_policy=$5
+        request -X DELETE -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            --data-binary "$(printf '{"id":"%s","revision":"%s","confirmName":"%s","diskPolicy":"%s"}' "$operation" "$expected_revision" "$display_name" "$disk_policy")" \
+            "$origin/api/v1/vms/$guest" > "$temp/delete-accepted"
+    }
+    delete_active=$(< /proc/sys/kernel/random/uuid)
+    queue_delete "$vm" "$delete_active" "$revision" "CI VM edited" keep
+    if wait_job "$delete_active" "$temp/delete-active-job" 2>/dev/null; then
+        echo "Deleted a running test guest" >&2
+        exit 1
+    fi
+    grep -Fq '"errorCode":"vm_delete_active"' "$temp/delete-active-job"
+    power_job "$vm" force-stop stopped
+    kept_disk="/var/lib/bbhyper-guest-$vm/disk.qcow2"
+    sha256sum "$kept_disk" > "$temp/kept-disk.sha256"
+    keep_id=$(< /proc/sys/kernel/random/uuid)
+    queue_delete "$vm" "$keep_id" "$revision" "CI VM edited" keep
+    wait_job "$keep_id" "$temp/kept-deletion-job"
+    grep -Fq '"disk":"retained"' "$temp/kept-deletion-job"
+    test ! -e "/etc/bbhyper/vms/$vm.json"
+    sha256sum --status -c "$temp/kept-disk.sha256"
+    queue_delete "$vm" "$keep_id" "$revision" "CI VM edited" keep
+    wait_job "$keep_id" "$temp/kept-deletion-replay"
+    sha256sum --status -c "$temp/kept-disk.sha256"
+
+    purge_vm=$(< /proc/sys/kernel/random/uuid)
+    manual_library="$store/bbh-ci-delete-keep.iso"
+    install -m 0644 "$probe" "$manual_library"
+    sha256sum "$manual_library" > "$temp/manual-library.sha256"
+    printf '{"id":"%s","name":"CI VM purge","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"iso":"bbh-ci-delete-keep.iso"}' \
+        "$purge_vm" > "$temp/purge-vm"
+    create "$temp/purge-vm" > "$temp/purge-vm-accepted"
+    wait_job "$purge_vm" "$temp/purge-vm-job"
+    purge_disk="/var/lib/bbhyper-guest-$purge_vm/disk.qcow2"
+    test -s "$purge_disk"
+    purge_unit="bbhyper-vm@$purge_vm.service"
+    systemctl kill --kill-whom=main --signal=KILL "$purge_unit"
+    for ((waited=0; waited<12; waited++)); do
+        if systemctl is-failed --quiet "$purge_unit"; then break; fi
+        sleep 1
+    done
+    systemctl is-failed --quiet "$purge_unit"
+    purge_revision=$(read_vm_revision "$purge_vm")
+    test "${#purge_revision}" -eq 64
+    purge_id=$(< /proc/sys/kernel/random/uuid)
+    queue_delete "$purge_vm" "$purge_id" "$purge_revision" "CI VM purge" delete
+    wait_job "$purge_id" "$temp/purge-job"
+    grep -Fq '"disk":"removed"' "$temp/purge-job"
+    test ! -e "/etc/bbhyper/vms/$purge_vm.json"
+    test ! -e "$purge_disk"
+    test "$(systemctl show -p ActiveState --value "$purge_unit")" = inactive
+    sha256sum --status -c "$temp/manual-library.sha256"
+    request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/after-delete"
+    if grep -Fq "\"externalId\":\"$purge_vm\"" "$temp/after-delete" || grep -Fq "\"externalId\":\"$vm\"" "$temp/after-delete"; then
+        echo "Deleted guest remained in the inventory" >&2
+        exit 1
+    fi
+    echo BBHYPER_VM_DELETE_OK
 fi
 if ((graphical_failure != 0)); then
     exit 1

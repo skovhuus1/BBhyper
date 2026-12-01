@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
@@ -30,7 +31,21 @@ func cleanupISO(ctx context.Context, vmID string, ref media.CacheReference, defi
 		if err != nil {
 			return "", err
 		}
-		return cacheReferences(machines, vmID, ref), nil
+		disposition := cacheReferences(machines, vmID, ref)
+		if disposition != media.CacheRetained {
+			return disposition, nil
+		}
+		record, err := loadDeletedVM(definitions, vmID)
+		if errors.Is(err, os.ErrNotExist) {
+			return disposition, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if archived := record.temporaryISO(); record.Completed && archived != nil && *archived == ref {
+			return "", nil
+		}
+		return disposition, nil
 	})
 	var failure media.Error
 	if errors.As(err, &failure) {

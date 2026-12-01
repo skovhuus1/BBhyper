@@ -25,6 +25,7 @@ export interface Host {
     vmCreate?: boolean;
     vmPower?: boolean;
     vmEdit?: boolean;
+    vmDelete?: boolean;
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
     catalogVM?: boolean;
@@ -137,6 +138,11 @@ export interface VMEditJob extends JobBase {
   kind: "vm.edit";
   request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string };
   result?: { id: string; revision: string };
+}
+export interface VMDeleteJob extends JobBase {
+  kind: "vm.delete";
+  request: { vmId: string; revision: string; name: string; diskPolicy: "keep" | "delete" };
+  result?: { id: string; disk: "retained" | "removed" | "absent"; diskPath?: string };
 }
 
 export interface ISORequest {
@@ -276,7 +282,7 @@ export interface CatalogSnapshot {
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | PortGroupJob | VXLANJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | PortGroupJob | VXLANJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

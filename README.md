@@ -30,6 +30,8 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **VM-styring** i inventaret kan starte, lukke ned, sætte på pause og fortsætte en VM. Hård genstart og tvunget stop kræver bekræftelse. En stoppet VM kan få ændret navn, vCPU, RAM og portgruppe. Handlingerne journalføres i **Opgaver** og udføres af BBHypers værtsagent. [Styr virtuelle maskiner](INSTALLATION.md#styr-virtuelle-maskiner)
 
+**Slet VM** fjerner en stoppet VM fra værten og inventaret. Infrastrukturoperatøren kan bevare systemdisken og se dens sti i opgaven. En superadministrator kan vælge at slette disken og den lokale VM-tilstand. Ved en afbrydelse kan sletteopgaven genoptages med det oprindelige diskvalg. [Slet en virtuel maskine](INSTALLATION.md#slet-en-virtuel-maskine)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

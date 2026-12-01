@@ -75,6 +75,9 @@ func (s *Server) Handler() http.Handler {
 	s.registerVMPower(mux)
 	mux.HandleFunc("PATCH /api/v1/hosts/{id}/vms/{vm}/configuration", s.editVM)
 	mux.HandleFunc("PATCH /api/v1/vms/{vm}/configuration", s.editVM)
+	mux.HandleFunc("DELETE /api/v1/hosts/{id}/vms/{vm}", s.deleteVM)
+	mux.HandleFunc("DELETE /api/v1/vms/{vm}", s.deleteVM)
+	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-deletion", s.resumeVMDeletion)
 	for _, kind := range []agent.ConsoleKind{agent.SerialConsole, agent.GraphicalConsole} {
 		mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/"+string(kind), func(w http.ResponseWriter, r *http.Request) {
 			s.vmConsole(w, r, kind)

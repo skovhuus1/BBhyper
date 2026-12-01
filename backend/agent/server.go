@@ -33,9 +33,10 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
-	PowerVM func(context.Context, string, PowerInput) (VMResult, error)
-	EditVM  func(context.Context, string, VMEditInput) (VMEditResult, error)
-	VXLAN   VXLANOperations
+	PowerVM  func(context.Context, string, PowerInput) (VMResult, error)
+	EditVM   func(context.Context, string, VMEditInput) (VMEditResult, error)
+	DeleteVM func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
+	VXLAN    VXLANOperations
 }
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
@@ -88,6 +89,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.EditVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/configuration", operationHandler(agentID, vmSlot, "invalid_vm_edit",
 			operations.EditVM, func(id string, input VMEditInput) bool { return input.Valid(id) }))
+	}
+	if operations.DeleteVM != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}/deletion", operationHandler(agentID, vmSlot, "invalid_vm_delete",
+			operations.DeleteVM, func(_ string, input VMDeleteInput) bool { return input.Valid() }))
 	}
 	if finishInstallation != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/finish-installation", operationHandler(agentID, vmSlot, "invalid_installation", finishInstallation,

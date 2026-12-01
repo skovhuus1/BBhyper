@@ -142,6 +142,16 @@ Vælg **Redigér VM** på en stoppet VM for at ændre navn, antal vCPU’er, RAM
 
 API-klienter med `vms.edit` kan bruge `PATCH /api/v1/vms/{vm}/configuration` eller `PATCH /api/v1/hosts/{host}/vms/{vm}/configuration`. Send et nyt UUID i `id`, inventarets `configurationRevision` i `revision`, samt `name`, `vcpus`, `memoryMiB` og `networkVlan`. VLAN 0 frakobler VM’en. Ved en tilvalgt portgruppe sendes dens `generation` fra inventaret som `networkGeneration`. Et gentaget kald med samme opgave-id returnerer den eksisterende opgave.
 
+### Slet en virtuel maskine
+
+Åbn en stoppet VM i **Inventar**, og vælg **Slet VM**. Vælg, om systemdisken skal bevares, og skriv VM’ens nøjagtige navn. Anmodningen gælder den viste konfigurationsrevision. Infrastrukturoperatører kan bevare systemdisken. Superadministratorer kan desuden vælge permanent sletning af systemdisken og den lokale VM-tilstand.
+
+Når opgaven er gennemført, forsvinder VM’en fra inventaret. **Opgaver** viser diskens status og stien på værten, hvis disken er bevaret. VM’ens UUID kan derefter ikke genbruges. Bekræftelsen afslutter også en eventuel afventende installation. Et midlertidigt katalogmedie kan blive ryddet, når alle VM’er og jobs har frigivet det. Permanente, manuelt tilføjede og fastgjorte medier bevares.
+
+API-klienter med `vms.delete` kan bruge `DELETE /api/v1/vms/{vm}` eller `DELETE /api/v1/hosts/{host}/vms/{vm}`. Send et nyt UUID i `id`, konfigurationsrevisionen i `revision`, det nøjagtige navn i `confirmName` og `keep` eller `delete` i `diskPolicy`. `delete` kræver tilladelsen `vms.delete.disk`. Ved HTTP 202 peger `Location` på opgaven. Et identisk kald med samme `id` returnerer den eksisterende opgave.
+
+Hvis **Opgaver** viser, at sletningen kræver genoptagelse, bruges **Genoptag sletning** eller `POST /api/v1/jobs/{id}/resume-deletion`. Jobbet udføres med den oprindelige revision og det oprindelige diskvalg. HTTP-kald med ændringer kræver samme origin og sessionens CSRF-token.
+
 ## Alarmer og notifikationer
 
 **Alarmer** viser tilstanden for værter uden kontakt og job, som er fejlet eller kræver manuel genoptagelse. Panelet samler gentagne observationer af samme åbne hændelse. Værter, der bliver tilgængelige igen, og job, der forlader fejltilstanden, flyttes til **Historik**. En superadministrator eller infrastrukturoperatør kan se og kvittere for alarmer.

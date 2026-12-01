@@ -66,6 +66,16 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_edit_conflict": return t("Opgavens id er allerede knyttet til en anden VM-redigering.", "The operation ID is already bound to another VM edit.");
     case "vm_revision_changed": return t("VM-konfigurationen er ændret. Åbn redigeringen igen.", "The VM configuration changed. Open the editor again.");
     case "vm_edit_unknown": return t("Ændringen kunne ikke bekræftes. Kontrollér konfigurationen på værten.", "The change could not be confirmed. Check the configuration on the host.");
+    case "invalid_vm_delete": return t("Kontrollér VM-navnet, konfigurationsrevisionen og valget for systemdisken.", "Check the VM name, configuration revision and disk choice.");
+    case "vm_delete_unavailable": return t("Værten kan ikke slette VM’en.", "The host cannot delete the VM.");
+    case "vm_delete_disk_forbidden": return t("Din rolle har ikke ret til at slette systemdisken.", "Your role cannot delete the system disk.");
+    case "vm_delete_active": return t("Stop VM’en før sletning.", "Stop the VM before deleting it.");
+    case "vm_delete_storage": return t("Værtens lokale VM-lager stemmer ikke med den forventede konfiguration.", "The host VM storage does not match the expected layout.");
+    case "vm_delete_conflict": return t("En anden sletteopgave er knyttet til VM’en.", "Another deletion job is bound to the VM.");
+    case "vm_delete_unknown": return t("Sletningen kunne ikke bekræftes. Genoptag den samme opgave.", "The deletion could not be confirmed. Resume the same job.");
+    case "vm_deletion_not_found": return t("Sletteopgaven blev ikke fundet.", "The deletion job was not found.");
+    case "vm_delete_resume_unavailable": return t("Sletteopgaven afventer ikke genoptagelse.", "The deletion job is not awaiting recovery.");
+    case "vm_retired": return t("VM-id’et er taget ud af drift efter sletning.", "The VM identifier was retired after deletion.");
     case "vm_power_ambiguous": return t("Vælg en bestemt vært for VM’en.", "Select a specific host for the VM.");
     case "vm_power_state": return t("VM’ens aktuelle tilstand tillader ikke den valgte handling.", "The VM’s current state does not allow this action.");
     case "vm_power_conflict": return t("Opgavens id er allerede knyttet til en anden VM-handling.", "The operation ID is already bound to another VM action.");

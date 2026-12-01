@@ -103,6 +103,8 @@ func (s *Server) finishInstallation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_installation", "Check the VM and its attached installation medium.")
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "vm_not_found", "The virtual machine was not found on this host.")
+	case errors.Is(err, jobs.ErrPowerBusy):
+		writeError(w, http.StatusConflict, "vm_power_busy", "The VM already has an active operation.")
 	case errors.Is(err, jobs.ErrConflict):
 		writeError(w, http.StatusConflict, "vm_job_conflict", "The operation identifier is already in use.")
 	case err != nil:

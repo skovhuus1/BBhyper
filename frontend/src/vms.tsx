@@ -321,6 +321,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
+  if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
   return t("VM-oprettelse", "VM creation");
 }
 
@@ -328,13 +329,15 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, csrf }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canDeleteVM, canDeleteDisk, csrf }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
   language: Language;
   t: Translate;
   canManageVXLAN: boolean;
+  canDeleteVM: boolean;
+  canDeleteDisk: boolean;
   csrf?: string;
 }) {
   const [rows, setRows] = useState<Job[] | null>(null);
@@ -377,7 +380,8 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     setResuming(true);
     setResumeFailure(null);
     try {
-      await api("/network/vxlan/jobs/" + id + "/resume", "POST", undefined, csrf);
+      const path = detail?.kind === "vm.delete" ? "/jobs/" + id + "/resume-deletion" : "/network/vxlan/jobs/" + id + "/resume";
+      await api(path, "POST", undefined, csrf);
       setDetail(await api<JobDetail>("/jobs/" + id));
     } catch (error) {
       setResumeFailure(error);
@@ -417,7 +421,25 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           <dt>{t("Portgruppe", "Port group")}</dt><dd>{detail.request.networkVlan || t("Frakoblet", "Disconnected")}</dd>
           {detail.result?.revision && <><dt>{t("Konfigurationsrevision", "Configuration revision")}</dt><dd className="mono digest">{detail.result.revision}</dd></>}
         </dl>}
-        {detail.kind !== "vm.edit" && detail.kind !== "iso.download" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
+        {detail.kind === "vm.delete" && <>
+          <dl className="properties">
+            <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
+            <dt>{t("Valg for systemdisken", "System disk policy")}</dt>
+            <dd>{detail.request.diskPolicy === "delete" ? t("Slet disk og lokal tilstand", "Delete disk and local state") : t("Behold disk", "Keep disk")}</dd>
+            {detail.result && <>
+              <dt>{t("Systemdisk", "System disk")}</dt>
+              <dd>{detail.result.disk === "retained" ? t("Bevaret", "Retained") : detail.result.disk === "removed" ?
+                t("Slettet", "Deleted") : t("Ingen disk fundet", "No disk found")}</dd>
+              {detail.result.diskPath && <><dt>{t("Sti på værten", "Path on host")}</dt><dd className="mono digest">{detail.result.diskPath}</dd></>}
+            </>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canDeleteVM && (detail.request.diskPolicy === "keep" || canDeleteDisk) && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={resuming || !csrf} onClick={resume}>
+              {t("Genoptag sletningen", "Resume deletion")}
+            </button>}
+        </>}
+        {detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "iso.download" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

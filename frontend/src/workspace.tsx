@@ -7,6 +7,7 @@ import { GuestNetworks } from "./network";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 import { VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
+import { VMDelete } from "./vm-delete";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
@@ -99,6 +100,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canCreateVM = user.permissions.includes("vms.create");
   const canPowerVM = user.permissions.includes("vms.power");
   const canEditVM = user.permissions.includes("vms.edit");
+  const canDeleteVM = user.permissions.includes("vms.delete");
+  const canDeleteDisk = user.permissions.includes("vms.delete.disk");
   const canManagePortGroups = user.permissions.includes("network.portgroups.manage");
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canOpenConsole = user.permissions.includes("vms.console");
@@ -390,6 +393,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <VMPower vm={selected} csrf={csrf} t={t} onJob={showJob} onSettled={refreshPowerInventory} /> : null}
               editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
+                <VMDelete vm={selected} csrf={csrf} t={t} canDeleteDisk={canDeleteDisk} onQueued={showJob} /> : null}
               installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
                 (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
                 byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
@@ -414,7 +419,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canAck={user.permissions.includes("notifications.ack")} canManage={user.permissions.includes("notifications.manage")}
               openResource={(id, resourceId) => chooseScope({ kind: "host", id }, resourceId)} openJob={showJob} />
           </Suspense> :
-          view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t} canManageVXLAN={canManagePortGroups} csrf={csrf} /> :
+          view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
+            canManageVXLAN={canManagePortGroups} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>
@@ -462,11 +468,12 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, editAction, canOpenConsole, canReadMetrics }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, editAction, deleteAction, canOpenConsole, canReadMetrics }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
   editAction?: ReactNode;
+  deleteAction?: ReactNode;
   canOpenConsole: boolean;
   canReadMetrics: boolean;
 }) {
@@ -559,6 +566,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       </Suspense>}
     </>}
     {host && <footer className="detail-footer"><button className="secondary" onClick={() => onHost(host.id)}>{t("Se værtsforbindelse", "View host connection")} <span aria-hidden="true">↗</span></button></footer>}
+    {deleteAction}
   </aside>;
 }
 

@@ -24,7 +24,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 Native virtualisering af Windows og Linux.
 
 - Implementering — In development
-- Test — Native gæsteboot og overlevelse efter managementgenstart er verificeret. Seks VM-handlinger og VM-redigering er afprøvet i Chrome med testagent. Installerede strøm- og redigeringsprøver, sletning og Windows afventer.
+- Test — Native gæsteboot, overlevelse efter managementgenstart og ACPI-nedlukning er verificeret. VM-styring, redigering og sletning er afprøvet i Chrome med testagent. Samlet installeret strømprøve, redigering, sletning og Windows afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
 - Rolle — Infrastructure Operator
@@ -35,6 +35,8 @@ Native virtualisering af Windows og Linux.
 - Verifikationsbevis — En HTTPS-prøve i Chrome sendte start, nedlukning, pause, fortsættelse, hård genstart og tvunget stop gennem management og en testagent med rolle- og bekræftelseskontrol.
 - Verifikationsbevis — TestVMPowerQueue verificerede genbrug af opgave-id samt afvisning af en anden organisation og konkurrerende handlinger. Værtsagentens kvitteringsprøve afviste genafsendelse af et reset med ukendt udfald.
 - Verifikationsbevis — Den lokale redigeringsprøve gemte en ny VM-revision og afviste redigering af en kørende VM og fra en forældet revision. Chrome afprøvede navn, vCPU, RAM og portgruppe med testagent.
+- Verifikationsbevis — CI 46578262464 observerede, at en KVM-gæst lukkede ned efter ACPI-signalet. En efterfølgende falsk crashalarm ved et planlagt systemd-stop standsede resten af prøven.
+- Verifikationsbevis — Chrome-prøven med testagent afprøvede begge diskvalg, navnebekræftelse og fjernelse fra inventaret med de relevante roller. Lokale værts- og databaseprøver afprøvede genoptagelse af samme diskvalg og blokering af konkurrerende arbejde.
 
 **Acceptkriterier**
 
@@ -1393,13 +1395,14 @@ Krypteret overførsel af VM-data.
 HTML5-konsol med tastatur og mus.
 
 - Implementering — In development
-- Test — Seriel konsol verificeret på installeret KVM-vært. Grafisk noVNC viste billede og sendte input i Chrome med testagent. Grafisk prøve på KVM afventer.
+- Test — Seriel og grafisk konsol er afprøvet via HTTPS på installeret KVM. Bred browser- og operativsystemvalidering afventer.
 - Afhængigheder — inventory, authorization, monitoring, BBHyper Node Agent, noVNC, xterm.js
 - Kompatibilitet — QEMU-konsolkanal og understøttet browser
 - Rolle — Support Technician
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/92)
 - Verifikationsbevis — CI 46564171348 verificerede serielt input og output, adgangskontrol og genforbindelse gennem installeret HTTPS-proxy, management og mTLS-agent på en KVM-gæst uden netkort.
 - Verifikationsbevis — En lokal Chrome-prøve med PGlite og en RFB-testagent verificerede noVNC-billede, tastatur, museklik, Ctrl+Alt+Del, genforbindelse og journalføring.
+- Verifikationsbevis — CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput.
 
 **Acceptkriterier**
 

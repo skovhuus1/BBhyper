@@ -178,6 +178,11 @@ func writeDefinition(dir string, d Definition, replace bool) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
+	if retired, err := DefinitionRetired(dir, d.ID); err != nil {
+		return err
+	} else if retired {
+		return ErrVMRetired
+	}
 	body, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
 		return err

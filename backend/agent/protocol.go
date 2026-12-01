@@ -27,6 +27,7 @@ type Capabilities struct {
 	VMCreate             bool                `json:"vmCreate,omitempty"`
 	VMPower              bool                `json:"vmPower,omitempty"`
 	VMEdit               bool                `json:"vmEdit,omitempty"`
+	VMDelete             bool                `json:"vmDelete,omitempty"`
 	PortGroups           []network.PortGroup `json:"portGroups,omitempty"`
 	PortGroupManagement  bool                `json:"portGroupManagement,omitempty"`
 	PortGroupLifecycle   bool                `json:"portGroupLifecycle,omitempty"`
@@ -95,7 +96,7 @@ func (s Snapshot) Validate() error {
 		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil {
 		return ErrProtocol
 	}
-	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit) && !s.Capabilities.QEMU.Available {
+	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit || s.Capabilities.VMDelete) && !s.Capabilities.QEMU.Available {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {

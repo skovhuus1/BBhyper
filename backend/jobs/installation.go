@@ -31,7 +31,7 @@ func (s *Service) SubmitFinishInstallation(ctx context.Context, actor auth.User,
 		input := FinishInstallationRequest{VMID: vmID, Media: options.ISOAttachment, KeepISO: options.KeepISO}
 		err := tx.QueryRow(ctx, `SELECT r.observed_state->>'name'
 			FROM host_resources r JOIN host_connections h ON h.id=r.host_id
-			WHERE h.organization_id=$1 AND h.id=$2 AND r.kind='vm' AND r.external_id=$3 AND r.present`,
+			WHERE h.organization_id=$1 AND h.id=$2 AND r.kind='vm' AND r.external_id=$3 AND r.present FOR UPDATE OF r`,
 			actor.OrganizationID, hostID, vmID).Scan(&input.Name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -39,8 +39,21 @@ func (s *Service) SubmitFinishInstallation(ctx context.Context, actor auth.User,
 		if err != nil {
 			return err
 		}
-		job, _, err = enqueue(ctx, tx, actor, hostID, jobID, FinishInstallation, input)
-		return err
+		var created bool
+		job, created, err = enqueue(ctx, tx, actor, hostID, jobID, FinishInstallation, input)
+		if err != nil || !created {
+			return err
+		}
+		var deleting bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE host_id=$1 AND kind='vm.delete'
+			AND request->>'vmId'=$2 AND status IN ('queued','running','retrying','recovery_required'))`, hostID, vmID).Scan(&deleting)
+		if err != nil {
+			return err
+		}
+		if deleting {
+			return ErrPowerBusy
+		}
+		return nil
 	})
 	return job, err
 }

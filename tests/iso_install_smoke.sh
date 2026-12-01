@@ -94,6 +94,9 @@ for ((waited=0; waited<240; waited+=2)); do
         fi
         exit 0
     fi
+    if grep -Fq 'BBHYPER_INSTALLED_SMOKE_FAILED' "$work/installed.log" 2>/dev/null; then
+        break
+    fi
     if ! kill -0 "$pid" 2>/dev/null; then
         break
     fi

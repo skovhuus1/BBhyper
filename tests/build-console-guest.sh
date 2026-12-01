@@ -52,7 +52,8 @@ cat > "$boot/grub/grub.cfg" <<'EOF'
 set timeout=0
 set default=0
 menuentry "BBHyper guest console probe" {
-    linux /boot/vmlinuz rdinit=/init console=tty0 console=ttyS0,115200n8 earlycon=uart8250,io,0x3f8,115200n8 panic=-1
+    # The offline appliance test runs this guest under nested KVM.
+    linux /boot/vmlinuz rdinit=/init console=tty0 console=ttyS0,115200n8 earlycon=uart8250,io,0x3f8,115200n8 no-kvmclock tsc=unstable clocksource=acpi_pm panic=-1
     initrd /boot/guest.img
 }
 EOF

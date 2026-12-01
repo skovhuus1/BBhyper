@@ -3,7 +3,15 @@ set -euo pipefail
 umask 077
 
 temp=$(mktemp -d)
-trap 'rm -fr -- "$temp"' EXIT
+finish() {
+    local status=$?
+    rm -fr -- "$temp"
+    if ((status != 0)); then
+        printf '\nBBHYPER_INSTALLED_SMOKE_FAILED\n'
+    fi
+}
+trap finish EXIT
+graphical_failure=0
 credentials=/var/lib/bbhyper/credentials
 origin=https://127.0.0.1
 cookiejar="$temp/session"
@@ -280,12 +288,15 @@ SQL
         create "$temp/graphical-vm" > "$temp/graphical-accepted"
         wait_job "$graphical_vm" "$temp/graphical-job"
         grep -q "\"result\":{\"id\":\"$graphical_vm\",\"state\":\"running\"}" "$temp/graphical-job"
-        BBHYPER_CI_SUPPORT_COOKIE="$support_cookie" BBHYPER_CI_READONLY_COOKIE="$readonly_cookie" \
+        if BBHYPER_CI_SUPPORT_COOKIE="$support_cookie" BBHYPER_CI_READONLY_COOKIE="$readonly_cookie" \
             BBHYPER_CI_GRAPHICAL_CONSOLE_VM="$origin/api/v1/hosts/$host/vms/$graphical_vm" \
             BBHYPER_CI_CONSOLE_ORIGIN="$origin" BBHYPER_CI_CONSOLE_CERT="$credentials/tls.crt" \
-            "$console_probe" -test.v -test.run '^TestInstalledGraphicalConsole$'
+            "$console_probe" -test.v -test.run '^TestInstalledGraphicalConsole$'; then
+            echo BBHYPER_GRAPHICAL_CONSOLE_OK
+        else
+            graphical_failure=1
+        fi
         systemctl stop "bbhyper-vm@$graphical_vm.service"
-        echo BBHYPER_GRAPHICAL_CONSOLE_OK
     fi
     unset support_cookie readonly_cookie
 fi
@@ -472,5 +483,8 @@ if [[ -x $console_probe ]]; then
         "$console_probe" -test.v -test.run '^TestInstalledMetricHistory$'
     unset metric_cookie
     echo BBHYPER_METRIC_HISTORY_OK
+fi
+if ((graphical_failure != 0)); then
+    exit 1
 fi
 printf '\nBBHYPER_INSTALLED_SMOKE_OK\n'

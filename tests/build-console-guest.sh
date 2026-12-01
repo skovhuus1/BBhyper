@@ -3,8 +3,29 @@ set -euo pipefail
 
 output=$1
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
+source "$tests/boot-media.sh"
 temp=$(mktemp -d)
-trap 'rm -fr -- "$temp"' EXIT
+trap 'close_media "$temp"' EXIT
+
+kernel="/boot/vmlinuz-$(uname -r)"
+modules=()
+if [[ $# == 2 ]]; then
+    mount_media "$(realpath -- "$2")" "$temp/media"
+    kernel=$(boot_file "$temp/media/live/vmlinuz")
+    root_image=$(boot_file "$temp/media/live/filesystem.squashfs")
+    module_root="$temp/modules-root"
+    unsquashfs -no-progress -no-xattrs -processors 2 -d "$module_root" "$root_image" usr/lib/modules
+    shopt -s nullglob
+    module_indexes=("$module_root"/usr/lib/modules/*/modules.dep.bin)
+    if [[ ${#module_indexes[@]} != 1 ]]; then
+        printf 'The appliance must contain one indexed Linux module tree.\n' >&2
+        exit 1
+    fi
+    ln -s usr/lib "$module_root/lib"
+    release=$(basename -- "$(dirname -- "${module_indexes[0]}")")
+    modules=(--dirname "$module_root" --set-version "$release")
+    printf 'Preparing graphical guest with appliance kernel %s.\n' "$release"
+fi
 
 root="$temp/initramfs"
 boot="$temp/iso/boot"
@@ -16,7 +37,7 @@ cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures
 
 {
     for module in atkbd evdev hid_generic usbhid xhci_pci; do
-        modprobe --show-depends "$module"
+        modprobe "${modules[@]}" --show-depends "$module"
     done
 } | awk '$1 == "insmod" && !seen[$2]++ {print $2}' > "$temp/modules"
 touch "$root/etc/load-input"
@@ -47,13 +68,12 @@ exec /bin/check-input
 EOF
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
-install -m 0644 "/boot/vmlinuz-$(uname -r)" "$boot/vmlinuz"
+install -m 0644 "$kernel" "$boot/vmlinuz"
 cat > "$boot/grub/grub.cfg" <<'EOF'
 set timeout=0
 set default=0
 menuentry "BBHyper guest console probe" {
-    # The offline appliance test runs this guest under nested KVM.
-    linux /boot/vmlinuz rdinit=/init console=tty0 console=ttyS0,115200n8 earlycon=uart8250,io,0x3f8,115200n8 no-kvmclock tsc=unstable clocksource=acpi_pm panic=-1
+    linux /boot/vmlinuz rdinit=/init console=tty0 console=ttyS0,115200n8 loglevel=4 panic=-1
     initrd /boot/guest.img
 }
 EOF

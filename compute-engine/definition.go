@@ -35,6 +35,7 @@ type Definition struct {
 	FinishedInstallation ISOAttachment `json:"finishedInstallation,omitzero"`
 	ISOCacheID           string        `json:"isoCacheId,omitempty"`
 	FinishedCacheID      string        `json:"finishedCacheId,omitempty"`
+	UbuntuAutoinstall    bool          `json:"ubuntuAutoinstall,omitempty"`
 }
 
 type ISOAttachment struct {
@@ -94,6 +95,10 @@ func (d Definition) Validate() error {
 	if (d.ISOCacheID != "" && (!d.ISOTemporary || !ValidID(d.ISOCacheID))) ||
 		(d.FinishedCacheID != "" && (!d.FinishedInstallation.Temporary || !ValidID(d.FinishedCacheID))) {
 		return errors.New("invalid installation cache identity")
+	}
+	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) &&
+		(!ubuntuServerISO.MatchString(d.ISO) || !ValidMediaDigest(d.ISOSHA256) || d.MemoryMiB < 3072 || d.DiskGiB < 12) {
+		return errors.New("Ubuntu Autoinstall requires a SHA256-verified Ubuntu Server 24.04 ISO, 3072 MiB RAM and 12 GiB disk")
 	}
 	return nil
 }

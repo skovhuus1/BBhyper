@@ -54,6 +54,7 @@ export interface Resource {
   isoSha256?: string;
   isoTemporary?: boolean;
   isoCanPin?: boolean;
+  ubuntuInstallPhase?: string;
   installationFinished?: boolean;
 }
 

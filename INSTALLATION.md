@@ -68,3 +68,17 @@ sudo /usr/lib/bbhyper/bbhyper-compute status <vm-uuid>
 ```
 
 Sæt den ønskede VM’s UUID ind fra outputtet af `define`. Foretag yderligere installationstest efter [milepæl 1](ROADMAP.md).
+
+### Ubuntu Server 24.04 Autoinstall fra værtskonsollen
+
+Brug et officielt Ubuntu Server 24.04 amd64-ISO i det lokale ISO-lager og SHA256 fra Canonicals signerede liste. Gem en JSON-profil med rettigheder `0600`. Profilen bruger `hostname`, `username`, `timezone` og mindst en af `passwordHash` og `sshKeys`. Generér værdien til `passwordHash` med `openssl passwd -6`, og angiv offentlige SSH-nøgler som en liste. [Kontrollér Ubuntu-mediet](https://documentation.ubuntu.com/security/software-integrity/image-verification/)
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute define --name ubuntu-test --vcpus 2 \
+  --ram 4096 --disk 24 --iso <ubuntu-server-iso> --iso-sha256 <verificeret-sha256> \
+  --ubuntu-profile <privat-profil.json>
+sudo /usr/lib/bbhyper/bbhyper-compute start <vm-uuid>
+sudo /usr/lib/bbhyper/bbhyper-compute ubuntu-status <vm-uuid>
+```
+
+Installationen bruger gæstens nye VirtIO-disk og et privat NoCloud-medie. Denne vej kører uden gæstenetværk og bevarer den lokale kildes ISO. `verified` betyder, at den installerede gæst bekræftede første opstart fra systemdisken. Den samme status ses under VM’ens detaljer i inventaret.

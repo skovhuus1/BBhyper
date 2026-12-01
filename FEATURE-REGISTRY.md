@@ -95,8 +95,8 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 
 Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — NoCloud-profil og værtsvalidering implementeret. Native Ubuntu-gæstetest etableret.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kompatibelt image med cloud-init og understøttet datasource
 - Rolle — Infrastructure Operator

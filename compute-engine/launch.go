@@ -21,7 +21,11 @@ func Start(ctx context.Context, id string) error {
 		return errors.New("invalid VM identifier")
 	}
 	unit := "bbhyper-vm@" + id + ".service"
-	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	timeout := 30 * time.Second
+	if definition, err := Load(DefinitionsDir, id); err == nil && definition.UbuntuAutoinstall {
+		timeout = 2 * time.Minute
+	}
+	startup, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(startup, "/usr/bin/systemctl", "start", unit)
 	cmd.Stderr = os.Stderr
@@ -55,6 +59,20 @@ func Run(ctx context.Context, d Definition) error {
 	if state != "/var/lib/bbhyper-guest-"+d.ID || runtime != "/run/bbhyper-guest-"+d.ID {
 		return errors.New("run the VM through its BBHyper systemd service")
 	}
+	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
+		if err := d.Validate(); err != nil {
+			return err
+		}
+		credentials := os.Getenv("CREDENTIALS_DIRECTORY")
+		if credentials == "" {
+			return errors.New("systemd did not supply the Ubuntu installation credential")
+		}
+		profile, err := loadUbuntuCredential(filepath.Join(credentials, ubuntuCredential))
+		if err != nil {
+			return err
+		}
+		return launchUbuntu(ctx, d, profile, state, runtime, MediaDir, "kvm")
+	}
 	return launch(ctx, d, state, runtime, MediaDir, "kvm")
 }
 
@@ -74,6 +92,10 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err != nil {
 		return err
 	}
+	return runQEMU(ctx, args)
+}
+
+func runQEMU(ctx context.Context, args []string) error {
 	command := exec.CommandContext(ctx, QEMU, args...)
 	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
 	command.Stdout = os.Stdout

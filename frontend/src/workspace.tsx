@@ -361,6 +361,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             </section>
             <ResourceDetails resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language}
               installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
+                (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
                 byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
                 <FinishVMInstallation key={selected.id + "/" + selected.iso + "/" + selected.isoSha256 + "/" + selected.isoTemporary}
                   resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
@@ -431,6 +432,13 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     <p className="empty">{t("Vælg en ressource i inventaret.", "Choose a resource in the inventory.")}</p>
   </aside>;
   const units = (bytes: number) => new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 }).format(bytes / 2 ** 30) + " GiB";
+  const ubuntuPhases: Record<string, [string, string]> = {
+    ready: ["Klar", "Ready"],
+    installing: ["Installerer Ubuntu", "Installing Ubuntu"],
+    booting_installed_guest: ["Starter fra systemdisken", "Booting from the installed disk"],
+    verified: ["Første opstart verificeret", "First boot verified"],
+    installer_failed: ["Installationsfejl", "Installation failed"],
+  };
   const utilization: { label: string; value: number; capacity: number; text: string }[] = [];
   if (!resource.stale && resource.memoryBytes !== undefined && resource.totalMemory && resource.totalMemory > 0) {
     utilization.push({ label: "RAM", value: resource.memoryBytes, capacity: resource.totalMemory, text: units(resource.memoryBytes) + " / " + units(resource.totalMemory) });
@@ -449,6 +457,8 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
       {resource.installationFinished && <><dt>{t("Installation", "Installation")}</dt>
         <dd>{t("Bekræftet af administrator", "Confirmed by administrator")}</dd></>}
+      {resource.ubuntuInstallPhase && <><dt>Ubuntu Autoinstall</dt>
+        <dd>{t(...(ubuntuPhases[resource.ubuntuInstallPhase] ?? ["Ukendt", "Unknown"]))}</dd></>}
       {resource.kind === "vm" && resource.iso && <><dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.iso}</dd></>}
       {resource.kind === "vm" && resource.isoSha256 && <><dt>SHA256</dt><dd className="mono digest">{resource.isoSha256}</dd></>}
       {resource.kind === "vm" && resource.isoSha256 && <><dt>{t("ISO-opbevaring", "ISO retention")}</dt>

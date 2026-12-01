@@ -1,0 +1,55 @@
+name: Ubuntu Server-gæsteinstallation
+
+on:
+  push:
+    branches: [main, development]
+    paths:
+      - 'compute-engine/**'
+      - 'backend/cmd/bbhyper-compute/**'
+      - 'host-os/rootfs/etc/systemd/system/bbhyper-vm@.service'
+      - '.github/workflows/ubuntu-autoinstall.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 37
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Byg den native compute-test
+        run: |
+          docker run --rm \
+            --mount "type=bind,src=$PWD,dst=/src,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP,dst=/output" \
+            --workdir /src --env CGO_ENABLED=0 \
+            golang:1.27.4-bookworm go test -c -o /output/bbhyper-ubuntu.test ./compute-engine
+      - name: Hent og verificér Ubuntu Server 24.04
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gpgv openssl qemu-system-x86 qemu-utils xorriso
+          scratch=$(mktemp -d "$RUNNER_TEMP/bbhyper-ubuntu.XXXXXX")
+          base=https://releases.ubuntu.com/noble/
+          fetch() {
+            curl --fail --silent --show-error --location --retry 2 --connect-timeout 15 --max-time 540 \
+              "$base$1" --output "$scratch/$1"
+          }
+          fetch SHA256SUMS
+          fetch SHA256SUMS.gpg
+          gpgv --keyring "$PWD/backend/catalog/trust/ubuntu.gpg" "$scratch/SHA256SUMS.gpg" "$scratch/SHA256SUMS"
+          name=$(awk '{n=$2; sub(/^\*/, "", n); if (n ~ /^ubuntu-24\.04(\.[0-9]+)?-live-server-amd64\.iso$/) print n}' \
+            "$scratch/SHA256SUMS" | sort -V | tail -1)
+          test -n "$name"
+          digest=$(awk -v wanted="$name" '{n=$2; sub(/^\*/, "", n); if (n == wanted) print $1}' "$scratch/SHA256SUMS")
+          printf '%s\n' "$digest" | grep -Eq '^[0-9a-f]{64}$'
+          fetch "$name"
+          (cd "$scratch" && printf '%s  %s\n' "$digest" "$name" | sha256sum --check)
+          printf 'BBHYPER_TEST_UBUNTU_ISO=%s/%s\nBBHYPER_TEST_UBUNTU_SHA256=%s\n' "$scratch" "$name" "$digest" >> "$GITHUB_ENV"
+      - name: Installér gæsten og verificér boot fra systemdisken
+        run: |
+          sudo env BBHYPER_TEST_UBUNTU_ISO="$BBHYPER_TEST_UBUNTU_ISO" BBHYPER_TEST_UBUNTU_SHA256="$BBHYPER_TEST_UBUNTU_SHA256" \
+            "$RUNNER_TEMP/bbhyper-ubuntu.test" -test.v -test.run '^TestNativeUbuntuAutoinstall$' -test.timeout 17m

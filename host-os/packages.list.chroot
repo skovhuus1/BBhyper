@@ -14,3 +14,4 @@ redis-server
 sudo
 systemd-sysv
 util-linux
+xorriso

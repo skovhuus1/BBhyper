@@ -48,6 +48,12 @@ func finishInstallation(ctx context.Context, id string, input FinishInstallation
 	if !finished && machine.AttachedISO() != attachment {
 		return VMResult{}, VMError{"vm_iso_changed"}
 	}
+	if machine.UbuntuAutoinstall && !finished {
+		phase, err := compute.UbuntuInstallation(machine.ID)
+		if err != nil || phase != compute.UbuntuVerified {
+			return VMResult{}, VMError{"vm_autoinstall_pending"}
+		}
+	}
 	if input.KeepISO {
 		cacheID := machine.ISOCacheID
 		if finished {

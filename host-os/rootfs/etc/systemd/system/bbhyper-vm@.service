@@ -13,6 +13,7 @@ StateDirectoryMode=0700
 RuntimeDirectory=bbhyper-guest-%i
 RuntimeDirectoryMode=0700
 UMask=0077
+LoadCredential=bbhyper-ubuntu-autoinstall:bbhyper-ubuntu-%i
 ExecStart=/usr/lib/bbhyper/bbhyper-compute run %i
 ProtectHome=yes
 ProtectSystem=strict

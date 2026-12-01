@@ -120,12 +120,25 @@ func readQEMU(ctx context.Context, hostname string) observations {
 			return observations{}
 		}
 		cores := float64(machine.VCPUs)
+		var ubuntuPhase string
+		if machine.UbuntuAutoinstall {
+			phase, err := compute.UbuntuInstallation(machine.ID)
+			switch {
+			case machine.FinishedInstallation.Name != "":
+				ubuntuPhase = compute.UbuntuVerified
+			case err == nil:
+				ubuntuPhase = phase
+			default:
+				ubuntuPhase = "unknown"
+			}
+		}
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: domainState(state.State),
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
 			ISO: machine.ISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
 			InstallationFinished: machine.FinishedInstallation.Name != "",
 			ISOCanPin:            machine.ISOCacheID != "",
+			UbuntuInstallPhase:   ubuntuPhase,
 		})
 	}
 	return result

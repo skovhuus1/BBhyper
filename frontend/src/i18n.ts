@@ -34,6 +34,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_iso_changed": return t("VM’ens installationsmedie er ændret. Opdatér inventaret.", "The VM’s installation medium has changed. Refresh the inventory.");
     case "vm_iso_locked": return t("Gæsten har låst DVD-drevet. Frigiv drevet i gæsten, og prøv igen.", "The guest has locked the DVD drive. Release it in the guest and retry.");
     case "vm_iso_pin_unavailable": return t("Værten kunne ikke bekræfte bevaring af ISO’en. Kontrollér lageret.", "The host could not confirm that the ISO can be kept. Check storage.");
+    case "vm_autoinstall_pending": return t("Ubuntu-installationen har endnu ingen bekræftelse fra den installerede gæst.", "Ubuntu installation has no confirmation from the installed guest yet.");
     case "kvm_unavailable": return t("KVM er ikke tilgængelig på den valgte vært.", "KVM is unavailable on the selected host.");
     case "vm_start_failed": return t("VM’en blev oprettet, men værten kunne ikke starte den.", "The VM was created, but the host could not start it.");
     case "vm_result_unknown": return t("Værten kunne ikke bekræfte VM’ens tilstand. Kontrollér inventaret.", "The host could not verify the VM state. Check inventory.");

@@ -22,8 +22,27 @@ func TestNativeGuestNetwork(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	provider := Linux{AgentID: compute.NewID(), Version: "ci"}
+	for _, group := range []network.PortGroup{{VLAN: 203, Name: "Test A"}, {VLAN: 204, Name: "Test B"}} {
+		id := compute.NewID()
+		plan, err := provider.PlanPortGroup(ctx, id, group)
+		if err != nil || plan.PortGroup != group || plan.Switch != network.Switch {
+			t.Fatalf("preview local port group: %v, %v", plan, err)
+		}
+		if _, err := network.Group(network.GroupsDir, group.VLAN); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("preview changed the VLAN definition: %v", err)
+		}
+		for attempt := 0; attempt < 2; attempt++ {
+			if applied, err := provider.CreatePortGroup(ctx, id, plan); err != nil || applied != plan {
+				t.Fatalf("apply and retry local port group: %v, %v", applied, err)
+			}
+		}
+		plan.Name = "A conflicting name"
+		if _, err := provider.CreatePortGroup(ctx, compute.NewID(), plan); err != (VMError{"port_group_exists"}) {
+			t.Fatalf("the agent overwrote a conflicting port group: %v", err)
+		}
+	}
 	inventory, err := provider.Inventory(ctx)
-	if err != nil || len(inventory.Capabilities.PortGroups) != 3 || inventory.Validate() != nil {
+	if err != nil || len(inventory.Capabilities.PortGroups) != 3 || !inventory.Capabilities.PortGroupManagement || inventory.Validate() != nil {
 		t.Fatalf("the agent did not advertise the local guest networks: %v, %v", inventory.Capabilities.PortGroups, err)
 	}
 	if _, err := provider.CreateVM(ctx, compute.NewID(), VMRequest{

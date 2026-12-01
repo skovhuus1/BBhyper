@@ -38,6 +38,14 @@ func Available(ctx context.Context) bool {
 	return err == nil
 }
 
+// CheckExistingSwitch allows an unused switch name and verifies the settings of an existing switch.
+func CheckExistingSwitch(ctx context.Context) error {
+	if exists, err := switchExists(ctx); err != nil || !exists {
+		return err
+	}
+	return checkSwitch(ctx)
+}
+
 func PreparePort(ctx context.Context, id string, vlan uint16, runtimeDir string) error {
 	if !vmID.MatchString(id) || runtimeDir != "/run/bbhyper-guest-"+id {
 		return errors.New("invalid VM runtime directory")
@@ -98,18 +106,26 @@ func withPortLock(ctx context.Context, work func() error) error {
 }
 
 func ensureSwitch(ctx context.Context) error {
-	_, err := ovs(ctx, "br-exists", Switch)
+	exists, err := switchExists(ctx)
 	if err != nil {
-		var status *exec.ExitError
-		if !errors.As(err, &status) || status.ExitCode() != 2 {
-			return err
-		}
+		return err
+	}
+	if !exists {
 		_, err = ovs(ctx, "--", "add-br", Switch, "--", "set", "Bridge", Switch, switchKey+"="+switchID, "fail_mode=standalone")
 		if err != nil {
 			return err
 		}
 	}
 	return checkSwitch(ctx)
+}
+
+func switchExists(ctx context.Context) (bool, error) {
+	_, err := ovs(ctx, "br-exists", Switch)
+	var status *exec.ExitError
+	if errors.As(err, &status) && status.ExitCode() == 2 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func checkSwitch(ctx context.Context) error {

@@ -474,11 +474,12 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokal værtsfunktion til afprøvning i KVM.
+- Test — Lokal switch verificeret med tre KVM-gæster. Distribution på tværs af værter afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/32)
+- Verifikationsbevis — CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart.
 
 **Acceptkriterier**
 
@@ -489,11 +490,12 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 VLAN, VXLAN og EVPN.
 
 - Implementering — In development
-- Test — Lokale VLAN-accessporte til afprøvning i KVM.
+- Test — Lokal VLAN-isolation verificeret i KVM. VXLAN og EVPN afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
 - Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/33)
+- Verifikationsbevis — CI 46553399088 viste to Linux-gæster med trafik på VLAN 203 og isolation mod en gæst på VLAN 204 før og efter genstart.
 
 **Acceptkriterier**
 

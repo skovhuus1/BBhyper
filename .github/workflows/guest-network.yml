@@ -48,8 +48,6 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
           sudo install -m 0644 host-os/rootfs/etc/systemd/system/bbhyper-vm@.service /etc/systemd/system/bbhyper-vm@.service
           sudo systemctl daemon-reload
-          sudo /usr/lib/bbhyper/bbhyper-compute network define --vlan 203 --name "Test A"
-          sudo /usr/lib/bbhyper/bbhyper-compute network define --vlan 204 --name "Test B"
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-isolated.iso" 10.76.0.4
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-peer.iso" 10.76.0.3
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-source.iso" 10.76.0.2 10.76.0.3 10.76.0.4

@@ -1,0 +1,85 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/jobs"
+	"virtualization-platform/network-engine"
+)
+
+func (s *Server) previewPortGroup(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "network.portgroups.manage")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID string `json:"id"`
+		network.PortGroup
+	}
+	if !decodeBody(w, r, &input, 2048) {
+		return
+	}
+	hostID := r.PathValue("id")
+	if !agent.ValidID(hostID) || !agent.ValidID(input.ID) || !input.PortGroup.Valid() || input.VLAN == 1 {
+		s.portGroupError(w, jobs.ErrInvalid)
+		return
+	}
+	plan, err := s.inventory.PlanPortGroup(r.Context(), user.OrganizationID, hostID, input.ID, input.PortGroup)
+	if err != nil {
+		s.portGroupError(w, err)
+		return
+	}
+	preview, err := s.jobs.IssuePortGroupPreview(user, hostID, input.ID, plan)
+	if err != nil {
+		s.internalError(w, "issue port group preview", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (s *Server) submitPortGroup(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "network.portgroups.manage")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID string `json:"id"`
+		jobs.PortGroupPreview
+	}
+	if !decodeBody(w, r, &input, 2048) {
+		return
+	}
+	job, err := s.jobs.SubmitPortGroup(r.Context(), user, r.PathValue("id"), input.ID, input.PortGroupPreview)
+	if err != nil {
+		s.portGroupError(w, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+func (s *Server) portGroupError(w http.ResponseWriter, err error) {
+	var failure agent.VMError
+	_ = errors.As(err, &failure)
+	switch {
+	case errors.Is(err, jobs.ErrNotFound), failure.Code == "host_not_found":
+		writeError(w, http.StatusNotFound, "host_not_found", "The host was not found.")
+	case errors.Is(err, jobs.ErrConflict):
+		writeError(w, http.StatusConflict, "network_job_conflict", "The operation identifier is already in use.")
+	case errors.Is(err, jobs.ErrPortGroupPreview):
+		writeError(w, http.StatusConflict, "port_group_preview_required", "Preview this exact change on the selected host before applying it.")
+	case errors.Is(err, jobs.ErrInvalid), failure.Code == "invalid_port_group":
+		writeError(w, http.StatusBadRequest, "invalid_port_group", "Check the port group name and VLAN.")
+	case failure.Code == "port_group_exists", failure.Code == "port_group_switch_conflict", failure.Code == "vm_network_unavailable":
+		writeError(w, http.StatusConflict, failure.Code, "The requested port group is unavailable.")
+	case failure.Code == "host_identity":
+		writeError(w, http.StatusBadGateway, "host_identity", "The agent reported an unexpected host identity.")
+	case errors.Is(err, context.DeadlineExceeded):
+		writeError(w, http.StatusGatewayTimeout, "host_timeout", "The host did not complete the network check.")
+	default:
+		writeError(w, http.StatusBadGateway, "host_unavailable", "The host did not complete the network check.")
+	}
+}

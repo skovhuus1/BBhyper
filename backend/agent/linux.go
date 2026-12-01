@@ -67,6 +67,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.ISOMedia = listISOMedia()
 		if network.Available(ctx) {
 			result.Capabilities.PortGroups, _ = network.Groups(network.GroupsDir)
+			result.Capabilities.PortGroupManagement = len(result.Capabilities.PortGroups) > 0 && directoryWritable(network.GroupsDir)
 		}
 	}
 	result.Resources = append(result.Resources, qemu.resources...)

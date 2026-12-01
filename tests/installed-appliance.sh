@@ -108,11 +108,43 @@ catalog_vm=5d109c94-f00c-4c85-8e27-23f50d752d5b
 systemctl is-enabled --quiet openvswitch-switch.service
 systemctl is-active --quiet ovs-vswitchd.service
 test -c /dev/net/tun
-/usr/lib/bbhyper/bbhyper-compute network define --vlan 203 --name "Testnet"
-request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -X POST \
-    "$origin/api/v1/hosts/$host/refresh"
-request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-networks"
+port_group=86064ae3-f0a0-45aa-ba9c-9a7a4be15335
+port_group_url="$origin/api/v1/hosts/$host/network/port-groups"
+printf '{"id":"%s","vlan":203,"name":"Testnet"}' "$port_group" > "$temp/port-group"
+network_request() {
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' "$@"
+}
+network_request --data-binary "@$temp/port-group" "$port_group_url/preview" > "$temp/network-preview"
+test ! -e /etc/bbhyper/networks/203.json
+token=$(sed -n 's/.*"previewToken":"\([A-Za-z0-9_-]*\)".*/\1/p' "$temp/network-preview")
+test -n "$token"
+printf '{"id":"%s","vlan":203,"name":"Testnet","switch":"bbhyper-sw0","previewToken":"%s"}' "$port_group" "$token" > "$temp/network-apply"
+printf '{"id":"%s","vlan":203,"name":"Changed","switch":"bbhyper-sw0","previewToken":"%s"}' "$port_group" "$token" > "$temp/network-invalid"
+test "$(network_request --no-fail -o "$temp/network-rejected" -w '%{http_code}' \
+    --data-binary "@$temp/network-invalid" "$port_group_url")" = 409
+grep -q '"code":"port_group_preview_required"' "$temp/network-rejected"
+test ! -e /etc/bbhyper/networks/203.json
+network_request --data-binary "@$temp/network-apply" "$port_group_url" > "$temp/network-accepted"
+network_request --data-binary "@$temp/network-apply" "$port_group_url" > "$temp/network-replay"
+wait_job "$port_group" "$temp/network-job"
+grep -q '"kind":"network.portgroup.create"' "$temp/network-job"
+network_result=$(sed -n 's/.*"result":\({[^}]*}\).*/\1/p' "$temp/network-job")
+grep -q '"vlan":203' <<< "$network_result"
+grep -q '"name":"Testnet"' <<< "$network_result"
+grep -q '"switch":"bbhyper-sw0"' <<< "$network_result"
+if grep -q 'previewToken' "$temp/network-job"; then
+    echo "The port group preview token leaked into the public job" >&2
+    exit 1
+fi
+for ((waited=0; waited<20; waited++)); do
+    request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-networks"
+    if grep -q '"vlan":203,"name":"Testnet"' "$temp/with-networks"; then
+        break
+    fi
+    sleep 1
+done
 grep -q '"vlan":203,"name":"Testnet"' "$temp/with-networks"
+echo BBHYPER_PORT_GROUP_API_OK
 printf '{"id":"%s","name":"CI catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":%s,"catalogImageId":"%s","networkVlan":203}' \
     "$catalog_vm" "$start" "$image_id" > "$temp/catalog-vm"
 create "$temp/catalog-vm" > "$temp/catalog-accepted"

@@ -28,6 +28,7 @@ export interface Host {
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
     portGroups?: { vlan: number; name: string }[];
+    portGroupManagement?: boolean;
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
@@ -135,6 +136,22 @@ export interface VMInstallationJob extends JobBase {
   result?: VMJob["result"];
 }
 
+export interface PortGroupPlan {
+  name: string;
+  vlan: number;
+  switch: string;
+}
+
+export interface PortGroupPreview extends PortGroupPlan {
+  previewToken: string;
+}
+
+export interface PortGroupJob extends JobBase {
+  kind: "network.portgroup.create";
+  request: PortGroupPlan;
+  result?: PortGroupPlan;
+}
+
 export interface CatalogImage {
   id: string;
   sourceId: string;
@@ -160,7 +177,7 @@ export interface CatalogSnapshot {
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | PortGroupJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

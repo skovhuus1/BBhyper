@@ -52,7 +52,7 @@ Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprett
 
 Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er som udgangspunkt **Frakoblet**. Værter med aktiv Open vSwitch tilbyder **Lokalt gæstenet · VLAN 1**. VM’ens detaljer viser portgruppen og VLAN-ID’et.
 
-En værtsadministrator kan tilføje flere navngivne segmenter fra BBHyper-værtens konsol og derefter opdatere værtsinventaret.
+En netværksadministrator kan vælge en vært i **Gæstenetværk**, angive navn og VLAN og vælge **Forhåndsvis**. Efter bekræftelse kan du følge oprettelsen i **Opgaver**. En værtsadministrator kan også oprette en portgruppe fra BBHyper-værtens konsol.
 
 ```bash
 sudo /usr/lib/bbhyper/bbhyper-compute network list

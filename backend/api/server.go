@@ -62,6 +62,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups/preview", s.previewPortGroup)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups", s.submitPortGroup)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms/{vm}/finish-installation", s.finishInstallation)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/isos", s.submitISOs)
 	mux.HandleFunc("GET /api/v1/media/catalog", s.listOSCatalog)

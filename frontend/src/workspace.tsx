@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
+import { GuestNetworks } from "./network";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 
-type View = "overview" | "hosts" | "media" | "jobs" | "requirements";
+type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -87,6 +88,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canCreateVM = user.permissions.includes("vms.create");
+  const canManagePortGroups = user.permissions.includes("network.portgroups.manage");
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canImport = user.permissions.includes("media.import");
   const canReadJobs = user.permissions.includes("tasks.read");
@@ -279,6 +281,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
           {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Driftsoverblik", "Operations overview")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
           {canImport && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
           {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>{glyph("list")}{t("Opgaver", "Jobs")}</button>}
           {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
@@ -373,6 +376,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         </> : view === "hosts" && canRead ?
           <HostConnections hosts={hosts} loaded={data !== null} canManage={canManage} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
+          view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "media" && canImport ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoImport)}
             initialHost={importHostID} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} initialID={jobID} language={language} t={t} /> :

@@ -60,6 +60,7 @@ type Service struct {
 	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error)
 	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
 	verifyUbuntu       func(context.Context, string, string, string) (agent.UbuntuResult, error)
+	createPortGroup    func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -68,9 +69,10 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error),
 	cleanupISO func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error),
 	verifyUbuntu func(context.Context, string, string, string) (agent.UbuntuResult, error),
+	createPortGroup func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error),
 ) *Service {
 	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
-		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu}
+		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, createPortGroup: createPortGroup}
 }
 
 const (
@@ -78,6 +80,7 @@ const (
 	CreateVMWithMedia  = "vm.create-with-media"
 	DownloadISO        = "iso.download"
 	FinishInstallation = "vm.finish-installation"
+	CreatePortGroup    = "network.portgroup.create"
 )
 
 const columns = `id::text,organization_id::text,actor_id::text,host_id::text,kind,request,status,result,progress,error_code,

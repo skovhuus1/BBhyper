@@ -875,8 +875,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokal værtsfunktion til afprøvning i KVM.",
-      "validationEvidence": [],
+      "testStatus": "Lokal switch verificeret med tre KVM-gæster. Distribution på tværs af værter afventer.",
+      "validationEvidence": [
+        "CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Open vSwitch på kompatible noder og tilgængelige uplinks",
       "acceptanceCriteria": [
@@ -903,8 +905,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokale VLAN-accessporte til afprøvning i KVM.",
-      "validationEvidence": [],
+      "testStatus": "Lokal VLAN-isolation verificeret i KVM. VXLAN og EVPN afventer.",
+      "validationEvidence": [
+        "CI 46553399088 viste to Linux-gæster med trafik på VLAN 203 og isolation mod en gæst på VLAN 204 før og efter genstart."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "OVS og FRRouting med kompatibelt undernet, VTEP og EVPN",
       "acceptanceCriteria": [

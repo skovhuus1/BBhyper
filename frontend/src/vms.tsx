@@ -300,6 +300,7 @@ function jobState(job: Job) {
 }
 
 function jobLabel(job: Job, t: Translate) {
+  if (job.kind === "network.portgroup.create") return t("Opret portgruppe", "Create port group");
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
@@ -363,9 +364,13 @@ export function Jobs({ hosts, initialID, language, t }: {
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
         <header className="section-heading"><h2>{detail.request.name}</h2></header>
-        {detail.kind !== "iso.download" && detail.result && <dl className="properties">
+        {detail.kind !== "iso.download" && detail.kind !== "network.portgroup.create" && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
+        </dl>}
+        {detail.kind === "network.portgroup.create" && <dl className="properties">
+          <dt>{t("Virtuel switch", "Virtual switch")}</dt><dd>{detail.request.switch}</dd>
+          <dt>VLAN</dt><dd>{detail.request.vlan}</dd>
         </dl>}
         {detail.kind === "iso.download" && <ISOProgress job={detail} t={t} language={language} />}
         {detail.kind === "vm.create-with-media" && <ISOProgress job={{

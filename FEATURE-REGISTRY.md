@@ -96,13 +96,14 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.
 
 - Implementering — In development
-- Test — Ubuntu-profil, webflow, sikker opbevaring og genoptagelse af installationsjob afprøvet. Den første KVM-prøve nåede Ubuntu-login.
+- Test — Ubuntu Autoinstall verificeret i KVM med værtsagent. VM-guide, krypteret profil og genoptagelse af installationsjob afprøvet med testagent.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kompatibelt image med cloud-init og understøttet datasource
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/7)
 - Verifikationsbevis — Chrome-prøve med management, PGlite og testagent genoptog installationsjobbet efter genstart af worker. Profilen forblev krypteret, gentagelser var idempotente, og oprydning blev først køsat ved testagentens verificerede kvittering.
-- Verifikationsbevis — Ubuntu 24.04.5 fra Canonicals signerede ISO nåede konsollogin fra QCOW2 med det angivne hostname. Den tidligere verifikationstjeneste sluttede, før konfigurationsfasen var færdig. Den seneste test kontrollerer rækkefølgen via systemd.
+- Verifikationsbevis — Commit 40ba3be installerede Ubuntu 24.04.5 fra Canonicals signerede ISO i KVM. Værtsagenten modtog begge kvitteringer, registrerede ISO-frigivelsen, bevarede bibliotekets ISO og verificerede gæsten efter genstart af VM-tjenesten.
+- Verifikationsbevis — Browserens fejlprøve simulerede en afvist kvittering fra den installerede gæst. Opgaven meldte fejl og køsatte ingen ISO-oprydning.
 
 **Acceptkriterier**
 

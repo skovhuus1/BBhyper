@@ -105,7 +105,15 @@ VALUES (:'image_id', 'ubuntu-24.04', jsonb_build_object(
 );
 SQL
 catalog_vm=5d109c94-f00c-4c85-8e27-23f50d752d5b
-printf '{"id":"%s","name":"CI catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":%s,"catalogImageId":"%s"}' \
+systemctl is-enabled --quiet openvswitch-switch.service
+systemctl is-active --quiet ovs-vswitchd.service
+test -c /dev/net/tun
+/usr/lib/bbhyper/bbhyper-compute network define --vlan 203 --name "Testnet"
+request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -X POST \
+    "$origin/api/v1/hosts/$host/refresh"
+request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-networks"
+grep -q '"vlan":203,"name":"Testnet"' "$temp/with-networks"
+printf '{"id":"%s","name":"CI catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":%s,"catalogImageId":"%s","networkVlan":203}' \
     "$catalog_vm" "$start" "$image_id" > "$temp/catalog-vm"
 create "$temp/catalog-vm" > "$temp/catalog-accepted"
 wait_job "$catalog_vm" "$temp/catalog-job"
@@ -113,7 +121,13 @@ grep -q "\"result\":{\"id\":\"$catalog_vm\",\"state\":\"$expected\"}" "$temp/cat
 grep -q '"reused":true' "$temp/catalog-job"
 grep -q '"policy":"TEMPORARY"' "$temp/catalog-job"
 grep -q '"isoTemporary": true' "/etc/bbhyper/vms/$catalog_vm.json"
+grep -q '"networkVlan": 203' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -q "\"isoSha256\": \"$digest\"" "/etc/bbhyper/vms/$catalog_vm.json"
+if [[ $start == true ]]; then
+    test "$(ovs-vsctl --timeout=3 list-ports bbhyper-sw0 | wc -l)" -eq 1
+    port=$(ovs-vsctl --timeout=3 list-ports bbhyper-sw0)
+    test "$(ovs-vsctl --timeout=3 get Port "$port" tag)" = 203
+fi
 if [[ -x $cache_probe ]]; then
     shared_vm=b3f2a9fb-b916-47a3-bd87-e9ea200d66a4
     printf '{"id":"%s","name":"CI second catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false,"catalogImageId":"%s"}' \

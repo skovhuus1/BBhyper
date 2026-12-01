@@ -31,7 +31,10 @@ func Available(ctx context.Context) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	_, err = ovs(ctx, "show")
+	if _, err := ovs(ctx, "show"); err != nil {
+		return false
+	}
+	_, err = run(ctx, "/usr/bin/ovs-appctl", "-t", "ovs-vswitchd", "version")
 	return err == nil
 }
 

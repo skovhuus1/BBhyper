@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -54,6 +55,62 @@ func TestNativeQEMU(t *testing.T) {
 		device.Close()
 		testQEMUMedia(t, "kvm")
 	})
+}
+
+func TestNativeGraphicalGuest(t *testing.T) {
+	image := os.Getenv("BBHYPER_TEST_GRAPHICAL_ISO")
+	if image == "" {
+		t.Skip("requires the Linux console probe guest ISO")
+	}
+	image, err := filepath.Abs(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	machine := Definition{Version: Version, ID: NewID(), Name: "Graphics probe", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, ISO: filepath.Base(image)}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	stopped := make(chan error, 1)
+	go func() { stopped <- launch(ctx, machine, dir, dir, filepath.Dir(image), "kvm") }()
+	defer func() {
+		cancel()
+		<-stopped
+	}()
+	dialer := net.Dialer{}
+	var serial net.Conn
+	for ctx.Err() == nil {
+		serial, err = dialer.DialContext(ctx, "unix", filepath.Join(dir, "serial.sock"))
+		if err == nil {
+			break
+		}
+		select {
+		case err := <-stopped:
+			stopped <- err
+			t.Fatalf("graphical probe exited before serial became available: %v", err)
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if serial == nil {
+		t.Fatal("graphical probe never opened its serial socket")
+	}
+	defer serial.Close()
+	stop := context.AfterFunc(ctx, func() { _ = serial.Close() })
+	defer stop()
+	var recent []string
+	scanner := bufio.NewScanner(io.LimitReader(serial, 4*1024*1024))
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.Contains(line, "BBHYPER_GRAPHICAL_VM_READY") {
+			verifyPrivateVNC(t, ctx, graphicalSocketForMonitor(filepath.Join(dir, "qmp.sock")))
+			t.Log("The Linux graphical probe booted with a keyboard and mouse.")
+			return
+		}
+		if len(recent) == 24 {
+			recent = recent[1:]
+		}
+		recent = append(recent, line)
+	}
+	t.Fatalf("graphical guest did not report both input devices: %v\n%s", scanner.Err(), strings.Join(recent, "\n"))
 }
 
 func testQEMUMedia(t *testing.T, acceleration string) {

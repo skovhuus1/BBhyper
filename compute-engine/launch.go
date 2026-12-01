@@ -151,6 +151,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-vnc", "unix:" + graphicalSocketForMonitor(socket),
 		"-device", "VGA",
 		"-device", "qemu-xhci,id=consoleusb",
+		"-device", "usb-kbd,bus=consoleusb.0",
 		"-device", "usb-tablet,bus=consoleusb.0",
 		"-blockdev", diskJSON, "-device", "virtio-blk-pci,drive=disk0,bootindex=" + diskIndex,
 	}

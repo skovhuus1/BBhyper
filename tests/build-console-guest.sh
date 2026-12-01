@@ -9,6 +9,8 @@ trap 'rm -fr -- "$temp"' EXIT
 root="$temp/initramfs"
 boot="$temp/iso/boot"
 mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys} "$boot/grub"
+mknod -m 0600 "$root/dev/console" c 5 1
+mknod -m 0666 "$root/dev/null" c 1 3
 install -m 0755 /usr/bin/busybox "$root/bin/busybox"
 cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
 
@@ -35,9 +37,13 @@ set -eu
 /bin/busybox mount -t proc proc /proc
 /bin/busybox mount -t sysfs sys /sys
 /bin/busybox mount -t devtmpfs dev /dev
+exec > /dev/ttyS0 2>&1
+printf 'BBHYPER_GRAPHICAL_VM_BOOT\n'
 . /etc/load-input
-printf '\nBBHyper graphical console test guest\n' > /dev/tty0
-exec /bin/check-input > /dev/ttyS0 2>&1
+if [ -c /dev/tty0 ]; then
+    printf '\nBBHyper graphical console test guest\n' > /dev/tty0
+fi
+exec /bin/check-input
 EOF
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
@@ -46,7 +52,7 @@ cat > "$boot/grub/grub.cfg" <<'EOF'
 set timeout=0
 set default=0
 menuentry "BBHyper guest console probe" {
-    linux /boot/vmlinuz rdinit=/init console=tty0 console=ttyS0,115200 panic=-1
+    linux /boot/vmlinuz rdinit=/init console=tty0 console=ttyS0,115200n8 earlycon=uart8250,io,0x3f8,115200n8 panic=-1
     initrd /boot/guest.img
 }
 EOF

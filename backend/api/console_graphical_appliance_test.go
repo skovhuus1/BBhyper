@@ -48,7 +48,8 @@ func TestInstalledGraphicalConsole(t *testing.T) {
 	ws := open(graphical)
 	stream := websocket.NetConn(ctx, ws, websocket.MessageBinary)
 	defer stream.Close()
-	width, height := initializeGraphicalProbe(t, stream)
+	vmID := base[strings.LastIndex(base, "/")+1:]
+	width, height := initializeGraphicalProbe(t, stream, vmID)
 	checkGraphicalFramebuffer(t, stream, width, height)
 
 	sendGraphicalInput(t, stream, []byte{4, 1, 0, 0, 0, 0, 0, 'a', 4, 0, 0, 0, 0, 0, 0, 'a'})
@@ -62,7 +63,7 @@ func TestInstalledGraphicalConsole(t *testing.T) {
 	readConsoleMarker(t, ctx, serial, "BBHYPER_GRAPHICAL_MOUSE_OK")
 }
 
-func initializeGraphicalProbe(t *testing.T, stream io.ReadWriter) (width, height uint16) {
+func initializeGraphicalProbe(t *testing.T, stream io.ReadWriter, vmID string) (width, height uint16) {
 	t.Helper()
 	if version := string(readGraphicalReply(t, stream, 12)); version != "RFB 003.008\n" {
 		t.Fatalf("unexpected QEMU RFB version %q", version)
@@ -83,7 +84,7 @@ func initializeGraphicalProbe(t *testing.T, stream io.ReadWriter) (width, height
 	if width == 0 || height == 0 || width > 4096 || height > 4096 || screen[4] != 32 || nameLength > 4096 {
 		t.Fatalf("invalid guest framebuffer: %dx%d, %d bpp", width, height, screen[4])
 	}
-	if name := string(readGraphicalReply(t, stream, int(nameLength))); !strings.Contains(name, "guest=") {
+	if name := string(readGraphicalReply(t, stream, int(nameLength))); !strings.Contains(name, vmID) {
 		t.Fatalf("unexpected QEMU console name %q", name)
 	}
 	return width, height

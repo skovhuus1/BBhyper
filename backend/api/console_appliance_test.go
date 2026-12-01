@@ -138,14 +138,14 @@ func readConsoleMarker(t *testing.T, ctx context.Context, ws *websocket.Conn, ma
 	for {
 		kind, data, err := ws.Read(ctx)
 		if err != nil || kind != websocket.MessageBinary {
-			t.Fatalf("no guest output for %q: %v", marker, err)
+			t.Fatalf("no guest output for %q: %v\nLast serial output: %q", marker, err, tail)
 		}
 		tail = append(tail, data...)
 		if bytes.Contains(tail, []byte(marker)) {
 			return
 		}
-		if len(tail) > len(marker) {
-			tail = append(tail[:0], tail[len(tail)-len(marker):]...)
+		if len(tail) > 2048 {
+			tail = append(tail[:0], tail[len(tail)-2048:]...)
 		}
 	}
 }

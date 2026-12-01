@@ -31,8 +31,8 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP,dst=/output" \
             --workdir /src --env CGO_ENABLED=0 \
             golang:1.27.4-bookworm sh -eu -c '
-              go build -o /output/bbhyper-compute ./backend/cmd/bbhyper-compute
-              go test -c -o /output/bbhyper-ubuntu-agent.test ./backend/agent
+              go build -buildvcs=false -o /output/bbhyper-compute ./backend/cmd/bbhyper-compute
+              go test -buildvcs=false -c -o /output/bbhyper-ubuntu-agent.test ./backend/agent
             '
       - name: Hent og verificér Ubuntu Server 24.04
         run: |

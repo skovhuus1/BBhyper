@@ -874,8 +874,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Lokal værtsfunktion til afprøvning i KVM.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Open vSwitch på kompatible noder og tilgængelige uplinks",
@@ -902,8 +902,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Lokale VLAN-accessporte til afprøvning i KVM.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "OVS og FRRouting med kompatibelt undernet, VTEP og EVPN",

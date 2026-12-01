@@ -48,6 +48,19 @@ Samme opgave henter eller genbruger den verificerede udgave, tilslutter ISO’en
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
 
+### Tilslut et lokalt gæstenetværk
+
+Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er som udgangspunkt **Frakoblet**. Værter med aktiv Open vSwitch tilbyder **Lokalt gæstenet · VLAN 1**. VM’ens detaljer viser portgruppen og VLAN-ID’et.
+
+En værtsadministrator kan tilføje flere navngivne segmenter fra BBHyper-værtens konsol og derefter opdatere værtsinventaret.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute network list
+sudo /usr/lib/bbhyper/bbhyper-compute network define --vlan 203 --name "Testnet"
+```
+
+Brug VLAN 2–4094 til egne portgrupper. To gæster på samme vært og portgruppe kan kommunikere over switchen. Tildel en IP-adresse i gæsten, eller tilslut en DHCP-server i den samme portgruppe. Trafikken er lokal på værten, og portgrupperne er adskilt. Denne switch har ingen fysiske uplinks eller internt routede forbindelser.
+
 ### Installér Ubuntu Server automatisk fra VM-guiden
 
 Vælg en Ubuntu Server 24.04 amd64-udgave fra kataloget på en vært med Autoinstall og KVM. Vælg **Installér Ubuntu automatisk**, og udfyld gæstens hostname, brugernavn og tidszone. Angiv en adgangskode på mindst 12 tegn eller offentlige SSH-nøgler. Installationen kræver mindst 3072 MiB RAM og 12 GiB disk og kører offline.

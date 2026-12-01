@@ -12,6 +12,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
 }) {
   const [hostID, setHostID] = useState(hosts[0]?.id ?? "");
   const [iso, setISO] = useState("");
+  const [networkVlan, setNetworkVlan] = useState(0);
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [keepISO, setKeepISO] = useState(false);
   const [start, setStart] = useState(false);
@@ -23,6 +24,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ id: string; hostId: string; request: VMRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
+  const portGroups = host?.capabilities.portGroups ?? [];
   const catalogAvailable = Boolean(host?.capabilities.catalogVM);
   const selectedImage = images.find(image => iso === "catalog:" + image.id);
   const ubuntuSupported = Boolean(host?.capabilities.ubuntuAutoinstall && selectedImage?.family === "ubuntu" &&
@@ -83,6 +85,10 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
       setError(new RequestError(404,"catalog_image_missing"));
       return;
     }
+    if (!pending.current && networkVlan !== 0 && !portGroups.some(group => group.vlan === networkVlan)) {
+      setError(new RequestError(409, "vm_network_missing"));
+      return;
+    }
     const form = new FormData(event.currentTarget);
     const profile = automatic && !pending.current ? {
       hostname: String(form.get("hostname") ?? "").trim(),
@@ -107,6 +113,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         iso: selectedImage ? undefined : iso || undefined,
         catalogImageId: selectedImage?.id,
         keepISO: selectedImage && keepISO ? true : undefined,
+        networkVlan: networkVlan || undefined,
         autoinstall: profile,
       },
     };
@@ -136,6 +143,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         <label>{t("Vært", "Host")}<select name="host" required value={hostID} onChange={event => {
           setHostID(event.target.value);
           chooseISO("");
+          setNetworkVlan(0);
         }}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
@@ -144,6 +152,14 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
         <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>
+        {(portGroups.length > 0 || networkVlan !== 0) && <label>{t("Lokalt gæstenetværk", "Local guest network")}
+          <select name="network-vlan" value={networkVlan} onChange={event => setNetworkVlan(Number(event.target.value))}>
+            <option value={0}>{t("Frakoblet", "Disconnected")}</option>
+            {portGroups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
+            {networkVlan !== 0 && !portGroups.some(group => group.vlan === networkVlan) &&
+              <option value={networkVlan} disabled>{t("Utilgængelig portgruppe", "Unavailable port group")} · VLAN {networkVlan}</option>}
+          </select>
+        </label>}
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={iso} onChange={event => chooseISO(event.target.value)}>
           <option value="">{t("Intet ISO", "No ISO")}</option>
           {host?.capabilities.isoMedia?.length ? <optgroup label={t("Lokale ISO-filer", "Local ISO files")}>
@@ -181,6 +197,11 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
       </div>
     </form>
   </section>;
+}
+
+export function portGroupLabel(group: { vlan: number; name: string }, t: Translate) {
+  const name = group.vlan === 1 ? t("Lokalt gæstenet", "Local guest network") : group.name;
+  return name + " · VLAN " + group.vlan;
 }
 
 export function FinishVMInstallation({ resource, csrf, t, onQueued }: {

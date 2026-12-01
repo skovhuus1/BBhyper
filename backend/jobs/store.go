@@ -99,9 +99,13 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 		if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
 			return err
 		}
+		var created bool
 		var err error
-		job, _, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
-		return err
+		job, created, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
+		if err != nil || !created {
+			return err
+		}
+		return requireVMNetwork(ctx, tx, hostID, request.NetworkVLAN)
 	})
 	return job, err
 }
@@ -114,6 +118,26 @@ func requireHost(ctx context.Context, tx pgx.Tx, org, host string) error {
 	}
 	if !exists {
 		return ErrNotFound
+	}
+	return nil
+}
+
+func requireVMNetwork(ctx context.Context, tx pgx.Tx, host string, vlan uint16) error {
+	if vlan == 0 {
+		return nil
+	}
+	var available, found bool
+	err := tx.QueryRow(ctx, `SELECT coalesce(jsonb_array_length(capabilities->'portGroups'),0) > 0,
+		capabilities @> jsonb_build_object('portGroups',jsonb_build_array(jsonb_build_object('vlan',$2::int)))
+		FROM host_connections WHERE id=$1`, host, int(vlan)).Scan(&available, &found)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return agent.VMError{Code: "vm_network_unavailable"}
+	}
+	if !found {
+		return agent.VMError{Code: "vm_network_missing"}
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/network-engine"
 )
 
 const ProtocolVersion = 1
@@ -18,16 +19,17 @@ type Runtime struct {
 }
 
 type Capabilities struct {
-	VMFinishInstallation bool     `json:"vmFinishInstallation,omitempty"`
-	UbuntuAutoinstall    bool     `json:"ubuntuAutoinstall,omitempty"`
-	CatalogVM            bool     `json:"catalogVM,omitempty"`
-	ISOImport            bool     `json:"isoImport,omitempty"`
-	VMCreate             bool     `json:"vmCreate,omitempty"`
-	ISOMedia             []string `json:"isoMedia,omitempty"`
-	KVMDevice            bool     `json:"kvmDevice"`
-	QEMU                 Runtime  `json:"qemu"`
-	LXC                  Runtime  `json:"lxc"`
-	Storage              Runtime  `json:"storage"`
+	VMFinishInstallation bool                `json:"vmFinishInstallation,omitempty"`
+	UbuntuAutoinstall    bool                `json:"ubuntuAutoinstall,omitempty"`
+	CatalogVM            bool                `json:"catalogVM,omitempty"`
+	ISOImport            bool                `json:"isoImport,omitempty"`
+	VMCreate             bool                `json:"vmCreate,omitempty"`
+	PortGroups           []network.PortGroup `json:"portGroups,omitempty"`
+	ISOMedia             []string            `json:"isoMedia,omitempty"`
+	KVMDevice            bool                `json:"kvmDevice"`
+	QEMU                 Runtime             `json:"qemu"`
+	LXC                  Runtime             `json:"lxc"`
+	Storage              Runtime             `json:"storage"`
 }
 
 type Resource struct {
@@ -47,6 +49,7 @@ type Resource struct {
 	InstallationFinished bool     `json:"installationFinished,omitempty"`
 	ISOCanPin            bool     `json:"isoCanPin,omitempty"`
 	UbuntuInstallPhase   string   `json:"ubuntuInstallPhase,omitempty"`
+	NetworkVLAN          uint16   `json:"networkVlan,omitempty"`
 }
 
 type Snapshot struct {
@@ -95,6 +98,17 @@ func (s Snapshot) Validate() error {
 	if len(s.Capabilities.ISOMedia) > 0 && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
+	if len(s.Capabilities.PortGroups) > network.MaxVLAN ||
+		(len(s.Capabilities.PortGroups) > 0 && !s.Capabilities.VMCreate) {
+		return ErrProtocol
+	}
+	groups := make(map[uint16]bool, len(s.Capabilities.PortGroups))
+	for _, group := range s.Capabilities.PortGroups {
+		if !group.Valid() || groups[group.VLAN] {
+			return ErrProtocol
+		}
+		groups[group.VLAN] = true
+	}
 	media := make(map[string]bool, len(s.Capabilities.ISOMedia))
 	for _, file := range s.Capabilities.ISOMedia {
 		if !compute.ValidMediaName(file) || media[file] {
@@ -119,6 +133,9 @@ func (s Snapshot) Validate() error {
 			(r.ISOSHA256 != "" && (r.ISO == "" || !compute.ValidMediaDigest(r.ISOSHA256))) ||
 			(r.ISOTemporary && r.ISOSHA256 == "") || (r.InstallationFinished && (r.Kind != "vm" || r.ISO != "")) ||
 			(r.ISOCanPin && (r.Kind != "vm" || !r.ISOTemporary || !s.Capabilities.VMFinishInstallation)) {
+			return ErrProtocol
+		}
+		if r.NetworkVLAN > network.MaxVLAN || (r.NetworkVLAN != 0 && r.Kind != "vm") {
 			return ErrProtocol
 		}
 		switch r.UbuntuInstallPhase {

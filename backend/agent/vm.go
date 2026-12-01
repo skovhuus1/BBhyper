@@ -9,6 +9,7 @@ import (
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/network-engine"
 )
 
 type VMRequest struct {
@@ -22,6 +23,7 @@ type VMRequest struct {
 	ISOCacheID    string                 `json:"isoCacheId,omitempty"`
 	Start         bool                   `json:"start"`
 	UbuntuProfile *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
+	NetworkVLAN   uint16                 `json:"networkVlan,omitempty"`
 }
 
 func (request VMRequest) Definition(id string) compute.Definition {
@@ -29,7 +31,7 @@ func (request VMRequest) Definition(id string) compute.Definition {
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
-		UbuntuAutoinstall: request.UbuntuProfile != nil,
+		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN,
 	}
 }
 
@@ -57,6 +59,14 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	}
 	if _, err := os.Stat(compute.QEMU); err != nil {
 		return VMResult{}, VMError{"compute_unavailable"}
+	}
+	if machine.NetworkVLAN != 0 {
+		if _, err := network.Group(network.GroupsDir, machine.NetworkVLAN); err != nil {
+			return VMResult{}, VMError{"vm_network_missing"}
+		}
+		if !network.Available(ctx) {
+			return VMResult{}, VMError{"vm_network_unavailable"}
+		}
 	}
 	_, total := hostMemory()
 	if machine.VCPUs > uint(runtime.NumCPU()) || (total != nil && machine.MemoryMiB > uint64(*total)>>20) {

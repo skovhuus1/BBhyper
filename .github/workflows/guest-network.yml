@@ -1,0 +1,65 @@
+name: Lokalt KVM-gæstenetværk
+
+on:
+  push:
+    branches: [main, development]
+    paths:
+      - '.github/workflows/guest-network.yml'
+      - 'tests/build-network-guest.sh'
+      - 'backend/agent/**'
+      - 'backend/cmd/bbhyper-compute/**'
+      - 'compute-engine/**'
+      - 'network-engine/**'
+      - 'host-os/rootfs/etc/systemd/system/bbhyper-vm@.service'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guest-vlan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Byg native netværkstest
+        run: |
+          docker run --rm \
+            --mount "type=bind,src=$PWD,dst=/src,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP,dst=/output" \
+            --workdir /src --env CGO_ENABLED=0 \
+            golang:1.27.4-bookworm sh -eu -c '
+              go build -buildvcs=false -o /output/bbhyper-compute ./backend/cmd/bbhyper-compute
+              go test -buildvcs=false -c -o /output/bbhyper-network-agent.test ./backend/agent
+            '
+      - name: Klargør Open vSwitch og testgæster
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            busybox-static cpio grub-pc-bin iproute2 openvswitch-switch qemu-system-x86 qemu-utils xorriso zstd
+          sudo modprobe tun
+          sudo systemctl start openvswitch-switch.service
+          sudo test -c /dev/kvm
+          sudo install -d -m 0755 /usr/lib/bbhyper /etc/bbhyper/vms /etc/bbhyper/networks /var/lib/bbhyper/content/iso
+          sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
+          sudo install -m 0644 host-os/rootfs/etc/systemd/system/bbhyper-vm@.service /etc/systemd/system/bbhyper-vm@.service
+          sudo systemctl daemon-reload
+          sudo /usr/lib/bbhyper/bbhyper-compute network define --vlan 203 --name "Test A"
+          sudo /usr/lib/bbhyper/bbhyper-compute network define --vlan 204 --name "Test B"
+          bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-isolated.iso" 10.76.0.4
+          bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-peer.iso" 10.76.0.3
+          bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-source.iso" 10.76.0.2 10.76.0.3 10.76.0.4
+          sudo install -m 0644 "$RUNNER_TEMP"/probe-*.iso /var/lib/bbhyper/content/iso/
+      - name: Kontrollér VLAN-trafik, isolation og genstart
+        run: |
+          sudo env BBHYPER_TEST_GUEST_NETWORK=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
+            -test.v -test.run '^TestNativeGuestNetwork$' -test.timeout 6m
+      - name: Vis switchdiagnostik
+        if: failure()
+        run: |
+          sudo ovs-vsctl show
+          sudo journalctl --no-pager -u openvswitch-switch.service -u ovs-vswitchd.service -n 70

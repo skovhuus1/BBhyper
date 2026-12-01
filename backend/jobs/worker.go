@@ -217,6 +217,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		switch input.Code {
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
 			"vm_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
+			"vm_network_missing", "vm_network_unavailable",
 			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable", "vm_autoinstall_pending":
 			return input.Code, false
 		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",

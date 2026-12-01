@@ -8,6 +8,7 @@ BBHyper kører som en Debian Stable-baseret appliance. Samme image installeres p
 |---|---|---|
 | Debian-appliance | `host-os`, `iso-builder`, `installer` | Debian-pakker i et hybridimage, installationsforløb, systemd-services og lokal konsol |
 | Compute | `compute-engine`, `backend/cmd/bbhyper-compute` | Versionerede VM-definitioner, kontrolleret QCOW2-oprettelse, QEMU-launch og QMP på afgrænset UNIX-socket |
+| Lokalt gæstenetværk | `network-engine` | Lokale VLAN-portgrupper, TAP-enheder og portlivscyklus i Open vSwitch |
 | Nodeagent | `backend/agent` | Værts-, QMP-, LXC- og lagerobservationer over mTLS |
 | Management | `backend/api`, `backend/auth`, `backend/inventory` | REST, opstart af første administrator, sessions, rettigheder og overvågning |
 | Releaseintegritet | `update-engine`, `backend/cmd/bbhyper-release` | Versionsformat, Ed25519-manifest og offline-verifikation af releasefiler |
@@ -19,6 +20,8 @@ QEMU-processer har en systemd-enhed pr. VM samt individuelle data- og runtime-ma
 Gæstens serielle konsol bruger en særskilt UNIX-socket i samme private runtime-mappe. QEMU åbner konsollen lokalt, og gæsten kan starte, før nogen forbinder sig.
 
 VM-oprettelse bruger samme UUID for operation og VM. Management gemmer job, aktør, vært, input og statusovergange i PostgreSQL. Arbejdere anvender tidsbegrænsede leases, og agenten accepterer gentagelser med samme definition via mTLS. Den afviser genbrug af UUID’et med en anden definition. Ved udløbne forsøg med uafklaret resultat markeres jobbet til manuel kontrol.
+
+Agenten annoncerer værtslokale portgrupper i inventaret, når Open vSwitch og TUN er tilgængelige. Management kontrollerer valget, før en opgave køsættes. Værten kontrollerer portgruppen igen, og VLAN’et gemmes i VM-definitionen. Systemd opretter og fjerner en TAP ved start og stop, og et fast hjælpeprogram kontrollerer BBHyper-ejerskab og tildeler TAP-enheden til VM’ens dynamiske bruger. QEMU åbner den eksisterende TAP som en VirtIO-enhed. Porten kører i access-tilstand på den dedikerede switch `bbhyper-sw0`. [Open vSwitch VLAN](https://docs.openvswitch.org/en/latest/faq/vlan/)
 
 Manuelle ISO-downloads kører som selvstændige job gennem samme motor. Den offentlige opgavehistorik viser kildens vært, og den fulde URL opbevares krypteret. Destinationsagenten henter data direkte over HTTPS og sender status til management over mTLS. Agenten reserverer 256 MiB ledig plads på ISO-lageret, validerer mediets format og kontrollerer en eventuelt oplyst SHA256. Delvist hentede filer ligger skjult, og fuldførte filer publiceres uden at overskrive eksisterende medier.
 

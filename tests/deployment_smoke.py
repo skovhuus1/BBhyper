@@ -132,6 +132,8 @@ if args.expect_local_node:
         path = "/api/v1/hosts/" + node["id"] + "/vms"
         request(path, 403, body=vm)
         csrf = session["csrfToken"]
+        missing_network, _ = request(path, 409, csrf=csrf, body={**vm, "networkVlan": 1})
+        assert missing_network["code"] == "vm_network_unavailable", missing_network
         queued, headers = request(path, 202, csrf=csrf, body=vm)
         location = "/api/v1/jobs/" + vm["id"]
         assert queued["id"] == vm["id"] and headers["Location"] == location

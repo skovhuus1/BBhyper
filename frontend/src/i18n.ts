@@ -29,6 +29,8 @@ export function errorText(error: unknown, t: Translate) {
     case "compute_unavailable": return t("Den valgte vært understøtter ikke VM-oprettelse endnu.", "The selected host does not support VM creation yet.");
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
     case "vm_iso_missing": return t("ISO’en er ikke længere tilgængelig på værten.", "The ISO is no longer available on the host.");
+    case "vm_network_missing": return t("Den valgte portgruppe findes ikke længere på værten.", "The selected port group is no longer defined on the host.");
+    case "vm_network_unavailable": return t("Gæstenetværket er midlertidigt utilgængeligt på værten.", "Guest networking is temporarily unavailable on the host.");
     case "invalid_installation": return t("Kontrollér VM’ens ISO, og bekræft at installationen er færdig.", "Check the VM’s ISO and confirm the installation is complete.");
     case "vm_not_found": return t("VM’en blev ikke fundet på værten.", "The VM was not found on the host.");
     case "vm_iso_changed": return t("VM’ens installationsmedie er ændret. Opdatér inventaret.", "The VM’s installation medium has changed. Refresh the inventory.");

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/network-engine"
 )
 
 type Linux struct {
@@ -64,6 +65,9 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.CatalogVM = result.Capabilities.VMCreate && result.Capabilities.ISOImport
 	if qemu.runtime.Available {
 		result.Capabilities.ISOMedia = listISOMedia()
+		if network.Available(ctx) {
+			result.Capabilities.PortGroups, _ = network.Groups(network.GroupsDir)
+		}
 	}
 	result.Resources = append(result.Resources, qemu.resources...)
 	result.Resources = append(result.Resources, lxc.resources...)
@@ -141,6 +145,7 @@ func readQEMU(ctx context.Context, hostname string) observations {
 			InstallationFinished: machine.FinishedInstallation.Name != "",
 			ISOCanPin:            machine.ISOCacheID != "",
 			UbuntuInstallPhase:   ubuntuPhase,
+			NetworkVLAN:          machine.NetworkVLAN,
 		})
 	}
 	return result

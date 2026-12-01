@@ -6,6 +6,7 @@ iproute2
 iputils-ping
 lxc
 nginx
+openvswitch-switch
 openssl
 postgresql-17
 qemu-system-x86

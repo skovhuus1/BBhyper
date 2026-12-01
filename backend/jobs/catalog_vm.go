@@ -72,6 +72,11 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 		if err != nil {
 			return err
 		}
+		if created {
+			if err := requireVMNetwork(ctx, tx, host, vm.NetworkVLAN); err != nil {
+				return err
+			}
+		}
 		if profile != nil {
 			if created {
 				var supported bool

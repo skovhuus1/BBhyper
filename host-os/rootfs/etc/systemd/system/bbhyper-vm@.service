@@ -2,7 +2,7 @@
 Description=BBHyper virtual machine %i
 AssertPathExists=/dev/kvm
 AssertPathExists=/etc/bbhyper/vms/%i.json
-After=local-fs.target
+After=local-fs.target openvswitch-switch.service
 
 [Service]
 Type=simple
@@ -14,7 +14,9 @@ RuntimeDirectory=bbhyper-guest-%i
 RuntimeDirectoryMode=0700
 UMask=0077
 LoadCredential=bbhyper-ubuntu-autoinstall:bbhyper-ubuntu-%i
+ExecStartPre=+/usr/lib/bbhyper/bbhyper-compute network-up %i
 ExecStart=/usr/lib/bbhyper/bbhyper-compute run %i
+ExecStopPost=+/usr/lib/bbhyper/bbhyper-compute network-down %i
 ProtectHome=yes
 ProtectSystem=strict
 ProtectKernelTunables=yes
@@ -25,3 +27,4 @@ NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX
 DevicePolicy=closed
 DeviceAllow=/dev/kvm rw
+DeviceAllow=/dev/net/tun rw

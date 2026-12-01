@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"unicode"
+
+	"virtualization-platform/network-engine"
 )
 
 const (
@@ -36,6 +38,7 @@ type Definition struct {
 	ISOCacheID           string        `json:"isoCacheId,omitempty"`
 	FinishedCacheID      string        `json:"finishedCacheId,omitempty"`
 	UbuntuAutoinstall    bool          `json:"ubuntuAutoinstall,omitempty"`
+	NetworkVLAN          uint16        `json:"networkVlan,omitempty"`
 }
 
 type ISOAttachment struct {
@@ -83,6 +86,9 @@ func (d Definition) Validate() error {
 	if d.VCPUs == 0 || d.MemoryMiB == 0 || d.MemoryMiB > math.MaxInt64>>20 ||
 		d.DiskGiB == 0 || d.DiskGiB > math.MaxInt64>>30 {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
+	}
+	if d.NetworkVLAN > network.MaxVLAN {
+		return errors.New("invalid VM network VLAN")
 	}
 	attachment := d.AttachedISO()
 	if attachment != (ISOAttachment{}) && !attachment.Valid() {

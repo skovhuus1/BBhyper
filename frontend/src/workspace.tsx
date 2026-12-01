@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
-import { CreateVM, FinishVMInstallation, Jobs } from "./vms";
+import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 
 type View = "overview" | "hosts" | "media" | "jobs" | "requirements";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
@@ -432,6 +432,9 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     <p className="empty">{t("Vælg en ressource i inventaret.", "Choose a resource in the inventory.")}</p>
   </aside>;
   const units = (bytes: number) => new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 }).format(bytes / 2 ** 30) + " GiB";
+  const portGroup = host?.capabilities.portGroups?.find(group => group.vlan === resource.networkVlan);
+  const networkLabel = portGroup ? portGroupLabel(portGroup, t) :
+    resource.networkVlan ? "VLAN " + resource.networkVlan : t("Frakoblet", "Disconnected");
   const ubuntuPhases: Record<string, [string, string]> = {
     ready: ["Klar", "Ready"],
     installing: ["Installerer Ubuntu", "Installing Ubuntu"],
@@ -456,6 +459,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
+      {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}
       {resource.installationFinished && !resource.ubuntuInstallPhase && <><dt>{t("Installation", "Installation")}</dt>
         <dd>{t("Bekræftet af administrator", "Confirmed by administrator")}</dd></>}
       {resource.ubuntuInstallPhase && <><dt>Ubuntu Autoinstall</dt>

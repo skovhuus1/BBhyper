@@ -5,6 +5,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY backend ./backend
 COPY compute-engine ./compute-engine
+COPY network-engine ./network-engine
 COPY update-engine ./update-engine
 COPY migrations ./migrations
 COPY docs/specifikation.md ./docs/specifikation.md

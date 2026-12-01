@@ -27,6 +27,7 @@ export interface Host {
     isoImport?: boolean;
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
+    portGroups?: { vlan: number; name: string }[];
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
@@ -56,6 +57,7 @@ export interface Resource {
   isoTemporary?: boolean;
   isoCanPin?: boolean;
   ubuntuInstallPhase?: string;
+  networkVlan?: number;
   installationFinished?: boolean;
 }
 
@@ -72,6 +74,7 @@ export interface VMRequest {
   iso?: string;
   catalogImageId?: string;
   keepISO?: boolean;
+  networkVlan?: number;
   autoinstall?: { hostname: string; username: string; timezone?: string; password?: string; sshKeys?: string[] };
   start: boolean;
 }

@@ -473,8 +473,8 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 
 Central administration af virtuelle switches, uplinks og portgrupper.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Lokal værtsfunktion til afprøvning i KVM.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -488,8 +488,8 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 
 VLAN, VXLAN og EVPN.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Lokale VLAN-accessporte til afprøvning i KVM.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
 - Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
 - Rolle — Network Administrator

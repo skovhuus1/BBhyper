@@ -16,6 +16,8 @@ Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer
 
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 
+**Opret VM** kan tilslutte et VirtIO-netkort til en lokal VLAN-portgruppe på værtens Open vSwitch. VM’ens detaljer viser det valgte VLAN. Lokal gæstetrafik bruger sit eget switchsegment, og gæsterne bruger statiske adresser eller en DHCP-tjeneste i segmentet. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

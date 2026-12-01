@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/network-engine"
 )
 
 func main() {
@@ -28,7 +29,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|list|start|status|ubuntu-status|pause|resume|shutdown> [VM ID]")
+		return errors.New("usage: bbhyper-compute <define|list|start|status|ubuntu-status|pause|resume|shutdown|network> [arguments]")
 	}
 	switch args[0] {
 	case "define":
@@ -40,12 +41,22 @@ func run(ctx context.Context, args []string) error {
 		flags.Uint64Var(&definition.DiskGiB, "disk", 20, "Virtual disk capacity in GiB")
 		flags.StringVar(&definition.ISO, "iso", "", "ISO filename in "+compute.MediaDir)
 		flags.StringVar(&definition.ISOSHA256, "iso-sha256", "", "Verified SHA256 of the installation ISO")
+		vlan := flags.Uint("network-vlan", 0, "Local port group VLAN (0 for disconnected)")
 		ubuntuProfile := flags.String("ubuntu-profile", "", "Private JSON profile for Ubuntu Server 24.04 Autoinstall")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
 		if flags.NArg() != 0 {
 			return errors.New("unexpected VM definition arguments")
+		}
+		if *vlan > network.MaxVLAN {
+			return errors.New("invalid VM network VLAN")
+		}
+		definition.NetworkVLAN = uint16(*vlan)
+		if definition.NetworkVLAN != 0 {
+			if _, err := network.Group(network.GroupsDir, definition.NetworkVLAN); err != nil {
+				return err
+			}
 		}
 		definition.UbuntuAutoinstall = *ubuntuProfile != ""
 		if err := definition.Validate(); err != nil {
@@ -76,7 +87,9 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(definitions)
-	case "start", "status", "ubuntu-status", "pause", "resume", "shutdown", "run":
+	case "network":
+		return manageNetworks(args[1:])
+	case "start", "status", "ubuntu-status", "pause", "resume", "shutdown", "run", "network-up", "network-down":
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("provide a valid VM identifier")
 		}
@@ -85,6 +98,16 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		switch args[0] {
+		case "network-up":
+			if definition.NetworkVLAN == 0 {
+				return nil
+			}
+			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, os.Getenv("RUNTIME_DIRECTORY"))
+		case "network-down":
+			if definition.NetworkVLAN == 0 {
+				return nil
+			}
+			return network.ReleasePort(ctx, definition.ID)
 		case "run":
 			return compute.Run(ctx, definition)
 		case "start":
@@ -110,4 +133,31 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return errors.New("unknown compute command")
 	}
+}
+
+func manageNetworks(args []string) error {
+	if len(args) == 1 && args[0] == "list" {
+		groups, err := network.Groups(network.GroupsDir)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(groups)
+	}
+	if len(args) == 0 || args[0] != "define" {
+		return errors.New("usage: bbhyper-compute network list | define --vlan N --name NAME")
+	}
+	flags := flag.NewFlagSet("network define", flag.ContinueOnError)
+	vlan := flags.Uint("vlan", 0, "Access VLAN for the port group")
+	name := flags.String("name", "", "Port group name")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *vlan > network.MaxVLAN {
+		return errors.New("provide a valid VLAN and port group name")
+	}
+	group := network.PortGroup{VLAN: uint16(*vlan), Name: *name}
+	if err := network.Define(network.GroupsDir, group); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(group)
 }

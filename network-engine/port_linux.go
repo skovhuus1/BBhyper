@@ -1,0 +1,227 @@
+package network
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	tunDevice = "/dev/net/tun"
+	switchKey = "external_ids:bbhyper-bridge"
+	portKey   = "external_ids:bbhyper-vm"
+	switchID  = "guest-v1"
+)
+
+var vmID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+func Available(ctx context.Context) bool {
+	info, err := os.Stat(tunDevice)
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_, err = ovs(ctx, "show")
+	return err == nil
+}
+
+func PreparePort(ctx context.Context, id string, vlan uint16, runtimeDir string) error {
+	if !vmID.MatchString(id) || runtimeDir != "/run/bbhyper-guest-"+id {
+		return errors.New("invalid VM runtime directory")
+	}
+	if _, err := Group(GroupsDir, vlan); err != nil {
+		return err
+	}
+	var directory unix.Stat_t
+	if err := unix.Lstat(runtimeDir, &directory); err != nil {
+		return err
+	}
+	if directory.Mode&unix.S_IFMT != unix.S_IFDIR || directory.Uid == 0 || directory.Uid == 65534 {
+		return errors.New("VM runtime directory has no dedicated user")
+	}
+	return withPortLock(ctx, func() error {
+		if err := ensureSwitch(ctx); err != nil {
+			return err
+		}
+		if err := releasePort(ctx, id); err != nil {
+			return err
+		}
+		return createPort(ctx, id, int(directory.Uid), vlan)
+	})
+}
+
+func ReleasePort(ctx context.Context, id string) error {
+	if !vmID.MatchString(id) {
+		return errors.New("invalid VM identifier")
+	}
+	return withPortLock(ctx, func() error { return releasePort(ctx, id) })
+}
+
+func withPortLock(ctx context.Context, work func() error) error {
+	file, err := os.OpenFile("/run/lock/bbhyper-ovs.lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			return work()
+		}
+		if !errors.Is(err, unix.EAGAIN) && !errors.Is(err, unix.EINTR) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func ensureSwitch(ctx context.Context) error {
+	_, err := ovs(ctx, "br-exists", Switch)
+	if err != nil {
+		var status *exec.ExitError
+		if !errors.As(err, &status) || status.ExitCode() != 2 {
+			return err
+		}
+		_, err = ovs(ctx, "--", "add-br", Switch, "--", "set", "Bridge", Switch, switchKey+"="+switchID, "fail_mode=standalone")
+		if err != nil {
+			return err
+		}
+	}
+	return checkSwitch(ctx)
+}
+
+func checkSwitch(ctx context.Context) error {
+	settings, err := ovs(ctx, "get", "Bridge", Switch, switchKey, "controller", "fail_mode")
+	if err != nil {
+		return err
+	}
+	fields := strings.Split(settings, "\n")
+	if len(fields) != 3 || strings.Trim(fields[0], `"`) != switchID ||
+		fields[1] != "[]" || strings.Trim(fields[2], `"`) != "standalone" {
+		return errors.New("the local virtual switch has incompatible ownership or settings")
+	}
+	return nil
+}
+
+func createPort(ctx context.Context, id string, uid int, vlan uint16) (result error) {
+	tap := TapName(id)
+	req, err := unix.NewIfreq(tap)
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(tunDevice, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	fd := int(file.Fd())
+	req.SetUint16(unix.IFF_TAP | unix.IFF_NO_PI | unix.IFF_TUN_EXCL)
+	if err := unix.IoctlIfreq(fd, unix.TUNSETIFF, req); err != nil {
+		return fmt.Errorf("create guest TAP: %w", err)
+	}
+	defer func() {
+		if result != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			result = errors.Join(result, removeOVSPort(cleanup, id, tap))
+		}
+	}()
+	if err := unix.IoctlSetInt(fd, unix.TUNSETOWNER, uid); err != nil {
+		return fmt.Errorf("assign guest TAP: %w", err)
+	}
+	if _, err := run(ctx, "/usr/sbin/ip", "link", "set", "dev", tap, "alias", "bbhyper:"+id, "up"); err != nil {
+		return err
+	}
+	if _, err := ovs(ctx, "--", "add-port", Switch, tap, "--", "set", "Port", tap,
+		"vlan_mode=access", "tag="+strconv.Itoa(int(vlan)), portKey+"="+id); err != nil {
+		return err
+	}
+	port, err := ovs(ctx, "get", "Interface", tap, "ofport")
+	if err != nil {
+		return err
+	}
+	if number, err := strconv.Atoi(port); err != nil || number <= 0 {
+		return errors.New("Open vSwitch did not activate the guest TAP")
+	}
+	if err := unix.IoctlSetInt(fd, unix.TUNSETPERSIST, 1); err != nil {
+		return fmt.Errorf("persist guest TAP: %w", err)
+	}
+	return nil
+}
+
+func releasePort(ctx context.Context, id string) error {
+	tap := TapName(id)
+	path := filepath.Join("/sys/class/net", tap, "ifalias")
+	alias, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err == nil && strings.TrimSpace(string(alias)) != "bbhyper:"+id {
+		return errors.New("the guest TAP name is already in use")
+	}
+	ovsErr := removeOVSPort(ctx, id, tap)
+	if err != nil {
+		return ovsErr
+	}
+	_, linkErr := run(ctx, "/usr/sbin/ip", "tuntap", "del", "dev", tap, "mode", "tap")
+	return errors.Join(ovsErr, linkErr)
+}
+
+func removeOVSPort(ctx context.Context, id, tap string) error {
+	owner, err := ovs(ctx, "--if-exists", "get", "Port", tap, portKey)
+	if err != nil || owner == "" {
+		return err
+	}
+	if owner != id && owner != strconv.Quote(id) {
+		return errors.New("the virtual switch port name is already in use")
+	}
+	bridge, err := ovs(ctx, "port-to-br", tap)
+	if err != nil {
+		return err
+	}
+	if bridge != Switch {
+		return errors.New("the guest TAP belongs to another virtual switch")
+	}
+	if err := checkSwitch(ctx); err != nil {
+		return err
+	}
+	_, err = ovs(ctx, "--if-exists", "del-port", Switch, tap)
+	return err
+}
+
+func ovs(ctx context.Context, args ...string) (string, error) {
+	return run(ctx, "/usr/bin/ovs-vsctl", append([]string{"--timeout=3"}, args...)...)
+}
+
+func run(ctx context.Context, executable string, args ...string) (string, error) {
+	command := exec.CommandContext(ctx, executable, args...)
+	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/usr/sbin:/bin:/sbin"}
+	output, err := command.CombinedOutput()
+	value := strings.TrimSpace(string(output))
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", fmt.Errorf("%s %s: %w: %s", filepath.Base(executable), args[0], err, value)
+	}
+	return value, nil
+}

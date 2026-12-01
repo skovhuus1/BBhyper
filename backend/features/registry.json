@@ -52,7 +52,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Native gæsteboot, overlevelse efter managementgenstart og ACPI-nedlukning er verificeret. VM-styring, redigering og sletning er afprøvet i Chrome med testagent. Samlet installeret strømprøve, redigering, sletning og Windows afventer.",
+      "testStatus": "Native gæsteboot, overlevelse efter managementgenstart, VM-strømstyring og redigering er afprøvet på installeret KVM. Sletning er afprøvet i Chrome og på Debian 13 med systemd. Den fulde installerede sletteprøve og Windows afventer.",
       "validationEvidence": [
         "CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.",
         "CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.",
@@ -61,7 +61,9 @@
         "TestVMPowerQueue verificerede genbrug af opgave-id samt afvisning af en anden organisation og konkurrerende handlinger. Værtsagentens kvitteringsprøve afviste genafsendelse af et reset med ukendt udfald.",
         "Den lokale redigeringsprøve gemte en ny VM-revision og afviste redigering af en kørende VM og fra en forældet revision. Chrome afprøvede navn, vCPU, RAM og portgruppe med testagent.",
         "CI 46578262464 observerede, at en KVM-gæst lukkede ned efter ACPI-signalet. En efterfølgende falsk crashalarm ved et planlagt systemd-stop standsede resten af prøven.",
-        "Chrome-prøven med testagent afprøvede begge diskvalg, navnebekræftelse og fjernelse fra inventaret med de relevante roller. Lokale værts- og databaseprøver afprøvede genoptagelse af samme diskvalg og blokering af konkurrerende arbejde."
+        "CI 46579935902 bestod de installerede strøm-, crashalarm- og redigeringsprøver. Kørslens grafiske testgæst meldte ikke klar.",
+        "Chrome-prøven med testagent afprøvede begge diskvalg, navnebekræftelse og fjernelse fra inventaret med de relevante roller. Lokale værts- og databaseprøver afprøvede genoptagelse af samme diskvalg og blokering af konkurrerende arbejde.",
+        "En disponibel Debian 13-maskine afprøvede Linux-agentens sletning under systemd-sandboxen. Én QCOW2-disk blev bevaret byte for byte, mens en separat testdisk blev fjernet efter SIGKILL af testtjenesten. Det permanente ISO-medie var uændret."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Linux-vært med KVM og QEMU samt understøttede gæstedrivere",
@@ -2562,11 +2564,12 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Seriel og grafisk konsol er afprøvet via HTTPS på installeret KVM. Bred browser- og operativsystemvalidering afventer.",
+      "testStatus": "Seriel og grafisk konsol er afprøvet via HTTPS på installeret KVM. En gentaget grafisk prøve afventer stabil klarmelding fra testgæsten. Bred browser- og operativsystemvalidering afventer.",
       "validationEvidence": [
         "CI 46564171348 verificerede serielt input og output, adgangskontrol og genforbindelse gennem installeret HTTPS-proxy, management og mTLS-agent på en KVM-gæst uden netkort.",
         "En lokal Chrome-prøve med PGlite og en RFB-testagent verificerede noVNC-billede, tastatur, museklik, Ctrl+Alt+Del, genforbindelse og journalføring.",
-        "CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput."
+        "CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput.",
+        "CI 46579935902 åbnede den installerede serielle konsol, men den grafiske gæsts klarmelding nåede ikke testens tidsfrist."
       ],
       "deliveryTrack": "Product",
       "compatibility": "QEMU-konsolkanal og understøttet browser",

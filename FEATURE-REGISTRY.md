@@ -24,7 +24,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 Native virtualisering af Windows og Linux.
 
 - Implementering — In development
-- Test — Native gæsteboot, overlevelse efter managementgenstart og ACPI-nedlukning er verificeret. VM-styring, redigering og sletning er afprøvet i Chrome med testagent. Samlet installeret strømprøve, redigering, sletning og Windows afventer.
+- Test — Native gæsteboot, overlevelse efter managementgenstart, VM-strømstyring og redigering er afprøvet på installeret KVM. Sletning er afprøvet i Chrome og på Debian 13 med systemd. Den fulde installerede sletteprøve og Windows afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
 - Rolle — Infrastructure Operator
@@ -36,7 +36,9 @@ Native virtualisering af Windows og Linux.
 - Verifikationsbevis — TestVMPowerQueue verificerede genbrug af opgave-id samt afvisning af en anden organisation og konkurrerende handlinger. Værtsagentens kvitteringsprøve afviste genafsendelse af et reset med ukendt udfald.
 - Verifikationsbevis — Den lokale redigeringsprøve gemte en ny VM-revision og afviste redigering af en kørende VM og fra en forældet revision. Chrome afprøvede navn, vCPU, RAM og portgruppe med testagent.
 - Verifikationsbevis — CI 46578262464 observerede, at en KVM-gæst lukkede ned efter ACPI-signalet. En efterfølgende falsk crashalarm ved et planlagt systemd-stop standsede resten af prøven.
+- Verifikationsbevis — CI 46579935902 bestod de installerede strøm-, crashalarm- og redigeringsprøver. Kørslens grafiske testgæst meldte ikke klar.
 - Verifikationsbevis — Chrome-prøven med testagent afprøvede begge diskvalg, navnebekræftelse og fjernelse fra inventaret med de relevante roller. Lokale værts- og databaseprøver afprøvede genoptagelse af samme diskvalg og blokering af konkurrerende arbejde.
+- Verifikationsbevis — En disponibel Debian 13-maskine afprøvede Linux-agentens sletning under systemd-sandboxen. Én QCOW2-disk blev bevaret byte for byte, mens en separat testdisk blev fjernet efter SIGKILL af testtjenesten. Det permanente ISO-medie var uændret.
 
 **Acceptkriterier**
 
@@ -1395,7 +1397,7 @@ Krypteret overførsel af VM-data.
 HTML5-konsol med tastatur og mus.
 
 - Implementering — In development
-- Test — Seriel og grafisk konsol er afprøvet via HTTPS på installeret KVM. Bred browser- og operativsystemvalidering afventer.
+- Test — Seriel og grafisk konsol er afprøvet via HTTPS på installeret KVM. En gentaget grafisk prøve afventer stabil klarmelding fra testgæsten. Bred browser- og operativsystemvalidering afventer.
 - Afhængigheder — inventory, authorization, monitoring, BBHyper Node Agent, noVNC, xterm.js
 - Kompatibilitet — QEMU-konsolkanal og understøttet browser
 - Rolle — Support Technician
@@ -1403,6 +1405,7 @@ HTML5-konsol med tastatur og mus.
 - Verifikationsbevis — CI 46564171348 verificerede serielt input og output, adgangskontrol og genforbindelse gennem installeret HTTPS-proxy, management og mTLS-agent på en KVM-gæst uden netkort.
 - Verifikationsbevis — En lokal Chrome-prøve med PGlite og en RFB-testagent verificerede noVNC-billede, tastatur, museklik, Ctrl+Alt+Del, genforbindelse og journalføring.
 - Verifikationsbevis — CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput.
+- Verifikationsbevis — CI 46579935902 åbnede den installerede serielle konsol, men den grafiske gæsts klarmelding nåede ikke testens tidsfrist.
 
 **Acceptkriterier**
 

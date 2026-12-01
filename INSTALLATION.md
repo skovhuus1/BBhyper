@@ -66,7 +66,9 @@ Placér det signerede pakkesæt fra buildværten i `/var/lib/bbhyper/node-depend
 
 Klargør først den signerede BBHyper-applikationspakke i nodens gemte kontrol. Åbn derefter **Installér Debian-afhængigheder**, vælg **Vis signeret pakkesæt**, og gennemgå manifest-id og pakkemål. Godkend installationen, og indtast SSH-adgangsoplysningerne. Management forbinder til det godkendte SSH-fingeraftryk, gentager nodekontrollen og sender de signerede arkiver. Noden kontrollerer hvert arkiv og afvikler APT mod den lokale kopi i et isoleret netværksnavnerum.
 
-Kvitteringen vises i den gemte rapport. Hvis forbindelsen afbrydes, åbn samme rapport og prøv samme manifest-id igen. En allerede modtaget kopi kan genbruges. Hvis pakken var under installation, forsøger værktøjet at færdigkonfigurere den tidligere transaktion.
+Kvitteringen vises i den gemte rapport. Når pakkesættet indeholder Debians standardkernel, viser kvitteringen den installerede og den kørende kernel på installationstidspunktet. Et kernelskift træder i kraft ved opstart med den installerede kernel.
+
+Hvis forbindelsen afbrydes, åbn samme rapport og prøv samme manifest-id igen. En allerede modtaget kopi kan genbruges. Hvis pakken var under installation, forsøger værktøjet at færdigkonfigurere den tidligere transaktion.
 
 ### Installér Debian-pakker manuelt
 

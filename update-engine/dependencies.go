@@ -37,10 +37,26 @@ type DependenciesManifest struct {
 }
 
 type DependencyInstallation struct {
-	ManifestID string   `json:"manifestId"`
-	Packages   []string `json:"packages"`
-	Simulated  bool     `json:"simulated"`
-	Resumed    bool     `json:"resumed"`
+	ManifestID string            `json:"manifestId"`
+	Packages   []string          `json:"packages"`
+	Simulated  bool              `json:"simulated"`
+	Resumed    bool              `json:"resumed"`
+	Kernel     *DependencyKernel `json:"kernel,omitempty"`
+}
+
+const DebianKernelPackage = "linux-image-amd64"
+
+var kernelRelease = regexp.MustCompile(`^[0-9][0-9A-Za-z.+_-]{0,126}$`)
+
+type DependencyKernel struct {
+	Running        string `json:"running"`
+	Installed      string `json:"installed"`
+	RebootRequired bool   `json:"rebootRequired"`
+}
+
+func (k DependencyKernel) Valid() bool {
+	return kernelRelease.MatchString(k.Running) && kernelRelease.MatchString(k.Installed) &&
+		strings.HasSuffix(k.Installed, "-amd64") && k.RebootRequired == (k.Running != k.Installed)
 }
 
 var debPackage = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,127}$`)

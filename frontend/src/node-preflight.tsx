@@ -292,10 +292,19 @@ function BootstrapDependencies({ report, canInstall, csrf, language, t, onInstal
     </form>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {!!report.dependencies?.length && <div className="table-wrap"><table>
-      <thead><tr><th scope="col">{t("Manifest-id", "Manifest ID")}</th><th scope="col">Status</th><th scope="col">{t("Tidspunkt", "Time")}</th></tr></thead>
+      <thead><tr><th scope="col">{t("Manifest-id", "Manifest ID")}</th><th scope="col">Status</th>
+        <th scope="col">{t("Kernel ved installation", "Kernel at installation")}</th><th scope="col">{t("Tidspunkt", "Time")}</th></tr></thead>
       <tbody>{report.dependencies.map(item => <tr key={item.manifestId}>
         <td className="mono digest">{item.manifestId}</td>
-        <td>{t("Installeret på noden", "Installed on the node")}</td><td>{date.format(new Date(item.installedAt))}</td>
+        <td>{t("Installeret på noden", "Installed on the node")}</td>
+        <td>{item.kernel ? <>
+          <span className="mono">{item.kernel.installed}</span>
+          {item.kernel.rebootRequired ? <>
+            <small>{t("Kørte", "Running")} <span className="mono">{item.kernel.running}</span></small>
+            <small>{t("Genstart var påkrævet for at skifte kernel", "A reboot was required to switch kernels")}</small>
+          </> : <small>{t("Kernel var allerede aktiv", "Kernel was already running")}</small>}
+        </> : "—"}</td>
+        <td>{date.format(new Date(item.installedAt))}</td>
       </tr>)}</tbody>
     </table></div>}
   </section>;

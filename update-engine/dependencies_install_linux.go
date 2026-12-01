@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -105,7 +106,16 @@ func InstallDebianDependencies(ctx context.Context, source *os.Root, expected st
 	if err := system.Remove(dependencyPolicy); err != nil {
 		return DependencyInstallation{}, err
 	}
-	return result, syncNodeSubdirectory(system, "usr/sbin")
+	if err := syncNodeSubdirectory(system, "usr/sbin"); err != nil {
+		return DependencyInstallation{}, err
+	}
+	if slices.Contains(manifest.Packages, DebianKernelPackage) {
+		result.Kernel, err = installedDependencyKernel(ctx, system)
+		if err != nil {
+			return DependencyInstallation{}, err
+		}
+	}
+	return result, nil
 }
 
 func writeDependencyAPTConfig(root *os.Root) (string, error) {

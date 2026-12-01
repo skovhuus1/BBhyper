@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Under udvikling
+
+- Nodekontrollen gemmer, hvilken Debian-kernel pakkesættet installerede, hvilken kernel der kørte, og om der skulle genstartes for at skifte kernel.
+
 ## 0.1.0-dev.82
 
 - Management kan sende et signeret Debian-pakkesæt direkte til en ny node over SSH. Noden verificerer og installerer pakkerne offline, og den gemte nodekontrol viser installationskvitteringen.

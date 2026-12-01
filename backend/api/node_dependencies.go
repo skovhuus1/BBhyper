@@ -13,11 +13,12 @@ import (
 )
 
 type nodeDependencyInstallation struct {
-	ManifestID  string    `json:"manifestId"`
-	Packages    []string  `json:"packages"`
-	InstalledAt time.Time `json:"installedAt"`
-	CacheReused bool      `json:"cacheReused"`
-	Resumed     bool      `json:"resumed"`
+	ManifestID  string                   `json:"manifestId"`
+	Packages    []string                 `json:"packages"`
+	InstalledAt time.Time                `json:"installedAt"`
+	CacheReused bool                     `json:"cacheReused"`
+	Resumed     bool                     `json:"resumed"`
+	Kernel      *update.DependencyKernel `json:"kernel,omitempty"`
 }
 
 func (s *Server) getNodeDependencyProfile(w http.ResponseWriter, r *http.Request) {
@@ -71,9 +72,9 @@ func (s *Server) installNodeDependencies(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var result nodeDependencyInstallation
-	err = s.db.QueryRow(ctx, `SELECT manifest_id,packages,installed_at,cache_reused,resumed FROM node_dependency_installations
+	err = s.db.QueryRow(ctx, `SELECT manifest_id,packages,installed_at,cache_reused,resumed,kernel FROM node_dependency_installations
 		WHERE preflight_id=$1 AND manifest_id=$2`, id, body.ManifestID).
-		Scan(&result.ManifestID, &result.Packages, &result.InstalledAt, &result.CacheReused, &result.Resumed)
+		Scan(&result.ManifestID, &result.Packages, &result.InstalledAt, &result.CacheReused, &result.Resumed, &result.Kernel)
 	if err == nil {
 		writeJSON(w, http.StatusOK, result)
 		return
@@ -104,16 +105,16 @@ func (s *Server) installNodeDependencies(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	result = nodeDependencyInstallation{ManifestID: outcome.Receipt.ManifestID, Packages: outcome.Receipt.Packages,
-		CacheReused: outcome.Reused, Resumed: outcome.Receipt.Resumed}
+		CacheReused: outcome.Reused, Resumed: outcome.Receipt.Resumed, Kernel: outcome.Receipt.Kernel}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO node_dependency_installations (preflight_id,manifest_id,actor_id,packages,cache_reused,resumed)
-			VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, id, result.ManifestID, user.ID, result.Packages, result.CacheReused, result.Resumed)
+		tag, err := tx.Exec(ctx, `INSERT INTO node_dependency_installations (preflight_id,manifest_id,actor_id,packages,cache_reused,resumed,kernel)
+			VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, id, result.ManifestID, user.ID, result.Packages, result.CacheReused, result.Resumed, result.Kernel)
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT packages,installed_at,cache_reused,resumed FROM node_dependency_installations
+		if err := tx.QueryRow(ctx, `SELECT packages,installed_at,cache_reused,resumed,kernel FROM node_dependency_installations
 			WHERE preflight_id=$1 AND manifest_id=$2`, id, result.ManifestID).
-			Scan(&result.Packages, &result.InstalledAt, &result.CacheReused, &result.Resumed); err != nil {
+			Scan(&result.Packages, &result.InstalledAt, &result.CacheReused, &result.Resumed, &result.Kernel); err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
@@ -131,14 +132,14 @@ func (s *Server) installNodeDependencies(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) readNodeDependencyInstallations(ctx context.Context, organization, preflight string) ([]nodeDependencyInstallation, error) {
-	rows, err := s.db.Query(ctx, `SELECT d.manifest_id,d.packages,d.installed_at,d.cache_reused,d.resumed FROM node_dependency_installations d
+	rows, err := s.db.Query(ctx, `SELECT d.manifest_id,d.packages,d.installed_at,d.cache_reused,d.resumed,d.kernel FROM node_dependency_installations d
 		JOIN node_preflights p ON p.id=d.preflight_id WHERE p.organization_id=$1 AND p.id=$2 ORDER BY d.installed_at DESC,d.manifest_id LIMIT 10`, organization, preflight)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (nodeDependencyInstallation, error) {
 		var result nodeDependencyInstallation
-		err := row.Scan(&result.ManifestID, &result.Packages, &result.InstalledAt, &result.CacheReused, &result.Resumed)
+		err := row.Scan(&result.ManifestID, &result.Packages, &result.InstalledAt, &result.CacheReused, &result.Resumed, &result.Kernel)
 		return result, err
 	})
 }

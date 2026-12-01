@@ -14,7 +14,7 @@ Med `bbhyper-release install-bootstrap` kan en ny Debian-node installere BBHyper
 
 Med `install-dependencies` kan en node installere kernel, virtualisering, netværk og øvrige Debian-pakker fra et signeret lokalt pakkesæt. Værktøjet bruger et isoleret netværksnavnerum og en midlertidig APT-konfiguration. [Byg og installér Debians offlinepakker](INSTALLATION.md#byg-og-installér-debians-offlinepakker)
 
-Med et signeret Debian-pakkesæt på management kan en administrator gennemgå profilen i **Værtstilslutning**. Management sender sættet direkte til noden over SSH. Noden verificerer og installerer pakkerne lokalt, og panelet gemmer kvitteringen. [Installér Debian-pakker via management](INSTALLATION.md#installér-debian-pakker-via-management)
+Med et signeret Debian-pakkesæt på management kan en administrator gennemgå profilen i **Værtstilslutning**. Management sender sættet direkte til noden over SSH. Noden verificerer og installerer pakkerne lokalt, og panelet gemmer kvitteringen. Hvis pakkesættet indeholder standardkernelen, viser kvitteringen den installerede kernel og eventuelt behov for genstart. [Installér Debian-pakker via management](INSTALLATION.md#installér-debian-pakker-via-management)
 
 Når Debian-pakkerne er installeret, kan en administrator aktivere en klargjort node fra **Værtstilslutning**. Noden opretter sin egen agentidentitet og starter værtsagenten. Management registrerer værten og placeringen i inventaret efter en vellykket mTLS-kontrol. [Aktivér og registrér noden](INSTALLATION.md#aktivér-og-registrér-noden)
 

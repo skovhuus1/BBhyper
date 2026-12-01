@@ -120,6 +120,10 @@ func sendDependencyBundle(ctx context.Context, client *ssh.Client, tool io.Reade
 		message.Receipt.ManifestID != bundle.Profile.ManifestID || !slices.Equal(message.Receipt.Packages, bundle.Profile.Packages) {
 		return update.DependencyBootstrapResponse{}, ErrDependenciesRejected
 	}
+	kernel := message.Receipt.Kernel
+	if slices.Contains(bundle.Profile.Packages, update.DebianKernelPackage) != (kernel != nil) || (kernel != nil && !kernel.Valid()) {
+		return update.DependencyBootstrapResponse{}, ErrDependenciesRejected
+	}
 	if _, err := reader.ReadByte(); err != io.EOF {
 		return update.DependencyBootstrapResponse{}, ErrDependenciesRejected
 	}

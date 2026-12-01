@@ -172,7 +172,7 @@ func parseControllerCertificate(data []byte) (*x509.Certificate, error) {
 }
 
 func checkNodePackages(ctx context.Context) error {
-	packages := []string{"systemd-sysv", "qemu-system-x86", "qemu-utils", "lxc", "openvswitch-switch", "linux-image-amd64"}
+	packages := []string{"systemd-sysv", "qemu-system-x86", "qemu-utils", "lxc", "openvswitch-switch", DebianKernelPackage}
 	output, err := exec.CommandContext(ctx, "/usr/bin/dpkg-query", append([]string{"-W", "-f=${db:Status-Abbrev}\n"}, packages...)...).Output()
 	if err != nil || strings.Count(string(output), "ii \n") != len(packages) {
 		return errors.New("install the node's Debian dependency profile before activation")

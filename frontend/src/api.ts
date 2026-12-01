@@ -437,6 +437,7 @@ export interface NodeDependencyInstallation {
   installedAt: string;
   cacheReused: boolean;
   resumed: boolean;
+  kernel?: { running: string; installed: string; rebootRequired: boolean };
 }
 
 export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob;

@@ -63,6 +63,12 @@ Genstart agenten, når kanal eller signeringsnøgler ændres. I **Opdateringer**
 
 Management sender cachepakken via nodens eksisterende mTLS-forbindelse. Noden verificerer signaturen, kanalen, versionsrækkefølgen og pakkens SHA-256 før den gemmes under `/var/lib/bbhyper/node-updates/<manifest-id>`. Leveringsopgaven viser kvitteringen. Et genforsøg kan genbruge en allerede verificeret kopi på noden. Leveringen fungerer med den lokale cache og kræver kun forbindelse mellem management og noden. Installationen har sit eget godkendelsestrin. [Offlineinstallation og gendannelse](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
 
+### Forhåndsvis og klargør på noden
+
+Vælg **Forhåndsvis på noden** ved en fuldført levering. Noden kontrollerer sin Debian-udgave, arkitektur, installerede version og den signerede pakke. **Nodeplaner** viser kompatibilitet, versioner, antal filændringer og navnene på konfigurationsfiler, der skal gennemgås. Konfigurationens indhold bliver på noden.
+
+Gennemgå planen, og vælg **Godkend og klargør plan**. Noden genberegner plan-id’et og gemmer pakken, kandidatfilerne og backup af de berørte filer i sin private transaktionsmappe. Hvis en berørt fil har ændret sig siden forhåndsvisningen, vælg **Forhåndsvis på noden** igen for at få en ny plan. **Klargjort** betyder, at backup og kandidatfiler er verificeret og ligger klar. Selve offlineinstallationen køres fra et separat vedligeholdelsesmiljø. [Offlineinstallation og gendannelse](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
+
 ## Første VM gennem webpanelet
 
 Åbn **Installationsmedier** og vælg udgaver fra **OS-katalog**. BBHyper finder kilde og SHA256 i udgiverens signerede liste. Markér flere udgaver for at hente dem samlet, og vælg destinationsvært og eventuel hastighedsgrænse. Kataloget finder amd64-udgaver af Ubuntu Server og Ubuntu Desktop for 22.04, 24.04 og 26.04 LTS samt Debian 13 Netinst. [Ubuntu ISO-verifikation](https://documentation.ubuntu.com/security/software-integrity/image-verification/) [Debian ISO-verifikation](https://www.debian.org/CD/verify)

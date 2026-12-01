@@ -326,6 +326,27 @@ interface UpdateJobFields extends JobBase {
 
 export type UpdateJob = (UpdateJobFields & { kind: "update.download" }) | (UpdateJobFields & { kind: "update.deliver" });
 
+export interface NodeUpdatePreview {
+  manifestId: string;
+  planId: string;
+  channel: UpdateChannel;
+  installedVersion: string;
+  version: string;
+  add: number;
+  replace: number;
+  keep: number;
+  reviewConfig: string[];
+  prepared: boolean;
+  reused: boolean;
+}
+
+interface NodeUpdateJobFields extends JobBase {
+  request: { channel: UpdateChannel; manifestId: string; sourceJobId: string; expectedPlan?: string };
+  result?: NodeUpdatePreview;
+}
+
+export type NodeUpdateJob = (NodeUpdateJobFields & { kind: "update.plan" }) | (NodeUpdateJobFields & { kind: "update.prepare" });
+
 export interface UpdateState {
   repository: string;
   installedVersion: string;
@@ -334,9 +355,10 @@ export interface UpdateState {
   issue?: string;
   downloads: UpdateJob[];
   distributions: UpdateJob[];
+  plans: NodeUpdateJob[];
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

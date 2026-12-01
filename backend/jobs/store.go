@@ -74,6 +74,7 @@ type Service struct {
 	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
 	deliverUpdate      func(context.Context, string, string, string, string) (update.StagedUpdate, error)
+	planUpdate         func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
 }
 
 type NativeWorkerOperations struct {
@@ -84,6 +85,7 @@ type NativeWorkerOperations struct {
 	ContainerJob   func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	DownloadUpdate func(context.Context, string, string) (*update.StagedUpdate, error)
 	DeliverUpdate  func(context.Context, string, string, string, string) (update.StagedUpdate, error)
+	PlanUpdate     func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -105,6 +107,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.containerJob = native[0].ContainerJob
 		s.downloadUpdate = native[0].DownloadUpdate
 		s.deliverUpdate = native[0].DeliverUpdate
+		s.planUpdate = native[0].PlanUpdate
 	}
 	return s
 }
@@ -224,12 +227,12 @@ func enqueue(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id, kind s
 }
 
 func (s *Service) List(ctx context.Context, organizationID string) ([]Job, error) {
-	return s.list(ctx, organizationID, "")
+	return s.list(ctx, organizationID)
 }
 
-func (s *Service) list(ctx context.Context, organizationID, kind string) ([]Job, error) {
+func (s *Service) list(ctx context.Context, organizationID string, kinds ...string) ([]Job, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM jobs
-		WHERE organization_id=$1 AND ($2='' OR kind=$2) ORDER BY created_at DESC,id LIMIT 30`, organizationID, kind)
+		WHERE organization_id=$1 AND ($2::text[] IS NULL OR kind=ANY($2)) ORDER BY created_at DESC,id LIMIT 30`, organizationID, kinds)
 	if err != nil {
 		return nil, err
 	}

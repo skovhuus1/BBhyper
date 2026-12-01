@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, RequestError, type Host, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
+import { api, RequestError, type Host, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
@@ -9,7 +9,7 @@ const channels: Record<UpdateChannel, [string, string]> = {
   development: ["Udvikling", "Development"],
 };
 
-function isPending(job: UpdateJob) {
+function isPending(job: UpdateJob | NodeUpdateJob) {
   return job.status === "queued" || job.status === "retrying";
 }
 
@@ -31,6 +31,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   const [offlineID, setOfflineID] = useState("");
   const [offlineChannel, setOfflineChannel] = useState<UpdateChannel>("stable");
   const deliveryRequest = useRef<{ key: string; jobId: string } | null>(null);
+  const planRequests = useRef(new Map<string, string>());
 
   useEffect(() => {
     let active = true;
@@ -69,11 +70,14 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
     setBusy(path);
     setActionError(null);
     try {
-      const job = await api<UpdateJob>(path, "POST", data, csrf);
-      const field = job.kind === "update.deliver" ? "distributions" : "downloads";
-      setSnapshot(current => current && {
-        ...current,
-        [field]: [job, ...(current[field] ?? []).filter(item => item.id !== job.id)].slice(0, 30),
+      const job = await api<UpdateJob | NodeUpdateJob>(path, "POST", data, csrf);
+      setSnapshot(current => {
+        if (!current) return current;
+        if (job.kind === "update.plan" || job.kind === "update.prepare") {
+          return { ...current, plans: [job, ...(current.plans ?? []).filter(item => item.id !== job.id)].slice(0, 30) };
+        }
+        const field = job.kind === "update.deliver" ? "distributions" : "downloads";
+        return { ...current, [field]: [job, ...(current[field] ?? []).filter(item => item.id !== job.id)].slice(0, 30) };
       });
       return true;
     } catch (error) {
@@ -104,6 +108,20 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
     if (await change("/updates/distribute", { hostId: deliveryHost, channel: deliveryChannel, manifestId, jobId: deliveryRequest.current.jobId })) {
       deliveryRequest.current = null;
     }
+  }
+
+  async function submitNodePlan(path: string) {
+    let jobId = planRequests.current.get(path);
+    if (!jobId) {
+      jobId = crypto.randomUUID();
+      planRequests.current.set(path, jobId);
+    }
+    if (await change(path, { jobId })) planRequests.current.delete(path);
+  }
+
+  function planUnavailable(sourceJobId: string, prepare: boolean) {
+    return !!snapshot?.plans?.some(job => job.request.sourceJobId === sourceJobId &&
+      (job.status === "running" || isPending(job) || (prepare && (job.status === "completed" || job.errorCode === "update_plan_changed"))));
   }
   return <>
     <header className="page-heading"><h1>{t("Opdateringscenter", "Update Center")}</h1></header>
@@ -212,6 +230,8 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
               {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
             <td><div className="update-controls">
               {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
+              {job.status === "completed" && <button type="button" className="secondary" disabled={!!busy || !snapshot.distributionReady || planUnavailable(job.id, false)}
+                onClick={() => void submitNodePlan("/updates/distributions/" + job.id + "/plan")}>{t("Forhåndsvis på noden", "Preview on node")}</button>}
               {isPending(job) && <button type="button" className="secondary" disabled={!!busy}
                 onClick={() => void change("/updates/distributions/" + job.id + "/cancel")}>{t("Annuller", "Cancel")}</button>}
               {["failed", "recovery_required", "canceled"].includes(job.status) && <button type="button" className="secondary"
@@ -220,6 +240,42 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
           </tr>)}</tbody>
         </table></div>}
       </section>
+      {!!snapshot?.plans?.length && <section className="surface">
+        <header className="section-heading"><h2>{t("Nodeplaner", "Node update plans")}</h2></header>
+        <div className="table-wrap"><table>
+          <thead><tr><th scope="col">{t("Node", "Node")}</th><th scope="col">{t("Versioner", "Versions")}</th>
+            <th scope="col">{t("Filændringer", "File changes")}</th><th scope="col">Status</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
+          <tbody>{snapshot.plans.map(job => {
+            const result = job.status === "completed" ? job.result : undefined;
+            const preparing = job.kind === "update.prepare";
+            const path = `/updates/${preparing ? "preparations" : "plans"}/${job.id}`;
+            return <tr key={job.id}>
+              <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
+              <td>{result ? `${result.installedVersion} → ${result.version}` : "—"}</td>
+              <td>{result && <>
+                <span>{result.add} {t("tilføjes", "added")} · {result.replace} {t("udskiftes", "replaced")} · {result.keep} {t("beholdes", "kept")}</span>
+                {!!result.reviewConfig.length && <details><summary>{t("Konfiguration til gennemgang", "Configuration to review")}</summary>
+                  <ul>{result.reviewConfig.map(file => <li className="mono" key={file}>{file}</li>)}</ul>
+                </details>}
+              </>}</td>
+              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{job.status === "completed" ?
+                (preparing ? t("Klargjort", "Prepared") : t("Kompatibel", "Compatible")) : stateText(job.status, t)}</span>
+                {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
+              <td><div className="update-controls">
+                {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
+                {!preparing && job.status === "completed" && result && <button type="button" className="primary"
+                  disabled={!!busy || !snapshot.distributionReady || planUnavailable(job.id, true)}
+                  onClick={() => void submitNodePlan(path + "/prepare")}>{t("Godkend og klargør plan", "Approve and prepare plan")}</button>}
+                {isPending(job) && <button type="button" className="secondary" disabled={!!busy}
+                  onClick={() => void change(path + "/cancel")}>{t("Annuller", "Cancel")}</button>}
+                {["failed", "recovery_required", "canceled"].includes(job.status) && job.errorCode !== "update_plan_changed" &&
+                  <button type="button" className="secondary" disabled={!!busy || !snapshot.distributionReady}
+                    onClick={() => void change(path + "/retry")}>{t("Prøv igen", "Retry")}</button>}
+              </div></td>
+            </tr>;
+          })}</tbody>
+        </table></div>
+      </section>}
       {hosts.length > 0 && <section className="surface">
         <header className="section-heading"><h2>{t("Agentversion pr. vært", "Agent version by host")}</h2></header>
         <div className="table-wrap"><table>

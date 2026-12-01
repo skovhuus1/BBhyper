@@ -330,6 +330,8 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "container.change") return containerActionName(job.request.action,t);
   if (job.kind === "update.download") return t("Hent opdatering", "Download update");
   if (job.kind === "update.deliver") return t("Send opdateringspakke", "Send update package");
+  if (job.kind === "update.plan") return t("Forhåndsvis nodeopdatering", "Preview node update");
+  if (job.kind === "update.prepare") return t("Klargør nodeopdatering", "Prepare node update");
   return t("VM-oprettelse", "VM creation");
 }
 
@@ -387,6 +389,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
     if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
+    if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
     if (job.kind === "vm.power") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
@@ -477,7 +480,17 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               detail.kind === "update.deliver" ? t("Modtaget og verificeret på noden", "Received and verified on the node") : t("Hentet og verificeret", "Downloaded and verified")}</dd>
           </>}
         </dl>}
-        {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
+        {(detail.kind === "update.plan" || detail.kind === "update.prepare") && <dl className="properties">
+          <dt>{t("Node", "Node")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd>
+          <dt>{t("Plan-id", "Plan ID")}</dt><dd className="mono digest">{detail.result?.planId || detail.request.expectedPlan || "—"}</dd>
+          {detail.status === "completed" && detail.result && <>
+            <dt>{t("Versioner", "Versions")}</dt><dd>{detail.result.installedVersion} → {detail.result.version}</dd>
+            <dt>{t("Konfiguration til gennemgang", "Configuration to review")}</dt>
+            <dd>{detail.result.reviewConfig.length ? detail.result.reviewConfig.join(", ") : "—"}</dd>
+            {detail.result.prepared && <><dt>{t("Backup", "Backup")}</dt><dd>{t("Klargjort på noden", "Prepared on the node")}</dd></>}
+          </>}
+        </dl>}
+        {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
           detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>

@@ -22,6 +22,8 @@ I **Opdateringer** kan en superadministrator se management- og agentversioner, v
 
 Management kan sende en signeret pakke fra sin cache til en valgt node via mTLS. Noden genverificerer pakken og returnerer en kvittering til opgavehistorikken. [Distribuér pakken til en node](INSTALLATION.md#distribuér-pakken-til-en-node)
 
+Efter levering kan Opdateringscenteret forhåndsvise kompatibilitet og systemfilændringer på noden. En særskilt godkendelse gemmer pakken, kandidatfilerne og backup på noden. Hvis filerne har ændret sig, kræver noden en ny plan. [Forhåndsvis og klargør på noden](INSTALLATION.md#forhåndsvis-og-klargør-på-noden)
+
 Det manuelle workflow **Udgiv signeret BBHyper** forbinder SemVer-tagget med den testede commit. Det bygger og tester ISO og opdateringspakke, signerer de godkendte filer og kontrollerer dem i GitHub Release-kladden før publicering. [Signering og udgivelse](CONTRIBUTING.md#publicér-en-signeret-release)
 
 `bbhyper-release fetch-iso` henter en valgt GitHub-udgivelse som én verificeret `BBHyper-amd64.iso`, også når udgivelsen er delt på grund af GitHubs filgrænse. [Hent og saml installations-ISO](CONTRIBUTING.md#saml-et-opdelt-installations-iso)

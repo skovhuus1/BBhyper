@@ -709,7 +709,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Distribution til en node via mTLS samt offline installation og gendannelse af systemfiler er verificeret. Opdatering af kørende noder og klyngeudrulning afventer.
+- Test — Distribution, forhåndsvisning og godkendt klargøring på én node via mTLS er verificeret. Offline installation og gendannelse er afprøvet. Opdatering af kørende noder og klyngeudrulning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator
@@ -722,6 +722,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — En ny offline Debian 13-prøve klargjorde alle 26 filer fra den signerede GitHub-pakke, kontrollerede private backups og bevarede nodens systemfiler. Klargøringen genbrugte den verificerede mappe og afviste en ændring i nginx-konfigurationen med uændret filstørrelse.
 - Verifikationsbevis — En Debian 13-VM uden netværkskort installerede de 26 signerede releasefiler på en disponibel systemrod og kontrollerede SHA-256 og filmetadata. Native prøver verificerede opstartsspærring med systemd, gendannelse efter afbrydelse og afvisning af ændrede kandidatfiler og lokale ændringer uden for planen.
 - Verifikationsbevis — Chrome og PGlite distribuerede den faktiske 0.1.0-dev.81-pakke fra en offline-import via mTLS. En afbrudt kvittering gav et genforsøg på samme node. Jobmotoren bekræftede SHA-256 i nodens cache uden en ny overførsel, og læserrollen og et kald uden CSRF blev afvist.
+- Verifikationsbevis — Chrome og PGlite forhåndsviste pakken på en separat Debian 13-node via mTLS. En filændring med samme størrelse gjorde forhåndsvisningen ugyldig. Efter en ny godkendelse matchede plan-id’et i opgavehistorikken den private backup for 26 filer. Debian kontrollerede backupens konfiguration samt den bevarede konfiguration og version i systemroden.
 
 **Acceptkriterier**
 

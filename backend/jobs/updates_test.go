@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
@@ -145,7 +146,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		if attempts == 1 {
 			return update.StagedUpdate{}, context.DeadlineExceeded
 		}
-		return update.StagedUpdate{ID: manifest, Reused: true}, nil
+		return update.StagedUpdate{ID: manifest, Reused: true, Manifest: update.Manifest{Channel: channel, Version: "0.2.0"}}, nil
 	}}
 	id := compute.NewID()
 	if _, err := service.SubmitUpdateDelivery(ctx, outside, host, id, request); !errors.Is(err, ErrNotFound) {
@@ -185,5 +186,75 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	must(err)
 	if len(owned) != 1 || owned[0].ID != id || len(foreign) != 0 {
 		t.Fatalf("unexpected scoped delivery history: %d / %d", len(owned), len(foreign))
+	}
+	planID := strings.Repeat("b", 64)
+	service.planUpdate = func(_ context.Context, org, destination, manifest string, input agent.UpdatePlanRequest) (update.NodePreview, error) {
+		if org != actor.OrganizationID || destination != host || manifest != request.ManifestID || input.Channel != request.Channel ||
+			(input.ExpectedPlan != "" && input.ExpectedPlan != planID) {
+			t.Fatal("node plan changed the previous job's pinned inputs")
+		}
+		return update.NodePreview{ManifestID: manifest, PlanID: planID, Channel: input.Channel, InstalledVersion: "0.1.0", Version: "0.2.0",
+			Add: 2, ReviewConfig: []string{"etc/bbhyper/nginx.conf"}, Prepared: input.ExpectedPlan != ""}, nil
+	}
+	previewID := compute.NewID()
+	prepareID := compute.NewID()
+	if _, err := service.SubmitUpdatePlan(ctx, outside, id, previewID, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("outside organization could preview a delivered release: %v", err)
+	}
+	if _, err := service.SubmitUpdatePlan(ctx, actor, id, prepareID, true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delivery alone could authorize preparation: %v", err)
+	}
+	for range 2 {
+		preview, err := service.SubmitUpdatePlan(ctx, actor, id, previewID, false)
+		must(err)
+		if preview.ID != previewID || preview.HostID != host || preview.Kind != PlanUpdate || preview.Status != "queued" {
+			t.Fatalf("unexpected preview job: %+v", preview)
+		}
+	}
+	if _, err := service.SubmitUpdatePlan(ctx, actor, previewID, prepareID, true); !errors.Is(err, ErrConflict) {
+		t.Fatalf("pending preview could authorize preparation: %v", err)
+	}
+	preview, lease, err := service.claim(ctx, PlanUpdate)
+	must(err)
+	must(service.execute(ctx, preview, lease))
+	if _, err := service.SubmitUpdatePlan(ctx, outside, previewID, prepareID, true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("outside organization could approve a completed plan: %v", err)
+	}
+	prepare, err := service.SubmitUpdatePlan(ctx, actor, previewID, prepareID, true)
+	must(err)
+	if prepare.ID != prepareID || prepare.HostID != host || prepare.Kind != PrepareUpdate {
+		t.Fatalf("unexpected preparation job: %+v", prepare)
+	}
+	prepare, lease, err = service.claim(ctx, PrepareUpdate)
+	must(err)
+	must(service.execute(ctx, prepare, lease))
+	var accepted string
+	must(db.QueryRow(ctx, `SELECT result->>'planId' FROM jobs WHERE id=$1 AND status='completed'`, prepareID).Scan(&accepted))
+	if accepted != planID {
+		t.Fatalf("the prepared plan changed: %s", accepted)
+	}
+	plans, err := service.UpdatePlans(ctx, actor.OrganizationID)
+	must(err)
+	all, err := service.List(ctx, actor.OrganizationID)
+	must(err)
+	if len(plans) != 2 || len(all) != 3 {
+		t.Fatalf("unexpected node plan history %d / %d", len(plans), len(all))
+	}
+	service.planUpdate = func(_ context.Context, _, _, _ string, input agent.UpdatePlanRequest) (update.NodePreview, error) {
+		if input.ExpectedPlan != planID {
+			t.Fatal("preparation did not use the approved plan")
+		}
+		return update.NodePreview{}, agent.VMError{Code: "update_plan_changed"}
+	}
+	staleID := compute.NewID()
+	_, err = service.SubmitUpdatePlan(ctx, actor, previewID, staleID, true)
+	must(err)
+	stale, lease, err := service.claim(ctx, PrepareUpdate)
+	must(err)
+	must(service.execute(ctx, stale, lease))
+	detail, err := service.Get(ctx, actor.OrganizationID, staleID)
+	must(err)
+	if detail.Status != "failed" || detail.ErrorCode != "update_plan_changed" || len(detail.Result) != 0 {
+		t.Fatalf("expected the stale approval error without a receipt: %+v", detail)
 	}
 }

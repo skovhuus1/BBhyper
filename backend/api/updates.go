@@ -20,6 +20,10 @@ func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/updates/jobs/{id}/{action}", s.changeUpdateDownload)
 	mux.HandleFunc("POST /api/v1/updates/distribute", s.submitUpdateDelivery)
 	mux.HandleFunc("POST /api/v1/updates/distributions/{id}/{action}", s.changeUpdateDelivery)
+	mux.HandleFunc("POST /api/v1/updates/distributions/{id}/plan", s.submitUpdatePlan(false))
+	mux.HandleFunc("POST /api/v1/updates/plans/{id}/prepare", s.submitUpdatePlan(true))
+	mux.HandleFunc("POST /api/v1/updates/plans/{id}/{action}", s.changeNodePlan(false))
+	mux.HandleFunc("POST /api/v1/updates/preparations/{id}/{action}", s.changeNodePlan(true))
 }
 
 func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
@@ -37,11 +41,17 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "read update delivery history", err)
 		return
 	}
+	plans, err := s.jobs.UpdatePlans(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read node update plans", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		updatecenter.Status
 		Downloads     []jobs.Job `json:"downloads"`
 		Distributions []jobs.Job `json:"distributions"`
-	}{s.updates.Status(), downloads, distributions})
+		Plans         []jobs.Job `json:"plans"`
+	}{s.updates.Status(), downloads, distributions, plans})
 }
 
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +143,38 @@ func (s *Server) changeUpdateDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.jobs.ChangeUpdateDelivery(r.Context(), user, r.PathValue("id"), action)
 	s.writeUpdateJob(w, job, err)
+}
+
+func (s *Server) submitUpdatePlan(prepare bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := s.authorize(w, r, manageUpdates)
+		if !ok {
+			return
+		}
+		var input struct {
+			JobID string `json:"jobId"`
+		}
+		if !decodeBody(w, r, &input, 4096) || !s.ensureUpdateDistribution(w) {
+			return
+		}
+		job, err := s.jobs.SubmitUpdatePlan(r.Context(), user, r.PathValue("id"), input.JobID, prepare)
+		s.writeUpdateJob(w, job, err)
+	}
+}
+
+func (s *Server) changeNodePlan(prepare bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := s.authorize(w, r, manageUpdates)
+		if !ok {
+			return
+		}
+		action := r.PathValue("action")
+		if action == "retry" && !s.ensureUpdateDistribution(w) {
+			return
+		}
+		job, err := s.jobs.ChangeUpdatePlan(r.Context(), user, r.PathValue("id"), action, prepare)
+		s.writeUpdateJob(w, job, err)
+	}
 }
 
 func (s *Server) ensureUpdateDistribution(w http.ResponseWriter) bool {

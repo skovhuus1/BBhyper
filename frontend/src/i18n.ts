@@ -41,6 +41,10 @@ export function errorText(error: unknown, t: Translate) {
     case "update_delivery_rejected": return t("Noden afviste pakken. Kontrollér kanal, installeret version og signeringsnøgle.", "The node rejected the package. Check its channel, installed version and signing key.");
     case "update_delivery_interrupted": return t("Leveringen blev afbrudt. Noden kontrollerer sin lokale kopi ved næste forsøg.", "Delivery was interrupted. The node checks its local copy on retry.");
     case "update_mtls_required": return t("Noden kræver en verificeret mTLS-forbindelse.", "The node requires a verified mTLS connection.");
+    case "update_node_cache_missing": return t("Pakken mangler på noden. Send den igen før forhåndsvisning.", "The package is missing on the node. Send it again before previewing.");
+    case "update_plan_changed": return t("En fil på noden er ændret. Lav en ny forhåndsvisning før godkendelse.", "A file on the node has changed. Create a fresh preview before approval.");
+    case "update_plan_rejected": return t("Noden kunne ikke verificere opdateringsplanen. Kontrollér Debian-udgave, kanal, version og pakke.", "The node could not verify the update plan. Check its Debian release, channel, version and package.");
+    case "update_plan_interrupted": return t("Arbejdet med nodeplanen blev afbrudt.", "The node plan operation was interrupted.");
     case "invalid_notification_settings": return t("Kontrollér alarmvisningen, vedligeholdelsesperioden eller kanalens indstillinger.", "Check the alert view, maintenance period or channel settings.");
     case "notification_not_found": return t("Alarmen eller indstillingen blev ikke fundet.", "The alert or setting was not found.");
     case "notification_name_in_use": return t("Der findes allerede en kanal med det navn.", "A channel already uses this name.");

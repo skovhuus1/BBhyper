@@ -18,6 +18,8 @@ import (
 
 const nodePlanFile = "plan.json"
 
+var ErrNodePlanChanged = errors.New("node update plan changed since approval")
+
 type PreparedNodeUpdate struct {
 	Plan   NodeUpdatePlan `json:"plan"`
 	Reused bool           `json:"reused"`
@@ -114,7 +116,7 @@ func prepareNodeFiles(ctx context.Context, store *os.Root, name string, source, 
 		return NodeUpdatePlan{}, err
 	}
 	if plan.PlanID != expectedPlan {
-		return NodeUpdatePlan{}, errors.New("node update plan changed since approval")
+		return NodeUpdatePlan{}, ErrNodePlanChanged
 	}
 	data, err := json.Marshal(plan)
 	if err != nil {

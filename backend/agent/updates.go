@@ -20,31 +20,50 @@ type UpdateReceiver struct {
 	cache  string
 	policy update.Policy
 	keys   []ed25519.PublicKey
+	paths  UpdateNodePaths
+	slot   chan struct{}
 }
 
-func NewUpdateReceiver(cache, installed, channel string, keys []ed25519.PublicKey) (*UpdateReceiver, error) {
+type UpdateNodePaths struct {
+	SystemRoot   string
+	Transactions string
+}
+
+func NewUpdateReceiver(cache, installed, channel string, keys []ed25519.PublicKey, override ...UpdateNodePaths) (*UpdateReceiver, error) {
 	if cache == "" || !update.ValidVersion(installed) || !update.ValidChannel(channel) || len(keys) == 0 {
 		return nil, errors.New("node update cache, version, channel and signing keys are required")
 	}
-	return &UpdateReceiver{cache: cache, policy: update.Policy{InstalledVersion: installed, Channel: channel}, keys: keys}, nil
+	paths := UpdateNodePaths{SystemRoot: "/", Transactions: "/var/lib/bbhyper/update-transactions"}
+	if len(override) != 0 {
+		paths = override[0]
+		if paths.SystemRoot == "" || paths.Transactions == "" {
+			return nil, errors.New("node system root and transaction directory are required")
+		}
+	}
+	return &UpdateReceiver{cache: cache, policy: update.Policy{InstalledVersion: installed, Channel: channel}, keys: keys,
+		paths: paths, slot: make(chan struct{}, 1)}, nil
+}
+
+func authorizeNodeUpdate(w http.ResponseWriter, r *http.Request, agentID string) bool {
+	switch {
+	case r.TLS == nil || len(r.TLS.VerifiedChains) == 0:
+		writeVM(w, http.StatusForbidden, VMError{"update_mtls_required"})
+	case r.Header.Get("X-BBHyper-Agent-ID") != agentID || len(r.Header.Values("X-BBHyper-Agent-ID")) != 1:
+		writeVM(w, http.StatusConflict, VMError{"host_identity"})
+	case !update.ValidID(r.PathValue("id")):
+		writeVM(w, http.StatusBadRequest, VMError{"invalid_update_request"})
+	default:
+		return true
+	}
+	return false
 }
 
 func updateDeliveryHandler(agentID string, receiver *UpdateReceiver) http.HandlerFunc {
-	slot := make(chan struct{}, 1)
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
-			writeVM(w, http.StatusForbidden, VMError{"update_mtls_required"})
-			return
-		}
-		if r.Header.Get("X-BBHyper-Agent-ID") != agentID || len(r.Header.Values("X-BBHyper-Agent-ID")) != 1 {
-			writeVM(w, http.StatusConflict, VMError{"host_identity"})
+		if !authorizeNodeUpdate(w, r, agentID) {
 			return
 		}
 		id := r.PathValue("id")
-		if !update.ValidID(id) {
-			writeVM(w, http.StatusBadRequest, VMError{"invalid_update_request"})
-			return
-		}
 		if r.Method == http.MethodPut {
 			contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if err != nil || contentType != update.DeliveryMediaType || r.ContentLength <= 0 || r.ContentLength > update.MaxDeliveryBytes {
@@ -53,8 +72,8 @@ func updateDeliveryHandler(agentID string, receiver *UpdateReceiver) http.Handle
 			}
 		}
 		select {
-		case slot <- struct{}{}:
-			defer func() { <-slot }()
+		case receiver.slot <- struct{}{}:
+			defer func() { <-receiver.slot }()
 		default:
 			writeVM(w, http.StatusServiceUnavailable, VMError{"host_busy"})
 			return
@@ -100,19 +119,24 @@ func (c *Client) DeliverUpdate(ctx context.Context, agentID string, delivery *up
 	}
 	ctx, cancel := context.WithTimeout(ctx, UpdateDeliveryTimeout)
 	defer cancel()
+	stream := c.updateHTTPClient()
+	defer stream.CloseIdleConnections()
+	result, err := c.deliveryOperation(ctx, stream, agentID, delivery, http.MethodGet)
+	var failure VMError
+	if !errors.As(err, &failure) || failure.Code != "update_delivery_missing" {
+		return result, err
+	}
+	return c.deliveryOperation(ctx, stream, agentID, delivery, http.MethodPut)
+}
+
+func (c *Client) updateHTTPClient() *http.Client {
 	stream := *c.client
 	transport := c.client.Transport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = UpdateDeliveryTimeout
 	transport.ExpectContinueTimeout = 2 * time.Second
 	stream.Transport = transport
 	stream.Timeout = 0
-	defer transport.CloseIdleConnections()
-	result, err := c.deliveryOperation(ctx, &stream, agentID, delivery, http.MethodGet)
-	var failure VMError
-	if !errors.As(err, &failure) || failure.Code != "update_delivery_missing" {
-		return result, err
-	}
-	return c.deliveryOperation(ctx, &stream, agentID, delivery, http.MethodPut)
+	return &stream
 }
 
 func (c *Client) deliveryOperation(ctx context.Context, stream *http.Client, agentID string, delivery *update.Delivery, method string) (update.StagedUpdate, error) {
@@ -137,17 +161,27 @@ func (c *Client) deliveryOperation(ctx context.Context, stream *http.Client, age
 		return update.StagedUpdate{}, err
 	}
 	defer response.Body.Close()
+	var result update.StagedUpdate
+	if err := readUpdateResponse(response, &result); err != nil {
+		return update.StagedUpdate{}, err
+	}
+	if result.ID != delivery.ID || !reflect.DeepEqual(result.Manifest, delivery.Manifest) {
+		return update.StagedUpdate{}, ErrProtocol
+	}
+	return result, nil
+}
+
+func readUpdateResponse(response *http.Response, result any) error {
 	decoder := json.NewDecoder(http.MaxBytesReader(nil, response.Body, 128*1024))
 	if response.StatusCode != http.StatusOK {
 		var failure VMError
 		if decoder.Decode(&failure) == nil && decoder.Decode(new(any)) == io.EOF && failure.Code != "" {
-			return update.StagedUpdate{}, failure
+			return failure
 		}
-		return update.StagedUpdate{}, &HTTPError{Status: response.StatusCode}
+		return &HTTPError{Status: response.StatusCode}
 	}
-	var result update.StagedUpdate
-	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || result.ID != delivery.ID || !reflect.DeepEqual(result.Manifest, delivery.Manifest) {
-		return update.StagedUpdate{}, ErrProtocol
+	if decoder.Decode(result) != nil || decoder.Decode(new(any)) != io.EOF {
+		return ErrProtocol
 	}
-	return result, nil
+	return nil
 }

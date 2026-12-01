@@ -77,31 +77,10 @@ func CachedDeliveryStatus(ctx context.Context, directory, id string, policy Poli
 }
 
 func openCachedPackage(ctx context.Context, directory, id string, keys []ed25519.PublicKey) (signedUpdate, *os.File, error) {
-	if !ValidID(id) {
-		return signedUpdate{}, nil, errors.New("invalid delivery manifest identifier")
-	}
 	if err := ctx.Err(); err != nil {
 		return signedUpdate{}, nil, err
 	}
-	cache, err := os.OpenRoot(directory)
-	if errors.Is(err, os.ErrNotExist) {
-		return signedUpdate{}, nil, ErrDeliveryMissing
-	}
-	if err != nil {
-		return signedUpdate{}, nil, err
-	}
-	defer cache.Close()
-	info, err := cache.Lstat(id)
-	if errors.Is(err, os.ErrNotExist) {
-		return signedUpdate{}, nil, ErrDeliveryMissing
-	}
-	if err != nil {
-		return signedUpdate{}, nil, err
-	}
-	if !info.IsDir() {
-		return signedUpdate{}, nil, errors.New("update cache entry is not a directory")
-	}
-	staged, err := cache.OpenRoot(id)
+	staged, err := openCachedUpdateRoot(directory, id)
 	if err != nil {
 		return signedUpdate{}, nil, err
 	}
@@ -122,6 +101,31 @@ func openCachedPackage(ctx context.Context, directory, id string, keys []ed25519
 		return signedUpdate{}, nil, err
 	}
 	return result, file, nil
+}
+
+func openCachedUpdateRoot(directory, id string) (*os.Root, error) {
+	if !ValidID(id) {
+		return nil, errors.New("invalid update manifest identifier")
+	}
+	cache, err := os.OpenRoot(directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrDeliveryMissing
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer cache.Close()
+	info, err := cache.Lstat(id)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrDeliveryMissing
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("update cache entry is not a directory")
+	}
+	return cache.OpenRoot(id)
 }
 
 func checkDeliveryFile(ctx context.Context, file *os.File, info os.FileInfo, asset Asset) error {

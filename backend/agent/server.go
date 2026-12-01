@@ -64,6 +64,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		deliver := updateDeliveryHandler(agentID, operations.UpdateReceiver)
 		mux.HandleFunc("GET /v1/updates/{id}", deliver)
 		mux.HandleFunc("PUT /v1/updates/{id}", deliver)
+		mux.HandleFunc("PUT /v1/updates/{id}/plan", nodeUpdatePlanHandler(agentID, operations.UpdateReceiver))
 	}
 	// Limit concurrent native reads even if the manager is restarted or has several replicas.
 	slots := make(chan struct{}, 2)

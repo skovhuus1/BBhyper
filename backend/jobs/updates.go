@@ -15,10 +15,18 @@ import (
 
 const DownloadUpdate = "update.download"
 const DeliverUpdate = "update.deliver"
+const PlanUpdate = "update.plan"
+const PrepareUpdate = "update.prepare"
 
 type UpdateDownloadRequest struct {
 	Channel    string `json:"channel"`
 	ManifestID string `json:"manifestId"`
+}
+
+type NodeUpdateRequest struct {
+	UpdateDownloadRequest
+	SourceJobID  string `json:"sourceJobId"`
+	ExpectedPlan string `json:"expectedPlan,omitempty"`
 }
 
 func (s *Service) SubmitUpdateDownload(ctx context.Context, actor auth.User, id string, request UpdateDownloadRequest) (Job, error) {
@@ -58,12 +66,75 @@ func (s *Service) UpdateDeliveries(ctx context.Context, organizationID string) (
 	return s.list(ctx, organizationID, DeliverUpdate)
 }
 
+func (s *Service) UpdatePlans(ctx context.Context, organizationID string) ([]Job, error) {
+	return s.list(ctx, organizationID, PlanUpdate, PrepareUpdate)
+}
+
+func (s *Service) SubmitUpdatePlan(ctx context.Context, actor auth.User, sourceID, id string, prepare bool) (Job, error) {
+	if !agent.ValidID(sourceID) || !agent.ValidID(id) || id == sourceID {
+		return Job{}, ErrInvalid
+	}
+	prior, kind := DeliverUpdate, PlanUpdate
+	if prepare {
+		prior, kind = PlanUpdate, PrepareUpdate
+	}
+	var job Job
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var source Job
+		err := tx.QueryRow(ctx, `SELECT `+columns+` FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3`,
+			sourceID, actor.OrganizationID, prior).Scan(source.destinations()...)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if source.Status != "completed" || source.HostID == "" {
+			return ErrConflict
+		}
+		if err := requireHost(ctx, tx, actor.OrganizationID, source.HostID); err != nil {
+			return err
+		}
+		var request NodeUpdateRequest
+		if err := json.Unmarshal(source.Request, &request.UpdateDownloadRequest); err != nil {
+			return err
+		}
+		if !update.ValidID(request.ManifestID) || !update.ValidChannel(request.Channel) {
+			return ErrInvalid
+		}
+		request.SourceJobID = sourceID
+		if prepare {
+			var preview update.NodePreview
+			if json.Unmarshal(source.Result, &preview) != nil || !preview.Valid(request.ManifestID, request.Channel, "") {
+				return ErrConflict
+			}
+			request.ExpectedPlan = preview.PlanID
+		} else {
+			var receipt update.StagedUpdate
+			if json.Unmarshal(source.Result, &receipt) != nil || receipt.ID != request.ManifestID || receipt.Manifest.Channel != request.Channel {
+				return ErrConflict
+			}
+		}
+		job, _, err = enqueue(ctx, tx, actor, source.HostID, id, kind, request)
+		return err
+	})
+	return job, err
+}
+
 func (s *Service) ChangeUpdateDownload(ctx context.Context, actor auth.User, id, action string) (Job, error) {
 	return s.changeUpdateJob(ctx, actor, id, action, DownloadUpdate)
 }
 
 func (s *Service) ChangeUpdateDelivery(ctx context.Context, actor auth.User, id, action string) (Job, error) {
 	return s.changeUpdateJob(ctx, actor, id, action, DeliverUpdate)
+}
+
+func (s *Service) ChangeUpdatePlan(ctx context.Context, actor auth.User, id, action string, prepare bool) (Job, error) {
+	kind := PlanUpdate
+	if prepare {
+		kind = PrepareUpdate
+	}
+	return s.changeUpdateJob(ctx, actor, id, action, kind)
 }
 
 func (s *Service) changeUpdateJob(ctx context.Context, actor auth.User, id, action, kind string) (Job, error) {
@@ -145,6 +216,30 @@ func (s *Service) runUpdateDelivery(ctx context.Context, job Job, lease string) 
 	return result, err
 }
 
+func (s *Service) runUpdatePlan(ctx context.Context, job Job, lease string) (any, error) {
+	if s.planUpdate == nil {
+		return nil, updatecenter.ErrUnavailable
+	}
+	var request NodeUpdateRequest
+	if err := json.Unmarshal(job.Request, &request); err != nil {
+		return nil, err
+	}
+	if (job.Kind == PrepareUpdate) != (request.ExpectedPlan != "") {
+		return nil, ErrInvalid
+	}
+	work, stop := context.WithTimeout(ctx, agent.UpdateDeliveryTimeout+time.Minute)
+	defer stop()
+	heartbeat := s.maintainLease(work, stop, job.ID, lease)
+	result, err := s.planUpdate(work, job.OrganizationID, job.HostID, request.ManifestID,
+		agent.UpdatePlanRequest{Channel: request.Channel, ExpectedPlan: request.ExpectedPlan})
+	stop()
+	<-heartbeat
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 func updateDeliveryFailure(err error) (string, bool) {
 	switch {
 	case errors.Is(err, update.ErrDeliveryMissing):
@@ -157,9 +252,10 @@ func updateDeliveryFailure(err error) (string, bool) {
 	var failure agent.VMError
 	if errors.As(err, &failure) {
 		switch failure.Code {
-		case "invalid_update_request", "update_delivery_rejected", "update_mtls_required", "host_identity", "host_not_found":
+		case "invalid_update_request", "update_delivery_rejected", "update_mtls_required", "host_identity", "host_not_found",
+			"update_plan_changed", "update_plan_rejected", "update_node_cache_missing":
 			return failure.Code, false
-		case "host_busy", "update_delivery_interrupted":
+		case "host_busy", "update_delivery_interrupted", "update_plan_interrupted":
 			return failure.Code, true
 		}
 	}

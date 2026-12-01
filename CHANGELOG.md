@@ -2,6 +2,9 @@
 
 ## Under udvikling
 
+- Opdateringscenteret viser første bekræftede kontakt efter en offline-nodeopdatering med versionsskift, kanal og den faktisk kørende kernel.
+- Opstartsspærringen ved en afbrudt offline-opdatering beskytter også værtsagenten på SSH-tilsluttede noder.
+
 - En systemd-watchdog genstarter værtsagenten, hvis den holder op med at sende livstegn. Den følger med i appliance-installationen og aktiveres ved SSH-tilslutning med en signeret udgivelse, der understøtter watchdoggen.
 - ISO- og opdateringsbygget fastsætter filrettighederne for webfiler, systemkonfiguration og programmer, også ved overførsel fra Windows.
 

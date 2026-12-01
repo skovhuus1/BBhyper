@@ -230,6 +230,14 @@ func (s *Service) discover(ctx context.Context, endpoint string, key credential)
 }
 
 func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time, snapshot agent.Snapshot) error {
+	if receipt := snapshot.UpdateInstall; receipt != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO host_update_installations
+			(host_id,plan_id,manifest_id,channel,previous_version,version,kernel,observed_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (host_id,plan_id) DO NOTHING`,
+			id, receipt.PlanID, receipt.ManifestID, receipt.Channel, receipt.PreviousVersion, receipt.Version, snapshot.Kernel, observed); err != nil {
+			return err
+		}
+	}
 	for kind, available := range map[string]bool{
 		"host": true, "vm": snapshot.Capabilities.QEMU.Available, "container": snapshot.Capabilities.LXC.Available,
 		"storage": snapshot.Capabilities.Storage.Available,

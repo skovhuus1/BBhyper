@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/updatecenter"
 	"virtualization-platform/update-engine"
@@ -46,12 +47,18 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "read node update plans", err)
 		return
 	}
+	installations, err := s.inventory.UpdateInstallations(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read confirmed node updates", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		updatecenter.Status
-		Downloads     []jobs.Job `json:"downloads"`
-		Distributions []jobs.Job `json:"distributions"`
-		Plans         []jobs.Job `json:"plans"`
-	}{s.updates.Status(), downloads, distributions, plans})
+		Downloads     []jobs.Job                     `json:"downloads"`
+		Distributions []jobs.Job                     `json:"distributions"`
+		Plans         []jobs.Job                     `json:"plans"`
+		Installations []inventory.UpdateInstallation `json:"installations"`
+	}{s.updates.Status(), downloads, distributions, plans, installations})
 }
 
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {

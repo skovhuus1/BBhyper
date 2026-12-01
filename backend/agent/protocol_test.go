@@ -15,10 +15,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/update-engine"
 )
 
 func TestLinuxAlarmObservations(t *testing.T) {
@@ -45,6 +47,8 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	inventory := Snapshot{
 		Protocol: ProtocolVersion, AgentID: id, Hostname: "bbhyper-test", Version: "0.1.0", Kernel: "6.12",
 		Resources: []Resource{{Kind: "host", ExternalID: id, Name: "bbhyper-test", Node: "bbhyper-test", Status: "online"}},
+		UpdateInstall: &update.NodeInstallReceipt{PlanID: strings.Repeat("a", 64), ManifestID: strings.Repeat("b", 64),
+			Channel: "stable", PreviousVersion: "0.0.1", Version: "0.1.0"},
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{26}, 32))
 	handler, err := Handler(token, id, func(context.Context) (Snapshot, error) { return inventory, nil },
@@ -81,6 +85,13 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	observed, err := client.Inventory(t.Context())
 	if err != nil || observed.AgentID != id || !slices.Equal(observed.Resources, inventory.Resources) {
 		t.Fatalf("unexpected inventory %v, %v", observed, err)
+	}
+	if observed.UpdateInstall == nil || *observed.UpdateInstall != *inventory.UpdateInstall {
+		t.Fatalf("the installation receipt did not survive mTLS transport: %+v", observed.UpdateInstall)
+	}
+	observed.Version = "0.0.1"
+	if err := observed.Validate(); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("a future receipt was accepted for the running version: %v", err)
 	}
 	const vmID = "7befbab0-27eb-4101-837f-6c2b97a8a103"
 	input := VMRequest{Name: "CI", VCPUs: 1, MemoryMiB: 128, DiskGiB: 1}

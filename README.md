@@ -34,6 +34,8 @@ Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet sig
 
 `bbhyper-release install-node` installerer den godkendte pakke på en monteret systemdisk fra en nedlukket node. `recover-node` kan gendanne de berørte filer efter en afbrydelse, før den nye version er trådt i kraft. [Offlineinstallation og gendannelse](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
 
+Opdateringscenteret gemmer den første bekræftede kontakt, når en opdateret vært svarer over mTLS med sin installationskvittering og den nye version. Historikken viser værten, versionsskiftet, kanalen og den kørende kernel. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
+
 I **Opdateringer** kan en superadministrator se management- og agentversioner, vælge kanal, søge efter en signeret udgivelse og køsætte hentning. **Downloadhistorik** og **Opgaver** viser status og fejl. Ventende hentninger kan annulleres, og en tidligere hentning kan prøves igen med samme manifest. [Konfigurér og brug opdateringscentret](INSTALLATION.md#find-og-hent-opdateringer-fra-webpanelet)
 
 Management kan sende en signeret pakke fra sin cache til en valgt node via mTLS. Noden genverificerer pakken og returnerer en kvittering til opgavehistorikken. [Distribuér pakken til en node](INSTALLATION.md#distribuér-pakken-til-en-node)

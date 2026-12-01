@@ -276,6 +276,26 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
           })}</tbody>
         </table></div>
       </section>}
+      {!!snapshot?.installations?.length && <section className="surface">
+        <header className="section-heading"><h2>{t("Bekræftede nodeopdateringer", "Confirmed node updates")}</h2></header>
+        <div className="table-wrap"><table>
+          <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">{t("Versioner", "Versions")}</th>
+            <th scope="col">{t("Kanal", "Channel")}</th><th scope="col">{t("Kørende kernel", "Running kernel")}</th>
+            <th scope="col">{t("Første kontakt med ny version", "First contact on new version")}</th></tr></thead>
+          <tbody>{snapshot.installations.map(item => {
+            const preparation = snapshot.plans?.find(job => job.kind === "update.prepare" && job.status === "completed" &&
+              job.hostId === item.hostId && job.result?.planId === item.planId && job.result.manifestId === item.manifestId);
+            return <tr key={`${item.hostId}/${item.planId}`}>
+              <td>{item.host}</td><td>{item.previousVersion} → {item.version}
+                {preparation && openJob && <div><button type="button" className="secondary" onClick={() => openJob(preparation.id)}>
+                  {t("Se godkendt plan", "View approved plan")}
+                </button></div>}</td>
+              <td>{t(...channels[item.channel])}</td><td>{item.kernel}</td>
+              <td><time dateTime={item.observedAt}>{new Date(item.observedAt).toLocaleString(locale)}</time></td>
+            </tr>;
+          })}</tbody>
+        </table></div>
+      </section>}
       {hosts.length > 0 && <section className="surface">
         <header className="section-heading"><h2>{t("Agentversion pr. vært", "Agent version by host")}</h2></header>
         <div className="table-wrap"><table>

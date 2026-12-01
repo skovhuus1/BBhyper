@@ -64,6 +64,14 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		return err
 	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version}
+	if system, err := os.OpenRoot("/"); err == nil {
+		receipt, receiptErr := update.BootedNodeInstall(system, version)
+		system.Close()
+		if receiptErr != nil {
+			logger.Warn("read offline update receipt", "error", receiptErr.Error())
+		}
+		provider.UpdateInstall = receipt
+	}
 	receiver := configuredUpdates(logger)
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
 		media.NewDownloader(compute.MediaDir), provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,

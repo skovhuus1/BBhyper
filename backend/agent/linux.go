@@ -17,11 +17,13 @@ import (
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/update-engine"
 )
 
 type Linux struct {
-	AgentID string
-	Version string
+	AgentID       string
+	Version       string
+	UpdateInstall *update.NodeInstallReceipt
 }
 
 type observations struct {
@@ -61,7 +63,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result := Snapshot{
 		Protocol: ProtocolVersion, AgentID: l.AgentID, Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
 		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: storage.runtime, LXC: lxc.runtime},
-		Resources:    []Resource{host},
+		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall,
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice

@@ -16,8 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const offlineUpdateMarker = "etc/bbhyper/.offline-update"
-
 type OfflineNodeUpdate struct {
 	PlanID  string `json:"planId"`
 	Version string `json:"version"`
@@ -181,7 +179,7 @@ func runOfflineNodeUpdate(ctx context.Context, system, stage *os.Root, plan Node
 			return OfflineNodeUpdate{}, err
 		}
 		if interrupted {
-			if err := finishOfflineNode(system); err != nil {
+			if err := commitOfflineNode(system, plan); err != nil {
 				return OfflineNodeUpdate{}, err
 			}
 		}
@@ -203,6 +201,9 @@ func runOfflineNodeUpdate(ctx context.Context, system, stage *os.Root, plan Node
 		if file.Action == "review-config" && !replaceConfig {
 			return OfflineNodeUpdate{}, fmt.Errorf("approved plan changes %q; confirm replacement of the reviewed configuration", file.Path)
 		}
+	}
+	if _, err := readNodeInstallReceipt(system); err != nil {
+		return OfflineNodeUpdate{}, err
 	}
 	if err := installOfflineGuards(system); err != nil {
 		return OfflineNodeUpdate{}, err
@@ -228,8 +229,30 @@ func runOfflineNodeUpdate(ctx context.Context, system, stage *os.Root, plan Node
 	if err := checkOfflineFiles(ctx, system, plan, true, true); err != nil {
 		return OfflineNodeUpdate{}, err
 	}
-	if err := finishOfflineNode(system); err != nil {
+	if err := commitOfflineNode(system, plan); err != nil {
 		return OfflineNodeUpdate{}, err
 	}
 	return OfflineNodeUpdate{PlanID: plan.PlanID, Version: plan.Manifest.Version, State: "installed"}, nil
+}
+
+func commitOfflineNode(system *os.Root, plan NodeUpdatePlan) error {
+	if err := validateOfflineParent(system, offlineReceiptFile, false); err != nil {
+		return err
+	}
+	receipt := NodeInstallReceipt{PlanID: plan.PlanID, ManifestID: plan.ID, Channel: plan.Manifest.Channel,
+		PreviousVersion: plan.InstalledVersion, Version: plan.Manifest.Version}
+	previous, err := readNodeInstallReceipt(system)
+	if err != nil {
+		return err
+	}
+	if previous == nil || *previous != receipt {
+		data, err := json.Marshal(receipt)
+		if err != nil {
+			return err
+		}
+		if err := writeOfflineConstant(system, offlineReceiptFile, string(data)+"\n", 0600); err != nil {
+			return err
+		}
+	}
+	return finishOfflineNode(system)
 }

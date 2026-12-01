@@ -28,6 +28,9 @@ func makeOfflineTestFixture(t *testing.T) offlineTestFixture {
 	}
 	system := testNodeRoot(t)
 	writeNodeFixture(t, system, testConfigName, "local nginx config", 0640)
+	if err := system.Chmod(testConfigName, 0640); err != nil {
+		t.Fatal(err)
+	}
 	if err := system.Chown(testConfigName, 1000, 1001); err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +102,16 @@ func TestInstallOfflineNode(t *testing.T) {
 	if marker, err := pendingOfflinePlan(fixture.system); err != nil || marker != "" {
 		t.Fatalf("successful operation left the startup block in place: %q, %v", marker, err)
 	}
+	receipt, err := BootedNodeInstall(fixture.system, installed.Version)
+	if err != nil || receipt == nil || receipt.PlanID != fixture.plan.PlanID || receipt.ManifestID != fixture.plan.ID || receipt.PreviousVersion != "1.1.0" {
+		t.Fatalf("missing committed receipt: %+v, %v", receipt, err)
+	}
+	if older, err := BootedNodeInstall(fixture.system, "1.1.0"); err != nil || older != nil {
+		t.Fatalf("an old running agent reported the upgrade: %+v, %v", older, err)
+	}
+	if _, err := fixture.system.Lstat("etc/systemd/system/" + remoteAgentUnit + ".d/90-bbhyper-offline-update.conf"); err != nil {
+		t.Fatalf("remote agent is not protected during offline installation: %v", err)
+	}
 	if installed, err := fixture.update(t.Context(), true, false); err != nil || !installed.Reused {
 		t.Fatalf("repeat installation did not recognize the committed update: %+v, %v", installed, err)
 	}
@@ -131,6 +144,9 @@ func TestRecoverOfflineNode(t *testing.T) {
 		if _, err := fixture.system.Lstat(name); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("recovery left %q: %v", name, err)
 		}
+	}
+	if receipt, err := readNodeInstallReceipt(fixture.system); err != nil || receipt != nil {
+		t.Fatalf("restoring interrupted writes produced an installation receipt: %+v, %v", receipt, err)
 	}
 }
 
@@ -169,12 +185,18 @@ func TestResumeOfflineNodeAfterCommitPoint(t *testing.T) {
 		}
 	}
 	fixture.simulateInterruption(t, append(names, versionPath)...)
+	if receipt, err := BootedNodeInstall(fixture.system, "1.2.0"); err != nil || receipt != nil {
+		t.Fatalf("interrupted update appeared committed: %+v, %v", receipt, err)
+	}
 	installed, err := fixture.update(t.Context(), false, true)
 	if err != nil || installed.State != "installed" || !installed.Reused {
 		t.Fatalf("the committed version was not reconciled: %+v, %v", installed, err)
 	}
 	if marker, err := pendingOfflinePlan(fixture.system); err != nil || marker != "" {
 		t.Fatalf("reconciliation left the startup block: %q, %v", marker, err)
+	}
+	if receipt, err := BootedNodeInstall(fixture.system, installed.Version); err != nil || receipt == nil || receipt.PlanID != fixture.plan.PlanID {
+		t.Fatalf("reconciliation did not preserve the approved plan: %+v, %v", receipt, err)
 	}
 }
 

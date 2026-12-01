@@ -141,6 +141,12 @@ Vælg **Forhåndsvis på noden** ved en fuldført levering. Noden kontrollerer s
 
 Gennemgå planen, og vælg **Godkend og klargør plan**. Noden genberegner plan-id’et og gemmer pakken, kandidatfilerne og backup af de berørte filer i sin private transaktionsmappe. Hvis en berørt fil har ændret sig siden forhåndsvisningen, vælg **Forhåndsvis på noden** igen for at få en ny plan. **Klargjort** betyder, at backup og kandidatfiler er verificeret og ligger klar. Selve offlineinstallationen køres fra et separat vedligeholdelsesmiljø. [Offlineinstallation og gendannelse](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
 
+### Bekræft den installerede version
+
+Start værten efter en godkendt offline-opdatering. Når management får en inventarkvittering over mTLS fra den opdaterede agent, viser **Opdateringer → Bekræftede nodeopdateringer** tidligere og ny version, kanal, kørende kernel og tidspunktet for første kontakt med den nye version. **Se godkendt plan** åbner den tilsvarende opgave, hvis planen blev klargjort fra panelet og stadig er i opgavevisningen.
+
+Både installationsværktøjet og agenten i den nye pakke skal understøtte kvitteringen. Kørsel af `install-node` og gendannelse af afbrudte skrivninger er beskrevet i vejledningen til offlineinstallation. [Installér en godkendt opdatering på en nedlukket node](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
+
 ## Første VM gennem webpanelet
 
 Åbn **Installationsmedier** og vælg udgaver fra **OS-katalog**. BBHyper finder kilde og SHA256 i udgiverens signerede liste. Markér flere udgaver for at hente dem samlet, og vælg destinationsvært og eventuel hastighedsgrænse. Kataloget finder amd64-udgaver af Ubuntu Server og Ubuntu Desktop for 22.04, 24.04 og 26.04 LTS samt Debian 13 Netinst. [Ubuntu ISO-verifikation](https://documentation.ubuntu.com/security/software-integrity/image-verification/) [Debian ISO-verifikation](https://www.debian.org/CD/verify)

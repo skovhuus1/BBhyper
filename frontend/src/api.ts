@@ -347,6 +347,18 @@ interface NodeUpdateJobFields extends JobBase {
 
 export type NodeUpdateJob = (NodeUpdateJobFields & { kind: "update.plan" }) | (NodeUpdateJobFields & { kind: "update.prepare" });
 
+export interface NodeUpdateInstallation {
+  hostId: string;
+  host: string;
+  planId: string;
+  manifestId: string;
+  channel: UpdateChannel;
+  previousVersion: string;
+  version: string;
+  kernel: string;
+  observedAt: string;
+}
+
 export interface UpdateState {
   repository: string;
   installedVersion: string;
@@ -356,6 +368,7 @@ export interface UpdateState {
   downloads: UpdateJob[];
   distributions: UpdateJob[];
   plans: NodeUpdateJob[];
+  installations?: NodeUpdateInstallation[];
 }
 
 export interface NodeHostKey {

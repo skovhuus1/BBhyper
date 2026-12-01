@@ -11,6 +11,7 @@ import (
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/update-engine"
 )
 
 const ProtocolVersion = 1
@@ -71,13 +72,14 @@ type Resource struct {
 }
 
 type Snapshot struct {
-	Protocol     int          `json:"protocol"`
-	AgentID      string       `json:"agentId"`
-	Hostname     string       `json:"hostname"`
-	Version      string       `json:"version"`
-	Kernel       string       `json:"kernel"`
-	Capabilities Capabilities `json:"capabilities"`
-	Resources    []Resource   `json:"resources"`
+	Protocol      int                        `json:"protocol"`
+	AgentID       string                     `json:"agentId"`
+	Hostname      string                     `json:"hostname"`
+	Version       string                     `json:"version"`
+	Kernel        string                     `json:"kernel"`
+	Capabilities  Capabilities               `json:"capabilities"`
+	Resources     []Resource                 `json:"resources"`
+	UpdateInstall *update.NodeInstallReceipt `json:"updateInstall,omitempty"`
 }
 
 var (
@@ -99,6 +101,9 @@ func ValidToken(value string) bool {
 func (s Snapshot) Validate() error {
 	if s.Protocol != ProtocolVersion || !ValidID(s.AgentID) || !validLabel(s.Hostname, 253) ||
 		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil {
+		return ErrProtocol
+	}
+	if receipt := s.UpdateInstall; receipt != nil && (!receipt.Valid() || receipt.Version != s.Version) {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit || s.Capabilities.VMDelete) && !s.Capabilities.QEMU.Available {

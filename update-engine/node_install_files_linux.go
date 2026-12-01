@@ -70,7 +70,7 @@ func syncNodeSubdirectory(system *os.Root, directory string) error {
 
 func installOfflineGuards(system *os.Root) error {
 	guard := "[Unit]\nAssertPathExists=!/" + offlineUpdateMarker + "\n"
-	for _, unit := range []string{"bbh-manager.service", "bbh-agent.service"} {
+	for _, unit := range []string{"bbh-manager.service", "bbh-agent.service", remoteAgentUnit} {
 		name := "etc/systemd/system/" + unit + ".d/90-bbhyper-offline-update.conf"
 		if err := validateOfflineParent(system, name, true); err != nil {
 			return err

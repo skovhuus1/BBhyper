@@ -2,6 +2,25 @@
 
 ## Under udvikling
 
+- GitHub-publiceringen bevarer de tre seneste publicerede releases. Kladder og Git-tags bevares.
+
+## 0.1.0-dev.81 · 1. december 2026
+
+- Første BBHyper-installations-ISO til amd64. Offline-installationen indeholder Debian 13, BBHyper Management, værtsagenten og webinterfacet. Den understøtter opstart med BIOS og UEFI.
+- Management opretter den første administrator over HTTPS og registrerer den lokale BBHyper-vært med mTLS.
+- Webinterfacet kan oprette og styre QEMU/KVM-gæster med QCOW2-diske, seriel konsol og vedvarende opgavehistorik.
+- ISO-kataloget kan hente flere installationsmedier i én arbejdsgang og verificere udgivernes checksums. Manuel HTTPS-hentning og automatiseret installation af Ubuntu Server 24.04 er også tilgængelige.
+- Portgrupper kan forhåndsvises og knyttes til VM'er med lokal VLAN-isolation. Værtsagenten understøtter desuden VXLAN-net på tværs af noder.
+- Udgivelsen indeholder en separat opdateringspakke, et Ed25519-signeret manifest, SHA-256-checksums og en CycloneDX-softwarestykliste.
+
+Commit `f90439d` bestod kodetesten, HTTPS-driftsprøven og offline-installation på en tom virtuel disk under QEMU/KVM. [Kodetest](https://github.com/skovhuus1/BBhyper/actions/runs/46564164387) · [HTTPS-driftsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46564164536) · [Offline-installation](https://github.com/skovhuus1/BBhyper/actions/runs/46564164411)
+
+Hardwarekompatibilitet på fysiske værter afventer afprøvning. Opdateringscentret i webinterfacet og styring af LXC-containere hører til nyere udviklingsbuilds.
+
+Den offentlige Ed25519-nøgle til signaturen er gemt i [udviklingsgrenens signeringsnøgler](security/release-trust/bbh-development-ed25519.pem).
+
+## Før første release
+
 - Master-MVP v1.0 styrer alle 100 funktioner og deres GitHub-sager.
 - Management registrerer BBHyper-noder med verificeret HTTPS og krypterede credentials.
 - Compute bruger QEMU, private QMP-sockets og selvstændige systemd-enheder til VM-processer.

@@ -28,20 +28,29 @@ class FixtureGitHub:
         self.uploads = []
         self.publications = 0
         self.expected_assets = set(publisher.ASSET_NAMES)
+        self.older_releases = []
+        self.deleted = []
 
     def call(self, *args: str) -> str:
         if args[0] == "api":
-            path = args[-1].removeprefix(f"repos/{REPO}/")
+            endpoint = next(arg for arg in args[1:] if arg.startswith(f"repos/{REPO}/"))
+            path = endpoint.removeprefix(f"repos/{REPO}/")
             if path == "git/ref/tags/v1.1.0":
                 return json.dumps({"object": {"type": "tag", "sha": "c" * 40}})
             if path == f"git/tags/{'c' * 40}":
                 return json.dumps({"object": {"type": "commit", "sha": self.tag_commit}})
             if path == "releases?per_page=100":
-                return json.dumps([[self.release] if self.release else []])
+                return json.dumps([self.older_releases, [self.release] if self.release else []])
             if path == "releases/17/assets?per_page=100":
                 return json.dumps([list(self.assets.values())])
             if path == "releases/17":
                 return json.dumps(self.release)
+            if "DELETE" in args:
+                release_id = int(path.removeprefix("releases/"))
+                assert self.release is not None and not self.release["draft"]
+                self.older_releases = [release for release in self.older_releases if release["id"] != release_id]
+                self.deleted.append(release_id)
+                return ""
         if args[:2] == ("release", "create"):
             assert self.release is None and "--draft" in args and "--verify-tag" in args
             notes = Path(args[args.index("--notes-file") + 1]).read_text(encoding="utf-8")
@@ -65,6 +74,7 @@ class FixtureGitHub:
             assert self.release["draft"] and "--draft=false" in args
             assert set(self.assets) == self.expected_assets
             self.release["draft"] = False
+            self.release["published_at"] = "2026-12-01T10:00:00Z"
             self.publications += 1
             return ""
         raise AssertionError(f"Unexpected GitHub CLI call: {args}")
@@ -157,6 +167,24 @@ class PublishTests(unittest.TestCase):
             publisher.update_release(self.args)
         self.assertTrue(self.github.release["draft"])
         self.assertEqual(self.github.publications, 0)
+
+    def test_retention_keeps_three_published_versions_and_drafts(self):
+        self.github.older_releases = [
+            {"id": 13, "draft": False, "tag_name": "v1.0.3", "published_at": "2026-11-30T13:00:00Z"},
+            {"id": 12, "draft": False, "tag_name": "v1.0.2", "published_at": "2026-11-27T13:00:00Z"},
+            {"id": 11, "draft": False, "tag_name": "v1.0.1", "published_at": "2026-11-25T13:00:00Z"},
+            {"id": 10, "draft": False, "tag_name": "v1.0.0", "published_at": "2026-11-22T13:00:00Z"},
+            {"id": 19, "draft": True, "tag_name": "v1.2.0", "published_at": None},
+        ]
+        self.github.interrupt_upload = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            publisher.update_release(self.args)
+        self.assertEqual(self.github.deleted, [])
+        publisher.update_release(self.args)
+        self.assertEqual(self.github.deleted, [10, 11])
+        self.assertEqual({release["id"] for release in self.github.older_releases}, {12, 13, 19})
+        publisher.update_release(self.args)
+        self.assertEqual(self.github.deleted, [10, 11])
 
 
 if __name__ == "__main__":

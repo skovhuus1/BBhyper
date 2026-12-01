@@ -2,6 +2,7 @@
 """Publish a previously signed, checked BBHyper build as a GitHub Release."""
 
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ ASSET_NAMES = (
     "release-manifest.json", "release-manifest.sig", "SHA256SUMS",
 )
 GITHUB_ASSET_LIMIT = 2 * 1024**3
+PUBLISHED_RELEASE_LIMIT = 3
 IMAGE = ASSET_NAMES[0]
 
 
@@ -96,9 +98,13 @@ def prepare_upload(args: argparse.Namespace, assets: dict, work: Path) -> tuple[
     return paths, physical, True
 
 
-def lookup_release(repository: str, tag: str) -> dict | None:
+def list_releases(repository: str) -> list[dict]:
     pages = api(repository, "releases?per_page=100", paginate=True)
-    matches = [release for page in pages for release in page if release["tag_name"] == tag]
+    return [release for page in pages for release in page]
+
+
+def lookup_release(repository: str, tag: str) -> dict | None:
+    matches = [release for release in list_releases(repository) if release["tag_name"] == tag]
     if len(matches) > 1:
         raise ValueError("Multiple GitHub releases have this tag.")
     return matches[0] if matches else None
@@ -117,6 +123,27 @@ def verified_remote_assets(repository: str, release_id: int, expected: dict) -> 
                 raise ValueError(f"GitHub asset {name!r} does not match the signed release.")
             present.add(name)
     return present
+
+
+def prune_releases(repository: str, current_id: int) -> None:
+    published = [release for release in list_releases(repository) if not release["draft"]]
+    if not any(release["id"] == current_id for release in published):
+        raise ValueError("The verified release is missing from GitHub's published release list.")
+    if len(published) <= PUBLISHED_RELEASE_LIMIT:
+        return
+    published.sort(
+        key=lambda release: (datetime.fromisoformat(release["published_at"]), release["id"]),
+        reverse=True,
+    )
+    kept = published[:PUBLISHED_RELEASE_LIMIT]
+    if not any(release["id"] == current_id for release in kept):
+        raise ValueError("The confirmed release is outside the three most recently published versions.")
+    for release in reversed(published[PUBLISHED_RELEASE_LIMIT:]):
+        gh("api", "--method", "DELETE", f"repos/{repository}/releases/{int(release['id'])}", "--silent")
+        print(f"Removed old GitHub release {release['tag_name']}.", file=sys.stderr)
+    remaining = [release for release in list_releases(repository) if not release["draft"]]
+    if len(remaining) > PUBLISHED_RELEASE_LIMIT or not any(release["id"] == current_id for release in remaining):
+        raise ValueError("GitHub has not confirmed the expected release retention state.")
 
 
 def update_release(args: argparse.Namespace) -> str:
@@ -178,6 +205,7 @@ def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: b
     if (published["draft"] or published["tag_name"] != args.tag or published["prerelease"] != prerelease
             or not (published["body"] or "").rstrip().endswith(marker)):
         raise ValueError("GitHub has not confirmed publication of the expected release.")
+    prune_releases(args.repository, release_id)
     return published["html_url"]
 
 

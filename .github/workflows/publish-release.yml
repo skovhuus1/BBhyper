@@ -73,6 +73,9 @@ jobs:
 
   publish:
     needs: [release-source, test-release]
+    concurrency:
+      group: bbh-release-publication-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: bbh-release

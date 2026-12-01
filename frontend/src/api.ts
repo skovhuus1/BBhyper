@@ -358,6 +358,51 @@ export interface UpdateState {
   plans: NodeUpdateJob[];
 }
 
+export interface NodeHostKey {
+  address: string;
+  port: number;
+  ip: string;
+  fingerprint: string;
+  algorithm: string;
+}
+
+export interface NodePreflightSummary {
+  id: string;
+  address: string;
+  hostname: string;
+  inspectedAt: string;
+  status: "compatible" | "review_required" | "unsupported";
+}
+
+export interface NodePreflightDisk {
+  name: string;
+  type: string;
+  size: number;
+  fstype?: string;
+  model?: string;
+  ro: boolean;
+  rm: boolean;
+  mountpoints?: (string | null)[];
+  children?: NodePreflightDisk[];
+}
+
+export interface NodePreflightReport extends NodePreflightSummary, NodeHostKey {
+  os: { id: string; version: string; name: string; kernel: string };
+  cpu: { architecture: string; model: string; logical: number; virtualization?: string; kvmDevice: boolean };
+  memoryBytes: number;
+  rootFreeBytes: number;
+  varFreeBytes: number;
+  disks: NodePreflightDisk[];
+  interfaces: { name: string; state: string; addresses: string[] }[];
+  services: string[];
+  virtualizationProcesses: string[];
+  configuredVms: number;
+  configuredContainers: number;
+  findings: string[];
+  missing?: string[];
+  proposal: { name: string; roles: string[]; managementInterface?: string; storageCandidates?: string[] };
+}
+
 export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 

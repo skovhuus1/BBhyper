@@ -34,6 +34,14 @@ Den lokale vært registreres sammen med den første administrator. Management og
 
 Management vælger IPv4-adressen på sin default route. En lokal administrator kan angive en fast adresse i `/etc/bbhyper/management-address` før opstart. Ændringer af management-adressen skal verificeres efter genstart.
 
+## Kontrollér en ny node
+
+Åbn **Værtstilslutning → Kontrollér ny node** som superadministrator eller datacenteradministrator med organisationsadgang. Angiv en IP-adresse eller et hostname og SSH-porten. Hent SSH-fingeraftrykket, og sammenlign det med værtsnøglens SHA-256-fingeraftryk via serverens konsol eller en betroet kanal. Hvis panelet viser en ECDSA-nøgle, kan du på værten køre `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. Ved Ed25519 bruger du `ssh_host_ed25519_key.pub`.
+
+Bekræft fingeraftrykket, og kør kontrollen med en root-konto via adgangskode eller privat SSH-nøgle. Rapporten viser system, CPU og adgang til `/dev/kvm`, RAM, diske og software-RAID synligt for Linux, netværkskort, ledig plads, tjenester og registrerede gæster. Forslaget til management-interface bruger det lokale interface, der modtog SSH-forbindelsen, eller nodens standardrute. Compute foreslås, når `/dev/kvm` er læsbar og skrivbar for kontoen. Lager foreslås, når en separat disk er synlig uden registrerede partitioner, filsystem eller monteringspunkt. Gennemgå markeringer om eksisterende installationer, gæster, tjenester og data før installation.
+
+Nodekontrollen afvikler inventarkommandoer over SSH. Rapport og revisionsspor gemmes i management, mens adgangsoplysningerne bruges til det enkelte kald. Automatisk pakkeinstallation, mTLS-tilslutning og valg af klynge er næste trin i SSH-installationen.
+
 ## Find og hent opdateringer fra webpanelet
 
 Placér de betroede offentlige Ed25519-nøgler som `.pem`-filer i `/etc/bbhyper/update-keys`. Management bruger som standard `skovhuus1/BBhyper`. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.

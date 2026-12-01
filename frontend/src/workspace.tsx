@@ -16,6 +16,7 @@ const MetricHistory = lazy(() => import("./metric-history"));
 const MetricsExport = lazy(() => import("./metrics-export"));
 const Notifications = lazy(() => import("./notifications"));
 const UpdateCenter = lazy(() => import("./update-center"));
+const NodePreflight = lazy(() => import("./node-preflight"));
 
 type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
@@ -99,6 +100,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 }) {
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
+  const canInspectNodes = user.permissions.includes("nodes.preflight");
   const canCreateVM = user.permissions.includes("vms.create");
   const canPowerVM = user.permissions.includes("vms.power");
   const canEditVM = user.permissions.includes("vms.edit");
@@ -116,7 +118,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canReadJobs = user.permissions.includes("tasks.read");
   const canManageUpdates = user.permissions.includes("updates.manage");
   const canSeeRequirements = user.permissions.includes("features.read");
-  const [view, setView] = useState<View>(canRead ? "overview" : canReadJobs ? "jobs" : "requirements");
+  const [view, setView] = useState<View>(canRead ? "overview" : canInspectNodes ? "hosts" : canReadJobs ? "jobs" : "requirements");
   const [data, setData] = useState<Inventory | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState("");
@@ -310,7 +312,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       <aside className="rail">
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
           {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Driftsoverblik", "Operations overview")}</button>}
-          {canRead && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {(canRead || canInspectNodes) && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
           {canImport && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
           {canReadAlerts && <button className="nav-item" aria-current={view === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
@@ -421,8 +423,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               setScope({ kind: "host", id });
             }} />
           </div>
-        </> : view === "hosts" && canRead ?
-          <HostConnections hosts={hosts} loaded={data !== null} canManage={canManage} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
+        </> : view === "hosts" && (canRead || canInspectNodes) ?
+          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canInspectNodes={canInspectNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "media" && canImport ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoImport)}
@@ -596,10 +598,11 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   </aside>;
 }
 
-function HostConnections({ hosts, loaded, canManage, showForm, setShowForm, busy, change, clearScope, t, language }: {
-  hosts: Host[]; loaded: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
-  busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
+function HostConnections({ hosts, loaded, canRead, canManage, canInspectNodes, csrf, showForm, setShowForm, busy, change, clearScope, t, language }: {
+  hosts: Host[]; loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
+  canInspectNodes: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
 }) {
+  const [showPreflight, setShowPreflight] = useState(!canRead);
   async function addHost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -613,8 +616,16 @@ function HostConnections({ hosts, loaded, canManage, showForm, setShowForm, busy
   return <>
     <header className="page-heading">
       <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")}</p><h1>{t("Værtstilslutning", "Host connections")}</h1></div>
-      {canManage && <button type="button" className="primary" onClick={() => setShowForm(!showForm)}>{showForm ? t("Luk", "Close") : t("Tilslut vært", "Connect host")}</button>}
+      <div className="form-actions">
+        {canInspectNodes && <button type="button" className="primary" aria-expanded={showPreflight}
+          onClick={() => { setShowPreflight(!showPreflight); setShowForm(false); }}>{showPreflight ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
+        {canManage && <button type="button" className="secondary" aria-expanded={showForm}
+          onClick={() => { setShowForm(!showForm); setShowPreflight(false); }}>{showForm ? t("Luk", "Close") : t("Tilslut vært", "Connect host")}</button>}
+      </div>
     </header>
+    {showPreflight && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner nodekontrol…", "Opening node inspection…")}</p>}>
+      <NodePreflight csrf={csrf} t={t} language={language} />
+    </Suspense>}
     {showForm && canManage && <form className="surface connection-form" onSubmit={addHost}>
       <header className="section-heading"><h2>{t("Tilslut BBhyper-vært", "Connect a BBhyper host")}</h2></header>
       <div className="fields">
@@ -627,7 +638,7 @@ function HostConnections({ hosts, loaded, canManage, showForm, setShowForm, busy
         <div className="form-actions full"><button className="primary" disabled={Boolean(busy)}>{busy === "/hosts" ? t("Validerer…", "Validating…") : t("Validér og tilslut", "Validate and connect")}</button></div>
       </div>
     </form>}
-    <section className="surface">
+    {canRead && <section className="surface">
       <header className="section-heading">
         <h2>{t("Tilsluttede værter", "Connected hosts")}</h2><span className="counter">{hosts.length}</span>
         {clearScope && <button className="secondary trailing" type="button" onClick={clearScope}>{t("Vis alle værter", "Show all hosts")}</button>}
@@ -643,7 +654,7 @@ function HostConnections({ hosts, loaded, canManage, showForm, setShowForm, busy
         </tr>)}</tbody>
       </table></div>
       {!hosts.length && <p className="empty">{loaded ? t("Ingen værter er tilsluttet.", "No hosts are connected.") : t("Indlæser værter…", "Loading hosts…")}</p>}
-    </section>
+    </section>}
   </>;
 }
 

@@ -15,6 +15,16 @@ export function errorText(error: unknown, t: Translate) {
     case "host_identity": return t("Forbindelsen svarede med en anden værtsidentitet.", "The connection returned a different host identity.");
     case "host_protocol": return t("Værtsagentens inventar kunne ikke læses. Kontrollér agentens version.", "The host agent returned an unsupported inventory. Check the agent version.");
     case "host_timeout": return t("Værtsagenten svarede ikke inden tidsgrænsen.", "The host agent did not respond before the deadline.");
+    case "node_target": return t("Kontrollér nodens adresse og SSH-port.", "Check the node address and SSH port.");
+    case "node_fingerprint_confirmation": return t("Bekræft SSH-fingeraftrykket før indtastning af adgangsoplysninger.", "Confirm the SSH host key before providing credentials.");
+    case "node_fingerprint": return t("SSH-fingeraftrykket er ændret. Hent det igen, og kontrollér det på serveren.", "The SSH host key changed. Retrieve it again and verify it on the server.");
+    case "node_credentials": return t("Angiv en adgangskode eller en privat SSH-nøgle med eventuel nøglefrase.", "Enter a password or a private SSH key and its passphrase if required.");
+    case "node_root": return t("SSH-brugeren har ikke root-rettigheder på noden.", "The SSH user lacks root privileges on the node.");
+    case "node_authentication": return t("SSH-login blev afvist. Kontrollér brugernavn og adgangsoplysninger.", "SSH authentication failed. Check the user and credentials.");
+    case "node_connect": return t("Management kunne ikke oprette SSH-forbindelse til noden.", "Management could not establish an SSH connection to the node.");
+    case "node_inspection": return t("Nodekontrollen gav et ugyldigt eller ufuldstændigt svar.", "The node inspection returned an invalid or incomplete response.");
+    case "node_busy": return t("Nodekontrollen behandler andre forbindelser. Prøv igen om lidt.", "The node inspector is handling other connections. Try again shortly.");
+    case "node_preflight_missing": return t("Den gemte nodekontrol blev ikke fundet.", "The saved node inspection was not found.");
     case "local_agent_unavailable": return t("Den lokale værtsagent starter. Prøv opsætningen igen, når den er klar.", "The local host agent is starting. Retry setup when it is ready.");
     case "rate_limited": return t("For mange forsøg. Prøv igen om et minut.", "Too many attempts. Try again in a minute.");
     case "setup_complete": return t("Administratoren er allerede oprettet.", "The administrator already exists.");

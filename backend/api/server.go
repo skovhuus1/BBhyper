@@ -24,6 +24,7 @@ import (
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
+	"virtualization-platform/backend/nodepreflight"
 	"virtualization-platform/backend/notifications"
 	"virtualization-platform/backend/updatecenter"
 )
@@ -39,6 +40,7 @@ type Server struct {
 	jobs          *jobs.Service
 	osCatalog     *catalog.Service
 	notifications *notifications.Service
+	nodeInspector nodeInspector
 	localAgent    *config.LocalAgent
 	origin        string
 	secure        bool
@@ -56,7 +58,7 @@ func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authenti
 		updates: updateService,
 		log:     log, db: db, redis: redisClient, auth: authentication, catalog: features,
 		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, jobs: jobService, osCatalog: osCatalog, localAgent: localAgent,
-		notifications: notificationService,
+		notifications: notificationService, nodeInspector: nodepreflight.New(),
 	}
 }
 
@@ -79,6 +81,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/metrics/tokens", s.createMetricToken)
 	mux.HandleFunc("POST /api/v1/metrics/tokens/{id}/revoke", s.revokeMetricToken)
 	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
+	mux.HandleFunc("POST /api/v1/nodes/ssh/host-key", s.probeNodeHostKey)
+	mux.HandleFunc("POST /api/v1/nodes/preflights", s.inspectNode)
+	mux.HandleFunc("GET /api/v1/nodes/preflights", s.listNodePreflights)
+	mux.HandleFunc("GET /api/v1/nodes/preflights/{id}", s.readNodePreflight)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/containers", s.submitContainer)

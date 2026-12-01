@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Værtstilslutning kan kontrollere en ny Debian-node via SSH med bekræftet værtsnøgle. Nodekontrollen gemmer inventar, kompatibilitetsvurdering og risici med revisionsspor.
 - GitHub-publiceringen bevarer de tre seneste publicerede releases. Kladder og Git-tags bevares.
 - En node kan forhåndsvise en signeret opdateringspakke offline. Planen tjekker platform og versionsrækkefølge og fremhæver konfiguration, der kræver gennemgang.
 - En godkendt nodeplan kan klargøres lokalt med den signerede pakke, kandidatfiler og backup af de berørte filer. Ændrede filer kræver en ny plan.

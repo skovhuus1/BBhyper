@@ -350,6 +350,10 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: .8rem; gap: .75rem 1rem; max-width: 58rem; }
 .fields .full { grid-column: 1/ -1; }
 .fields .field-note { margin: 0; color: var(--muted); font-size: .82rem; }
+.node-findings, .node-inventory { margin: 0; padding: .65rem 1rem .65rem 2rem; }
+.node-inventory { padding-inline-start: .8rem; }
+.node-inventory details + details { margin-top: .55rem; }
+.node-inventory .table-wrap { margin-top: .45rem; }
 .vm-heading-actions, .vm-form-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .vm-heading-actions { justify-content: flex-end; align-items: center; }
 .vm-form-actions { padding: .8rem; }

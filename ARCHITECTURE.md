@@ -8,7 +8,7 @@ BBHyper kører som en Debian Stable-baseret appliance. Samme image installeres p
 |---|---|---|
 | Debian-appliance | `host-os`, `iso-builder`, `installer` | Debian-pakker i et hybridimage, installationsforløb, systemd-services og lokal konsol |
 | Compute | `compute-engine`, `backend/cmd/bbhyper-compute` | Versionerede VM-definitioner, kontrolleret QCOW2-oprettelse, QEMU-launch og QMP på afgrænset UNIX-socket |
-| Lokalt gæstenetværk | `network-engine` | Lokale VLAN-portgrupper, TAP-enheder og portlivscyklus i Open vSwitch |
+| Gæstenetværk | `network-engine` | VLAN-portgrupper, TAP-enheder og punkt-til-punkt VXLAN i Open vSwitch |
 | Nodeagent | `backend/agent` | Værts-, QMP-, LXC- og lagerobservationer over mTLS |
 | Management | `backend/api`, `backend/auth`, `backend/inventory` | REST, opstart af første administrator, sessions, rettigheder og overvågning |
 | Releaseintegritet | `update-engine`, `backend/cmd/bbhyper-release` | Versionsformat, Ed25519-manifest og offline-verifikation af releasefiler |
@@ -26,6 +26,8 @@ Agenten annoncerer værtslokale portgrupper i inventaret, når Open vSwitch og T
 Forhåndsvisning af en ny portgruppe læser nodekonfigurationen over mTLS. Management godkender selve planen med en tidsbegrænset kvittering bundet til bruger, organisation, vært og opgave. Oprettelsen bruger den persistente opgavekø og registrerer en revisionshændelse. Agenten publicerer den komplette definition atomisk og afviser en samtidig oprettelse med en anden definition på samme VLAN. Efter et mistet svar kan arbejderen læse den identiske konfiguration ved genforsøg.
 
 Omdøbning og fjernelse anvender samme forhåndsvisning og er bundet til den læste revision. Ved fjernelse validerer agenten VM-definitioner og Open vSwitch under samme lokale lås, som benyttes ved oprettelse af VM’er med gæstenetværk og ved klargøring af deres switchporte. Den persisterede kvittering gør fjernelse genoptagelig. Et genbrugt VLAN får en ny identitet. Management fastlåser portgruppens identitet i VM-opgaven, og værten kontrollerer den ved oprettelse og opstart.
+
+VXLAN forbinder en VLAN-accessport på `bbhyper-sw0` med et unicast-endepunkt og et fast VNI. Værtens CLI kontrollerer lokalt adresseejerskab, rute, MTU og VNI-konflikter. Planen er bundet til portgruppens identitet og den læste tunnelkonfiguration. Open vSwitch gemmer port og tunnelparametre i én transaktion. BBHyper verificerer portaktivering og forsøger at gendanne den tidligere tilstand, hvis aktivering fejler. Begge værter anvender deres egen plan. [Open vSwitch-databaseskema](https://www.openvswitch.org/support/dist-docs/ovs-vswitchd.conf.db.5.html)
 
 Manuelle ISO-downloads kører som selvstændige job gennem samme motor. Den offentlige opgavehistorik viser kildens vært, og den fulde URL opbevares krypteret. Destinationsagenten henter data direkte over HTTPS og sender status til management over mTLS. Agenten reserverer 256 MiB ledig plads på ISO-lageret, validerer mediets format og kontrollerer en eventuelt oplyst SHA256. Delvist hentede filer ligger skjult, og fuldførte filer publiceres uden at overskrive eksisterende medier.
 

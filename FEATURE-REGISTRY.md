@@ -494,7 +494,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 VLAN, VXLAN og EVPN.
 
 - Implementering — In development
-- Test — Lokal VLAN-isolation verificeret i KVM. VXLAN og EVPN afventer.
+- Test — Lokal VLAN-isolation verificeret i KVM. Punkt-til-punkt VXLAN tilføjet til den native test. EVPN afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
 - Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
 - Rolle — Network Administrator

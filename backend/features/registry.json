@@ -909,7 +909,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokal VLAN-isolation verificeret i KVM. VXLAN og EVPN afventer.",
+      "testStatus": "Lokal VLAN-isolation verificeret i KVM. Punkt-til-punkt VXLAN tilføjet til den native test. EVPN afventer.",
       "validationEvidence": [
         "CI 46553399088 viste to Linux-gæster med trafik på VLAN 203 og isolation mod en gæst på VLAN 204 før og efter genstart."
       ],

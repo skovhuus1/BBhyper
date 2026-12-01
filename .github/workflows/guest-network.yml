@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/guest-network.yml'
       - 'tests/build-network-guest.sh'
+      - 'tests/native-vxlan.sh'
       - 'backend/agent/**'
       - 'backend/cmd/bbhyper-compute/**'
       - 'compute-engine/**'
@@ -56,6 +57,8 @@ jobs:
         run: |
           sudo env BBHYPER_TEST_GUEST_NETWORK=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
             -test.v -test.run '^TestNativeGuestNetwork$' -test.timeout 6m
+      - name: Kontrollér VXLAN mellem to isolerede KVM-miljøer
+        run: sudo bash tests/native-vxlan.sh /usr/lib/bbhyper/bbhyper-compute
       - name: Vis switchdiagnostik
         if: failure()
         run: |

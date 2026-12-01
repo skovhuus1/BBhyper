@@ -61,7 +61,23 @@ sudo /usr/lib/bbhyper/bbhyper-compute network list
 sudo /usr/lib/bbhyper/bbhyper-compute network define --vlan 203 --name "Testnet"
 ```
 
-Brug VLAN 2–4094 til egne portgrupper. To gæster på samme vært og portgruppe kan kommunikere over switchen. Tildel en IP-adresse i gæsten, eller tilslut en DHCP-server i den samme portgruppe. Trafikken er lokal på værten, og portgrupperne er adskilt. Denne switch har ingen fysiske uplinks eller internt routede forbindelser.
+Brug VLAN 2–4094 til egne portgrupper. To gæster på samme vært og portgruppe kan kommunikere over switchen. Tildel en IP-adresse i gæsten, eller tilslut en DHCP-server i den samme portgruppe. Trafikken mellem portgrupper er adskilt. En portgruppe kan også forbindes til en anden vært over VXLAN.
+
+### Forbind to værter med VXLAN
+
+Opret en portgruppe på hver vært. Vælg et fælles VNI mellem 1 og 16777215 og et dedikeret, betroet transportnet med unicast-adresser. Brug UDP-port 4789 mellem de to endepunkter. Gæster med MTU 1500 kræver en transportvej med mindst 1550 byte over IPv4 eller 1570 byte over IPv6.
+
+Forhåndsvis forbindelsen på den første vært. Kommandoen viser den aktuelle og den planlagte tilstand samt den validerede lokale rute og MTU.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute network vxlan preview \
+  --vlan 203 --vni 74203 --local 192.0.2.1 --peer 192.0.2.2 > vxlan-plan.json
+sudo /usr/lib/bbhyper/bbhyper-compute network vxlan apply --plan vxlan-plan.json > vxlan-rollback.json
+```
+
+Gentag på den anden vært med samme VNI, dens lokale VLAN og de ombyttede adresser. Placér gæsterne i de respektive portgrupper. Kontrollér forbindelsen mellem gæsterne efter aktivering af begge ender.
+
+Anvend rollback-filen på hver vært for at føre den tilbage til den tidligere tilstand. Du kan også lave en ny fjernelsesplan med `network vxlan preview --vlan 203 --remove` og anvende den. BBHyper validerer portgruppen og switchens aktuelle tilstand ved anvendelse. VXLAN indkapsler gæstetrafikken på transportnettet. [Open vSwitch VXLAN](https://docs.openvswitch.org/en/latest/faq/vxlan/)
 
 ### Installér Ubuntu Server automatisk fra VM-guiden
 

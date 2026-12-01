@@ -50,7 +50,7 @@ ip link set eth0 up
 
 if [ -n "$peer" ] && [ -n "$isolated_peer" ]; then
     for attempt in 1 2 3 4 5; do
-        if ping -n -c 1 -W 2 "$peer"; then
+        if ping -n -c 1 -W 2 -s 1472 "$peer"; then
             if ping -n -c 2 -W 2 "$isolated_peer"; then
                 result=BBHYPER_VLAN_LEAK
             else

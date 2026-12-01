@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+compute=$1
+test "$(id -u)" -eq 0
+test -c /dev/kvm
+scratch=$(mktemp -d)
+suffix=${scratch##*.}
+side_a=bbhyper-a-$suffix
+side_b=bbhyper-b-$suffix
+guests=()
+nodes=()
+
+cleanup() {
+    result=$?
+    if (( result != 0 )); then
+        for line in "$scratch"/*/*.log; do
+            test -f "$line" && tail -35 "$line"
+        done
+    fi
+    for side in "${nodes[@]}"; do
+        ip netns pids "$side" | xargs -r kill 2>/dev/null || true
+        ip netns del "$side" || true
+    done
+    for id in "${guests[@]}"; do
+        rm -rf -- "/run/bbhyper-guest-$id" "/var/lib/bbhyper-guest-$id"
+    done
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+
+on_node() {
+    local side=$1
+    shift
+    ip netns exec "$side" unshare --mount --propagation private /bin/sh -eu -c '
+        store=$1
+        shift
+        mount --bind "$store/run" /run/openvswitch
+        mount --bind "$store/groups" /etc/bbhyper/networks
+        mount --bind "$store/vms" /etc/bbhyper/vms
+        exec "$@"
+    ' _ "$scratch/$side" "$@"
+}
+
+start_switch() {
+    local side=$1 base=$scratch/$1
+    on_node "$side" ovs-vswitchd --detach --pidfile --log-file="$base/vswitchd.log" unix:/run/openvswitch/db.sock
+}
+
+modprobe vxlan
+for side in "$side_a" "$side_b"; do
+    ip netns add "$side"
+    nodes+=("$side")
+    mkdir -p "$scratch/$side"/{groups,run,vms}
+    ovsdb-tool create "$scratch/$side/conf.db" /usr/share/openvswitch/vswitch.ovsschema
+done
+ip link add bbh-underlay-a netns "$side_a" type veth peer name bbh-underlay-b netns "$side_b"
+ip -n "$side_a" addr add 192.0.2.1/30 dev bbh-underlay-a
+ip -n "$side_b" addr add 192.0.2.2/30 dev bbh-underlay-b
+ip -n "$side_a" link set dev bbh-underlay-a mtu 1600 up
+ip -n "$side_b" link set dev bbh-underlay-b mtu 1600 up
+
+for side in "$side_a" "$side_b"; do
+    ip -n "$side" link set dev lo up
+    on_node "$side" ovsdb-server --detach --pidfile --remote=punix:/run/openvswitch/db.sock "$scratch/$side/conf.db"
+    on_node "$side" ovs-vsctl --no-wait init
+    on_node "$side" ovs-vsctl --no-wait set Open_vSwitch . other_config:n-handler-threads=1 other_config:n-revalidator-threads=1
+    start_switch "$side"
+    on_node "$side" "$compute" network define --vlan 203 --name "Linked guests"
+    on_node "$side" "$compute" network define --vlan 204 --name "Isolated guests"
+done
+
+on_node "$side_a" "$compute" network vxlan preview --vlan 203 --vni 74203 --local 192.0.2.1 --peer 192.0.2.2 > "$scratch/plan-a"
+on_node "$side_b" "$compute" network vxlan preview --vlan 203 --vni 74203 --local 192.0.2.2 --peer 192.0.2.1 > "$scratch/plan-b"
+if on_node "$side_a" ovs-vsctl br-exists bbhyper-sw0; then
+    echo "Preview created a switch" >&2
+    exit 1
+fi
+
+ip -n "$side_a" link set dev bbh-underlay-a mtu 1500
+if on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/plan-a"; then
+    echo "Apply accepted the reduced MTU" >&2
+    exit 1
+fi
+ip -n "$side_a" link set dev bbh-underlay-a mtu 1600
+on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/plan-a" > "$scratch/undo-a"
+on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/plan-b" > "$scratch/undo-b"
+on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/plan-a"
+if on_node "$side_a" "$compute" network vxlan preview --vlan 204 --vni 74203 --local 192.0.2.1 --peer 192.0.2.2; then
+    echo "A different port group received the same VNI" >&2
+    exit 1
+fi
+on_node "$side_a" "$compute" network vxlan preview --vlan 204 --vni 74204 --local 192.0.2.1 --peer 192.0.2.2 > "$scratch/plan-a2"
+on_node "$side_b" "$compute" network vxlan preview --vlan 204 --vni 74204 --local 192.0.2.2 --peer 192.0.2.1 > "$scratch/plan-b2"
+on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/plan-a2" > "$scratch/undo-a2"
+on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/plan-b2" > "$scratch/undo-b2"
+
+on_node "$side_a" ovs-appctl -t ovs-vswitchd exit
+start_switch "$side_a"
+test "$(on_node "$side_a" ovs-vsctl get Port bbx203 tag)" = 203
+
+launch_guest() {
+    local side=$1 name=$2
+    guest=$(on_node "$side" "$compute" define --name "$name" --vcpus 1 --ram 384 --disk 1 \
+        --iso "$name.iso" --network-vlan "$3" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    [[ $guest =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+    guests+=("$guest")
+    local state=/var/lib/bbhyper-guest-$guest run=/run/bbhyper-guest-$guest
+    install -d -m 0700 "$state"
+    install -d -m 0700 -o 65532 -g 65532 "$run"
+    on_node "$side" env RUNTIME_DIRECTORY="$run" "$compute" network-up "$guest"
+    on_node "$side" env STATE_DIRECTORY="$state" RUNTIME_DIRECTORY="$run" "$compute" run "$guest" \
+        > "$scratch/$side/$name.log" 2>&1 &
+}
+
+expect_serial() {
+    python3 - "$1" "$2" <<'PY'
+import socket
+import sys
+import time
+
+deadline = time.monotonic() + 55
+path = f"/run/bbhyper-guest-{sys.argv[1]}/serial.sock"
+while time.monotonic() < deadline:
+    with socket.socket(socket.AF_UNIX) as conn:
+        try:
+            conn.connect(path)
+        except (FileNotFoundError, ConnectionRefusedError):
+            time.sleep(.25)
+            continue
+        conn.settimeout(1)
+        pending = b""
+        while time.monotonic() < deadline:
+            try:
+                data = conn.recv(4096)
+            except TimeoutError:
+                continue
+            if not data:
+                break
+            pending += data
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                marker = line.strip()
+                if marker.startswith(b"BBHYPER_VLAN_"):
+                    print(marker.decode())
+                    sys.exit(0 if marker.decode() == sys.argv[2] else 1)
+raise SystemExit(f"Guest did not report {sys.argv[2]}")
+PY
+}
+
+launch_guest "$side_b" probe-isolated 204
+expect_serial "$guest" BBHYPER_VLAN_READY
+launch_guest "$side_b" probe-peer 203
+expect_serial "$guest" BBHYPER_VLAN_READY
+launch_guest "$side_a" probe-source 203
+expect_serial "$guest" BBHYPER_VLAN_ISOLATED
+
+on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/undo-a"
+on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/undo-b"
+on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/undo-a2"
+on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/undo-b2"
+for side in "$side_a" "$side_b"; do
+    test -z "$(on_node "$side" ovs-vsctl --if-exists get Port bbx203 name)"
+    test -z "$(on_node "$side" ovs-vsctl --if-exists get Port bbx204 name)"
+    on_node "$side" ovs-vsctl list-ports bbhyper-sw0 | grep -q '^bbv'
+done
+echo BBHYPER_VXLAN_KVM_OK

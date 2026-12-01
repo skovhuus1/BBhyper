@@ -20,3 +20,9 @@ func WithGroupLock(context.Context, string, func() error) error { return errLinu
 func PreparePort(context.Context, string, uint16, string, string) error { return errLinux }
 
 func ReleasePort(context.Context, string) error { return errLinux }
+
+func PreviewVXLAN(context.Context, uint16, *VXLAN) (VXLANPreview, error) {
+	return VXLANPreview{}, errLinux
+}
+
+func ApplyVXLAN(context.Context, VXLANPlan) (VXLANPlan, error) { return VXLANPlan{}, errLinux }

@@ -101,6 +101,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canInspectNodes = user.permissions.includes("nodes.preflight");
+  const canEnrollNodes = user.permissions.includes("nodes.enroll");
   const canCreateVM = user.permissions.includes("vms.create");
   const canPowerVM = user.permissions.includes("vms.power");
   const canEditVM = user.permissions.includes("vms.edit");
@@ -424,7 +425,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             }} />
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
-          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canInspectNodes={canInspectNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
+          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "media" && canImport ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoImport)}
@@ -598,9 +599,9 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   </aside>;
 }
 
-function HostConnections({ hosts, loaded, canRead, canManage, canInspectNodes, csrf, showForm, setShowForm, busy, change, clearScope, t, language }: {
+function HostConnections({ hosts, loaded, canRead, canManage, canInspectNodes, canEnrollNodes, csrf, showForm, setShowForm, busy, change, clearScope, t, language }: {
   hosts: Host[]; loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
-  canInspectNodes: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
+  canInspectNodes: boolean; canEnrollNodes: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
 }) {
   const [showPreflight, setShowPreflight] = useState(!canRead);
   async function addHost(event: FormEvent<HTMLFormElement>) {
@@ -624,7 +625,7 @@ function HostConnections({ hosts, loaded, canRead, canManage, canInspectNodes, c
       </div>
     </header>
     {showPreflight && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner nodekontrol…", "Opening node inspection…")}</p>}>
-      <NodePreflight csrf={csrf} t={t} language={language} />
+      <NodePreflight canEnroll={canEnrollNodes} csrf={csrf} t={t} language={language} />
     </Suspense>}
     {showForm && canManage && <form className="surface connection-form" onSubmit={addHost}>
       <header className="section-heading"><h2>{t("Tilslut BBhyper-vært", "Connect a BBhyper host")}</h2></header>

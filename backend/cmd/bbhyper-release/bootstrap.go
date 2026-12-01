@@ -24,13 +24,9 @@ func receiveBootstrap(flags *flag.FlagSet, args []string) error {
 	if !update.ValidID(*id) || !update.ValidChannel(*channel) || *length <= 0 || *length > update.MaxDeliveryBytes {
 		return errors.New("invalid bootstrap manifest, channel or length")
 	}
-	trusted, err := smallFile(*trust)
-	if err != nil || len(trusted) == 0 || len(trusted) > ed25519.PublicKeySize*update.MaxBootstrapKeys || len(trusted)%ed25519.PublicKeySize != 0 {
-		return errors.New("invalid bootstrap trust file")
-	}
-	var keys []ed25519.PublicKey
-	for offset := 0; offset < len(trusted); offset += ed25519.PublicKeySize {
-		keys = append(keys, ed25519.PublicKey(trusted[offset:offset+ed25519.PublicKeySize]))
+	keys, err := bootstrapTrustFile(*trust)
+	if err != nil {
+		return err
 	}
 	cache, err := update.NodeBootstrapCache()
 	if err != nil {
@@ -54,4 +50,16 @@ func receiveBootstrap(flags *flag.FlagSet, args []string) error {
 		return err
 	}
 	return encoder.Encode(update.BootstrapResponse{State: "staged", Release: &result})
+}
+
+func bootstrapTrustFile(path string) ([]ed25519.PublicKey, error) {
+	trusted, err := smallFile(path)
+	if err != nil || len(trusted) > ed25519.PublicKeySize*update.MaxBootstrapKeys || len(trusted)%ed25519.PublicKeySize != 0 {
+		return nil, errors.New("invalid bootstrap trust file")
+	}
+	var keys []ed25519.PublicKey
+	for offset := 0; offset < len(trusted); offset += ed25519.PublicKeySize {
+		keys = append(keys, ed25519.PublicKey(trusted[offset:offset+ed25519.PublicKeySize]))
+	}
+	return keys, nil
 }

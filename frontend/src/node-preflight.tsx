@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { api, RequestError, type NodeBootstrapStage, type NodeHostKey, type NodePreflightDisk, type NodePreflightReport, type NodePreflightSummary } from "./api";
+import { api, RequestError, type NodeBootstrapEnrollment, type NodeBootstrapStage, type NodeHostKey, type NodePreflightDisk, type NodePreflightReport, type NodePreflightSummary } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
 const statuses = {
@@ -24,7 +24,7 @@ const findings: Record<string, [string, string]> = {
   storage_candidate_missing: ["Der blev ikke fundet en separat disk uden synligt indhold.", "No separate disk without visible data was detected."],
 };
 
-export default function NodePreflight({ csrf, t, language }: { csrf?: string; t: Translate; language: Language }) {
+export default function NodePreflight({ canEnroll, csrf, t, language }: { canEnroll: boolean; csrf?: string; t: Translate; language: Language }) {
   const [address, setAddress] = useState("");
   const [port, setPort] = useState("22");
   const [hostKey, setHostKey] = useState<NodeHostKey | null>(null);
@@ -123,10 +123,13 @@ export default function NodePreflight({ csrf, t, language }: { csrf?: string; t:
     </section>
     {report && <>
       <Report report={report} t={t} language={language} />
-      {report.status !== "unsupported" && !report.findings.includes("existing_bbhyper") && <BootstrapStaging key={report.id}
+      {!report.enrollment && report.status !== "unsupported" && !report.findings.includes("existing_bbhyper") && <BootstrapStaging key={report.id}
         report={report} csrf={csrf} t={t} language={language} onStaged={stage => setReport(current => current?.id === report.id ? {
           ...current, stages: [stage, ...(current.stages ?? []).filter(item => item.manifestId !== stage.manifestId)].slice(0, 10),
         } : current)} />}
+      {(report.enrollment || (canEnroll && !!report.stages?.length)) && <BootstrapEnrollment key={report.id}
+        report={report} csrf={csrf} language={language} t={t}
+        onEnrolled={enrollment => setReport(current => current?.id === report.id ? { ...current, enrollment } : current)} />}
     </>}
     <section className="surface">
       <header className="section-heading"><h2>{t("Seneste nodekontroller", "Recent node inspections")}</h2></header>
@@ -217,6 +220,79 @@ function BootstrapStaging({ report, csrf, language, t, onStaged }: {
         <td>{date.format(new Date(stage.confirmedAt))}</td>
       </tr>)}</tbody>
     </table></div>}
+  </section>;
+}
+
+function BootstrapEnrollment({ report, csrf, language, t, onEnrolled }: {
+  report: NodePreflightReport; csrf?: string; language: Language; t: Translate; onEnrolled: (receipt: NodeBootstrapEnrollment) => void;
+}) {
+  const stages = report.stages ?? [];
+  const [selected, setSelected] = useState(stages[0]?.manifestId ?? "");
+  const [name, setName] = useState(report.hostname || report.address);
+  const [datacenter, setDatacenter] = useState("");
+  const [cluster, setCluster] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const selectedStage = stages.find(stage => stage.manifestId === selected) ?? stages[0];
+  const receipt = report.enrollment;
+  const ready = !!selectedStage && name.trim() !== "" && datacenter.trim() !== "";
+  const title = t("Aktivér og registrér node", "Activate and register node");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedStage || !ready || !confirmed || busy || !csrf) return;
+    const form = event.currentTarget;
+    const credentials = Object.fromEntries(new FormData(form));
+    form.reset();
+    setBusy(true);
+    setConfirmed(false);
+    setFailure(null);
+    try {
+      onEnrolled(await api<NodeBootstrapEnrollment>(`/nodes/preflights/${report.id}/enroll`, "POST",
+        { ...credentials, manifestId: selectedStage.manifestId, name: name.trim(), datacenter: datacenter.trim(), cluster: cluster.trim(), confirmed }, csrf));
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="surface" aria-label={title}>
+    <header className="section-heading"><h2>{title}</h2></header>
+    {receipt ? <>
+      <p role="status">{t("Registreret hos management", "Registered with management")}</p>
+      <dl className="properties">
+        <dt>{t("Navn", "Name")}</dt><dd>{receipt.name}</dd>
+        <dt>{t("Datacenter", "Datacenter")}</dt><dd>{receipt.datacenter}</dd>
+        {receipt.cluster && <><dt>{t("Klynge", "Cluster")}</dt><dd>{receipt.cluster}</dd></>}
+        <dt>{t("Agentadresse", "Agent address")}</dt><dd className="mono">{receipt.endpoint}</dd>
+        <dt>{t("Version", "Version")}</dt><dd>{receipt.version}</dd>
+        <dt>{t("Registreret", "Registered")}</dt>
+        <dd>{new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(receipt.enrolledAt))}</dd>
+      </dl>
+    </> : <form className="fields" onSubmit={submit}>
+      <label>{t("Klargjort udgivelse", "Staged release")}<select value={selectedStage?.manifestId ?? ""} disabled={busy}
+        onChange={event => { setSelected(event.currentTarget.value); setConfirmed(false); }}>
+        {stages.map(stage => <option key={stage.manifestId} value={stage.manifestId}>{stage.version} · {stage.channel}</option>)}
+      </select></label>
+      <label>{t("Nodenavn", "Node name")}<input value={name} required maxLength={160} disabled={busy}
+        onChange={event => { setName(event.currentTarget.value); setConfirmed(false); }} /></label>
+      <label>{t("Datacenter", "Datacenter")}<input value={datacenter} required maxLength={160} disabled={busy}
+        onChange={event => { setDatacenter(event.currentTarget.value); setConfirmed(false); }} /></label>
+      <label>{t("Klynge (valgfri)", "Cluster (optional)")}<input value={cluster} maxLength={160} disabled={busy}
+        onChange={event => { setCluster(event.currentTarget.value); setConfirmed(false); }} /></label>
+      <p className="field-note full">{t(
+        "Installér først de signerede Debian-afhængigheder på noden. Management registrerer først noden, når værtsagenten svarer over mTLS.",
+        "Install the signed Debian dependencies on the node first. Management registers the node when its agent responds over mutual TLS.")}</p>
+      <label className="vm-start full"><input type="checkbox" checked={confirmed} disabled={busy || !ready}
+        onChange={event => setConfirmed(event.currentTarget.checked)} />
+        {t("Jeg godkender installation af BBHyper og aktivering af værtsagenten.", "I approve BBHyper installation and host agent activation.")}</label>
+      {confirmed && <SSHCredentials busy={busy} t={t} />}
+      <div className="form-actions full"><button className="primary" disabled={!ready || !confirmed || busy || !csrf}>
+        {busy ? t("Aktiverer og kontrollerer noden…", "Activating and verifying the node…") : title}</button></div>
+      {failure !== null && <p className="error full" role="alert">{errorText(failure, t)}</p>}
+    </form>}
   </section>;
 }
 

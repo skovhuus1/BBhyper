@@ -10,9 +10,11 @@ Under **Værtstilslutning** kan en administrator verificere en ny nodes SSH-fing
 
 Med en godkendt nodekontrol kan management sende den signerede BBHyper-applikationspakke fra sin cache over SSH. Noden gentager signatur- og SHA-256-kontrollen, gemmer pakken privat og returnerer en kvittering til rapporten. Overførslen fungerer med en lokal release uden internet på noden. [Klargør pakken på den nye node](INSTALLATION.md#klargør-pakken-på-den-nye-node)
 
-Med `bbhyper-release install-bootstrap` kan en ny Debian-node installere BBHypers signerede applikationsfiler fra sin lokale cache. Installationen afviser filkonflikter, kan fortsættes med samme manifest og gemmer versionsfilen til sidst. [Installér de signerede applikationsfiler](INSTALLATION.md#installér-de-signerede-applikationsfiler)
+Med `bbhyper-release install-bootstrap` kan en ny Debian-node installere BBHypers signerede applikationsfiler fra sin lokale cache. Installationen afviser filkonflikter, kan fortsættes med samme manifest og gemmer versionsfilen til sidst. [Installér applikationsfiler manuelt](INSTALLATION.md#installér-applikationsfiler-manuelt)
 
 Med `install-dependencies` kan en node installere kernel, virtualisering, netværk og øvrige Debian-pakker fra et signeret lokalt pakkesæt. Værktøjet bruger et isoleret netværksnavnerum og en midlertidig APT-konfiguration. [Byg og installér Debians offlinepakker](INSTALLATION.md#byg-og-installér-debians-offlinepakker)
+
+Når Debian-pakkerne er installeret, kan en administrator aktivere en klargjort node fra **Værtstilslutning**. Noden opretter sin egen agentidentitet og starter værtsagenten. Management registrerer værten og placeringen i inventaret efter en vellykket mTLS-kontrol. [Aktivér og registrér noden](INSTALLATION.md#aktivér-og-registrér-noden)
 
 Udviklingsgrenens implementering og teststatus registreres i [kravregistret](FEATURE-REGISTRY.md) og [testdokumentationen](TESTING.md). [Roadmap](ROADMAP.md) følger alle syv milepæle frem til fysisk produktionsvalidering.
 

@@ -32,6 +32,14 @@ export function errorText(error: unknown, t: Translate) {
     case "node_bootstrap_space": return t("Noden har for lidt ledig plads under /var.", "The node has insufficient free space under /var.");
     case "node_bootstrap_rejected": return t("Noden kunne ikke verificere pakken. Ved et nyt forsøg kontrollerer noden sin lokale kopi.", "The node could not verify the package. Retrying will check its local copy.");
     case "node_bootstrap_interrupted": return t("Overførslen blev afbrudt. Ved et nyt forsøg kontrollerer noden sin lokale kopi.", "The transfer was interrupted. Retrying will check the node's local copy.");
+    case "node_enrollment_approval": return t("Vælg en klargjort udgivelse, og bekræft nodens navn og placering.", "Select a staged release and confirm the node name and placement.");
+    case "node_enrollment_stage": return t("Udgivelsen er ikke klargjort for denne nodekontrol.", "The release has not been staged for this node inspection.");
+    case "node_controller_unavailable": return t("Management mangler et TLS-klientcertifikat og den tilhørende nøgle.", "Management is missing its TLS client certificate and key.");
+    case "node_enrollment_placement": return t("Noden er allerede registreret.", "The node is already registered.");
+    case "node_activation_rejected": return t("Noden afviste aktiveringen. Kontrollér installerede afhængigheder og agentens status, før du prøver igen.", "The node rejected activation. Check installed dependencies and the agent status before retrying.");
+    case "node_enrollment_changed": return t("Nodens inventar er ændret siden nodekontrollen.", "The node inventory changed since preflight.");
+    case "node_inventory_unavailable": return t("Management kunne ikke verificere agentens identitet og inventar over mTLS.", "Management could not verify the agent identity and inventory over mutual TLS.");
+    case "node_enrollment_interrupted": return t("Registreringen blev afbrudt. Prøv igen med samme godkendelse.", "Enrollment was interrupted. Retry with the same approval.");
     case "local_agent_unavailable": return t("Den lokale værtsagent starter. Prøv opsætningen igen, når den er klar.", "The local host agent is starting. Retry setup when it is ready.");
     case "rate_limited": return t("For mange forsøg. Prøv igen om et minut.", "Too many attempts. Try again in a minute.");
     case "setup_complete": return t("Administratoren er allerede oprettet.", "The administrator already exists.");

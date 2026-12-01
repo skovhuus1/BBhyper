@@ -25,7 +25,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|receive-bootstrap|install-bootstrap|dependencies-manifest|sign-dependencies|install-dependencies|plan-node|prepare-node|install-node|recover-node|check|fetch|split-iso|assemble-iso|fetch-iso>")
+		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|receive-bootstrap|install-bootstrap|activate-bootstrap|dependencies-manifest|sign-dependencies|install-dependencies|plan-node|prepare-node|install-node|recover-node|check|fetch|split-iso|assemble-iso|fetch-iso>")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	switch args[0] {
@@ -104,6 +104,8 @@ func run(args []string) error {
 		return receiveBootstrap(flags, args[1:])
 	case "install-bootstrap":
 		return installBootstrap(flags, args[1:])
+	case "activate-bootstrap":
+		return activateBootstrap(flags, args[1:])
 	case "dependencies-manifest":
 		return dependenciesManifest(flags, args[1:])
 	case "install-dependencies":

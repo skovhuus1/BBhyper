@@ -763,7 +763,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation i QEMU/KVM, SSH-pakkeklargøring og lokal installation af signerede applikationsfiler og Debian-afhængigheder er verificeret. Samlet installation og aktivering fra panelet, genstart med den nye kernel, mTLS, PXE og BMC afventer.
+- Test — ISO-installation, offline Debian-afhængigheder og aktivering og registrering fra panelet over mTLS er afprøvet. Automatisk afhængighedsinstallation fra panelet, genoptagelse af installation efter genstart, rolleaktivering, PXE og BMC afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
@@ -776,6 +776,8 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Verifikationsbevis — Chrome klargjorde den signerede 0.1.0-dev.81-applikationspakke på en isoleret Debian 13-node ud fra en lokal managementcache. Et ændret gæsteinventar stoppede den første overførsel. Debian verificerede en efterfølgende overførsel, genbrugte samme pakke og beholdt kun en privat cachekopi. Panelet bevarede kvitteringen efter genindlæsning.
 - Verifikationsbevis — En isoleret Debian 13-node installerede den signerede 0.1.0-dev.81-applikationspakke fra lokal cache. En eksisterende konfigurationsfil stoppede installationen. Efter et tvunget processtop kunne samme manifest fortsætte, og alle 26 filer matchede SHA-256 og filmetadata. En gentagelse genkendte den gennemførte installation.
 - Verifikationsbevis — En Debian 13-buildvært signerede en lokal kilde med 216 Debian-arkiver. En separat Debian 13-VM afviste et ændret indeks og installerede alle 74 manglende pakker fra den godkendte kilde i et isoleret netværksnavnerum. Prøven verificerede en tom dpkg-audit og kontrollerede, at de nye tjenester var stoppet.
+- Verifikationsbevis — Med Debian-afhængighederne installeret på forhånd aktiverede Chrome den signerede 0.1.0-dev.81-pakke på en isoleret Debian 13-VM. Management læste agentens identitet og inventar over mTLS og gemte placering og kvittering. Agenten afviste et kald uden controllerens certifikat.
+- Verifikationsbevis — Nodeagenten genbrugte samme identitet ved gentagen aktivering og afviste et andet node-id. Efter sluk og ny opstart var systemd-enheden aktiv, og identitetsfilerne var uændrede. Prøven kørte med Debian-cloud-kernen.
 
 **Acceptkriterier**
 

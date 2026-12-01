@@ -70,7 +70,15 @@ sudo /sti/til/bbhyper-release install-dependencies \
 
 Kør samme kommando uden `--simulate` for at installere pakkesættet. Værktøjet verificerer Ed25519-signaturen, APT-indekset og hver `.deb` før brug. APT får kun adgang til den verificerede lokale pakkekilde. En midlertidig Debian-servicepolitik spærrer automatisk opstart under pakkekonfiguration. Ved et nyt forsøg med samme manifest forsøger værktøjet at færdigkonfigurere en afbrudt `dpkg`-transaktion før APT fortsætter. [Debians servicepolitik](https://manpages.debian.org/trixie/init-system-helpers/invoke-rc.d.8.en.html)
 
-### Installér de signerede applikationsfiler
+### Aktivér og registrér noden
+
+Når Debian-afhængighederne er installeret, åbn den gemte nodekontrol og vælg **Aktivér og registrér node**. Vælg den klargjorte udgivelse, angiv navn og datacenter, og angiv en klynge, hvis værten skal grupperes med andre i inventaret. Godkend aktiveringen og indtast SSH-adgangsoplysningerne.
+
+Management gentager SSH-kontrollen på den godkendte adresse. Noden installerer applikationsfilerne fra sin cache, opretter sin egen agentidentitet og starter `bbh-remote-agent.service`. Sørg for, at management kan nå port 9450 på nodens godkendte IP-adresse. Efter en mTLS-kontrol af agentens identitet og inventar viser panelet **Registreret hos management**.
+
+Ved afbrudt aktivering kan du åbne den samme rapport og gentage godkendelsen. Noden genbruger den oprindelige identitet. Den gemte rapport viser kvitteringen efter registrering. Agentens private nøgle opbevares på noden. Management gemmer agenttokenet krypteret og bruger SSH-oplysningerne under aktiveringen. Aktivering af øvrige noderoller og automatisk genstart under installationen er under udvikling.
+
+### Installér applikationsfiler manuelt
 
 Brug en betroet kopi af `bbhyper-release` fra managementinstallationen på den nye Debian 13-node. Kør kommandoen som root med det godkendte manifest-id, pakkens kanal og den betroede offentlige nøgle. Eksemplet viser en udviklingspakke.
 
@@ -80,7 +88,7 @@ sudo /sti/til/bbhyper-release install-bootstrap \
   --public-key /sti/til/bbhyper-release-trust.pem
 ```
 
-Kommandoen genverificerer signaturen og pakkens SHA-256 før installation. Den afviser konflikt med en eksisterende applikationsfil og skriver versionsfilen efter de øvrige filer. Ved afbrydelse kan samme kommando fortsætte fra den private transaktion med det samme manifest. En gennemført installation genverificeres ved gentagelse. Aktivering af tjenester og mTLS-tilslutning til management er særskilte trin.
+Kommandoen genverificerer signaturen og pakkens SHA-256 før installation. Den afviser konflikt med en eksisterende applikationsfil og skriver versionsfilen efter de øvrige filer. Ved afbrydelse kan samme kommando fortsætte fra den private transaktion med det samme manifest. En gennemført installation genverificeres ved gentagelse. Fortsæt derefter med **Aktivér og registrér node** fra rapporten.
 
 ## Find og hent opdateringer fra webpanelet
 

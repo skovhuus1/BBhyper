@@ -119,6 +119,13 @@ func (s *Service) OpenBootstrap(ctx context.Context, channel, manifestID string)
 	return delivery, s.verifier, s.keys, nil
 }
 
+func (s *Service) BootstrapTrust() (string, []ed25519.PublicKey, error) {
+	if !s.Status().DistributionReady {
+		return "", nil, ErrUnavailable
+	}
+	return s.verifier, s.keys, nil
+}
+
 func setting(name, fallback string) string {
 	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
 		return value

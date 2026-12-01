@@ -1389,7 +1389,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "ISO-installation i QEMU/KVM, SSH-pakkeklargøring og lokal installation af signerede applikationsfiler og Debian-afhængigheder er verificeret. Samlet installation og aktivering fra panelet, genstart med den nye kernel, mTLS, PXE og BMC afventer.",
+      "testStatus": "ISO-installation, offline Debian-afhængigheder og aktivering og registrering fra panelet over mTLS er afprøvet. Automatisk afhængighedsinstallation fra panelet, genoptagelse af installation efter genstart, rolleaktivering, PXE og BMC afventer.",
       "validationEvidence": [
         "CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256.",
         "CI 46522396631 installerede udviklings-ISO fra 8e4bc0a uden netværkskort på en tom QEMU-disk og verificerede HTTPS, lokal værtsregistrering og genstart af management.",
@@ -1398,7 +1398,9 @@
         "Chrome og PGlite kontrollerede en separat Debian 13-node over OpenSSH med fingeraftryk fra nodens konsol og krypteret privat nøgle. Rapporten foreslog det anvendte management-interface og bevarede systemdisken uden for lagerforslaget. Historik, CSRF og organisationsafgrænsning blev verificeret, og SSH-adgangsoplysninger fandtes ikke i den gemte rapport.",
         "Chrome klargjorde den signerede 0.1.0-dev.81-applikationspakke på en isoleret Debian 13-node ud fra en lokal managementcache. Et ændret gæsteinventar stoppede den første overførsel. Debian verificerede en efterfølgende overførsel, genbrugte samme pakke og beholdt kun en privat cachekopi. Panelet bevarede kvitteringen efter genindlæsning.",
         "En isoleret Debian 13-node installerede den signerede 0.1.0-dev.81-applikationspakke fra lokal cache. En eksisterende konfigurationsfil stoppede installationen. Efter et tvunget processtop kunne samme manifest fortsætte, og alle 26 filer matchede SHA-256 og filmetadata. En gentagelse genkendte den gennemførte installation.",
-        "En Debian 13-buildvært signerede en lokal kilde med 216 Debian-arkiver. En separat Debian 13-VM afviste et ændret indeks og installerede alle 74 manglende pakker fra den godkendte kilde i et isoleret netværksnavnerum. Prøven verificerede en tom dpkg-audit og kontrollerede, at de nye tjenester var stoppet."
+        "En Debian 13-buildvært signerede en lokal kilde med 216 Debian-arkiver. En separat Debian 13-VM afviste et ændret indeks og installerede alle 74 manglende pakker fra den godkendte kilde i et isoleret netværksnavnerum. Prøven verificerede en tom dpkg-audit og kontrollerede, at de nye tjenester var stoppet.",
+        "Med Debian-afhængighederne installeret på forhånd aktiverede Chrome den signerede 0.1.0-dev.81-pakke på en isoleret Debian 13-VM. Management læste agentens identitet og inventar over mTLS og gemte placering og kvittering. Agenten afviste et kald uden controllerens certifikat.",
+        "Nodeagenten genbrugte samme identitet ved gentagen aktivering og afviste et andet node-id. Efter sluk og ny opstart var systemd-enheden aktiv, og identitetsfilerne var uændrede. Prøven kørte med Debian-cloud-kernen."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibel Debian Stable eller tom server med PXE eller BMC",

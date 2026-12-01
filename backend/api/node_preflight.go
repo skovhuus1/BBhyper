@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/nodepreflight"
 	"virtualization-platform/update-engine"
 )
@@ -18,6 +19,7 @@ type nodeInspector interface {
 	Probe(context.Context, nodepreflight.Target) (nodepreflight.HostKey, error)
 	Inspect(context.Context, nodepreflight.Request) (nodepreflight.Report, error)
 	StageBootstrap(context.Context, nodepreflight.Request, nodepreflight.Report, bool, *update.Delivery, string, []ed25519.PublicKey) (update.StagedUpdate, error)
+	Activate(context.Context, nodepreflight.Request, nodepreflight.Report, nodepreflight.Activation) (update.BootstrapAgentReceipt, error)
 }
 
 type nodeSSHCredentials struct {
@@ -34,8 +36,9 @@ func (in *nodeSSHCredentials) request() nodepreflight.Request {
 }
 
 type savedNodePreflight struct {
-	ID     string               `json:"id"`
-	Stages []nodeBootstrapStage `json:"stages,omitempty"`
+	ID         string                         `json:"id"`
+	Stages     []nodeBootstrapStage           `json:"stages,omitempty"`
+	Enrollment *inventory.BootstrapEnrollment `json:"enrollment,omitempty"`
 	nodepreflight.Report
 }
 
@@ -123,6 +126,13 @@ func (s *Server) readNodePreflight(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.internalError(w, "read node bootstrap stages", err)
 			return
+		}
+		if s.inventory != nil {
+			result.Enrollment, err = s.inventory.BootstrapEnrollment(r.Context(), user.OrganizationID, id)
+			if err != nil {
+				s.internalError(w, "read node bootstrap enrollment", err)
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, result)
 	}

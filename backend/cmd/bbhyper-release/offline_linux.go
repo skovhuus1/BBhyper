@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -101,4 +102,43 @@ func installDependencies(flags *flag.FlagSet, args []string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(receipt)
+}
+
+func activateBootstrap(flags *flag.FlagSet, args []string) error {
+	manifest := flags.String("expect-manifest", "", "Approved release manifest SHA-256")
+	node := flags.String("node-id", "", "Stable UUID for this agent")
+	address := flags.String("address", "", "Local management IP for the agent listener")
+	controller := flags.String("controller-certificate", "", "Pinned management TLS client certificate")
+	packedTrust := flags.String("trust-file", "", "Raw Ed25519 public keys provided by management")
+	options := releaseTargetFlags(flags)
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if !update.ValidID(*manifest) || !update.ValidChannel(options.channel) {
+		return errors.New("provide the approved manifest and its release channel")
+	}
+	var keys []ed25519.PublicKey
+	var err error
+	if *packedTrust != "" && len(options.keyPaths) != 0 {
+		return errors.New("choose --public-key or --trust-file")
+	}
+	if *packedTrust != "" {
+		keys, err = bootstrapTrustFile(*packedTrust)
+	} else {
+		keys, err = readReleaseKeys(options.keyPaths)
+	}
+	if err != nil {
+		return err
+	}
+	trust, err := boundedFile(*controller, 64<<10)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	result, err := update.ActivateBootstrapAgent(ctx, *manifest, options.channel, *node, *address, trust, keys)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
 }

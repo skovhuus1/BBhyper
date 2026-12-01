@@ -231,6 +231,9 @@ func (s *Service) discover(ctx context.Context, endpoint string, key credential)
 }
 
 func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time, snapshot agent.Snapshot) error {
+	if err := saveDisks(ctx, tx, id, observed, snapshot.Disks); err != nil {
+		return fmt.Errorf("persist physical disk inventory: %w", err)
+	}
 	if snapshot.UpdateBoot != nil {
 		if _, err := tx.Exec(ctx, `UPDATE host_connections SET boot_update=$2,boot_update_seen_at=$3 WHERE id=$1`,
 			id, snapshot.UpdateBoot, observed); err != nil {

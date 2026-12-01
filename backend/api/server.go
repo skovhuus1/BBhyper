@@ -75,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
 	s.registerUpdates(mux)
 	mux.HandleFunc("GET /api/v1/inventory", s.getInventory)
+	mux.HandleFunc("GET /api/v1/hardware/disks", s.getPhysicalDisks)
 	mux.HandleFunc("GET /api/v1/inventory/{id}/metrics", s.getMetricHistory)
 	mux.HandleFunc("GET /metrics", s.scrapeMetrics)
 	mux.HandleFunc("GET /api/v1/metrics/tokens", s.listMetricTokens)

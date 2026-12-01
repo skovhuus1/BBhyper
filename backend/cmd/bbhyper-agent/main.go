@@ -63,7 +63,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	if err != nil {
 		return err
 	}
-	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version}
+	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, Disks: &agent.DiskMonitor{}}
 	if system, err := os.OpenRoot("/"); err == nil {
 		receipt, receiptErr := update.BootedNodeInstall(system, version)
 		system.Close()
@@ -100,6 +100,9 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		return err
 	}
 	defer listener.Close()
+	monitor, endMonitor := context.WithCancel(ctx)
+	defer endMonitor()
+	go provider.Disks.Run(monitor)
 	started := make(chan struct{})
 	server.BaseContext = func(net.Listener) context.Context {
 		close(started)

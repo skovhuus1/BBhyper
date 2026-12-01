@@ -81,6 +81,7 @@ type Snapshot struct {
 	Kernel        string                      `json:"kernel"`
 	Capabilities  Capabilities                `json:"capabilities"`
 	Resources     []Resource                  `json:"resources"`
+	Disks         *DiskInventory              `json:"disks,omitempty"`
 	UpdateInstall *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
 	UpdateBoot    *update.BootNodeObservation `json:"updateBoot,omitempty"`
 }
@@ -107,6 +108,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if receipt := s.UpdateInstall; receipt != nil && (!receipt.Valid() || receipt.Version != s.Version) {
+		return ErrProtocol
+	}
+	if s.Disks != nil && !s.Disks.valid() {
 		return ErrProtocol
 	}
 	if s.UpdateBoot != nil && (!s.Capabilities.BootUpdates || !s.UpdateBoot.Valid()) {

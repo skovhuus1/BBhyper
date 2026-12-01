@@ -26,6 +26,7 @@ type Linux struct {
 	UpdateInstall *update.NodeInstallReceipt
 	BootUpdates   bool
 	BootReboot    bool
+	Disks         *DiskMonitor
 }
 
 type observations struct {
@@ -65,7 +66,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result := Snapshot{
 		Protocol: ProtocolVersion, AgentID: l.AgentID, Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
 		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: storage.runtime, LXC: lxc.runtime},
-		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall,
+		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
 	}
 	if l.BootUpdates {
 		result.Capabilities.BootUpdates = true

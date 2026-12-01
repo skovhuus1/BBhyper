@@ -58,6 +58,8 @@ Det manuelle workflow **Udgiv signeret BBHyper** forbinder SemVer-tagget med den
 
 `bbhyper-release fetch-iso` henter en valgt GitHub-udgivelse som én verificeret `BBHyper-amd64.iso`, også når udgivelsen er delt på grund af GitHubs filgrænse. [Hent og saml installations-ISO](CONTRIBUTING.md#saml-et-opdelt-installations-iso)
 
+**Fysiske diske** viser læste serienumre, modeller, hardwarestier, fysiske slots, Linux-software-RAID og SMART-resultater. Management gemmer den seneste observation fra værten. Visningen kræver `hardware.disks.read`. Fysiske slots og controllerens SMART-passthrough afhænger af hardwaren. [Diskoversigt](INSTALLATION.md#se-værtens-fysiske-diske)
+
 ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-kataloget eller indsætte offentlige HTTPS-adresser. Ubuntu- og Debian-kataloget kontrollerer udgivernes signerede SHA256-lister. Ved katalogvalg i VM-guiden henter eller genbruger destinationsværten den verificerede fil og tilslutter den skrivebeskyttet i samme opgave. [Installationsmedier](INSTALLATION.md)
 
 Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer, frakoble ISO’en og vælge at beholde mediet. BBHyper rydder en midlertidig ISO, når sidste VM-reference og aktive opgave er væk. Opgavehistorikken viser, om filen afventer oprydning, blev ryddet eller blev bevaret. [Afslut en manuel gæsteinstallation](INSTALLATION.md#afslut-en-manuel-gæsteinstallation)

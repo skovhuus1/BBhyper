@@ -426,12 +426,15 @@ Begræns IOPS og throughput pr. disk.
 
 Model, serienummer, placering og SMART-status.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — SATA, NVMe, Linux RAID1 og ukendt SMART er afprøvet i QEMU. Sammenligning af fysiske slots og drev bag hardware-RAID med fysisk inventar afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OS- og hardwareadgang til SMART og diskslots
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/28)
+- Verifikationsbevis — smartctl 7.4 rapporterede model og serienummer og et bestået SMART-resultat for SATA- og NVMe-testdiskene. Linux-agentens test afviste at udlede SMART fra standby, kommunikationsfejl eller ufuldstændig JSON.
+- Verifikationsbevis — En Debian 13-vært rapporterede to SATA-diske i et Linux RAID1-array, en NVMe-enhed og en VirtIO-disk via mTLS. PostgreSQL og webpanelet viste de rapporterede værdier. Ved afbrudt kontakt beholdt panelet diskidentiteten og viste SMART som ukendt.
+- Verifikationsbevis — Chrome og HTTPS-API'et gav Storage Administrator adgang til diskoversigten og afviste den for Read Only.
 
 **Acceptkriterier**
 

@@ -17,8 +17,9 @@ const MetricsExport = lazy(() => import("./metrics-export"));
 const Notifications = lazy(() => import("./notifications"));
 const UpdateCenter = lazy(() => import("./update-center"));
 const NodePreflight = lazy(() => import("./node-preflight"));
+const PhysicalDisks = lazy(() => import("./physical-disks"));
 
-type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
+type View = "overview" | "hosts" | "network" | "disks" | "media" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -101,6 +102,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canInspectNodes = user.permissions.includes("nodes.preflight");
+  const canReadDisks = user.permissions.includes("hardware.disks.read");
   const canEnrollNodes = user.permissions.includes("nodes.enroll");
   const canCreateVM = user.permissions.includes("vms.create");
   const canPowerVM = user.permissions.includes("vms.power");
@@ -119,7 +121,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canReadJobs = user.permissions.includes("tasks.read");
   const canManageUpdates = user.permissions.includes("updates.manage");
   const canSeeRequirements = user.permissions.includes("features.read");
-  const [view, setView] = useState<View>(canRead ? "overview" : canInspectNodes ? "hosts" : canReadJobs ? "jobs" : "requirements");
+  const [view, setView] = useState<View>(canRead ? "overview" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : "requirements");
   const [data, setData] = useState<Inventory | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState("");
@@ -315,6 +317,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Driftsoverblik", "Operations overview")}</button>}
           {(canRead || canInspectNodes) && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
+          {canReadDisks && <button className="nav-item" aria-current={view === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
           {canImport && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
           {canReadAlerts && <button className="nav-item" aria-current={view === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
           {canManageMetricTokens && <button className="nav-item" aria-current={view === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
@@ -428,6 +431,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
+            <PhysicalDisks language={language} t={t} />
+          </Suspense> :
           view === "media" && canImport ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoImport)}
             initialHost={importHostID} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>

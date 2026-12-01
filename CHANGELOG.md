@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- **Fysiske diske** viser diskmodel, serienummer, identifikatorer, placering, RAID-medlemskab og SMART, når værten kan aflæse dem. Oversigten er tilgængelig for lager- og superadministratorer.
 - En forsinket kvittering fra værten kan afslutte et opdateringsjob, som er markeret til genforsøg eller gendannelse. Management kontrollerer værten, jobbet og planen.
 
 ## 0.1.0-dev.83

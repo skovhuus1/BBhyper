@@ -23,6 +23,19 @@ func (s *Server) getInventory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
+func (s *Server) getPhysicalDisks(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "hardware.disks.read")
+	if !ok {
+		return
+	}
+	disks, err := s.inventory.PhysicalDisks(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read physical disk inventory", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, disks)
+}
+
 func (s *Server) registerHost(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, "connections.manage")
 	if !ok {

@@ -12,6 +12,7 @@ postgresql-17
 qemu-system-x86
 qemu-utils
 redis-server
+smartmontools
 sudo
 systemd-sysv
 uidmap

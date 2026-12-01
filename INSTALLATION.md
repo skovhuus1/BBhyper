@@ -23,7 +23,7 @@ De lokale kommandoer bruger version `0.1.0`. Ved et versionsbundet build sætter
 
 ## Afprøv et udviklingsimage
 
-Boot først i en disponibel test-VM med en tom systemdisk. Vælg installation i bootmenuen og kontrollér installationsdisken, før partitionsændringer gemmes. Installeren spørger om disk, netværk og en lokal konto. Kontroller de faktiske testresultater for denne version i [TESTING.md](TESTING.md).
+Boot først i en disponibel test-VM med en tom systemdisk. Vælg **Start installer** i bootmenuen. Den tekstbaserede guide spørger om netværk, lokal konto og installationsdisk. Kontrollér diskvalget og partitionerne, før du bekræfter ændringerne. Se testresultaterne for udviklingsgrenen i [TESTING.md](TESTING.md).
 
 Ved første opstart på det installerede system vises management-adressen på den lokale konsol. Brug den lokale konto i installationsforløbet til at hente følgende filer med `sudo`.
 
@@ -162,6 +162,12 @@ En lokal administrator kan godkende den klargjorte plan til næste planlagte gen
 Start værten efter en godkendt offline-opdatering. Når management får en inventarkvittering over mTLS fra den opdaterede agent, viser **Opdateringer → Bekræftede nodeopdateringer** tidligere og ny version, kanal, kørende kernel og tidspunktet for første kontakt med den nye version. **Se godkendt plan** åbner den tilsvarende opgave, hvis planen blev klargjort fra panelet og stadig er i opgavevisningen.
 
 Både installationsværktøjet og agenten i den nye pakke skal understøtte kvitteringen. Kørsel af `install-node` og gendannelse af afbrudte skrivninger er beskrevet i vejledningen til offlineinstallation. [Installér en godkendt opdatering på en nedlukket node](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
+
+## Se værtens fysiske diske
+
+Åbn **Fysiske diske** i webpanelet som Storage Administrator eller Super Administrator. Vælg en vært for at se model, serienummer, kapacitet og SMART-resultat. BBHyper viser en fysisk plads, når Linux eksponerer et slot fra diskens kabinet, og viser hardwarestien eller controlleradressen separat. Ukendte værdier fremgår, f.eks. når en controller skjuler SMART eller det fysiske slot.
+
+Værtsagenten aflæser diskene hvert andet minut. Oversigten viser Linux-software-RAID for de diske, hvor systemet rapporterer medlemskab. Til hardware-RAID viser den de enkelte drev, som `smartctl` kan finde via controlleren. Understøttelse af skjulte drev og fysiske slots afhænger af controller, driver og kabinet. Ved manglende kontakt vises det senest modtagne inventar med aktuel SMART-status som ukendt. [Linux RAID](https://www.kernel.org/doc/html/latest/admin-guide/md.html) [smartmontools](https://github.com/smartmontools/smartmontools/blob/main/src/smartctl.8.in)
 
 ## Første VM gennem webpanelet
 

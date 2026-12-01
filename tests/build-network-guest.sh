@@ -80,4 +80,4 @@ menuentry "BBHyper guest network probe" {
     initrd /boot/guest.img
 }
 EOF
-grub-mkrescue --output="$output" "$scratch/iso"
+grub-mkrescue --directory=/usr/lib/grub/i386-pc --output="$output" "$scratch/iso"

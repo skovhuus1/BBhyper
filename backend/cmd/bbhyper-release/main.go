@@ -25,7 +25,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|plan-node|check|fetch|split-iso|assemble-iso|fetch-iso>")
+		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|plan-node|prepare-node|check|fetch|split-iso|assemble-iso|fetch-iso>")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	switch args[0] {
@@ -87,8 +87,8 @@ func run(args []string) error {
 		return verify(*manifest, *signature, *key, *dir, *artifact)
 	case "stage":
 		return stageUpdate(flags, args[1:])
-	case "plan-node":
-		return planNode(flags, args[1:])
+	case "plan-node", "prepare-node":
+		return nodeUpdate(flags, args[1:], args[0] == "prepare-node")
 	case "check", "fetch":
 		return gitHubUpdate(flags, args[1:], args[0] == "fetch")
 	case "split-iso", "assemble-iso":

@@ -1293,13 +1293,14 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Offline pakkeimport, webpanelets hentning og lokal forhåndsvisning på en node verificeret. En fuld klyngeopdatering afventer.",
+      "testStatus": "Offline pakkeimport, webpanelets hentning og lokal klargøring med backup verificeret. Installation og klyngeudrulning afventer.",
       "validationEvidence": [
         "En disponibel Debian 13-VM importerede opdateringspakken fra 0.1.0-dev.81 offline med en midlertidig signeringsnøgle. Prøven verificerede genbrug og afviste ændrede pakkebytes og en ældre version.",
         "På Debian 13 valgte GitHub-klienten en signeret udgivelse fra flere HTTPS-sider og gemte pakken i den lokale cache. Prøven verificerede kanalvalg, tokenafgrænsning, genbrug og oprydning efter afbrudt hentning.",
         "En lokal Chrome-prøve med HTTPS og PGlite kontrollerede rolle og CSRF, opslag af en signeret udgivelse, annullering, afvisning af en ændret pakke, genforsøg og cachegenbrug via Update Center og Opgaver.",
         "Det eksisterende test-ISO og opdateringspakken fra 0.1.0-dev.81 blev signeret og verificeret lokalt med en midlertidig nøgle. Genkørsel gav samme signatur, en forkert nøgle blev afvist, og pakkeimporten genkendte signaturen.",
-        "BBHypers udgivelsesværktøj genverificerede den signerede 0.1.0-dev.81-pakke fra GitHub i en Debian 13-VM uden netværkskort. Prøven gennemgik alle 26 filer og markerede den lokalt ændrede nginx-konfiguration uden at skrive til den disponerede systemrod."
+        "BBHypers udgivelsesværktøj genverificerede den signerede 0.1.0-dev.81-pakke fra GitHub i en Debian 13-VM uden netværkskort. Prøven gennemgik alle 26 filer og markerede den lokalt ændrede nginx-konfiguration uden at skrive til den disponerede systemrod.",
+        "En ny offline Debian 13-prøve klargjorde alle 26 filer fra den signerede GitHub-pakke, kontrollerede private backups og bevarede nodens systemfiler. Klargøringen genbrugte den verificerede mappe og afviste en ændring i nginx-konfigurationen med uændret filstørrelse."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve",

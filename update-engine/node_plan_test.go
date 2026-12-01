@@ -26,12 +26,19 @@ func TestPlanNodeUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.InstalledVersion != "1.1.0" || plan.Manifest.Version != "1.2.0" || !ValidID(plan.ID) {
+	if plan.InstalledVersion != "1.1.0" || plan.Manifest.Version != "1.2.0" || !ValidID(plan.ID) || !ValidID(plan.PlanID) {
 		t.Fatalf("unexpected release plan: %+v", plan)
 	}
 	want := map[string]string{
 		versionPath: "replace", webPath + "/index.html": "add", "etc/bbhyper/nginx.conf": "review-config",
 		"usr/lib/bbhyper/bbhyper-agent": "keep",
+	}
+	info, err := system.Lstat("usr/lib/bbhyper/bbhyper-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid, gid := nodeOwner(info); uid != 0 || gid != 0 {
+		want["usr/lib/bbhyper/bbhyper-agent"] = "replace"
 	}
 	for _, file := range plan.Files {
 		if action, present := want[file.Path]; present {

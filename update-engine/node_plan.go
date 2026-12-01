@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -28,22 +29,37 @@ const (
 
 type NodeUpdatePlan struct {
 	ID               string           `json:"id"`
+	PlanID           string           `json:"planId"`
 	Manifest         Manifest         `json:"manifest"`
 	InstalledVersion string           `json:"installedVersion"`
 	Files            []NodeUpdateFile `json:"files"`
 }
 
 type NodeUpdateFile struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
-	Action string `json:"action"`
+	Path   string         `json:"path"`
+	Size   int64          `json:"size"`
+	SHA256 string         `json:"sha256"`
+	Mode   os.FileMode    `json:"mode"`
+	Action string         `json:"action"`
+	Before *NodeFileState `json:"before,omitempty"`
+}
+
+type NodeFileState struct {
+	Size   int64       `json:"size"`
+	SHA256 string      `json:"sha256"`
+	Mode   os.FileMode `json:"mode"`
+	UID    uint32      `json:"uid"`
+	GID    uint32      `json:"gid"`
 }
 
 // PlanNodeUpdate re-verifies a signed update against the target installation.
 // It only reads the target filesystem. The compressed bytes are copied into a
 // private temporary file to keep the verified input stable during inspection.
 func PlanNodeUpdate(ctx context.Context, source, system *os.Root, channel string, keys []ed25519.PublicKey) (NodeUpdatePlan, error) {
+	return planNodeUpdate(ctx, source, system, channel, keys, nil)
+}
+
+func planNodeUpdate(ctx context.Context, source, system *os.Root, channel string, keys []ed25519.PublicKey, stage *os.Root) (NodeUpdatePlan, error) {
 	if err := ctx.Err(); err != nil {
 		return NodeUpdatePlan{}, err
 	}
@@ -65,11 +81,23 @@ func PlanNodeUpdate(ctx context.Context, source, system *os.Root, channel string
 	}
 	defer os.Remove(archive.Name())
 	defer archive.Close()
-	files, err := inspectNodeArchive(ctx, archive, system, release.manifest.Version)
+	files, err := inspectNodeArchive(ctx, archive, system, release.manifest.Version, stage)
 	if err != nil {
 		return NodeUpdatePlan{}, fmt.Errorf("inspect update package: %w", err)
 	}
-	return NodeUpdatePlan{ID: release.id(), Manifest: release.manifest, InstalledVersion: installed, Files: files}, nil
+	plan := NodeUpdatePlan{ID: release.id(), Manifest: release.manifest, InstalledVersion: installed, Files: files}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return NodeUpdatePlan{}, err
+	}
+	hash := sha256.Sum256(data)
+	plan.PlanID = hex.EncodeToString(hash[:])
+	if stage != nil {
+		if err := saveNodeRelease(ctx, stage, release, archive); err != nil {
+			return NodeUpdatePlan{}, err
+		}
+	}
+	return plan, nil
 }
 
 func readNodeVersion(system *os.Root, manifest Manifest) (string, error) {
@@ -148,7 +176,7 @@ func snapshotNodePackage(ctx context.Context, source *os.Root, expected Asset) (
 	return archive, nil
 }
 
-func inspectNodeArchive(ctx context.Context, archive io.Reader, system *os.Root, target string) ([]NodeUpdateFile, error) {
+func inspectNodeArchive(ctx context.Context, archive io.Reader, system *os.Root, target string, stage *os.Root) ([]NodeUpdateFile, error) {
 	decoder, err := zstd.NewReader(archive, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(64<<20), zstd.WithDecoderMaxMemory(128<<20))
 	if err != nil {
 		return nil, err
@@ -158,6 +186,7 @@ func inspectNodeArchive(ctx context.Context, archive io.Reader, system *os.Root,
 	tarReader := tar.NewReader(decoded)
 	entries := map[string]bool{}
 	files := []NodeUpdateFile{}
+	var backupBytes int64
 	for {
 		remaining := decoded.N
 		header, err := tarReader.Next()
@@ -191,11 +220,14 @@ func inspectNodeArchive(ctx context.Context, archive io.Reader, system *os.Root,
 			}
 			continue
 		}
-		file, err := inspectNodeFile(tarReader, system, name, target, header)
+		file, err := inspectNodeFile(ctx, tarReader, system, name, target, header, stage, maxExpandedPackage-backupBytes)
 		if err != nil {
 			return nil, err
 		}
 		files = append(files, file)
+		if file.Before != nil {
+			backupBytes += file.Before.Size
+		}
 	}
 	if _, err := io.Copy(tarPadding{}, decoded); err != nil {
 		return nil, err
@@ -278,7 +310,7 @@ func nodeFileType(name string) (mode int64, localConfig bool, allowed bool) {
 	return 0644, false, strings.HasPrefix(name, webPath+"/")
 }
 
-func inspectNodeFile(content io.Reader, system *os.Root, name, target string, header *tar.Header) (NodeUpdateFile, error) {
+func inspectNodeFile(ctx context.Context, content io.Reader, system *os.Root, name, target string, header *tar.Header, stage *os.Root, backupLimit int64) (NodeUpdateFile, error) {
 	mode, localConfig, _ := nodeFileType(name)
 	if name == versionPath {
 		if header.Size > 256 {
@@ -293,35 +325,81 @@ func inspectNodeFile(content io.Reader, system *os.Root, name, target string, he
 		}
 		content = strings.NewReader(string(version))
 	}
-	hash := sha256.New()
-	if n, err := io.Copy(hash, content); err != nil {
+	checksum, err := captureNodeFile(content, header.Size, stage, nodeSnapshotPath("after", name))
+	if err != nil {
 		return NodeUpdateFile{}, fmt.Errorf("read package file %q: %w", name, err)
-	} else if n != header.Size {
-		return NodeUpdateFile{}, fmt.Errorf("read package file %q: %w", name, io.ErrUnexpectedEOF)
 	}
-	result := NodeUpdateFile{Path: name, Size: header.Size, SHA256: hex.EncodeToString(hash.Sum(nil)), Action: "add"}
-	info, err := system.Lstat(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return result, nil
-	}
+	result := NodeUpdateFile{Path: name, Size: header.Size, SHA256: checksum, Mode: os.FileMode(mode), Action: "add"}
+	before, err := inspectInstalledFile(ctx, system, name, stage, backupLimit)
 	if err != nil {
 		return NodeUpdateFile{}, err
 	}
-	if !info.Mode().IsRegular() {
-		return NodeUpdateFile{}, fmt.Errorf("node path %q is not a regular file", name)
+	result.Before = before
+	if before == nil {
+		return result, nil
 	}
 	result.Action = "replace"
 	if localConfig {
 		result.Action = "review-config"
 	}
-	if info.Size() == result.Size && (runtime.GOOS == "windows" || info.Mode().Perm() == os.FileMode(mode)) {
-		installed, err := readAsset(system, name)
-		if err != nil {
-			return NodeUpdateFile{}, fmt.Errorf("read node file %q: %w", name, err)
-		}
-		if installed.SHA256 == result.SHA256 {
-			result.Action = "keep"
-		}
+	if before.SHA256 == result.SHA256 && (runtime.GOOS == "windows" || (before.Mode == result.Mode && before.UID == 0 && before.GID == 0)) {
+		result.Action = "keep"
 	}
 	return result, nil
+}
+
+func inspectInstalledFile(ctx context.Context, root *os.Root, name string, stage *os.Root, maxSize int64) (*NodeFileState, error) {
+	info, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("node path %q is not a regular file", name)
+	}
+	if info.Size() > maxSize {
+		return nil, errors.New("installed files exceed the update backup size limit")
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
+		return nil, fmt.Errorf("node file %q changed while opening", name)
+	}
+	checksum, err := captureNodeFile(contextReader{ctx: ctx, reader: file}, info.Size(), stage, nodeSnapshotPath("before", name))
+	if err != nil {
+		return nil, fmt.Errorf("capture node file %q: %w", name, err)
+	}
+	after, err := root.Lstat(name)
+	uid, gid := nodeOwner(info)
+	if err != nil || !os.SameFile(info, after) || info.Size() != after.Size() || info.Mode() != after.Mode() || !info.ModTime().Equal(after.ModTime()) {
+		return nil, fmt.Errorf("node file %q changed during capture", name)
+	}
+	if afterUID, afterGID := nodeOwner(after); uid != afterUID || gid != afterGID {
+		return nil, fmt.Errorf("node file %q changed owner during capture", name)
+	}
+	return &NodeFileState{Size: info.Size(), SHA256: checksum, Mode: info.Mode(), UID: uid, GID: gid}, nil
+}
+
+func captureNodeFile(content io.Reader, expectedSize int64, stage *os.Root, name string) (string, error) {
+	reader := &io.LimitedReader{R: content, N: expectedSize + 1}
+	hash := sha256.New()
+	var err error
+	if stage == nil {
+		_, err = io.Copy(hash, reader)
+	} else {
+		err = writeSyncedFile(stage, name, io.TeeReader(reader, hash))
+	}
+	if err != nil {
+		return "", err
+	}
+	if reader.N != 1 {
+		return "", errors.New("file size changed during update capture")
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }

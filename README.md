@@ -14,6 +14,8 @@ Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet sig
 
 `bbhyper-release plan-node` genverificerer en hentet eller importeret pakke mod nodens installerede version og Debian-udgave. Kommandoen viser planlagte filændringer og markerer konfigurationsforskelle til gennemgang. [Forhåndsvisning på en node](CONTRIBUTING.md#forhåndsvis-en-opdatering-på-en-node)
 
+`bbhyper-release prepare-node` samler en godkendt plan, den signerede pakke, kandidatfilerne og en backup af de berørte filer i en privat mappe på noden. Ændringer i de eksisterende filer kræver en ny godkendelse. [Klargøring på en node](CONTRIBUTING.md#forhåndsvis-en-opdatering-på-en-node)
+
 I **Opdateringer** kan en superadministrator se management- og agentversioner, vælge kanal, søge efter en signeret udgivelse og køsætte hentning. **Downloadhistorik** og **Opgaver** viser status og fejl. Ventende hentninger kan annulleres, og en tidligere hentning kan prøves igen med samme manifest. [Konfigurér og brug opdateringscentret](INSTALLATION.md#find-og-hent-opdateringer-fra-webpanelet)
 
 Det manuelle workflow **Udgiv signeret BBHyper** forbinder SemVer-tagget med den testede commit. Det bygger og tester ISO og opdateringspakke, signerer de godkendte filer og kontrollerer dem i GitHub Release-kladden før publicering. [Signering og udgivelse](CONTRIBUTING.md#publicér-en-signeret-release)

@@ -50,6 +50,13 @@ printf 'BBHyper 0.0.0-0\n' > "$work/system/etc/bbhyper/version"
 printf 'Local config fixture\n' > "$work/system/etc/bbhyper/nginx.conf"
 "$release" plan-node --system-root "$work/system" --directory "$work/node-import" \
     --public-key "$work/test-trust.pem" --channel "$channel" > "$work/node-plan.json"
+plan_id=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["planId"])' < "$work/node-plan.json")
+prepare=(
+    --system-root "$work/system" --directory "$work/node-import" --public-key "$work/test-trust.pem"
+    --channel "$channel" --expect-plan "$plan_id" --transaction-dir "$work/transactions"
+)
+"$release" prepare-node "${prepare[@]}" > "$work/prepared.json"
+"$release" prepare-node "${prepare[@]}" > "$work/reused-plan.json"
 python3 - "$work" "$version" <<'PYTHON'
 import hashlib
 import json
@@ -60,6 +67,8 @@ work = Path(sys.argv[1])
 first = json.loads((work / "staged.json").read_bytes())
 second = json.loads((work / "reused.json").read_bytes())
 plan = json.loads((work / "node-plan.json").read_bytes())
+prepared = json.loads((work / "prepared.json").read_bytes())
+reused_plan = json.loads((work / "reused-plan.json").read_bytes())
 release_id = hashlib.sha256((work / "release-manifest.json").read_bytes()).hexdigest()
 assert first["id"] == second["id"] == release_id
 assert first["manifest"]["version"] == sys.argv[2]
@@ -72,6 +81,11 @@ assert actions["etc/bbhyper/nginx.conf"] == "review-config"
 assert actions["usr/lib/bbhyper/bbhyper-agent"] == "add"
 assert (work / "system/etc/bbhyper/nginx.conf").read_bytes() == b"Local config fixture\n"
 assert (work / "system/etc/bbhyper/version").read_bytes() == b"BBHyper 0.0.0-0\n"
+assert prepared["plan"] == reused_plan["plan"] == plan
+assert not prepared["reused"] and reused_plan["reused"]
+transaction = work / "transactions" / plan["planId"]
+config_snapshot = hashlib.sha256(b"etc/bbhyper/nginx.conf").hexdigest()
+assert (transaction / "before" / config_snapshot).read_bytes() == b"Local config fixture\n"
 PYTHON
 if "$release" stage "${stage[@]}" --installed-version "$version" > "$work/blocked.txt" 2>&1; then
     echo "The update cache accepted the installed version." >&2

@@ -90,6 +90,16 @@ sudo /usr/lib/bbhyper/bbhyper-release plan-node \
 
 Planen læser nodens BBHyper-version og Debian-udgave, kontrollerer maskinarkitekturen og genverificerer arkivets SHA-256. Den rapporterer filer relativt til systemroden og viser `add`, `replace`, `keep` eller `review-config`. `review-config` betyder, at den eksisterende konfigurationsfil afviger fra pakkens version. Kommandoen er skrivebeskyttet for nodens systemfiler og fungerer uden internet. Brug `--channel development` til udviklingsreleases. Brug `--system-root` til at inspicere et monteret system.
 
+Godkend `planId` fra den gennemgåede plan for at klargøre filerne på Debian.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-release prepare-node \
+  --directory /mnt/release --public-key /etc/bbhyper/trust/release.pem \
+  --expect-plan "$PLAN_ID"
+```
+
+Brug samme kanal og systemrod som ved forhåndsvisning. Klargøring gemmer den signerede pakke, kandidatfilerne og en kopi af de berørte eksisterende filer med hashes, filtilstand, ejer og gruppe i planen. En redigering mellem forhåndsvisning og klargøring kræver en ny plan. Den færdige mappe publiceres samlet i `/var/lib/bbhyper/update-transactions/<planId>` med adgang begrænset til brugeren, der kører kommandoen. Vælg om nødvendigt en anden privat placering med `--transaction-dir`. Klargøring ændrer hverken nodens version, konfiguration eller kørende services.
+
 ### Find og hent en udgivelse på GitHub
 
 `bbhyper-release check` finder den højeste signerede SemVer-udgivelse, der er nyere end den installerede version og passer til den valgte kanal. Svaret indeholder manifest, release notes og et manifest-id. Svaret er `null`, når der ikke findes en passende udgivelse. `fetch` henter og verificerer opdateringspakken og bruger samme lokale cache som `stage`.

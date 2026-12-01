@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- BBHyper kan bygge og signere en Debian-pakkekilde med kernel og nodeafhængigheder. `install-dependencies` kontrollerer kilden og kører APT med den lokale pakkekilde i et isoleret netværksnavnerum.
 - En frisk Debian-node kan installere BBHypers signerede applikationsfiler fra sin lokale bootstrap-cache. En afbrudt installation kan fortsættes med samme manifest, og versionsfilen skrives til sidst.
 - En godkendt nodekontrol kan overføre den signerede BBHyper-pakke fra managementcachen via SSH. Noden genverificerer pakken og kan genbruge en allerede bekræftet kopi.
 - Værtstilslutning kan kontrollere en ny Debian-node via SSH med bekræftet værtsnøgle. Nodekontrollen gemmer inventar, kompatibilitetsvurdering og risici med revisionsspor.

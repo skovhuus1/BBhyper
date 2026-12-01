@@ -50,6 +50,26 @@ Hent pakkens manifest-id fra **Opdateringer** eller importér udgivelsen i manag
 
 Management sender sit eget verifikationsværktøj og de betroede offentlige signeringsnøgler via SSH. Noden kontrollerer Debian-udgave, arkitektur, signatur og SHA-256 og gemmer pakken i `/var/lib/bbhyper/bootstrap-cache/<manifest-id>`. Den gemte rapport viser kvitteringen. Et nyt forsøg genverificerer en allerede modtaget kopi og genbruger den, når den matcher.
 
+### Byg og installér Debians offlinepakker
+
+På en isoleret Debian 13 amd64-buildvært kan du hente og signere nodeprofilen fra repositoryet. Uden en alternativ pakkeliste bruger byggeren `host-os/packages.list.chroot` plus `linux-image-amd64`. APT henter pakkerne og deres afhængigheder fra Debians signerede arkiver. [APT-manual](https://manpages.debian.org/trixie/apt/apt-get.8.en.html)
+
+```bash
+sudo bash packaging/build-node-dependencies.sh \
+  /sti/til/bbhyper-release /sti/til/release-signing.pem ./node-dependencies
+sha256sum ./node-dependencies/node-dependencies.json
+```
+
+Overfør mappen til noden. Brug manifest-id'et fra buildværten og den betroede offentlige nøgle. Kør først med `--simulate` for at kontrollere, at pakkesættet dækker nodens aktuelle afhængigheder.
+
+```bash
+sudo /sti/til/bbhyper-release install-dependencies \
+  --directory /mnt/node-dependencies --expect-manifest "$DEPENDENCIES_MANIFEST_ID" \
+  --public-key /sti/til/release-trust.pem --simulate
+```
+
+Kør samme kommando uden `--simulate` for at installere pakkesættet. Værktøjet verificerer Ed25519-signaturen, APT-indekset og hver `.deb` før brug. APT får kun adgang til den verificerede lokale pakkekilde. En midlertidig Debian-servicepolitik spærrer automatisk opstart under pakkekonfiguration. Ved et nyt forsøg med samme manifest forsøger værktøjet at færdigkonfigurere en afbrudt `dpkg`-transaktion før APT fortsætter. [Debians servicepolitik](https://manpages.debian.org/trixie/init-system-helpers/invoke-rc.d.8.en.html)
+
 ### Installér de signerede applikationsfiler
 
 Brug en betroet kopi af `bbhyper-release` fra managementinstallationen på den nye Debian 13-node. Kør kommandoen som root med det godkendte manifest-id, pakkens kanal og den betroede offentlige nøgle. Eksemplet viser en udviklingspakke.
@@ -60,7 +80,7 @@ sudo /sti/til/bbhyper-release install-bootstrap \
   --public-key /sti/til/bbhyper-release-trust.pem
 ```
 
-Kommandoen genverificerer signaturen og pakkens SHA-256 før installation. Den afviser konflikt med en eksisterende applikationsfil og skriver versionsfilen efter de øvrige filer. Ved afbrydelse kan samme kommando fortsætte fra den private transaktion med det samme manifest. En gennemført installation genverificeres ved gentagelse. Installation af Linux-afhængigheder, aktivering af tjenester og mTLS-tilslutning til management er særskilte trin.
+Kommandoen genverificerer signaturen og pakkens SHA-256 før installation. Den afviser konflikt med en eksisterende applikationsfil og skriver versionsfilen efter de øvrige filer. Ved afbrydelse kan samme kommando fortsætte fra den private transaktion med det samme manifest. En gennemført installation genverificeres ved gentagelse. Aktivering af tjenester og mTLS-tilslutning til management er særskilte trin.
 
 ## Find og hent opdateringer fra webpanelet
 

@@ -763,7 +763,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — Offlineinstallation i QEMU/KVM, SSH-pakkeklargøring fra Chrome og lokal installation af signerede applikationsfiler er verificeret. Linux-afhængigheder, aktivering fra panelet, mTLS-tilslutning, PXE og BMC afventer.
+- Test — ISO-installation i QEMU/KVM, SSH-pakkeklargøring og lokal installation af signerede applikationsfiler og Debian-afhængigheder er verificeret. Samlet installation og aktivering fra panelet, genstart med den nye kernel, mTLS, PXE og BMC afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
@@ -775,6 +775,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Verifikationsbevis — Chrome og PGlite kontrollerede en separat Debian 13-node over OpenSSH med fingeraftryk fra nodens konsol og krypteret privat nøgle. Rapporten foreslog det anvendte management-interface og bevarede systemdisken uden for lagerforslaget. Historik, CSRF og organisationsafgrænsning blev verificeret, og SSH-adgangsoplysninger fandtes ikke i den gemte rapport.
 - Verifikationsbevis — Chrome klargjorde den signerede 0.1.0-dev.81-applikationspakke på en isoleret Debian 13-node ud fra en lokal managementcache. Et ændret gæsteinventar stoppede den første overførsel. Debian verificerede en efterfølgende overførsel, genbrugte samme pakke og beholdt kun en privat cachekopi. Panelet bevarede kvitteringen efter genindlæsning.
 - Verifikationsbevis — En isoleret Debian 13-node installerede den signerede 0.1.0-dev.81-applikationspakke fra lokal cache. En eksisterende konfigurationsfil stoppede installationen. Efter et tvunget processtop kunne samme manifest fortsætte, og alle 26 filer matchede SHA-256 og filmetadata. En gentagelse genkendte den gennemførte installation.
+- Verifikationsbevis — En Debian 13-buildvært signerede en lokal kilde med 216 Debian-arkiver. En separat Debian 13-VM afviste et ændret indeks og installerede alle 74 manglende pakker fra den godkendte kilde i et isoleret netværksnavnerum. Prøven verificerede en tom dpkg-audit og kontrollerede, at de nye tjenester var stoppet.
 
 **Acceptkriterier**
 

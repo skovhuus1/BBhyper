@@ -72,3 +72,33 @@ func installBootstrap(flags *flag.FlagSet, args []string) error {
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
+
+func installDependencies(flags *flag.FlagSet, args []string) error {
+	directory := flags.String("directory", ".", "Signed local Debian dependency repository")
+	expected := flags.String("expect-manifest", "", "Approved dependency manifest SHA-256")
+	simulate := flags.Bool("simulate", false, "Verify the bundle and check the package transaction without applying it")
+	var keyPaths []string
+	bindReleaseKeys(flags, &keyPaths)
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if !update.ValidID(*expected) {
+		return errors.New("provide the approved Debian dependency --expect-manifest")
+	}
+	keys, err := readReleaseKeys(keyPaths)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(*directory)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	receipt, err := update.InstallDebianDependencies(ctx, root, *expected, keys, *simulate, os.Stderr)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(receipt)
+}

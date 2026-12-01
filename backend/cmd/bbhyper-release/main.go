@@ -25,7 +25,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|receive-bootstrap|install-bootstrap|plan-node|prepare-node|install-node|recover-node|check|fetch|split-iso|assemble-iso|fetch-iso>")
+		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|receive-bootstrap|install-bootstrap|dependencies-manifest|sign-dependencies|install-dependencies|plan-node|prepare-node|install-node|recover-node|check|fetch|split-iso|assemble-iso|fetch-iso>")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	switch args[0] {
@@ -49,17 +49,30 @@ func run(args []string) error {
 		encoder := json.NewEncoder(os.Stdout)
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(manifest)
-	case "sign":
-		manifest := flags.String("manifest", update.ManifestFile, "Manifest file")
+	case "sign", "sign-dependencies":
+		name := update.ManifestFile
+		if args[0] == "sign-dependencies" {
+			name = update.DependenciesManifestFile
+		}
+		manifest := flags.String("manifest", name, "Manifest file")
 		key := flags.String("private-key", "", "Ed25519 PKCS#8 private key")
 		if err := parseFlags(flags, args[1:]); err != nil {
 			return err
 		}
-		payload, err := smallFile(*manifest)
-		if err != nil {
-			return err
+		var payload []byte
+		var err error
+		if args[0] == "sign-dependencies" {
+			payload, err = boundedFile(*manifest, 2<<20)
+			if err == nil {
+				_, err = update.ParseDependenciesManifest(payload)
+			}
+		} else {
+			payload, err = smallFile(*manifest)
+			if err == nil {
+				_, err = update.Parse(payload)
+			}
 		}
-		if _, err := update.Parse(payload); err != nil {
+		if err != nil {
 			return err
 		}
 		der, err := keyBytes(*key, "PRIVATE KEY")
@@ -91,6 +104,10 @@ func run(args []string) error {
 		return receiveBootstrap(flags, args[1:])
 	case "install-bootstrap":
 		return installBootstrap(flags, args[1:])
+	case "dependencies-manifest":
+		return dependenciesManifest(flags, args[1:])
+	case "install-dependencies":
+		return installDependencies(flags, args[1:])
 	case "plan-node", "prepare-node":
 		return nodeUpdate(flags, args[1:], args[0] == "prepare-node")
 	case "install-node", "recover-node":
@@ -178,14 +195,17 @@ func keyBytes(path, tag string) ([]byte, error) {
 }
 
 func smallFile(path string) ([]byte, error) {
+	return boundedFile(path, 128*1024)
+}
+
+func boundedFile(path string, limit int64) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	const limit = 128 * 1024
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err == nil && (len(data) == 0 || len(data) > limit) {
+	if err == nil && (len(data) == 0 || int64(len(data)) > limit) {
 		err = errors.New("invalid release metadata file size")
 	}
 	return data, err

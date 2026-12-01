@@ -14,3 +14,7 @@ func offlineNodeUpdate(*flag.FlagSet, []string, bool) error {
 func installBootstrap(*flag.FlagSet, []string) error {
 	return errors.New("bootstrap application installation requires Linux")
 }
+
+func installDependencies(*flag.FlagSet, []string) error {
+	return errors.New("offline Debian dependency installation requires Linux")
+}

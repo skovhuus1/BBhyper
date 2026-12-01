@@ -31,14 +31,18 @@ func releasePolicyFlags(flags *flag.FlagSet) *policyOptions {
 func releaseTargetFlags(flags *flag.FlagSet) *policyOptions {
 	options := new(policyOptions)
 	flags.StringVar(&options.channel, "channel", "stable", "Update channel: stable, beta or development")
+	bindReleaseKeys(flags, &options.keyPaths)
+	return options
+}
+
+func bindReleaseKeys(flags *flag.FlagSet, paths *[]string) {
 	flags.Func("public-key", "Trusted Ed25519 public key (repeat for key rotation)", func(path string) error {
 		if path == "" {
 			return errors.New("expected a trusted public key file")
 		}
-		options.keyPaths = append(options.keyPaths, path)
+		*paths = append(*paths, path)
 		return nil
 	})
-	return options
 }
 
 func (options *policyOptions) load() (update.Policy, []ed25519.PublicKey, error) {

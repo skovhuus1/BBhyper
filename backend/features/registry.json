@@ -875,9 +875,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokal switch verificeret med tre KVM-gæster. Distribution på tværs af værter afventer.",
+      "testStatus": "Lokal switch og oprettelse af portgrupper delvist verificeret. Distribution på tværs af værter afventer.",
       "validationEvidence": [
-        "CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart."
+        "CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart.",
+        "CI 46554611424 verificerede forhåndsvisning, gentaget oprettelse og afvisning af en modstridende lokal portgruppedefinition.",
+        "En lokal Chrome-prøve på c49da7f brugte PGlite og en testagent til at afprøve plankontrol, opgavehistorik og valg af portgruppen i VM-guiden."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Open vSwitch på kompatible noder og tilgængelige uplinks",

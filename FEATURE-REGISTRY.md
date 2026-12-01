@@ -474,12 +474,14 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokal switch verificeret med tre KVM-gæster. Distribution på tværs af værter afventer.
+- Test — Lokal switch og oprettelse af portgrupper delvist verificeret. Distribution på tværs af værter afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/32)
 - Verifikationsbevis — CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart.
+- Verifikationsbevis — CI 46554611424 verificerede forhåndsvisning, gentaget oprettelse og afvisning af en modstridende lokal portgruppedefinition.
+- Verifikationsbevis — En lokal Chrome-prøve på c49da7f brugte PGlite og en testagent til at afprøve plankontrol, opgavehistorik og valg af portgruppen i VM-guiden.
 
 **Acceptkriterier**
 

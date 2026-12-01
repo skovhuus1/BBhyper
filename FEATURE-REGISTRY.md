@@ -494,13 +494,14 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 VLAN, VXLAN og EVPN.
 
 - Implementering — In development
-- Test — Lokal VLAN-isolation og punkt-til-punkt VXLAN over IPv4 verificeret i KVM. EVPN afventer.
+- Test — Lokal VLAN-isolation og punkt-til-punkt VXLAN med IPv4- og IPv6-transport verificeret. EVPN afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
 - Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/33)
 - Verifikationsbevis — CI 46553399088 viste to Linux-gæster med trafik på VLAN 203 og isolation mod en gæst på VLAN 204 før og efter genstart.
 - Verifikationsbevis — CI 46558039442 viste gæstetrafik over VXLAN mellem to Linux-netværksmiljøer med dedikerede OVS-dæmoner, VNI-isolation, persistering og rollback.
+- Verifikationsbevis — CI 46558516680 leverede tre 1500-byte IP-pakker til en KVM-gæst via en IPv6-tunnel og afviste både en for lav rute-MTU og modstridende tunnelparametre.
 
 **Acceptkriterier**
 

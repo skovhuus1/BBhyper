@@ -48,6 +48,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## Verificeret på udviklingsgrenen
 
+- Det lokale ISO `0.1.0-local.6b94f9c` fra commit `6b94f9c` bestod SHA-256, netværksfri opstart og installation på en tom QEMU-disk under TCG. Den første lokale prøve ramte testscriptets tidsgrænse under afslutningen. Genkørslen med længere tidsgrænse gennemførte installationen og startede fra systemdisken. Den installerede vært bestod kontrol af portgrupper, VXLAN, VM-definitioner og katalogmedier via HTTPS. VM-definitionerne stod som `stopped`, fordi prøveværten kørte uden KVM. GitHub Actions for samme commit blev blokeret, før jobbet startede. [GitHub Actions-kørsel](https://github.com/skovhuus1/BBhyper/actions/runs/46591226540)
+
 - En Chrome-prøve med HTTPS og PGlite sendte den signerede `0.1.0-dev.81`-pakke fra managementcachen til den valgte node via mTLS. GitHub-kilden var utilgængelig. Prøven afviste læserrollen og en forespørgsel uden CSRF. Da svaret fra agenten blev afbrudt efter modtagelsen, genbrugte jobmotoren nodens verificerede kopi ved næste forsøg. Der blev kun sendt én pakke på 25.874.403 byte, og kvitteringen blev vist i opgavehistorikken.
 
 - En Debian 13-VM uden netværkskort installerede de 26 filer fra den signerede `0.1.0-dev.81`-pakke på en disponibel systemrod. SHA-256, ejer, gruppe og filrettigheder matchede planen. systemd afviste at starte en testservice med den installerede beskyttelsesregel, mens opdateringsmarkøren fandtes. De native prøver gendannede ejerskab og indhold efter simuleret afbrydelse, afbrød en konkurrent via låsen og afviste en ændring uden for den godkendte plan.

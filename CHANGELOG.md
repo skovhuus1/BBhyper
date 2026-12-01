@@ -8,6 +8,12 @@
 - En godkendt opdatering kan installeres på en nedlukket nodes systemdisk. En afbrudt installation kan fortsættes eller gendannes frem til versionsskiftet.
 - Opdateringscenteret kan sende en hentet eller offline-importeret pakke til en valgt node. Noden genverificerer pakken via det signerede manifest og kvitterer i opgavehistorikken.
 
+## Lokalt testbuild 0.1.0-local.6b94f9c · 1. december 2026
+
+- Tilføjer grafisk browserkonsol, vedvarende job til strømstyring, redigering og sletning af VM’er samt LXC-styring fra webpanelet.
+- Tilføjer ressourcehistorik, Prometheus-målinger, Grafana-dashboard og alarmer for gæstefejl og ressourcepres.
+- ISO’et fra `6b94f9c` bestod kontrol af filerne, opstart uden netværk og installation til en tom virtuel disk. Efter opstart fra disken bestod HTTPS-prøverne for portgrupper, VXLAN, VM-oprettelse og katalogmedier. Nyt gæsteboot med KVM fra dette ISO afventer.
+
 ## 0.1.0-dev.81 · 1. december 2026
 
 - Første BBHyper-installations-ISO til amd64. Offline-installationen indeholder Debian 13, BBHyper Management, værtsagenten og webinterfacet. Den understøtter opstart med BIOS og UEFI.

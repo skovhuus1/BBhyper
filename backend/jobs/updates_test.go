@@ -100,3 +100,90 @@ func TestUpdateDownloadQueue(t *testing.T) {
 		t.Fatalf("unexpected alert lifecycle: %d active, %d resolved", activeAlerts, resolvedAlerts)
 	}
 }
+
+func TestUpdateDeliveryQueue(t *testing.T) {
+	dsn := os.Getenv("BBHYPER_TEST_UPDATE_DB")
+	if dsn == "" {
+		t.Skip("requires a disposable PostgreSQL database")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := pgxpool.New(ctx, dsn)
+	must(err)
+	defer db.Close()
+	must(migrations.Apply(ctx, db, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	var actor, outside auth.User
+	must(db.QueryRow(ctx, `INSERT INTO organizations (name) VALUES ('Update distribution fixture') RETURNING id::text`).Scan(&actor.OrganizationID))
+	must(db.QueryRow(ctx, `INSERT INTO organizations (name) VALUES ('Outside update distribution fixture') RETURNING id::text`).Scan(&outside.OrganizationID))
+	must(db.QueryRow(ctx, `INSERT INTO users (organization_id,email,password_hash) VALUES ($1,'update-distribution@example.test','fixture')
+		RETURNING id::text`, actor.OrganizationID).Scan(&actor.ID))
+	must(db.QueryRow(ctx, `INSERT INTO users (organization_id,email,password_hash) VALUES ($1,'outside-update-distribution@example.test','fixture')
+		RETURNING id::text`, outside.OrganizationID).Scan(&outside.ID))
+	mustExec := func(sql string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(ctx, sql, args...)
+		must(err)
+	}
+	var host string
+	mustExec(`INSERT INTO datacenters (organization_id,name) VALUES ($1,'Distribution fixture')`, actor.OrganizationID)
+	must(db.QueryRow(ctx, `INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact)
+		SELECT $1,id,gen_random_uuid(),'Test node','https://fixture.invalid','fixture','0.1.0','6.12','{}','reachable',now(),now()
+		FROM datacenters WHERE organization_id=$1 RETURNING id::text`, actor.OrganizationID).Scan(&host))
+	request := UpdateDownloadRequest{Channel: "stable", ManifestID: strings.Repeat("a", 64)}
+	attempts := 0
+	service := &Service{db: db, deliverUpdate: func(_ context.Context, org, destination, channel, manifest string) (update.StagedUpdate, error) {
+		if org != actor.OrganizationID || destination != host || manifest != request.ManifestID || channel != request.Channel {
+			t.Fatal("delivery changed the pinned release or destination")
+		}
+		attempts++
+		if attempts == 1 {
+			return update.StagedUpdate{}, context.DeadlineExceeded
+		}
+		return update.StagedUpdate{ID: manifest, Reused: true}, nil
+	}}
+	id := compute.NewID()
+	if _, err := service.SubmitUpdateDelivery(ctx, outside, host, id, request); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("outside organization received access to the destination: %v", err)
+	}
+	for range 2 {
+		queued, err := service.SubmitUpdateDelivery(ctx, actor, host, id, request)
+		must(err)
+		if queued.Kind != DeliverUpdate || queued.HostID != host || queued.ID != id {
+			t.Fatalf("unexpected delivery job: %+v", queued)
+		}
+	}
+	if _, err := service.ChangeUpdateDelivery(ctx, outside, id, "cancel"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("outside organization canceled the delivery: %v", err)
+	}
+	if _, err := service.ChangeUpdateDownload(ctx, actor, id, "cancel"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("download action accepted a delivery identifier: %v", err)
+	}
+	_, err = service.ChangeUpdateDelivery(ctx, actor, id, "cancel")
+	must(err)
+	_, err = service.ChangeUpdateDelivery(ctx, actor, id, "retry")
+	must(err)
+	for _, status := range []string{"retrying", "completed"} {
+		job, lease, err := service.claim(ctx, DeliverUpdate)
+		must(err)
+		must(service.execute(ctx, job, lease))
+		detail, err := service.Get(ctx, actor.OrganizationID, id)
+		must(err)
+		if detail.Status != status || detail.Attempts != attempts {
+			t.Fatalf("unexpected persisted delivery: %+v", detail)
+		}
+		mustExec(`UPDATE jobs SET available_at=now() WHERE id=$1`, id)
+	}
+	owned, err := service.UpdateDeliveries(ctx, actor.OrganizationID)
+	must(err)
+	foreign, err := service.UpdateDeliveries(ctx, outside.OrganizationID)
+	must(err)
+	if len(owned) != 1 || owned[0].ID != id || len(foreign) != 0 {
+		t.Fatalf("unexpected scoped delivery history: %d / %d", len(owned), len(foreign))
+	}
+}

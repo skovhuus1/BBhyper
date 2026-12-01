@@ -50,6 +50,19 @@ En superadministrator kan åbne **Opdateringer**, vælge kanal og trykke **Søg 
 
 **Annuller** kan afbryde en ventende hentning. **Prøv igen** genoptager en annulleret eller fejlet hentning med samme opgave-id og manifest. Hvis udgivelsen er ændret på GitHub, skal den godkendes ved et nyt opslag. [Kommandoer til offline-import og hentning](CONTRIBUTING.md#find-og-hent-en-udgivelse-på-github)
 
+### Distribuér pakken til en node
+
+Placér den betroede offentlige Ed25519-nøgle i `/etc/bbhyper/update-keys` på managementserveren og på destinationsnoden. Noden bruger som standard kanalen `stable`. Til en testnode kan du sætte kanalen i en systemd-drop-in til `bbh-agent.service`.
+
+```ini
+[Service]
+Environment=BBHYPER_NODE_UPDATE_CHANNEL=development
+```
+
+Genstart agenten, når kanal eller signeringsnøgler ændres. I **Opdateringer** kan en superadministrator vælge **Distribuér opdateringspakke**, vælge en node og vælge en hentet pakke. Ved offline-import kan administratoren angive kanal og manifest-id fra feltet `id` i svaret fra `bbhyper-release stage` på managementserveren.
+
+Management sender cachepakken via nodens eksisterende mTLS-forbindelse. Noden verificerer signaturen, kanalen, versionsrækkefølgen og pakkens SHA-256 før den gemmes under `/var/lib/bbhyper/node-updates/<manifest-id>`. Leveringsopgaven viser kvitteringen. Et genforsøg kan genbruge en allerede verificeret kopi på noden. Leveringen fungerer med den lokale cache og kræver kun forbindelse mellem management og noden. Installationen har sit eget godkendelsestrin. [Offlineinstallation og gendannelse](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
+
 ## Første VM gennem webpanelet
 
 Åbn **Installationsmedier** og vælg udgaver fra **OS-katalog**. BBHyper finder kilde og SHA256 i udgiverens signerede liste. Markér flere udgaver for at hente dem samlet, og vælg destinationsvært og eventuel hastighedsgrænse. Kataloget finder amd64-udgaver af Ubuntu Server og Ubuntu Desktop for 22.04, 24.04 og 26.04 LTS samt Debian 13 Netinst. [Ubuntu ISO-verifikation](https://documentation.ubuntu.com/security/software-integrity/image-verification/) [Debian ISO-verifikation](https://www.debian.org/CD/verify)

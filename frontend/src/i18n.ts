@@ -30,11 +30,17 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_update_request": return t("Kontrollér kanal, udgivelse og handling.", "Check the channel, release and action.");
     case "update_check_busy": return t("Der kører allerede en søgning efter opdateringer.", "An update check is already running.");
     case "update_check_failed": return t("Udgivelseskilden eller signaturen kunne ikke verificeres.", "The release source or signature could not be verified.");
-    case "update_job_not_found": return t("Hentningen blev ikke fundet.", "The download job was not found.");
+    case "update_job_not_found": return t("Opdateringsopgaven eller destinationsnoden blev ikke fundet.", "The update job or destination node was not found.");
     case "update_job_conflict": return t("Opgaven er ændret. Prøv igen, når status er opdateret.", "The job changed. Retry after its status refreshes.");
     case "update_release_changed": return t("Udgivelsen er ændret. Søg efter opdateringer igen.", "The release changed. Check for updates again.");
     case "update_download_interrupted": return t("Hentningen blev afbrudt.", "The download was interrupted.");
     case "update_download_failed": return t("Pakken kunne ikke hentes eller verificeres.", "The package could not be downloaded or verified.");
+    case "update_cache_missing": return t("Pakken mangler i managementserverens cache. Hent eller importér den først.", "The package is missing from the management server cache. Download or import it first.");
+    case "update_cache_invalid": return t("Management kunne ikke verificere cachepakken for den valgte kanal.", "Management could not verify the cached package for the selected channel.");
+    case "update_agent_unavailable": return t("Klargør nodens opdateringsmodtagelse og signeringsnøgler.", "Configure the node's update receiver and trusted signing keys.");
+    case "update_delivery_rejected": return t("Noden afviste pakken. Kontrollér kanal, installeret version og signeringsnøgle.", "The node rejected the package. Check its channel, installed version and signing key.");
+    case "update_delivery_interrupted": return t("Leveringen blev afbrudt. Noden kontrollerer sin lokale kopi ved næste forsøg.", "Delivery was interrupted. The node checks its local copy on retry.");
+    case "update_mtls_required": return t("Noden kræver en verificeret mTLS-forbindelse.", "The node requires a verified mTLS connection.");
     case "invalid_notification_settings": return t("Kontrollér alarmvisningen, vedligeholdelsesperioden eller kanalens indstillinger.", "Check the alert view, maintenance period or channel settings.");
     case "notification_not_found": return t("Alarmen eller indstillingen blev ikke fundet.", "The alert or setting was not found.");
     case "notification_name_in_use": return t("Der findes allerede en kanal med det navn.", "A channel already uses this name.");

@@ -18,6 +18,7 @@ import (
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/update-engine"
 )
 
 var version = "0.1.0"
@@ -62,11 +63,13 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		return err
 	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version}
+	receiver := configuredUpdates(logger)
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
 		media.NewDownloader(compute.MediaDir), provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{PowerVM: provider.PowerVM, EditVM: provider.EditVM, DeleteVM: provider.DeleteVM, ContainerJob: provider.ContainerJob,
-			VXLAN: agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}})
+			UpdateReceiver: receiver,
+			VXLAN:          agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}})
 	if err != nil {
 		return err
 	}
@@ -91,4 +94,28 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		defer cancel()
 		return server.Shutdown(shutdown)
 	}
+}
+
+func configuredUpdates(logger *slog.Logger) *agent.UpdateReceiver {
+	trust := strings.TrimSpace(os.Getenv("BBHYPER_UPDATE_TRUST_DIR"))
+	if trust == "" {
+		trust = "/etc/bbhyper/update-keys"
+	}
+	keys, err := update.LoadPublicKeys(trust)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		logger.Warn("Node update trust unavailable", "error", err.Error())
+		return nil
+	}
+	channel := strings.TrimSpace(os.Getenv("BBHYPER_NODE_UPDATE_CHANNEL"))
+	if channel == "" {
+		channel = "stable"
+	}
+	receiver, err := agent.NewUpdateReceiver("/var/lib/bbhyper/node-updates", version, channel, keys)
+	if err != nil {
+		logger.Warn("Node update reception unavailable", "error", err.Error())
+	}
+	return receiver
 }

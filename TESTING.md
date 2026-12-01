@@ -39,6 +39,7 @@
 | Klargøring af nodeopdatering | `go test ./update-engine -run TestPrepareNodeUpdate` på Linux og `packaging/verify-development-release.sh` | Kontrollerer privat backup, originalt filindhold og filtilstand, samtidige genforsøg og afvisning af en ændret nodeplan eller backup. |
 | Offline installation og gendannelse af nodepakke | `go test ./update-engine -run 'Test(OfflineNode\|InstallOfflineNode\|RecoverOfflineNode\|ResumeOfflineNode)'` som root på Linux amd64 | Afprøver samtykke til ændring af konfiguration, lås af systemrod, versionsskift som sidste fil, afvisning af ændrede filer, genforsøg efter afslutning og gendannelse af filindhold, ejer, gruppe og rettigheder. |
 | Opdatering fra GitHub | `go test ./update-engine -run TestGitHub` | Lokal HTTPS-prøve med paginering, flere kanaler, signeret manifest, CDN-redirect, afgrænset token, afbrudt hentning og genbrug af cache. Afviser ændret manifest, ændret pakke, for stor pakke og redirect til anden vært. |
+| Distribution til en node | `go test ./update-engine ./backend/agent -run 'TestReceiveDelivery\|TestUpdateDeliveryMutualTLS'` og `BBHYPER_TEST_UPDATE_DB=<disponibel DSN> go test ./backend/jobs -run TestUpdateDeliveryQueue` | Kontrollerer signatur, kanal, version, SHA-256, mTLS og agentidentitet, afviser ufuldstændige pakker og genbruger nodens cache ved gentagelse. Jobprøven dækker organisationsafgrænsning, afbrydelse og genforsøg med samme manifest og destination. |
 | Jobkø for opdateringer | `BBHYPER_TEST_UPDATE_DB=<disponibel DSN> go test ./backend/jobs -run TestUpdateDownloadQueue` | Afprøver managementjob uden værts-id, idempotent oprettelse og annullering, organisationsafgrænsning, genforsøg med samme manifest og en alarm, der afsluttes når det samme job fortsættes. |
 | ISO-download | `go test ./backend/media` og Compose-driftsprøven | Genoptagelse af afbrudt HTTPS-transfer, SHA256, genbrug og bevarelse af eksisterende filer. Compose afprøver batch, deduplikering, skjulte kildeparametre og netværksafgrænsning på agenten. |
 | OS-katalog | `go test ./backend/catalog` med `gpgv` | Udgiversignatur, afvisning af ændret liste, annoncerede versioner, bortfaldne filer og godkendte spejlinger |
@@ -46,6 +47,8 @@
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- En Chrome-prøve med HTTPS og PGlite sendte den signerede `0.1.0-dev.81`-pakke fra managementcachen til den valgte node via mTLS. GitHub-kilden var utilgængelig. Prøven afviste læserrollen og en forespørgsel uden CSRF. Da svaret fra agenten blev afbrudt efter modtagelsen, genbrugte jobmotoren nodens verificerede kopi ved næste forsøg. Der blev kun sendt én pakke på 25.874.403 byte, og kvitteringen blev vist i opgavehistorikken.
 
 - En Debian 13-VM uden netværkskort installerede de 26 filer fra den signerede `0.1.0-dev.81`-pakke på en disponibel systemrod. SHA-256, ejer, gruppe og filrettigheder matchede planen. systemd afviste at starte en testservice med den installerede beskyttelsesregel, mens opdateringsmarkøren fandtes. De native prøver gendannede ejerskab og indhold efter simuleret afbrydelse, afbrød en konkurrent via låsen og afviste en ændring uden for den godkendte plan.
 

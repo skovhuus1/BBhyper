@@ -73,6 +73,7 @@ type Service struct {
 	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
+	deliverUpdate      func(context.Context, string, string, string, string) (update.StagedUpdate, error)
 }
 
 type NativeWorkerOperations struct {
@@ -82,6 +83,7 @@ type NativeWorkerOperations struct {
 	DeleteVM       func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	ContainerJob   func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	DownloadUpdate func(context.Context, string, string) (*update.StagedUpdate, error)
+	DeliverUpdate  func(context.Context, string, string, string, string) (update.StagedUpdate, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -102,6 +104,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.deleteVM = native[0].DeleteVM
 		s.containerJob = native[0].ContainerJob
 		s.downloadUpdate = native[0].DownloadUpdate
+		s.deliverUpdate = native[0].DeliverUpdate
 	}
 	return s
 }

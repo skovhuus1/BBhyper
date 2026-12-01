@@ -329,6 +329,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
   if (job.kind === "container.change") return containerActionName(job.request.action,t);
   if (job.kind === "update.download") return t("Hent opdatering", "Download update");
+  if (job.kind === "update.deliver") return t("Send opdateringspakke", "Send update package");
   return t("VM-oprettelse", "VM creation");
 }
 
@@ -385,7 +386,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   const containerNames = new Map(resources.filter(resource => resource.containerManaged)
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
-    if (job.kind === "update.download") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
+    if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
     if (job.kind === "vm.power") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
@@ -468,14 +469,15 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag containeropgaven", "Resume container job")}
             </button>}
         </>}
-        {detail.kind === "update.download" && <dl className="properties">
+        {(detail.kind === "update.download" || detail.kind === "update.deliver") && <dl className="properties">
           <dt>{t("Manifest-id", "Manifest ID")}</dt><dd className="mono digest">{detail.request.manifestId}</dd>
           {detail.result && <>
             <dt>{t("Version", "Version")}</dt><dd>{detail.result.manifest.version}</dd>
-            <dt>{t("Pakke", "Package")}</dt><dd>{detail.result.reused ? t("Verificeret cachekopi genbrugt", "Verified cached copy reused") : t("Hentet og verificeret", "Downloaded and verified")}</dd>
+            <dt>{t("Pakke", "Package")}</dt><dd>{detail.result.reused ? t("Verificeret cachekopi genbrugt", "Verified cached copy reused") :
+              detail.kind === "update.deliver" ? t("Modtaget og verificeret på noden", "Received and verified on the node") : t("Hentet og verificeret", "Downloaded and verified")}</dd>
           </>}
         </dl>}
-        {detail.kind !== "update.download" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
+        {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
           detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>

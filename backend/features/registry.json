@@ -1293,7 +1293,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Offline installation og gendannelse af systemfiler før versionsskift er verificeret. Opdatering af kørende noder og klyngeudrulning afventer.",
+      "testStatus": "Distribution til en node via mTLS samt offline installation og gendannelse af systemfiler er verificeret. Opdatering af kørende noder og klyngeudrulning afventer.",
       "validationEvidence": [
         "En disponibel Debian 13-VM importerede opdateringspakken fra 0.1.0-dev.81 offline med en midlertidig signeringsnøgle. Prøven verificerede genbrug og afviste ændrede pakkebytes og en ældre version.",
         "På Debian 13 valgte GitHub-klienten en signeret udgivelse fra flere HTTPS-sider og gemte pakken i den lokale cache. Prøven verificerede kanalvalg, tokenafgrænsning, genbrug og oprydning efter afbrudt hentning.",
@@ -1301,7 +1301,8 @@
         "Det eksisterende test-ISO og opdateringspakken fra 0.1.0-dev.81 blev signeret og verificeret lokalt med en midlertidig nøgle. Genkørsel gav samme signatur, en forkert nøgle blev afvist, og pakkeimporten genkendte signaturen.",
         "BBHypers udgivelsesværktøj genverificerede den signerede 0.1.0-dev.81-pakke fra GitHub i en Debian 13-VM uden netværkskort. Prøven gennemgik alle 26 filer og markerede den lokalt ændrede nginx-konfiguration uden at skrive til den disponerede systemrod.",
         "En ny offline Debian 13-prøve klargjorde alle 26 filer fra den signerede GitHub-pakke, kontrollerede private backups og bevarede nodens systemfiler. Klargøringen genbrugte den verificerede mappe og afviste en ændring i nginx-konfigurationen med uændret filstørrelse.",
-        "En Debian 13-VM uden netværkskort installerede de 26 signerede releasefiler på en disponibel systemrod og kontrollerede SHA-256 og filmetadata. Native prøver verificerede opstartsspærring med systemd, gendannelse efter afbrydelse og afvisning af ændrede kandidatfiler og lokale ændringer uden for planen."
+        "En Debian 13-VM uden netværkskort installerede de 26 signerede releasefiler på en disponibel systemrod og kontrollerede SHA-256 og filmetadata. Native prøver verificerede opstartsspærring med systemd, gendannelse efter afbrydelse og afvisning af ændrede kandidatfiler og lokale ændringer uden for planen.",
+        "Chrome og PGlite distribuerede den faktiske 0.1.0-dev.81-pakke fra en offline-import via mTLS. En afbrudt kvittering gav et genforsøg på samme node. Jobmotoren bekræftede SHA-256 i nodens cache uden en ny overførsel, og læserrollen og et kald uden CSRF blev afvist."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve",

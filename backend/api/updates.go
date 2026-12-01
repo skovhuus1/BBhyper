@@ -18,6 +18,8 @@ func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/updates/check", s.checkUpdate)
 	mux.HandleFunc("POST /api/v1/updates/download", s.submitUpdateDownload)
 	mux.HandleFunc("POST /api/v1/updates/jobs/{id}/{action}", s.changeUpdateDownload)
+	mux.HandleFunc("POST /api/v1/updates/distribute", s.submitUpdateDelivery)
+	mux.HandleFunc("POST /api/v1/updates/distributions/{id}/{action}", s.changeUpdateDelivery)
 }
 
 func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
@@ -30,10 +32,16 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "read update download history", err)
 		return
 	}
+	distributions, err := s.jobs.UpdateDeliveries(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read update delivery history", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		updatecenter.Status
-		Downloads []jobs.Job `json:"downloads"`
-	}{s.updates.Status(), downloads})
+		Downloads     []jobs.Job `json:"downloads"`
+		Distributions []jobs.Job `json:"distributions"`
+	}{s.updates.Status(), downloads, distributions})
 }
 
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +105,44 @@ func (s *Server) changeUpdateDownload(w http.ResponseWriter, r *http.Request) {
 	s.writeUpdateJob(w, job, err)
 }
 
+func (s *Server) submitUpdateDelivery(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	var input struct {
+		jobs.UpdateDownloadRequest
+		HostID string `json:"hostId"`
+		JobID  string `json:"jobId"`
+	}
+	if !decodeBody(w, r, &input, 4096) || !s.ensureUpdateDistribution(w) {
+		return
+	}
+	job, err := s.jobs.SubmitUpdateDelivery(r.Context(), user, input.HostID, input.JobID, input.UpdateDownloadRequest)
+	s.writeUpdateJob(w, job, err)
+}
+
+func (s *Server) changeUpdateDelivery(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	action := r.PathValue("action")
+	if action == "retry" && !s.ensureUpdateDistribution(w) {
+		return
+	}
+	job, err := s.jobs.ChangeUpdateDelivery(r.Context(), user, r.PathValue("id"), action)
+	s.writeUpdateJob(w, job, err)
+}
+
+func (s *Server) ensureUpdateDistribution(w http.ResponseWriter) bool {
+	if !s.updates.Status().DistributionReady {
+		writeError(w, http.StatusServiceUnavailable, "update_trust_unavailable", "Configure the trusted release signing keys first.")
+		return false
+	}
+	return true
+}
+
 func (s *Server) ensureUpdateSource(w http.ResponseWriter) bool {
 	if !s.updates.Status().Ready {
 		writeError(w, http.StatusServiceUnavailable, "updates_unavailable", "Configure the update source and signing trust first.")
@@ -110,11 +156,11 @@ func (s *Server) writeUpdateJob(w http.ResponseWriter, job jobs.Job, err error) 
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_update_request", "Check the selected update and action.")
 	case errors.Is(err, jobs.ErrNotFound):
-		writeError(w, http.StatusNotFound, "update_job_not_found", "The update download job was not found.")
+		writeError(w, http.StatusNotFound, "update_job_not_found", "The update job or destination host was not found.")
 	case errors.Is(err, jobs.ErrConflict):
 		writeError(w, http.StatusConflict, "update_job_conflict", "The job changed before the request was applied.")
 	case err != nil:
-		s.internalError(w, "update download job", err)
+		s.internalError(w, "update job", err)
 	default:
 		writeJSON(w, http.StatusAccepted, job)
 	}

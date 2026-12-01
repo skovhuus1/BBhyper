@@ -319,18 +319,21 @@ export interface UpdateRelease {
   manifest: UpdateManifest;
 }
 
-export interface UpdateJob extends JobBase {
-  kind: "update.download";
+interface UpdateJobFields extends JobBase {
   request: { channel: UpdateChannel; manifestId: string };
   result?: { id: string; reused: boolean; manifest: UpdateManifest };
 }
+
+export type UpdateJob = (UpdateJobFields & { kind: "update.download" }) | (UpdateJobFields & { kind: "update.deliver" });
 
 export interface UpdateState {
   repository: string;
   installedVersion: string;
   ready: boolean;
+  distributionReady: boolean;
   issue?: string;
   downloads: UpdateJob[];
+  distributions: UpdateJob[];
 }
 
 export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob;

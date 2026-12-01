@@ -20,6 +20,8 @@ Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet sig
 
 I **Opdateringer** kan en superadministrator se management- og agentversioner, vælge kanal, søge efter en signeret udgivelse og køsætte hentning. **Downloadhistorik** og **Opgaver** viser status og fejl. Ventende hentninger kan annulleres, og en tidligere hentning kan prøves igen med samme manifest. [Konfigurér og brug opdateringscentret](INSTALLATION.md#find-og-hent-opdateringer-fra-webpanelet)
 
+Management kan sende en signeret pakke fra sin cache til en valgt node via mTLS. Noden genverificerer pakken og returnerer en kvittering til opgavehistorikken. [Distribuér pakken til en node](INSTALLATION.md#distribuér-pakken-til-en-node)
+
 Det manuelle workflow **Udgiv signeret BBHyper** forbinder SemVer-tagget med den testede commit. Det bygger og tester ISO og opdateringspakke, signerer de godkendte filer og kontrollerer dem i GitHub Release-kladden før publicering. [Signering og udgivelse](CONTRIBUTING.md#publicér-en-signeret-release)
 
 `bbhyper-release fetch-iso` henter en valgt GitHub-udgivelse som én verificeret `BBHyper-amd64.iso`, også når udgivelsen er delt på grund af GitHubs filgrænse. [Hent og saml installations-ISO](CONTRIBUTING.md#saml-et-opdelt-installations-iso)

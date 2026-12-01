@@ -24,6 +24,7 @@ import (
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/backend/updatecenter"
 	"virtualization-platform/migrations"
+	"virtualization-platform/update-engine"
 )
 
 func main() {
@@ -94,6 +95,14 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM, DeleteVM: inventoryService.DeleteVM,
 			ContainerJob: inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
+			DeliverUpdate: func(ctx context.Context, org, host, channel, id string) (update.StagedUpdate, error) {
+				delivery, err := updateService.OpenDelivery(ctx, channel, id)
+				if err != nil {
+					return update.StagedUpdate{}, err
+				}
+				defer delivery.Close()
+				return inventoryService.DeliverUpdate(ctx, org, host, delivery)
+			},
 			VXLAN: jobs.VXLANWorkerOperations{Apply: inventoryService.ApplyVXLAN, Inspect: inventoryService.InspectVXLAN}})
 	osCatalog, err := catalog.New(db)
 	if err != nil {
@@ -111,6 +120,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.ChangeContainer) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadUpdate) })
+	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DeliverUpdate) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.FinishInstallation) })
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVMWithMedia) })

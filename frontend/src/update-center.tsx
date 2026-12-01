@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, RequestError, type Host, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
@@ -26,6 +26,11 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   const [busy, setBusy] = useState("");
   const [readError, setReadError] = useState<unknown>(null);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [deliveryHost, setDeliveryHost] = useState("");
+  const [deliveryPackage, setDeliveryPackage] = useState("");
+  const [offlineID, setOfflineID] = useState("");
+  const [offlineChannel, setOfflineChannel] = useState<UpdateChannel>("stable");
+  const deliveryRequest = useRef<{ key: string; jobId: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -65,12 +70,15 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
     setActionError(null);
     try {
       const job = await api<UpdateJob>(path, "POST", data, csrf);
+      const field = job.kind === "update.deliver" ? "distributions" : "downloads";
       setSnapshot(current => current && {
         ...current,
-        downloads: [job, ...current.downloads.filter(item => item.id !== job.id)].slice(0, 30),
+        [field]: [job, ...(current[field] ?? []).filter(item => item.id !== job.id)].slice(0, 30),
       });
+      return true;
     } catch (error) {
       setActionError(error);
+      return false;
     } finally {
       setBusy("");
     }
@@ -80,6 +88,23 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   const currentJob = snapshot?.downloads.find(job => job.request.manifestId === release?.id);
   const pending = currentJob && (isPending(currentJob) || currentJob.status === "running");
   const packageSize = release?.manifest.artifacts.find(artifact => artifact.name === "bbhyper-update-amd64.tar.zst")?.size;
+  const packages = new Map((snapshot?.downloads ?? [])
+    .filter(job => job.status === "completed" && job.result)
+    .map(job => [job.request.manifestId, job]));
+  const chosen = packages.get(deliveryPackage);
+  const manifestId = chosen?.request.manifestId ?? offlineID.trim();
+  const deliveryChannel = chosen?.request.channel ?? offlineChannel;
+  const canSend = !!snapshot?.distributionReady && !busy && hosts.some(host => host.id === deliveryHost) && /^[a-f0-9]{64}$/.test(manifestId);
+  const hostNames = new Map(hosts.map(host => [host.id, host.name]));
+
+  async function sendPackage() {
+    if (!canSend) return;
+    const key = `${deliveryHost}/${deliveryChannel}/${manifestId}`;
+    if (deliveryRequest.current?.key !== key) deliveryRequest.current = { key, jobId: crypto.randomUUID() };
+    if (await change("/updates/distribute", { hostId: deliveryHost, channel: deliveryChannel, manifestId, jobId: deliveryRequest.current.jobId })) {
+      deliveryRequest.current = null;
+    }
+  }
   return <>
     <header className="page-heading"><h1>{t("Opdateringscenter", "Update Center")}</h1></header>
     {readError !== null && <p role="alert" className="error">{errorText(readError, t)}</p>}
@@ -145,6 +170,55 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
             </tr>)}</tbody>
           </table>
         </div> : <p className="empty">{snapshot ? t("Ingen hentninger endnu.", "No downloads yet.") : t("Indlæser hentninger…", "Loading downloads…")}</p>}
+      </section>
+      <section className="surface">
+        <header className="section-heading"><h2>{t("Distribuér opdateringspakke", "Distribute update package")}</h2></header>
+        <div className="update-panel">
+          <form className="update-controls" onSubmit={event => { event.preventDefault(); void sendPackage(); }}>
+            <label><span id="update-destination-label">{t("Destinationsnode", "Destination node")}</span>
+              <select aria-labelledby="update-destination-label" value={deliveryHost} disabled={!!busy} onChange={event => setDeliveryHost(event.currentTarget.value)}>
+                <option value="">{t("Vælg node", "Select a node")}</option>
+                {hosts.map(host => <option key={host.id} value={host.id}>{host.name}</option>)}
+              </select>
+            </label>
+            <label><span id="update-package-label">{t("Pakke", "Package")}</span>
+              <select aria-labelledby="update-package-label" value={deliveryPackage} disabled={!!busy} onChange={event => setDeliveryPackage(event.currentTarget.value)}>
+                <option value="">{t("Angiv manifest-id", "Enter manifest ID")}</option>
+                {[...packages].map(([id, job]) => <option key={id} value={id}>
+                  {job.result?.manifest.version ?? id} · {t(...channels[job.request.channel])}
+                </option>)}
+              </select>
+            </label>
+            {!chosen && <>
+              <label><span id="update-offline-id-label">{t("Manifest-id fra import", "Manifest ID from import")}</span>
+                <input aria-labelledby="update-offline-id-label" value={offlineID} maxLength={64} disabled={!!busy} onChange={event => setOfflineID(event.currentTarget.value)} />
+              </label>
+              <label><span id="update-offline-channel-label">{t("Pakkens kanal", "Package channel")}</span>
+                <select aria-labelledby="update-offline-channel-label" value={offlineChannel} disabled={!!busy} onChange={event => setOfflineChannel(event.currentTarget.value as UpdateChannel)}>
+                  {Object.entries(channels).map(([value, name]) => <option key={value} value={value}>{t(...name)}</option>)}
+                </select>
+              </label>
+            </>}
+            <button type="submit" className="primary" disabled={!canSend}>{t("Send pakke", "Send package")}</button>
+          </form>
+        </div>
+        {!!snapshot?.distributions?.length && <div className="table-wrap"><table>
+          <thead><tr><th scope="col">{t("Node", "Node")}</th><th scope="col">{t("Udgivelse", "Release")}</th>
+            <th scope="col">Status</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
+          <tbody>{snapshot.distributions.map(job => <tr key={job.id}>
+            <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
+            <td>{job.result?.manifest.version ?? job.request.manifestId.slice(0, 12)}</td>
+            <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(job.status, t)}</span>
+              {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
+            <td><div className="update-controls">
+              {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
+              {isPending(job) && <button type="button" className="secondary" disabled={!!busy}
+                onClick={() => void change("/updates/distributions/" + job.id + "/cancel")}>{t("Annuller", "Cancel")}</button>}
+              {["failed", "recovery_required", "canceled"].includes(job.status) && <button type="button" className="secondary"
+                disabled={!snapshot.distributionReady || !!busy} onClick={() => void change("/updates/distributions/" + job.id + "/retry")}>{t("Prøv igen", "Retry")}</button>}
+            </div></td>
+          </tr>)}</tbody>
+        </table></div>}
       </section>
       {hosts.length > 0 && <section className="surface">
         <header className="section-heading"><h2>{t("Agentversion pr. vært", "Agent version by host")}</h2></header>

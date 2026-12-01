@@ -34,11 +34,12 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
-	PowerVM      func(context.Context, string, PowerInput) (VMResult, error)
-	EditVM       func(context.Context, string, VMEditInput) (VMEditResult, error)
-	DeleteVM     func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
-	ContainerJob func(context.Context, string, container.JobInput) (container.JobStatus, error)
-	VXLAN        VXLANOperations
+	PowerVM        func(context.Context, string, PowerInput) (VMResult, error)
+	EditVM         func(context.Context, string, VMEditInput) (VMEditResult, error)
+	DeleteVM       func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
+	ContainerJob   func(context.Context, string, container.JobInput) (container.JobStatus, error)
+	VXLAN          VXLANOperations
+	UpdateReceiver *UpdateReceiver
 }
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
@@ -59,6 +60,11 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		operations = native[0]
 	}
 	mux := http.NewServeMux()
+	if operations.UpdateReceiver != nil {
+		deliver := updateDeliveryHandler(agentID, operations.UpdateReceiver)
+		mux.HandleFunc("GET /v1/updates/{id}", deliver)
+		mux.HandleFunc("PUT /v1/updates/{id}", deliver)
+	}
 	// Limit concurrent native reads even if the manager is restarted or has several replicas.
 	slots := make(chan struct{}, 2)
 	mux.HandleFunc("GET /v1/inventory", func(w http.ResponseWriter, r *http.Request) {

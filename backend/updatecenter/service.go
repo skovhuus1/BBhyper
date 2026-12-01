@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"virtualization-platform/update-engine"
@@ -18,10 +17,11 @@ var (
 )
 
 type Status struct {
-	Repository       string `json:"repository"`
-	InstalledVersion string `json:"installedVersion"`
-	Ready            bool   `json:"ready"`
-	Issue            string `json:"issue,omitempty"`
+	Repository        string `json:"repository"`
+	InstalledVersion  string `json:"installedVersion"`
+	Ready             bool   `json:"ready"`
+	DistributionReady bool   `json:"distributionReady"`
+	Issue             string `json:"issue,omitempty"`
 }
 
 type Service struct {
@@ -39,6 +39,11 @@ func Load() *Service {
 		cache:  setting("BBHYPER_UPDATE_CACHE", "/var/lib/bbhyper/update-cache"),
 		check:  make(chan struct{}, 1),
 	}
+	keys, trustErr := update.LoadPublicKeys(setting("BBHYPER_UPDATE_TRUST_DIR", "/etc/bbhyper/update-keys"))
+	if trustErr == nil {
+		s.keys = keys
+		s.status.DistributionReady = true
+	}
 	version, err := readSmall(setting("BBHYPER_UPDATE_VERSION_FILE", "/etc/bbhyper/version"))
 	installed, ok := strings.CutPrefix(strings.TrimSpace(string(version)), "BBHyper ")
 	if err != nil || !ok || !update.ValidVersion(installed) {
@@ -46,8 +51,7 @@ func Load() *Service {
 		return s
 	}
 	s.status.InstalledVersion = installed
-	keys, err := loadKeys(setting("BBHYPER_UPDATE_TRUST_DIR", "/etc/bbhyper/update-keys"))
-	if err != nil || len(keys) == 0 {
+	if trustErr != nil {
 		s.status.Issue = "update_trust_unavailable"
 		return s
 	}
@@ -66,7 +70,7 @@ func Load() *Service {
 		s.status.Issue = "update_source_invalid"
 		return s
 	}
-	s.client, s.keys = client, keys
+	s.client = client
 	s.status.Ready = true
 	return s
 }
@@ -98,34 +102,18 @@ func (s *Service) Download(ctx context.Context, channel, manifestID string) (*up
 	return s.client.Fetch(ctx, s.cache, update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}, s.keys, manifestID)
 }
 
+func (s *Service) OpenDelivery(ctx context.Context, channel, manifestID string) (*update.Delivery, error) {
+	if !s.Status().DistributionReady {
+		return nil, ErrUnavailable
+	}
+	return update.OpenCachedDelivery(ctx, s.cache, manifestID, channel, s.keys)
+}
+
 func setting(name, fallback string) string {
 	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
 		return value
 	}
 	return fallback
-}
-
-func loadKeys(directory string) ([]ed25519.PublicKey, error) {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return nil, err
-	}
-	keys := make([]ed25519.PublicKey, 0)
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".pem" {
-			continue
-		}
-		data, err := readSmall(filepath.Join(directory, entry.Name()))
-		if err != nil {
-			return nil, err
-		}
-		key, err := update.ParsePublicKey(data)
-		if err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, nil
 }
 
 func readSmall(path string) ([]byte, error) {

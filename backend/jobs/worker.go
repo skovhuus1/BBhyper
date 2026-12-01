@@ -167,6 +167,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if job.Kind == DownloadUpdate {
 		return s.runUpdateDownload(ctx, job, lease)
 	}
+	if job.Kind == DeliverUpdate {
+		return s.runUpdateDelivery(ctx, job, lease)
+	}
 	if mediaJob(job.Kind) {
 		work, cancel := context.WithTimeout(ctx, 12*time.Hour+30*time.Second)
 		defer cancel()
@@ -258,6 +261,9 @@ func unknownResult(kind string) string {
 	if kind == DownloadUpdate {
 		return "update_download_interrupted"
 	}
+	if kind == DeliverUpdate {
+		return "update_delivery_interrupted"
+	}
 	if kind == DownloadISO {
 		return "iso_transfer_interrupted"
 	}
@@ -285,6 +291,9 @@ func unknownResult(kind string) string {
 func failure(kind string, err error) (code string, retry bool) {
 	if kind == DownloadUpdate {
 		return updateFailure(err)
+	}
+	if kind == DeliverUpdate {
+		return updateDeliveryFailure(err)
 	}
 	var iso media.Error
 	if errors.As(err, &iso) {

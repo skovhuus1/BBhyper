@@ -64,28 +64,7 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Minute),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-	}
-	raw, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	auth := &tls.Certificate{Certificate: [][]byte{raw}, PrivateKey: privateKey}
-	server := httptest.NewUnstartedServer(handler)
-	server.TLS, err = ServerTLS(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	server.StartTLS()
-	defer server.Close()
-	trust := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+	server, trust, auth := startTestAgent(t, handler)
 	withoutIdentity, err := NewClient(server.URL, token, trust, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +139,33 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	if _, err := NewClient(server.URL, token, "", auth); !errors.Is(err, ErrConfiguration) {
 		t.Fatalf("expected rejection with missing trust, got %v", err)
 	}
+}
+
+func startTestAgent(t *testing.T, handler http.Handler) (*httptest.Server, string, *tls.Certificate) {
+	t.Helper()
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Minute),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	raw, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &tls.Certificate{Certificate: [][]byte{raw}, PrivateKey: privateKey}
+	server := httptest.NewUnstartedServer(handler)
+	server.TLS, err = ServerTLS(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	trust := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+	return server, trust, client
 }
 
 func TestLXCInventoryStates(t *testing.T) {

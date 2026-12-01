@@ -6,6 +6,7 @@
 - En node kan forhåndsvise en signeret opdateringspakke offline. Planen tjekker platform og versionsrækkefølge og fremhæver konfiguration, der kræver gennemgang.
 - En godkendt nodeplan kan klargøres lokalt med den signerede pakke, kandidatfiler og backup af de berørte filer. Ændrede filer kræver en ny plan.
 - En godkendt opdatering kan installeres på en nedlukket nodes systemdisk. En afbrudt installation kan fortsættes eller gendannes frem til versionsskiftet.
+- Opdateringscenteret kan sende en hentet eller offline-importeret pakke til en valgt node. Noden genverificerer pakken via det signerede manifest og kvitterer i opgavehistorikken.
 
 ## 0.1.0-dev.81 · 1. december 2026
 

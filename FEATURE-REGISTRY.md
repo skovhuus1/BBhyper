@@ -1500,13 +1500,14 @@ Automatisk backup baseret på VM-tags.
 Samlet opgavehistorik og realtime-status.
 
 - Implementering — In development
-- Test — VM-oprettelse og journal verificeret efter genstart af management.
+- Test — VM-oprettelse og journal er verificeret efter genstart af management. Parallel behandling og gendannelse af udløbne jobreservationer er afprøvet med PostgreSQL 17.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Persistent jobmotor og understøttet realtime-forbindelse
 - Rolle — Read Only
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/96)
 - Verifikationsbevis — CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.
 - Verifikationsbevis — CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.
+- Verifikationsbevis — PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen.
 
 **Acceptkriterier**
 

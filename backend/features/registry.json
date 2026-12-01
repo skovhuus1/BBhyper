@@ -2716,10 +2716,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "VM-oprettelse og journal verificeret efter genstart af management.",
+      "testStatus": "VM-oprettelse og journal er verificeret efter genstart af management. Parallel behandling og gendannelse af udløbne jobreservationer er afprøvet med PostgreSQL 17.",
       "validationEvidence": [
         "CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.",
-        "CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte."
+        "CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.",
+        "PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Persistent jobmotor og understøttet realtime-forbindelse",

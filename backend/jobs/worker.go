@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,27 +17,81 @@ import (
 
 const maxAttempts = 3
 
-func (s *Service) Run(ctx context.Context, log *slog.Logger, kind string) {
+func (s *Service) Run(ctx context.Context, log *slog.Logger, kinds ...string) {
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	ready := make(map[string]chan struct{}, len(kinds))
+	for _, kind := range kinds {
+		if _, present := ready[kind]; present {
+			continue
+		}
+		wake := make(chan struct{}, 1)
+		ready[kind] = wake
+		workers.Go(func() { s.runKind(ctx, log, kind, wake) })
+	}
+	if len(ready) == 0 {
+		return
+	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		job, lease, err := s.claim(ctx, kind)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-		case err != nil:
-			if ctx.Err() == nil {
-				log.Error("claim job", "kind", kind, "error", err.Error())
+		poll, cancel := context.WithTimeout(ctx, 5*time.Second)
+		pending, err := s.readyKinds(poll, kinds)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Error("find ready job kinds", "error", err.Error())
+		}
+		for _, kind := range pending {
+			select {
+			case ready[kind] <- struct{}{}:
+			default:
 			}
-		default:
-			if err := s.execute(ctx, job, lease); err != nil && ctx.Err() == nil {
-				log.Error("record job", "job", job.ID, "error", err.Error())
-			}
-			continue
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+func (s *Service) readyKinds(ctx context.Context, kinds []string) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT kind FROM jobs
+		WHERE kind=ANY($2::text[]) AND status IN ('queued','retrying','running') AND (
+			(status IN ('queued','retrying') AND attempts<$1 AND available_at<=now()) OR
+			(status='running' AND lease_until<=now()))`, maxAttempts, kinds)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *Service) runKind(ctx context.Context, log *slog.Logger, kind string, wake <-chan struct{}) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+		}
+		s.drainKind(ctx, log, kind)
+	}
+}
+
+func (s *Service) drainKind(ctx context.Context, log *slog.Logger, kind string) {
+	for ctx.Err() == nil {
+		job, lease, err := s.claim(ctx, kind)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return
+		case err != nil:
+			if ctx.Err() == nil {
+				log.Error("claim job", "kind", kind, "error", err.Error())
+			}
+			return
+		default:
+			if err := s.execute(ctx, job, lease); err != nil && ctx.Err() == nil {
+				log.Error("record job", "job", job.ID, "error", err.Error())
+			}
 		}
 	}
 }

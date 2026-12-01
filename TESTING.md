@@ -52,12 +52,15 @@
 | Godkendelse til næste opstart | Linux-prøverne `go test ./update-engine -run TestBootUpdate` som root | Dækker ejerskab af systemds opstartsreservation, og at opdateringsenheden afviser den samme Linux-opstart, som oprettede reservationen. |
 | Planlægning via management | `BBHYPER_TEST_UPDATE_DB=<disponibel DSN> go test ./backend/jobs -run TestUpdateDeliveryQueue` og `TestBootUpdateReplayCannotRearmAfterCancellation` som Linux-root | Kontrollerer udført klargøring, konfigurationsgodkendelse, organisationsgrænser, gentaget job-id og afvisning af en forældet reservation samt genforsøg efter annullering. |
 | Jobkø for opdateringer | `BBHYPER_TEST_UPDATE_DB=<disponibel DSN> go test ./backend/jobs -run TestUpdateDownloadQueue` | Afprøver managementjob uden værts-id, idempotent oprettelse og annullering, organisationsafgrænsning, genforsøg med samme manifest og en alarm, der afsluttes når det samme job fortsættes. |
+| Køreklare jobtyper | `BBHYPER_TEST_UPDATE_DB=<disponibel DSN> go test ./backend/jobs -run TestJobQueueWakesReadyKinds` | Kontrollerer, at et udløbet opdateringsjob registreres som krævende gendannelse, mens en anden jobtype stadig kører, og at et job med fremtidig starttid fortsat venter. |
 | ISO-download | `go test ./backend/media` og Compose-driftsprøven | Genoptagelse af afbrudt HTTPS-transfer, SHA256, genbrug og bevarelse af eksisterende filer. Compose afprøver batch, deduplikering, skjulte kildeparametre og netværksafgrænsning på agenten. |
 | OS-katalog | `go test ./backend/catalog` med `gpgv` | Udgiversignatur, afvisning af ændret liste, annoncerede versioner, bortfaldne filer og godkendte spejlinger |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- På en isoleret Debian 13-vært med PostgreSQL 17 viste `TestJobQueueWakesReadyKinds`, at et opdateringsjob med udløbet reservation blev markeret til gendannelse og fik en journalpost, mens et downloadjob stadig kørte. Et downloadjob med senere starttid blev i køen uden nye forsøg. I to korte målinger uden køreklare jobs faldt databasens registrerede transaktioner fra 297 til 80 efter ændringen.
 
 - Chrome gennemførte planlægning og annullering på en isoleret Debian 13-vært via management, PostgreSQL 17 og den faktiske mTLS-agent. Panelet krævede godkendelse af udskiftning af `nginx.conf`. API'et afviste et kald uden CSRF, manglende konfigurationsgodkendelse og en annullering bundet til en tidligere observation. Systemd kørte reservationskommandoen særskilt fra agentens skrivebeskyttede systemområde.
 

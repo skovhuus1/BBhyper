@@ -26,6 +26,8 @@ Udviklingsgrenens implementering og teststatus registreres i [kravregistret](FEA
 
 I Linux CI bootede en BIOS-testgæst fra et skrivebeskyttet ISO under KVM, og BBHyper modtog gæstens serielle output. Webpanelet opretter VM-definitioner via en persistent jobkø og kan anmode værten om at starte VM’en. Opgavevisningen læser status og journal fra management. Med `bbhyper-release verify --artifact` kan en node kontrollere et opdateringsarkiv offline mod det signerede manifest. [Gæsteboot med KVM](https://github.com/skovhuus1/BBhyper/actions/runs/46527156111/job/142231101161) [Offline-verifikation](CONTRIBUTING.md)
 
+Management finder ventende jobs og udløbne jobreservationer i ét samlet PostgreSQL-opslag. Hver opgavetype behandles uafhængigt. Ændringer af jobstatus og journal gemmes i samme transaktion.
+
 Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet signeret udgivelse på GitHub, læse dens release notes og gemme pakken i den lokale cache efter kontrol af SHA-256. `bbhyper-release stage` importerer en signeret pakke fra et lokalt medie. [GitHub Releases](CONTRIBUTING.md#find-og-hent-en-udgivelse-på-github) [Offline-import](CONTRIBUTING.md#importér-en-signeret-opdateringspakke-offline)
 
 `bbhyper-release plan-node` genverificerer en hentet eller importeret pakke mod nodens installerede version og Debian-udgave. Kommandoen viser planlagte filændringer og markerer konfigurationsforskelle til gennemgang. [Forhåndsvisning på en node](CONTRIBUTING.md#forhåndsvis-en-opdatering-på-en-node)

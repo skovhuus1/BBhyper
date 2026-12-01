@@ -115,24 +115,14 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { inventoryService.PollBootstrapEnrollments(pollContext, logger) })
 	workers.Go(func() { inventoryService.PruneMetricHistory(pollContext, logger) })
 	workers.Go(func() { notificationService.Run(pollContext, logger) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.PowerVM) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.EditVM) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DeleteVM) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.ChangeContainer) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadUpdate) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DeliverUpdate) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.PlanUpdate) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.PrepareUpdate) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.BootUpdate) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.FinishInstallation) })
+	workers.Go(func() {
+		jobService.Run(pollContext, logger,
+			jobs.CreateVM, jobs.PowerVM, jobs.EditVM, jobs.DeleteVM, jobs.ChangeContainer,
+			jobs.DownloadISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
+			jobs.BootUpdate, jobs.FinishInstallation, jobs.CreateVMWithMedia,
+			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN)
+	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVMWithMedia) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreatePortGroup) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.RenamePortGroup) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.RemovePortGroup) })
-	workers.Go(func() { jobService.Run(pollContext, logger, jobs.ChangeVXLAN) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {
 		stopPolling()

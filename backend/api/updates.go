@@ -1,0 +1,121 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"virtualization-platform/backend/jobs"
+	"virtualization-platform/backend/updatecenter"
+	"virtualization-platform/update-engine"
+)
+
+const manageUpdates = "updates.manage"
+
+func (s *Server) registerUpdates(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/updates", s.getUpdates)
+	mux.HandleFunc("POST /api/v1/updates/check", s.checkUpdate)
+	mux.HandleFunc("POST /api/v1/updates/download", s.submitUpdateDownload)
+	mux.HandleFunc("POST /api/v1/updates/jobs/{id}/{action}", s.changeUpdateDownload)
+}
+
+func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	downloads, err := s.jobs.UpdateDownloads(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read update download history", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		updatecenter.Status
+		Downloads []jobs.Job `json:"downloads"`
+	}{s.updates.Status(), downloads})
+}
+
+func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authorize(w, r, manageUpdates); !ok {
+		return
+	}
+	var input struct {
+		Channel string `json:"channel"`
+	}
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	if !update.ValidChannel(input.Channel) {
+		writeError(w, http.StatusBadRequest, "invalid_update_request", "Select an update channel.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 22*time.Second)
+	defer cancel()
+	release, err := s.updates.Check(ctx, input.Channel)
+	switch {
+	case errors.Is(err, updatecenter.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "updates_unavailable", "Configure the update source and signing trust first.")
+	case errors.Is(err, updatecenter.ErrBusy):
+		writeError(w, http.StatusConflict, "update_check_busy", "An update check is already running.")
+	case err != nil:
+		s.log.Warn("check signed update", "error", err.Error())
+		writeError(w, http.StatusBadGateway, "update_check_failed", "The release source or its signature could not be verified.")
+	default:
+		writeJSON(w, http.StatusOK, struct {
+			Release *update.GitHubUpdate `json:"release"`
+		}{release})
+	}
+}
+
+func (s *Server) submitUpdateDownload(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	var input struct {
+		jobs.UpdateDownloadRequest
+		JobID string `json:"jobId"`
+	}
+	if !decodeBody(w, r, &input, 4096) || !s.ensureUpdateSource(w) {
+		return
+	}
+	job, err := s.jobs.SubmitUpdateDownload(r.Context(), user, input.JobID, input.UpdateDownloadRequest)
+	s.writeUpdateJob(w, job, err)
+}
+
+func (s *Server) changeUpdateDownload(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	action := r.PathValue("action")
+	if action == "retry" && !s.ensureUpdateSource(w) {
+		return
+	}
+	job, err := s.jobs.ChangeUpdateDownload(r.Context(), user, r.PathValue("id"), action)
+	s.writeUpdateJob(w, job, err)
+}
+
+func (s *Server) ensureUpdateSource(w http.ResponseWriter) bool {
+	if !s.updates.Status().Ready {
+		writeError(w, http.StatusServiceUnavailable, "updates_unavailable", "Configure the update source and signing trust first.")
+		return false
+	}
+	return true
+}
+
+func (s *Server) writeUpdateJob(w http.ResponseWriter, job jobs.Job, err error) {
+	switch {
+	case errors.Is(err, jobs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid_update_request", "Check the selected update and action.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "update_job_not_found", "The update download job was not found.")
+	case errors.Is(err, jobs.ErrConflict):
+		writeError(w, http.StatusConflict, "update_job_conflict", "The job changed before the request was applied.")
+	case err != nil:
+		s.internalError(w, "update download job", err)
+	default:
+		writeJSON(w, http.StatusAccepted, job)
+	}
+}

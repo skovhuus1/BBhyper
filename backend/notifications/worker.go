@@ -77,7 +77,7 @@ func (s *Service) claim(ctx context.Context) (delivery, error) {
 		lease_id=gen_random_uuid(),lease_until=now()+interval '45 seconds'
 	FROM candidate q WHERE q.id=d.id RETURNING d.id::text,d.organization_id::text,d.channel_id::text,q.kind,
 		d.lease_id::text,d.attempts,q.settings,q.event_id::text,q.event_kind,q.severity,q.source_name,
-		q.host_id::text,q.subject_id::text,q.first_seen`, maxAttempts).Scan(&d.id, &d.organization, &d.channel, &d.kind, &d.lease, &d.attempt,
+		COALESCE(q.host_id::text,''),q.subject_id::text,q.first_seen`, maxAttempts).Scan(&d.id, &d.organization, &d.channel, &d.kind, &d.lease, &d.attempt,
 		&d.settings, &d.event.ID, &d.event.Kind, &d.event.Severity, &d.event.Source, &d.event.HostID, &d.event.SubjectID, &d.event.FirstSeen)
 	return d, err
 }

@@ -64,7 +64,7 @@ func (s *Service) ListAlerts(ctx context.Context, org, before string, history bo
 		}
 		cursor = &before
 	}
-	rows, err := s.db.Query(ctx, `SELECT a.id::text,a.host_id::text,a.subject_id::text,a.kind,a.severity,a.source_name,
+	rows, err := s.db.Query(ctx, `SELECT a.id::text,COALESCE(a.host_id::text,''),a.subject_id::text,a.kind,a.severity,a.source_name,
 		a.first_seen,a.last_seen,a.observations,a.acknowledged_at,a.resolved_at,
 		a.resolved_at IS NULL AND EXISTS (SELECT 1 FROM notification_maintenance m WHERE `+activeMaintenance+`),
 		d.pending,d.delivered,d.failed

@@ -15,8 +15,9 @@ const GraphicalConsole = lazy(() => import("./graphical-console"));
 const MetricHistory = lazy(() => import("./metric-history"));
 const MetricsExport = lazy(() => import("./metrics-export"));
 const Notifications = lazy(() => import("./notifications"));
+const UpdateCenter = lazy(() => import("./update-center"));
 
-type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements" | "metrics" | "alerts";
+type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -113,6 +114,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canReadAlerts = user.permissions.includes("notifications.read");
   const canImport = user.permissions.includes("media.import");
   const canReadJobs = user.permissions.includes("tasks.read");
+  const canManageUpdates = user.permissions.includes("updates.manage");
   const canSeeRequirements = user.permissions.includes("features.read");
   const [view, setView] = useState<View>(canRead ? "overview" : canReadJobs ? "jobs" : "requirements");
   const [data, setData] = useState<Inventory | null>(null);
@@ -314,6 +316,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {canReadAlerts && <button className="nav-item" aria-current={view === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
           {canManageMetricTokens && <button className="nav-item" aria-current={view === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
           {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>{glyph("list")}{t("Opgaver", "Jobs")}</button>}
+          {canManageUpdates && <button className="nav-item" aria-current={view === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
           {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
         </nav>
         {canRead && <div className="rail-inventory">
@@ -431,6 +434,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <Notifications csrf={csrf} hosts={inventory.hosts} resources={inventory.resources} language={language} t={t}
               canAck={user.permissions.includes("notifications.ack")} canManage={user.permissions.includes("notifications.manage")}
               openResource={(id, resourceId) => chooseScope({ kind: "host", id }, resourceId)} openJob={showJob} />
+          </Suspense> :
+          view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
+            <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} />
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
             canManageVXLAN={canManagePortGroups} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canManageContainers={canManageContainers}

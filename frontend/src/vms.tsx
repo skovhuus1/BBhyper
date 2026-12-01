@@ -282,6 +282,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
 const states: Record<string, [string, string]> = {
   queued: ["I kø", "Queued"], running: ["Kører", "Running"], retrying: ["Prøver igen", "Retrying"],
   completed: ["Fuldført", "Completed"], failed: ["Fejlet", "Failed"], recovery_required: ["Kræver kontrol", "Needs review"],
+  canceled: ["Annulleret", "Canceled"],
   stopped: ["Stoppet", "Stopped"], suspended: ["Sat på pause", "Paused"], stopping: ["Lukker ned", "Shutting down"],
   crashed: ["Styrtet", "Crashed"], unknown: ["Ukendt", "Unknown"],
   downloading: ["Henter ISO", "Downloading ISO"], creating: ["Opretter VM", "Creating VM"],
@@ -300,7 +301,7 @@ const states: Record<string, [string, string]> = {
   removed: ["Slettet", "Deleted"],
 };
 
-function stateText(state: string, t: Translate) {
+export function stateText(state: string, t: Translate) {
   return states[state] ? t(...states[state]) : state;
 }
 
@@ -327,6 +328,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
   if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
   if (job.kind === "container.change") return containerActionName(job.request.action,t);
+  if (job.kind === "update.download") return t("Hent opdatering", "Download update");
   return t("VM-oprettelse", "VM creation");
 }
 
@@ -383,6 +385,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   const containerNames = new Map(resources.filter(resource => resource.containerManaged)
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
+    if (job.kind === "update.download") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
     if (job.kind === "vm.power") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
@@ -415,7 +418,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => {setID(job.id); setResumeFailure(null);}}>
                 <span><strong>{title(job)}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
               </button></td>
-              <td>{byID.get(job.hostId) ?? "—"}{job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
+              <td>{job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}{job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
               <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
             </tr>)}</tbody>
           </table>
@@ -465,7 +468,14 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag containeropgaven", "Resume container job")}
             </button>}
         </>}
-        {detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
+        {detail.kind === "update.download" && <dl className="properties">
+          <dt>{t("Manifest-id", "Manifest ID")}</dt><dd className="mono digest">{detail.request.manifestId}</dd>
+          {detail.result && <>
+            <dt>{t("Version", "Version")}</dt><dd>{detail.result.manifest.version}</dd>
+            <dt>{t("Pakke", "Package")}</dt><dd>{detail.result.reused ? t("Verificeret cachekopi genbrugt", "Verified cached copy reused") : t("Hentet og verificeret", "Downloaded and verified")}</dd>
+          </>}
+        </dl>}
+        {detail.kind !== "update.download" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
           detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>

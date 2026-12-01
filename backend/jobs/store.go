@@ -16,6 +16,7 @@ import (
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/update-engine"
 )
 
 var (
@@ -71,14 +72,16 @@ type Service struct {
 	editVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
 	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
+	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
 }
 
 type NativeWorkerOperations struct {
-	VXLAN        VXLANWorkerOperations
-	PowerVM      func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
-	EditVM       func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
-	DeleteVM     func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
-	ContainerJob func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
+	VXLAN          VXLANWorkerOperations
+	PowerVM        func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
+	EditVM         func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
+	DeleteVM       func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
+	ContainerJob   func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
+	DownloadUpdate func(context.Context, string, string) (*update.StagedUpdate, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -98,6 +101,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.editVM = native[0].EditVM
 		s.deleteVM = native[0].DeleteVM
 		s.containerJob = native[0].ContainerJob
+		s.downloadUpdate = native[0].DownloadUpdate
 	}
 	return s
 }
@@ -112,7 +116,7 @@ const (
 	RemovePortGroup    = "network.portgroup.remove"
 )
 
-const columns = `id::text,organization_id::text,actor_id::text,host_id::text,kind,request,status,result,progress,error_code,
+const columns = `id::text,organization_id::text,actor_id::text,COALESCE(host_id::text,''),kind,request,status,result,progress,error_code,
 	attempts,created_at,started_at,finished_at,phase,installation_media,installation_deadline,container_attempt`
 
 func (j *Job) destinations() []any {
@@ -195,7 +199,7 @@ func bindVMPortGroup(ctx context.Context, tx pgx.Tx, host, id, kind string, requ
 func enqueue(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id, kind string, payload any) (Job, bool, error) {
 	var job Job
 	result, err := tx.Exec(ctx, `INSERT INTO jobs (id,organization_id,actor_id,host_id,kind,request)
-		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING`, id, actor.OrganizationID, actor.ID, hostID, kind, payload)
+		VALUES ($1,$2,$3,NULLIF($4,'')::uuid,$5,$6) ON CONFLICT (id) DO NOTHING`, id, actor.OrganizationID, actor.ID, hostID, kind, payload)
 	if err != nil {
 		return Job{}, false, err
 	}
@@ -217,8 +221,12 @@ func enqueue(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id, kind s
 }
 
 func (s *Service) List(ctx context.Context, organizationID string) ([]Job, error) {
+	return s.list(ctx, organizationID, "")
+}
+
+func (s *Service) list(ctx context.Context, organizationID, kind string) ([]Job, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM jobs
-		WHERE organization_id=$1 ORDER BY created_at DESC,id LIMIT 30`, organizationID)
+		WHERE organization_id=$1 AND ($2='' OR kind=$2) ORDER BY created_at DESC,id LIMIT 30`, organizationID, kind)
 	if err != nil {
 		return nil, err
 	}

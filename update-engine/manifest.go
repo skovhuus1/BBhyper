@@ -71,7 +71,7 @@ func (m Manifest) validateMetadata() error {
 	prerelease := len(parsed.prerelease) > 0
 	if (m.Channel == "stable" && prerelease) ||
 		((m.Channel == "development" || m.Channel == "beta") && !prerelease) ||
-		!slices.Contains([]string{"stable", "beta", "development"}, m.Channel) {
+		!ValidChannel(m.Channel) {
 		return errors.New("release channel does not match the SemVer version")
 	}
 	return nil

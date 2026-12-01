@@ -164,6 +164,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 }
 
 func (s *Service) perform(ctx context.Context, job Job, lease string) (any, error) {
+	if job.Kind == DownloadUpdate {
+		return s.runUpdateDownload(ctx, job, lease)
+	}
 	if mediaJob(job.Kind) {
 		work, cancel := context.WithTimeout(ctx, 12*time.Hour+30*time.Second)
 		defer cancel()
@@ -252,6 +255,9 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 }
 
 func unknownResult(kind string) string {
+	if kind == DownloadUpdate {
+		return "update_download_interrupted"
+	}
 	if kind == DownloadISO {
 		return "iso_transfer_interrupted"
 	}
@@ -277,6 +283,9 @@ func unknownResult(kind string) string {
 }
 
 func failure(kind string, err error) (code string, retry bool) {
+	if kind == DownloadUpdate {
+		return updateFailure(err)
+	}
 	var iso media.Error
 	if errors.As(err, &iso) {
 		switch iso.Code {

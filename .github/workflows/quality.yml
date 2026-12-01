@@ -43,6 +43,7 @@ jobs:
           BBHYPER_TEST_NOTIFICATIONS_DB: postgres://fixture:local-ci-fixture@postgres:5432/notifications?sslmode=disable
           BBHYPER_TEST_RESOURCE_ALERTS_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
           BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
+          BBHYPER_TEST_UPDATE_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
         run: |
           go test ./...
           go vet ./...

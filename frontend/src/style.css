@@ -95,6 +95,8 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .symbol-link::after { width: .4rem; top: .44rem; left: .28rem; border-top: 1.3px solid currentColor; transform: rotate(-37deg); }
 .symbol-list::before { inset: 1px 2px; border: 1.4px solid currentColor; border-radius: 2px; }
 .symbol-list::after { top: 5px; left: 5px; right: 5px; height: 5px; border-block: 1.2px solid currentColor; }
+.symbol-update::before { inset: 1px; border: 1.35px solid currentColor; border-right-color: transparent; border-radius: 50%; }
+.symbol-update::after { top: 2px; right: 1px; width: 4px; height: 4px; border-right: 1.35px solid currentColor; border-bottom: 1.35px solid currentColor; }
 .symbol-alert::before { inset: 3px 1px 3px; border: 1.4px solid currentColor; border-radius: 6px 6px 2px 2px; }
 .symbol-alert::after { bottom: 1px; left: 6px; right: 6px; border-bottom: 1.4px solid currentColor; }
 .symbol-site::before { inset: 1px 3px 0; border: 1.35px solid currentColor; border-radius: 1px; }
@@ -181,6 +183,16 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .workspace { min-width: 0; align-content: start; display: grid; gap: 1rem; padding: 1.2rem clamp(1rem,2.4vw,2.1rem) 2rem; }
 .page-heading { display: flex; align-items: end; justify-content: space-between; gap: .95rem; min-height: 3.9rem; }
 .page-heading .primary { margin-bottom: .15rem; }
+.update-layout { display: grid; gap: .9rem; }
+.update-panel { display: grid; gap: .8rem; padding: .8rem; }
+.update-summary { display: flex; flex-wrap: wrap; gap: .8rem 2rem; margin: 0; }
+.update-summary dt, .update-job-error { color: var(--muted); font-size: .82rem; }
+.update-summary dd { margin: .2rem 0 0; overflow-wrap: anywhere; font-weight: 650; }
+.update-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
+.update-controls label { display: grid; gap: .2rem; }
+.update-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-panel p { margin: 0; }
+.update-job-error { display: block; margin-top: .18rem; white-space: normal; }
 .breadcrumb { font-size: .76rem; color: var(--muted); margin-bottom: .28rem; overflow-wrap: anywhere; }
 .breadcrumb span { padding-inline: .25rem; color: var(--line-strong); }
 .scope-summary { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; color: var(--muted); font-size: .79rem; }

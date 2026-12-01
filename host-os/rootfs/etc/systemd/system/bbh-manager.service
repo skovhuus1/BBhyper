@@ -30,5 +30,7 @@ Restart=on-failure
 NoNewPrivileges=yes
 ProtectHome=yes
 ProtectSystem=strict
+StateDirectory=bbhyper/update-cache
+StateDirectoryMode=0700
 PrivateTmp=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

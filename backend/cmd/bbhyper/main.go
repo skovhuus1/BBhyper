@@ -22,6 +22,7 @@ import (
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/notifications"
 	"virtualization-platform/backend/secrets"
+	"virtualization-platform/backend/updatecenter"
 	"virtualization-platform/migrations"
 )
 
@@ -88,11 +89,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity, settings.MetricsRetention)
 	notificationService := notifications.New(db, vault, privateRelay)
+	updateService := updatecenter.Load()
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM, DeleteVM: inventoryService.DeleteVM,
-			ContainerJob: inventoryService.ContainerJob,
-			VXLAN:        jobs.VXLANWorkerOperations{Apply: inventoryService.ApplyVXLAN, Inspect: inventoryService.InspectVXLAN}})
+			ContainerJob: inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
+			VXLAN: jobs.VXLANWorkerOperations{Apply: inventoryService.ApplyVXLAN, Inspect: inventoryService.InspectVXLAN}})
 	osCatalog, err := catalog.New(db)
 	if err != nil {
 		return err
@@ -108,6 +110,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DeleteVM) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.ChangeContainer) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
+	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadUpdate) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.FinishInstallation) })
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVMWithMedia) })
@@ -120,7 +123,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		stopPolling()
 		workers.Wait()
 	}()
-	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, notificationService, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies)
+	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, notificationService, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies, updateService)
 	server := &http.Server{
 		Addr: settings.Bind, Handler: service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

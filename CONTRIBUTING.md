@@ -37,13 +37,15 @@ En node kan verificere en separat opdateringspakke offline med `--artifact bbhyp
 Læg `bbhyper-update-amd64.tar.zst`, `release-manifest.json` og `release-manifest.sig` i en mappe på managementserveren. Hent den betroede offentlige nøgle gennem en separat kanal.
 
 ```bash
-sudo /usr/lib/bbhyper/bbhyper-release stage \
+sudo -u bbhyper /usr/lib/bbhyper/bbhyper-release stage \
   --directory /mnt/release --public-key /etc/bbhyper/trust/release.pem
 ```
 
 Kommandoen bruger `/etc/bbhyper/version` og kan også få en bestemt målversion med `--installed-version`. Kanalen er som standard `stable`. Vælg `--channel beta` eller `--channel development` for en testinstallation. Under nøglerotation kan administratoren angive flere betroede nøgler ved at gentage `--public-key`.
 
 Kommandoen tjekker versionsrækkefølgen, signaturen og pakkens SHA-256, før den publicerer pakken og det signerede manifest samlet i `/var/lib/bbhyper/update-cache`. En ny import af samme manifest genbruger den verificerede kopi. Kommandoen forbereder pakken til senere distribution og installation.
+
+Brug managementservicens bruger `bbhyper` til `stage` og `fetch`, når de deler standardcachen med webpanelet. Giv brugeren læseadgang til de nødvendige pakke- og nøglefiler. Brug `--cache` for en selvstændig cache i et andet miljø.
 
 ### Find og hent en udgivelse på GitHub
 
@@ -53,7 +55,7 @@ Kommandoen tjekker versionsrækkefølgen, signaturen og pakkens SHA-256, før de
 sudo /usr/lib/bbhyper/bbhyper-release check \
   --public-key /etc/bbhyper/trust/release.pem \
   --token-file /etc/bbhyper/credentials/github-update-token
-sudo /usr/lib/bbhyper/bbhyper-release fetch \
+sudo -u bbhyper /usr/lib/bbhyper/bbhyper-release fetch \
   --public-key /etc/bbhyper/trust/release.pem \
   --token-file /etc/bbhyper/credentials/github-update-token \
   --expect "$MANIFEST_ID"

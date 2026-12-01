@@ -304,7 +304,36 @@ export interface CatalogSnapshot {
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob;
+export type UpdateChannel = "stable" | "beta" | "development";
+
+interface UpdateManifest {
+  version: string;
+  channel: UpdateChannel;
+  artifacts: { name: string; size: number; sha256: string }[];
+}
+
+export interface UpdateRelease {
+  id: string;
+  tag: string;
+  releaseNotes: string;
+  manifest: UpdateManifest;
+}
+
+export interface UpdateJob extends JobBase {
+  kind: "update.download";
+  request: { channel: UpdateChannel; manifestId: string };
+  result?: { id: string; reused: boolean; manifest: UpdateManifest };
+}
+
+export interface UpdateState {
+  repository: string;
+  installedVersion: string;
+  ready: boolean;
+  issue?: string;
+  downloads: UpdateJob[];
+}
+
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

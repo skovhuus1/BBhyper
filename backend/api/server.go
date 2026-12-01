@@ -25,10 +25,12 @@ import (
 	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/notifications"
+	"virtualization-platform/backend/updatecenter"
 )
 
 type Server struct {
 	log           *slog.Logger
+	updates       *updatecenter.Service
 	db            *pgxpool.Pool
 	redis         *redis.Client
 	auth          *auth.Service
@@ -44,9 +46,15 @@ type Server struct {
 
 func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authentication *auth.Service,
 	features features.Registry, inventoryService *inventory.Service, jobService *jobs.Service, osCatalog *catalog.Service,
-	notificationService *notifications.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool) *Server {
+	notificationService *notifications.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool,
+	updateServices ...*updatecenter.Service) *Server {
+	var updateService *updatecenter.Service
+	if len(updateServices) > 0 {
+		updateService = updateServices[0]
+	}
 	return &Server{
-		log: log, db: db, redis: redisClient, auth: authentication, catalog: features,
+		updates: updateService,
+		log:     log, db: db, redis: redisClient, auth: authentication, catalog: features,
 		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, jobs: jobService, osCatalog: osCatalog, localAgent: localAgent,
 		notifications: notificationService,
 	}
@@ -63,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/login", s.login)
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
+	s.registerUpdates(mux)
 	mux.HandleFunc("GET /api/v1/inventory", s.getInventory)
 	mux.HandleFunc("GET /api/v1/inventory/{id}/metrics", s.getMetricHistory)
 	mux.HandleFunc("GET /metrics", s.scrapeMetrics)

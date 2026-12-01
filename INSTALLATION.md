@@ -34,6 +34,22 @@ Den lokale vært registreres sammen med den første administrator. Management og
 
 Management vælger IPv4-adressen på sin default route. En lokal administrator kan angive en fast adresse i `/etc/bbhyper/management-address` før opstart. Ændringer af management-adressen skal verificeres efter genstart.
 
+## Find og hent opdateringer fra webpanelet
+
+Placér de betroede offentlige Ed25519-nøgler som `.pem`-filer i `/etc/bbhyper/update-keys`. Management bruger som standard `skovhuus1/BBhyper`. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.
+
+```ini
+[Service]
+LoadCredential=github-update-token:/etc/bbhyper/credentials/github-update-token
+Environment=BBHYPER_UPDATE_TOKEN_FILE=%d/github-update-token
+```
+
+Tokenet skal have læseadgang til repositoryets indhold. Administratoren kan vælge et andet GitHub-repository med `BBHYPER_UPDATE_REPOSITORY` i samme drop-in. Genstart managementservicen, når signeringsnøgler eller adgangsoplysninger er ændret. [GitHubs adgangskrav](https://docs.github.com/en/rest/releases/releases#list-releases)
+
+En superadministrator kan åbne **Opdateringer**, vælge kanal og trykke **Søg efter opdateringer**. En matchende signeret udgivelse vises med version og release notes. **Hent opdatering** lægger den valgte pakke i managementserverens cache efter verifikation. Hentningens status vises i **Downloadhistorik** og **Opgaver**.
+
+**Annuller** kan afbryde en ventende hentning. **Prøv igen** genoptager en annulleret eller fejlet hentning med samme opgave-id og manifest. Hvis udgivelsen er ændret på GitHub, skal den godkendes ved et nyt opslag. [Kommandoer til offline-import og hentning](CONTRIBUTING.md#find-og-hent-en-udgivelse-på-github)
+
 ## Første VM gennem webpanelet
 
 Åbn **Installationsmedier** og vælg udgaver fra **OS-katalog**. BBHyper finder kilde og SHA256 i udgiverens signerede liste. Markér flere udgaver for at hente dem samlet, og vælg destinationsvært og eventuel hastighedsgrænse. Kataloget finder amd64-udgaver af Ubuntu Server og Ubuntu Desktop for 22.04, 24.04 og 26.04 LTS samt Debian 13 Netinst. [Ubuntu ISO-verifikation](https://documentation.ubuntu.com/security/software-integrity/image-verification/) [Debian ISO-verifikation](https://www.debian.org/CD/verify)

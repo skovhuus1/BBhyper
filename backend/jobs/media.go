@@ -149,6 +149,16 @@ func (s *Service) transferISO(ctx context.Context, job Job, lease string, reques
 	}
 	work, stop := context.WithCancel(ctx)
 	defer stop()
+	heartbeat := s.maintainLease(work, stop, job.ID, lease)
+	result, err := s.downloadISO(work, job.OrganizationID, job.HostID, job.ID,
+		media.Request{Name: request.Name, URL: source, SHA256: request.SHA256, MiBPerSecond: request.MiBPerSecond, Temporary: request.Temporary},
+		func(progress media.Progress) error { return s.jobProgress(work, job.ID, lease, &progress) })
+	stop()
+	<-heartbeat
+	return result, err
+}
+
+func (s *Service) maintainLease(work context.Context, stop context.CancelFunc, id, lease string) <-chan struct{} {
 	heartbeat := make(chan struct{})
 	go func() {
 		defer close(heartbeat)
@@ -159,22 +169,17 @@ func (s *Service) transferISO(ctx context.Context, job Job, lease string, reques
 			case <-work.Done():
 				return
 			case <-timer.C:
-				if err := s.isoProgress(work, job.ID, lease, nil); err != nil {
+				if err := s.jobProgress(work, id, lease, nil); err != nil {
 					stop()
 					return
 				}
 			}
 		}
 	}()
-	result, err := s.downloadISO(work, job.OrganizationID, job.HostID, job.ID,
-		media.Request{Name: request.Name, URL: source, SHA256: request.SHA256, MiBPerSecond: request.MiBPerSecond, Temporary: request.Temporary},
-		func(progress media.Progress) error { return s.isoProgress(work, job.ID, lease, &progress) })
-	stop()
-	<-heartbeat
-	return result, err
+	return heartbeat
 }
 
-func (s *Service) isoProgress(ctx context.Context, id, lease string, progress *media.Progress) error {
+func (s *Service) jobProgress(ctx context.Context, id, lease string, progress *media.Progress) error {
 	query, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var payload any

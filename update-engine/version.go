@@ -71,6 +71,17 @@ type Policy struct {
 	Channel          string
 }
 
+func ValidVersion(value string) bool {
+	_, err := parseVersion(value)
+	return err == nil
+}
+
+func ValidChannel(channel string) bool {
+	return channel == "stable" || channel == "beta" || channel == "development"
+}
+
+func ValidID(id string) bool { return digest.MatchString(id) }
+
 func (p Policy) configuredChannel() string {
 	channel := p.Channel
 	if channel == "" {

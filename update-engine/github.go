@@ -24,6 +24,8 @@ const (
 
 var gitHubRepository = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$`)
 
+var ErrReleaseChanged = errors.New("available update has changed; check the release again")
+
 type GitHub struct {
 	repository string
 	token      string
@@ -68,7 +70,7 @@ func (g *GitHub) Check(ctx context.Context, policy Policy, keys []ed25519.Public
 // Fetch stages the latest approved release. An expected ID pins the action to
 // the signed manifest shown by an earlier check.
 func (g *GitHub) Fetch(ctx context.Context, directory string, policy Policy, keys []ed25519.PublicKey, expectedID string) (*StagedUpdate, error) {
-	if expectedID != "" && !digest.MatchString(expectedID) {
+	if expectedID != "" && !ValidID(expectedID) {
 		return nil, errors.New("invalid expected update ID")
 	}
 	candidate, err := g.latest(ctx, policy, keys)
@@ -76,7 +78,7 @@ func (g *GitHub) Fetch(ctx context.Context, directory string, policy Policy, key
 		return nil, err
 	}
 	if expectedID != "" && (candidate == nil || candidate.update.id() != expectedID) {
-		return nil, errors.New("available update has changed; check the release again")
+		return nil, ErrReleaseChanged
 	}
 	if candidate == nil {
 		return nil, nil
@@ -129,7 +131,7 @@ func (g *GitHub) latest(ctx context.Context, policy Policy, keys []ed25519.Publi
 		return nil, errors.New("installed BBHyper version is missing or invalid")
 	}
 	channel := policy.configuredChannel()
-	if !slices.Contains([]string{"stable", "beta", "development"}, channel) {
+	if !ValidChannel(channel) {
 		return nil, errors.New("invalid BBHyper update channel")
 	}
 	releases, err := g.eligibleReleases(ctx, current, channel != "stable")

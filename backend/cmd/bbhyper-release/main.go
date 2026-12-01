@@ -135,16 +135,11 @@ func verify(manifest, signature, key, directory, artifact string) error {
 }
 
 func loadPublicKey(path string) (ed25519.PublicKey, error) {
-	der, err := keyBytes(path, "PUBLIC KEY")
+	body, err := smallFile(path)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("could not load the release key")
 	}
-	rawKey, err := x509.ParsePKIXPublicKey(der)
-	public, ok := rawKey.(ed25519.PublicKey)
-	if err != nil || !ok {
-		return nil, errors.New("the public key must be Ed25519")
-	}
-	return public, nil
+	return update.ParsePublicKey(body)
 }
 
 func parseFlags(flags *flag.FlagSet, args []string) error {

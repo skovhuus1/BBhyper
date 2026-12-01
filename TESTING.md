@@ -34,6 +34,7 @@
 | Releaseintegritet | `go test ./update-engine` og Linux-jobbet `native-iso` | Ed25519-verifikation af manifest, SHA256 for alle releasefiler og separat kontrol af opdateringspakken i et nodemiljø. Linux-jobbet kontrollerer også versionssammenfald mellem de byggede dele. |
 | Offline-import af opdatering | `go test ./update-engine -run TestStage` og `packaging/verify-development-release.sh` | Verificerer kanal, versionsrækkefølge, signatur og SHA-256, afviser en ændret pakke og genbruger en verificeret kopi ved gentagen import. To samtidige importer publicerer kun én cachepost. |
 | Opdatering fra GitHub | `go test ./update-engine -run TestGitHub` | Lokal HTTPS-prøve med paginering, flere kanaler, signeret manifest, CDN-redirect, afgrænset token, afbrudt hentning og genbrug af cache. Afviser ændret manifest, ændret pakke, for stor pakke og redirect til anden vært. |
+| Jobkø for opdateringer | `BBHYPER_TEST_UPDATE_DB=<disponibel DSN> go test ./backend/jobs -run TestUpdateDownloadQueue` | Afprøver managementjob uden værts-id, idempotent oprettelse og annullering, organisationsafgrænsning, genforsøg med samme manifest og en alarm, der afsluttes når det samme job fortsættes. |
 | ISO-download | `go test ./backend/media` og Compose-driftsprøven | Genoptagelse af afbrudt HTTPS-transfer, SHA256, genbrug og bevarelse af eksisterende filer. Compose afprøver batch, deduplikering, skjulte kildeparametre og netværksafgrænsning på agenten. |
 | OS-katalog | `go test ./backend/catalog` med `gpgv` | Udgiversignatur, afvisning af ændret liste, annoncerede versioner, bortfaldne filer og godkendte spejlinger |
 
@@ -44,6 +45,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - På Debian 13 i QEMU importerede `bbhyper-release stage` den byggede opdateringspakke fra `0.1.0-dev.81` med en midlertidig testnøgle. Den gentagne import genbrugte samme cachepost, og en ændring af én byte og forsøg på nedgradering blev afvist.
 
 - CLI-prøven slog GitHub Releases op i et offentligt repository uden token og i det private BBHyper-repository med en eksisterende godkendt forbindelse. Begge opslag returnerede `null`. BBHypers repository havde endnu ingen publicerede releases. `TestGitHub` bestod på Windows og på Debian 13 i QEMU med en lokal HTTPS-server og signerede testpakker.
+
+- På Windows gennemførte Chrome en lokal HTTPS-prøve af **Opdateringer** med PGlite og en signeret testudgivelse. Læserrollen og en forespørgsel uden CSRF blev afvist. Superadministratoren annullerede og genoptog en hentning, så den ændrede pakke fejle, hentede de signerede bytes og åbnede den genbrugte cachekopis opgave efter genindlæsning.
 
 - Commit `f5b735d` bestod gennem HTTPS med oprindelig adminopsætning, automatisk lokal værtsregistrering via mTLS, CSRF og persistens af etableret installation efter restart af database, Redis og management. [Linux-driftsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46517905927)
 - Commit `b81a31f` bestod oprettelse af QCOW2-disk, QMP-tilstand, pause og genoptagelse i QEMU med softwareaccelerering. KVM-delen blev sprunget over i det forsøg på grund af runnerens enhedsrettigheder. [Første QEMU-test](https://github.com/skovhuus1/BBhyper/actions/runs/46515591033)

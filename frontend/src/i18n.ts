@@ -25,6 +25,13 @@ export function errorText(error: unknown, t: Translate) {
     case "node_inspection": return t("Nodekontrollen gav et ugyldigt eller ufuldstændigt svar.", "The node inspection returned an invalid or incomplete response.");
     case "node_busy": return t("Nodekontrollen behandler andre forbindelser. Prøv igen om lidt.", "The node inspector is handling other connections. Try again shortly.");
     case "node_preflight_missing": return t("Den gemte nodekontrol blev ikke fundet.", "The saved node inspection was not found.");
+    case "node_bootstrap_approval": return t("Vælg en signeret pakke, og bekræft overførslen.", "Select a signed package and confirm the transfer.");
+    case "node_bootstrap_unavailable": return t("Management mangler betroede signeringsnøgler eller værktøjet til pakkeverifikation.", "Management is missing trusted signing keys or the package verifier.");
+    case "node_bootstrap_changed": return t("Nodens inventar er ændret. Kør en ny nodekontrol før overførsel.", "The node inventory changed. Run a fresh inspection before transferring the package.");
+    case "node_bootstrap_review": return t("Gennemgå en kompatibel nodekontrol, og godkend overførslen.", "Review a compatible node inspection and approve the transfer.");
+    case "node_bootstrap_space": return t("Noden har for lidt ledig plads under /var.", "The node has insufficient free space under /var.");
+    case "node_bootstrap_rejected": return t("Noden kunne ikke verificere pakken. Ved et nyt forsøg kontrollerer noden sin lokale kopi.", "The node could not verify the package. Retrying will check its local copy.");
+    case "node_bootstrap_interrupted": return t("Overførslen blev afbrudt. Ved et nyt forsøg kontrollerer noden sin lokale kopi.", "The transfer was interrupted. Retrying will check the node's local copy.");
     case "local_agent_unavailable": return t("Den lokale værtsagent starter. Prøv opsætningen igen, når den er klar.", "The local host agent is starting. Retry setup when it is ready.");
     case "rate_limited": return t("For mange forsøg. Prøv igen om et minut.", "Too many attempts. Try again in a minute.");
     case "setup_complete": return t("Administratoren er allerede oprettet.", "The administrator already exists.");

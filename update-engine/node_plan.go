@@ -109,32 +109,39 @@ func nodePlanID(plan NodeUpdatePlan) (string, error) {
 }
 
 func readNodeVersion(system *os.Root, manifest Manifest) (string, error) {
-	if runtime.GOARCH != manifest.Architecture {
-		return "", errors.New("update architecture does not match the node")
-	}
-	// Debian owns this file and /etc/os-release normally points here.
-	osRelease, err := readMetadata(system, "usr/lib/os-release", 4096)
-	if err != nil {
-		return "", fmt.Errorf("read node OS release: %w", err)
-	}
-	fields := map[string]string{}
-	for line := range strings.SplitSeq(string(osRelease), "\n") {
-		name, value, found := strings.Cut(strings.TrimSpace(line), "=")
-		if found && (name == "ID" || name == "VERSION_CODENAME") {
-			if _, present := fields[name]; present {
-				return "", errors.New("node OS release contains duplicate identity fields")
-			}
-			fields[name] = strings.Trim(value, `"'`)
-		}
-	}
-	if fields["ID"] != "debian" || fields["VERSION_CODENAME"] != manifest.Debian {
-		return "", errors.New("update Debian release does not match the node")
+	if err := requireNodePlatform(system, manifest.Architecture, manifest.Debian); err != nil {
+		return "", err
 	}
 	versionData, err := readMetadata(system, versionPath, 256)
 	if err != nil {
 		return "", fmt.Errorf("read node version: %w", err)
 	}
 	return ParseInstalledVersion(versionData)
+}
+
+func requireNodePlatform(system *os.Root, architecture, debian string) error {
+	if runtime.GOARCH != architecture {
+		return errors.New("update architecture does not match the node")
+	}
+	// Debian owns this file and /etc/os-release normally points here.
+	osRelease, err := readMetadata(system, "usr/lib/os-release", 4096)
+	if err != nil {
+		return fmt.Errorf("read node OS release: %w", err)
+	}
+	fields := map[string]string{}
+	for line := range strings.SplitSeq(string(osRelease), "\n") {
+		name, value, found := strings.Cut(strings.TrimSpace(line), "=")
+		if found && (name == "ID" || name == "VERSION_CODENAME") {
+			if _, present := fields[name]; present {
+				return errors.New("node OS release contains duplicate identity fields")
+			}
+			fields[name] = strings.Trim(value, `"'`)
+		}
+	}
+	if fields["ID"] != "debian" || fields["VERSION_CODENAME"] != debian {
+		return errors.New("update Debian release does not match the node")
+	}
+	return nil
 }
 
 func ParseInstalledVersion(data []byte) (string, error) {

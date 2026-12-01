@@ -401,6 +401,15 @@ export interface NodePreflightReport extends NodePreflightSummary, NodeHostKey {
   findings: string[];
   missing?: string[];
   proposal: { name: string; roles: string[]; managementInterface?: string; storageCandidates?: string[] };
+  stages?: NodeBootstrapStage[];
+}
+
+export interface NodeBootstrapStage {
+  manifestId: string;
+  version: string;
+  channel: UpdateChannel;
+  confirmedAt: string;
+  reused: boolean;
 }
 
 export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob;

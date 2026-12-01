@@ -8,6 +8,8 @@ Management har lokal administration, HTTPS, krypteret opbevaring af agentcredent
 
 Under **Værtstilslutning** kan en administrator verificere en ny nodes SSH-fingeraftryk og undersøge dens kompatibilitet og eksisterende arbejdsbelastning. BBHyper gemmer rapporten med organisationsafgrænset historik. SSH-adgangsoplysninger bruges til det enkelte kald. [Kontrollér en ny node](INSTALLATION.md#kontrollér-en-ny-node)
 
+Med en godkendt nodekontrol kan management sende den signerede BBHyper-applikationspakke fra sin cache over SSH. Noden gentager signatur- og SHA-256-kontrollen, gemmer pakken privat og returnerer en kvittering til rapporten. Overførslen fungerer med en lokal release uden internet på noden. [Klargør pakken på den nye node](INSTALLATION.md#klargør-pakken-på-den-nye-node)
+
 Udviklingsgrenens implementering og teststatus registreres i [kravregistret](FEATURE-REGISTRY.md) og [testdokumentationen](TESTING.md). [Roadmap](ROADMAP.md) følger alle syv milepæle frem til fysisk produktionsvalidering.
 
 I Linux CI bootede en BIOS-testgæst fra et skrivebeskyttet ISO under KVM, og BBHyper modtog gæstens serielle output. Webpanelet opretter VM-definitioner via en persistent jobkø og kan anmode værten om at starte VM’en. Opgavevisningen læser status og journal fra management. Med `bbhyper-release verify --artifact` kan en node kontrollere et opdateringsarkiv offline mod det signerede manifest. [Gæsteboot med KVM](https://github.com/skovhuus1/BBhyper/actions/runs/46527156111/job/142231101161) [Offline-verifikation](CONTRIBUTING.md)

@@ -40,7 +40,15 @@ Management vælger IPv4-adressen på sin default route. En lokal administrator k
 
 Bekræft fingeraftrykket, og kør kontrollen med en root-konto via adgangskode eller privat SSH-nøgle. Rapporten viser system, CPU og adgang til `/dev/kvm`, RAM, diske og software-RAID synligt for Linux, netværkskort, ledig plads, tjenester og registrerede gæster. Forslaget til management-interface bruger det lokale interface, der modtog SSH-forbindelsen, eller nodens standardrute. Compute foreslås, når `/dev/kvm` er læsbar og skrivbar for kontoen. Lager foreslås, når en separat disk er synlig uden registrerede partitioner, filsystem eller monteringspunkt. Gennemgå markeringer om eksisterende installationer, gæster, tjenester og data før installation.
 
-Nodekontrollen afvikler inventarkommandoer over SSH. Rapport og revisionsspor gemmes i management, mens adgangsoplysningerne bruges til det enkelte kald. Automatisk pakkeinstallation, mTLS-tilslutning og valg af klynge er næste trin i SSH-installationen.
+Nodekontrollen afvikler inventarkommandoer over SSH. Rapport og revisionsspor gemmes i management, mens adgangsoplysningerne bruges til det enkelte kald.
+
+### Klargør pakken på den nye node
+
+Hent pakkens manifest-id fra **Opdateringer** eller importér udgivelsen i managementcachen med `bbhyper-release stage`. Ved en offline-import til en ny node kan du angive `--installed-version 0.0.0`, også når management allerede kører samme version. Vælg pakkens kanal, og brug den samme betroede offentlige signeringsnøgle ved import og på managementserveren. [Offline-import](CONTRIBUTING.md#importér-en-signeret-opdateringspakke-offline)
+
+Åbn **Klargør installationspakke** i den gemte nodekontrol. Angiv manifest-id og kanal, godkend overførslen og indtast SSH-adgangsoplysningerne. Management forbinder til rapportens IP-adresse og SSH-fingeraftryk og gentager inventarkontrollen i samme forbindelse. Hvis rapportens inventar eller risici har ændret sig, kræver BBHyper en ny nodekontrol.
+
+Management sender sit eget verifikationsværktøj og de betroede offentlige signeringsnøgler via SSH. Noden kontrollerer Debian-udgave, arkitektur, signatur og SHA-256 og gemmer pakken i `/var/lib/bbhyper/bootstrap-cache/<manifest-id>`. Den gemte rapport viser kvitteringen. Et nyt forsøg genverificerer en allerede modtaget kopi og genbruger den, når den matcher. Klargøringen dækker BBHyper-applikationspakken. Installation af offline Linux-afhængigheder og applikationen, eventuel genstart og mTLS-tilslutning gennemføres i særskilte trin.
 
 ## Find og hent opdateringer fra webpanelet
 

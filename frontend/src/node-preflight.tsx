@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { api, RequestError, type NodeHostKey, type NodePreflightDisk, type NodePreflightReport, type NodePreflightSummary } from "./api";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import { api, RequestError, type NodeBootstrapStage, type NodeHostKey, type NodePreflightDisk, type NodePreflightReport, type NodePreflightSummary } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
 const statuses = {
@@ -29,8 +29,6 @@ export default function NodePreflight({ csrf, t, language }: { csrf?: string; t:
   const [port, setPort] = useState("22");
   const [hostKey, setHostKey] = useState<NodeHostKey | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [user, setUser] = useState("root");
-  const [method, setMethod] = useState("password");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [historyError, setHistoryError] = useState<unknown>(null);
@@ -76,7 +74,7 @@ export default function NodePreflight({ csrf, t, language }: { csrf?: string; t:
     setBusy("inspect");
     setError(null);
     try {
-      const observed = await api<NodePreflightReport>("/nodes/preflights", "POST", { ...target, ...values, confirmed, user: user.trim() }, csrf);
+      const observed = await api<NodePreflightReport>("/nodes/preflights", "POST", { ...target, ...values, confirmed }, csrf);
       setReport(observed);
       setHistory(current => [observed, ...(current ?? []).filter(item => item.id !== observed.id)].slice(0, 10));
     } catch (failure) {
@@ -116,23 +114,20 @@ export default function NodePreflight({ csrf, t, language }: { csrf?: string; t:
         <label className="vm-start full"><input type="checkbox" checked={confirmed} disabled={!!busy}
           onChange={event => setConfirmed(event.currentTarget.checked)} />{t("Jeg har verificeret SSH-fingeraftrykket", "I verified the SSH fingerprint")}</label>
         {confirmed && <>
-          <label>{t("SSH-brugernavn", "SSH username")}<input value={user} maxLength={64} disabled={!!busy}
-            onChange={event => setUser(event.currentTarget.value)} /></label>
-          <label><span id="node-authentication-method">{t("Loginmetode", "Authentication method")}</span>
-            <select aria-labelledby="node-authentication-method" value={method} disabled={!!busy} onChange={event => setMethod(event.currentTarget.value)}>
-            <option value="password">{t("Adgangskode", "Password")}</option><option value="key">{t("Privat SSH-nøgle", "Private SSH key")}</option>
-          </select></label>
-          {method === "password" ?
-            <label className="full">{t("SSH-adgangskode", "SSH password")}<input name="password" type="password" autoComplete="off" required maxLength={1024} disabled={!!busy} /></label> :
-            <><label className="full">{t("Privat SSH-nøgle", "Private SSH key")}<textarea name="privateKey" autoComplete="off" rows={4} required maxLength={16384} disabled={!!busy} /></label>
-              <label className="full">{t("Nøglefrase (valgfri)", "Passphrase (optional)")}<input type="password" name="passphrase" autoComplete="off" maxLength={1024} disabled={!!busy} /></label></>}
+          <SSHCredentials busy={!!busy} t={t} />
           <div className="form-actions full"><button className="primary" disabled={!!busy || !csrf}>
             {busy === "inspect" ? t("Kontrollerer noden…", "Inspecting node…") : t("Kør nodekontrol", "Run node inspection")}</button></div>
         </>}
       </form>}
       {error !== null && <p className="error" role="alert">{errorText(error, t)}</p>}
     </section>
-    {report && <Report report={report} t={t} language={language} />}
+    {report && <>
+      <Report report={report} t={t} language={language} />
+      {report.status !== "unsupported" && !report.findings.includes("existing_bbhyper") && <BootstrapStaging key={report.id}
+        report={report} csrf={csrf} t={t} language={language} onStaged={stage => setReport(current => current?.id === report.id ? {
+          ...current, stages: [stage, ...(current.stages ?? []).filter(item => item.manifestId !== stage.manifestId)].slice(0, 10),
+        } : current)} />}
+    </>}
     <section className="surface">
       <header className="section-heading"><h2>{t("Seneste nodekontroller", "Recent node inspections")}</h2></header>
       {historyError !== null && <p className="error" role="alert">{errorText(historyError, t)}</p>}
@@ -146,6 +141,83 @@ export default function NodePreflight({ csrf, t, language }: { csrf?: string; t:
       </table></div> : historyError === null && <p className="empty">{history ? t("Ingen gemte nodekontroller.", "No saved node inspections.") : t("Henter nodekontroller…", "Loading node inspections…")}</p>}
     </section>
   </>;
+}
+
+function SSHCredentials({ busy, t }: { busy: boolean; t: Translate }) {
+  const [user, setUser] = useState("root");
+  const [method, setMethod] = useState("password");
+  const methodLabel = useId();
+  return <>
+    <label>{t("SSH-brugernavn", "SSH username")}<input name="user" value={user} maxLength={64} disabled={busy}
+      onChange={event => setUser(event.currentTarget.value.trim())} /></label>
+    <label><span id={methodLabel}>{t("Loginmetode", "Authentication method")}</span>
+      <select aria-labelledby={methodLabel} value={method} disabled={busy} onChange={event => setMethod(event.currentTarget.value)}>
+        <option value="password">{t("Adgangskode", "Password")}</option><option value="key">{t("Privat SSH-nøgle", "Private SSH key")}</option>
+      </select></label>
+    {method === "password" ?
+      <label className="full">{t("SSH-adgangskode", "SSH password")}<input name="password" type="password" autoComplete="off" required maxLength={1024} disabled={busy} /></label> :
+      <><label className="full">{t("Privat SSH-nøgle", "Private SSH key")}<textarea name="privateKey" autoComplete="off" rows={4} required maxLength={16384} disabled={busy} /></label>
+        <label className="full">{t("Nøglefrase (valgfri)", "Passphrase (optional)")}<input type="password" name="passphrase" autoComplete="off" maxLength={1024} disabled={busy} /></label></>}
+  </>;
+}
+
+function BootstrapStaging({ report, csrf, language, t, onStaged }: {
+  report: NodePreflightReport; csrf?: string; language: Language; t: Translate; onStaged: (stage: NodeBootstrapStage) => void;
+}) {
+  const [manifestId, setManifestId] = useState("");
+  const [channel, setChannel] = useState("stable");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const channelLabel = useId();
+  const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
+  const valid = /^[a-f0-9]{64}$/.test(manifestId.trim());
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!valid || !confirmed || busy) return;
+    const form = event.currentTarget;
+    const credentials = Object.fromEntries(new FormData(form));
+    form.reset();
+    setBusy(true);
+    setConfirmed(false);
+    setFailure(null);
+    try {
+      onStaged(await api<NodeBootstrapStage>(`/nodes/preflights/${report.id}/stage`, "POST",
+        { ...credentials, manifestId: manifestId.trim(), channel, confirmed }, csrf));
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="surface" aria-label={t("Klargør installationspakke", "Stage installation package")}>
+    <header className="section-heading"><h2>{t("Klargør installationspakke", "Stage installation package")}</h2></header>
+    <form className="fields" onSubmit={submit}>
+      <label>{t("Manifest-id fra managementcachen", "Manifest ID from the management cache")}<input value={manifestId} required maxLength={64} disabled={busy}
+        onChange={event => { setManifestId(event.currentTarget.value); setConfirmed(false); }} /></label>
+      <label><span id={channelLabel}>{t("Pakkens kanal", "Package channel")}</span>
+        <select aria-labelledby={channelLabel} value={channel} disabled={busy} onChange={event => { setChannel(event.currentTarget.value); setConfirmed(false); }}>
+          <option value="stable">{t("Stabil", "Stable")}</option><option value="beta">Beta</option><option value="development">{t("Udvikling", "Development")}</option>
+        </select></label>
+      <p className="field-note full">{t("Noden verificerer og gemmer pakken lokalt. Installation er et særskilt trin.", "The node verifies and stores the package locally. Installation is a separate step.")}</p>
+      <label className="vm-start full"><input type="checkbox" checked={confirmed} disabled={busy || !valid}
+        onChange={event => setConfirmed(event.currentTarget.checked)} />{t(`Jeg har gennemgået rapporten og godkender overførsel til ${report.hostname || report.address}.`, `I reviewed the report and approve transfer to ${report.hostname || report.address}.`)}</label>
+      {confirmed && <SSHCredentials busy={busy} t={t} />}
+      <div className="form-actions full"><button className="primary" disabled={!valid || !confirmed || busy || !csrf}>
+        {busy ? t("Overfører og verificerer…", "Transferring and verifying…") : t("Overfør og verificér", "Transfer and verify")}</button></div>
+      {failure !== null && <p className="error full" role="alert">{errorText(failure, t)}</p>}
+    </form>
+    {!!report.stages?.length && <div className="table-wrap"><table>
+      <thead><tr><th scope="col">{t("Udgivelse", "Release")}</th><th scope="col">{t("Manifest-id", "Manifest ID")}</th><th scope="col">Status</th><th scope="col">{t("Verificeret", "Verified")}</th></tr></thead>
+      <tbody>{report.stages.map(stage => <tr key={stage.manifestId}>
+        <td>{stage.version} · {stage.channel}</td><td className="mono digest">{stage.manifestId}</td>
+        <td>{stage.reused ? t("Lokal kopi genbrugt", "Local copy reused") : t("Klargjort på noden", "Staged on the node")}</td>
+        <td>{date.format(new Date(stage.confirmedAt))}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </section>;
 }
 
 function Status({ status, t }: { status: NodePreflightSummary["status"]; t: Translate }) {

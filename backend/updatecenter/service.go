@@ -25,19 +25,21 @@ type Status struct {
 }
 
 type Service struct {
-	status Status
-	client *update.GitHub
-	keys   []ed25519.PublicKey
-	cache  string
-	check  chan struct{}
+	status   Status
+	client   *update.GitHub
+	keys     []ed25519.PublicKey
+	cache    string
+	verifier string
+	check    chan struct{}
 }
 
 func Load() *Service {
 	repository := setting("BBHYPER_UPDATE_REPOSITORY", "skovhuus1/BBhyper")
 	s := &Service{
-		status: Status{Repository: repository},
-		cache:  setting("BBHYPER_UPDATE_CACHE", "/var/lib/bbhyper/update-cache"),
-		check:  make(chan struct{}, 1),
+		status:   Status{Repository: repository},
+		cache:    setting("BBHYPER_UPDATE_CACHE", "/var/lib/bbhyper/update-cache"),
+		verifier: setting("BBHYPER_BOOTSTRAP_VERIFIER", "/usr/lib/bbhyper/bbhyper-release"),
+		check:    make(chan struct{}, 1),
 	}
 	keys, trustErr := update.LoadPublicKeys(setting("BBHYPER_UPDATE_TRUST_DIR", "/etc/bbhyper/update-keys"))
 	if trustErr == nil {
@@ -107,6 +109,14 @@ func (s *Service) OpenDelivery(ctx context.Context, channel, manifestID string) 
 		return nil, ErrUnavailable
 	}
 	return update.OpenCachedDelivery(ctx, s.cache, manifestID, channel, s.keys)
+}
+
+func (s *Service) OpenBootstrap(ctx context.Context, channel, manifestID string) (*update.Delivery, string, []ed25519.PublicKey, error) {
+	delivery, err := s.OpenDelivery(ctx, channel, manifestID)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return delivery, s.verifier, s.keys, nil
 }
 
 func setting(name, fallback string) string {

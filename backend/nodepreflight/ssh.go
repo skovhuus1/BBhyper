@@ -162,6 +162,12 @@ func (s *Service) Probe(ctx context.Context, target Target) (HostKey, error) {
 }
 
 func (s *Service) Inspect(ctx context.Context, request Request) (Report, error) {
+	ctx, stop := context.WithTimeout(ctx, 22*time.Second)
+	defer stop()
+	return s.inspect(ctx, request, nil)
+}
+
+func (s *Service) inspect(ctx context.Context, request Request, after func(Report, *ssh.Client) error) (Report, error) {
 	defer request.Clear()
 	target, err := request.Target.normalize()
 	if err != nil || request.IP == "" {
@@ -187,9 +193,6 @@ func (s *Service) Inspect(ctx context.Context, request Request) (Report, error) 
 	default:
 		return Report{}, ErrBusy
 	}
-	const inspectDeadline = 22 * time.Second
-	ctx, stop := context.WithTimeout(ctx, inspectDeadline)
-	defer stop()
 	ip, err := s.targetIP(ctx, target.Address, request.IP)
 	if err != nil {
 		return Report{}, err
@@ -199,6 +202,10 @@ func (s *Service) Inspect(ctx context.Context, request Request) (Report, error) 
 		return Report{}, err
 	}
 	defer release()
+	deadline, _ := ctx.Deadline()
+	if err := socket.SetDeadline(minDeadline(deadline, time.Now().Add(22*time.Second))); err != nil {
+		return Report{}, ErrConnect
+	}
 	verified := HostKey{Target: target, IP: ip.String()}
 	config := &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{method},
 		HostKeyCallback: func(_ string, _ net.Addr, public ssh.PublicKey) error {
@@ -225,7 +232,21 @@ func (s *Service) Inspect(ctx context.Context, request Request) (Report, error) 
 	if err != nil {
 		return Report{}, err
 	}
-	return parseInventory(verified, output)
+	report, err := parseInventory(verified, output)
+	if err != nil || after == nil {
+		return report, err
+	}
+	if err := socket.SetDeadline(deadline); err != nil {
+		return Report{}, ErrConnect
+	}
+	return report, after(report, client)
+}
+
+func minDeadline(left, right time.Time) time.Time {
+	if !left.IsZero() && left.Before(right) {
+		return left
+	}
+	return right
 }
 
 func validFingerprint(fingerprint string) bool {

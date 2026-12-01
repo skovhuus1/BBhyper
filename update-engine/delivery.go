@@ -65,12 +65,16 @@ func OpenCachedDelivery(ctx context.Context, directory, id, channel string, keys
 // CachedDeliveryStatus verifies a previously received package under the node's
 // current policy, including after a lost response or a restart.
 func CachedDeliveryStatus(ctx context.Context, directory, id string, policy Policy, keys []ed25519.PublicKey) (StagedUpdate, error) {
+	return cachedDeliveryStatus(ctx, directory, id, keys, func(manifest Manifest) error { return nodeDeliveryPolicy(manifest, policy) })
+}
+
+func cachedDeliveryStatus(ctx context.Context, directory, id string, keys []ed25519.PublicKey, policy func(Manifest) error) (StagedUpdate, error) {
 	result, file, err := openCachedPackage(ctx, directory, id, keys)
 	if err != nil {
 		return StagedUpdate{}, err
 	}
 	defer file.Close()
-	if err := nodeDeliveryPolicy(result.manifest, policy); err != nil {
+	if err := policy(result.manifest); err != nil {
 		return StagedUpdate{}, err
 	}
 	return StagedUpdate{ID: id, Manifest: result.manifest, Reused: true}, nil
@@ -145,6 +149,10 @@ func checkDeliveryFile(ctx context.Context, file *os.File, info os.FileInfo, ass
 }
 
 func ReceiveDelivery(ctx context.Context, source io.Reader, length int64, directory, id string, policy Policy, keys []ed25519.PublicKey) (StagedUpdate, error) {
+	return receiveDelivery(ctx, source, length, directory, id, keys, func(manifest Manifest) error { return nodeDeliveryPolicy(manifest, policy) })
+}
+
+func receiveDelivery(ctx context.Context, source io.Reader, length int64, directory, id string, keys []ed25519.PublicKey, policy func(Manifest) error) (StagedUpdate, error) {
 	if !ValidID(id) || length <= deliveryPrefixSize || length > MaxDeliveryBytes {
 		return StagedUpdate{}, ErrDeliveryRejected
 	}
@@ -170,7 +178,7 @@ func ReceiveDelivery(ctx context.Context, source io.Reader, length int64, direct
 	if release.id() != id || release.packageAsset().Size > maxNodePackage || length != int64(len(prefix)+len(metadata))+release.packageAsset().Size {
 		return StagedUpdate{}, ErrDeliveryRejected
 	}
-	if err := nodeDeliveryPolicy(release.manifest, policy); err != nil {
+	if err := policy(release.manifest); err != nil {
 		return StagedUpdate{}, err
 	}
 	return stageVerified(ctx, directory, release, keys, func() (io.ReadCloser, error) { return io.NopCloser(reader), nil })

@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/nodepreflight"
+	"virtualization-platform/update-engine"
 )
 
 const nodePreflightPermission = "nodes.preflight"
@@ -15,10 +17,25 @@ const nodePreflightPermission = "nodes.preflight"
 type nodeInspector interface {
 	Probe(context.Context, nodepreflight.Target) (nodepreflight.HostKey, error)
 	Inspect(context.Context, nodepreflight.Request) (nodepreflight.Report, error)
+	StageBootstrap(context.Context, nodepreflight.Request, nodepreflight.Report, bool, *update.Delivery, string, []ed25519.PublicKey) (update.StagedUpdate, error)
+}
+
+type nodeSSHCredentials struct {
+	User       string `json:"user,omitempty"`
+	Password   string `json:"password,omitempty"`
+	PrivateKey string `json:"privateKey,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
+}
+
+func (in *nodeSSHCredentials) request() nodepreflight.Request {
+	request := nodepreflight.Request{User: in.User, Password: []byte(in.Password), PrivateKey: []byte(in.PrivateKey), Passphrase: []byte(in.Passphrase)}
+	in.Password, in.PrivateKey, in.Passphrase = "", "", ""
+	return request
 }
 
 type savedNodePreflight struct {
-	ID string `json:"id"`
+	ID     string               `json:"id"`
+	Stages []nodeBootstrapStage `json:"stages,omitempty"`
 	nodepreflight.Report
 }
 
@@ -48,10 +65,7 @@ func (s *Server) inspectNode(w http.ResponseWriter, r *http.Request) {
 		IP          string `json:"ip"`
 		Fingerprint string `json:"fingerprint"`
 		Confirmed   bool   `json:"confirmed"`
-		User        string `json:"user,omitempty"`
-		Password    string `json:"password,omitempty"`
-		PrivateKey  string `json:"privateKey,omitempty"`
-		Passphrase  string `json:"passphrase,omitempty"`
+		nodeSSHCredentials
 	}
 	if !decodeBody(w, r, &body, 64*1024) {
 		return
@@ -60,10 +74,9 @@ func (s *Server) inspectNode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "node_fingerprint_confirmation", "Confirm the SSH host key before sending credentials.")
 		return
 	}
-	request := nodepreflight.Request{Target: body.Target, IP: body.IP, Fingerprint: body.Fingerprint, User: body.User,
-		Password: []byte(body.Password), PrivateKey: []byte(body.PrivateKey), Passphrase: []byte(body.Passphrase)}
+	request := body.request()
+	request.Target, request.IP, request.Fingerprint = body.Target, body.IP, body.Fingerprint
 	defer request.Clear()
-	body.Password, body.PrivateKey, body.Passphrase = "", "", ""
 	report, err := s.nodeInspector.Inspect(r.Context(), request)
 	if err != nil {
 		s.nodePreflightError(w, err)
@@ -106,6 +119,11 @@ func (s *Server) readNodePreflight(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.internalError(w, "read node preflight", err)
 	default:
+		result.Stages, err = s.readBootstrapStages(r.Context(), user.OrganizationID, id)
+		if err != nil {
+			s.internalError(w, "read node bootstrap stages", err)
+			return
+		}
 		writeJSON(w, http.StatusOK, result)
 	}
 }

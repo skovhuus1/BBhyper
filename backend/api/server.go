@@ -85,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/preflights", s.inspectNode)
 	mux.HandleFunc("GET /api/v1/nodes/preflights", s.listNodePreflights)
 	mux.HandleFunc("GET /api/v1/nodes/preflights/{id}", s.readNodePreflight)
+	mux.HandleFunc("POST /api/v1/nodes/preflights/{id}/stage", s.stageNodeBootstrap)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/containers", s.submitContainer)

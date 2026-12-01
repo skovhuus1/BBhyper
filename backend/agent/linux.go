@@ -71,6 +71,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.PortGroupLifecycle = result.Capabilities.PortGroupManagement
 			_, module := os.Stat("/sys/module/vxlan")
 			result.Capabilities.VXLANManagement = result.Capabilities.PortGroupLifecycle && module == nil
+			result.Capabilities.VXLANMonitoring = result.Capabilities.VXLANManagement
 		}
 	}
 	result.Resources = append(result.Resources, qemu.resources...)

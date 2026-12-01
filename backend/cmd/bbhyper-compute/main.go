@@ -158,7 +158,7 @@ func manageNetworks(ctx context.Context, args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(groups)
 	}
 	if len(args) == 0 || args[0] != "define" {
-		return errors.New("usage: bbhyper-compute network list | define --vlan N --name NAME | vxlan preview|apply")
+		return errors.New("usage: bbhyper-compute network list | define --vlan N --name NAME | vxlan preview|apply|status")
 	}
 	flags := flag.NewFlagSet("network define", flag.ContinueOnError)
 	vlan := flags.Uint("vlan", 0, "Access VLAN for the port group")

@@ -1132,8 +1132,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "VXLAN-status, en lokal rute- og MTU-kontrol samt pakketal tilføjet til den native test.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller",

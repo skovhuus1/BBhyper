@@ -49,6 +49,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vxlan_apply_unconfirmed": return t("VXLAN-ændringen kunne ikke bekræftes. Genoptag opgaven, når værterne er tilgængelige.", "The VXLAN change could not be confirmed. Resume the job when the hosts are reachable.");
     case "vxlan_rollback_unconfirmed": return t("Tilbagerulningen kunne ikke bekræftes. Genoptag opgaven for at kontrollere første vært.", "Rollback could not be confirmed. Resume the job to check the first host.");
     case "vxlan_resume_unavailable": return t("VXLAN-opgaven afventer ikke genoptagelse.", "The VXLAN job is not awaiting recovery.");
+    case "vxlan_monitoring_required": return t("Begge værtsagenter skal understøtte VXLAN-status.", "Both host agents need to support VXLAN status.");
     case "invalid_installation": return t("Kontrollér VM’ens ISO, og bekræft at installationen er færdig.", "Check the VM’s ISO and confirm the installation is complete.");
     case "vm_not_found": return t("VM’en blev ikke fundet på værten.", "The VM was not found on the host.");
     case "vm_iso_changed": return t("VM’ens installationsmedie er ændret. Opdatér inventaret.", "The VM’s installation medium has changed. Refresh the inventory.");

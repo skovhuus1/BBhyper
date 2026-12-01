@@ -82,7 +82,8 @@ func (s *Server) portGroupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_port_group", "Check the port group name and VLAN.")
 	case failure.Code == "port_group_exists", failure.Code == "port_group_switch_conflict", failure.Code == "vm_network_unavailable",
 		failure.Code == "port_group_in_use", failure.Code == "port_group_plan_changed", failure.Code == "port_group_name_unchanged",
-		failure.Code == "vm_network_missing", failure.Code == "vxlan_change_rejected", failure.Code == "vxlan_endpoints_conflict":
+		failure.Code == "vm_network_missing", failure.Code == "vxlan_change_rejected", failure.Code == "vxlan_endpoints_conflict",
+		failure.Code == "vxlan_monitoring_required":
 		writeError(w, http.StatusConflict, failure.Code, "The requested port group is unavailable.")
 	case failure.Code == "host_identity":
 		writeError(w, http.StatusBadGateway, "host_identity", "The agent reported an unexpected host identity.")

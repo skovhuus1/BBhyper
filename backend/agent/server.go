@@ -94,6 +94,12 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 			operationHandler(agentID, networkSlot, "invalid_vxlan", vxlan[0].Apply,
 				func(_ string, input network.VXLANPlan) bool { return input.Valid() }))
 	}
+	if len(vxlan) > 0 && vxlan[0].Inspect != nil {
+		statusSlots := make(chan struct{}, 2)
+		mux.HandleFunc("PUT /v1/network/vxlan/{id}/status",
+			operationHandler(agentID, statusSlots, "invalid_vxlan", vxlan[0].Inspect,
+				func(_ string, input VXLANStatusRequest) bool { return input.Valid() }))
+	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))
 		if finishInstallation != nil {

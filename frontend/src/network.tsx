@@ -128,6 +128,6 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
         </div>
       </form>}
     </div>}
-    {canManage && <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />}
+    <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
   </>;
 }

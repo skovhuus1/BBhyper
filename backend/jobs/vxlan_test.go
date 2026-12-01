@@ -33,7 +33,7 @@ func TestVXLANOnlyRollsBackAfterPeerRejection(t *testing.T) {
 		useInverse bool
 	}{
 		{name: "start with first", host: first, pending: vxlanPeer},
-		{name: "apply on peer", phase: vxlanPeer, host: second},
+		{name: "apply on peer", phase: vxlanPeer, host: second, pending: vxlanVerify},
 		{name: "peer rejection", phase: vxlanPeer, host: second, agentError: agent.VMError{Code: "vxlan_change_rejected"}, pending: vxlanRollback},
 		{name: "lost peer response", phase: vxlanPeer, host: second, agentError: context.DeadlineExceeded, code: "vxlan_apply_unconfirmed"},
 		{name: "restore first", phase: vxlanRollback, host: first, code: "vxlan_rolled_back", useInverse: true},
@@ -47,14 +47,22 @@ func TestVXLANOnlyRollsBackAfterPeerRejection(t *testing.T) {
 				expectedPlan = expectedPlan.Inverse()
 			}
 			calls := 0
-			service := Service{applyVXLAN: func(_ context.Context, org, host, id string, input network.VXLANPlan) error {
-				calls++
-				if org != job.OrganizationID || host != test.host.HostID || id != job.ID || !input.Equal(expectedPlan) {
-					t.Fatal("sent a different plan or targeted the wrong endpoint")
-				}
-				return test.agentError
-			}}
-			result, err := service.changeVXLAN(t.Context(), job)
+			service := Service{
+				applyVXLAN: func(_ context.Context, org, host, id string, input network.VXLANPlan) error {
+					calls++
+					if org != job.OrganizationID || host != test.host.HostID || id != job.ID || !input.Equal(expectedPlan) {
+						t.Fatal("sent a different plan or targeted the wrong endpoint")
+					}
+					return test.agentError
+				},
+				inspectVXLAN: func(_ context.Context, org, host, id string, vlan uint16) (network.VXLANObservation, error) {
+					if !test.useInverse || org != job.OrganizationID || host != test.host.HostID || id != job.ID || vlan != expectedPlan.VLAN {
+						t.Fatal("checked the wrong endpoint after rollback")
+					}
+					return network.VXLANObservation{VLAN: vlan, Generation: expectedPlan.Generation, State: network.VXLANAbsent}, nil
+				},
+			}
+			_, err := service.changeVXLAN(t.Context(), job)
 			var pending vxlanPending
 			var rejected agent.VMError
 			switch {
@@ -62,19 +70,52 @@ func TestVXLANOnlyRollsBackAfterPeerRejection(t *testing.T) {
 				if !errors.As(err, &pending) || pending.phase != test.pending {
 					t.Fatalf("unexpected continuation: %v", err)
 				}
-			case test.code != "":
+			default:
 				if !errors.As(err, &rejected) || rejected.Code != test.code {
 					t.Fatalf("unexpected failure: %v", err)
-				}
-			default:
-				if err != nil || result.(VXLANPair).Name != pair.Name {
-					t.Fatalf("unexpected result: %v, %v", result, err)
 				}
 			}
 			if calls != 1 {
 				t.Fatalf("made %d requests in one worker lease", calls)
 			}
 		})
+	}
+}
+
+func TestVXLANRequiresBothObservedEndpointsAfterApply(t *testing.T) {
+	a := vxlanEndpoint("192.0.2.1", "192.0.2.2")
+	b := vxlanEndpoint("192.0.2.2", "192.0.2.1")
+	pair, err := NewVXLANPair(a, b, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := json.Marshal(pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := Job{ID: compute.NewID(), HostID: a.HostID, OrganizationID: compute.NewID(), Request: request, Phase: vxlanVerify}
+	for _, drift := range []bool{false, true} {
+		service := Service{inspectVXLAN: func(_ context.Context, _, host, _ string, vlan uint16) (network.VXLANObservation, error) {
+			end := a
+			if host == b.HostID {
+				end = b
+			}
+			if drift && host == a.HostID {
+				return network.VXLANObservation{VLAN: vlan, Generation: end.Generation, State: network.VXLANAbsent}, nil
+			}
+			return network.VXLANObservation{VLAN: vlan, Generation: end.Generation, State: network.VXLANReady,
+				Underlay: end.Underlay, Binding: end.After}, nil
+		}}
+		result, err := service.changeVXLAN(t.Context(), job)
+		if !drift && (err != nil || result.(VXLANPair).Name != pair.Name) {
+			t.Fatalf("matching live tunnels were rejected: %v, %v", result, err)
+		}
+		if drift {
+			var failure agent.VMError
+			if !errors.As(err, &failure) || failure.Code != "vxlan_apply_unconfirmed" {
+				t.Fatalf("drift on the first host was accepted: %v", err)
+			}
+		}
 	}
 }
 

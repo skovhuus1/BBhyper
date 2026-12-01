@@ -158,18 +158,14 @@ func readVXLAN(ctx context.Context, group PortGroup) (*VXLAN, error) {
 }
 
 func decodeVXLAN(value string) (*VXLAN, error) {
-	var table struct {
-		Headings []string            `json:"headings"`
-		Data     [][]json.RawMessage `json:"data"`
-	}
+	fields, err := ovsDBRow(value, "type", "options")
 	invalid := errors.New("the existing VXLAN settings cannot be managed")
-	if err := json.Unmarshal([]byte(value), &table); err != nil || !slices.Equal(table.Headings, []string{"type", "options"}) ||
-		len(table.Data) != 1 || len(table.Data[0]) != 2 || string(table.Data[0][0]) != `"vxlan"` {
+	if err != nil || string(fields[0]) != `"vxlan"` {
 		return nil, invalid
 	}
 	var encoded []json.RawMessage
 	var pairs [][]string
-	if err := json.Unmarshal(table.Data[0][1], &encoded); err != nil || len(encoded) != 2 || string(encoded[0]) != `"map"` ||
+	if err := json.Unmarshal(fields[1], &encoded); err != nil || len(encoded) != 2 || string(encoded[0]) != `"map"` ||
 		json.Unmarshal(encoded[1], &pairs) != nil || len(pairs) != 5 {
 		return nil, invalid
 	}
@@ -189,6 +185,105 @@ func decodeVXLAN(value string) (*VXLAN, error) {
 		return nil, invalid
 	}
 	return &binding, nil
+}
+
+func ovsDBRow(value string, columns ...string) ([]json.RawMessage, error) {
+	var table struct {
+		Headings []string            `json:"headings"`
+		Data     [][]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(value), &table); err != nil || !slices.Equal(table.Headings, columns) ||
+		len(table.Data) != 1 || len(table.Data[0]) != len(columns) {
+		return nil, errors.New("unexpected Open vSwitch interface data")
+	}
+	return table.Data[0], nil
+}
+
+func InspectVXLAN(ctx context.Context, vlan uint16) (VXLANObservation, error) {
+	if vlan < 2 || vlan > MaxVLAN {
+		return VXLANObservation{}, errors.New("invalid VXLAN VLAN")
+	}
+	if _, err := run(ctx, "/usr/bin/ovs-appctl", "-t", "ovs-vswitchd", "version"); err != nil {
+		return VXLANObservation{}, err
+	}
+	observation := VXLANObservation{VLAN: vlan, State: VXLANAbsent}
+	err := WithGroupLock(ctx, GroupsDir, func() error {
+		if err := CheckExistingSwitch(ctx); err != nil {
+			return err
+		}
+		group, err := Group(GroupsDir, vlan)
+		if errors.Is(err, os.ErrNotExist) {
+			found, err := ovs(ctx, "--if-exists", "get", "Port", vxlanName(vlan), "name")
+			if err == nil && found != "" {
+				err = errors.New("VXLAN port has no current port group")
+			}
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		binding, err := readVXLAN(ctx, group)
+		observation.Generation, observation.Binding = group.Generation, binding
+		if err != nil || binding == nil {
+			return err
+		}
+		port, err := observeVXLANPort(ctx, &observation)
+		if err != nil {
+			return err
+		}
+		if port <= 0 {
+			observation.State = VXLANPortFault
+			return nil
+		}
+		observation.Underlay, err = vxlanRoute(ctx, *binding)
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil:
+			observation.State = VXLANUnderlayFault
+		default:
+			observation.State = VXLANReady
+		}
+		return nil
+	})
+	return observation, err
+}
+
+func observeVXLANPort(ctx context.Context, observation *VXLANObservation) (int, error) {
+	value, err := ovs(ctx, "--format=json", "--columns=ofport,statistics", "list", "Interface", vxlanName(observation.VLAN))
+	if err != nil {
+		return 0, err
+	}
+	fields, err := ovsDBRow(value, "ofport", "statistics")
+	if err != nil {
+		return 0, err
+	}
+	var port int
+	if err := json.Unmarshal(fields[0], &port); err != nil && string(fields[0]) != `["set",[]]` {
+		return 0, errors.New("unexpected OpenFlow port number")
+	}
+	var stats []json.RawMessage
+	var pairs [][]json.RawMessage
+	if err := json.Unmarshal(fields[1], &stats); err != nil || len(stats) != 2 || string(stats[0]) != `"map"` ||
+		json.Unmarshal(stats[1], &pairs) != nil {
+		return 0, errors.New("unexpected Open vSwitch counters")
+	}
+	for _, pair := range pairs {
+		if len(pair) != 2 {
+			return 0, errors.New("unexpected Open vSwitch counter")
+		}
+		var number uint64
+		if err := json.Unmarshal(pair[1], &number); err != nil {
+			continue
+		}
+		switch string(pair[0]) {
+		case `"rx_packets"`:
+			observation.RxPackets = &number
+		case `"tx_packets"`:
+			observation.TxPackets = &number
+		}
+	}
+	return port, nil
 }
 
 func ovsValues(output string) []string {
@@ -310,12 +405,10 @@ func vxlanRoute(ctx context.Context, binding VXLAN) (*VXLANUnderlay, error) {
 			mtu = min(mtu, metric.MTU)
 		}
 	}
-	required := 1550
-	if binding.Local.Is6() {
-		required = 1570
-	}
+	required := binding.underlayMTU()
+	underlay := &VXLANUnderlay{Interface: iface.Name, MTU: mtu}
 	if mtu < required {
-		return nil, fmt.Errorf("VXLAN underlay MTU is %d on %s and must be at least %d for 1500-byte guests", mtu, iface.Name, required)
+		return underlay, fmt.Errorf("VXLAN underlay MTU is %d on %s and must be at least %d for 1500-byte guests", mtu, iface.Name, required)
 	}
-	return &VXLANUnderlay{Interface: iface.Name, MTU: mtu}, nil
+	return underlay, nil
 }

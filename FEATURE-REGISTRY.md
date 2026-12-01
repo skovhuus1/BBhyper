@@ -617,8 +617,8 @@ Kopiér virtuel netværkstrafik til autoriseret analyse.
 
 Valider VLAN, MTU, uplinks og netværksforbindelser.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — VXLAN-status, en lokal rute- og MTU-kontrol samt pakketal tilføjet til den native test.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller
 - Rolle — Network Administrator

@@ -20,6 +20,19 @@ func (c VXLANChange) Valid() bool {
 type VXLANOperations struct {
 	Preview func(context.Context, string, VXLANChange) (network.VXLANPreview, error)
 	Apply   func(context.Context, string, network.VXLANPlan) (network.VXLANPlan, error)
+	Inspect func(context.Context, string, VXLANStatusRequest) (network.VXLANObservation, error)
+}
+
+type VXLANStatusRequest struct {
+	VLAN uint16 `json:"vlan"`
+}
+
+func (request VXLANStatusRequest) Valid() bool {
+	return request.VLAN > 1 && request.VLAN <= network.MaxVLAN
+}
+
+func (l Linux) InspectVXLAN(ctx context.Context, _ string, request VXLANStatusRequest) (network.VXLANObservation, error) {
+	return network.InspectVXLAN(ctx, request.VLAN)
 }
 
 func (l Linux) PlanVXLAN(ctx context.Context, _ string, change VXLANChange) (network.VXLANPreview, error) {
@@ -70,4 +83,18 @@ func (c *Client) ApplyVXLAN(ctx context.Context, agentID, id string, plan networ
 		return ErrProtocol
 	}
 	return nil
+}
+
+func (c *Client) InspectVXLAN(ctx context.Context, agentID, id string, request VXLANStatusRequest) (network.VXLANObservation, error) {
+	if !ValidID(agentID) || !ValidID(id) || !request.Valid() {
+		return network.VXLANObservation{}, VMError{"invalid_vxlan"}
+	}
+	var result network.VXLANObservation
+	if err := c.jsonOperation(ctx, agentID, "/v1/network/vxlan/"+id+"/status", request, &result); err != nil {
+		return network.VXLANObservation{}, err
+	}
+	if !result.Valid() || result.VLAN != request.VLAN {
+		return network.VXLANObservation{}, ErrProtocol
+	}
+	return result, nil
 }

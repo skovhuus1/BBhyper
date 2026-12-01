@@ -31,6 +31,7 @@ export interface Host {
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
     vxlanManagement?: boolean;
+    vxlanMonitoring?: boolean;
     isoMedia?: string[];
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
@@ -184,7 +185,30 @@ export interface VXLANJob extends JobBase {
   kind: "network.vxlan.change";
   request: VXLANPair;
   result?: VXLANPair;
-  phase?: "vxlan_peer" | "vxlan_rollback";
+  phase?: "vxlan_peer" | "vxlan_rollback" | "vxlan_verify";
+}
+
+export interface VXLANHealthTarget {
+  hostId: string;
+  vlan: number;
+}
+
+export interface VXLANHealthEndpoint extends VXLANHealthTarget {
+  observation?: {
+    vlan: number;
+    state: "absent" | "ready" | "port_fault" | "underlay_fault";
+    binding?: VXLANBinding;
+    underlay?: { interface: string; mtu: number };
+    rxPackets?: string;
+    txPackets?: string;
+  };
+}
+
+export interface VXLANHealth {
+  first: VXLANHealthEndpoint;
+  second: VXLANHealthEndpoint;
+  checkedAt: string;
+  summary: "unavailable" | "absent" | "mismatch" | "degraded" | "matching";
 }
 
 export interface CatalogImage {

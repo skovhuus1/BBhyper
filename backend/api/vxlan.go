@@ -4,12 +4,96 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"sync"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/jobs"
+	"virtualization-platform/compute-engine"
 	"virtualization-platform/network-engine"
 )
+
+type vxlanStatusEndpoint struct {
+	HostID string `json:"hostId"`
+	VLAN   uint16 `json:"vlan"`
+}
+
+type vxlanEndpointStatus struct {
+	vxlanStatusEndpoint
+	Observation *network.VXLANObservation `json:"observation,omitempty"`
+}
+
+func (s *Server) checkVXLAN(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "inventory.read")
+	if !ok {
+		return
+	}
+	var input struct {
+		First  vxlanStatusEndpoint `json:"first"`
+		Second vxlanStatusEndpoint `json:"second"`
+	}
+	if !decodeBody(w, r, &input, 2048) {
+		return
+	}
+	if input.First.HostID == input.Second.HostID {
+		s.portGroupError(w, agent.VMError{Code: "invalid_vxlan"})
+		return
+	}
+	requested := []vxlanStatusEndpoint{input.First, input.Second}
+	for _, target := range requested {
+		request := agent.VXLANStatusRequest{VLAN: target.VLAN}
+		if !agent.ValidID(target.HostID) || !request.Valid() {
+			s.portGroupError(w, agent.VMError{Code: "invalid_vxlan"})
+			return
+		}
+	}
+	id := compute.NewID()
+	var endpoints [2]vxlanEndpointStatus
+	var checks sync.WaitGroup
+	var unavailable [2]error
+	for index, target := range requested {
+		checks.Go(func() {
+			endpoint := vxlanEndpointStatus{vxlanStatusEndpoint: target}
+			observation, err := s.inventory.InspectVXLAN(r.Context(), user.OrganizationID, target.HostID, id, target.VLAN)
+			if err == nil {
+				endpoint.Observation = &observation
+			}
+			endpoints[index], unavailable[index] = endpoint, err
+		})
+	}
+	checks.Wait()
+	for _, err := range unavailable {
+		var failure agent.VMError
+		if errors.As(err, &failure) && failure.Code == "host_not_found" {
+			s.portGroupError(w, failure)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		First     vxlanEndpointStatus `json:"first"`
+		Second    vxlanEndpointStatus `json:"second"`
+		Summary   string              `json:"summary"`
+		CheckedAt time.Time           `json:"checkedAt"`
+	}{endpoints[0], endpoints[1], summarizeVXLAN(endpoints[0].Observation, endpoints[1].Observation), time.Now().UTC()})
+}
+
+func summarizeVXLAN(a, b *network.VXLANObservation) string {
+	if a == nil || b == nil {
+		return "unavailable"
+	}
+	if a.State == network.VXLANAbsent && b.State == network.VXLANAbsent {
+		return "absent"
+	}
+	if a.Binding == nil || b.Binding == nil || a.Binding.VNI != b.Binding.VNI ||
+		a.Binding.Local != b.Binding.Peer || a.Binding.Peer != b.Binding.Local {
+		return "mismatch"
+	}
+	if a.State != network.VXLANReady || b.State != network.VXLANReady {
+		return "degraded"
+	}
+	return "matching"
+}
 
 type vxlanEndpointInput struct {
 	HostID string     `json:"hostId"`

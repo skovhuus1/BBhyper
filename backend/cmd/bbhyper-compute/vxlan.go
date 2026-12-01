@@ -14,9 +14,23 @@ import (
 
 func manageVXLAN(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute network vxlan preview|apply [arguments]")
+		return errors.New("usage: bbhyper-compute network vxlan preview|apply|status [arguments]")
 	}
 	switch args[0] {
+	case "status":
+		flags := flag.NewFlagSet("network vxlan status", flag.ContinueOnError)
+		vlan := flags.Uint("vlan", 0, "Local port group VLAN")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || *vlan < 2 || *vlan > network.MaxVLAN {
+			return errors.New("provide a configurable VLAN")
+		}
+		status, err := network.InspectVXLAN(ctx, uint16(*vlan))
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(status)
 	case "preview":
 		flags := flag.NewFlagSet("network vxlan preview", flag.ContinueOnError)
 		vlan := flags.Uint("vlan", 0, "Local port group VLAN")

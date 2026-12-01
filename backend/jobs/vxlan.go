@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"golang.org/x/sync/errgroup"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/network-engine"
@@ -19,7 +20,13 @@ const (
 	ChangeVXLAN   = "network.vxlan.change"
 	vxlanPeer     = "vxlan_peer"
 	vxlanRollback = "vxlan_rollback"
+	vxlanVerify   = "vxlan_verify"
 )
+
+type VXLANWorkerOperations struct {
+	Apply   func(context.Context, string, string, string, network.VXLANPlan) error
+	Inspect func(context.Context, string, string, string, uint16) (network.VXLANObservation, error)
+}
 
 var (
 	ErrVXLANPreview = errors.New("VXLAN preview is missing or expired")
@@ -191,21 +198,45 @@ func (s *Service) changeVXLAN(ctx context.Context, job Job) (any, error) {
 	case vxlanPeer:
 		err := s.applyVXLAN(ctx, job.OrganizationID, pair.Second.HostID, job.ID, pair.Second.VXLANPlan)
 		if err == nil {
-			return pair, nil
+			return nil, vxlanPending{phase: vxlanVerify}
 		}
 		var rejected agent.VMError
 		if errors.As(err, &rejected) && rejected.Code == "vxlan_change_rejected" {
 			return nil, vxlanPending{phase: vxlanRollback}
 		}
 		return nil, vxlanStepFailure(err)
+	case vxlanVerify:
+		check, probe := errgroup.WithContext(ctx)
+		for _, end := range []VXLANEndpoint{pair.First, pair.Second} {
+			check.Go(func() error { return s.verifyVXLANEndpoint(probe, job, end.HostID, end.VXLANPlan) })
+		}
+		if err := check.Wait(); err != nil {
+			return nil, agent.VMError{Code: "vxlan_apply_unconfirmed"}
+		}
+		return pair, nil
 	case vxlanRollback:
-		if err := s.applyVXLAN(ctx, job.OrganizationID, pair.First.HostID, job.ID, pair.First.Inverse()); err != nil {
+		inverse := pair.First.Inverse()
+		if err := s.applyVXLAN(ctx, job.OrganizationID, pair.First.HostID, job.ID, inverse); err != nil {
+			return nil, agent.VMError{Code: "vxlan_rollback_unconfirmed"}
+		}
+		if err := s.verifyVXLANEndpoint(ctx, job, pair.First.HostID, inverse); err != nil {
 			return nil, agent.VMError{Code: "vxlan_rollback_unconfirmed"}
 		}
 		return nil, agent.VMError{Code: "vxlan_rolled_back"}
 	default:
 		return nil, agent.VMError{Code: "vxlan_apply_unconfirmed"}
 	}
+}
+
+func (s *Service) verifyVXLANEndpoint(ctx context.Context, job Job, hostID string, plan network.VXLANPlan) error {
+	value, err := s.inspectVXLAN(ctx, job.OrganizationID, hostID, job.ID, plan.VLAN)
+	if err != nil {
+		return err
+	}
+	if !plan.Confirmed(value) {
+		return errors.New("the observed VXLAN configuration differs from the applied plan")
+	}
+	return nil
 }
 
 func vxlanStepFailure(err error) error {

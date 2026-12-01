@@ -175,6 +175,28 @@ ip -n "$side_a" link set dev bbhvxprobe up
 ip netns exec "$side_a" ping -n -c 3 -W 2 -M do -s 1472 10.76.0.4
 echo BBHYPER_VXLAN_IPV6_OK
 
+check_counters() {
+    local side=$1
+    for ((attempt=0; attempt<12; attempt++)); do
+        on_node "$side" "$compute" network vxlan status --vlan 203 > "$scratch/observation"
+        if python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(not (
+          v["state"] == "ready" and v["binding"]["vni"] == 74203 and v["underlay"]["mtu"] == 1600
+          and int(v.get("rxPackets", 0)) > 0 and int(v.get("txPackets", 0)) > 0))' < "$scratch/observation"; then
+            return 0
+        fi
+        sleep 1
+    done
+    cat "$scratch/observation" >&2
+    return 1
+}
+check_counters "$side_a"
+check_counters "$side_b"
+ip -n "$side_a" link set dev bbh-underlay-a mtu 1500
+on_node "$side_a" "$compute" network vxlan status --vlan 203 > "$scratch/observation"
+grep -q '"state":"underlay_fault"' "$scratch/observation"
+grep -q '"mtu":1500' "$scratch/observation"
+ip -n "$side_a" link set dev bbh-underlay-a mtu 1600
+
 on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/undo-a"
 on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/undo-b"
 on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/undo-a2"
@@ -183,5 +205,7 @@ for side in "$side_a" "$side_b"; do
     test -z "$(on_node "$side" ovs-vsctl --if-exists get Port bbx203 name)"
     test -z "$(on_node "$side" ovs-vsctl --if-exists get Port bbx204 name)"
     on_node "$side" ovs-vsctl list-ports bbhyper-sw0 | grep -q '^bbv'
+    on_node "$side" "$compute" network vxlan status --vlan 203 | grep -q '"state":"absent"'
 done
+echo BBHYPER_VXLAN_STATUS_OK
 echo BBHYPER_VXLAN_KVM_OK

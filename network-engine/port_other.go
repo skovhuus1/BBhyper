@@ -26,3 +26,7 @@ func PreviewVXLAN(context.Context, uint16, *VXLAN) (VXLANPreview, error) {
 }
 
 func ApplyVXLAN(context.Context, VXLANPlan) (VXLANPlan, error) { return VXLANPlan{}, errLinux }
+
+func InspectVXLAN(context.Context, uint16) (VXLANObservation, error) {
+	return VXLANObservation{}, errLinux
+}

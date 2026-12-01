@@ -69,6 +69,8 @@ Opret en portgruppe på hver vært. Vælg et fælles VNI mellem 1 og 16777215 og
 
 I **Gæstenetværk** vælger du begge værter, deres portgrupper, transportadresser og VNI under **VXLAN mellem værter**. Vælg **Forhåndsvis VXLAN** for at se begge lokale ruter og MTU, og bekræft derefter forbindelsen. I **Opgaver** kan du følge begge ender. Ved en ubekræftet tilstand kan du genoptage samme opgave. Brug handlingen **Fjern VXLAN-forbindelse** med de to portgrupper for at forhåndsvise en fjernelse.
 
+Med **Tjek forbindelse** vælger du begge portgrupper og får løbende status fra værterne. Visningen sammenholder VNI og transportadresser, kontrollerer rute og MTU og viser pakketal fra Open vSwitch, hvor de er tilgængelige. Verificér gæstetrafik med en prøve fra gæsterne, når du har brug for at måle hele datapathen. Lokalt kan du læse status med `bbhyper-compute network vxlan status --vlan 203`. [Open vSwitch-tællere](https://www.openvswitch.org/support/dist-docs/ovs-vswitchd.conf.db.5.html)
+
 Værtskonsollen kan anvende en plan for et enkelt tunnelendepunkt.
 
 Forhåndsvis forbindelsen på den første vært. Kommandoen viser den aktuelle og den planlagte tilstand samt den validerede lokale rute og MTU.

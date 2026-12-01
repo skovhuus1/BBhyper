@@ -293,6 +293,7 @@ const states: Record<string, [string, string]> = {
   iso_cache_pinned: ["ISO markeret til bevaring", "ISO pinned"],
   vxlan_peer: ["Første vært bekræftet", "First host confirmed"],
   vxlan_rollback: ["Tilbagefører første vært", "Rolling back first host"],
+  vxlan_verify: ["Kontrollerer begge værter", "Checking both hosts"],
 };
 
 function stateText(state: string, t: Translate) {

@@ -203,6 +203,7 @@ agent_request() {
 }
 agent_request https://127.0.0.1:9450/v1/inventory > "$temp/vxlan-inventory"
 grep -q '"vxlanManagement":true' "$temp/vxlan-inventory"
+grep -q '"vxlanMonitoring":true' "$temp/vxlan-inventory"
 vxlan_agent_url="https://127.0.0.1:9450/v1/network/vxlan/$vxlan_id"
 printf '{"vlan":203,"desired":{"vni":74203,"local":"192.0.2.1","peer":"192.0.2.2"}}' > "$temp/vxlan-preview"
 agent_request -X PUT -H 'Content-Type: application/json' --data-binary "@$temp/vxlan-preview" "$vxlan_agent_url/preview" > "$temp/vxlan-plan"
@@ -210,8 +211,13 @@ grep -q '"interface":"bbh-ci-underlay","mtu":1600' "$temp/vxlan-plan"
 sed 's/,"underlay":{[^}]*}//' "$temp/vxlan-plan" > "$temp/vxlan-apply"
 agent_request -X PUT -H 'Content-Type: application/json' --data-binary "@$temp/vxlan-apply" "$vxlan_agent_url" > "$temp/vxlan-rollback"
 test "$(ovs-vsctl --timeout=3 get Port bbx203 tag)" = 203
+agent_request -X PUT -H 'Content-Type: application/json' --data-binary '{"vlan":203}' "$vxlan_agent_url/status" > "$temp/vxlan-status"
+grep -q '"state":"ready"' "$temp/vxlan-status"
+grep -q '"interface":"bbh-ci-underlay","mtu":1600' "$temp/vxlan-status"
 agent_request -X PUT -H 'Content-Type: application/json' --data-binary "@$temp/vxlan-rollback" "$vxlan_agent_url" > "$temp/vxlan-restored"
 test -z "$(ovs-vsctl --timeout=3 --if-exists get Port bbx203 name)"
+agent_request -X PUT -H 'Content-Type: application/json' --data-binary '{"vlan":203}' "$vxlan_agent_url/status" > "$temp/vxlan-status"
+grep -q '"state":"absent"' "$temp/vxlan-status"
 ip link del bbh-ci-underlay
 unset agent_token
 echo BBHYPER_VXLAN_AGENT_API_OK

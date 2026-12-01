@@ -64,6 +64,7 @@ type Service struct {
 	verifyUbuntu       func(context.Context, string, string, string) (agent.UbuntuResult, error)
 	applyPortGroup     func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
 	applyVXLAN         func(context.Context, string, string, string, network.VXLANPlan) error
+	inspectVXLAN       func(context.Context, string, string, string, uint16) (network.VXLANObservation, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -73,12 +74,12 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	cleanupISO func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error),
 	verifyUbuntu func(context.Context, string, string, string) (agent.UbuntuResult, error),
 	applyPortGroup func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error),
-	vxlan ...func(context.Context, string, string, string, network.VXLANPlan) error,
+	vxlan ...VXLANWorkerOperations,
 ) *Service {
 	s := &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
 		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, applyPortGroup: applyPortGroup}
 	if len(vxlan) > 0 {
-		s.applyVXLAN = vxlan[0]
+		s.applyVXLAN, s.inspectVXLAN = vxlan[0].Apply, vxlan[0].Inspect
 	}
 	return s
 }

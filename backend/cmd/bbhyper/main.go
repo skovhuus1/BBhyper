@@ -82,7 +82,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity)
-	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO, inventoryService.FinishInstallation)
+	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
+		inventoryService.FinishInstallation, inventoryService.CleanupISO)
 	osCatalog, err := catalog.New(db)
 	if err != nil {
 		return err
@@ -93,6 +94,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.FinishInstallation) })
+	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVMWithMedia) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {

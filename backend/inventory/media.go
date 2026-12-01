@@ -3,12 +3,13 @@ package inventory
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/media"
 )
 
 func (s *Service) DownloadISO(ctx context.Context, organizationID, hostID, id string, request media.Request,
 	report func(media.Progress) error) (media.Result, error) {
-	client, expectedID, err := s.connectAgent(ctx, organizationID, hostID)
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {
 		return media.Result{}, err
 	}
@@ -19,4 +20,13 @@ func (s *Service) DownloadISO(ctx context.Context, organizationID, hostID, id st
 	}
 	s.refreshAfterOperation(ctx, organizationID, hostID)
 	return result, nil
+}
+
+func (s *Service) CleanupISO(ctx context.Context, tx pgx.Tx, organizationID, hostID, vmID string, ref media.CacheReference) (media.CacheDisposition, error) {
+	client, expectedID, err := s.connectAgent(ctx, tx, organizationID, hostID)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	return client.CleanupISO(ctx, expectedID, vmID, ref)
 }

@@ -12,7 +12,8 @@ import (
 func TestFinishInstallationPersistsOnlyAfterEjectAndCanReplay(t *testing.T) {
 	dir := t.TempDir()
 	machine := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Install test", VCPUs: 1,
-		MemoryMiB: 512, DiskGiB: 8, ISO: "ubuntu.iso", ISOSHA256: strings.Repeat("a", 64), ISOTemporary: true}
+		MemoryMiB: 512, DiskGiB: 8, ISO: "ubuntu.iso", ISOSHA256: strings.Repeat("a", 64), ISOTemporary: true,
+		ISOCacheID: compute.NewID()}
 	if err := compute.Save(dir, machine); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +54,8 @@ func TestFinishInstallationPersistsOnlyAfterEjectAndCanReplay(t *testing.T) {
 		}
 	}
 	actual, err := compute.Load(dir, machine.ID)
-	if err != nil || actual.AttachedISO() != (compute.ISOAttachment{}) || actual.FinishedInstallation != attachment || calls != 2 {
+	if err != nil || actual.AttachedISO() != (compute.ISOAttachment{}) || actual.FinishedInstallation != attachment ||
+		actual.ISOCacheID != "" || actual.FinishedCacheID != machine.ISOCacheID || calls != 2 {
 		t.Fatalf("unexpected persisted definition or extra eject: %v, %v, calls=%d", actual, err, calls)
 	}
 	if iso, err := actual.ISOFile(t.TempDir()); err != nil || iso != "" {

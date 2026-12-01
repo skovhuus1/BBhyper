@@ -1,0 +1,131 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"virtualization-platform/backend/media"
+)
+
+func lockMediaSubmissions(ctx context.Context, tx pgx.Tx, hostID string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('bbhyper-media:' || agent_id::text,0))
+		FROM host_connections WHERE id=$1`, hostID)
+	return err
+}
+
+func queueISOCleanup(ctx context.Context, tx pgx.Tx, job Job) error {
+	var request FinishInstallationRequest
+	if err := json.Unmarshal(job.Request, &request); err != nil {
+		return err
+	}
+	if !request.Media.Temporary {
+		return nil
+	}
+	var source media.Result
+	err := tx.QueryRow(ctx, `SELECT installation_media FROM jobs
+		WHERE id=$1 AND host_id=$2 AND organization_id=$3 AND kind=$4 AND installation_media IS NOT NULL`,
+		request.VMID, job.HostID, job.OrganizationID, CreateVMWithMedia).Scan(&source)
+	ref := media.CacheReference{ID: source.CacheID, SHA256: source.SHA256}
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!ref.Valid() || !source.Verified ||
+		source.Policy != media.Temporary || source.Name != request.Media.Name || ref.SHA256 != request.Media.SHA256)) {
+		return event(ctx, tx, job.ID, "iso_cache_retained", "")
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO iso_cleanup_candidates (job_id,vm_id,cache_id,sha256)
+		VALUES ($1,$2,$3,$4) ON CONFLICT (job_id) DO NOTHING`, job.ID, request.VMID, ref.ID, ref.SHA256); err != nil {
+		return err
+	}
+	return event(ctx, tx, job.ID, "iso_cleanup_pending", "")
+}
+
+func (s *Service) RunISOCleanup(ctx context.Context, log *slog.Logger) {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		work, cancel := context.WithTimeout(ctx, 12*time.Second)
+		processed, err := s.cleanupNextISO(work)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Error("process ISO cleanup", "error", err.Error())
+		}
+		if processed && err == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Service) cleanupNextISO(ctx context.Context) (bool, error) {
+	var processed bool
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var jobID, organizationID, hostID, vmID string
+		var ref media.CacheReference
+		err := tx.QueryRow(ctx, `SELECT c.job_id::text,j.organization_id::text,j.host_id::text,c.vm_id::text,c.cache_id::text,c.sha256
+			FROM iso_cleanup_candidates c JOIN jobs j ON j.id=c.job_id
+			WHERE c.disposition='pending' AND c.available_at<=now()
+			ORDER BY c.available_at,c.job_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED`).
+			Scan(&jobID, &organizationID, &hostID, &vmID, &ref.ID, &ref.SHA256)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		processed = true
+		if err := lockMediaSubmissions(ctx, tx, hostID); err != nil {
+			return err
+		}
+		inUse, err := jobsUsingISO(ctx, tx, hostID, ref.SHA256)
+		if err != nil {
+			return err
+		}
+		if inUse {
+			return deferISOCleanup(ctx, tx, jobID)
+		}
+		remote, cancel := context.WithTimeout(ctx, 7*time.Second)
+		defer cancel()
+		result, err := s.cleanupISO(remote, tx, organizationID, hostID, vmID, ref)
+		if err != nil || result == media.CacheInUse {
+			return deferISOCleanup(ctx, tx, jobID)
+		}
+		state := "iso_cache_released"
+		switch result {
+		case media.CacheRemoved, media.CacheAbsent:
+		case media.CacheRetained:
+			state = "iso_cache_retained"
+		default:
+			return deferISOCleanup(ctx, tx, jobID)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE iso_cleanup_candidates SET disposition=$2 WHERE job_id=$1", jobID, result); err != nil {
+			return err
+		}
+		return event(ctx, tx, jobID, state, "")
+	})
+	return processed, err
+}
+
+func jobsUsingISO(ctx context.Context, tx pgx.Tx, hostID, digest string) (bool, error) {
+	var inUse bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1
+		FROM host_connections target JOIN host_connections h ON h.agent_id=target.agent_id
+		JOIN jobs j ON j.host_id=h.id WHERE target.id=$1
+		AND j.status IN ('queued','running','retrying','recovery_required') AND
+		j.kind IN ('vm.create-with-media','iso.download') AND
+		(CASE WHEN j.kind='vm.create-with-media' THEN j.request#>>'{installation,sha256}'
+		 ELSE j.request->>'sha256' END)=$2)`, hostID, digest).Scan(&inUse)
+	return inUse, err
+}
+
+func deferISOCleanup(ctx context.Context, tx pgx.Tx, jobID string) error {
+	_, err := tx.Exec(ctx, "UPDATE iso_cleanup_candidates SET available_at=now()+interval '30 seconds' WHERE job_id=$1", jobID)
+	return err
+}

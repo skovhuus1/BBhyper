@@ -73,7 +73,7 @@ Full clones, linked clones og masseudrulning.
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
 - Implementering — In development
-- Test — Signerede kilder, direkte HTTPS-import, genoptagelse af katalogbaseret VM-oprettelse og persistens ved manuel ISO-frakobling testet.
+- Test — Signerede kilder, HTTPS-import, genoptagelse, manuel frakobling og lokale VM-referencer ved cacheoprydning testet.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator
@@ -83,6 +83,7 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Verifikationsbevis — Lokal liveprøve verificerede signaturer og opslag af 12 tilgængelige amd64-medier fra Ubuntu 22.04, 24.04 og 26.04 LTS samt Debian 13.
 - Verifikationsbevis — Browserprøve valgte Ubuntu Server 24.04 i VM-guiden. Med en testagent fortsatte oprettelsen efter fejl uden et ekstra downloadtrin, og mediets checksum blev bevaret i jobhistorikken.
 - Verifikationsbevis — Agenttest afviste et ændret eller låst ISO og bekræftede, at en gentaget afslutning genbrugte den persistente bekræftelse, efter at bootkonfigurationen var opdateret.
+- Verifikationsbevis — Agenttest beskyttede delt cache med en aktiv VM-reference, og en tidligere afslutning kunne ikke godkende oprydning af en nyere cachefil med samme SHA256.
 
 **Acceptkriterier**
 

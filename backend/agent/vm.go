@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 )
 
@@ -18,6 +19,7 @@ type VMRequest struct {
 	ISO          string `json:"iso,omitempty"`
 	ISOSHA256    string `json:"isoSha256,omitempty"`
 	ISOTemporary bool   `json:"isoTemporary,omitempty"`
+	ISOCacheID   string `json:"isoCacheId,omitempty"`
 	Start        bool   `json:"start"`
 }
 
@@ -25,7 +27,7 @@ func (request VMRequest) Definition(id string) compute.Definition {
 	return compute.Definition{
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO,
-		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary,
+		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
 	}
 }
 
@@ -55,8 +57,15 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	if machine.VCPUs > uint(runtime.NumCPU()) || (total != nil && machine.MemoryMiB > uint64(*total)>>20) {
 		return VMResult{}, VMError{"vm_capacity"}
 	}
-	if _, err := machine.ISOFile(compute.MediaDir); err != nil {
+	path, err := machine.ISOFile(compute.MediaDir)
+	if err != nil {
 		return VMResult{}, VMError{"vm_iso_missing"}
+	}
+	if machine.ISOCacheID != "" {
+		ref := media.CacheReference{ID: machine.ISOCacheID, SHA256: machine.ISOSHA256}
+		if !ref.Matches(path) {
+			return VMResult{}, VMError{"vm_iso_changed"}
+		}
 	}
 	if request.Start {
 		device, err := os.Stat("/dev/kvm")

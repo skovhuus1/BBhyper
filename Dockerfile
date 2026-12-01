@@ -15,6 +15,7 @@ RUN go test ./... \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-compute ./backend/cmd/bbhyper-compute \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-release ./backend/cmd/bbhyper-release \
     && CGO_ENABLED=0 go test -c -o /build/bbhyper-qemu.test ./compute-engine \
+    && CGO_ENABLED=0 go test -c -o /build/bbhyper-media.test ./backend/media \
     && for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do \
         go version -m -json "/build/$binary" > "/build/$binary.build.json"; \
        done

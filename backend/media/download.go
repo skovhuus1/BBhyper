@@ -33,6 +33,7 @@ type Result struct {
 	Verified bool   `json:"verified"`
 	Reused   bool   `json:"reused"`
 	Policy   string `json:"policy,omitempty"`
+	CacheID  string `json:"cacheId,omitempty"`
 }
 
 const (
@@ -197,6 +198,12 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 		}
 		result.Verified, result.Reused = request.SHA256 != "", true
 		_ = root.Remove(temporary)
+		if request.Temporary {
+			if file, err := root.Open(request.Name); err == nil {
+				result.CacheID, _ = ownedCache(file, result.SHA256)
+				_ = file.Close()
+			}
+		}
 		return result, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
@@ -233,6 +240,9 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 	}
 	if err := file.Chmod(0644); err != nil {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
+	}
+	if request.Temporary {
+		result.CacheID = registerOwnedCache(file, result.SHA256)
 	}
 	if err := file.Close(); err != nil {
 		return Result{}, Error{Code: "iso_storage_unavailable"}

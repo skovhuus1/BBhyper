@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Service) CreateVM(ctx context.Context, organizationID, hostID, id string, request agent.VMRequest) (agent.VMResult, error) {
-	client, expectedID, err := s.connectAgent(ctx, organizationID, hostID)
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {
 		return agent.VMResult{}, err
 	}
@@ -26,7 +26,7 @@ func (s *Service) CreateVM(ctx context.Context, organizationID, hostID, id strin
 }
 
 func (s *Service) FinishInstallation(ctx context.Context, organizationID, hostID, vmID string, attachment compute.ISOAttachment) (agent.VMResult, error) {
-	client, expectedID, err := s.connectAgent(ctx, organizationID, hostID)
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {
 		return agent.VMResult{}, err
 	}
@@ -39,10 +39,14 @@ func (s *Service) FinishInstallation(ctx context.Context, organizationID, hostID
 	return result, nil
 }
 
-func (s *Service) connectAgent(ctx context.Context, organizationID, hostID string) (*agent.Client, string, error) {
+type agentQueryer interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func (s *Service) connectAgent(ctx context.Context, query agentQueryer, organizationID, hostID string) (*agent.Client, string, error) {
 	var endpoint, expectedID string
 	var ciphertext []byte
-	err := s.db.QueryRow(ctx, `SELECT h.endpoint,h.agent_id::text,c.ciphertext
+	err := query.QueryRow(ctx, `SELECT h.endpoint,h.agent_id::text,c.ciphertext
 		FROM host_connections h JOIN host_credentials c ON c.host_id=h.id
 		WHERE h.organization_id=$1 AND h.id=$2`, organizationID, hostID).Scan(&endpoint, &expectedID, &ciphertext)
 	if errors.Is(err, pgx.ErrNoRows) {

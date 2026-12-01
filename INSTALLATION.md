@@ -52,7 +52,9 @@ Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprett
 
 Vælg VM’en i **Driftsoverblik**, og åbn **Afslut installation og frakobl ISO** i detaljepanelet. Bekræft, at operativsystemet er installeret, og vælg **Frakobl ISO**. Følg opgaven under **Opgaver**. Den indbyggede superadministrator har tilladelsen `vms.install.finish`.
 
-På en aktiv VM frakobler værten mediet gennem QMP under drift. Hvis gæsten har låst DVD-drevet, skal det frigives i gæsten, før du prøver igen. På en stoppet VM opdaterer værten opstartsdefinitionen. Frakoblingen bevarer ISO-filen på værten.
+På en aktiv VM frakobler værten mediet gennem QMP under drift. Hvis gæsten har låst DVD-drevet, skal det frigives i gæsten, før du prøver igen. På en stoppet VM opdaterer værten opstartsdefinitionen.
+
+**Opgaver** viser status for oprydning. En midlertidig ISO kan deles mellem flere VM’er. BBHyper rydder først den registrerede cachefil, når alle har frigivet den, og aktive eller uafklarede opgaver er afsluttet. **Behold ISO’en permanent på værten** placerer mediet i det blivende ISO-lager. Ældre cachefiler uden dokumenteret ejerskab bevares også.
 
 ## Første VM fra den lokale konsol
 

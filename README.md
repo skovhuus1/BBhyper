@@ -12,7 +12,7 @@ I Linux CI bootede en BIOS-testgæst fra et skrivebeskyttet ISO under KVM, og BB
 
 ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-kataloget eller indsætte offentlige HTTPS-adresser. Ubuntu- og Debian-kataloget kontrollerer udgivernes signerede SHA256-lister. Ved katalogvalg i VM-guiden henter eller genbruger destinationsværten den verificerede fil og tilslutter den skrivebeskyttet i samme opgave. [Installationsmedier](INSTALLATION.md)
 
-Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer og frakoble ISO’en. Handlingen ligger i opgavehistorikken, og VM-definitionen angiver systemdisken til næste opstart. [Afslut en manuel gæsteinstallation](INSTALLATION.md#afslut-en-manuel-gæsteinstallation)
+Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer og frakoble ISO’en. BBHyper rydder sin midlertidige cachefil, når sidste VM-reference og aktive opgave er væk. Opgavehistorikken viser, om filen afventer oprydning, blev ryddet eller blev bevaret. [Afslut en manuel gæsteinstallation](INSTALLATION.md#afslut-en-manuel-gæsteinstallation)
 
 ## Start udviklingsmiljøet
 

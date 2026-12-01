@@ -63,6 +63,9 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
 			return err
 		}
+		if err := lockMediaSubmissions(ctx, tx, host); err != nil {
+			return err
+		}
 		for _, item := range items {
 			job, err := s.enqueueISO(ctx, tx, actor, host, item)
 			if err != nil {

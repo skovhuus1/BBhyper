@@ -19,7 +19,7 @@ type CatalogVMRequest struct {
 
 func (s *Service) SubmitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput) (Job, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
-	if !agent.ValidID(host) || vm.ISO != "" || vm.ISOSHA256 != "" || vm.ISOTemporary ||
+	if !agent.ValidID(host) || vm.ISO != "" || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
 		vm.Definition(id).Validate() != nil || iso.Catalog == nil || !media.ValidChecksum(iso.SHA256) {
 		return Job{}, ErrInvalid
 	}
@@ -35,6 +35,9 @@ func (s *Service) SubmitVMWithMedia(ctx context.Context, actor auth.User, host, 
 	var job Job
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
+			return err
+		}
+		if err := lockMediaSubmissions(ctx, tx, host); err != nil {
 			return err
 		}
 		var created bool
@@ -68,7 +71,8 @@ func (s *Service) createVMWithMedia(ctx context.Context, job Job, lease string) 
 	}
 	if !verified.Verified || verified.Name != request.Installation.Name || verified.SHA256 != request.Installation.SHA256 ||
 		(verified.Policy != media.Permanent && verified.Policy != media.Temporary) ||
-		(!request.Installation.Temporary && verified.Policy != media.Permanent) {
+		(!request.Installation.Temporary && verified.Policy != media.Permanent) ||
+		(verified.CacheID != "" && (verified.Policy != media.Temporary || !agent.ValidID(verified.CacheID))) {
 		return agent.VMResult{}, agent.ErrProtocol
 	}
 	if err := s.setInstallationPhase(ctx, job.ID, lease, "creating", verified); err != nil {
@@ -76,6 +80,7 @@ func (s *Service) createVMWithMedia(ctx context.Context, job Job, lease string) 
 	}
 	vm := request.VMRequest
 	vm.ISO, vm.ISOSHA256, vm.ISOTemporary = verified.Name, verified.SHA256, verified.Policy == media.Temporary
+	vm.ISOCacheID = verified.CacheID
 	return s.provisionVM(ctx, job, vm)
 }
 

@@ -114,7 +114,8 @@ func (c *Client) DownloadISO(ctx context.Context, agentID, id string, input medi
 				return media.Result{}, ErrProtocol
 			}
 			if (input.Temporary && event.Result.Policy != media.Temporary && event.Result.Policy != media.Permanent) ||
-				(!input.Temporary && event.Result.Policy != "" && event.Result.Policy != media.Permanent) {
+				(!input.Temporary && event.Result.Policy != "" && event.Result.Policy != media.Permanent) ||
+				(event.Result.CacheID != "" && (event.Result.Policy != media.Temporary || !ValidID(event.Result.CacheID))) {
 				return media.Result{}, ErrProtocol
 			}
 			return *event.Result, nil

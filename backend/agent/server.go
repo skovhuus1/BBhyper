@@ -60,15 +60,22 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	})
 	vmSlot := make(chan struct{}, 1)
 	if createVM != nil {
-		mux.HandleFunc("PUT /v1/vms/{id}", vmHandler(agentID, vmSlot, "invalid_vm", createVM,
+		mux.HandleFunc("PUT /v1/vms/{id}", operationHandler(agentID, vmSlot, "invalid_vm", createVM,
 			func(id string, input VMRequest) bool { return input.Definition(id).Validate() == nil }))
 	}
 	if finishInstallation != nil {
-		mux.HandleFunc("PUT /v1/vms/{id}/finish-installation", vmHandler(agentID, vmSlot, "invalid_installation", finishInstallation,
+		mux.HandleFunc("PUT /v1/vms/{id}/finish-installation", operationHandler(agentID, vmSlot, "invalid_installation", finishInstallation,
 			func(_ string, input compute.ISOAttachment) bool { return input.Valid() }))
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))
+		if finishInstallation != nil {
+			clean := func(ctx context.Context, vmID string, ref media.CacheReference) (media.CacheDisposition, error) {
+				return cleanupISO(ctx, vmID, ref, compute.DefinitionsDir, importer)
+			}
+			mux.HandleFunc("PUT /v1/vms/{id}/cleanup-iso", operationHandler(agentID, vmSlot, "invalid_iso", clean,
+				func(_ string, ref media.CacheReference) bool { return ref.Valid() }))
+		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -84,8 +91,8 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}), nil
 }
 
-func vmHandler[T any](agentID string, slot chan struct{}, invalid string,
-	perform func(context.Context, string, T) (VMResult, error), validate func(string, T) bool,
+func operationHandler[T, R any](agentID string, slot chan struct{}, invalid string,
+	perform func(context.Context, string, T) (R, error), validate func(string, T) bool,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-BBHyper-Agent-ID") != agentID {

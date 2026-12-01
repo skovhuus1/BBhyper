@@ -4,6 +4,10 @@ set -eu
 cp /bbh-ci-test /target/usr/lib/bbhyper/bbh-ci-test
 chmod 0755 /target/usr/lib/bbhyper/bbh-ci-test
 cp /bbh-ci-guest.iso /target/usr/lib/bbhyper/bbh-ci-guest.iso
+if [ -f /bbh-ci-media ]; then
+    cp /bbh-ci-media /target/usr/lib/bbhyper/bbh-ci-media
+    chmod 0755 /target/usr/lib/bbhyper/bbh-ci-media
+fi
 cat > /target/etc/systemd/system/bbh-ci-test.service <<'UNIT'
 [Unit]
 Description=BBHyper isolated installation test

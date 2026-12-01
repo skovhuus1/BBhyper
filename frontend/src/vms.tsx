@@ -204,6 +204,9 @@ const states: Record<string, [string, string]> = {
   stopped: ["Stoppet", "Stopped"], suspended: ["Sat på pause", "Paused"], stopping: ["Lukker ned", "Shutting down"],
   crashed: ["Styrtet", "Crashed"], unknown: ["Ukendt", "Unknown"],
   downloading: ["Henter ISO", "Downloading ISO"], creating: ["Opretter VM", "Creating VM"],
+  iso_cleanup_pending: ["Afventer ISO-oprydning", "Waiting for ISO cleanup"],
+  iso_cache_released: ["Midlertidig ISO fjernet", "Temporary ISO removed"],
+  iso_cache_retained: ["Midlertidig ISO bevaret", "Temporary ISO retained"],
 };
 
 function stateText(state: string, t: Translate) {

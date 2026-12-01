@@ -109,7 +109,13 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		if err != nil || change.RowsAffected() == 0 {
 			return err
 		}
-		return event(record, tx, job.ID, status, reason)
+		if err := event(record, tx, job.ID, status, reason); err != nil {
+			return err
+		}
+		if status == "completed" && job.Kind == FinishInstallation {
+			return queueISOCleanup(record, tx, job)
+		}
+		return nil
 	})
 }
 

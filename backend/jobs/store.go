@@ -58,14 +58,17 @@ type Service struct {
 	createVM           func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
 	downloadISO        func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
 	finishInstallation func(context.Context, string, string, string, compute.ISOAttachment) (agent.VMResult, error)
+	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
 	createVM func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error),
 	downloadISO func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error),
 	finishInstallation func(context.Context, string, string, string, compute.ISOAttachment) (agent.VMResult, error),
+	cleanupISO func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error),
 ) *Service {
-	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO, finishInstallation: finishInstallation}
+	return &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
+		finishInstallation: finishInstallation, cleanupISO: cleanupISO}
 }
 
 const (
@@ -85,7 +88,7 @@ func (j *Job) destinations() []any {
 
 func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id string, request agent.VMRequest) (Job, error) {
 	request.Name = strings.TrimSpace(request.Name)
-	if !agent.ValidID(hostID) || request.ISOSHA256 != "" || request.ISOTemporary || request.Definition(id).Validate() != nil {
+	if !agent.ValidID(hostID) || request.ISOSHA256 != "" || request.ISOTemporary || request.ISOCacheID != "" || request.Definition(id).Validate() != nil {
 		return Job{}, ErrInvalid
 	}
 	var job Job

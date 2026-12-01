@@ -119,25 +119,11 @@ func (c *Client) FinishInstallation(ctx context.Context, agentID, id string, inp
 }
 
 func (c *Client) vmOperation(ctx context.Context, agentID, id, path string, input any) (VMResult, error) {
-	request, err := c.operationRequest(ctx, agentID, path, input)
-	if err != nil {
-		return VMResult{}, err
-	}
-	response, err := c.client.Do(request)
-	if err != nil {
-		return VMResult{}, err
-	}
-	defer response.Body.Close()
-	decoder := json.NewDecoder(http.MaxBytesReader(nil, response.Body, 4096))
-	if response.StatusCode != http.StatusOK {
-		var failure VMError
-		if decoder.Decode(&failure) == nil && decoder.Decode(new(any)) == io.EOF && failure.Code != "" {
-			return VMResult{}, failure
-		}
-		return VMResult{}, &HTTPError{Status: response.StatusCode}
-	}
 	var result VMResult
-	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || result.ID != id {
+	if err := c.jsonOperation(ctx, agentID, path, input, &result); err != nil {
+		return VMResult{}, err
+	}
+	if result.ID != id {
 		return VMResult{}, ErrProtocol
 	}
 	switch result.State {
@@ -146,6 +132,30 @@ func (c *Client) vmOperation(ctx context.Context, agentID, id, path string, inpu
 	default:
 		return VMResult{}, ErrProtocol
 	}
+}
+
+func (c *Client) jsonOperation(ctx context.Context, agentID, path string, input, result any) error {
+	request, err := c.operationRequest(ctx, agentID, path, input)
+	if err != nil {
+		return err
+	}
+	response, err := c.client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, response.Body, 4096))
+	if response.StatusCode != http.StatusOK {
+		var failure VMError
+		if decoder.Decode(&failure) == nil && decoder.Decode(new(any)) == io.EOF && failure.Code != "" {
+			return failure
+		}
+		return &HTTPError{Status: response.StatusCode}
+	}
+	if decoder.Decode(result) != nil || decoder.Decode(new(any)) != io.EOF {
+		return ErrProtocol
+	}
+	return nil
 }
 
 func (c *Client) operationRequest(ctx context.Context, agentID, path string, input any) (*http.Request, error) {

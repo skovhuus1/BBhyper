@@ -81,9 +81,15 @@ digest=${digest%% *}
 probe_name=ubuntu-24.04.99-live-server-amd64.iso
 image_id=$(printf '%s\n%s\n%s' ubuntu-24.04 "$probe_name" "$digest" | sha256sum)
 image_id=${image_id%% *}
-cache=/var/lib/bbhyper/content/iso/.catalog
-install -d -m 0755 "$cache"
-install -m 0644 "$probe" "$cache/$digest.iso"
+store=/var/lib/bbhyper/content/iso
+cache="$store/.catalog"
+cache_probe=/usr/lib/bbhyper/bbh-ci-media
+if [[ -x $cache_probe ]]; then
+    BBHYPER_CI_ISO_STORE="$store" BBHYPER_CI_ISO_PROBE="$probe" "$cache_probe" -test.run '^TestInstalledCacheProbe$' -test.v
+else
+    install -d -m 0755 "$cache"
+    install -m 0644 "$probe" "$cache/$digest.iso"
+fi
 runuser -u postgres -- psql --no-password --set=ON_ERROR_STOP=1 --dbname=bbhyper \
     --set=image_id="$image_id" --set=digest="$digest" --set=filename="$probe_name" <<'SQL'
 INSERT INTO os_catalog_sources (id, verified_at) VALUES ('ubuntu-24.04', now());
@@ -105,14 +111,29 @@ grep -q '"reused":true' "$temp/catalog-job"
 grep -q '"policy":"TEMPORARY"' "$temp/catalog-job"
 grep -q '"isoTemporary": true' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -q "\"isoSha256\": \"$digest\"" "/etc/bbhyper/vms/$catalog_vm.json"
+if [[ -x $cache_probe ]]; then
+    shared_vm=b3f2a9fb-b916-47a3-bd87-e9ea200d66a4
+    printf '{"id":"%s","name":"CI second catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false,"catalogImageId":"%s"}' \
+        "$shared_vm" "$image_id" > "$temp/shared-vm"
+    create "$temp/shared-vm" > "$temp/shared-accepted"
+    wait_job "$shared_vm" "$temp/shared-job"
+    grep -q "\"result\":{\"id\":\"$shared_vm\",\"state\":\"stopped\"}" "$temp/shared-job"
+    identity=$(sed -n 's/^.*"isoCacheId": "\([a-f0-9-]*\)".*/\1/p' "/etc/bbhyper/vms/$catalog_vm.json")
+    test "${#identity}" -eq 36
+    grep -q "\"isoCacheId\": \"$identity\"" "/etc/bbhyper/vms/$shared_vm.json"
+fi
 
-systemctl restart bbh-manager.service
-for ((waited=0; waited<30; waited++)); do
-    if request "$origin/health/ready" >/dev/null 2>&1; then
-        break
-    fi
-    sleep 1
-done
+restart_manager() {
+    systemctl restart bbh-manager.service
+    for ((waited=0; waited<30; waited++)); do
+        if request "$origin/health/ready" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+restart_manager
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/restarted"
 grep -q '"endpoint":"https://127.0.0.1:9450"' "$temp/restarted"
 request -b "$cookiejar" "$origin/api/v1/jobs/$vm" > "$temp/recovered"
@@ -129,11 +150,11 @@ eject_job=e4bfeb57-ed7c-4ebe-9ddd-e0678d8a2c6e
 eject_api="$origin/api/v1/hosts/$host/vms/$catalog_vm/finish-installation"
 eject_request() {
     request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
-        --data-binary "@$temp/eject" "$eject_api"
+        --data-binary "@$temp/eject" "$1"
 }
 printf '{"id":"%s","confirmed":%s,"media":{"name":"%s","sha256":"%s","temporary":true}}' \
     "$eject_job" false "$probe_name" "$digest" > "$temp/eject"
-if eject_request > /dev/null 2>&1; then
+if eject_request "$eject_api" > /dev/null 2>&1; then
     echo "Installation confirmation was accepted without consent" >&2
     exit 1
 fi
@@ -163,11 +184,11 @@ if [[ $start == true ]]; then
 fi
 printf '{"id":"%s","confirmed":%s,"media":{"name":"%s","sha256":"%s","temporary":true}}' \
     "$eject_job" true "$probe_name" "$digest" > "$temp/eject"
-eject_request > "$temp/eject-accepted"
+eject_request "$eject_api" > "$temp/eject-accepted"
 grep -q "\"id\":\"$eject_job\"" "$temp/eject-accepted"
 wait_job "$eject_job" "$temp/eject-job"
 grep -q "\"result\":{\"id\":\"$catalog_vm\",\"state\":\"$expected\"}" "$temp/eject-job"
-eject_request > "$temp/eject-replay"
+eject_request "$eject_api" > "$temp/eject-replay"
 grep -q "\"id\":\"$eject_job\"" "$temp/eject-replay"
 test -s "$cache/$digest.iso"
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/ejected-inventory"
@@ -191,4 +212,62 @@ if [[ $start == true ]]; then
     test "$result" = 1
 fi
 printf 'BBHYPER_FINISH_INSTALLATION_OK state=%s\n' "$expected"
+
+if [[ -x $cache_probe ]]; then
+    cleanup_deferred() {
+        runuser -u postgres -- psql --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 \
+            --dbname=bbhyper --set=job_id="$1" <<'SQL'
+SELECT count(*) FROM iso_cleanup_candidates
+WHERE job_id=:'job_id' AND disposition='pending' AND available_at>now()+interval '10 seconds';
+SQL
+    }
+    wait_for_deferral() {
+        local waited
+        for ((waited=0; waited<15; waited++)); do
+            if [[ $(cleanup_deferred "$1") == 1 ]]; then
+                return 0
+            fi
+            sleep 1
+        done
+        return 1
+    }
+    wait_for_deferral "$eject_job"
+    test -s "$cache/$digest.iso"
+
+    restart_manager
+    guard_job=a8de8b86-6970-44bc-96f5-59fc3ff36735
+    runuser -u postgres -- psql --no-password --set=ON_ERROR_STOP=1 --dbname=bbhyper \
+        --set=guard_job="$guard_job" --set=eject_job="$eject_job" --set=digest="$digest" <<'SQL'
+INSERT INTO jobs (id, organization_id, actor_id, host_id, kind, status, request)
+SELECT :'guard_job', organization_id, actor_id, host_id, 'iso.download', 'recovery_required',
+       jsonb_build_object('name', 'CI recovery guard', 'sha256', :'digest')
+FROM jobs WHERE id=:'eject_job';
+SQL
+    final_eject=620f353f-e2f0-4461-ac97-43c59d4a9eb0
+    printf '{"id":"%s","confirmed":true,"media":{"name":"%s","sha256":"%s","temporary":true}}' \
+        "$final_eject" "$probe_name" "$digest" > "$temp/eject"
+    eject_request "$origin/api/v1/hosts/$host/vms/$shared_vm/finish-installation" > "$temp/final-eject"
+    wait_job "$final_eject" "$temp/final-job"
+    grep -q "\"result\":{\"id\":\"$shared_vm\",\"state\":\"stopped\"}" "$temp/final-job"
+    wait_for_deferral "$final_eject"
+    test -s "$cache/$digest.iso"
+    runuser -u postgres -- psql --no-password --set=ON_ERROR_STOP=1 --dbname=bbhyper \
+        --set=guard_job="$guard_job" --set=final_eject="$final_eject" <<'SQL'
+UPDATE jobs SET status='failed',finished_at=now() WHERE id=:'guard_job';
+UPDATE iso_cleanup_candidates SET available_at=now() WHERE job_id=:'final_eject';
+SQL
+    for ((waited=0; waited<45; waited++)); do
+        request -b "$cookiejar" "$origin/api/v1/jobs/$final_eject" > "$temp/cleanup-job"
+        if grep -Fq '"status":"iso_cache_released"' "$temp/cleanup-job"; then
+            break
+        fi
+        sleep 1
+    done
+    grep -Fq '"status":"iso_cache_released"' "$temp/cleanup-job"
+    test ! -e "$cache/$digest.iso"
+    test -s "$probe"
+    printf 'BBHYPER_ISO_CACHE_CLEANUP_OK vm-and-job-references-protected\n'
+else
+    grep -Fq '"status":"iso_cache_retained"' "$temp/eject-job"
+fi
 printf '\nBBHYPER_INSTALLED_SMOKE_OK\n'

@@ -33,6 +33,8 @@ type Definition struct {
 	ISOSHA256            string        `json:"isoSha256,omitempty"`
 	ISOTemporary         bool          `json:"isoTemporary,omitempty"`
 	FinishedInstallation ISOAttachment `json:"finishedInstallation,omitzero"`
+	ISOCacheID           string        `json:"isoCacheId,omitempty"`
+	FinishedCacheID      string        `json:"finishedCacheId,omitempty"`
 }
 
 type ISOAttachment struct {
@@ -89,6 +91,10 @@ func (d Definition) Validate() error {
 		(!d.FinishedInstallation.Valid() || attachment != (ISOAttachment{})) {
 		return errors.New("invalid completed installation")
 	}
+	if (d.ISOCacheID != "" && (!d.ISOTemporary || !ValidID(d.ISOCacheID))) ||
+		(d.FinishedCacheID != "" && (!d.FinishedInstallation.Temporary || !ValidID(d.FinishedCacheID))) {
+		return errors.New("invalid installation cache identity")
+	}
 	return nil
 }
 
@@ -135,7 +141,8 @@ func RecordInstallationFinished(dir string, d Definition) error {
 	if !d.FinishedInstallation.Valid() {
 		return errors.New("no installation ISO to record")
 	}
-	d.ISO, d.ISOSHA256, d.ISOTemporary = "", "", false
+	d.FinishedCacheID = d.ISOCacheID
+	d.ISO, d.ISOSHA256, d.ISOTemporary, d.ISOCacheID = "", "", false, ""
 	return writeDefinition(dir, d, true)
 }
 

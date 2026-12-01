@@ -404,6 +404,7 @@ export interface NodePreflightReport extends NodePreflightSummary, NodeHostKey {
   stages?: NodeBootstrapStage[];
   dependencies?: NodeDependencyInstallation[];
   enrollment?: NodeBootstrapEnrollment;
+  pendingEnrollment?: NodeBootstrapPending;
 }
 
 export interface NodeBootstrapStage {
@@ -423,6 +424,20 @@ export interface NodeBootstrapEnrollment {
   endpoint: string;
   version: string;
   enrolledAt: string;
+}
+
+export interface NodeBootstrapPending {
+  pending: true;
+  manifestId: string;
+  endpoint: string;
+  version: string;
+  name: string;
+  datacenter: string;
+  cluster: string;
+  kernel: string;
+  lastKernel?: string;
+  requestedAt: string;
+  scheduledAt?: string;
 }
 
 export interface NodeDependencyProfile {

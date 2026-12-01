@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { api, RequestError, type NodeBootstrapEnrollment, type NodeBootstrapStage, type NodeDependencyInstallation, type NodeDependencyProfile,
+import { api, RequestError, type NodeBootstrapEnrollment, type NodeBootstrapPending, type NodeBootstrapStage, type NodeDependencyInstallation, type NodeDependencyProfile,
   type NodeHostKey, type NodePreflightDisk, type NodePreflightReport, type NodePreflightSummary } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 
@@ -34,6 +34,7 @@ export default function NodePreflight({ canEnroll, csrf, t, language }: { canEnr
   const [error, setError] = useState<unknown>(null);
   const [historyError, setHistoryError] = useState<unknown>(null);
   const [report, setReport] = useState<NodePreflightReport | null>(null);
+  const pendingId = report?.pendingEnrollment ? report.id : null;
   const [history, setHistory] = useState<NodePreflightSummary[] | null>(null);
   const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
 
@@ -50,6 +51,29 @@ export default function NodePreflight({ canEnroll, csrf, t, language }: { canEnr
     setHostKey(null);
     setConfirmed(false);
   }
+
+  useEffect(() => {
+    if (!pendingId) return;
+    let active = true;
+    let fetching = false;
+    const timer = window.setInterval(async () => {
+      if (fetching) return;
+      fetching = true;
+      try {
+        const latest = await api<NodePreflightReport>("/nodes/preflights/" + pendingId);
+        if (active && (latest.enrollment || latest.pendingEnrollment)) {
+          setReport(current => current?.id === pendingId && current.pendingEnrollment ? {
+            ...current, enrollment: latest.enrollment, pendingEnrollment: latest.pendingEnrollment,
+          } : current);
+        }
+      } catch {
+        // The saved enrollment remains visible while management reconnects.
+      } finally {
+        fetching = false;
+      }
+    }, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [pendingId]);
 
   async function probe(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -124,18 +148,20 @@ export default function NodePreflight({ canEnroll, csrf, t, language }: { canEnr
     </section>
     {report && <>
       <Report report={report} t={t} language={language} />
-      {!report.enrollment && report.status !== "unsupported" && !report.findings.includes("existing_bbhyper") && <BootstrapStaging key={report.id}
+      {!report.enrollment && !report.pendingEnrollment && report.status !== "unsupported" && !report.findings.includes("existing_bbhyper") && <BootstrapStaging key={report.id}
         report={report} csrf={csrf} t={t} language={language} onStaged={stage => setReport(current => current?.id === report.id ? {
           ...current, stages: [stage, ...(current.stages ?? []).filter(item => item.manifestId !== stage.manifestId)].slice(0, 10),
         } : current)} />}
       {(!!report.dependencies?.length || (!report.enrollment && canEnroll && !!report.stages?.length)) && <BootstrapDependencies key={report.id}
-        report={report} canInstall={canEnroll && !report.enrollment} csrf={csrf} language={language} t={t}
+        report={report} canInstall={canEnroll && !report.enrollment && !report.pendingEnrollment} csrf={csrf} language={language} t={t}
         onInstalled={result => setReport(current => current?.id === report.id ? {
           ...current, dependencies: [result, ...(current.dependencies ?? []).filter(item => item.manifestId !== result.manifestId)].slice(0, 10),
         } : current)} />}
-      {(report.enrollment || (canEnroll && !!report.stages?.length)) && <BootstrapEnrollment key={report.id}
-        report={report} csrf={csrf} language={language} t={t}
-        onEnrolled={enrollment => setReport(current => current?.id === report.id ? { ...current, enrollment } : current)} />}
+      {(report.enrollment || report.pendingEnrollment || (canEnroll && !!report.stages?.length)) && <BootstrapEnrollment key={report.id}
+        report={report} canEnroll={canEnroll} csrf={csrf} language={language} t={t}
+        onResult={result => setReport(current => current?.id === report.id ? {
+          ...current, enrollment: "pending" in result ? undefined : result, pendingEnrollment: "pending" in result ? result : undefined,
+        } : current)} />}
     </>}
     <section className="surface">
       <header className="section-heading"><h2>{t("Seneste nodekontroller", "Recent node inspections")}</h2></header>
@@ -310,8 +336,9 @@ function BootstrapDependencies({ report, canInstall, csrf, language, t, onInstal
   </section>;
 }
 
-function BootstrapEnrollment({ report, csrf, language, t, onEnrolled }: {
-  report: NodePreflightReport; csrf?: string; language: Language; t: Translate; onEnrolled: (receipt: NodeBootstrapEnrollment) => void;
+function BootstrapEnrollment({ report, canEnroll, csrf, language, t, onResult }: {
+  report: NodePreflightReport; canEnroll: boolean; csrf?: string; language: Language; t: Translate;
+  onResult: (receipt: NodeBootstrapEnrollment | NodeBootstrapPending) => void;
 }) {
   const stages = report.stages ?? [];
   const [selected, setSelected] = useState(stages[0]?.manifestId ?? "");
@@ -319,25 +346,36 @@ function BootstrapEnrollment({ report, csrf, language, t, onEnrolled }: {
   const [datacenter, setDatacenter] = useState("");
   const [cluster, setCluster] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [rebootApproved, setRebootApproved] = useState(false);
+  const [retry, setRetry] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const selectedStage = stages.find(stage => stage.manifestId === selected) ?? stages[0];
   const receipt = report.enrollment;
-  const ready = !!selectedStage && name.trim() !== "" && datacenter.trim() !== "";
+  const pending = report.pendingEnrollment;
+  const manifest = pending?.manifestId ?? selectedStage?.manifestId;
+  const nodeName = pending?.name ?? name;
+  const site = pending?.datacenter ?? datacenter;
+  const grouping = pending?.cluster ?? cluster;
+  const kernel = report.dependencies?.[0]?.kernel;
+  const rebootKernel = pending?.kernel ?? (kernel?.rebootRequired ? kernel.installed : undefined);
+  const ready = !!manifest && nodeName.trim() !== "" && site.trim() !== "";
   const title = t("Aktivér og registrér node", "Activate and register node");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedStage || !ready || !confirmed || busy || !csrf) return;
+    if (!manifest || !ready || !confirmed || busy || !csrf) return;
     const form = event.currentTarget;
     const credentials = Object.fromEntries(new FormData(form));
     form.reset();
     setBusy(true);
     setConfirmed(false);
+    setRebootApproved(false);
     setFailure(null);
     try {
-      onEnrolled(await api<NodeBootstrapEnrollment>(`/nodes/preflights/${report.id}/enroll`, "POST",
-        { ...credentials, manifestId: selectedStage.manifestId, name: name.trim(), datacenter: datacenter.trim(), cluster: cluster.trim(), confirmed }, csrf));
+      onResult(await api<NodeBootstrapEnrollment | NodeBootstrapPending>(`/nodes/preflights/${report.id}/enroll`, "POST",
+        { ...credentials, manifestId: manifest, name: nodeName.trim(), datacenter: site.trim(), cluster: grouping.trim(), confirmed, rebootApproved }, csrf));
+      setRetry(false);
     } catch (error) {
       setFailure(error);
     } finally {
@@ -358,16 +396,30 @@ function BootstrapEnrollment({ report, csrf, language, t, onEnrolled }: {
         <dt>{t("Registreret", "Registered")}</dt>
         <dd>{new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(receipt.enrolledAt))}</dd>
       </dl>
-    </> : <form className="fields" onSubmit={submit}>
-      <label>{t("Klargjort udgivelse", "Staged release")}<select value={selectedStage?.manifestId ?? ""} disabled={busy}
+    </> : <>
+      {pending && <>
+        <p role="status">{pending.scheduledAt
+          ? t("Venter på registrering efter genstart", "Waiting for registration after restart")
+          : t("Registreringen er gemt og afventer opstart", "Registration is saved and waiting for boot")}</p>
+        <dl className="properties">
+          <dt>{t("Godkendt kernel", "Approved kernel")}</dt><dd className="mono">{pending.kernel}</dd>
+          {pending.lastKernel && <><dt>{t("Senest observerede kernel", "Last observed kernel")}</dt><dd className="mono">{pending.lastKernel}</dd></>}
+        </dl>
+        {canEnroll && <div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={() => setRetry(!retry)}>
+          {retry ? t("Luk genforsøg", "Close retry") : t("Prøv aktivering igen", "Retry activation")}</button></div>}
+      </>}
+      {canEnroll && (!pending || retry) && <form className="fields" onSubmit={submit}>
+      <label>{t("Klargjort udgivelse", "Staged release")}<select value={manifest ?? ""} disabled={busy || !!pending}
         onChange={event => { setSelected(event.currentTarget.value); setConfirmed(false); }}>
+        {pending && !stages.some(stage => stage.manifestId === pending.manifestId) &&
+          <option value={pending.manifestId}>{pending.version}</option>}
         {stages.map(stage => <option key={stage.manifestId} value={stage.manifestId}>{stage.version} · {stage.channel}</option>)}
       </select></label>
-      <label>{t("Nodenavn", "Node name")}<input value={name} required maxLength={160} disabled={busy}
+      <label>{t("Nodenavn", "Node name")}<input value={nodeName} required maxLength={160} disabled={busy || !!pending}
         onChange={event => { setName(event.currentTarget.value); setConfirmed(false); }} /></label>
-      <label>{t("Datacenter", "Datacenter")}<input value={datacenter} required maxLength={160} disabled={busy}
+      <label>{t("Datacenter", "Datacenter")}<input value={site} required maxLength={160} disabled={busy || !!pending}
         onChange={event => { setDatacenter(event.currentTarget.value); setConfirmed(false); }} /></label>
-      <label>{t("Klynge (valgfri)", "Cluster (optional)")}<input value={cluster} maxLength={160} disabled={busy}
+      <label>{t("Klynge (valgfri)", "Cluster (optional)")}<input value={grouping} maxLength={160} disabled={busy || !!pending}
         onChange={event => { setCluster(event.currentTarget.value); setConfirmed(false); }} /></label>
       <p className="field-note full">{t(
         "Installér Debian-afhængighederne, før du aktiverer noden. Management registrerer noden, når værtsagenten svarer over mTLS.",
@@ -375,11 +427,15 @@ function BootstrapEnrollment({ report, csrf, language, t, onEnrolled }: {
       <label className="vm-start full"><input type="checkbox" checked={confirmed} disabled={busy || !ready}
         onChange={event => setConfirmed(event.currentTarget.checked)} />
         {t("Jeg godkender installation af BBHyper og aktivering af værtsagenten.", "I approve BBHyper installation and host agent activation.")}</label>
+      {rebootKernel && <label className="vm-start full"><input type="checkbox" checked={rebootApproved} disabled={busy || !ready}
+        onChange={event => setRebootApproved(event.currentTarget.checked)} />
+        {t(`Jeg godkender, at noden om nødvendigt genstarter med ${rebootKernel}.`, `I approve restarting the node with ${rebootKernel} if needed.`)}</label>}
       {confirmed && <SSHCredentials busy={busy} t={t} />}
       <div className="form-actions full"><button className="primary" disabled={!ready || !confirmed || busy || !csrf}>
         {busy ? t("Aktiverer og kontrollerer noden…", "Activating and verifying the node…") : title}</button></div>
       {failure !== null && <p className="error full" role="alert">{errorText(failure, t)}</p>}
     </form>}
+    </>}
   </section>;
 }
 

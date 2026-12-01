@@ -21,13 +21,15 @@ import (
 var ErrActivationRejected = errors.New("the node rejected agent activation")
 
 type Activation struct {
-	ID         string
-	ManifestID string
-	Channel    string
-	Version    string
-	Controller []byte
-	Verifier   string
-	Keys       []ed25519.PublicKey
+	ID            string
+	ManifestID    string
+	Channel       string
+	Version       string
+	Controller    []byte
+	Verifier      string
+	Keys          []ed25519.PublicKey
+	Reboot        update.BootstrapReboot
+	PersistReboot func(context.Context, update.BootstrapAgentReceipt) error
 }
 
 // Activate uses the SSH host key recorded in preflight. The controller's
@@ -38,6 +40,10 @@ func (s *Service) Activate(ctx context.Context, request Request, approved Report
 	if err != nil || !permittedIP(address) || !agent.ValidID(settings.ID) || !update.ValidID(settings.ManifestID) ||
 		!update.ValidVersion(settings.Version) || !update.ValidChannel(settings.Channel) || len(settings.Controller) == 0 || len(settings.Controller) > 64<<10 ||
 		(approved.Status != "compatible" && approved.Status != "review_required") {
+		return update.BootstrapAgentReceipt{}, ErrBootstrapReview
+	}
+	if (settings.Reboot.Approved && settings.PersistReboot == nil) ||
+		((settings.Reboot.Approved || settings.Reboot.Kernel != "") && !update.ValidBootstrapKernel(settings.Reboot.Kernel)) {
 		return update.BootstrapAgentReceipt{}, ErrBootstrapReview
 	}
 	trust, err := bootstrapKeys(settings.Keys)
@@ -58,7 +64,7 @@ func (s *Service) Activate(ctx context.Context, request Request, approved Report
 			return ErrBootstrapChanged
 		}
 		var err error
-		receipt, err = sendActivation(client, verifier, size, trust, settings, address.Unmap().String())
+		receipt, err = sendActivation(ctx, client, verifier, size, trust, settings, approved, address.Unmap().String())
 		return err
 	})
 	if ctx.Err() != nil {
@@ -102,29 +108,80 @@ head -c %d > "$work/controller.crt"
 chmod 0700 "$work/verifier"
 "$work/verifier" activate-bootstrap --expect-manifest %s --channel %s --node-id %s --address %s --controller-certificate "$work/controller.crt" --trust-file "$work/trust"`
 
-func sendActivation(client *ssh.Client, verifier io.Reader, size int64, trust []byte, settings Activation, address string) (update.BootstrapAgentReceipt, error) {
+func sendActivation(ctx context.Context, client *ssh.Client, verifier io.Reader, size int64, trust []byte,
+	settings Activation, approved Report, address string) (update.BootstrapAgentReceipt, error) {
 	session, err := client.NewSession()
 	if err != nil {
 		return update.BootstrapAgentReceipt{}, ErrActivationRejected
 	}
 	defer session.Close()
-	session.Stdin = io.MultiReader(io.LimitReader(verifier, size), bytes.NewReader(trust), bytes.NewReader(settings.Controller))
+	input, err := session.StdinPipe()
+	if err != nil {
+		return update.BootstrapAgentReceipt{}, ErrActivationRejected
+	}
+	defer input.Close()
 	stdout, err := session.StdoutPipe()
 	if err != nil {
 		return update.BootstrapAgentReceipt{}, ErrActivationRejected
 	}
 	command := fmt.Sprintf(activationCommand, size, len(trust), len(settings.Controller), settings.ManifestID, settings.Channel, settings.ID, address)
+	if settings.Reboot.Kernel != "" {
+		command += " --reboot-kernel " + settings.Reboot.Kernel
+	}
+	if settings.Reboot.Approved {
+		command += " --approve-reboot"
+	}
 	if err := session.Start(command); err != nil {
+		return update.BootstrapAgentReceipt{}, ErrActivationRejected
+	}
+	if _, err := io.Copy(input, io.MultiReader(io.LimitReader(verifier, size), bytes.NewReader(trust), bytes.NewReader(settings.Controller))); err != nil {
 		return update.BootstrapAgentReceipt{}, ErrActivationRejected
 	}
 	reader := bufio.NewReaderSize(stdout, 16<<10)
 	line, err := reader.ReadSlice('\n')
-	var receipt update.BootstrapAgentReceipt
-	if err != nil || json.Unmarshal(line, &receipt) != nil || receipt.AgentID != settings.ID || receipt.ManifestID != settings.ManifestID ||
-		receipt.Version != settings.Version || receipt.Endpoint != "https://"+net.JoinHostPort(address, "9450") ||
-		!agent.ValidToken(receipt.Token) || len(receipt.Certificate) == 0 {
+	if err != nil {
 		return update.BootstrapAgentReceipt{}, ErrActivationRejected
 	}
+	var response update.BootstrapActivationSignal
+	if json.Unmarshal(line, &response) == nil {
+		switch response.Code {
+		case "reboot_approval_required":
+			return update.BootstrapAgentReceipt{}, update.ErrBootstrapRebootApproval
+		case "reboot_bootloader":
+			return update.BootstrapAgentReceipt{}, update.ErrBootstrapBootloader
+		}
+	}
+	var receipt update.BootstrapAgentReceipt
+	if json.Unmarshal(line, &receipt) != nil || receipt.AgentID != settings.ID || receipt.ManifestID != settings.ManifestID ||
+		receipt.Version != settings.Version || receipt.Endpoint != "https://"+net.JoinHostPort(address, "9450") ||
+		!agent.ValidToken(receipt.Token) || len(receipt.Certificate) == 0 || receipt.Kernel != settings.Reboot.Kernel ||
+		(receipt.Reboot && !settings.Reboot.Approved) {
+		return update.BootstrapAgentReceipt{}, ErrActivationRejected
+	}
+	if receipt.Reboot {
+		output, err := runInventory(client)
+		if err != nil {
+			return update.BootstrapAgentReceipt{}, err
+		}
+		current, err := parseInventory(approved.HostKey, output)
+		if err != nil {
+			return update.BootstrapAgentReceipt{}, err
+		}
+		if !sameActivationInventory(approved, current) {
+			return update.BootstrapAgentReceipt{}, ErrBootstrapChanged
+		}
+		if err := settings.PersistReboot(ctx, receipt); err != nil {
+			return update.BootstrapAgentReceipt{}, err
+		}
+		if _, err := io.WriteString(input, update.BootstrapRebootSignal); err != nil {
+			return update.BootstrapAgentReceipt{}, ErrActivationRejected
+		}
+		line, err = reader.ReadSlice('\n')
+		if err != nil || json.Unmarshal(line, &response) != nil || response.Code != "reboot_scheduled" {
+			return update.BootstrapAgentReceipt{}, ErrActivationRejected
+		}
+	}
+	_ = input.Close()
 	if _, err := reader.ReadByte(); err != io.EOF {
 		return update.BootstrapAgentReceipt{}, ErrActivationRejected
 	}

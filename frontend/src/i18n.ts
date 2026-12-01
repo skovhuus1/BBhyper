@@ -40,6 +40,10 @@ export function errorText(error: unknown, t: Translate) {
     case "node_enrollment_changed": return t("Nodens inventar er ændret siden nodekontrollen.", "The node inventory changed since preflight.");
     case "node_inventory_unavailable": return t("Management kunne ikke verificere agentens identitet og inventar over mTLS.", "Management could not verify the agent identity and inventory over mutual TLS.");
     case "node_enrollment_interrupted": return t("Registreringen blev afbrudt. Prøv igen med samme godkendelse.", "Enrollment was interrupted. Retry with the same approval.");
+    case "node_reboot_kernel_missing": return t("Installér først et signeret Debian-pakkesæt med en kernel.", "Install a signed Debian dependency profile with a kernel first.");
+    case "node_reboot_approval_required": return t("Godkend genstart for at aktivere den installerede kernel.", "Approve the restart to activate the installed kernel.");
+    case "node_reboot_bootloader": return t("BBHyper kunne ikke verificere en sikker engangsopstart med GRUB på noden.", "BBHyper could not verify a safe one-time GRUB boot on this node.");
+    case "node_enrollment_kernel": return t("Værtsagenten meldte ikke den godkendte kernel.", "The node agent did not report the approved kernel.");
     case "node_dependencies_missing": return t("Management mangler et signeret Debian-pakkesæt.", "Management is missing a signed Debian dependency profile.");
     case "node_dependencies_invalid": return t("Debian-pakkesættet er ændret eller kunne ikke verificeres. Hent profilen igen.", "The Debian dependency profile has changed or could not be verified. Reload the profile.");
     case "node_dependencies_stage": return t("Klargør først en signeret BBHyper-pakke på noden.", "Stage a signed BBHyper package on the node first.");

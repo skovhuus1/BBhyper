@@ -763,7 +763,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, offline Debian-afhængigheder fra panelet, kernelstatus ved installation og registrering via mTLS er afprøvet. Automatisk genstart og genoptagelse, øvrige noderoller, PXE og BMC afventer.
+- Test — ISO-installation, offline SSH-installation, godkendt GRUB-genstart og genoptaget mTLS-registrering er afprøvet i QEMU. Øvrige noderoller, fysisk kompatibilitet, PXE og BMC afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
@@ -780,6 +780,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Verifikationsbevis — Nodeagenten genbrugte samme identitet ved gentagen aktivering og afviste et andet node-id. Efter sluk og ny opstart var systemd-enheden aktiv, og identitetsfilerne var uændrede. Prøven kørte med Debian-cloud-kernen.
 - Verifikationsbevis — Chrome sendte 216 signerede Debian-arkiver fra management til en frisk Debian 13-VM uden ekstern netadgang. APT installerede kernelpakken, QEMU, LXC og Open vSwitch. Efter en afbrudt kvittering genbrugte noden de lokale filer og kvitterede til management. Prøven fortsatte med aktivering og mTLS-registrering fra samme rapport.
 - Verifikationsbevis — Offlineinstallationens kvittering skelnede mellem Debian 13 cloud-kernen og den installerede standardkernel. Efter en manuelt valgt engangsopstart i GRUB viste den, at standardkernelen kørte. Chrome og PGlite viste kernelstatus efter genindlæsning og kunne stadig læse gamle kvitteringer.
+- Verifikationsbevis — Chrome-prøven afviste genstart før særskilt godkendelse og genstart ved afvist databasekvittering. En QEMU-VM skiftede derefter fra cloud- til standardkernel og ryddede GRUBs engangsvalg. En ny inventarservice genoptog registreringen fra databasen, bekræftede identitet og kernel over mTLS og ryddede de midlertidige, krypterede oplysninger.
 
 **Acceptkriterier**
 

@@ -112,6 +112,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	pollContext, stopPolling := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
+	workers.Go(func() { inventoryService.PollBootstrapEnrollments(pollContext, logger) })
 	workers.Go(func() { inventoryService.PruneMetricHistory(pollContext, logger) })
 	workers.Go(func() { notificationService.Run(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })

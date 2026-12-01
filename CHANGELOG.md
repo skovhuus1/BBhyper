@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- En SSH-installation kan efter særskilt godkendelse vælge den installerede Debian-kernel til næste GRUB-opstart. Management kan genoptage registreringen over mTLS efter genstart uden at genbruge SSH-oplysninger.
+
 - Nodekontrollen gemmer, hvilken Debian-kernel pakkesættet installerede, hvilken kernel der kørte, og om der skulle genstartes for at skifte kernel.
 
 ## 0.1.0-dev.82

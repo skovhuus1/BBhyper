@@ -84,11 +84,13 @@ Kør samme kommando uden `--simulate` for at installere pakkesættet. Værktøje
 
 ### Aktivér og registrér noden
 
-Når Debian-afhængighederne er installeret, åbn den gemte nodekontrol og vælg **Aktivér og registrér node**. Vælg den klargjorte udgivelse, angiv navn og datacenter, og angiv en klynge, hvis værten skal grupperes med andre i inventaret. Godkend aktiveringen og indtast SSH-adgangsoplysningerne.
+Når Debian-afhængighederne er installeret, åbn den gemte nodekontrol og vælg **Aktivér og registrér node**. Vælg den klargjorte udgivelse, angiv navn og datacenter, og angiv en klynge, hvis værten skal grupperes med andre i inventaret. Godkend aktiveringen og indtast SSH-adgangsoplysningerne. Hvis installationskvitteringen viste et ventende kernelskift, kan du godkende en genstart særskilt.
 
 Management gentager SSH-kontrollen på den godkendte adresse. Noden installerer applikationsfilerne fra sin cache, opretter sin egen agentidentitet og starter `bbh-remote-agent.service`. Sørg for, at management kan nå port 9450 på nodens godkendte IP-adresse. Efter en mTLS-kontrol af agentens identitet og inventar viser panelet **Registreret hos management**.
 
-Ved afbrudt aktivering kan du åbne den samme rapport og gentage godkendelsen. Noden genbruger den oprindelige identitet. Den gemte rapport viser kvitteringen efter registrering. Agentens private nøgle opbevares på noden. Management gemmer agenttokenet krypteret og bruger SSH-oplysningerne under aktiveringen. Aktivering af øvrige noderoller og automatisk genstart under installationen er under udvikling.
+Når kernelskiftet kræver genstart, gemmer management registreringen og agentoplysningerne krypteret, før noden kan planlægge genstarten. Debian-værten skal have en verificerbar GRUB-engangsopstart, hvor bootloaderen kan nulstille sit valg. Management fortsætter registreringen over mTLS, når agenten melder både den godkendte BBHyper-version og kernel. Du kan lukke browseren under genstarten. [GRUBs miljøblok og engangsvalg](https://www.gnu.org/software/grub/manual/grub/html_node/Environment-block.html)
+
+Ved afbrudt aktivering kan du åbne den samme rapport og gentage godkendelsen. Noden genbruger den oprindelige identitet. Den gemte rapport viser kvitteringen efter registrering. Agentens private nøgle opbevares på noden. Management gemmer agenttokenet krypteret, og SSH-oplysninger bruges under aktiveringen. Øvrige noderoller er under udvikling.
 
 ### Installér applikationsfiler manuelt
 

@@ -15,6 +15,7 @@ import (
 
 var ErrBootstrapController = errors.New("management TLS client identity is unavailable")
 var ErrBootstrapPlacement = errors.New("the node is enrolled with another release or placement")
+var ErrBootstrapKernel = errors.New("the enrolled agent did not report the approved kernel")
 
 type BootstrapEnrollment struct {
 	HostID     string    `json:"hostId"`
@@ -94,39 +95,71 @@ func (s *Service) RegisterBootstrap(ctx context.Context, user auth.User, preflig
 	if snapshot.AgentID != preflight || snapshot.Version != receipt.Version {
 		return nil, ErrIdentity
 	}
-	var result *BootstrapEnrollment
-	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var confirmed string
-		if err := tx.QueryRow(ctx, `SELECT s.version FROM node_preflights p JOIN node_bootstrap_stages s ON s.preflight_id=p.id
-			WHERE p.organization_id=$1 AND p.id=$2 AND s.manifest_id=$3 FOR UPDATE OF p`, user.OrganizationID, preflight,
-			receipt.ManifestID).Scan(&confirmed); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			return err
+	if receipt.Kernel != "" && receipt.Kernel != snapshot.Kernel {
+		return nil, ErrBootstrapKernel
+	}
+	return s.registerObservedBootstrap(ctx, user, preflight, receipt.ManifestID, enrollment{
+		name: name, datacenter: datacenter, cluster: cluster, endpoint: endpoint, key: key, snapshot: snapshot,
+	})
+}
+
+func lockBootstrapStage(ctx context.Context, tx pgx.Tx, user auth.User, preflight, manifest, version string) error {
+	var confirmed string
+	if err := tx.QueryRow(ctx, `SELECT s.version FROM node_preflights p JOIN node_bootstrap_stages s ON s.preflight_id=p.id
+		WHERE p.organization_id=$1 AND p.id=$2 AND s.manifest_id=$3 FOR UPDATE OF p`, user.OrganizationID, preflight, manifest).
+		Scan(&confirmed); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
 		}
-		if confirmed != snapshot.Version {
-			return ErrIdentity
+		return err
+	}
+	if confirmed != version {
+		return ErrIdentity
+	}
+	return nil
+}
+
+func (s *Service) registerObservedBootstrap(ctx context.Context, user auth.User, preflight, manifest string, entry enrollment) (*BootstrapEnrollment, error) {
+	var result *BootstrapEnrollment
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockBootstrapStage(ctx, tx, user, preflight, manifest, entry.snapshot.Version); err != nil {
+			return err
 		}
 		existing, err := readBootstrapEnrollment(ctx, tx, user.OrganizationID, preflight)
 		if err != nil {
 			return err
 		}
 		if existing != nil {
-			if !existing.Matches(receipt.ManifestID, name, datacenter, cluster) {
+			if !existing.Matches(manifest, entry.name, entry.datacenter, entry.cluster) {
 				return ErrBootstrapPlacement
 			}
 			result = existing
 			return nil
 		}
-		id, err := s.insertHost(ctx, tx, user, enrollment{name: name, datacenter: datacenter, cluster: cluster,
-			endpoint: endpoint, key: key, snapshot: snapshot})
+		pending, err := readBootstrapPending(ctx, tx, user.OrganizationID, preflight)
+		if err != nil {
+			return err
+		}
+		if pending != nil {
+			if !pending.Matches(manifest, entry.name, entry.datacenter, entry.cluster) || pending.Endpoint != entry.endpoint {
+				return ErrBootstrapPlacement
+			}
+			if pending.Kernel != entry.snapshot.Kernel {
+				return ErrBootstrapKernel
+			}
+		}
+		id, err := s.insertHost(ctx, tx, user, entry)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO node_bootstrap_enrollments (preflight_id,manifest_id,host_id) VALUES ($1,$2,$3)`,
-			preflight, receipt.ManifestID, id); err != nil {
+			preflight, manifest, id); err != nil {
 			return err
+		}
+		if pending != nil {
+			if _, err := tx.Exec(ctx, "DELETE FROM node_bootstrap_pending_enrollments WHERE preflight_id=$1", preflight); err != nil {
+				return err
+			}
 		}
 		result, err = readBootstrapEnrollment(ctx, tx, user.OrganizationID, preflight)
 		return err

@@ -69,7 +69,7 @@ type remoteAgentIdentity struct {
 
 // ActivateBootstrapAgent checks the staged release, prepares the native node
 // runtime, and starts the mTLS listener. Retries reuse the original credentials.
-func ActivateBootstrapAgent(ctx context.Context, manifestID, channel, id, address string, controller []byte, keys []ed25519.PublicKey) (BootstrapAgentReceipt, error) {
+func ActivateBootstrapAgent(ctx context.Context, manifestID, channel, id, address string, controller []byte, keys []ed25519.PublicKey, reboot BootstrapReboot) (BootstrapAgentReceipt, error) {
 	ip, err := netip.ParseAddr(address)
 	if os.Geteuid() != 0 || !bootstrapAgentID.MatchString(id) || err != nil || ip.Zone() != "" ||
 		!ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
@@ -93,6 +93,10 @@ func ActivateBootstrapAgent(ctx context.Context, manifestID, channel, id, addres
 		return BootstrapAgentReceipt{}, err
 	}
 	defer system.Close()
+	bootEntry, err := prepareBootstrapReboot(ctx, system, reboot)
+	if err != nil {
+		return BootstrapAgentReceipt{}, err
+	}
 	if err := checkExistingRemoteIdentity(system, identity); err != nil {
 		return BootstrapAgentReceipt{}, err
 	}
@@ -130,14 +134,20 @@ func ActivateBootstrapAgent(ctx context.Context, manifestID, channel, id, addres
 	if err := runActivationCommand(ctx, "/usr/bin/systemctl", "daemon-reload"); err != nil {
 		return BootstrapAgentReceipt{}, err
 	}
-	if err := runActivationCommand(ctx, "/usr/bin/systemctl", "enable", "--now", remoteAgentUnit); err != nil {
-		return BootstrapAgentReceipt{}, err
-	}
-	if err := runActivationCommand(ctx, "/usr/bin/systemctl", "is-active", "--quiet", remoteAgentUnit); err != nil {
-		return BootstrapAgentReceipt{}, err
+	if bootEntry != "" {
+		if err := runActivationCommand(ctx, "/usr/bin/systemctl", "enable", remoteAgentUnit); err != nil {
+			return BootstrapAgentReceipt{}, err
+		}
+	} else {
+		if err := runActivationCommand(ctx, "/usr/bin/systemctl", "enable", "--now", remoteAgentUnit); err != nil {
+			return BootstrapAgentReceipt{}, err
+		}
+		if err := runActivationCommand(ctx, "/usr/bin/systemctl", "is-active", "--quiet", remoteAgentUnit); err != nil {
+			return BootstrapAgentReceipt{}, err
+		}
 	}
 	return BootstrapAgentReceipt{AgentID: id, ManifestID: manifestID, Version: application.Version,
-		Endpoint: "https://" + listener, Token: token, Certificate: cert}, nil
+		Endpoint: "https://" + listener, Token: token, Certificate: cert, Kernel: reboot.Kernel, Reboot: bootEntry != ""}, nil
 }
 
 func requireAssignedAddress(wanted netip.Addr) error {

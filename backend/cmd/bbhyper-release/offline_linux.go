@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -154,6 +155,8 @@ func activateBootstrap(flags *flag.FlagSet, args []string) error {
 	address := flags.String("address", "", "Local management IP for the agent listener")
 	controller := flags.String("controller-certificate", "", "Pinned management TLS client certificate")
 	packedTrust := flags.String("trust-file", "", "Raw Ed25519 public keys provided by management")
+	kernel := flags.String("reboot-kernel", "", "Debian kernel selected in the approved installation receipt")
+	rebootApproved := flags.Bool("approve-reboot", false, "Permit a one-time GRUB boot after the management receipt handshake")
 	options := releaseTargetFlags(flags)
 	if err := parseFlags(flags, args); err != nil {
 		return err
@@ -180,9 +183,27 @@ func activateBootstrap(flags *flag.FlagSet, args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	result, err := update.ActivateBootstrapAgent(ctx, *manifest, options.channel, *node, *address, trust, keys)
+	encoder := json.NewEncoder(os.Stdout)
+	reboot := update.BootstrapReboot{Kernel: *kernel, Approved: *rebootApproved}
+	result, err := update.ActivateBootstrapAgent(ctx, *manifest, options.channel, *node, *address, trust, keys, reboot)
+	if errors.Is(err, update.ErrBootstrapRebootApproval) {
+		return encoder.Encode(update.BootstrapActivationSignal{Code: "reboot_approval_required"})
+	}
+	if errors.Is(err, update.ErrBootstrapBootloader) {
+		return encoder.Encode(update.BootstrapActivationSignal{Code: "reboot_bootloader"})
+	}
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(result)
+	if err := encoder.Encode(result); err != nil || !result.Reboot {
+		return err
+	}
+	ack, err := bufio.NewReaderSize(os.Stdin, 64).ReadSlice('\n')
+	if err != nil || string(ack) != update.BootstrapRebootSignal {
+		return errors.New("management did not confirm the stored enrollment receipt")
+	}
+	if err := update.ScheduleBootstrapReboot(ctx, result.Kernel); err != nil {
+		return err
+	}
+	return encoder.Encode(update.BootstrapActivationSignal{Code: "reboot_scheduled"})
 }

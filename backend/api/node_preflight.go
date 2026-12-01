@@ -40,6 +40,7 @@ type savedNodePreflight struct {
 	ID           string                         `json:"id"`
 	Stages       []nodeBootstrapStage           `json:"stages,omitempty"`
 	Enrollment   *inventory.BootstrapEnrollment `json:"enrollment,omitempty"`
+	Pending      *inventory.BootstrapPending    `json:"pendingEnrollment,omitempty"`
 	Dependencies []nodeDependencyInstallation   `json:"dependencies,omitempty"`
 	nodepreflight.Report
 }
@@ -139,6 +140,13 @@ func (s *Server) readNodePreflight(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				s.internalError(w, "read node bootstrap enrollment", err)
 				return
+			}
+			if result.Enrollment == nil {
+				result.Pending, err = s.inventory.BootstrapPending(r.Context(), user.OrganizationID, id)
+				if err != nil {
+					s.internalError(w, "read pending node bootstrap enrollment", err)
+					return
+				}
 			}
 		}
 		writeJSON(w, http.StatusOK, result)

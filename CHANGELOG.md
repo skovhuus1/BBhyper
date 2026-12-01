@@ -4,6 +4,8 @@
 
 ## 0.1.0-dev.83
 
+- Retter VM-opstart efter den første VM-sletning. Værten kontrollerer det private slettearkiv i tjenestens klargøring med de nødvendige rettigheder.
+
 - Opdaterer SSH-biblioteket til `golang.org/x/crypto` v0.59.0. Opdateringen retter to fejl, der kan låse SSH-forbindelsen under nodeklargøring (GO-2026-6354 og GO-2026-6355).
 
 - Denne prerelease omfatter også ændringerne fra udviklingsbygget `0.1.0-dev.82`.

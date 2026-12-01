@@ -50,7 +50,7 @@ func offlineNodeUpdate(flags *flag.FlagSet, args []string, recoverFiles bool) er
 }
 
 func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
-	var planID, channel string
+	var planID, channel, operation string
 	var replaceConfig bool
 	if flags.Name() == "schedule-node" || flags.Name() == "cancel-scheduled-node" {
 		flags.StringVar(&planID, "expect-plan", "", "Approved planId returned by plan-node")
@@ -58,6 +58,9 @@ func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
 	if flags.Name() == "schedule-node" {
 		flags.StringVar(&channel, "channel", "stable", "Release channel of the prepared transaction")
 		flags.BoolVar(&replaceConfig, "replace-config", false, "Allow every reviewed configuration change in the approved plan")
+	}
+	if flags.Name() == "run-boot-reboot" {
+		flags.StringVar(&operation, "operation", "", "Approved restart operation ID")
 	}
 	if err := parseFlags(flags, args); err != nil {
 		return err
@@ -75,6 +78,8 @@ func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
 		result, err = update.CancelBootNodeUpdate(planID)
 	case "apply-system-update":
 		return update.ApplyBootNodeUpdate(ctx)
+	case "run-boot-reboot":
+		return update.RunApprovedBootNodeReboot(ctx, operation)
 	case "control-boot-update":
 		var input update.BootNodeCommand
 		decoder := json.NewDecoder(io.LimitReader(os.Stdin, 4096))
@@ -90,6 +95,8 @@ func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
 			switch {
 			case errors.Is(operationErr, update.ErrBootUpdateChanged):
 				response.Code = "update_boot_changed"
+			case errors.Is(operationErr, update.ErrBootGuestsActive):
+				response.Code = "update_boot_workloads_active"
 			case errors.Is(operationErr, syscall.EWOULDBLOCK):
 				response.Code = "host_busy"
 			case errors.Is(operationErr, context.Canceled), errors.Is(operationErr, context.DeadlineExceeded):

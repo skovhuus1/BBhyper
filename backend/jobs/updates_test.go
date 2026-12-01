@@ -291,6 +291,36 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	if _, err := service.SubmitScheduleBootUpdate(ctx, actor, prepareID, scheduleID, update.ObserveBootNode(nil).Revision, true); err != nil {
 		t.Fatalf("replay of the completed job did not return its original result: %v", err)
 	}
+	rebootID := compute.NewID()
+	if _, err := service.SubmitRebootForUpdate(ctx, actor, host, rebootID, planID, current.Revision); !errors.Is(err, ErrConflict) {
+		t.Fatalf("an old agent was allowed to receive a restart request: %v", err)
+	}
+	mustExec(`UPDATE host_connections SET capabilities='{"bootUpdates":true,"bootReboot":true}' WHERE id=$1`, host)
+	if _, err := service.SubmitRebootForUpdate(ctx, outside, host, rebootID, planID, current.Revision); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another organization requested a restart: %v", err)
+	}
+	if _, err := service.SubmitRebootForUpdate(ctx, actor, host, rebootID, planID, current.Revision); err != nil {
+		t.Fatal(err)
+	}
+	control := service.controlBootUpdate
+	service.controlBootUpdate = func(_ context.Context, org, destination string, input update.BootNodeCommand) (update.BootNodeUpdate, error) {
+		if org != actor.OrganizationID || destination != host || input.Action != "reboot" || input.PlanID != planID || input.OperationID != rebootID {
+			t.Fatalf("restart was not bound to its approved host and plan: %+v", input)
+		}
+		return update.BootNodeUpdate{}, agent.VMError{Code: "update_boot_workloads_active"}
+	}
+	boot, lease, err = service.claim(ctx, BootUpdate)
+	must(err)
+	must(service.execute(ctx, boot, lease))
+	detail, err = service.Get(ctx, actor.OrganizationID, rebootID)
+	must(err)
+	if detail.Status != "failed" || detail.ErrorCode != "update_boot_workloads_active" || len(detail.Result) != 0 {
+		t.Fatalf("active workload rejection was not recorded: %+v", detail)
+	}
+	if _, err := service.ChangeBootUpdateJob(ctx, actor, rebootID, "retry"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a restart blocked by active workloads could retry without fresh approval: %v", err)
+	}
+	service.controlBootUpdate = control
 	cancelID := compute.NewID()
 	if _, err := service.SubmitCancelBootUpdate(ctx, outside, host, cancelID, planID, current.Revision); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign organization canceled a reservation: %v", err)
@@ -305,5 +335,23 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	must(err)
 	if detail.Status != "completed" || current.Update == nil || current.Update.State != "canceled" {
 		t.Fatalf("cancellation did not produce its result: %+v", detail)
+	}
+	mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now() WHERE id=$1`, host, current)
+	rescheduleID := compute.NewID()
+	_, err = service.SubmitScheduleBootUpdate(ctx, actor, prepareID, rescheduleID, current.Revision, true)
+	must(err)
+	service.controlBootUpdate = func(ctx context.Context, org, destination string, input update.BootNodeCommand) (update.BootNodeUpdate, error) {
+		_, err := control(ctx, org, destination, input)
+		must(err)
+		mustExec(`UPDATE host_connections SET boot_update=$2 WHERE id=$1`, host, current)
+		return update.BootNodeUpdate{}, context.DeadlineExceeded
+	}
+	boot, lease, err = service.claim(ctx, BootUpdate)
+	must(err)
+	must(service.execute(ctx, boot, lease))
+	detail, err = service.Get(ctx, actor.OrganizationID, rescheduleID)
+	must(err)
+	if detail.Status != "completed" || current.Update == nil || current.Update.State != "scheduled" {
+		t.Fatalf("an interrupted reply lost a confirmed host result: %+v", detail)
 	}
 }

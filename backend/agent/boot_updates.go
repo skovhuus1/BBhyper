@@ -26,6 +26,7 @@ func (r *UpdateReceiver) EnableBootUpdates(logger *slog.Logger) {
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
 		return
 	}
+	r.bootReboot = update.BootNodeRebootSupported()
 	r.bootControl = func(ctx context.Context, input update.BootNodeCommand) (update.BootNodeUpdate, error) {
 		data, _ := json.Marshal(input)
 		cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
@@ -45,7 +46,7 @@ func (r *UpdateReceiver) EnableBootUpdates(logger *slog.Logger) {
 		}
 		if response.Update == nil {
 			switch response.Code {
-			case "update_boot_changed", "host_busy", "update_boot_interrupted", "update_boot_rejected":
+			case "update_boot_changed", "host_busy", "update_boot_interrupted", "update_boot_rejected", "update_boot_workloads_active":
 				logger.Warn("node declined boot update control", "code", response.Code, "reason", stderr.String())
 				return update.BootNodeUpdate{}, VMError{response.Code}
 			}
@@ -58,6 +59,7 @@ func (r *UpdateReceiver) EnableBootUpdates(logger *slog.Logger) {
 }
 
 func (r *UpdateReceiver) BootUpdatesAvailable() bool { return r != nil && r.bootControl != nil }
+func (r *UpdateReceiver) BootRebootAvailable() bool  { return r.BootUpdatesAvailable() && r.bootReboot }
 
 func nodeBootUpdateHandler(agentID string, receiver *UpdateReceiver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +81,10 @@ func nodeBootUpdateHandler(agentID string, receiver *UpdateReceiver) http.Handle
 			return
 		}
 		if input.Action == "schedule" && input.Channel != receiver.policy.Channel {
+			writeVM(w, http.StatusConflict, VMError{"update_boot_rejected"})
+			return
+		}
+		if input.Action == "reboot" && !receiver.BootRebootAvailable() {
 			writeVM(w, http.StatusConflict, VMError{"update_boot_rejected"})
 			return
 		}
@@ -106,7 +112,7 @@ func nodeBootUpdateHandler(agentID string, receiver *UpdateReceiver) http.Handle
 			failure = VMError{"update_boot_interrupted"}
 		}
 		switch failure.Code {
-		case "update_boot_changed", "update_boot_rejected":
+		case "update_boot_changed", "update_boot_rejected", "update_boot_workloads_active":
 			writeVM(w, http.StatusConflict, failure)
 		default:
 			writeVM(w, http.StatusServiceUnavailable, failure)

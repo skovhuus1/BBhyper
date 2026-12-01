@@ -23,6 +23,7 @@ type Runtime struct {
 
 type Capabilities struct {
 	BootUpdates          bool                `json:"bootUpdates,omitempty"`
+	BootReboot           bool                `json:"bootReboot,omitempty"`
 	VMFinishInstallation bool                `json:"vmFinishInstallation,omitempty"`
 	UbuntuAutoinstall    bool                `json:"ubuntuAutoinstall,omitempty"`
 	CatalogVM            bool                `json:"catalogVM,omitempty"`
@@ -109,6 +110,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.UpdateBoot != nil && (!s.Capabilities.BootUpdates || !s.UpdateBoot.Valid()) {
+		return ErrProtocol
+	}
+	if s.Capabilities.BootReboot && !s.Capabilities.BootUpdates {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit || s.Capabilities.VMDelete) && !s.Capabilities.QEMU.Available {

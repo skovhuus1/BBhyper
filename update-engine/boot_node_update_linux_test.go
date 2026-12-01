@@ -22,6 +22,10 @@ func TestBootUpdateReplayCannotRearmAfterCancellation(t *testing.T) {
 	if err := saveBootUpdate(system, pending); err != nil {
 		t.Fatal(err)
 	}
+	observed, err := readBootNodeStatus(system)
+	if err != nil || observed == nil || observed.State != "not_scheduled" || operation.MatchesResult(*observed) {
+		t.Fatalf("an interrupted reservation matched a completed schedule: %+v, %v", observed, err)
+	}
 	if err := createBootUpdateTrigger(system); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +47,35 @@ func TestBootUpdateReplayCannotRearmAfterCancellation(t *testing.T) {
 	}
 	if _, exists, err := bootUpdateTrigger(system); err != nil || exists {
 		t.Fatalf("a reservation survived cancellation: %t, %v", exists, err)
+	}
+}
+
+func TestBootRebootGuardOwnership(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("restart guards require Linux root")
+	}
+	system := testNodeRoot(t)
+	if err := validateNodeParent(system, bootRebootGuard, true, false); err != nil {
+		t.Fatal(err)
+	}
+	const first = "8e4fff72-e72d-4ed8-b667-ab3931d92803"
+	const second = "611c4ce9-fdc0-4be8-8bc0-ccc17cb10a8f"
+	for range 2 {
+		if err := lockGuestStarts(system, first); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := lockGuestStarts(system, second); err == nil {
+		t.Fatal("an unrelated restart acquired the guest guard")
+	}
+	if err := releaseGuestStarts(system, second); err == nil {
+		t.Fatal("an unrelated restart removed the guest guard")
+	}
+	if err := releaseGuestStarts(system, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := system.Lstat(bootRebootGuard); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the restart left a guest guard in place: %v", err)
 	}
 }
 

@@ -27,6 +27,7 @@ func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/updates/preparations/{id}/{action}", s.changeNodePlan(true))
 	mux.HandleFunc("POST /api/v1/updates/preparations/{id}/schedule", s.submitBootSchedule)
 	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/cancel-scheduled", s.submitBootCancel)
+	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/reboot", s.submitBootReboot)
 	mux.HandleFunc("POST /api/v1/updates/boot-jobs/{id}/{action}", s.changeBootJob)
 }
 
@@ -107,6 +108,28 @@ func (s *Server) submitBootCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job, err := s.jobs.SubmitCancelBootUpdate(r.Context(), user, r.PathValue("id"), input.JobID, input.PlanID, input.Revision)
+	s.writeUpdateJob(w, job, err)
+}
+
+func (s *Server) submitBootReboot(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	var input struct {
+		JobID    string `json:"jobId"`
+		PlanID   string `json:"planId"`
+		Revision string `json:"revision"`
+		Approved bool   `json:"approved"`
+	}
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	if !input.Approved {
+		s.writeUpdateJob(w, jobs.Job{}, jobs.ErrInvalid)
+		return
+	}
+	job, err := s.jobs.SubmitRebootForUpdate(r.Context(), user, r.PathValue("id"), input.JobID, input.PlanID, input.Revision)
 	s.writeUpdateJob(w, job, err)
 }
 

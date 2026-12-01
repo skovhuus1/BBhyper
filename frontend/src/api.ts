@@ -351,13 +351,13 @@ export interface BootNodeUpdate {
   planId: string;
   channel: UpdateChannel;
   version: string;
-  state: "scheduled" | "installed" | "failed" | "recovery_required" | "canceled" | "not_scheduled";
+  state: "scheduled" | "rebooting" | "reboot_failed" | "installed" | "failed" | "recovery_required" | "canceled" | "not_scheduled";
   error?: string;
 }
 
 export interface BootUpdateJob extends JobBase {
   kind: "update.boot";
-  request: { action: "schedule" | "cancel"; planId: string; revision: string; sourceJobId?: string; replaceConfig?: boolean };
+  request: { action: "schedule" | "cancel" | "reboot"; planId: string; revision: string; sourceJobId?: string; replaceConfig?: boolean };
   result?: BootNodeUpdate;
 }
 
@@ -365,6 +365,7 @@ export interface HostBootUpdate {
   hostId: string;
   host: string;
   ready: boolean;
+  canReboot: boolean;
   observedAt: string;
   boot: { revision: string; update: BootNodeUpdate | null };
 }

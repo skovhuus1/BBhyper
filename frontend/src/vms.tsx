@@ -332,8 +332,16 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "update.deliver") return t("Send opdateringspakke", "Send update package");
   if (job.kind === "update.plan") return t("Forhåndsvis nodeopdatering", "Preview node update");
   if (job.kind === "update.prepare") return t("Klargør nodeopdatering", "Prepare node update");
-  if (job.kind === "update.boot") return job.request.action === "schedule" ? t("Planlæg opdatering ved genstart", "Schedule update on reboot") : t("Annullér planlagt opdatering", "Cancel scheduled update");
+  if (job.kind === "update.boot") return bootActionName(job.request.action, t);
   return t("VM-oprettelse", "VM creation");
+}
+
+export function bootActionName(action: "schedule" | "cancel" | "reboot", t: Translate) {
+  switch (action) {
+    case "schedule": return t("Planlæg opdatering ved genstart", "Schedule update on reboot");
+    case "cancel": return t("Annullér planlagt opdatering", "Cancel scheduled update");
+    case "reboot": return t("Genstart og installér", "Reboot and install");
+  }
 }
 
 function portGroupJob(job: Job): job is PortGroupJob {
@@ -495,7 +503,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         {detail.kind === "update.boot" && <dl className="properties">
           <dt>{t("Node", "Node")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd>
           <dt>{t("Plan-id", "Plan ID")}</dt><dd className="mono digest">{detail.request.planId}</dd>
-          {detail.result && <><dt>{t("Version", "Version")}</dt><dd>{detail.result.version}</dd></>}
+          {detail.status === "completed" && detail.result?.version && <><dt>{t("Version", "Version")}</dt><dd>{detail.result.version}</dd></>}
         </dl>}
         {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
           detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">

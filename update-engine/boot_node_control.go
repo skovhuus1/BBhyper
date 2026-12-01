@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-var ErrBootUpdateChanged = errors.New("the host update reservation changed before this request was applied")
+var (
+	ErrBootUpdateChanged = errors.New("the host update reservation changed before this request was applied")
+	ErrBootGuestsActive  = errors.New("active or pending guest workloads prevent restarting this host")
+)
 
 type BootNodeUpdate struct {
 	PlanID        string `json:"planId"`
@@ -27,7 +30,7 @@ func (u BootNodeUpdate) Valid() bool {
 		return false
 	}
 	switch u.State {
-	case "scheduled", "installed", "failed", "recovery_required", "canceled", "not_scheduled":
+	case "scheduled", "rebooting", "reboot_failed", "installed", "failed", "recovery_required", "canceled", "not_scheduled":
 		return true
 	}
 	return false
@@ -69,13 +72,18 @@ func (c BootNodeCommand) Valid() bool {
 		return false
 	}
 	return (c.Action == "schedule" && ValidChannel(c.Channel)) ||
-		(c.Action == "cancel" && c.Channel == "" && !c.ReplaceConfig)
+		((c.Action == "cancel" || c.Action == "reboot") && c.Channel == "" && !c.ReplaceConfig)
 }
 
 func (c BootNodeCommand) MatchesResult(u BootNodeUpdate) bool {
-	return u.Valid() && u.PlanID == c.PlanID && u.OperationID == c.OperationID &&
+	return u.Valid() && u.State != "not_scheduled" && u.PlanID == c.PlanID && u.OperationID == c.OperationID &&
 		((c.Action == "schedule" && u.Channel == c.Channel && u.ReplaceConfig == c.ReplaceConfig) ||
-			(c.Action == "cancel" && u.State == "canceled"))
+			(c.Action == "cancel" && u.State == "canceled") ||
+			(c.Action == "reboot" && u.State != "scheduled" && u.State != "canceled"))
+}
+
+func (u BootNodeUpdate) CanRestart() bool {
+	return u.State == "scheduled" || u.State == "reboot_failed"
 }
 
 func validBootID(id string) bool {

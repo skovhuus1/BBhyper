@@ -145,9 +145,15 @@ Gennemgå planen, og vælg **Godkend og klargør plan**. Noden genberegner plan-
 
 Åbn **Opdateringer → Nodeplaner** som superadministrator. Vælg **Planlæg til næste genstart** ved en færdig klargøring på en vært, der rapporterer understøttelse af opstartsopdateringer. Gennemgå eventuelle lokale konfigurationsfiler og godkend deres udskiftning i samme dialog, før du reserverer opstarten.
 
-**Opstartopgaver** viser, om værten har bekræftet handlingen. Under **Værternes opstartopdateringer** kan du se seneste observation og annullere en reservation, der afventer genstart. Selve genstarten startes af administratoren efter stop eller evakuering af aktive gæster. En ny værtsobservation kan blive nødvendig, hvis status er ændret siden godkendelsen.
+**Opstartopgaver** viser, om værten har bekræftet handlingen. Under **Værternes opstartopdateringer** kan du se seneste observation og annullere en reservation, der afventer genstart. En ny værtsobservation kan blive nødvendig, hvis status er ændret siden godkendelsen.
 
 Værten skal have en BBHyper-agent med opstartsstyring, systemd og de offentlige signeringsnøgler i `/etc/bbhyper/update-keys`. Under genstart viser panelet seneste bekræftede observation med dens tidspunkt.
+
+### Godkend genstart fra webpanelet
+
+Stop eller evakuér aktive gæster i vedligeholdelsesvinduet. Vælg **Opdateringer → Værternes opstartopdateringer → Genstart og installér** ved den valgte vært, og vælg derefter **Bekræft genstart af vært**. Handlingen vises, når værten rapporterer understøttelse af genstart med gæstespærring.
+
+Værten kontrollerer aktive QEMU- og LXC-processer samt igangværende eller aktive gæsteenheder i systemd. En afvisning på grund af gæster vises i **Opstartopgaver** og kræver en ny godkendelse, når gæsterne er stoppet eller flyttet. Under en godkendt genstart spærrer værten for nye gæstestarter i BBHypers VM- og containerenheder. Efter opstart viser panelet versionen og installationskvitteringen. [Systemd-job](https://www.freedesktop.org/software/systemd/man/257/systemctl.html#list-jobs)
 
 ### Bekræft den installerede version
 

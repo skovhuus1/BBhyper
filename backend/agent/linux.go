@@ -25,6 +25,7 @@ type Linux struct {
 	Version       string
 	UpdateInstall *update.NodeInstallReceipt
 	BootUpdates   bool
+	BootReboot    bool
 }
 
 type observations struct {
@@ -68,6 +69,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	if l.BootUpdates {
 		result.Capabilities.BootUpdates = true
+		result.Capabilities.BootReboot = l.BootReboot
 		if scheduled, err := update.BootNodeUpdateStatus(); err == nil {
 			observation := update.ObserveBootNode(scheduled)
 			result.UpdateBoot = &observation

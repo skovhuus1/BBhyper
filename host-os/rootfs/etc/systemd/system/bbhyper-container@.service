@@ -1,6 +1,7 @@
 [Unit]
 Description=BBHyper LXC container %i
 AssertPathExists=/var/lib/bbhyper-lxc/%i/config
+AssertPathExists=!/run/bbh-update-reboot
 After=local-fs.target
 
 [Service]

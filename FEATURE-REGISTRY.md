@@ -709,7 +709,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Distribution, klargøring, gendannelse, planlægning og annullering via web samt installation og kvittering efter genstart er afprøvet på én Debian 13-node. Styret genstart, evakuering og klyngeudrulning afventer.
+- Test — Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Evakuering og klyngeudrulning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator
@@ -726,6 +726,8 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — En isoleret Debian 13-VM installerede en signeret testpakke på en separat, slukket nodes systemdisk. Efter opstart leverede nodens agent den samme kvittering og den kørende kernel over mTLS. En separat PostgreSQL 17-prøve gemte første observation én gang og afgrænsede den til værtsorganisationen.
 - Verifikationsbevis — En isoleret Debian 13-node afviste en ændring efter godkendelsen under systemds opdateringsopstart og vendte tilbage til den gamle version. Efter gendannelse af de godkendte filer installerede samme node den signerede plan på sin egen systemdisk, genstartede til normal drift og meldte den nye version og kvittering over mTLS.
 - Verifikationsbevis — Chrome og PostgreSQL 17 planlagde og annullerede en signeret værtsopdatering over mTLS på en isoleret Debian 13-vært. Panelet krævede konfigurationsgodkendelse, og API'et afviste manglende CSRF og en forældet reservation. Efter ny reservation og genstart viste panelet den installerede version og den bekræftede kvittering for samme værtsplan og manifest.
+- Verifikationsbevis — En isoleret Debian 13-vært med en aktiv QEMU-gæst afviste godkendt genstart over mTLS og beholdt opdateringsreservationen og boot-id. Chrome viste den gemte fejl fra PostgreSQL, og API’et afviste genforsøg uden en ny godkendelse.
+- Verifikationsbevis — Chrome godkendte genstart af en enkelt Debian 13-vært. Systemd installerede den signerede testpakke og vendte tilbage til normal drift. Chrome viste den installerede version og kvitteringen for samme vært, job, plan og manifest. Gentagelse af job-id gav samme resultat.
 
 **Acceptkriterier**
 

@@ -116,7 +116,7 @@ func run(args []string) error {
 		return nodeUpdate(flags, args[1:], args[0] == "prepare-node")
 	case "install-node", "recover-node":
 		return offlineNodeUpdate(flags, args[1:], args[0] == "recover-node")
-	case "schedule-node", "scheduled-node", "cancel-scheduled-node", "apply-system-update", "control-boot-update":
+	case "schedule-node", "scheduled-node", "cancel-scheduled-node", "apply-system-update", "control-boot-update", "run-boot-reboot":
 		return bootNodeUpdateCommand(flags, args[1:])
 	case "check", "fetch":
 		return gitHubUpdate(flags, args[1:], args[0] == "fetch")

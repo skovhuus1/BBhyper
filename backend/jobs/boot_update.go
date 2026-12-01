@@ -57,14 +57,21 @@ func (s *Service) SubmitScheduleBootUpdate(ctx context.Context, actor auth.User,
 }
 
 func (s *Service) SubmitCancelBootUpdate(ctx context.Context, actor auth.User, hostID, id, planID, revision string) (Job, error) {
-	command := update.BootNodeCommand{Action: "cancel", PlanID: planID, Revision: revision, OperationID: id}
+	return s.changeHostBootUpdate(ctx, actor, hostID, update.BootNodeCommand{Action: "cancel", PlanID: planID, Revision: revision, OperationID: id})
+}
+
+func (s *Service) SubmitRebootForUpdate(ctx context.Context, actor auth.User, hostID, id, planID, revision string) (Job, error) {
+	return s.changeHostBootUpdate(ctx, actor, hostID, update.BootNodeCommand{Action: "reboot", PlanID: planID, Revision: revision, OperationID: id})
+}
+
+func (s *Service) changeHostBootUpdate(ctx context.Context, actor auth.User, hostID string, command update.BootNodeCommand) (Job, error) {
 	if !agent.ValidID(hostID) || !command.Valid() {
 		return Job{}, ErrInvalid
 	}
 	var result Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
-		result, err = enqueueBootUpdate(ctx, tx, actor, hostID, id, BootUpdateRequest{BootNodeCommand: command})
+		result, err = enqueueBootUpdate(ctx, tx, actor, hostID, command.OperationID, BootUpdateRequest{BootNodeCommand: command})
 		return err
 	})
 	return result, err
@@ -79,9 +86,10 @@ func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, 
 		return job, err
 	}
 	var current update.BootNodeObservation
-	err = tx.QueryRow(ctx, `SELECT boot_update FROM host_connections WHERE id=$1 AND organization_id=$2
+	var canReboot bool
+	err = tx.QueryRow(ctx, `SELECT boot_update,capabilities @> '{"bootReboot":true}'::jsonb FROM host_connections WHERE id=$1 AND organization_id=$2
 		AND status='reachable' AND capabilities @> '{"bootUpdates":true}'::jsonb AND boot_update IS NOT NULL
-		AND boot_update_seen_at>now()-interval '2 minutes'`, hostID, actor.OrganizationID).Scan(&current)
+		AND boot_update_seen_at>now()-interval '2 minutes'`, hostID, actor.OrganizationID).Scan(&current, &canReboot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrConflict
 	}
@@ -91,11 +99,11 @@ func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, 
 	if !current.Valid() || current.Revision != request.Revision {
 		return Job{}, ErrConflict
 	}
-	if request.Action == "cancel" {
-		if current.Update == nil || current.Update.State != "scheduled" || current.Update.PlanID != request.PlanID {
+	if request.Action == "cancel" || request.Action == "reboot" {
+		if current.Update == nil || !current.Update.CanRestart() || current.Update.PlanID != request.PlanID || (request.Action == "reboot" && !canReboot) {
 			return Job{}, ErrConflict
 		}
-	} else if current.Update != nil && current.Update.State == "scheduled" {
+	} else if current.Update != nil && (current.Update.CanRestart() || current.Update.State == "rebooting") {
 		return Job{}, ErrConflict
 	}
 	return job, nil
@@ -113,11 +121,36 @@ func (s *Service) runBootUpdate(ctx context.Context, job Job, lease string) (any
 	if json.Unmarshal(job.Request, &request) != nil || !request.Valid() || request.OperationID != job.ID {
 		return nil, ErrInvalid
 	}
+	if job.Attempts > 1 {
+		if receipt, ok := s.observedBootResult(ctx, job, request.BootNodeCommand); ok {
+			return receipt, nil
+		}
+	}
 	work, stop := context.WithTimeout(ctx, agent.UpdateDeliveryTimeout+time.Minute)
 	defer stop()
 	heartbeat := s.maintainLease(work, stop, job.ID, lease)
 	result, err := s.controlBootUpdate(work, job.OrganizationID, job.HostID, request.BootNodeCommand)
 	stop()
 	<-heartbeat
-	return result, err
+	if err != nil {
+		if _, retry := updateDeliveryFailure(err); retry {
+			if receipt, ok := s.observedBootResult(ctx, job, request.BootNodeCommand); ok {
+				return receipt, nil
+			}
+		}
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *Service) observedBootResult(ctx context.Context, job Job, command update.BootNodeCommand) (update.BootNodeUpdate, bool) {
+	read, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var observation update.BootNodeObservation
+	if err := s.db.QueryRow(read, `SELECT boot_update FROM host_connections
+		WHERE id=$1 AND organization_id=$2 AND boot_update IS NOT NULL`, job.HostID, job.OrganizationID).Scan(&observation); err != nil ||
+		!observation.Valid() || observation.Update == nil || !command.MatchesResult(*observation.Update) {
+		return update.BootNodeUpdate{}, false
+	}
+	return *observation.Update, true
 }

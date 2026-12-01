@@ -23,6 +23,7 @@ type UpdateReceiver struct {
 	paths       UpdateNodePaths
 	slot        chan struct{}
 	bootControl func(context.Context, update.BootNodeCommand) (update.BootNodeUpdate, error)
+	bootReboot  bool
 }
 
 type UpdateNodePaths struct {

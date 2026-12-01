@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
-import { stateText } from "./vms";
+import { bootActionName, stateText } from "./vms";
 
 const channels: Record<UpdateChannel, [string, string]> = {
   stable: ["Stabil", "Stable"],
@@ -15,6 +15,8 @@ function isPending(job: UpdateJob | NodeUpdateJob | BootUpdateJob) {
 
 const bootLabels: Record<BootNodeUpdate["state"], [string, string]> = {
   scheduled: ["Afventer genstart", "Waiting for reboot"],
+  rebooting: ["Genstart iværksat", "Reboot requested"],
+  reboot_failed: ["Genstart fejlede", "Reboot failed"],
   installed: ["Installeret", "Installed"],
   failed: ["Installation fejlede", "Installation failed"],
   recovery_required: ["Kræver gendannelse", "Recovery required"],
@@ -42,6 +44,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   const deliveryRequest = useRef<{ key: string; jobId: string } | null>(null);
   const planRequests = useRef(new Map<string, string>());
   const [approval, setApproval] = useState<{ jobId: string; revision: string; config: boolean } | null>(null);
+  const [restartApproval, setRestartApproval] = useState<{ hostId: string; revision: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -135,7 +138,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
     if (await change(path, { jobId })) planRequests.current.delete(path);
   }
 
-  async function submitBootAction(path: string, input: { revision: string; replaceConfig?: boolean; planId?: string }) {
+  async function submitBootAction(path: string, input: { revision: string; replaceConfig?: boolean; planId?: string; approved?: boolean }) {
     const key = `${path}/${input.revision}/${input.planId ?? ""}/${input.replaceConfig ?? false}`;
     let jobId = planRequests.current.get(key);
     if (!jobId) {
@@ -145,6 +148,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
     if (await change(path, { ...input, jobId })) {
       planRequests.current.delete(key);
       setApproval(null);
+      setRestartApproval(null);
     }
   }
 
@@ -280,7 +284,8 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
             const path = `/updates/${preparing ? "preparations" : "plans"}/${job.id}`;
             const observation = bootHosts.get(job.hostId);
             const reservation = observation?.boot.update;
-            const canSchedule = observation?.ready && !pendingBootHosts.has(job.hostId) && reservation?.state !== "scheduled" &&
+            const canSchedule = observation?.ready && !pendingBootHosts.has(job.hostId) &&
+              (!reservation || !["scheduled", "rebooting", "reboot_failed"].includes(reservation.state)) &&
               !(reservation?.state === "installed" && reservation.planId === result?.planId);
             return <tr key={job.id}>
               <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
@@ -333,13 +338,29 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
           <tbody>{snapshot.bootHosts.flatMap(host => {
             const update = host.boot.update;
             if (!update) return [];
+            const pending = update.state === "scheduled" || update.state === "reboot_failed";
+            const blocked = !!busy || pendingBootHosts.has(host.hostId);
+            const approving = restartApproval?.hostId === host.hostId;
             return [<tr key={host.hostId}>
               <td>{host.host}</td><td>{update.version}</td>
               <td>{t(...bootLabels[update.state])}{update.error && <small className="update-job-error">{update.error}</small>}</td>
               <td><time dateTime={host.observedAt}>{new Date(host.observedAt).toLocaleString(locale)}</time></td>
-              <td>{update.state === "scheduled" && host.ready && <button type="button" className="secondary" disabled={!!busy || pendingBootHosts.has(host.hostId)}
-                onClick={() => void submitBootAction(`/updates/hosts/${host.hostId}/cancel-scheduled`, { revision: host.boot.revision, planId: update.planId })}>
-                {t("Annullér planlagt opdatering", "Cancel scheduled update")}</button>}</td>
+              <td>{pending && host.ready && <div className="update-controls">
+                {host.canReboot && !approving && <button type="button" className="primary" disabled={blocked}
+                  onClick={() => setRestartApproval({ hostId: host.hostId, revision: host.boot.revision })}>{bootActionName("reboot", t)}</button>}
+                <button type="button" className="secondary" disabled={blocked}
+                  onClick={() => void submitBootAction(`/updates/hosts/${host.hostId}/cancel-scheduled`, { revision: host.boot.revision, planId: update.planId })}>
+                  {bootActionName("cancel", t)}</button>
+                {host.canReboot && approving && <div className="update-panel">
+                  <p>{t("Godkend genstart nu, når aktive gæster er stoppet eller flyttet.", "Approve an immediate reboot once active guests have been stopped or moved.")}</p>
+                  <div className="update-controls">
+                    <button type="button" className="primary" disabled={blocked || restartApproval.revision !== host.boot.revision}
+                      onClick={() => void submitBootAction(`/updates/hosts/${host.hostId}/reboot`, { approved: true,
+                        revision: restartApproval.revision, planId: update.planId })}>{t("Bekræft genstart af vært", "Confirm host reboot")}</button>
+                    <button type="button" className="secondary" onClick={() => setRestartApproval(null)}>{t("Luk", "Close")}</button>
+                  </div>
+                </div>}
+              </div>}</td>
             </tr>];
           })}</tbody>
         </table></div>
@@ -353,14 +374,15 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
             const path = `/updates/boot-jobs/${job.id}`;
             return <tr key={job.id}>
               <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
-              <td>{job.request.action === "schedule" ? t("Planlæg opdatering", "Schedule update") : t("Annullér reservation", "Cancel reservation")}</td>
-              <td>{stateText(job.status, t)}{job.result && <small className="update-job-error">{t(...bootLabels[job.result.state])}</small>}
+              <td>{bootActionName(job.request.action, t)}</td>
+              <td>{stateText(job.status, t)}{job.status === "completed" && job.result && bootLabels[job.result.state] &&
+                <small className="update-job-error">{t(...bootLabels[job.result.state])}</small>}
                 {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
               <td><div className="update-controls">
                 {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
                 {isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
                   {t("Annullér opgave", "Cancel job")}</button>}
-                {["failed", "recovery_required", "canceled"].includes(job.status) && job.errorCode !== "update_boot_changed" &&
+                {["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active"].includes(job.errorCode ?? "") &&
                   <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/retry")}>
                     {t("Prøv igen", "Retry")}</button>}
               </div></td>

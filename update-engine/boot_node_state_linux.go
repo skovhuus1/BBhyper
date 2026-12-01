@@ -50,7 +50,7 @@ func BootNodeUpdateStatus() (*BootNodeUpdate, error) {
 
 func readBootNodeStatus(system *os.Root) (*BootNodeUpdate, error) {
 	request, err := readBootUpdate(system)
-	if err != nil || request == nil || request.State != "scheduled" {
+	if err != nil || request == nil || (!request.CanRestart() && request.State != "rebooting") {
 		return request, err
 	}
 	owned, _, err := bootUpdateTrigger(system)
@@ -94,7 +94,7 @@ func cancelBootNodeUpdate(system *os.Root, planID, operationID string) (BootNode
 	if err != nil {
 		return BootNodeUpdate{}, err
 	}
-	if request == nil || request.PlanID != planID || (request.State != "scheduled" && request.State != "canceled") {
+	if request == nil || request.PlanID != planID || (!request.CanRestart() && request.State != "canceled") {
 		return BootNodeUpdate{}, errors.New("the approved plan has no scheduled boot update")
 	}
 	owned, exists, err := bootUpdateTrigger(system)
@@ -117,6 +117,7 @@ func cancelBootNodeUpdate(system *os.Root, planID, operationID string) (BootNode
 		return BootNodeUpdate{}, err
 	}
 	request.State = "canceled"
+	request.Error = ""
 	request.OperationID = operationID
 	return *request, saveBootUpdate(system, *request)
 }

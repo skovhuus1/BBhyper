@@ -1,5 +1,6 @@
 [Unit]
 Description=BBHyper LXC operation %i
+AssertPathExists=!/run/bbh-update-reboot
 After=local-fs.target
 
 [Service]

@@ -74,6 +74,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	}
 	receiver := configuredUpdates(logger)
 	provider.BootUpdates = receiver.BootUpdatesAvailable()
+	provider.BootReboot = receiver.BootRebootAvailable()
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
 		media.NewDownloader(compute.MediaDir), provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,

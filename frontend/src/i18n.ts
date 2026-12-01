@@ -84,6 +84,7 @@ export function errorText(error: unknown, t: Translate) {
     case "update_boot_changed": return t("Værtens opstartsplan er ændret. Gennemgå den aktuelle status, før du godkender igen.", "The host boot reservation changed. Review the current status before approving again.");
     case "update_boot_rejected": return t("Værten afviste opstartsplanen. Kontrollér kanal, godkendt konfiguration og værtens systemlog.", "The host declined the boot reservation. Check the channel, approved configuration and host journal.");
     case "update_boot_interrupted": return t("Svaret fra værten blev afbrudt. Se værtens senest bekræftede status.", "The reply from the host was interrupted. Check the last confirmed host status.");
+    case "update_boot_workloads_active": return t("Værten har gæster eller ventende gæsteopgaver. Stop eller flyt dem, før du godkender en ny genstart.", "The host has guests or pending guest operations. Stop or move them before approving another reboot.");
     case "invalid_notification_settings": return t("Kontrollér alarmvisningen, vedligeholdelsesperioden eller kanalens indstillinger.", "Check the alert view, maintenance period or channel settings.");
     case "notification_not_found": return t("Alarmen eller indstillingen blev ikke fundet.", "The alert or setting was not found.");
     case "notification_name_in_use": return t("Der findes allerede en kanal med det navn.", "A channel already uses this name.");

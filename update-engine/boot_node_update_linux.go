@@ -46,14 +46,20 @@ func controlBootNodeUpdate(ctx context.Context, system *os.Root, input BootNodeC
 		if !input.MatchesResult(*current) {
 			return BootNodeUpdate{}, ErrBootUpdateChanged
 		}
+		if input.Action == "reboot" && current.State == "rebooting" {
+			return queueBootUpdateReboot(ctx, system, *current, input.OperationID)
+		}
 		return *current, nil
 	}
 	if ObserveBootNode(current).Revision != input.Revision {
 		return BootNodeUpdate{}, ErrBootUpdateChanged
 	}
-	if input.Action == "cancel" {
-		if current == nil || current.PlanID != input.PlanID || current.State != "scheduled" {
+	if input.Action == "cancel" || input.Action == "reboot" {
+		if current == nil || current.PlanID != input.PlanID || !current.CanRestart() {
 			return BootNodeUpdate{}, ErrBootUpdateChanged
+		}
+		if input.Action == "reboot" {
+			return queueBootUpdateReboot(ctx, system, *current, input.OperationID)
 		}
 		return cancelBootNodeUpdate(system, input.PlanID, input.OperationID)
 	}
@@ -166,7 +172,7 @@ func ApplyBootNodeUpdate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if request == nil || request.State != "scheduled" {
+	if request == nil || (!request.CanRestart() && request.State != "rebooting") {
 		return errors.New("there is no approved BBHyper update for this boot")
 	}
 	if err := requireSystemUpdateBoot(ctx, request.ScheduledBoot); err != nil {
@@ -178,6 +184,7 @@ func ApplyBootNodeUpdate(ctx context.Context) error {
 			request.PlanID, request.Channel, keys, request.ReplaceConfig, false)
 	}
 	request.State = "installed"
+	request.Error = ""
 	if applyErr != nil {
 		request.State = "failed"
 		request.Error = applyErr.Error()

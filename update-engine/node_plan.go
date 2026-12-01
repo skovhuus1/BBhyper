@@ -86,18 +86,26 @@ func planNodeUpdate(ctx context.Context, source, system *os.Root, channel string
 		return NodeUpdatePlan{}, fmt.Errorf("inspect update package: %w", err)
 	}
 	plan := NodeUpdatePlan{ID: release.id(), Manifest: release.manifest, InstalledVersion: installed, Files: files}
-	data, err := json.Marshal(plan)
+	plan.PlanID, err = nodePlanID(plan)
 	if err != nil {
 		return NodeUpdatePlan{}, err
 	}
-	hash := sha256.Sum256(data)
-	plan.PlanID = hex.EncodeToString(hash[:])
 	if stage != nil {
 		if err := saveNodeRelease(ctx, stage, release, archive); err != nil {
 			return NodeUpdatePlan{}, err
 		}
 	}
 	return plan, nil
+}
+
+func nodePlanID(plan NodeUpdatePlan) (string, error) {
+	plan.PlanID = ""
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(data)
+	return hex.EncodeToString(hash[:]), nil
 }
 
 func readNodeVersion(system *os.Root, manifest Manifest) (string, error) {
@@ -211,6 +219,9 @@ func inspectNodeArchive(ctx context.Context, archive io.Reader, system *os.Root,
 		}
 		entries[name] = directory
 		if directory {
+			if system == nil {
+				continue
+			}
 			info, err := system.Lstat(name)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return nil, err
@@ -311,7 +322,7 @@ func nodeFileType(name string) (mode int64, localConfig bool, allowed bool) {
 }
 
 func inspectNodeFile(ctx context.Context, content io.Reader, system *os.Root, name, target string, header *tar.Header, stage *os.Root, backupLimit int64) (NodeUpdateFile, error) {
-	mode, localConfig, _ := nodeFileType(name)
+	mode, _, _ := nodeFileType(name)
 	if name == versionPath {
 		if header.Size > 256 {
 			return NodeUpdateFile{}, errors.New("package version record is too large")
@@ -330,22 +341,30 @@ func inspectNodeFile(ctx context.Context, content io.Reader, system *os.Root, na
 		return NodeUpdateFile{}, fmt.Errorf("read package file %q: %w", name, err)
 	}
 	result := NodeUpdateFile{Path: name, Size: header.Size, SHA256: checksum, Mode: os.FileMode(mode), Action: "add"}
+	if system == nil {
+		return result, nil
+	}
 	before, err := inspectInstalledFile(ctx, system, name, stage, backupLimit)
 	if err != nil {
 		return NodeUpdateFile{}, err
 	}
 	result.Before = before
-	if before == nil {
-		return result, nil
-	}
-	result.Action = "replace"
-	if localConfig {
-		result.Action = "review-config"
-	}
-	if before.SHA256 == result.SHA256 && (runtime.GOOS == "windows" || (before.Mode == result.Mode && before.UID == 0 && before.GID == 0)) {
-		result.Action = "keep"
-	}
+	result.Action = nodeFileAction(result)
 	return result, nil
+}
+
+func nodeFileAction(file NodeUpdateFile) string {
+	before := file.Before
+	if before == nil {
+		return "add"
+	}
+	if before.SHA256 == file.SHA256 && (runtime.GOOS == "windows" || (before.Mode == file.Mode && before.UID == 0 && before.GID == 0)) {
+		return "keep"
+	}
+	if _, localConfig, _ := nodeFileType(file.Path); localConfig {
+		return "review-config"
+	}
+	return "replace"
 }
 
 func inspectInstalledFile(ctx context.Context, root *os.Root, name string, stage *os.Root, maxSize int64) (*NodeFileState, error) {

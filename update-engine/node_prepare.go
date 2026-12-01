@@ -154,14 +154,7 @@ func saveNodeRelease(ctx context.Context, stage *os.Root, release signedUpdate, 
 }
 
 func reusePreparedNode(ctx context.Context, store *os.Root, plan NodeUpdatePlan, keys []ed25519.PublicKey) (PreparedNodeUpdate, error) {
-	info, err := store.Lstat(plan.PlanID)
-	if err != nil {
-		return PreparedNodeUpdate{}, err
-	}
-	if !privateNodeDirectory(info) {
-		return PreparedNodeUpdate{}, errors.New("existing node transaction is not a private directory")
-	}
-	stage, err := store.OpenRoot(plan.PlanID)
+	stage, err := openPreparedNode(store, plan.PlanID)
 	if err != nil {
 		return PreparedNodeUpdate{}, err
 	}
@@ -184,26 +177,53 @@ func reusePreparedNode(ctx context.Context, store *os.Root, plan NodeUpdatePlan,
 	if err := verifyNodeSnapshot(ctx, stage, Package, release.packageAsset().Size, release.packageAsset().SHA256); err != nil {
 		return PreparedNodeUpdate{}, err
 	}
-	for _, dir := range []string{"before", "after"} {
-		info, err := stage.Lstat(dir)
-		if err != nil || !privateNodeDirectory(info) {
-			return PreparedNodeUpdate{}, fmt.Errorf("existing node transaction has an invalid %s directory", dir)
-		}
-	}
-	for _, file := range plan.Files {
-		if err := verifyNodeSnapshot(ctx, stage, nodeSnapshotPath("after", file.Path), file.Size, file.SHA256); err != nil {
-			return PreparedNodeUpdate{}, err
-		}
-		if file.Before != nil {
-			if err := verifyNodeSnapshot(ctx, stage, nodeSnapshotPath("before", file.Path), file.Before.Size, file.Before.SHA256); err != nil {
-				return PreparedNodeUpdate{}, err
-			}
-		}
+	if err := verifyPreparedSnapshots(ctx, stage, plan); err != nil {
+		return PreparedNodeUpdate{}, err
 	}
 	if err := syncDirectory(store); err != nil {
 		return PreparedNodeUpdate{}, err
 	}
 	return PreparedNodeUpdate{Plan: plan, Reused: true}, nil
+}
+
+func openPreparedNode(store *os.Root, planID string) (*os.Root, error) {
+	info, err := store.Lstat(planID)
+	if err != nil {
+		return nil, err
+	}
+	if !privateNodeDirectory(info) {
+		return nil, errors.New("existing node transaction is not a private directory")
+	}
+	stage, err := store.OpenRoot(planID)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := stage.Stat(".")
+	if err != nil || !os.SameFile(info, opened) || !privateNodeDirectory(opened) {
+		stage.Close()
+		return nil, errors.New("prepared update directory changed while opening")
+	}
+	return stage, nil
+}
+
+func verifyPreparedSnapshots(ctx context.Context, stage *os.Root, plan NodeUpdatePlan) error {
+	for _, dir := range []string{"before", "after"} {
+		info, err := stage.Lstat(dir)
+		if err != nil || !privateNodeDirectory(info) {
+			return fmt.Errorf("existing node transaction has an invalid %s directory", dir)
+		}
+	}
+	for _, file := range plan.Files {
+		if err := verifyNodeSnapshot(ctx, stage, nodeSnapshotPath("after", file.Path), file.Size, file.SHA256); err != nil {
+			return err
+		}
+		if file.Before != nil {
+			if err := verifyNodeSnapshot(ctx, stage, nodeSnapshotPath("before", file.Path), file.Before.Size, file.Before.SHA256); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func verifyNodeSnapshot(ctx context.Context, stage *os.Root, name string, size int64, checksum string) error {

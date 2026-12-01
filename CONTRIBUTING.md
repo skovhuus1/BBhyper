@@ -100,6 +100,22 @@ sudo /usr/lib/bbhyper/bbhyper-release prepare-node \
 
 Brug samme kanal og systemrod som ved forhåndsvisning. Klargøring gemmer den signerede pakke, kandidatfilerne og en kopi af de berørte eksisterende filer med hashes, filtilstand, ejer og gruppe i planen. En redigering mellem forhåndsvisning og klargøring kræver en ny plan. Den færdige mappe publiceres samlet i `/var/lib/bbhyper/update-transactions/<planId>` med adgang begrænset til brugeren, der kører kommandoen. Vælg om nødvendigt en anden privat placering med `--transaction-dir`. Klargøring ændrer hverken nodens version, konfiguration eller kørende services.
 
+### Installér en godkendt opdatering på en nedlukket node
+
+Luk noden ned, og montér dens systemrod med skriveadgang i et separat Linux-vedligeholdelsesmiljø. Kør forhåndsvisning og klargøring mod den monterede systemrod som root. Brug et vedvarende, privat område til transaktionen, så backup og pakkedata er tilgængelige efter et strømsvigt.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-release install-node \
+  --system-root /mnt/bbhyper --transaction-dir /mnt/maintenance/bbhyper-transactions \
+  --public-key /etc/bbhyper/trust/release.pem --expect-plan "$PLAN_ID"
+```
+
+Brug samme kanal og transaktionsmappe som ved klargøring. Hvis planen viser `review-config`, sammenlign den eksisterende konfiguration med den signerede kandidat. Tilføj `--replace-config`, når du har godkendt udskiftning af de markerede filer i denne plan. Installation afviser eksisterende filer med hardlinks eller udvidede attributter, når de skal overskrives og backupformatet ikke kan genskabe deres metadata.
+
+Installationen låser systemroden, verificerer den signerede pakke og de lokale filer igen og udskifter filerne atomisk på deres destination. Versionsfilen skrives til sidst. En systemd-beskyttelse afviser opstart af management og agenten, mens en uafsluttet opdatering er markeret. Ved en afbrydelse kan det samme `install-node`-kald fortsætte installationen. Brug `recover-node` med de samme argumenter uden `--replace-config` for at gendanne de berørte filer før den nye versionsfil er skrevet. Gendannelse fjerner filer, der er tilføjet af planen. Behold transaktionsmappen til alle kontroller er gennemført. [systemd-enheders startbetingelser](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#AssertArchitecture=)
+
+Når den nye versionsfil er skrevet, færdiggør et genforsøg en uafsluttet installation efter verifikation af de installerede filer. Rollback af en startet node med databasemigreringer kræver separat kompatibilitetskontrol og er endnu under udvikling.
+
 ### Find og hent en udgivelse på GitHub
 
 `bbhyper-release check` finder den højeste signerede SemVer-udgivelse, der er nyere end den installerede version og passer til den valgte kanal. Svaret indeholder manifest, release notes og et manifest-id. Svaret er `null`, når der ikke findes en passende udgivelse. `fetch` henter og verificerer opdateringspakken og bruger samme lokale cache som `stage`.

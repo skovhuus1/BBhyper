@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- En forsinket kvittering fra værten kan afslutte et opdateringsjob, som er markeret til genforsøg eller gendannelse. Management kontrollerer værten, jobbet og planen.
+
 ## 0.1.0-dev.83
 
 - Denne prerelease omfatter også ændringerne fra udviklingsbygget `0.1.0-dev.82`.

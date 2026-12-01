@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/secrets"
 )
 
@@ -233,6 +234,9 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 	if snapshot.UpdateBoot != nil {
 		if _, err := tx.Exec(ctx, `UPDATE host_connections SET boot_update=$2,boot_update_seen_at=$3 WHERE id=$1`,
 			id, snapshot.UpdateBoot, observed); err != nil {
+			return err
+		}
+		if err := jobs.ReconcileObservedBootUpdate(ctx, tx, id, *snapshot.UpdateBoot); err != nil {
 			return err
 		}
 	}

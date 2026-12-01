@@ -154,3 +154,30 @@ func (s *Service) observedBootResult(ctx context.Context, job Job, command updat
 	}
 	return *observation.Update, true
 }
+
+// ReconcileObservedBootUpdate completes a job whose response was lost when the
+// authenticated inventory refresh later reports the result for that operation.
+func ReconcileObservedBootUpdate(ctx context.Context, tx pgx.Tx, hostID string, observation update.BootNodeObservation) error {
+	receipt := observation.Update
+	if receipt == nil || receipt.OperationID == "" || receipt.State == "not_scheduled" || !observation.Valid() {
+		return nil
+	}
+	var data json.RawMessage
+	err := tx.QueryRow(ctx, `SELECT request FROM jobs WHERE id=$1 AND host_id=$2 AND kind=$3
+		AND status IN ('retrying','recovery_required') FOR UPDATE SKIP LOCKED`, receipt.OperationID, hostID, BootUpdate).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var request BootUpdateRequest
+	if json.Unmarshal(data, &request) != nil || !request.Valid() || !request.MatchesResult(*receipt) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE jobs SET status='completed',error_code='',result=$2,finished_at=now()
+		WHERE id=$1`, receipt.OperationID, receipt); err != nil {
+		return err
+	}
+	return event(ctx, tx, receipt.OperationID, "completed", "")
+}

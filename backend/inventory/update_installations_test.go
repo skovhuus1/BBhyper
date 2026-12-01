@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/jobs"
+	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
 	"virtualization-platform/update-engine"
 )
@@ -57,5 +59,65 @@ func TestUpdateInstallationsDatabase(t *testing.T) {
 	must(err)
 	if len(otherContacts) != 0 {
 		t.Fatalf("another organization received update observations: %+v", otherContacts)
+	}
+
+	var actor, outsideHost string
+	must(db.QueryRow(ctx, `INSERT INTO users (organization_id,email,password_hash) VALUES ($1,'late-receipt@example.test','fixture')
+		RETURNING id::text`, owner).Scan(&actor))
+	must(db.QueryRow(ctx, `WITH site AS (
+		INSERT INTO datacenters (organization_id,name) VALUES ($1,'other lab') RETURNING id
+	) INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact)
+		SELECT $1,id,gen_random_uuid(),'other node','https://fixture.invalid','node','1.2.0','6.12','{}','reachable',now(),now()
+		FROM site RETURNING id::text`, other).Scan(&outsideHost))
+	jobID := compute.NewID()
+	receipt := update.BootNodeUpdate{PlanID: inspection.UpdateInstall.PlanID, Channel: "stable", State: "installed", Version: "1.2.0",
+		ScheduledBoot: compute.NewID(), OperationID: jobID}
+	request := jobs.BootUpdateRequest{BootNodeCommand: update.BootNodeCommand{Action: "reboot", PlanID: receipt.PlanID,
+		Revision: update.ObserveBootNode(nil).Revision, OperationID: jobID}}
+	_, err = db.Exec(ctx, `INSERT INTO jobs (id,organization_id,actor_id,host_id,kind,request,status,error_code,finished_at)
+		VALUES ($1,$2,$3,$4,$5,$6,'recovery_required','update_boot_interrupted',now())`, jobID, owner, actor, host, jobs.BootUpdate, request)
+	must(err)
+	report := func(hostID string, observation update.BootNodeObservation) {
+		t.Helper()
+		snapshot := agent.Snapshot{Capabilities: agent.Capabilities{BootUpdates: true}, UpdateBoot: &observation}
+		must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return saveResources(ctx, tx, hostID, time.Now(), snapshot) }))
+	}
+	observeStatus := func(want string) {
+		t.Helper()
+		var status string
+		must(db.QueryRow(ctx, `SELECT status FROM jobs WHERE id=$1`, jobID).Scan(&status))
+		if status != want {
+			t.Fatalf("late receipt left job in %s, expected %s", status, want)
+		}
+	}
+	valid := update.ObserveBootNode(&receipt)
+	report(outsideHost, valid)
+	wrong := receipt
+	wrong.PlanID = strings.Repeat("d", 64)
+	report(host, update.ObserveBootNode(&wrong))
+	wrong = receipt
+	wrong.State = "not_scheduled"
+	report(host, update.ObserveBootNode(&wrong))
+	observeStatus("recovery_required")
+
+	locked, err := db.Begin(ctx)
+	must(err)
+	defer locked.Rollback(ctx)
+	_, err = locked.Exec(ctx, `SELECT id FROM jobs WHERE id=$1 FOR UPDATE`, jobID)
+	must(err)
+	report(host, valid)
+	must(locked.Rollback(ctx))
+	observeStatus("recovery_required")
+
+	report(host, valid)
+	report(host, valid)
+	observeStatus("completed")
+	var saved update.BootNodeUpdate
+	var errCode string
+	var completed int
+	must(db.QueryRow(ctx, `SELECT result,error_code FROM jobs WHERE id=$1`, jobID).Scan(&saved, &errCode))
+	must(db.QueryRow(ctx, `SELECT count(*) FROM job_events WHERE job_id=$1 AND status='completed'`, jobID).Scan(&completed))
+	if saved != receipt || errCode != "" || completed != 1 {
+		t.Fatalf("expected one completion event and the authenticated result: %+v %q %d", saved, errCode, completed)
 	}
 }

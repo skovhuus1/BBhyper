@@ -728,6 +728,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — Chrome og PostgreSQL 17 planlagde og annullerede en signeret værtsopdatering over mTLS på en isoleret Debian 13-vært. Panelet krævede konfigurationsgodkendelse, og API'et afviste manglende CSRF og en forældet reservation. Efter ny reservation og genstart viste panelet den installerede version og den bekræftede kvittering for samme værtsplan og manifest.
 - Verifikationsbevis — En isoleret Debian 13-vært med en aktiv QEMU-gæst afviste godkendt genstart over mTLS og beholdt opdateringsreservationen og boot-id. Chrome viste den gemte fejl fra PostgreSQL, og API’et afviste genforsøg uden en ny godkendelse.
 - Verifikationsbevis — Chrome godkendte genstart af en enkelt Debian 13-vært. Systemd installerede den signerede testpakke og vendte tilbage til normal drift. Chrome viste den installerede version og kvitteringen for samme vært, job, plan og manifest. Gentagelse af job-id gav samme resultat.
+- Verifikationsbevis — På Debian 13 med PostgreSQL 17 afsluttede et sent inventarsvar et opdateringsjob markeret til gendannelse. Prøven verificerede værts- og planmatch, en aktiv joblås og præcis én afslutningspost ved gentagelse.
 
 **Acceptkriterier**
 

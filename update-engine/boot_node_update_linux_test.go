@@ -1,9 +1,50 @@
 package update
 
 import (
+	"errors"
 	"os"
+	"strings"
 	"testing"
 )
+
+func TestBootUpdateReplayCannotRearmAfterCancellation(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("boot update control requires Linux root")
+	}
+	system := testNodeRoot(t)
+	if err := validateNodeParent(system, bootUpdateRequest, true, false); err != nil {
+		t.Fatal(err)
+	}
+	operation := BootNodeCommand{Action: "schedule", PlanID: strings.Repeat("a", 64), Revision: ObserveBootNode(nil).Revision,
+		OperationID: "6f703da3-1d3d-4c72-80e9-186d42f77363", Channel: "stable"}
+	pending := BootNodeUpdate{PlanID: operation.PlanID, Channel: operation.Channel, State: "scheduled", Version: "1.1.0",
+		ScheduledBoot: "7b81aa93-d79a-40e9-a85b-55d8bb4bb570", OperationID: operation.OperationID}
+	if err := saveBootUpdate(system, pending); err != nil {
+		t.Fatal(err)
+	}
+	if err := createBootUpdateTrigger(system); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if replay, err := controlBootNodeUpdate(ctx, system, operation); err != nil || replay != pending {
+		t.Fatalf("schedule replay lost the original reservation: %+v, %v", replay, err)
+	}
+	cancel := BootNodeCommand{Action: "cancel", PlanID: pending.PlanID, Revision: ObserveBootNode(&pending).Revision,
+		OperationID: "acff34c3-2721-498d-a92c-6cb34fa5b58c"}
+	receipt, err := controlBootNodeUpdate(ctx, system, cancel)
+	if err != nil || !cancel.MatchesResult(receipt) {
+		t.Fatalf("cancel did not record its receipt: %+v, %v", receipt, err)
+	}
+	if replay, err := controlBootNodeUpdate(ctx, system, cancel); err != nil || replay != receipt {
+		t.Fatalf("cancel replay changed the receipt: %+v, %v", replay, err)
+	}
+	if _, err := controlBootNodeUpdate(ctx, system, operation); !errors.Is(err, ErrBootUpdateChanged) {
+		t.Fatalf("an old schedule could re-arm the canceled update: %v", err)
+	}
+	if _, exists, err := bootUpdateTrigger(system); err != nil || exists {
+		t.Fatalf("a reservation survived cancellation: %t, %v", exists, err)
+	}
+}
 
 func TestBootUpdateReservationOwnership(t *testing.T) {
 	if os.Geteuid() != 0 {

@@ -75,17 +75,19 @@ type Service struct {
 	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
 	deliverUpdate      func(context.Context, string, string, string, string) (update.StagedUpdate, error)
 	planUpdate         func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
+	controlBootUpdate  func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
 }
 
 type NativeWorkerOperations struct {
-	VXLAN          VXLANWorkerOperations
-	PowerVM        func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
-	EditVM         func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
-	DeleteVM       func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
-	ContainerJob   func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
-	DownloadUpdate func(context.Context, string, string) (*update.StagedUpdate, error)
-	DeliverUpdate  func(context.Context, string, string, string, string) (update.StagedUpdate, error)
-	PlanUpdate     func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
+	VXLAN             VXLANWorkerOperations
+	PowerVM           func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
+	EditVM            func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
+	DeleteVM          func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
+	ContainerJob      func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
+	DownloadUpdate    func(context.Context, string, string) (*update.StagedUpdate, error)
+	DeliverUpdate     func(context.Context, string, string, string, string) (update.StagedUpdate, error)
+	PlanUpdate        func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
+	ControlBootUpdate func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -108,6 +110,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.downloadUpdate = native[0].DownloadUpdate
 		s.deliverUpdate = native[0].DeliverUpdate
 		s.planUpdate = native[0].PlanUpdate
+		s.controlBootUpdate = native[0].ControlBootUpdate
 	}
 	return s
 }

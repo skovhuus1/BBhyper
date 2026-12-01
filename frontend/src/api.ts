@@ -347,6 +347,28 @@ interface NodeUpdateJobFields extends JobBase {
 
 export type NodeUpdateJob = (NodeUpdateJobFields & { kind: "update.plan" }) | (NodeUpdateJobFields & { kind: "update.prepare" });
 
+export interface BootNodeUpdate {
+  planId: string;
+  channel: UpdateChannel;
+  version: string;
+  state: "scheduled" | "installed" | "failed" | "recovery_required" | "canceled" | "not_scheduled";
+  error?: string;
+}
+
+export interface BootUpdateJob extends JobBase {
+  kind: "update.boot";
+  request: { action: "schedule" | "cancel"; planId: string; revision: string; sourceJobId?: string; replaceConfig?: boolean };
+  result?: BootNodeUpdate;
+}
+
+export interface HostBootUpdate {
+  hostId: string;
+  host: string;
+  ready: boolean;
+  observedAt: string;
+  boot: { revision: string; update: BootNodeUpdate | null };
+}
+
 export interface NodeUpdateInstallation {
   hostId: string;
   host: string;
@@ -369,6 +391,8 @@ export interface UpdateState {
   distributions: UpdateJob[];
   plans: NodeUpdateJob[];
   installations?: NodeUpdateInstallation[];
+  bootHosts?: HostBootUpdate[];
+  bootJobs?: BootUpdateJob[];
 }
 
 export interface NodeHostKey {
@@ -468,7 +492,7 @@ export interface NodeDependencyInstallation {
   kernel?: { running: string; installed: string; rebootRequired: boolean };
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -253,9 +253,9 @@ func updateDeliveryFailure(err error) (string, bool) {
 	if errors.As(err, &failure) {
 		switch failure.Code {
 		case "invalid_update_request", "update_delivery_rejected", "update_mtls_required", "host_identity", "host_not_found",
-			"update_plan_changed", "update_plan_rejected", "update_node_cache_missing":
+			"update_plan_changed", "update_plan_rejected", "update_node_cache_missing", "update_boot_changed", "update_boot_rejected":
 			return failure.Code, false
-		case "host_busy", "update_delivery_interrupted", "update_plan_interrupted":
+		case "host_busy", "update_delivery_interrupted", "update_plan_interrupted", "update_boot_interrupted":
 			return failure.Code, true
 		}
 	}

@@ -141,6 +141,14 @@ Vælg **Forhåndsvis på noden** ved en fuldført levering. Noden kontrollerer s
 
 Gennemgå planen, og vælg **Godkend og klargør plan**. Noden genberegner plan-id’et og gemmer pakken, kandidatfilerne og backup af de berørte filer i sin private transaktionsmappe. Hvis en berørt fil har ændret sig siden forhåndsvisningen, vælg **Forhåndsvis på noden** igen for at få en ny plan. **Klargjort** betyder, at backup og kandidatfiler er verificeret og ligger klar. Selve offlineinstallationen køres fra et separat vedligeholdelsesmiljø. [Offlineinstallation og gendannelse](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
 
+### Planlæg opdatering fra webpanelet
+
+Åbn **Opdateringer → Nodeplaner** som superadministrator. Vælg **Planlæg til næste genstart** ved en færdig klargøring på en vært, der rapporterer understøttelse af opstartsopdateringer. Gennemgå eventuelle lokale konfigurationsfiler og godkend deres udskiftning i samme dialog, før du reserverer opstarten.
+
+**Opstartopgaver** viser, om værten har bekræftet handlingen. Under **Værternes opstartopdateringer** kan du se seneste observation og annullere en reservation, der afventer genstart. Selve genstarten startes af administratoren efter stop eller evakuering af aktive gæster. En ny værtsobservation kan blive nødvendig, hvis status er ændret siden godkendelsen.
+
+Værten skal have en BBHyper-agent med opstartsstyring, systemd og de offentlige signeringsnøgler i `/etc/bbhyper/update-keys`. Under genstart viser panelet seneste bekræftede observation med dens tidspunkt.
+
 ### Bekræft den installerede version
 
 En lokal administrator kan godkende den klargjorte plan til næste planlagte genstart med `bbhyper-release schedule-node`. Værten gennemfører installationen på sin egen systemdisk i systemds opdateringstilstand. Gennemgå lokale konfigurationsændringer og håndtér aktive gæster før genstart. [Installér under værtens opstart](CONTRIBUTING.md#installér-under-værtens-opstart)

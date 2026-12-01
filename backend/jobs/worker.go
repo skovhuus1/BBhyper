@@ -173,6 +173,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if job.Kind == PlanUpdate || job.Kind == PrepareUpdate {
 		return s.runUpdatePlan(ctx, job, lease)
 	}
+	if job.Kind == BootUpdate {
+		return s.runBootUpdate(ctx, job, lease)
+	}
 	if mediaJob(job.Kind) {
 		work, cancel := context.WithTimeout(ctx, 12*time.Hour+30*time.Second)
 		defer cancel()
@@ -270,6 +273,9 @@ func unknownResult(kind string) string {
 	if kind == PlanUpdate || kind == PrepareUpdate {
 		return "update_plan_interrupted"
 	}
+	if kind == BootUpdate {
+		return "update_boot_interrupted"
+	}
 	if kind == DownloadISO {
 		return "iso_transfer_interrupted"
 	}
@@ -297,6 +303,13 @@ func unknownResult(kind string) string {
 func failure(kind string, err error) (code string, retry bool) {
 	if kind == DownloadUpdate {
 		return updateFailure(err)
+	}
+	if kind == BootUpdate {
+		code, retry := updateDeliveryFailure(err)
+		if code == "update_delivery_interrupted" {
+			code = "update_boot_interrupted"
+		}
+		return code, retry
 	}
 	if kind == DeliverUpdate || kind == PlanUpdate || kind == PrepareUpdate {
 		code, retry := updateDeliveryFailure(err)

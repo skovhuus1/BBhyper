@@ -22,6 +22,7 @@ type Runtime struct {
 }
 
 type Capabilities struct {
+	BootUpdates          bool                `json:"bootUpdates,omitempty"`
 	VMFinishInstallation bool                `json:"vmFinishInstallation,omitempty"`
 	UbuntuAutoinstall    bool                `json:"ubuntuAutoinstall,omitempty"`
 	CatalogVM            bool                `json:"catalogVM,omitempty"`
@@ -72,14 +73,15 @@ type Resource struct {
 }
 
 type Snapshot struct {
-	Protocol      int                        `json:"protocol"`
-	AgentID       string                     `json:"agentId"`
-	Hostname      string                     `json:"hostname"`
-	Version       string                     `json:"version"`
-	Kernel        string                     `json:"kernel"`
-	Capabilities  Capabilities               `json:"capabilities"`
-	Resources     []Resource                 `json:"resources"`
-	UpdateInstall *update.NodeInstallReceipt `json:"updateInstall,omitempty"`
+	Protocol      int                         `json:"protocol"`
+	AgentID       string                      `json:"agentId"`
+	Hostname      string                      `json:"hostname"`
+	Version       string                      `json:"version"`
+	Kernel        string                      `json:"kernel"`
+	Capabilities  Capabilities                `json:"capabilities"`
+	Resources     []Resource                  `json:"resources"`
+	UpdateInstall *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
+	UpdateBoot    *update.BootNodeObservation `json:"updateBoot,omitempty"`
 }
 
 var (
@@ -104,6 +106,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if receipt := s.UpdateInstall; receipt != nil && (!receipt.Valid() || receipt.Version != s.Version) {
+		return ErrProtocol
+	}
+	if s.UpdateBoot != nil && (!s.Capabilities.BootUpdates || !s.UpdateBoot.Valid()) {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit || s.Capabilities.VMDelete) && !s.Capabilities.QEMU.Available {

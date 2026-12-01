@@ -73,6 +73,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		provider.UpdateInstall = receipt
 	}
 	receiver := configuredUpdates(logger)
+	provider.BootUpdates = receiver.BootUpdatesAvailable()
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
 		media.NewDownloader(compute.MediaDir), provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
@@ -160,6 +161,10 @@ func configuredUpdates(logger *slog.Logger) *agent.UpdateReceiver {
 	receiver, err := agent.NewUpdateReceiver("/var/lib/bbhyper/node-updates", version, channel, keys)
 	if err != nil {
 		logger.Warn("Node update reception unavailable", "error", err.Error())
+		return nil
+	}
+	if trust == "/etc/bbhyper/update-keys" {
+		receiver.EnableBootUpdates(logger)
 	}
 	return receiver
 }

@@ -20,10 +20,47 @@ func ScheduleBootNodeUpdate(ctx context.Context, planID, channel string, replace
 		return BootNodeUpdate{}, err
 	}
 	defer unlock()
-	return scheduleBootNode(ctx, system, planID, channel, replaceConfig)
+	return scheduleBootNode(ctx, system, planID, channel, replaceConfig, "")
 }
 
-func scheduleBootNode(ctx context.Context, system *os.Root, planID, channel string, replaceConfig bool) (BootNodeUpdate, error) {
+// ControlBootNodeUpdate applies one conditional command from the management
+// job engine. An old request can never re-arm a changed reservation.
+func ControlBootNodeUpdate(ctx context.Context, input BootNodeCommand) (BootNodeUpdate, error) {
+	if !input.Valid() {
+		return BootNodeUpdate{}, errors.New("invalid boot update command")
+	}
+	system, unlock, err := lockBootUpdateRoot()
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	defer unlock()
+	return controlBootNodeUpdate(ctx, system, input)
+}
+
+func controlBootNodeUpdate(ctx context.Context, system *os.Root, input BootNodeCommand) (BootNodeUpdate, error) {
+	current, err := readBootNodeStatus(system)
+	if err != nil {
+		return BootNodeUpdate{}, err
+	}
+	if current != nil && current.OperationID == input.OperationID {
+		if !input.MatchesResult(*current) {
+			return BootNodeUpdate{}, ErrBootUpdateChanged
+		}
+		return *current, nil
+	}
+	if ObserveBootNode(current).Revision != input.Revision {
+		return BootNodeUpdate{}, ErrBootUpdateChanged
+	}
+	if input.Action == "cancel" {
+		if current == nil || current.PlanID != input.PlanID || current.State != "scheduled" {
+			return BootNodeUpdate{}, ErrBootUpdateChanged
+		}
+		return cancelBootNodeUpdate(system, input.PlanID, input.OperationID)
+	}
+	return scheduleBootNode(ctx, system, input.PlanID, input.Channel, input.ReplaceConfig, input.OperationID)
+}
+
+func scheduleBootNode(ctx context.Context, system *os.Root, planID, channel string, replaceConfig bool, operationID string) (BootNodeUpdate, error) {
 	if err := rejectOtherUpdateTrigger(system); err != nil {
 		return BootNodeUpdate{}, err
 	}
@@ -39,7 +76,7 @@ func scheduleBootNode(ctx context.Context, system *os.Root, planID, channel stri
 		if err != nil {
 			return BootNodeUpdate{}, err
 		}
-		if pending != nil && pending.State == "scheduled" && pending.PlanID == planID && pending.Channel == channel && pending.ReplaceConfig == replaceConfig {
+		if operationID == "" && pending != nil && pending.State == "scheduled" && pending.PlanID == planID && pending.Channel == channel && pending.ReplaceConfig == replaceConfig {
 			return *pending, nil
 		}
 		return BootNodeUpdate{}, errors.New("another BBHyper update is already scheduled")
@@ -100,7 +137,8 @@ func scheduleBootNode(ctx context.Context, system *os.Root, planID, channel stri
 	if err := installBootUpdateUnit(ctx, system); err != nil {
 		return BootNodeUpdate{}, err
 	}
-	request := BootNodeUpdate{PlanID: planID, Channel: channel, Version: plan.Manifest.Version, State: "scheduled", ScheduledBoot: boot, ReplaceConfig: replaceConfig}
+	request := BootNodeUpdate{PlanID: planID, Channel: channel, Version: plan.Manifest.Version, State: "scheduled",
+		ScheduledBoot: boot, ReplaceConfig: replaceConfig, OperationID: operationID}
 	if err := saveBootUpdate(system, request); err != nil {
 		return BootNodeUpdate{}, err
 	}

@@ -17,11 +17,12 @@ import (
 const UpdateDeliveryTimeout = 12 * time.Minute
 
 type UpdateReceiver struct {
-	cache  string
-	policy update.Policy
-	keys   []ed25519.PublicKey
-	paths  UpdateNodePaths
-	slot   chan struct{}
+	cache       string
+	policy      update.Policy
+	keys        []ed25519.PublicKey
+	paths       UpdateNodePaths
+	slot        chan struct{}
+	bootControl func(context.Context, update.BootNodeCommand) (update.BootNodeUpdate, error)
 }
 
 type UpdateNodePaths struct {
@@ -33,7 +34,7 @@ func NewUpdateReceiver(cache, installed, channel string, keys []ed25519.PublicKe
 	if cache == "" || !update.ValidVersion(installed) || !update.ValidChannel(channel) || len(keys) == 0 {
 		return nil, errors.New("node update cache, version, channel and signing keys are required")
 	}
-	paths := UpdateNodePaths{SystemRoot: "/", Transactions: "/var/lib/bbhyper/update-transactions"}
+	paths := UpdateNodePaths{SystemRoot: "/", Transactions: defaultNodeUpdateTransactions}
 	if len(override) != 0 {
 		paths = override[0]
 		if paths.SystemRoot == "" || paths.Transactions == "" {

@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Opdateringscenteret kan planlægge og annullere en godkendt værtsopdatering til næste genstart. Panelet viser både opgaven og den seneste status fra værten.
+
 - En godkendt værtsopdatering kan planlægges til næste genstart fra BBHypers kommandolinje. Systemd kører den signerede opdatering før normal opstart og gemmer resultatet lokalt.
 
 - Opdateringscenteret viser første bekræftede kontakt efter en offline-nodeopdatering med versionsskift, kanal og den faktisk kørende kernel.

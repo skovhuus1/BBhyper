@@ -257,4 +257,53 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	if detail.Status != "failed" || detail.ErrorCode != "update_plan_changed" || len(detail.Result) != 0 {
 		t.Fatalf("expected the stale approval error without a receipt: %+v", detail)
 	}
+	current := update.ObserveBootNode(nil)
+	mustExec(`UPDATE host_connections SET capabilities='{"bootUpdates":true}',boot_update=$2,boot_update_seen_at=now() WHERE id=$1`, host, current)
+	scheduleID := compute.NewID()
+	if _, err := service.SubmitScheduleBootUpdate(ctx, outside, prepareID, scheduleID, current.Revision, true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("foreign organization scheduled a preparation: %v", err)
+	}
+	if _, err := service.SubmitScheduleBootUpdate(ctx, actor, prepareID, scheduleID, current.Revision, false); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unapproved configuration was scheduled: %v", err)
+	}
+	if _, err := service.SubmitScheduleBootUpdate(ctx, actor, prepareID, scheduleID, strings.Repeat("c", 64), true); !errors.Is(err, ErrConflict) {
+		t.Fatalf("the host observation was not enforced: %v", err)
+	}
+	if _, err := service.SubmitScheduleBootUpdate(ctx, actor, prepareID, scheduleID, current.Revision, true); err != nil {
+		t.Fatal(err)
+	}
+	service.controlBootUpdate = func(_ context.Context, org, destination string, input update.BootNodeCommand) (update.BootNodeUpdate, error) {
+		if org != actor.OrganizationID || destination != host || input.PlanID != planID || input.Revision != current.Revision {
+			t.Fatalf("boot control changed its approved destination or plan: %+v", input)
+		}
+		receipt := update.BootNodeUpdate{PlanID: planID, Channel: "stable", State: "scheduled", Version: "0.2.0",
+			ScheduledBoot: compute.NewID(), OperationID: input.OperationID, ReplaceConfig: true}
+		if input.Action == "cancel" {
+			receipt.State = "canceled"
+		}
+		current = update.ObserveBootNode(&receipt)
+		return receipt, nil
+	}
+	boot, lease, err := service.claim(ctx, BootUpdate)
+	must(err)
+	must(service.execute(ctx, boot, lease))
+	mustExec(`UPDATE host_connections SET boot_update=$2 WHERE id=$1`, host, current)
+	if _, err := service.SubmitScheduleBootUpdate(ctx, actor, prepareID, scheduleID, update.ObserveBootNode(nil).Revision, true); err != nil {
+		t.Fatalf("replay of the completed job did not return its original result: %v", err)
+	}
+	cancelID := compute.NewID()
+	if _, err := service.SubmitCancelBootUpdate(ctx, outside, host, cancelID, planID, current.Revision); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("foreign organization canceled a reservation: %v", err)
+	}
+	if _, err := service.SubmitCancelBootUpdate(ctx, actor, host, cancelID, planID, current.Revision); err != nil {
+		t.Fatal(err)
+	}
+	boot, lease, err = service.claim(ctx, BootUpdate)
+	must(err)
+	must(service.execute(ctx, boot, lease))
+	detail, err = service.Get(ctx, actor.OrganizationID, cancelID)
+	must(err)
+	if detail.Status != "completed" || current.Update == nil || current.Update.State != "canceled" {
+		t.Fatalf("cancellation did not produce its result: %+v", detail)
+	}
 }

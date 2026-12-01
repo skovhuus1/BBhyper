@@ -81,6 +81,9 @@ export function errorText(error: unknown, t: Translate) {
     case "update_plan_changed": return t("En fil på noden er ændret. Lav en ny forhåndsvisning før godkendelse.", "A file on the node has changed. Create a fresh preview before approval.");
     case "update_plan_rejected": return t("Noden kunne ikke verificere opdateringsplanen. Kontrollér Debian-udgave, kanal, version og pakke.", "The node could not verify the update plan. Check its Debian release, channel, version and package.");
     case "update_plan_interrupted": return t("Arbejdet med nodeplanen blev afbrudt.", "The node plan operation was interrupted.");
+    case "update_boot_changed": return t("Værtens opstartsplan er ændret. Gennemgå den aktuelle status, før du godkender igen.", "The host boot reservation changed. Review the current status before approving again.");
+    case "update_boot_rejected": return t("Værten afviste opstartsplanen. Kontrollér kanal, godkendt konfiguration og værtens systemlog.", "The host declined the boot reservation. Check the channel, approved configuration and host journal.");
+    case "update_boot_interrupted": return t("Svaret fra værten blev afbrudt. Se værtens senest bekræftede status.", "The reply from the host was interrupted. Check the last confirmed host status.");
     case "invalid_notification_settings": return t("Kontrollér alarmvisningen, vedligeholdelsesperioden eller kanalens indstillinger.", "Check the alert view, maintenance period or channel settings.");
     case "notification_not_found": return t("Alarmen eller indstillingen blev ikke fundet.", "The alert or setting was not found.");
     case "notification_name_in_use": return t("Der findes allerede en kanal med det navn.", "A channel already uses this name.");

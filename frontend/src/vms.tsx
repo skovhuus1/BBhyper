@@ -332,6 +332,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "update.deliver") return t("Send opdateringspakke", "Send update package");
   if (job.kind === "update.plan") return t("Forhåndsvis nodeopdatering", "Preview node update");
   if (job.kind === "update.prepare") return t("Klargør nodeopdatering", "Prepare node update");
+  if (job.kind === "update.boot") return job.request.action === "schedule" ? t("Planlæg opdatering ved genstart", "Schedule update on reboot") : t("Annullér planlagt opdatering", "Cancel scheduled update");
   return t("VM-oprettelse", "VM creation");
 }
 
@@ -390,6 +391,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   const title = (job: Job) => {
     if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
     if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
+    if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
     if (job.kind === "vm.power") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
@@ -490,7 +492,12 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
             {detail.result.prepared && <><dt>{t("Backup", "Backup")}</dt><dd>{t("Klargjort på noden", "Prepared on the node")}</dd></>}
           </>}
         </dl>}
-        {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
+        {detail.kind === "update.boot" && <dl className="properties">
+          <dt>{t("Node", "Node")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd>
+          <dt>{t("Plan-id", "Plan ID")}</dt><dd className="mono digest">{detail.request.planId}</dd>
+          {detail.result && <><dt>{t("Version", "Version")}</dt><dd>{detail.result.version}</dd></>}
+        </dl>}
+        {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
           detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>

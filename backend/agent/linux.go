@@ -24,6 +24,7 @@ type Linux struct {
 	AgentID       string
 	Version       string
 	UpdateInstall *update.NodeInstallReceipt
+	BootUpdates   bool
 }
 
 type observations struct {
@@ -64,6 +65,13 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		Protocol: ProtocolVersion, AgentID: l.AgentID, Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
 		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: storage.runtime, LXC: lxc.runtime},
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall,
+	}
+	if l.BootUpdates {
+		result.Capabilities.BootUpdates = true
+		if scheduled, err := update.BootNodeUpdateStatus(); err == nil {
+			observation := update.ObserveBootNode(scheduled)
+			result.UpdateBoot = &observation
+		}
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice

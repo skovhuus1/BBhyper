@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,16 +38,6 @@ PrivateNetwork=yes
 UMask=0077
 `
 
-type BootNodeUpdate struct {
-	PlanID        string `json:"planId"`
-	Channel       string `json:"channel"`
-	Version       string `json:"version"`
-	State         string `json:"state"`
-	ScheduledBoot string `json:"scheduledBoot"`
-	ReplaceConfig bool   `json:"replaceConfig"`
-	Error         string `json:"error,omitempty"`
-}
-
 // BootNodeUpdateStatus returns the last update request and its current status.
 func BootNodeUpdateStatus() (*BootNodeUpdate, error) {
 	system, unlock, err := lockBootUpdateRoot()
@@ -56,6 +45,10 @@ func BootNodeUpdateStatus() (*BootNodeUpdate, error) {
 		return nil, err
 	}
 	defer unlock()
+	return readBootNodeStatus(system)
+}
+
+func readBootNodeStatus(system *os.Root) (*BootNodeUpdate, error) {
 	request, err := readBootUpdate(system)
 	if err != nil || request == nil || request.State != "scheduled" {
 		return request, err
@@ -93,6 +86,10 @@ func CancelBootNodeUpdate(planID string) (BootNodeUpdate, error) {
 		return BootNodeUpdate{}, err
 	}
 	defer unlock()
+	return cancelBootNodeUpdate(system, planID, "")
+}
+
+func cancelBootNodeUpdate(system *os.Root, planID, operationID string) (BootNodeUpdate, error) {
 	request, err := readBootUpdate(system)
 	if err != nil {
 		return BootNodeUpdate{}, err
@@ -104,7 +101,7 @@ func CancelBootNodeUpdate(planID string) (BootNodeUpdate, error) {
 	if err != nil {
 		return BootNodeUpdate{}, err
 	}
-	if request.State == "canceled" && !owned {
+	if request.State == "canceled" && !owned && operationID == "" {
 		return *request, nil
 	}
 	if !owned {
@@ -120,6 +117,7 @@ func CancelBootNodeUpdate(planID string) (BootNodeUpdate, error) {
 		return BootNodeUpdate{}, err
 	}
 	request.State = "canceled"
+	request.OperationID = operationID
 	return *request, saveBootUpdate(system, *request)
 }
 
@@ -161,14 +159,8 @@ func readBootUpdate(system *os.Root) (*BootNodeUpdate, error) {
 	var request BootNodeUpdate
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&request) != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || !ValidID(request.PlanID) ||
-		!ValidVersion(request.Version) || !ValidChannel(request.Channel) || !validBootID(request.ScheduledBoot) {
+	if decoder.Decode(&request) != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || !request.Valid() || request.State == "not_scheduled" {
 		return nil, errors.New("invalid boot update request")
-	}
-	switch request.State {
-	case "scheduled", "installed", "failed", "recovery_required", "canceled":
-	default:
-		return nil, errors.New("invalid boot update state")
 	}
 	return &request, nil
 }
@@ -272,14 +264,6 @@ func currentBootID() (string, error) {
 		return "", errors.New("invalid Linux boot ID")
 	}
 	return id, nil
-}
-
-func validBootID(id string) bool {
-	if len(id) != 36 {
-		return false
-	}
-	bytes, err := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
-	return err == nil && len(bytes) == 16
 }
 
 func loadBootUpdateTrust(system *os.Root) ([]ed25519.PublicKey, error) {

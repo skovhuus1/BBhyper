@@ -2,7 +2,9 @@ package inventory
 
 import (
 	"context"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/update-engine"
 )
@@ -23,4 +25,35 @@ func (s *Service) PlanUpdate(ctx context.Context, organizationID, hostID, manife
 	}
 	defer client.Close()
 	return client.PlanUpdate(ctx, expectedID, manifestID, input)
+}
+
+func (s *Service) ControlBootUpdate(ctx context.Context, organizationID, hostID string, input update.BootNodeCommand) (update.BootNodeUpdate, error) {
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
+	if err != nil {
+		return update.BootNodeUpdate{}, err
+	}
+	defer client.Close()
+	return client.ControlBootUpdate(ctx, expectedID, input)
+}
+
+type HostBootUpdate struct {
+	HostID     string                     `json:"hostId"`
+	Host       string                     `json:"host"`
+	Ready      bool                       `json:"ready"`
+	ObservedAt time.Time                  `json:"observedAt"`
+	Boot       update.BootNodeObservation `json:"boot"`
+}
+
+func (s *Service) HostBootUpdates(ctx context.Context, organizationID string) ([]HostBootUpdate, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text,name,status='reachable' AND capabilities @> '{"bootUpdates":true}'::jsonb
+		AND boot_update_seen_at>now()-interval '2 minutes',boot_update_seen_at,boot_update FROM host_connections
+		WHERE organization_id=$1 AND boot_update IS NOT NULL AND boot_update_seen_at IS NOT NULL ORDER BY name,id`, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HostBootUpdate, error) {
+		var result HostBootUpdate
+		err := row.Scan(&result.HostID, &result.Host, &result.Ready, &result.ObservedAt, &result.Boot)
+		return result, err
+	})
 }

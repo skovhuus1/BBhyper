@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -73,6 +75,30 @@ func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
 		result, err = update.CancelBootNodeUpdate(planID)
 	case "apply-system-update":
 		return update.ApplyBootNodeUpdate(ctx)
+	case "control-boot-update":
+		var input update.BootNodeCommand
+		decoder := json.NewDecoder(io.LimitReader(os.Stdin, 4096))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !input.Valid() {
+			return errors.New("invalid boot update command")
+		}
+		receipt, operationErr := update.ControlBootNodeUpdate(ctx, input)
+		response := update.BootNodeResponse{Update: &receipt}
+		if operationErr != nil {
+			fmt.Fprintln(os.Stderr, operationErr)
+			response.Update = nil
+			switch {
+			case errors.Is(operationErr, update.ErrBootUpdateChanged):
+				response.Code = "update_boot_changed"
+			case errors.Is(operationErr, syscall.EWOULDBLOCK):
+				response.Code = "host_busy"
+			case errors.Is(operationErr, context.Canceled), errors.Is(operationErr, context.DeadlineExceeded):
+				response.Code = "update_boot_interrupted"
+			default:
+				response.Code = "update_boot_rejected"
+			}
+		}
+		result = response
 	}
 	if err != nil {
 		return err

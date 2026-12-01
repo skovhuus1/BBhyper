@@ -38,6 +38,8 @@ Opdateringscenteret gemmer den første bekræftede kontakt, når en opdateret v�
 
 Med `bbhyper-release schedule-node` kan en administrator godkende en klargjort plan til installation på værtens egen systemdisk ved næste genstart. BBHyper genkontrollerer den signerede plan og systemfilerne i systemds opdateringstilstand. [Installér under værtens opstart](CONTRIBUTING.md#installér-under-værtens-opstart)
 
+Med **Planlæg til næste genstart** kan en administrator reservere en allerede klargjort plan fra webpanelet. Planlægning og annullering køres som jobs over mTLS. Panelet viser den seneste reservation rapporteret af værten og det efterfølgende installationsresultat. [Planlæg opdatering fra webpanelet](INSTALLATION.md#planlæg-opdatering-fra-webpanelet)
+
 I **Opdateringer** kan en superadministrator se management- og agentversioner, vælge kanal, søge efter en signeret udgivelse og køsætte hentning. **Downloadhistorik** og **Opgaver** viser status og fejl. Ventende hentninger kan annulleres, og en tidligere hentning kan prøves igen med samme manifest. [Konfigurér og brug opdateringscentret](INSTALLATION.md#find-og-hent-opdateringer-fra-webpanelet)
 
 Management kan sende en signeret pakke fra sin cache til en valgt node via mTLS. Noden genverificerer pakken og returnerer en kvittering til opgavehistorikken. [Distribuér pakken til en node](INSTALLATION.md#distribuér-pakken-til-en-node)

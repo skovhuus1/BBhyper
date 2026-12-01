@@ -25,6 +25,9 @@ func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/updates/plans/{id}/prepare", s.submitUpdatePlan(true))
 	mux.HandleFunc("POST /api/v1/updates/plans/{id}/{action}", s.changeNodePlan(false))
 	mux.HandleFunc("POST /api/v1/updates/preparations/{id}/{action}", s.changeNodePlan(true))
+	mux.HandleFunc("POST /api/v1/updates/preparations/{id}/schedule", s.submitBootSchedule)
+	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/cancel-scheduled", s.submitBootCancel)
+	mux.HandleFunc("POST /api/v1/updates/boot-jobs/{id}/{action}", s.changeBootJob)
 }
 
 func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
@@ -52,13 +55,68 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "read confirmed node updates", err)
 		return
 	}
+	bootHosts, err := s.inventory.HostBootUpdates(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read host boot update observations", err)
+		return
+	}
+	bootJobs, err := s.jobs.BootUpdates(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read boot update jobs", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		updatecenter.Status
 		Downloads     []jobs.Job                     `json:"downloads"`
 		Distributions []jobs.Job                     `json:"distributions"`
 		Plans         []jobs.Job                     `json:"plans"`
 		Installations []inventory.UpdateInstallation `json:"installations"`
-	}{s.updates.Status(), downloads, distributions, plans, installations})
+		BootHosts     []inventory.HostBootUpdate     `json:"bootHosts"`
+		BootJobs      []jobs.Job                     `json:"bootJobs"`
+	}{s.updates.Status(), downloads, distributions, plans, installations, bootHosts, bootJobs})
+}
+
+func (s *Server) submitBootSchedule(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	var input struct {
+		JobID         string `json:"jobId"`
+		Revision      string `json:"revision"`
+		ReplaceConfig bool   `json:"replaceConfig"`
+	}
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	job, err := s.jobs.SubmitScheduleBootUpdate(r.Context(), user, r.PathValue("id"), input.JobID, input.Revision, input.ReplaceConfig)
+	s.writeUpdateJob(w, job, err)
+}
+
+func (s *Server) submitBootCancel(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	var input struct {
+		JobID    string `json:"jobId"`
+		PlanID   string `json:"planId"`
+		Revision string `json:"revision"`
+	}
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	job, err := s.jobs.SubmitCancelBootUpdate(r.Context(), user, r.PathValue("id"), input.JobID, input.PlanID, input.Revision)
+	s.writeUpdateJob(w, job, err)
+}
+
+func (s *Server) changeBootJob(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	job, err := s.jobs.ChangeBootUpdateJob(r.Context(), user, r.PathValue("id"), r.PathValue("action"))
+	s.writeUpdateJob(w, job, err)
 }
 
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {

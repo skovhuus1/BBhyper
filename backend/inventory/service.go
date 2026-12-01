@@ -230,6 +230,12 @@ func (s *Service) discover(ctx context.Context, endpoint string, key credential)
 }
 
 func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time, snapshot agent.Snapshot) error {
+	if snapshot.UpdateBoot != nil {
+		if _, err := tx.Exec(ctx, `UPDATE host_connections SET boot_update=$2,boot_update_seen_at=$3 WHERE id=$1`,
+			id, snapshot.UpdateBoot, observed); err != nil {
+			return err
+		}
+	}
 	if receipt := snapshot.UpdateInstall; receipt != nil {
 		if _, err := tx.Exec(ctx, `INSERT INTO host_update_installations
 			(host_id,plan_id,manifest_id,channel,previous_version,version,kernel,observed_at)

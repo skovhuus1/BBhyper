@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, RequestError, type Host, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
+import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
@@ -9,9 +9,18 @@ const channels: Record<UpdateChannel, [string, string]> = {
   development: ["Udvikling", "Development"],
 };
 
-function isPending(job: UpdateJob | NodeUpdateJob) {
+function isPending(job: UpdateJob | NodeUpdateJob | BootUpdateJob) {
   return job.status === "queued" || job.status === "retrying";
 }
+
+const bootLabels: Record<BootNodeUpdate["state"], [string, string]> = {
+  scheduled: ["Afventer genstart", "Waiting for reboot"],
+  installed: ["Installeret", "Installed"],
+  failed: ["Installation fejlede", "Installation failed"],
+  recovery_required: ["Kræver gendannelse", "Recovery required"],
+  canceled: ["Annulleret", "Canceled"],
+  not_scheduled: ["Ingen aktiv reservation", "No active reservation"],
+};
 
 export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   csrf?: string;
@@ -32,6 +41,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   const [offlineChannel, setOfflineChannel] = useState<UpdateChannel>("stable");
   const deliveryRequest = useRef<{ key: string; jobId: string } | null>(null);
   const planRequests = useRef(new Map<string, string>());
+  const [approval, setApproval] = useState<{ jobId: string; revision: string; config: boolean } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -70,9 +80,12 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
     setBusy(path);
     setActionError(null);
     try {
-      const job = await api<UpdateJob | NodeUpdateJob>(path, "POST", data, csrf);
+      const job = await api<UpdateJob | NodeUpdateJob | BootUpdateJob>(path, "POST", data, csrf);
       setSnapshot(current => {
         if (!current) return current;
+        if (job.kind === "update.boot") {
+          return { ...current, bootJobs: [job, ...(current.bootJobs ?? []).filter(item => item.id !== job.id)].slice(0, 30) };
+        }
         if (job.kind === "update.plan" || job.kind === "update.prepare") {
           return { ...current, plans: [job, ...(current.plans ?? []).filter(item => item.id !== job.id)].slice(0, 30) };
         }
@@ -100,6 +113,9 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   const deliveryChannel = chosen?.request.channel ?? offlineChannel;
   const canSend = !!snapshot?.distributionReady && !busy && hosts.some(host => host.id === deliveryHost) && /^[a-f0-9]{64}$/.test(manifestId);
   const hostNames = new Map(hosts.map(host => [host.id, host.name]));
+  const bootHosts = new Map((snapshot?.bootHosts ?? []).map(host => [host.hostId, host]));
+  const pendingBootHosts = new Set((snapshot?.bootJobs ?? [])
+    .filter(job => job.status === "running" || isPending(job)).map(job => job.hostId));
 
   async function sendPackage() {
     if (!canSend) return;
@@ -117,6 +133,19 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
       planRequests.current.set(path, jobId);
     }
     if (await change(path, { jobId })) planRequests.current.delete(path);
+  }
+
+  async function submitBootAction(path: string, input: { revision: string; replaceConfig?: boolean; planId?: string }) {
+    const key = `${path}/${input.revision}/${input.planId ?? ""}/${input.replaceConfig ?? false}`;
+    let jobId = planRequests.current.get(key);
+    if (!jobId) {
+      jobId = crypto.randomUUID();
+      planRequests.current.set(key, jobId);
+    }
+    if (await change(path, { ...input, jobId })) {
+      planRequests.current.delete(key);
+      setApproval(null);
+    }
   }
 
   function planUnavailable(sourceJobId: string, prepare: boolean) {
@@ -249,6 +278,10 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
             const result = job.status === "completed" ? job.result : undefined;
             const preparing = job.kind === "update.prepare";
             const path = `/updates/${preparing ? "preparations" : "plans"}/${job.id}`;
+            const observation = bootHosts.get(job.hostId);
+            const reservation = observation?.boot.update;
+            const canSchedule = observation?.ready && !pendingBootHosts.has(job.hostId) && reservation?.state !== "scheduled" &&
+              !(reservation?.state === "installed" && reservation.planId === result?.planId);
             return <tr key={job.id}>
               <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
               <td>{result ? `${result.installedVersion} → ${result.version}` : "—"}</td>
@@ -266,11 +299,70 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
                 {!preparing && job.status === "completed" && result && <button type="button" className="primary"
                   disabled={!!busy || !snapshot.distributionReady || planUnavailable(job.id, true)}
                   onClick={() => void submitNodePlan(path + "/prepare")}>{t("Godkend og klargør plan", "Approve and prepare plan")}</button>}
+                {preparing && result && observation && canSchedule && approval?.jobId !== job.id && <button type="button" className="primary" disabled={!!busy}
+                  onClick={() => setApproval({ jobId: job.id, revision: observation.boot.revision, config: false })}>
+                  {t("Planlæg til næste genstart", "Schedule on next reboot")}</button>}
+                {preparing && result && approval?.jobId === job.id && <div className="update-panel">
+                  <p>{t("Værten installerer pakken ved næste genstart.", "The host installs the package on the next reboot.")}</p>
+                  {!!result.reviewConfig.length && <label><input type="checkbox" checked={approval.config}
+                    onChange={event => setApproval({ ...approval, config: event.currentTarget.checked })} />
+                    {t("Godkend udskiftning af de viste konfigurationsfiler", "Approve replacement of the listed configuration files")}</label>}
+                  <div className="update-controls">
+                    <button type="button" className="primary" disabled={!!busy || !canSchedule || observation?.boot.revision !== approval.revision ||
+                      (result.reviewConfig.length > 0 && !approval.config)}
+                      onClick={() => void submitBootAction(path + "/schedule", { revision: approval.revision, replaceConfig: approval.config })}>
+                      {t("Godkend opstartopdatering", "Approve boot update")}</button>
+                    <button type="button" className="secondary" onClick={() => setApproval(null)}>{t("Luk", "Close")}</button>
+                  </div>
+                </div>}
                 {isPending(job) && <button type="button" className="secondary" disabled={!!busy}
                   onClick={() => void change(path + "/cancel")}>{t("Annuller", "Cancel")}</button>}
                 {["failed", "recovery_required", "canceled"].includes(job.status) && job.errorCode !== "update_plan_changed" &&
                   <button type="button" className="secondary" disabled={!!busy || !snapshot.distributionReady}
                     onClick={() => void change(path + "/retry")}>{t("Prøv igen", "Retry")}</button>}
+              </div></td>
+            </tr>;
+          })}</tbody>
+        </table></div>
+      </section>}
+      {!!snapshot?.bootHosts?.some(host => host.boot.update) && <section className="surface">
+        <header className="section-heading"><h2>{t("Værternes opstartopdateringer", "Host boot updates")}</h2></header>
+        <div className="table-wrap"><table>
+          <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">{t("Version", "Version")}</th>
+            <th scope="col">Status</th><th scope="col">{t("Observeret", "Observed")}</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
+          <tbody>{snapshot.bootHosts.flatMap(host => {
+            const update = host.boot.update;
+            if (!update) return [];
+            return [<tr key={host.hostId}>
+              <td>{host.host}</td><td>{update.version}</td>
+              <td>{t(...bootLabels[update.state])}{update.error && <small className="update-job-error">{update.error}</small>}</td>
+              <td><time dateTime={host.observedAt}>{new Date(host.observedAt).toLocaleString(locale)}</time></td>
+              <td>{update.state === "scheduled" && host.ready && <button type="button" className="secondary" disabled={!!busy || pendingBootHosts.has(host.hostId)}
+                onClick={() => void submitBootAction(`/updates/hosts/${host.hostId}/cancel-scheduled`, { revision: host.boot.revision, planId: update.planId })}>
+                {t("Annullér planlagt opdatering", "Cancel scheduled update")}</button>}</td>
+            </tr>];
+          })}</tbody>
+        </table></div>
+      </section>}
+      {!!snapshot?.bootJobs?.length && <section className="surface">
+        <header className="section-heading"><h2>{t("Opstartopgaver", "Boot update jobs")}</h2></header>
+        <div className="table-wrap"><table>
+          <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">{t("Handling", "Action")}</th>
+            <th scope="col">Status</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
+          <tbody>{snapshot.bootJobs.map(job => {
+            const path = `/updates/boot-jobs/${job.id}`;
+            return <tr key={job.id}>
+              <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
+              <td>{job.request.action === "schedule" ? t("Planlæg opdatering", "Schedule update") : t("Annullér reservation", "Cancel reservation")}</td>
+              <td>{stateText(job.status, t)}{job.result && <small className="update-job-error">{t(...bootLabels[job.result.state])}</small>}
+                {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
+              <td><div className="update-controls">
+                {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
+                {isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
+                  {t("Annullér opgave", "Cancel job")}</button>}
+                {["failed", "recovery_required", "canceled"].includes(job.status) && job.errorCode !== "update_boot_changed" &&
+                  <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/retry")}>
+                    {t("Prøv igen", "Retry")}</button>}
               </div></td>
             </tr>;
           })}</tbody>

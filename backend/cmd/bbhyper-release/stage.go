@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"virtualization-platform/update-engine"
@@ -24,9 +23,14 @@ type policyOptions struct {
 }
 
 func releasePolicyFlags(flags *flag.FlagSet) *policyOptions {
+	options := releaseTargetFlags(flags)
+	flags.StringVar(&options.installed, "installed-version", "", "Target version (defaults to /etc/bbhyper/version)")
+	return options
+}
+
+func releaseTargetFlags(flags *flag.FlagSet) *policyOptions {
 	options := new(policyOptions)
 	flags.StringVar(&options.channel, "channel", "stable", "Update channel: stable, beta or development")
-	flags.StringVar(&options.installed, "installed-version", "", "Target version (defaults to /etc/bbhyper/version)")
 	flags.Func("public-key", "Trusted Ed25519 public key (repeat for key rotation)", func(path string) error {
 		if path == "" {
 			return errors.New("expected a trusted public key file")
@@ -38,8 +42,9 @@ func releasePolicyFlags(flags *flag.FlagSet) *policyOptions {
 }
 
 func (options *policyOptions) load() (update.Policy, []ed25519.PublicKey, error) {
-	if len(options.keyPaths) == 0 {
-		return update.Policy{}, nil, errors.New("provide a trusted public key with --public-key")
+	keys, err := readReleaseKeys(options.keyPaths)
+	if err != nil {
+		return update.Policy{}, nil, err
 	}
 	installed := options.installed
 	if installed == "" {
@@ -47,21 +52,27 @@ func (options *policyOptions) load() (update.Policy, []ed25519.PublicKey, error)
 		if err != nil {
 			return update.Policy{}, nil, fmt.Errorf("read the installed BBHyper version: %w", err)
 		}
-		value, ok := strings.CutPrefix(strings.TrimSpace(string(body)), "BBHyper ")
-		if !ok {
-			return update.Policy{}, nil, errors.New("invalid /etc/bbhyper/version")
-		}
-		installed = value
-	}
-	keys := make([]ed25519.PublicKey, 0, len(options.keyPaths))
-	for _, path := range options.keyPaths {
-		public, err := loadPublicKey(path)
+		installed, err = update.ParseInstalledVersion(body)
 		if err != nil {
 			return update.Policy{}, nil, err
 		}
-		keys = append(keys, public)
 	}
 	return update.Policy{InstalledVersion: installed, Channel: options.channel}, keys, nil
+}
+
+func readReleaseKeys(paths []string) ([]ed25519.PublicKey, error) {
+	if len(paths) == 0 {
+		return nil, errors.New("provide a trusted public key with --public-key")
+	}
+	keys := make([]ed25519.PublicKey, 0, len(paths))
+	for _, path := range paths {
+		public, err := loadPublicKey(path)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, public)
+	}
+	return keys, nil
 }
 
 func stageUpdate(flags *flag.FlagSet, args []string) error {

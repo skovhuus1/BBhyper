@@ -44,6 +44,12 @@ stage=(
 )
 "$release" stage "${stage[@]}" --installed-version 0.0.0-0 > "$work/staged.json"
 "$release" stage "${stage[@]}" --installed-version 0.0.0-0 > "$work/reused.json"
+install -d "$work/system/etc/bbhyper" "$work/system/usr/lib"
+printf 'ID=debian\nVERSION_CODENAME=trixie\n' > "$work/system/usr/lib/os-release"
+printf 'BBHyper 0.0.0-0\n' > "$work/system/etc/bbhyper/version"
+printf 'Local config fixture\n' > "$work/system/etc/bbhyper/nginx.conf"
+"$release" plan-node --system-root "$work/system" --directory "$work/node-import" \
+    --public-key "$work/test-trust.pem" --channel "$channel" > "$work/node-plan.json"
 python3 - "$work" "$version" <<'PYTHON'
 import hashlib
 import json
@@ -53,10 +59,19 @@ from pathlib import Path
 work = Path(sys.argv[1])
 first = json.loads((work / "staged.json").read_bytes())
 second = json.loads((work / "reused.json").read_bytes())
+plan = json.loads((work / "node-plan.json").read_bytes())
 release_id = hashlib.sha256((work / "release-manifest.json").read_bytes()).hexdigest()
 assert first["id"] == second["id"] == release_id
 assert first["manifest"]["version"] == sys.argv[2]
 assert not first["reused"] and second["reused"]
+assert plan["id"] == release_id
+assert plan["installedVersion"] == "0.0.0-0" and plan["manifest"] == first["manifest"]
+actions = {file["path"]: file["action"] for file in plan["files"]}
+assert actions["etc/bbhyper/version"] == "replace"
+assert actions["etc/bbhyper/nginx.conf"] == "review-config"
+assert actions["usr/lib/bbhyper/bbhyper-agent"] == "add"
+assert (work / "system/etc/bbhyper/nginx.conf").read_bytes() == b"Local config fixture\n"
+assert (work / "system/etc/bbhyper/version").read_bytes() == b"BBHyper 0.0.0-0\n"
 PYTHON
 if "$release" stage "${stage[@]}" --installed-version "$version" > "$work/blocked.txt" 2>&1; then
     echo "The update cache accepted the installed version." >&2

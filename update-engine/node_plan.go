@@ -1,0 +1,327 @@
+package update
+
+import (
+	"archive/tar"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/klauspost/compress/zstd"
+)
+
+const (
+	maxNodePackage     = 2<<30 - 1
+	maxExpandedPackage = 4 << 30
+	maxPackageEntries  = 32768
+	versionPath        = "etc/bbhyper/version"
+	webPath            = "usr/share/bbhyper/web"
+)
+
+type NodeUpdatePlan struct {
+	ID               string           `json:"id"`
+	Manifest         Manifest         `json:"manifest"`
+	InstalledVersion string           `json:"installedVersion"`
+	Files            []NodeUpdateFile `json:"files"`
+}
+
+type NodeUpdateFile struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Action string `json:"action"`
+}
+
+// PlanNodeUpdate re-verifies a signed update against the target installation.
+// It only reads the target filesystem. The compressed bytes are copied into a
+// private temporary file to keep the verified input stable during inspection.
+func PlanNodeUpdate(ctx context.Context, source, system *os.Root, channel string, keys []ed25519.PublicKey) (NodeUpdatePlan, error) {
+	if err := ctx.Err(); err != nil {
+		return NodeUpdatePlan{}, err
+	}
+	release, err := readSignedUpdate(source, keys)
+	if err != nil {
+		return NodeUpdatePlan{}, err
+	}
+	installed, err := readNodeVersion(system, release.manifest)
+	if err != nil {
+		return NodeUpdatePlan{}, err
+	}
+	policy := Policy{InstalledVersion: installed, Channel: channel}
+	if err := policy.check(release.manifest); err != nil {
+		return NodeUpdatePlan{}, err
+	}
+	archive, err := snapshotNodePackage(ctx, source, release.packageAsset())
+	if err != nil {
+		return NodeUpdatePlan{}, err
+	}
+	defer os.Remove(archive.Name())
+	defer archive.Close()
+	files, err := inspectNodeArchive(ctx, archive, system, release.manifest.Version)
+	if err != nil {
+		return NodeUpdatePlan{}, fmt.Errorf("inspect update package: %w", err)
+	}
+	return NodeUpdatePlan{ID: release.id(), Manifest: release.manifest, InstalledVersion: installed, Files: files}, nil
+}
+
+func readNodeVersion(system *os.Root, manifest Manifest) (string, error) {
+	if runtime.GOARCH != manifest.Architecture {
+		return "", errors.New("update architecture does not match the node")
+	}
+	// Debian owns this file and /etc/os-release normally points here.
+	osRelease, err := readMetadata(system, "usr/lib/os-release", 4096)
+	if err != nil {
+		return "", fmt.Errorf("read node OS release: %w", err)
+	}
+	fields := map[string]string{}
+	for line := range strings.SplitSeq(string(osRelease), "\n") {
+		name, value, found := strings.Cut(strings.TrimSpace(line), "=")
+		if found && (name == "ID" || name == "VERSION_CODENAME") {
+			if _, present := fields[name]; present {
+				return "", errors.New("node OS release contains duplicate identity fields")
+			}
+			fields[name] = strings.Trim(value, `"'`)
+		}
+	}
+	if fields["ID"] != "debian" || fields["VERSION_CODENAME"] != manifest.Debian {
+		return "", errors.New("update Debian release does not match the node")
+	}
+	versionData, err := readMetadata(system, versionPath, 256)
+	if err != nil {
+		return "", fmt.Errorf("read node version: %w", err)
+	}
+	return ParseInstalledVersion(versionData)
+}
+
+func ParseInstalledVersion(data []byte) (string, error) {
+	value, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "BBHyper ")
+	if !ok || !ValidVersion(value) {
+		return "", errors.New("invalid /etc/bbhyper/version")
+	}
+	return value, nil
+}
+
+func snapshotNodePackage(ctx context.Context, source *os.Root, expected Asset) (*os.File, error) {
+	if expected.Size > maxNodePackage {
+		return nil, errors.New("update archive exceeds the node package size limit")
+	}
+	file, info, err := openRegular(source, Package)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if info.Size() != expected.Size {
+		return nil, errors.New("update package size differs from the signed manifest")
+	}
+	archive, err := os.CreateTemp("", ".bbhyper-node-package-*")
+	if err != nil {
+		return nil, err
+	}
+	verified := false
+	defer func() {
+		if !verified {
+			archive.Close()
+			os.Remove(archive.Name())
+		}
+	}()
+	hash := sha256.New()
+	reader := contextReader{ctx: ctx, reader: file}
+	count, err := io.Copy(io.MultiWriter(archive, hash), io.LimitReader(reader, expected.Size+1))
+	if err != nil {
+		return nil, err
+	}
+	if count != expected.Size || hex.EncodeToString(hash.Sum(nil)) != expected.SHA256 {
+		return nil, errors.New("update package differs from the signed manifest")
+	}
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	verified = true
+	return archive, nil
+}
+
+func inspectNodeArchive(ctx context.Context, archive io.Reader, system *os.Root, target string) ([]NodeUpdateFile, error) {
+	decoder, err := zstd.NewReader(archive, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(64<<20), zstd.WithDecoderMaxMemory(128<<20))
+	if err != nil {
+		return nil, err
+	}
+	defer decoder.Close()
+	decoded := &io.LimitedReader{R: contextReader{ctx: ctx, reader: decoder}, N: maxExpandedPackage + 1}
+	tarReader := tar.NewReader(decoded)
+	entries := map[string]bool{}
+	files := []NodeUpdateFile{}
+	for {
+		remaining := decoded.N
+		header, err := tarReader.Next()
+		if errors.Is(err, io.EOF) {
+			if remaining-decoded.N < 1024 {
+				return nil, errors.New("update archive does not have a complete end marker")
+			}
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) >= maxPackageEntries {
+			return nil, errors.New("too many entries in the update archive")
+		}
+		name, directory, err := nodeEntry(header)
+		if err != nil {
+			return nil, err
+		}
+		if _, duplicate := entries[name]; duplicate {
+			return nil, fmt.Errorf("duplicate update path %q", name)
+		}
+		entries[name] = directory
+		if directory {
+			info, err := system.Lstat(name)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+			if err == nil && !info.IsDir() {
+				return nil, fmt.Errorf("node path %q is not a directory", name)
+			}
+			continue
+		}
+		file, err := inspectNodeFile(tarReader, system, name, target, header)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	if _, err := io.Copy(tarPadding{}, decoded); err != nil {
+		return nil, err
+	}
+	if decoded.N == 0 {
+		return nil, errors.New("expanded update archive exceeds the node size limit")
+	}
+	for name := range entries {
+		if name != "." && !entries[path.Dir(name)] {
+			return nil, fmt.Errorf("update archive omits the parent directory for %q", name)
+		}
+	}
+	for _, name := range []string{versionPath, webPath + "/index.html", "usr/lib/bbhyper/bbhyper", "usr/lib/bbhyper/bbhyper-agent", "usr/lib/bbhyper/bbhyper-compute", "usr/lib/bbhyper/bbhyper-release"} {
+		if directory, exists := entries[name]; !exists || directory {
+			return nil, fmt.Errorf("update archive does not contain required file %q", name)
+		}
+	}
+	slices.SortFunc(files, func(a, b NodeUpdateFile) int { return strings.Compare(a.Path, b.Path) })
+	return files, nil
+}
+
+// GNU tar pads to a block boundary after the end marker. Drain that padding to
+// finish validating the Zstandard stream and reject any appended archive data.
+type tarPadding struct{}
+
+func (tarPadding) Write(data []byte) (int, error) {
+	for i, b := range data {
+		if b != 0 {
+			return i, errors.New("nonzero data after the update archive")
+		}
+	}
+	return len(data), nil
+}
+
+func nodeEntry(header *tar.Header) (string, bool, error) {
+	name := strings.TrimPrefix(header.Name, "./")
+	name = strings.TrimSuffix(name, "/")
+	if name == "" && header.Name == "./" {
+		name = "."
+	}
+	if name == "" || name != path.Clean(name) || name == ".." || strings.HasPrefix(name, "../") ||
+		path.IsAbs(name) || strings.ContainsAny(name, "\\:\x00\r\n\t") || len(name) > 1024 || header.Uid != 0 || header.Gid != 0 {
+		return "", false, fmt.Errorf("invalid update entry %q", header.Name)
+	}
+	directory := header.Typeflag == tar.TypeDir
+	if directory && header.Mode == 0755 && header.Size == 0 && nodeDirectory(name) {
+		return name, true, nil
+	}
+	mode, _, allowed := nodeFileType(name)
+	if header.Typeflag == tar.TypeReg && !strings.HasSuffix(header.Name, "/") && allowed && header.Mode == mode && header.Size > 0 {
+		return name, false, nil
+	}
+	return "", false, fmt.Errorf("unsupported update entry %q", header.Name)
+}
+
+func nodeDirectory(name string) bool {
+	switch name {
+	case ".", "etc", "etc/bbhyper", "etc/modules-load.d", "etc/systemd", "etc/systemd/system",
+		"etc/systemd/system/postgresql@17-main.service.d", "usr", "usr/lib", "usr/lib/bbhyper",
+		"usr/share", "usr/share/bbhyper", webPath:
+		return true
+	}
+	return strings.HasPrefix(name, webPath+"/")
+}
+
+func nodeFileType(name string) (mode int64, localConfig bool, allowed bool) {
+	switch name {
+	case versionPath:
+		return 0644, false, true
+	case "etc/modules-load.d/bbhyper-network.conf", "etc/systemd/system/postgresql@17-main.service.d/bbh-init.conf",
+		"etc/systemd/system/bbh-agent.service", "etc/systemd/system/bbh-manager.service", "etc/systemd/system/bbh-web.service",
+		"etc/systemd/system/bbh-state.service", "etc/systemd/system/bbh-init.service", "etc/systemd/system/bbh-db-init.service",
+		"etc/systemd/system/bbh-console.service", "etc/systemd/system/bbhyper-vm@.service", "etc/systemd/system/bbhyper-container@.service",
+		"etc/systemd/system/bbhyper-container-job@.service", "etc/bbhyper/nginx.conf", "etc/bbhyper/proxy.conf", "etc/bbhyper/redis.conf":
+		return 0644, true, true
+	case "usr/lib/bbhyper/bbhyper", "usr/lib/bbhyper/bbhyper-agent", "usr/lib/bbhyper/bbhyper-compute",
+		"usr/lib/bbhyper/bbhyper-release", "usr/lib/bbhyper/bbhyper-init", "usr/lib/bbhyper/bbhyper-db-init", "usr/lib/bbhyper/bbhyper-console":
+		return 0755, false, true
+	}
+	return 0644, false, strings.HasPrefix(name, webPath+"/")
+}
+
+func inspectNodeFile(content io.Reader, system *os.Root, name, target string, header *tar.Header) (NodeUpdateFile, error) {
+	mode, localConfig, _ := nodeFileType(name)
+	if name == versionPath {
+		if header.Size > 256 {
+			return NodeUpdateFile{}, errors.New("package version record is too large")
+		}
+		version, err := io.ReadAll(content)
+		if err != nil {
+			return NodeUpdateFile{}, err
+		}
+		if string(version) != "BBHyper "+target+"\n" {
+			return NodeUpdateFile{}, errors.New("package version record differs from the signed manifest")
+		}
+		content = strings.NewReader(string(version))
+	}
+	hash := sha256.New()
+	if n, err := io.Copy(hash, content); err != nil {
+		return NodeUpdateFile{}, fmt.Errorf("read package file %q: %w", name, err)
+	} else if n != header.Size {
+		return NodeUpdateFile{}, fmt.Errorf("read package file %q: %w", name, io.ErrUnexpectedEOF)
+	}
+	result := NodeUpdateFile{Path: name, Size: header.Size, SHA256: hex.EncodeToString(hash.Sum(nil)), Action: "add"}
+	info, err := system.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return result, nil
+	}
+	if err != nil {
+		return NodeUpdateFile{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return NodeUpdateFile{}, fmt.Errorf("node path %q is not a regular file", name)
+	}
+	result.Action = "replace"
+	if localConfig {
+		result.Action = "review-config"
+	}
+	if info.Size() == result.Size && (runtime.GOOS == "windows" || info.Mode().Perm() == os.FileMode(mode)) {
+		installed, err := readAsset(system, name)
+		if err != nil {
+			return NodeUpdateFile{}, fmt.Errorf("read node file %q: %w", name, err)
+		}
+		if installed.SHA256 == result.SHA256 {
+			result.Action = "keep"
+		}
+	}
+	return result, nil
+}

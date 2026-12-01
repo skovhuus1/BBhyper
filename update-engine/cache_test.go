@@ -120,13 +120,22 @@ func TestStageValidatesCopiedPackageAndCleansUp(t *testing.T) {
 
 func signedFixture(t *testing.T, version, channel string) (*os.Root, ed25519.PublicKey, Manifest) {
 	t.Helper()
+	return signedFixtureWithPackage(t, version, channel, []byte("fixture-"+Package))
+}
+
+func signedFixtureWithPackage(t *testing.T, version, channel string, archive []byte) (*os.Root, ed25519.PublicKey, Manifest) {
+	t.Helper()
 	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { root.Close() })
 	for _, name := range assets {
-		if err := root.WriteFile(name, []byte("fixture-"+name), 0600); err != nil {
+		data := []byte("fixture-" + name)
+		if name == Package {
+			data = archive
+		}
+		if err := root.WriteFile(name, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}

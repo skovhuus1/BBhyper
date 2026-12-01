@@ -79,6 +79,17 @@ Kommandoen tjekker versionsrækkefølgen, signaturen og pakkens SHA-256, før de
 
 Brug managementservicens bruger `bbhyper` til `stage` og `fetch`, når de deler standardcachen med webpanelet. Giv brugeren læseadgang til de nødvendige pakke- og nøglefiler. Brug `--cache` for en selvstændig cache i et andet miljø.
 
+### Forhåndsvis en opdatering på en node
+
+Kør `plan-node` med den hentede eller offline-importerede pakke, det signerede manifest og den betroede offentlige nøgle.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-release plan-node \
+  --directory /mnt/release --public-key /etc/bbhyper/trust/release.pem
+```
+
+Planen læser nodens BBHyper-version og Debian-udgave, kontrollerer maskinarkitekturen og genverificerer arkivets SHA-256. Den rapporterer filer relativt til systemroden og viser `add`, `replace`, `keep` eller `review-config`. `review-config` betyder, at den eksisterende konfigurationsfil afviger fra pakkens version. Kommandoen er skrivebeskyttet for nodens systemfiler og fungerer uden internet. Brug `--channel development` til udviklingsreleases. Brug `--system-root` til at inspicere et monteret system.
+
 ### Find og hent en udgivelse på GitHub
 
 `bbhyper-release check` finder den højeste signerede SemVer-udgivelse, der er nyere end den installerede version og passer til den valgte kanal. Svaret indeholder manifest, release notes og et manifest-id. Svaret er `null`, når der ikke findes en passende udgivelse. `fetch` henter og verificerer opdateringspakken og bruger samme lokale cache som `stage`.

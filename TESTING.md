@@ -35,6 +35,7 @@
 | Publicering af release | `python3 packaging/test-publish-github-release.py` og `actionlint` | Afprøver genoptagelse af en afbrudt upload, kontrol af tag, afvisning ved forkert signatur eller GitHub-digest, idempotent publicering og oprydning til tre publicerede releases med et lokalt GitHub-testsvar. |
 | Opdelt installations-ISO | `go test ./update-engine -run 'TestISO\|TestGitHubFetchISO'` og `python3 packaging/test-publish-github-release.py` | Kontrollerer delrækkefølge og længder, afvisning af manglende eller ændrede bytes og genbrug af en eksisterende verificeret ISO. Den lokale GitHub-prøve dækker udgivelse som dele og hentning som én verificeret fil. |
 | Offline-import af opdatering | `go test ./update-engine -run TestStage` og `packaging/verify-development-release.sh` | Verificerer kanal, versionsrækkefølge, signatur og SHA-256, afviser en ændret pakke og genbruger en verificeret kopi ved gentagen import. To samtidige importer publicerer kun én cachepost. |
+| Nodeplan for opdatering | `go test ./update-engine -run TestPlanNodeUpdate` og `packaging/verify-development-release.sh` | Verificerer signerede pakkebytes, Debian-kompatibilitet, versionsrækkefølge og pakkeindhold. Planen afviser dubletter, links og arkivindhold uden for BBHypers systemfiler. Den markerer afvigende konfiguration og bevarer den eksisterende installation. |
 | Opdatering fra GitHub | `go test ./update-engine -run TestGitHub` | Lokal HTTPS-prøve med paginering, flere kanaler, signeret manifest, CDN-redirect, afgrænset token, afbrudt hentning og genbrug af cache. Afviser ændret manifest, ændret pakke, for stor pakke og redirect til anden vært. |
 | Jobkø for opdateringer | `BBHYPER_TEST_UPDATE_DB=<disponibel DSN> go test ./backend/jobs -run TestUpdateDownloadQueue` | Afprøver managementjob uden værts-id, idempotent oprettelse og annullering, organisationsafgrænsning, genforsøg med samme manifest og en alarm, der afsluttes når det samme job fortsættes. |
 | ISO-download | `go test ./backend/media` og Compose-driftsprøven | Genoptagelse af afbrudt HTTPS-transfer, SHA256, genbrug og bevarelse af eksisterende filer. Compose afprøver batch, deduplikering, skjulte kildeparametre og netværksafgrænsning på agenten. |
@@ -43,6 +44,8 @@
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- En Debian 13-VM uden netværkskort gennemgik alle 26 filer i den signerede `0.1.0-dev.81`-pakke fra GitHub. Prøven brugte en disponibel systemrod med installeret version `0.1.0-dev.80`. Planen markerede den lokalt redigerede nginx-konfiguration til gennemgang og bevarede både konfigurationen og versionsfilen. Go-prøverne for nodeplan og import bestod i den samme VM.
 
 - GitHub publicerede `0.1.0-dev.81` med seks filer, hvis størrelser og SHA-256 matchede den signerede udgivelse. Opdateringspakken, manifestet og signaturen blev hentet igen fra GitHub. `bbhyper-release stage` verificerede signaturen og pakkens SHA-256 med den betroede udviklingsnøgle. Release-tagget og `main` pegede på den samme installationstestede commit `f90439d`. GitHub havde én publiceret release efter oprydningstjekket. [GitHub-release](https://github.com/skovhuus1/BBhyper/releases/tag/v0.1.0-dev.81)
 

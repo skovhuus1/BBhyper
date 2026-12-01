@@ -709,7 +709,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Offline pakkeimport og webpanelets hentning verificeret. En fuld klyngeopdatering afventer.
+- Test — Offline pakkeimport, webpanelets hentning og lokal forhåndsvisning på en node verificeret. En fuld klyngeopdatering afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator
@@ -718,6 +718,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — På Debian 13 valgte GitHub-klienten en signeret udgivelse fra flere HTTPS-sider og gemte pakken i den lokale cache. Prøven verificerede kanalvalg, tokenafgrænsning, genbrug og oprydning efter afbrudt hentning.
 - Verifikationsbevis — En lokal Chrome-prøve med HTTPS og PGlite kontrollerede rolle og CSRF, opslag af en signeret udgivelse, annullering, afvisning af en ændret pakke, genforsøg og cachegenbrug via Update Center og Opgaver.
 - Verifikationsbevis — Det eksisterende test-ISO og opdateringspakken fra 0.1.0-dev.81 blev signeret og verificeret lokalt med en midlertidig nøgle. Genkørsel gav samme signatur, en forkert nøgle blev afvist, og pakkeimporten genkendte signaturen.
+- Verifikationsbevis — BBHypers udgivelsesværktøj genverificerede den signerede 0.1.0-dev.81-pakke fra GitHub i en Debian 13-VM uden netværkskort. Prøven gennemgik alle 26 filer og markerede den lokalt ændrede nginx-konfiguration uden at skrive til den disponerede systemrod.
 
 **Acceptkriterier**
 

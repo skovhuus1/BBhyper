@@ -62,16 +62,17 @@ acceleration=tcg
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
     acceleration=kvm
 fi
+# VirtIO block devices expose at most 20 bytes of each serial to the installer.
 common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -display none -monitor none -no-reboot
     -drive "file=$work/empty-system.qcow2,if=none,format=qcow2,id=systemdisk"
-    -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install-target,bootindex=1)
+    -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
 if [[ $acceleration == kvm ]]; then
     common+=(-cpu host)
 fi
 
 if ! timeout 780 qemu-system-x86_64 "${common[@]}" -serial "file:$work/install.log" -cdrom "$image" \
     -drive "file=$work/existing-storage.raw,if=none,format=raw,id=existingstorage" \
-    -device virtio-blk-pci,drive=existingstorage,serial=bbh-ci-existing-storage \
+    -device virtio-blk-pci,drive=existingstorage,serial=bbh-ci-existing \
     -kernel "$kernel" -initrd "$work/initrd" -append 'auto=true priority=critical console=ttyS0,115200'; then
     tail -100 "$work/install.log" >&2
     exit 1

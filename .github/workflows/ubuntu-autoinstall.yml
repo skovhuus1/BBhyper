@@ -9,6 +9,8 @@ on:
       - 'backend/agent/**'
       - 'host-os/rootfs/etc/systemd/system/bbhyper-vm@.service'
       - '.github/workflows/ubuntu-autoinstall.yml'
+      - 'go.mod'
+      - 'go.sum'
   workflow_dispatch:
 
 permissions:

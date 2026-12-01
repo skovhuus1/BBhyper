@@ -99,11 +99,16 @@ På en aktiv VM frakobler værten mediet gennem QMP under drift. Hvis gæsten ha
 
 **Opgaver** viser status for oprydning. En midlertidig ISO kan deles mellem flere VM’er. BBHyper rydder først den registrerede cachefil, når alle har frigivet den, og aktive eller uafklarede opgaver er afsluttet. Ved afslutning kan du vælge **Behold ISO’en på værten** for at mærke den verificerede cachefil til bevaring. **Behold ISO’en permanent på værten** i VM-guiden placerer mediet i det blivende ISO-lager. Ældre cachefiler uden dokumenteret ejerskab bevares også.
 
-## Åbn en seriel VM-konsol
+## Åbn en VM-konsol i browseren
 
-Vælg en kørende VM i **Inventar** og tryk **Åbn seriel konsol**. Browseren kan læse opstartsoutput og sende tastetryk til COM1 gennem værtsagenten. Gæsten skal være konfigureret til at bruge serieporten, eksempelvis som `ttyS0` på Linux. Den serielle forbindelse virker også for en VM uden netkort.
+Vælg en kørende VM i **Inventar**.
 
-Superadministratorer, infrastrukturoperatører og supportteknikere kan åbne konsollen inden for organisationen. Der kan være én aktiv seriel konsol pr. VM. Et brud frigiver forbindelsen, og du kan trykke **Forbind igen**. Management journalfører åbning og lukning. Journalen indeholder sessionsmetadata.
+- **Åbn grafisk konsol** viser VM’ens skærm i noVNC. Klik i skærmen for at bruge gæstens tastatur og mus. **Send Ctrl+Alt+Del** sender tastekombinationen til gæsten. En VM, der allerede kørte ved opgraderingen, får den grafiske port næste gang dens QEMU-proces startes.
+- **Åbn seriel konsol** læser opstartsoutput og sender tastetryk til COM1. Gæsten skal være konfigureret til at bruge serieporten, eksempelvis som `ttyS0` på Linux.
+
+Begge konsoller virker uden netkort i gæsten. Management bruger en mTLS-forbindelse til værtsagenten. QEMU lytter på private Unix-sokler på værten.
+
+Superadministratorer, infrastrukturoperatører og supportteknikere kan åbne konsollerne inden for organisationen. Hver VM kan have én grafisk og én seriel session ad gangen. Ved brud frigives forbindelsen, så du kan trykke **Forbind igen**. Management journalfører åbning og lukning med VM-id, bruger og konsoltype. Webpanelet leverer noVNC-kildehenvisningen og licensteksten under `/third-party/novnc.txt`.
 
 ## Første VM fra den lokale konsol
 

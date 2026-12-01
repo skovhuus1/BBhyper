@@ -1,11 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
+import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
 import { GuestNetworks } from "./network";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 
 const SerialConsole = lazy(() => import("./console"));
+const GraphicalConsole = lazy(() => import("./graphical-console"));
 
 type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
@@ -436,7 +438,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   installationAction?: ReactNode;
   canOpenConsole: boolean;
 }) {
-  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [consoleKind, setConsoleKind] = useState<ConsoleKind>();
   if (!resource) return <aside className="surface detail" aria-label={t("Detaljer", "Details")}>
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
     <p className="empty">{t("Vælg en ressource i inventaret.", "Choose a resource in the inventory.")}</p>
@@ -496,13 +498,17 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     </div>}
     {installationAction}
     {canOpenConsole && resource.kind === "vm" && host && <>
-      <footer className="detail-footer">
-        <button type="button" className="secondary" disabled={consoleOpen || resource.status === "stopped"} onClick={() => setConsoleOpen(true)}>
+      <div className="detail-footer console-launch">
+        <button type="button" className="secondary" disabled={resource.status === "stopped"} onClick={() => setConsoleKind("graphical")}>
+          {t("Åbn grafisk konsol", "Open graphical console")} <span aria-hidden="true">↗</span>
+        </button>
+        <button type="button" className="secondary" disabled={resource.status === "stopped"} onClick={() => setConsoleKind("serial")}>
           {t("Åbn seriel konsol", "Open serial console")} <span aria-hidden="true">↗</span>
         </button>
-      </footer>
-      {consoleOpen && <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
-        <SerialConsole resource={resource} t={t} onClose={() => setConsoleOpen(false)} />
+      </div>
+      {consoleKind && <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
+        {consoleKind === "serial" ? <SerialConsole resource={resource} t={t} onClose={() => setConsoleKind(undefined)} /> :
+          <GraphicalConsole resource={resource} t={t} onClose={() => setConsoleKind(undefined)} />}
       </Suspense>}
     </>}
     {host && <footer className="detail-footer"><button className="secondary" onClick={() => onHost(host.id)}>{t("Se værtsforbindelse", "View host connection")} <span aria-hidden="true">↗</span></button></footer>}

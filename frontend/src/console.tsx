@@ -2,44 +2,12 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
-import type { Resource } from "./api";
-import type { Translate } from "./i18n";
+import { ConsoleDialog, consoleConnectionClosed, openConsoleSocket, type ConsoleConnection, type ConsoleProps } from "./console-dialog";
 
-type Connection = "connecting" | "ready" | "disconnected" | "denied" | "missing" | "busy" | "unavailable";
-
-const connectionLabels: Record<Connection, [string, string]> = {
-  connecting: ["Forbinder til værten…", "Connecting to the host…"],
-  ready: ["Tilsluttet", "Connected"],
-  disconnected: ["Forbindelsen blev afbrudt", "The connection closed"],
-  denied: ["Konsoladgangen er udløbet", "Console access has expired"],
-  missing: ["VM’en findes ikke på værten", "The VM was not found on the host"],
-  busy: ["Konsollen bruges af en anden session", "Another session is using the console"],
-  unavailable: ["Konsollen er utilgængelig. Kontrollér, at VM’en kører.", "The console is unavailable. Check that the VM is running."],
-};
-
-const closeStatus: Partial<Record<number, Connection>> = {
-  1001: "disconnected",
-  4403: "denied",
-  4404: "missing",
-  4409: "busy",
-  4503: "unavailable",
-};
-
-export default function SerialConsole({ resource, t, onClose }: {
-  resource: Resource;
-  t: Translate;
-  onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export default function SerialConsole({ resource, t, onClose }: ConsoleProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
-  const [connection, setConnection] = useState<Connection>("connecting");
-
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => { element?.close(); };
-  }, []);
+  const [connection, setConnection] = useState<ConsoleConnection>("connecting");
 
   useEffect(() => {
     const container = viewport.current;
@@ -58,10 +26,7 @@ export default function SerialConsole({ resource, t, onClose }: {
     const observer = new ResizeObserver(() => fit.fit());
     observer.observe(container);
 
-    const url = new URL("/api/v1/hosts/" + encodeURIComponent(resource.hostId) +
-      "/vms/" + encodeURIComponent(resource.externalId) + "/serial-console", window.location.href);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(url);
+    const socket = openConsoleSocket(resource, "serial");
     socket.binaryType = "arraybuffer";
     let connected = false;
     socket.onmessage = ({ data }) => {
@@ -76,7 +41,7 @@ export default function SerialConsole({ resource, t, onClose }: {
     };
     socket.onclose = ({ code }) => {
       terminal.options.disableStdin = true;
-      setConnection(closeStatus[code] ?? (connected ? "disconnected" : "unavailable"));
+      setConnection(consoleConnectionClosed(code, connected));
     };
     function send(data: Uint8Array<ArrayBuffer>) {
       if (!connected || socket.readyState !== WebSocket.OPEN) return;
@@ -102,24 +67,11 @@ export default function SerialConsole({ resource, t, onClose }: {
     };
   }, [attempt, resource.externalId, resource.hostId]);
 
-  return <dialog ref={dialog} className="serial-console surface" aria-labelledby="serial-console-title" onCancel={event => {
-    event.preventDefault();
-    onClose();
-  }}>
-    <header className="serial-console-heading">
-      <div>
-        <h2 id="serial-console-title">{t("Seriel konsol", "Serial console")} · {resource.name}</h2>
-        <p role="status">{t(...connectionLabels[connection])}</p>
-      </div>
-      <div className="serial-console-actions">
-        {connection !== "connecting" && connection !== "ready" &&
-          <button type="button" className="secondary" onClick={() => {
-            setConnection("connecting");
-            setAttempt(attempt + 1);
-          }}>{t("Forbind igen", "Reconnect")}</button>}
-        <button type="button" className="secondary" onClick={onClose}>{t("Luk", "Close")}</button>
-      </div>
-    </header>
+  return <ConsoleDialog title={t("Seriel konsol", "Serial console") + " · " + resource.name} kind="serial"
+    connection={connection} t={t} onClose={onClose} onReconnect={() => {
+      setConnection("connecting");
+      setAttempt(attempt + 1);
+    }}>
     <div className="serial-console-terminal" ref={viewport} aria-label={t("VM-terminal", "VM terminal")} />
-  </dialog>;
+  </ConsoleDialog>;
 }

@@ -19,7 +19,7 @@ const (
 	consoleUnavailable = websocket.StatusCode(4503)
 )
 
-func (s *Server) serialConsole(w http.ResponseWriter, r *http.Request) {
+func (s *Server) vmConsole(w http.ResponseWriter, r *http.Request, kind agent.ConsoleKind) {
 	origins := r.Header.Values("Origin")
 	if len(origins) != 1 || origins[0] != s.origin {
 		writeError(w, http.StatusForbidden, "invalid_origin", "The request origin does not match the platform.")
@@ -44,7 +44,7 @@ func (s *Server) serialConsole(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	connectCtx, stopConnect := context.WithTimeout(ctx, 10*time.Second)
-	host, err := s.inventory.OpenSerialConsole(connectCtx, user.OrganizationID, hostID, vmID)
+	host, err := s.inventory.OpenConsole(connectCtx, user.OrganizationID, hostID, vmID, kind)
 	stopConnect()
 	if err != nil {
 		var failure agent.VMError
@@ -53,30 +53,36 @@ func (s *Server) serialConsole(w http.ResponseWriter, r *http.Request) {
 		case errors.As(err, &failure) && (failure.Code == "vm_not_found" || failure.Code == "host_not_found"):
 			_ = browser.Close(consoleNotFound, "VM not found")
 		case errors.As(err, &httpFailure) && httpFailure.Status == http.StatusConflict:
-			_ = browser.Close(consoleBusy, "Serial console in use")
+			_ = browser.Close(consoleBusy, "Console in use")
 		default:
-			_ = browser.Close(consoleUnavailable, "Serial console unavailable")
+			_ = browser.Close(consoleUnavailable, "Console unavailable")
 		}
 		return
 	}
 	defer host.CloseNow()
-	if err := s.auditSerialConsole(ctx, user, vmID, "vm.console.open"); err != nil {
-		s.log.Error("could not audit serial console opening", "error", err.Error())
-		_ = browser.Close(consoleUnavailable, "Serial console unavailable")
+	auditAction := "vm.console"
+	if kind == agent.GraphicalConsole {
+		auditAction = "vm.console.graphical"
+	}
+	if err := s.auditConsole(ctx, user, vmID, auditAction+".open"); err != nil {
+		s.log.Error("could not audit console opening", "error", err.Error())
+		_ = browser.Close(consoleUnavailable, "Console unavailable")
 		return
 	}
 	defer func() {
-		if err := s.auditSerialConsole(context.Background(), user, vmID, "vm.console.close"); err != nil {
-			s.log.Error("could not audit serial console closing", "error", err.Error())
+		if err := s.auditConsole(context.Background(), user, vmID, auditAction+".close"); err != nil {
+			s.log.Error("could not audit console closing", "error", err.Error())
 		}
 	}()
-	startCtx, stopStart := context.WithTimeout(ctx, 5*time.Second)
-	err = browser.Write(startCtx, websocket.MessageText, []byte("ready"))
-	stopStart()
-	if err != nil {
-		return
+	if kind == agent.SerialConsole {
+		startCtx, stopStart := context.WithTimeout(ctx, 5*time.Second)
+		err = browser.Write(startCtx, websocket.MessageText, []byte("ready"))
+		stopStart()
+		if err != nil {
+			return
+		}
 	}
-	status := relaySerialConsole(ctx, browser, host, func(check context.Context) bool {
+	status := relayConsole(ctx, browser, host, func(check context.Context) bool {
 		current, err := s.auth.CurrentUser(check, token)
 		return err == nil && current.ID == user.ID && current.OrganizationID == user.OrganizationID && current.Can(consolePermission)
 	})
@@ -84,11 +90,11 @@ func (s *Server) serialConsole(w http.ResponseWriter, r *http.Request) {
 	if status == consoleDenied {
 		_ = browser.Close(status, "Console permission expired")
 	} else {
-		_ = browser.Close(status, "Serial console disconnected")
+		_ = browser.Close(status, "Console disconnected")
 	}
 }
 
-func (s *Server) auditSerialConsole(ctx context.Context, user auth.User, vmID, action string) error {
+func (s *Server) auditConsole(ctx context.Context, user auth.User, vmID, action string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	_, err := s.db.Exec(ctx, `INSERT INTO audit_logs (organization_id, actor_id, subject_id, action, result)
@@ -96,10 +102,10 @@ func (s *Server) auditSerialConsole(ctx context.Context, user auth.User, vmID, a
 	return err
 }
 
-func relaySerialConsole(ctx context.Context, browser, host *websocket.Conn, allowed func(context.Context) bool) websocket.StatusCode {
+func relayConsole(ctx context.Context, browser, host *websocket.Conn, allowed func(context.Context) bool) websocket.StatusCode {
 	done := make(chan websocket.StatusCode, 2)
-	go func() { done <- copySerialMessages(ctx, host, browser) }()
-	go func() { done <- copySerialMessages(ctx, browser, host) }()
+	go func() { done <- copyConsoleMessages(ctx, host, browser) }()
+	go func() { done <- copyConsoleMessages(ctx, browser, host) }()
 	heartbeat := time.NewTicker(20 * time.Second)
 	defer heartbeat.Stop()
 	for {
@@ -129,7 +135,7 @@ func relaySerialConsole(ctx context.Context, browser, host *websocket.Conn, allo
 	}
 }
 
-func copySerialMessages(ctx context.Context, dst, src *websocket.Conn) websocket.StatusCode {
+func copyConsoleMessages(ctx context.Context, dst, src *websocket.Conn) websocket.StatusCode {
 	for {
 		kind, data, err := src.Read(ctx)
 		if err != nil {

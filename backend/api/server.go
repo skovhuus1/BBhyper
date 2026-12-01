@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/catalog"
 	"virtualization-platform/backend/config"
@@ -62,7 +63,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
-	mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/serial-console", s.serialConsole)
+	for _, kind := range []agent.ConsoleKind{agent.SerialConsole, agent.GraphicalConsole} {
+		mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/"+string(kind), func(w http.ResponseWriter, r *http.Request) {
+			s.vmConsole(w, r, kind)
+		})
+	}
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups/preview", s.previewPortGroup)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups", s.submitPortGroup)
 	mux.HandleFunc("POST /api/v1/network/vxlan/preview", s.previewVXLAN)

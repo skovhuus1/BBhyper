@@ -8,6 +8,6 @@ import (
 	"net"
 )
 
-func (Linux) OpenSerial(context.Context, string) (net.Conn, error) {
-	return nil, errors.New("native VM serial consoles require Linux")
+func (Linux) OpenConsole(context.Context, string, ConsoleKind) (net.Conn, error) {
+	return nil, errors.New("native VM consoles require Linux")
 }

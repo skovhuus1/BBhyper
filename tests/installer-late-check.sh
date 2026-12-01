@@ -12,6 +12,10 @@ if [ -f /bbh-ci-console ]; then
     cp /bbh-ci-console /target/usr/lib/bbhyper/bbh-ci-console
     chmod 0755 /target/usr/lib/bbhyper/bbh-ci-console
 fi
+if [ -f /bbh-ci-graphical.iso ]; then
+    cp /bbh-ci-graphical.iso /target/usr/lib/bbhyper/bbh-ci-graphical.iso
+    chmod 0644 /target/usr/lib/bbhyper/bbh-ci-graphical.iso
+fi
 cat > /target/etc/systemd/system/bbh-ci-test.service <<'UNIT'
 [Unit]
 Description=BBHyper isolated installation test

@@ -1389,11 +1389,13 @@ Krypteret overførsel af VM-data.
 HTML5-konsol med tastatur og mus.
 
 - Implementering — In development
-- Test — Seriel xterm.js-konsol med WebSocket og rollebeskyttelse. Grafisk noVNC og fuld acceptprøve afventer.
+- Test — Seriel konsol verificeret på installeret KVM-vært. Grafisk noVNC viste billede og sendte input i Chrome med testagent. Grafisk prøve på KVM afventer.
 - Afhængigheder — inventory, authorization, monitoring, BBHyper Node Agent, noVNC, xterm.js
 - Kompatibilitet — QEMU-konsolkanal og understøttet browser
 - Rolle — Support Technician
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/92)
+- Verifikationsbevis — CI 46564171348 verificerede serielt input og output, adgangskontrol og genforbindelse gennem installeret HTTPS-proxy, management og mTLS-agent på en KVM-gæst uden netkort.
+- Verifikationsbevis — En lokal Chrome-prøve med PGlite og en RFB-testagent verificerede noVNC-billede, tastatur, museklik, Ctrl+Alt+Del, genforbindelse og journalføring.
 
 **Acceptkriterier**
 

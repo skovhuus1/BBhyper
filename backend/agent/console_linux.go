@@ -12,11 +12,19 @@ import (
 	"virtualization-platform/compute-engine"
 )
 
-func (Linux) OpenSerial(ctx context.Context, id string) (net.Conn, error) {
+func (Linux) OpenConsole(ctx context.Context, id string, kind ConsoleKind) (net.Conn, error) {
 	if _, err := compute.Load(compute.DefinitionsDir, id); err != nil {
 		return nil, err
 	}
-	socket := compute.SerialSocketPath(id)
+	var socket string
+	switch kind {
+	case SerialConsole:
+		socket = compute.SerialSocketPath(id)
+	case GraphicalConsole:
+		socket = compute.GraphicalSocketPath(id)
+	default:
+		return nil, errors.New("invalid VM console kind")
+	}
 	directory, err := os.Lstat(filepath.Dir(socket))
 	if err != nil {
 		return nil, err
@@ -30,20 +38,20 @@ func (Linux) OpenSerial(ctx context.Context, id string) (net.Conn, error) {
 		return nil, err
 	}
 	if link.Mode()&os.ModeSocket == 0 {
-		return nil, errors.New("invalid VM serial socket")
+		return nil, errors.New("invalid VM console socket")
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	if err != nil {
 		return nil, err
 	}
-	if err := verifySerialPeer(conn.(*net.UnixConn), owner.Uid); err != nil {
+	if err := verifyConsolePeer(conn.(*net.UnixConn), owner.Uid); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	return conn, nil
 }
 
-func verifySerialPeer(conn *net.UnixConn, uid uint32) error {
+func verifyConsolePeer(conn *net.UnixConn, uid uint32) error {
 	fd, err := conn.SyscallConn()
 	if err != nil {
 		return err
@@ -59,7 +67,7 @@ func verifySerialPeer(conn *net.UnixConn, uid uint32) error {
 		return peerErr
 	}
 	if peer.Uid != uid {
-		return errors.New("VM serial peer has unexpected ownership")
+		return errors.New("VM console peer has unexpected ownership")
 	}
 	return nil
 }

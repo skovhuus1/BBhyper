@@ -38,7 +38,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	verifyUbuntu func(context.Context, string, UbuntuVerification) (UbuntuResult, error),
 	planPortGroup func(context.Context, string, PortGroupChange) (PortGroupPlan, error),
 	applyPortGroup func(context.Context, string, PortGroupPlan) (PortGroupPlan, error),
-	openSerial func(context.Context, string) (net.Conn, error),
+	openConsole func(context.Context, string, ConsoleKind) (net.Conn, error),
 	vxlan ...VXLANOperations,
 ) (http.Handler, error) {
 	if !ValidToken(token) {
@@ -79,8 +79,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/vms/{id}/verify-ubuntu-install", operationHandler(agentID, vmSlot, "invalid_installation", verifyUbuntu,
 			func(_ string, _ UbuntuVerification) bool { return true }))
 	}
-	if openSerial != nil {
-		mux.HandleFunc("GET /v1/vms/{id}/serial-console", serialHandler(agentID, openSerial))
+	if openConsole != nil {
+		for _, kind := range []ConsoleKind{SerialConsole, GraphicalConsole} {
+			mux.HandleFunc("GET /v1/vms/{id}/"+string(kind), consoleHandler(agentID, kind, openConsole))
+		}
 	}
 	networkSlot := make(chan struct{}, 1)
 	if planPortGroup != nil && applyPortGroup != nil {

@@ -148,6 +148,10 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-nodefaults", "-display", "none", "-monitor", "none",
 		"-qmp", "unix:" + socket + ",server=on,wait=off",
 		"-serial", "unix:" + serialSocketForMonitor(socket) + ",server=on,wait=off",
+		"-vnc", "unix:" + graphicalSocketForMonitor(socket),
+		"-device", "VGA",
+		"-device", "qemu-xhci,id=consoleusb",
+		"-device", "usb-tablet,bus=consoleusb.0",
 		"-blockdev", diskJSON, "-device", "virtio-blk-pci,drive=disk0,bootindex=" + diskIndex,
 	}
 	if d.NetworkVLAN == 0 {

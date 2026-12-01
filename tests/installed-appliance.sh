@@ -262,7 +262,6 @@ SQL
         BBHYPER_CI_CONSOLE_URL="$origin/api/v1/hosts/$host/vms/$console_vm/serial-console" \
         BBHYPER_CI_CONSOLE_ORIGIN="$origin" BBHYPER_CI_CONSOLE_CERT="$credentials/tls.crt" \
         "$console_probe" -test.v -test.run '^TestInstalledSerialConsole$'
-    unset support_cookie readonly_cookie
     test "$(runuser -u postgres -- psql --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 \
         --dbname=bbhyper --command="SELECT count(*) FROM audit_logs WHERE subject_id='$console_vm' AND action='vm.console.open'")" -ge 2
     console_eject=69349fe0-a8cc-49d5-9278-058875278043
@@ -271,6 +270,24 @@ SQL
     wait_job "$console_eject" "$temp/console-eject-job"
     systemctl stop "bbhyper-vm@$console_vm.service"
     echo BBHYPER_SERIAL_CONSOLE_OK
+
+    graphical_media=/usr/lib/bbhyper/bbh-ci-graphical.iso
+    if [[ -f $graphical_media ]]; then
+        graphical_vm=e04a7f10-c0ec-4fc7-a974-fe2e82926382
+        install -m 0644 -- "$graphical_media" "$store/bbh-ci-graphical.iso"
+        printf '{"id":"%s","name":"CI graphical console VM","vcpus":1,"memoryMiB":384,"diskGiB":1,"start":true,"iso":"bbh-ci-graphical.iso"}' \
+            "$graphical_vm" > "$temp/graphical-vm"
+        create "$temp/graphical-vm" > "$temp/graphical-accepted"
+        wait_job "$graphical_vm" "$temp/graphical-job"
+        grep -q "\"result\":{\"id\":\"$graphical_vm\",\"state\":\"running\"}" "$temp/graphical-job"
+        BBHYPER_CI_SUPPORT_COOKIE="$support_cookie" BBHYPER_CI_READONLY_COOKIE="$readonly_cookie" \
+            BBHYPER_CI_GRAPHICAL_CONSOLE_VM="$origin/api/v1/hosts/$host/vms/$graphical_vm" \
+            BBHYPER_CI_CONSOLE_ORIGIN="$origin" BBHYPER_CI_CONSOLE_CERT="$credentials/tls.crt" \
+            "$console_probe" -test.v -test.run '^TestInstalledGraphicalConsole$'
+        systemctl stop "bbhyper-vm@$graphical_vm.service"
+        echo BBHYPER_GRAPHICAL_CONSOLE_OK
+    fi
+    unset support_cookie readonly_cookie
 fi
 
 if [[ -x $cache_probe ]]; then

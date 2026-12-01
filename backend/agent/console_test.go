@@ -20,8 +20,8 @@ func TestSerialConsoleBridge(t *testing.T) {
 	defer guest.Close()
 	defer serial.Close()
 	handler, err := Handler(token, id, nil, nil, nil, nil, nil, nil, nil,
-		func(_ context.Context, vmID string) (net.Conn, error) {
-			if vmID != id {
+		func(_ context.Context, vmID string, kind ConsoleKind) (net.Conn, error) {
+			if vmID != id || kind != SerialConsole {
 				t.Error("serial dial received the wrong VM identity")
 			}
 			return serial, nil
@@ -35,7 +35,7 @@ func TestSerialConsoleBridge(t *testing.T) {
 	defer cancel()
 	checkRejection := func(client *Client, agentID string, expected int) {
 		t.Helper()
-		ws, err := client.OpenSerialConsole(ctx, agentID, id)
+		ws, err := client.OpenConsole(ctx, agentID, id, SerialConsole)
 		if ws != nil {
 			ws.CloseNow()
 		}
@@ -48,7 +48,7 @@ func TestSerialConsoleBridge(t *testing.T) {
 	checkRejection(client, id, http.StatusUnauthorized)
 	client.token = token
 	checkRejection(client, "1710f370-d185-4d7e-84db-ec4565b14c62", http.StatusPreconditionFailed)
-	ws, err := client.OpenSerialConsole(ctx, id, id)
+	ws, err := client.OpenConsole(ctx, id, id, SerialConsole)
 	if err != nil {
 		t.Fatal(err)
 	}

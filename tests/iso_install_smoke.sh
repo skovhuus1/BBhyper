@@ -5,6 +5,7 @@ image=$(realpath -- "$1")
 test -s "$image"
 cache_probe=${2:-}
 console_probe=${3:-}
+graphical_guest=${4:-}
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$tests/boot-media.sh"
 work=$(mktemp -d)
@@ -35,6 +36,10 @@ fi
 if [[ -n $console_probe ]]; then
     install -m 0755 -- "$console_probe" "$work/overlay/bbh-ci-console"
     overlay+=(bbh-ci-console)
+fi
+if [[ -n $graphical_guest ]]; then
+    install -m 0644 -- "$graphical_guest" "$work/overlay/bbh-ci-graphical.iso"
+    overlay+=(bbh-ci-graphical.iso)
 fi
 mkdir "$work/guest-probe"
 as --32 -o "$work/serial-boot.o" "$tests/../compute-engine/testdata/serial-boot.S"
@@ -76,6 +81,9 @@ for ((waited=0; waited<240; waited+=2)); do
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         if [[ -n $console_probe && $acceleration == kvm ]]; then
             grep -F 'BBHYPER_SERIAL_CONSOLE_OK' "$work/installed.log"
+            if [[ -n $graphical_guest ]]; then
+                grep -F 'BBHYPER_GRAPHICAL_CONSOLE_OK' "$work/installed.log"
+            fi
         fi
         if [[ -n $cache_probe ]]; then
             grep -F 'BBHYPER_ISO_CACHE_CLEANUP_OK' "$work/installed.log"

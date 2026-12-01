@@ -73,8 +73,14 @@ func SocketPath(id string) string { return filepath.Join("/run/bbhyper-guest-"+i
 
 func SerialSocketPath(id string) string { return serialSocketForMonitor(SocketPath(id)) }
 
+func GraphicalSocketPath(id string) string { return graphicalSocketForMonitor(SocketPath(id)) }
+
 func serialSocketForMonitor(socket string) string {
 	return filepath.Join(filepath.Dir(socket), "serial.sock")
+}
+
+func graphicalSocketForMonitor(socket string) string {
+	return filepath.Join(filepath.Dir(socket), "vnc.sock")
 }
 
 func withMonitor(ctx context.Context, socket string, operation func(*qmp) error) error {

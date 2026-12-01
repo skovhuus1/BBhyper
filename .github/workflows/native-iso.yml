@@ -27,8 +27,9 @@ jobs:
       - name: Afprøv QEMU og QMP
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils cpio qemu-system-x86 qemu-utils xorriso zstd
+          sudo apt-get install -y --no-install-recommends binutils busybox-static cpio grub-pc-bin qemu-system-x86 qemu-utils xorriso zstd
           sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeQEMU$'
+          sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
       - name: Byg det samlede offline-image
         run: |
           mkdir -p .bbhyper-build/image
@@ -50,6 +51,7 @@ jobs:
         run: >-
           sudo bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
           .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test
+          .bbhyper-build/console-guest.iso
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:

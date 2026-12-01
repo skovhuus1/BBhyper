@@ -106,6 +106,7 @@ func testQEMULifecycle(t *testing.T, acceleration string, temporary bool) {
 		t.Fatalf("QMP did not report %s before the deadline", want)
 	}
 	await("running")
+	verifyPrivateVNC(t, ctx, graphicalSocketForMonitor(socket))
 	awaitGuestSerial(t, ctx, filepath.Join(dir, "serial.sock"))
 	assertReadOnlyMedia(t, ctx, socket)
 	t.Log("Guest executed the boot code from its read-only ISO and wrote to the serial console.")
@@ -141,6 +142,22 @@ func testQEMULifecycle(t *testing.T, acceleration string, temporary bool) {
 	}
 	if disk, err := os.Stat(filepath.Join(dir, "disk.qcow2")); err != nil || disk.Size() < 4 {
 		t.Fatalf("managed disk was not provisioned: %v", err)
+	}
+}
+
+func verifyPrivateVNC(t *testing.T, ctx context.Context, socket string) {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	version := make([]byte, len("RFB 003.008\n"))
+	if _, err := io.ReadFull(conn, version); err != nil || string(version) != "RFB 003.008\n" {
+		t.Fatalf("private QEMU VNC protocol returned %q: %v", version, err)
 	}
 }
 

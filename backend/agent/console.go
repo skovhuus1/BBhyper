@@ -12,15 +12,22 @@ import (
 
 const ConsoleMessageLimit = 64 * 1024
 
-func (c *Client) OpenSerialConsole(ctx context.Context, agentID, vmID string) (*websocket.Conn, error) {
-	if !ValidID(agentID) || !ValidID(vmID) {
+type ConsoleKind string
+
+const (
+	SerialConsole    ConsoleKind = "serial-console"
+	GraphicalConsole ConsoleKind = "graphical-console"
+)
+
+func (c *Client) OpenConsole(ctx context.Context, agentID, vmID string, kind ConsoleKind) (*websocket.Conn, error) {
+	if !ValidID(agentID) || !ValidID(vmID) || (kind != SerialConsole && kind != GraphicalConsole) {
 		return nil, VMError{"invalid_vm"}
 	}
 	// Scope the timeout to the handshake. The client timeout must not follow the upgraded stream.
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	client := &http.Client{Transport: c.client.Transport, CheckRedirect: c.client.CheckRedirect}
-	ws, response, err := websocket.Dial(ctx, c.endpoint+"/v1/vms/"+vmID+"/serial-console", &websocket.DialOptions{
+	ws, response, err := websocket.Dial(ctx, c.endpoint+"/v1/vms/"+vmID+"/"+string(kind), &websocket.DialOptions{
 		HTTPClient: client,
 		HTTPHeader: http.Header{
 			"Authorization":      {"Bearer " + c.token},
@@ -37,7 +44,7 @@ func (c *Client) OpenSerialConsole(ctx context.Context, agentID, vmID string) (*
 	return ws, nil
 }
 
-func serialHandler(agentID string, dial func(context.Context, string) (net.Conn, error)) http.HandlerFunc {
+func consoleHandler(agentID string, kind ConsoleKind, dial func(context.Context, string, ConsoleKind) (net.Conn, error)) http.HandlerFunc {
 	var active sync.Map
 	return func(w http.ResponseWriter, r *http.Request) {
 		vmID := r.PathValue("id")
@@ -53,18 +60,18 @@ func serialHandler(agentID string, dial func(context.Context, string) (net.Conn,
 			return
 		}
 		if _, loaded := active.LoadOrStore(vmID, struct{}{}); loaded {
-			http.Error(w, "The serial console is already in use.", http.StatusConflict)
+			http.Error(w, "The console is already in use.", http.StatusConflict)
 			return
 		}
 		defer active.Delete(vmID)
 		dialContext, stopDial := context.WithTimeout(r.Context(), 3*time.Second)
-		serial, err := dial(dialContext, vmID)
+		guest, err := dial(dialContext, vmID, kind)
 		stopDial()
 		if err != nil {
-			http.Error(w, "The VM serial console is unavailable.", http.StatusServiceUnavailable)
+			http.Error(w, "The VM console is unavailable.", http.StatusServiceUnavailable)
 			return
 		}
-		defer serial.Close()
+		defer guest.Close()
 		ws, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
@@ -79,9 +86,9 @@ func serialHandler(agentID string, dial func(context.Context, string) (net.Conn,
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			buffer := make([]byte, 8192)
+			buffer := make([]byte, 32*1024)
 			for {
-				size, err := serial.Read(buffer)
+				size, err := guest.Read(buffer)
 				if size > 0 {
 					_ = stream.SetWriteDeadline(time.Now().Add(5 * time.Second))
 					if _, err := stream.Write(buffer[:size]); err != nil {
@@ -100,8 +107,8 @@ func serialHandler(agentID string, dial func(context.Context, string) (net.Conn,
 			for {
 				size, err := stream.Read(buffer)
 				if size > 0 {
-					_ = serial.SetWriteDeadline(time.Now().Add(5 * time.Second))
-					if _, err := serial.Write(buffer[:size]); err != nil {
+					_ = guest.SetWriteDeadline(time.Now().Add(5 * time.Second))
+					if _, err := guest.Write(buffer[:size]); err != nil {
 						return
 					}
 				}
@@ -114,7 +121,7 @@ func serialHandler(agentID string, dial func(context.Context, string) (net.Conn,
 		case <-input:
 		case <-done:
 		}
-		_ = serial.Close()
+		_ = guest.Close()
 		cancel()
 		<-input
 		<-done

@@ -14,14 +14,11 @@ import (
 	"github.com/coder/websocket"
 )
 
-func TestInstalledSerialConsole(t *testing.T) {
-	endpoint := os.Getenv("BBHYPER_CI_CONSOLE_URL")
-	if endpoint == "" {
-		t.Skip("requires the installed BBHyper appliance")
-	}
-	origin := os.Getenv("BBHYPER_CI_CONSOLE_ORIGIN")
-	support := os.Getenv("BBHYPER_CI_SUPPORT_COOKIE")
-	readOnly := os.Getenv("BBHYPER_CI_READONLY_COOKIE")
+func applianceConsole(t *testing.T) (dial func(string, string, string) (*websocket.Conn, int, error), origin, support, readOnly string) {
+	t.Helper()
+	origin = os.Getenv("BBHYPER_CI_CONSOLE_ORIGIN")
+	support = os.Getenv("BBHYPER_CI_SUPPORT_COOKIE")
+	readOnly = os.Getenv("BBHYPER_CI_READONLY_COOKIE")
 	if origin == "" || support == "" || readOnly == "" {
 		t.Fatal("the appliance did not provide the console test users")
 	}
@@ -34,9 +31,9 @@ func TestInstalledSerialConsole(t *testing.T) {
 		t.Fatal("could not load test appliance certificate")
 	}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS12}}
-	defer transport.CloseIdleConnections()
+	t.Cleanup(transport.CloseIdleConnections)
 	client := &http.Client{Transport: transport}
-	dial := func(requestOrigin, cookie string) (*websocket.Conn, int, error) {
+	dial = func(endpoint, requestOrigin, cookie string) (*websocket.Conn, int, error) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -48,6 +45,15 @@ func TestInstalledSerialConsole(t *testing.T) {
 		}
 		return ws, 0, err
 	}
+	return dial, origin, support, readOnly
+}
+
+func TestInstalledSerialConsole(t *testing.T) {
+	endpoint := os.Getenv("BBHYPER_CI_CONSOLE_URL")
+	if endpoint == "" {
+		t.Skip("requires the installed BBHyper appliance")
+	}
+	dial, origin, support, readOnly := applianceConsole(t)
 	for _, rejection := range []struct {
 		origin string
 		cookie string
@@ -57,7 +63,7 @@ func TestInstalledSerialConsole(t *testing.T) {
 		{origin, "", http.StatusUnauthorized},
 		{origin, readOnly, http.StatusForbidden},
 	} {
-		ws, status, err := dial(rejection.origin, rejection.cookie)
+		ws, status, err := dial(endpoint, rejection.origin, rejection.cookie)
 		if ws != nil {
 			ws.CloseNow()
 		}
@@ -68,7 +74,7 @@ func TestInstalledSerialConsole(t *testing.T) {
 
 	connect := func() *websocket.Conn {
 		t.Helper()
-		ws, status, err := dial(origin, support)
+		ws, status, err := dial(endpoint, origin, support)
 		if err != nil {
 			t.Fatalf("support console returned %d: %v", status, err)
 		}
@@ -92,47 +98,49 @@ func TestInstalledSerialConsole(t *testing.T) {
 	if err := ready(second); websocket.CloseStatus(err) != consoleBusy {
 		t.Fatalf("concurrent console was not rejected: %v", err)
 	}
-	readMarker := func(ws *websocket.Conn, marker string) {
-		t.Helper()
-		var tail []byte
-		for {
-			kind, data, err := ws.Read(ctx)
-			if err != nil || kind != websocket.MessageBinary {
-				t.Fatalf("no guest output for %q: %v", marker, err)
-			}
-			tail = append(tail, data...)
-			if bytes.Contains(tail, []byte(marker)) {
-				return
-			}
-			if len(tail) > len(marker) {
-				tail = append(tail[:0], tail[len(tail)-len(marker):]...)
-			}
-		}
-	}
-	readMarker(first, "BBH!")
+	readConsoleMarker(t, ctx, first, "BBH!")
 	if err := first.Write(ctx, websocket.MessageBinary, []byte("?")); err != nil {
 		t.Fatal(err)
 	}
-	readMarker(first, "BBHYPER-SERIAL-INPUT-OK")
+	readConsoleMarker(t, ctx, first, "BBHYPER-SERIAL-INPUT-OK")
 	_ = first.CloseNow()
 
 	var reopened *websocket.Conn
+	var reopenErr error
 	for attempt := 0; attempt < 20; attempt++ {
 		reopened = connect()
-		err = ready(reopened)
-		if err == nil {
+		reopenErr = ready(reopened)
+		if reopenErr == nil {
 			break
 		}
-		if websocket.CloseStatus(err) != consoleBusy {
-			t.Fatal(err)
+		if websocket.CloseStatus(reopenErr) != consoleBusy {
+			t.Fatal(reopenErr)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if err != nil {
-		t.Fatalf("abrupt disconnect did not release the serial console: %v", err)
+	if reopenErr != nil {
+		t.Fatalf("abrupt disconnect did not release the serial console: %v", reopenErr)
 	}
-	readMarker(reopened, "BBH!")
+	readConsoleMarker(t, ctx, reopened, "BBH!")
 	if err := reopened.Close(websocket.StatusNormalClosure, ""); err != nil && !strings.Contains(err.Error(), "closed") {
 		t.Fatal(err)
+	}
+}
+
+func readConsoleMarker(t *testing.T, ctx context.Context, ws *websocket.Conn, marker string) {
+	t.Helper()
+	var tail []byte
+	for {
+		kind, data, err := ws.Read(ctx)
+		if err != nil || kind != websocket.MessageBinary {
+			t.Fatalf("no guest output for %q: %v", marker, err)
+		}
+		tail = append(tail, data...)
+		if bytes.Contains(tail, []byte(marker)) {
+			return
+		}
+		if len(tail) > len(marker) {
+			tail = append(tail[:0], tail[len(tail)-len(marker):]...)
+		}
 	}
 }

@@ -71,12 +71,16 @@ type Policy struct {
 	Channel          string
 }
 
-func (p Policy) check(manifest Manifest) error {
+func (p Policy) configuredChannel() string {
 	channel := p.Channel
 	if channel == "" {
 		channel = "stable"
 	}
-	if manifest.Channel != channel {
+	return channel
+}
+
+func (p Policy) check(manifest Manifest) error {
+	if manifest.Channel != p.configuredChannel() {
 		return errors.New("release is outside the configured update channel")
 	}
 	current, err := parseVersion(p.InstalledVersion)

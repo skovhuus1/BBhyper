@@ -45,6 +45,26 @@ Kommandoen bruger `/etc/bbhyper/version` og kan også få en bestemt målversion
 
 Kommandoen tjekker versionsrækkefølgen, signaturen og pakkens SHA-256, før den publicerer pakken og det signerede manifest samlet i `/var/lib/bbhyper/update-cache`. En ny import af samme manifest genbruger den verificerede kopi. Kommandoen forbereder pakken til senere distribution og installation.
 
+### Find og hent en udgivelse på GitHub
+
+`bbhyper-release check` finder den højeste signerede SemVer-udgivelse, der er nyere end den installerede version og passer til den valgte kanal. Svaret indeholder manifest, release notes og et manifest-id. Svaret er `null`, når der ikke findes en passende udgivelse. `fetch` henter og verificerer opdateringspakken og bruger samme lokale cache som `stage`.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-release check \
+  --public-key /etc/bbhyper/trust/release.pem \
+  --token-file /etc/bbhyper/credentials/github-update-token
+sudo /usr/lib/bbhyper/bbhyper-release fetch \
+  --public-key /etc/bbhyper/trust/release.pem \
+  --token-file /etc/bbhyper/credentials/github-update-token \
+  --expect "$MANIFEST_ID"
+```
+
+Sæt `MANIFEST_ID` til feltet `id` fra svaret på `check` for at godkende den konkrete udgivelse. Begge kommandoer bruger `stable` som standard og `skovhuus1/BBhyper` som kilde. Med `--channel` vælger administratoren kanal, og med `--repository` vælges et andet GitHub-repository.
+
+For private repositories skal tokenfilen have afgrænset læseadgang til det valgte repository med *Contents: Read*. Gem den i en mappe med begrænset adgang og f.eks. filrettighed `0600` på Debian. Offentlige repositories kan læses uden tokenfil. [GitHubs adgangskrav for releasefiler](https://docs.github.com/en/rest/releases/assets#get-a-release-asset)
+
+GitHub-tagget skal svare til den signerede version med valgfrit `v`-præfiks. Udgivelsen skal indeholde `release-manifest.json`, `release-manifest.sig` og `bbhyper-update-amd64.tar.zst`. Beta- og udviklingsudgivelser markeres som prerelease på GitHub. Manifestet angiver kanalen.
+
 ## Kilder til OS-kataloget
 
 Udgivelsesserier er versionsstyret i `backend/catalog/sources.json`. Signaturverifikatoren bruger de offentlige nøgler i `backend/catalog/trust`. Ubuntu bruger nøgle `843938DF228D22F7B3742BC0D94AA3F0EFE21092`, og Debian bruger `DF9B9C49EAA9298432589D76DA87E80D6294BE9B`. Ved nøglerotation skal kildens dokumenterede fingeraftryk kontrolleres sammen med aktuelle signerede checksums. [Canonical](https://documentation.ubuntu.com/security/software-integrity/image-verification/) [Debian](https://www.debian.org/CD/verify)

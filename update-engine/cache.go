@@ -17,7 +17,10 @@ import (
 	"strings"
 )
 
-const maxManifestSize = 128 * 1024
+const (
+	maxManifestSize  = 128 * 1024
+	maxSignatureSize = 1024
+)
 
 type StagedUpdate struct {
 	ID       string   `json:"id"`
@@ -29,6 +32,15 @@ type signedUpdate struct {
 	manifest  Manifest
 	payload   []byte
 	signature []byte
+}
+
+func (u signedUpdate) id() string {
+	hash := sha256.Sum256(u.payload)
+	return hex.EncodeToString(hash[:])
+}
+
+func (u signedUpdate) packageAsset() Asset {
+	return u.manifest.Artifacts[slices.Index(assets, Package)]
 }
 
 func DecodeSignature(data []byte) ([]byte, error) {
@@ -52,8 +64,24 @@ func Stage(ctx context.Context, source *os.Root, directory string, policy Policy
 	if err := policy.check(update.manifest); err != nil {
 		return StagedUpdate{}, err
 	}
-	hash := sha256.Sum256(update.payload)
-	result := StagedUpdate{ID: hex.EncodeToString(hash[:]), Manifest: update.manifest}
+	return stageVerified(ctx, directory, update, keys, func() (io.ReadCloser, error) {
+		pkg, info, err := openRegular(source, Package)
+		if err != nil {
+			return nil, err
+		}
+		if info.Size() != update.packageAsset().Size {
+			pkg.Close()
+			return nil, errors.New("update package size differs from the signed manifest")
+		}
+		return pkg, nil
+	})
+}
+
+func stageVerified(ctx context.Context, directory string, update signedUpdate, keys []ed25519.PublicKey, openPackage func() (io.ReadCloser, error)) (StagedUpdate, error) {
+	if err := ctx.Err(); err != nil {
+		return StagedUpdate{}, err
+	}
+	result := StagedUpdate{ID: update.id(), Manifest: update.manifest}
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return StagedUpdate{}, err
 	}
@@ -75,7 +103,7 @@ func Stage(ctx context.Context, source *os.Root, directory string, policy Policy
 		return StagedUpdate{}, err
 	}
 	defer cache.RemoveAll(temp)
-	if err := stageFiles(ctx, source, cache, temp, update); err != nil {
+	if err := stageFiles(ctx, cache, temp, update, openPackage); err != nil {
 		return StagedUpdate{}, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -93,25 +121,29 @@ func Stage(ctx context.Context, source *os.Root, directory string, policy Policy
 	return result, nil
 }
 
-func stageFiles(ctx context.Context, source, cache *os.Root, temp string, update signedUpdate) error {
+func stageFiles(ctx context.Context, cache *os.Root, temp string, update signedUpdate, openPackage func() (io.ReadCloser, error)) error {
 	staging, err := cache.OpenRoot(temp)
 	if err != nil {
 		return err
 	}
 	defer staging.Close()
 
-	packageFile, info, err := openRegular(source, Package)
+	packageFile, err := openPackage()
 	if err != nil {
 		return err
 	}
 	defer packageFile.Close()
-	expected := update.manifest.Artifacts[slices.Index(assets, Package)]
-	if info.Size() != expected.Size {
-		return errors.New("update package size differs from the signed manifest")
-	}
-	limited := io.LimitReader(contextReader{ctx: ctx, reader: packageFile}, expected.Size)
+	reader := contextReader{ctx: ctx, reader: packageFile}
+	limited := &io.LimitedReader{R: reader, N: update.packageAsset().Size}
 	if err := writeSyncedFile(staging, Package, limited); err != nil {
 		return err
+	}
+	var extra [1]byte
+	if _, err := io.ReadFull(reader, extra[:]); err != io.EOF {
+		if err != nil {
+			return err
+		}
+		return errors.New("update package exceeds the signed size")
 	}
 	if err := update.manifest.VerifyArtifact(staging, Package); err != nil {
 		return err
@@ -142,8 +174,7 @@ func reuseStaged(cache *os.Root, result StagedUpdate, keys []ed25519.PublicKey) 
 	if err != nil {
 		return StagedUpdate{}, fmt.Errorf("verify cached release: %w", err)
 	}
-	hash := sha256.Sum256(update.payload)
-	if hex.EncodeToString(hash[:]) != result.ID {
+	if update.id() != result.ID {
 		return StagedUpdate{}, errors.New("cached manifest does not match the requested release")
 	}
 	if err := update.manifest.VerifyArtifact(cached, Package); err != nil {
@@ -164,10 +195,14 @@ func readSignedUpdate(root *os.Root, keys []ed25519.PublicKey) (signedUpdate, er
 	if err != nil {
 		return signedUpdate{}, err
 	}
-	signatureFile, err := readMetadata(root, SignatureFile, 1024)
+	signatureFile, err := readMetadata(root, SignatureFile, maxSignatureSize)
 	if err != nil {
 		return signedUpdate{}, err
 	}
+	return verifySignedUpdate(payload, signatureFile, keys)
+}
+
+func verifySignedUpdate(payload, signatureFile []byte, keys []ed25519.PublicKey) (signedUpdate, error) {
 	signature, err := DecodeSignature(signatureFile)
 	if err != nil {
 		return signedUpdate{}, err

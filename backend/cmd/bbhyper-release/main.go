@@ -25,7 +25,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage>")
+		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|check|fetch>")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	switch args[0] {
@@ -87,6 +87,8 @@ func run(args []string) error {
 		return verify(*manifest, *signature, *key, *dir, *artifact)
 	case "stage":
 		return stageUpdate(flags, args[1:])
+	case "check", "fetch":
+		return gitHubUpdate(flags, args[1:], args[0] == "fetch")
 	default:
 		return errors.New("unknown release command")
 	}

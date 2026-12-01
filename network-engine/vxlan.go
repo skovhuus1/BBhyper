@@ -1,8 +1,6 @@
 package network
 
-import (
-	"net/netip"
-)
+import "net/netip"
 
 const MaxVNI = 1<<24 - 1
 

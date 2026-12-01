@@ -57,6 +57,8 @@ done
 ip link add bbh-underlay-a netns "$side_a" type veth peer name bbh-underlay-b netns "$side_b"
 ip -n "$side_a" addr add 192.0.2.1/30 dev bbh-underlay-a
 ip -n "$side_b" addr add 192.0.2.2/30 dev bbh-underlay-b
+ip -n "$side_a" -6 addr add fd42:bb::1/64 dev bbh-underlay-a nodad
+ip -n "$side_b" -6 addr add fd42:bb::2/64 dev bbh-underlay-b nodad
 ip -n "$side_a" link set dev bbh-underlay-a mtu 1600 up
 ip -n "$side_b" link set dev bbh-underlay-b mtu 1600 up
 
@@ -83,15 +85,27 @@ if on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/plan-a"; th
     exit 1
 fi
 ip -n "$side_a" link set dev bbh-underlay-a mtu 1600
+ip -n "$side_a" route replace 192.0.2.2/32 dev bbh-underlay-a mtu 1500
+if on_node "$side_a" "$compute" network vxlan preview --vlan 203 --vni 74203 --local 192.0.2.1 --peer 192.0.2.2; then
+    echo "Preview accepted the reduced route MTU" >&2
+    exit 1
+fi
+ip -n "$side_a" route del 192.0.2.2/32 dev bbh-underlay-a
 on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/plan-a" > "$scratch/undo-a"
 on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/plan-b" > "$scratch/undo-b"
 on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/plan-a"
+on_node "$side_a" ovs-vsctl set Interface bbx203 options:in_key=123
+if on_node "$side_a" "$compute" network vxlan preview --vlan 203 --remove; then
+    echo "Preview accepted VXLAN options inconsistent with the managed VNI" >&2
+    exit 1
+fi
+on_node "$side_a" ovs-vsctl remove Interface bbx203 options in_key
 if on_node "$side_a" "$compute" network vxlan preview --vlan 204 --vni 74203 --local 192.0.2.1 --peer 192.0.2.2; then
     echo "A different port group received the same VNI" >&2
     exit 1
 fi
-on_node "$side_a" "$compute" network vxlan preview --vlan 204 --vni 74204 --local 192.0.2.1 --peer 192.0.2.2 > "$scratch/plan-a2"
-on_node "$side_b" "$compute" network vxlan preview --vlan 204 --vni 74204 --local 192.0.2.2 --peer 192.0.2.1 > "$scratch/plan-b2"
+on_node "$side_a" "$compute" network vxlan preview --vlan 204 --vni 74204 --local fd42:bb::1 --peer fd42:bb::2 > "$scratch/plan-a2"
+on_node "$side_b" "$compute" network vxlan preview --vlan 204 --vni 74204 --local fd42:bb::2 --peer fd42:bb::1 > "$scratch/plan-b2"
 on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/plan-a2" > "$scratch/undo-a2"
 on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/plan-b2" > "$scratch/undo-b2"
 
@@ -154,6 +168,12 @@ launch_guest "$side_b" probe-peer 203
 expect_serial "$guest" BBHYPER_VLAN_READY
 launch_guest "$side_a" probe-source 203
 expect_serial "$guest" BBHYPER_VLAN_ISOLATED
+on_node "$side_a" ovs-vsctl -- add-port bbhyper-sw0 bbhvxprobe -- set Port bbhvxprobe vlan_mode=access tag=204 \
+    -- set Interface bbhvxprobe type=internal
+ip -n "$side_a" addr add 10.76.0.5/24 dev bbhvxprobe
+ip -n "$side_a" link set dev bbhvxprobe up
+ip netns exec "$side_a" ping -n -c 3 -W 2 -M do -s 1472 10.76.0.4
+echo BBHYPER_VXLAN_IPV6_OK
 
 on_node "$side_a" "$compute" network vxlan apply --plan "$scratch/undo-a"
 on_node "$side_b" "$compute" network vxlan apply --plan "$scratch/undo-b"

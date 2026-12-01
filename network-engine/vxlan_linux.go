@@ -96,7 +96,7 @@ func restoreVXLAN(ctx context.Context, group PortGroup, before, attempted *VXLAN
 	defer cancel()
 	current, err := readVXLAN(ctx, group)
 	if err == nil && sameVXLAN(current, before) {
-		return nil
+		return verifyVXLAN(ctx, group, before)
 	}
 	if err == nil && !sameVXLAN(current, attempted) {
 		return errors.New("VXLAN rollback was stopped because the current configuration changed")
@@ -133,20 +133,43 @@ func readVXLAN(ctx context.Context, group PortGroup) (*VXLAN, error) {
 	if !slices.Equal(ovsValues(port), expected) {
 		return nil, errors.New("the VXLAN port has incompatible ownership or VLAN settings")
 	}
-	values, err := ovs(ctx, "get", "Interface", name, "type", "options:key", "options:local_ip", "options:remote_ip", "options:df_default", "options:dst_port")
+	values, err := ovs(ctx, "--format=json", "--columns=type,options", "list", "Interface", name)
 	if err != nil {
 		return nil, err
 	}
-	fields := ovsValues(values)
-	if len(fields) != 6 || fields[0] != "vxlan" || fields[4] != "true" || fields[5] != "4789" {
-		return nil, errors.New("the existing VXLAN settings cannot be managed")
+	return decodeVXLAN(values)
+}
+
+func decodeVXLAN(value string) (*VXLAN, error) {
+	var table struct {
+		Headings []string            `json:"headings"`
+		Data     [][]json.RawMessage `json:"data"`
 	}
-	vni, keyErr := strconv.ParseUint(fields[1], 10, 24)
-	local, localErr := netip.ParseAddr(fields[2])
-	peer, peerErr := netip.ParseAddr(fields[3])
+	invalid := errors.New("the existing VXLAN settings cannot be managed")
+	if err := json.Unmarshal([]byte(value), &table); err != nil || !slices.Equal(table.Headings, []string{"type", "options"}) ||
+		len(table.Data) != 1 || len(table.Data[0]) != 2 || string(table.Data[0][0]) != `"vxlan"` {
+		return nil, invalid
+	}
+	var encoded []json.RawMessage
+	var pairs [][]string
+	if err := json.Unmarshal(table.Data[0][1], &encoded); err != nil || len(encoded) != 2 || string(encoded[0]) != `"map"` ||
+		json.Unmarshal(encoded[1], &pairs) != nil || len(pairs) != 5 {
+		return nil, invalid
+	}
+	options := make(map[string]string, len(pairs))
+	for _, pair := range pairs {
+		if len(pair) != 2 {
+			return nil, invalid
+		}
+		options[pair[0]] = pair[1]
+	}
+	vni, keyErr := strconv.ParseUint(options["key"], 10, 24)
+	local, localErr := netip.ParseAddr(options["local_ip"])
+	peer, peerErr := netip.ParseAddr(options["remote_ip"])
 	binding := VXLAN{VNI: uint32(vni), Local: local, Peer: peer}
-	if keyErr != nil || localErr != nil || peerErr != nil || !binding.Valid() {
-		return nil, errors.New("the existing VXLAN binding is invalid")
+	if keyErr != nil || localErr != nil || peerErr != nil || !binding.Valid() ||
+		options["df_default"] != "true" || options["dst_port"] != "4789" {
+		return nil, invalid
 	}
 	return &binding, nil
 }
@@ -244,8 +267,11 @@ func vxlanRoute(ctx context.Context, binding VXLAN) (*VXLANUnderlay, error) {
 		return nil, err
 	}
 	var routes []struct {
-		Dev string `json:"dev"`
-		MTU int    `json:"mtu"`
+		Dev     string `json:"dev"`
+		MTU     int    `json:"mtu"`
+		Metrics []struct {
+			MTU int `json:"mtu"`
+		} `json:"metrics"`
 	}
 	if err := json.Unmarshal([]byte(output), &routes); err != nil || len(routes) != 1 || routes[0].Dev == "" {
 		return nil, errors.New("the VXLAN peer route could not be verified")
@@ -261,6 +287,11 @@ func vxlanRoute(ctx context.Context, binding VXLAN) (*VXLANUnderlay, error) {
 	mtu := iface.MTU
 	if routes[0].MTU > 0 {
 		mtu = min(mtu, routes[0].MTU)
+	}
+	for _, metric := range routes[0].Metrics {
+		if metric.MTU > 0 {
+			mtu = min(mtu, metric.MTU)
+		}
 	}
 	required := 1550
 	if binding.Local.Is6() {

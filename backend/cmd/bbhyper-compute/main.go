@@ -29,7 +29,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|list|start|status|ubuntu-status|pause|resume|shutdown|network> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
 	}
 	switch args[0] {
 	case "define":
@@ -100,6 +100,8 @@ func run(ctx context.Context, args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(definitions)
 	case "network":
 		return manageNetworks(ctx, args[1:])
+	case "container":
+		return manageContainers(ctx, args[1:])
 	case "start", "status", "ubuntu-status", "pause", "resume", "shutdown", "run", "network-up", "network-down":
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("provide a valid VM identifier")

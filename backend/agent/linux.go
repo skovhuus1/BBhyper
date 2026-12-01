@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
 )
 
@@ -294,14 +295,28 @@ func readLXC(ctx context.Context, hostname string, clock metricClock) observatio
 	if err != nil {
 		return observations{}
 	}
+	managed, err := container.List(ctx)
+	if err != nil {
+		return observations{}
+	}
 	version, _ := lxcOutput(ctx, "--version")
 	for i := range containers {
 		if ctx.Err() != nil {
 			break
 		}
 		if containers[i].Status == "running" || containers[i].Status == "suspended" {
-			containers[i].Metrics = containerCounters(ctx, clock, containers[i].ExternalID)
+			containers[i].Metrics = containerCounters(ctx, clock, containers[i].ExternalID, "")
 		}
+	}
+	for _, guest := range managed {
+		item := Resource{
+			Kind: "container", ExternalID: container.InventoryPrefix + guest.ID, Name: guest.Name,
+			Node: hostname, Status: guest.State, ContainerManaged: true, ContainerPrivileged: guest.Privileged,
+		}
+		if ctx.Err() == nil && (item.Status == "running" || item.Status == "suspended") {
+			item.Metrics = containerCounters(ctx, clock, guest.ID, container.Root)
+		}
+		containers = append(containers, item)
 	}
 	return observations{runtime: Runtime{Available: true, Version: strings.TrimSpace(string(version))}, resources: containers}
 }

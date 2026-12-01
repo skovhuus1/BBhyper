@@ -6,6 +6,11 @@ settings=/etc/bbhyper
 credentials=/var/lib/bbhyper/credentials
 agent=/etc/bbhyper-agent
 install -d -m 0700 "$credentials" "$agent"
+install -d -m 0755 /run/lxc/lock
+
+if ! /usr/lib/bbhyper/bbhyper-compute container prepare; then
+    echo "BBHyper could not prepare its isolated LXC storage and identity ranges." >&2
+fi
 
 if [[ -s $settings/management-address ]]; then
     address=$(<"$settings/management-address")

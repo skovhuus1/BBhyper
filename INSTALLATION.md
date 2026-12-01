@@ -152,6 +152,29 @@ API-klienter med `vms.delete` kan bruge `DELETE /api/v1/vms/{vm}` eller `DELETE 
 
 Hvis **Opgaver** viser, at sletningen kræver genoptagelse, bruges **Genoptag sletning** eller `POST /api/v1/jobs/{id}/resume-deletion`. Jobbet udføres med den oprindelige revision og det oprindelige diskvalg. HTTP-kald med ændringer kræver samme origin og sessionens CSRF-token.
 
+## Styr LXC-containere
+
+BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.
+
+Placér en betroet, root-ejet `.tar.gz`-skabelon med nummeriske Linux-ejere og en `/sbin/init` i `/var/lib/bbhyper/container-templates`. Giv pakken et navn som `debian-13.tar.gz`. Arkivets indhold skal starte ved roden af gæstens filsystem. `bbhyper-compute container templates` viser de tilgængelige navne.
+
+Opret containeren fra værtskonsollen og brug det returnerede UUID i de efterfølgende kommandoer. Nye containere er frakoblet værtsnetværket.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute container create --name Tjeneste --template debian-13
+sudo /usr/lib/bbhyper/bbhyper-compute container start --id "$container_id"
+sudo /usr/lib/bbhyper/bbhyper-compute container freeze --id "$container_id"
+sudo /usr/lib/bbhyper/bbhyper-compute container thaw --id "$container_id"
+sudo /usr/lib/bbhyper/bbhyper-compute container stop --id "$container_id"
+sudo /usr/lib/bbhyper/bbhyper-compute container clone --source "$container_id" --name Kopi
+```
+
+Klonekilden skal være stoppet. En uprivilegeret klon får en separat kopi af containerens filer og et nyt id-område. Brug `container list` til at få UUID’er og tilstand. I webpanelets **Containere** vises både BBHyper-ejede og eksternt administrerede containere.
+
+Vælg kun privilegeret drift for en betroet skabelon. Den giver gæstens root samme bruger-id som root på værten. Oprettelse og kloning i privilegeret tilstand kræver både `--privileged` og `--confirm`.
+
+Slet en stoppet container med `container delete --id "$container_id" --name Tjeneste --confirm`. Det nøjagtige navn skal matche. **Sletning fjerner containerens filer permanent.** Angiv `--operation-id` med et UUID for at kunne gentage samme handling efter et afbrudt svar. En ny handling for samme container afløser en ældre, uafklaret ændring. For oprettelse og kloning bruges målcontainerens UUID som opgave-id.
+
 ## Alarmer og notifikationer
 
 **Alarmer** viser tilstanden for værter uden kontakt og job, som er fejlet eller kræver manuel genoptagelse. Panelet samler gentagne observationer af samme åbne hændelse. Værter, der bliver tilgængelige igen, og job, der forlader fejltilstanden, flyttes til **Historik**. En superadministrator eller infrastrukturoperatør kan se og kvittere for alarmer.

@@ -68,6 +68,8 @@ export interface Resource {
   networkVlan?: number;
   paused?: boolean;
   configurationRevision?: string;
+  containerManaged?: boolean;
+  containerPrivileged?: boolean;
   networkGeneration?: string;
   installationFinished?: boolean;
 }

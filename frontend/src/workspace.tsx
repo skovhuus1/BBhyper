@@ -513,6 +513,10 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     {editAction}
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
+      {resource.kind === "container" && <><dt>{t("Administration", "Management")}</dt>
+        <dd>{resource.containerManaged ? "BBHyper" : t("Ekstern LXC", "External LXC")}</dd></>}
+      {resource.containerManaged && <><dt>{t("Rettigheder i gæsten", "Guest privileges")}</dt>
+        <dd>{resource.containerPrivileged ? t("Privilegeret", "Privileged") : t("Uprivilegeret", "Unprivileged")}</dd></>}
       {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}
       {resource.installationFinished && !resource.ubuntuInstallPhase && <><dt>{t("Installation", "Installation")}</dt>
         <dd>{t("Bekræftet af administrator", "Confirmed by administrator")}</dd></>}

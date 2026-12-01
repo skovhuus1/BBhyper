@@ -55,8 +55,12 @@ func vmCounters(clock metricClock, vm compute.Definition) *MetricCounters {
 	return groupCounters(clock, dir, float64(vm.VCPUs), traffic)
 }
 
-func containerCounters(ctx context.Context, clock metricClock, name string) *MetricCounters {
-	command := exec.CommandContext(ctx, "/usr/bin/lxc-info", "-n", name, "-pH")
+func containerCounters(ctx context.Context, clock metricClock, name, path string) *MetricCounters {
+	args := []string{"-n", name, "-pH"}
+	if path != "" {
+		args = append(args, "-P", path)
+	}
+	command := exec.CommandContext(ctx, "/usr/bin/lxc-info", args...)
 	pidOutput, err := command.Output()
 	pid, pidErr := strconv.Atoi(strings.TrimSpace(string(pidOutput)))
 	if err != nil || pidErr != nil || pid <= 1 {

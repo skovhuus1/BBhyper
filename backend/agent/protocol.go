@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
 )
 
@@ -62,6 +63,8 @@ type Resource struct {
 	NetworkGeneration     string          `json:"networkGeneration,omitempty"`
 	Paused                bool            `json:"paused,omitempty"`
 	ConfigurationRevision string          `json:"configurationRevision,omitempty"`
+	ContainerManaged      bool            `json:"containerManaged,omitempty"`
+	ContainerPrivileged   bool            `json:"containerPrivileged,omitempty"`
 	Metrics               *MetricCounters `json:"metrics,omitempty"`
 }
 
@@ -152,6 +155,14 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.ConfigurationRevision != "" && (r.Kind != "vm" || !compute.ValidMediaDigest(r.ConfigurationRevision)) {
+			return ErrProtocol
+		}
+		if r.ContainerManaged {
+			id, namespaced := strings.CutPrefix(r.ExternalID, container.InventoryPrefix)
+			if r.Kind != "container" || !namespaced || !ValidID(id) {
+				return ErrProtocol
+			}
+		} else if r.ContainerPrivileged {
 			return ErrProtocol
 		}
 		if (r.ISO != "" && (r.Kind != "vm" || !compute.ValidMediaName(r.ISO))) ||

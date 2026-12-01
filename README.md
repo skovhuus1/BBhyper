@@ -32,6 +32,8 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Slet VM** fjerner en stoppet VM fra værten og inventaret. Infrastrukturoperatøren kan bevare systemdisken og se dens sti i opgaven. En superadministrator kan vælge at slette disken og den lokale VM-tilstand. Ved en afbrydelse kan sletteopgaven genoptages med det oprindelige diskvalg. [Slet en virtuel maskine](INSTALLATION.md#slet-en-virtuel-maskine)
 
+BBHypers lokale LXC-motor kan oprette en systemcontainer fra en lokal rootfs-skabelon, starte, stoppe, fryse, fortsætte, klone og slette den. En normal container får sit eget UID- og GID-område. **Containere** viser tilstanden og rettighedstypen for BBHyper-containere. Livscyklushandlinger køres fra værtskonsollen. [Styr LXC-containere](INSTALLATION.md#styr-lxc-containere)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

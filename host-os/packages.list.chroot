@@ -14,5 +14,6 @@ qemu-utils
 redis-server
 sudo
 systemd-sysv
+uidmap
 util-linux
 xorriso

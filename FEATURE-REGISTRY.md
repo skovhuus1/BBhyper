@@ -49,12 +49,15 @@ Native virtualisering af Windows og Linux.
 Native systemcontainere med egen lifecycle management.
 
 - Implementering — In development
-- Test — Testet LXC-statusfortolkning.
+- Test — Oprettelse, start, stop, frysning, fortsættelse, kloning og sletning er afprøvet med LXC 6.0.4 på Debian 13. Livscyklushandlinger i webpanelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-navnerum, cgroups v2 samt LXC og liblxc
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/4)
 - Verifikationsbevis — Go-tests dækker statusserne running, stopped og frozen fra LXC-inventaret.
+- Verifikationsbevis — Go-tests afviser overlappende UID- og GID-reservationer, brug af vilkårlige skabelonstier og privilegeret oprettelse eller sletning uden eksplicit godkendelse.
+- Verifikationsbevis — På Debian 13 afprøvede en native LXC-prøve hele den lokale livscyklus, særskilte UID-områder og filisolation for en klonet container samt eksplicit godkendelse og start af en privilegeret container.
+- Verifikationsbevis — Værtsagenten læste separate inventarposter og cgroup-målinger ved samme lokale UUID for en BBHyper-container og en ekstern container. Sletning afviste et aktivt bind-mount.
 
 **Acceptkriterier**
 

@@ -1,0 +1,17 @@
+[Unit]
+Description=BBHyper LXC container %i
+AssertPathExists=/var/lib/bbhyper-lxc/%i/config
+After=local-fs.target
+
+[Service]
+Type=simple
+Delegate=yes
+UMask=0077
+RuntimeDirectory=bbhyper-lxc-%i
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStartPre=/usr/lib/bbhyper/bbhyper-compute container check-start %i
+ExecStart=/usr/bin/flock --shared --close /var/lib/bbhyper-lxc/.runtime-%i /usr/bin/lxc-start -F -P /var/lib/bbhyper-lxc -n %i -f /var/lib/bbhyper-lxc/%i/config -o /run/bbhyper-lxc-%i/start.log -l WARN
+ExecStop=-/usr/bin/lxc-stop -P /var/lib/bbhyper-lxc -n %i -t 25
+KillMode=mixed
+TimeoutStopSec=36s

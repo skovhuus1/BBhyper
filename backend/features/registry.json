@@ -2583,9 +2583,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Tidsserier, retention og organisationsafgrænsning verificeret i PGlite. Chrome viste fire grafer og markerede forældelse efter afbrud. Installeret KVM-prøve afventer.",
+      "validationEvidence": [
+        "TestMetricHistoryDatabase verificerede fire måletyper, nulstillede tællere, forældelse, deduplikering, retention og organisationsafgrænsning i PGlite.",
+        "En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelige node-, gæste-, disk- og netværksmålinger",
       "acceptanceCriteria": [

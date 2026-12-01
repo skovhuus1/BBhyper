@@ -70,6 +70,26 @@ export interface Inventory {
   resources: Resource[];
 }
 
+export interface MetricPoint {
+  at: string;
+  cpuPercent: number | null;
+  memoryBytes: number | null;
+  diskReadBytesPerSecond: number | null;
+  diskWriteBytesPerSecond: number | null;
+  receiveBytesPerSecond: number | null;
+  sendBytesPerSecond: number | null;
+}
+
+export interface MetricHistory {
+  from: string;
+  to: string;
+  bucketSeconds: number;
+  retentionDays: number;
+  lastSampleAt: string | null;
+  stale: boolean;
+  points: MetricPoint[];
+}
+
 export interface VMRequest {
   name: string;
   vcpus: number;

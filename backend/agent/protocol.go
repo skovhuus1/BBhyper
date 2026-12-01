@@ -37,23 +37,24 @@ type Capabilities struct {
 }
 
 type Resource struct {
-	Kind                 string   `json:"kind"`
-	ExternalID           string   `json:"externalId"`
-	Name                 string   `json:"name"`
-	Node                 string   `json:"node,omitempty"`
-	Status               string   `json:"status"`
-	CPUCapacity          *float64 `json:"cpuCapacity,omitempty"`
-	MemoryBytes          *int64   `json:"memoryBytes,omitempty"`
-	TotalMemory          *int64   `json:"totalMemory,omitempty"`
-	DiskBytes            *int64   `json:"diskBytes,omitempty"`
-	TotalDisk            *int64   `json:"totalDisk,omitempty"`
-	ISO                  string   `json:"iso,omitempty"`
-	ISOSHA256            string   `json:"isoSha256,omitempty"`
-	ISOTemporary         bool     `json:"isoTemporary,omitempty"`
-	InstallationFinished bool     `json:"installationFinished,omitempty"`
-	ISOCanPin            bool     `json:"isoCanPin,omitempty"`
-	UbuntuInstallPhase   string   `json:"ubuntuInstallPhase,omitempty"`
-	NetworkVLAN          uint16   `json:"networkVlan,omitempty"`
+	Kind                 string          `json:"kind"`
+	ExternalID           string          `json:"externalId"`
+	Name                 string          `json:"name"`
+	Node                 string          `json:"node,omitempty"`
+	Status               string          `json:"status"`
+	CPUCapacity          *float64        `json:"cpuCapacity,omitempty"`
+	MemoryBytes          *int64          `json:"memoryBytes,omitempty"`
+	TotalMemory          *int64          `json:"totalMemory,omitempty"`
+	DiskBytes            *int64          `json:"diskBytes,omitempty"`
+	TotalDisk            *int64          `json:"totalDisk,omitempty"`
+	ISO                  string          `json:"iso,omitempty"`
+	ISOSHA256            string          `json:"isoSha256,omitempty"`
+	ISOTemporary         bool            `json:"isoTemporary,omitempty"`
+	InstallationFinished bool            `json:"installationFinished,omitempty"`
+	ISOCanPin            bool            `json:"isoCanPin,omitempty"`
+	UbuntuInstallPhase   string          `json:"ubuntuInstallPhase,omitempty"`
+	NetworkVLAN          uint16          `json:"networkVlan,omitempty"`
+	Metrics              *MetricCounters `json:"metrics,omitempty"`
 }
 
 type Snapshot struct {

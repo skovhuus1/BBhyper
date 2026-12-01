@@ -22,6 +22,8 @@ Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer
 
 VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **seriel konsol** til opstartsoutput og tekstlogin. Begge forbindelser går gennem management og værtsagent til VM’ens QEMU-proces. De virker også for gæster uden netkort. [VM-konsol i browseren](INSTALLATION.md#åbn-en-vm-konsol-i-browseren)
 
+**Se forbrugshistorik** viser målte CPU-, RAM-, disk- og netværksserier for værter, VM’er og LXC-containere. Management gemmer målingerne i PostgreSQL og markerer både manglende intervaller og forældede data. [Forbrugshistorik og opbevaring](INSTALLATION.md#se-forbrugshistorik)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

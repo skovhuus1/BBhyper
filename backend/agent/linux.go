@@ -43,14 +43,16 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	virtualMachines := make(chan observations, 1)
 	storagePools := make(chan observations, 1)
 	containers := make(chan observations, 1)
-	go func() { virtualMachines <- readQEMU(ctx, hostname) }()
+	clock := readMetricClock()
+	go func() { virtualMachines <- readQEMU(ctx, hostname, clock) }()
 	go func() { storagePools <- readStorage(l.AgentID, hostname) }()
-	go func() { containers <- readLXC(ctx, hostname) }()
+	go func() { containers <- readLXC(ctx, hostname, clock) }()
 
 	cores := float64(runtime.NumCPU())
 	device, err := os.Stat("/dev/kvm")
 	host := Resource{Kind: "host", ExternalID: l.AgentID, Name: hostname, Node: hostname, Status: "online", CPUCapacity: &cores}
 	host.MemoryBytes, host.TotalMemory = hostMemory()
+	host.Metrics = hostCounters(clock, host.MemoryBytes)
 	qemu, storage, lxc := <-virtualMachines, <-storagePools, <-containers
 	result := Snapshot{
 		Protocol: ProtocolVersion, AgentID: l.AgentID, Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
@@ -108,7 +110,7 @@ func hostMemory() (used, total *int64) {
 	return used, total
 }
 
-func readQEMU(ctx context.Context, hostname string) observations {
+func readQEMU(ctx context.Context, hostname string, clock metricClock) observations {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	version, err := exec.CommandContext(ctx, compute.QEMU, "--version").Output()
@@ -131,6 +133,11 @@ func readQEMU(ctx context.Context, hostname string) observations {
 			return observations{}
 		}
 		cores := float64(machine.VCPUs)
+		status := domainState(state.State)
+		var metrics *MetricCounters
+		if status == "running" || status == "suspended" {
+			metrics = vmCounters(clock, machine)
+		}
 		var ubuntuPhase string
 		if machine.UbuntuAutoinstall {
 			phase, err := compute.UbuntuInstallation(machine.ID)
@@ -144,13 +151,14 @@ func readQEMU(ctx context.Context, hostname string) observations {
 			}
 		}
 		result.resources = append(result.resources, Resource{
-			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: domainState(state.State),
+			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
 			ISO: machine.ISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
 			InstallationFinished: machine.FinishedInstallation.Name != "",
 			ISOCanPin:            machine.ISOCacheID != "",
 			UbuntuInstallPhase:   ubuntuPhase,
 			NetworkVLAN:          machine.NetworkVLAN,
+			Metrics:              metrics,
 		})
 	}
 	return result
@@ -195,7 +203,7 @@ func domainState(state string) string {
 	}
 }
 
-func readLXC(ctx context.Context, hostname string) observations {
+func readLXC(ctx context.Context, hostname string, clock metricClock) observations {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	data, err := lxcOutput(ctx, "--fancy", "--fancy-format=name,state")
@@ -207,6 +215,14 @@ func readLXC(ctx context.Context, hostname string) observations {
 		return observations{}
 	}
 	version, _ := lxcOutput(ctx, "--version")
+	for i := range containers {
+		if ctx.Err() != nil {
+			break
+		}
+		if containers[i].Status == "running" || containers[i].Status == "suspended" {
+			containers[i].Metrics = containerCounters(ctx, clock, containers[i].ExternalID)
+		}
+	}
 	return observations{runtime: Runtime{Available: true, Version: strings.TrimSpace(string(version))}, resources: containers}
 }
 

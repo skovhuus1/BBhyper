@@ -22,17 +22,7 @@ func applianceConsole(t *testing.T) (dial func(string, string, string) (*websock
 	if origin == "" || support == "" || readOnly == "" {
 		t.Fatal("the appliance did not provide the console test users")
 	}
-	cert, err := os.ReadFile(os.Getenv("BBHYPER_CI_CONSOLE_CERT"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	trust := x509.NewCertPool()
-	if !trust.AppendCertsFromPEM(cert) {
-		t.Fatal("could not load test appliance certificate")
-	}
-	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS12}}
-	t.Cleanup(transport.CloseIdleConnections)
-	client := &http.Client{Transport: transport}
+	client := applianceHTTPClient(t, os.Getenv("BBHYPER_CI_CONSOLE_CERT"))
 	dial = func(endpoint, requestOrigin, cookie string) (*websocket.Conn, int, error) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -46,6 +36,21 @@ func applianceConsole(t *testing.T) (dial func(string, string, string) (*websock
 		return ws, 0, err
 	}
 	return dial, origin, support, readOnly
+}
+
+func applianceHTTPClient(t *testing.T, path string) *http.Client {
+	t.Helper()
+	cert, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust := x509.NewCertPool()
+	if !trust.AppendCertsFromPEM(cert) {
+		t.Fatal("could not load test appliance certificate")
+	}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS12}}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport}
 }
 
 func TestInstalledSerialConsole(t *testing.T) {

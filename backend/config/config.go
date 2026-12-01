@@ -8,19 +8,22 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Settings struct {
-	Bind           string
-	PublicOrigin   string
-	SecureCookies  bool
-	PostgresDSN    string
-	RedisURL       string
-	MasterKey      []byte
-	BootstrapToken string
-	AgentIdentity  *tls.Certificate
-	LocalAgent     *LocalAgent
+	Bind             string
+	PublicOrigin     string
+	SecureCookies    bool
+	PostgresDSN      string
+	RedisURL         string
+	MasterKey        []byte
+	BootstrapToken   string
+	AgentIdentity    *tls.Certificate
+	LocalAgent       *LocalAgent
+	MetricsRetention time.Duration
 }
 
 type LocalAgent struct {
@@ -64,10 +67,26 @@ func Load() (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	retention, err := metricsRetention(os.Getenv("BBHYPER_METRICS_RETENTION_DAYS"))
+	if err != nil {
+		return Settings{}, err
+	}
 	return Settings{
 		Bind: bind, PublicOrigin: origin, SecureCookies: secure, PostgresDSN: dsn,
 		RedisURL: redisURL, MasterKey: masterKey, BootstrapToken: bootstrapToken, AgentIdentity: identity, LocalAgent: localAgent,
+		MetricsRetention: retention,
 	}, nil
+}
+
+func metricsRetention(setting string) (time.Duration, error) {
+	if strings.TrimSpace(setting) == "" {
+		return 30 * 24 * time.Hour, nil
+	}
+	days, err := strconv.Atoi(strings.TrimSpace(setting))
+	if err != nil || days < 1 || days > 90 {
+		return 0, errors.New("BBHYPER_METRICS_RETENTION_DAYS must be between 1 and 90")
+	}
+	return time.Duration(days) * 24 * time.Hour, nil
 }
 
 func agentSettings() (*tls.Certificate, *LocalAgent, error) {

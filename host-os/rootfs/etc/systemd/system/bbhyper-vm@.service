@@ -7,6 +7,9 @@ After=local-fs.target openvswitch-switch.service
 [Service]
 Type=simple
 DynamicUser=yes
+CPUAccounting=yes
+MemoryAccounting=yes
+IOAccounting=yes
 SupplementaryGroups=kvm
 StateDirectory=bbhyper-guest-%i
 StateDirectoryMode=0700

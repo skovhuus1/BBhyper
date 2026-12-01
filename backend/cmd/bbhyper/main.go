@@ -81,7 +81,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	inventoryService := inventory.New(db, vault, settings.AgentIdentity)
+	inventoryService := inventory.New(db, vault, settings.AgentIdentity, settings.MetricsRetention)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.VXLANWorkerOperations{Apply: inventoryService.ApplyVXLAN, Inspect: inventoryService.InspectVXLAN})
@@ -92,6 +92,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	pollContext, stopPolling := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
+	workers.Go(func() { inventoryService.PruneMetricHistory(pollContext, logger) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.CreateVM) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.DownloadISO) })
 	workers.Go(func() { jobService.Run(pollContext, logger, jobs.FinishInstallation) })

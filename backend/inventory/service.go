@@ -69,13 +69,14 @@ type Inventory struct {
 }
 
 type Service struct {
-	db       *pgxpool.Pool
-	vault    *secrets.Vault
-	identity *tls.Certificate
+	db              *pgxpool.Pool
+	vault           *secrets.Vault
+	identity        *tls.Certificate
+	metricRetention time.Duration
 }
 
-func New(db *pgxpool.Pool, vault *secrets.Vault, identity *tls.Certificate) *Service {
-	return &Service{db: db, vault: vault, identity: identity}
+func New(db *pgxpool.Pool, vault *secrets.Vault, identity *tls.Certificate, metricRetention time.Duration) *Service {
+	return &Service{db: db, vault: vault, identity: identity, metricRetention: metricRetention}
 }
 
 type credential struct {
@@ -241,10 +242,23 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 	}
 	batch := &pgx.Batch{}
 	for _, record := range snapshot.Resources {
-		batch.Queue(`INSERT INTO host_resources (host_id,kind,external_id,observed_state,observed_at)
+		var counters any
+		if record.Metrics != nil && record.Metrics.Valid() && record.Kind != "storage" {
+			counters = record.Metrics
+		}
+		record.Metrics = nil
+		batch.Queue(`WITH resource AS (
+			INSERT INTO host_resources (host_id,kind,external_id,observed_state,observed_at)
 			VALUES ($1,$2,$3,$4,$5) ON CONFLICT (host_id,kind,external_id) DO UPDATE SET
-			observed_state=EXCLUDED.observed_state,observed_at=EXCLUDED.observed_at,present=true,observation_valid=true`,
-			id, record.Kind, record.ExternalID, record, observed)
+			observed_state=EXCLUDED.observed_state,observed_at=EXCLUDED.observed_at,present=true,observation_valid=true
+			RETURNING id
+		)
+		INSERT INTO resource_metric_samples (resource_id,bucket,observed_at,counters)
+		SELECT id,date_bin(interval '30 seconds',$5,timestamptz '2000-01-01 UTC'),$5,$6::jsonb
+		FROM resource WHERE $6::jsonb IS NOT NULL
+		ON CONFLICT (resource_id,bucket) DO UPDATE SET observed_at=EXCLUDED.observed_at,counters=EXCLUDED.counters
+		WHERE resource_metric_samples.observed_at<EXCLUDED.observed_at`,
+			id, record.Kind, record.ExternalID, record, observed, counters)
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("persist host observations: %w", err)

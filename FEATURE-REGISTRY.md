@@ -1405,12 +1405,14 @@ HTML5-konsol med tastatur og mus.
 
 Historiske CPU-, RAM-, disk- og netværksgrafer.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Tidsserier, retention og organisationsafgrænsning verificeret i PGlite. Chrome viste fire grafer og markerede forældelse efter afbrud. Installeret KVM-prøve afventer.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilgængelige node-, gæste-, disk- og netværksmålinger
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/93)
+- Verifikationsbevis — TestMetricHistoryDatabase verificerede fire måletyper, nulstillede tællere, forældelse, deduplikering, retention og organisationsafgrænsning i PGlite.
+- Verifikationsbevis — En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten.
 
 **Acceptkriterier**
 

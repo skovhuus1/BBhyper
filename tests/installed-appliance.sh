@@ -464,4 +464,13 @@ SQL
 else
     grep -Fq '"status":"iso_cache_retained"' "$temp/eject-job"
 fi
+if [[ -x $console_probe ]]; then
+    metric_cookie=$(awk '$6=="__Host-bbhyper-session" {print $6 "=" $7}' "$cookiejar")
+    test -n "$metric_cookie"
+    BBHYPER_CI_METRICS_ORIGIN="$origin" BBHYPER_CI_METRICS_CERT="$credentials/tls.crt" \
+        BBHYPER_CI_METRICS_VM="$vm" BBHYPER_CI_METRICS_COOKIE="$metric_cookie" \
+        "$console_probe" -test.v -test.run '^TestInstalledMetricHistory$'
+    unset metric_cookie
+    echo BBHYPER_METRIC_HISTORY_OK
+fi
 printf '\nBBHYPER_INSTALLED_SMOKE_OK\n'

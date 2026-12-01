@@ -8,6 +8,7 @@ import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
+const MetricHistory = lazy(() => import("./metric-history"));
 
 type View = "overview" | "hosts" | "network" | "media" | "jobs" | "requirements";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
@@ -95,6 +96,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canManagePortGroups = user.permissions.includes("network.portgroups.manage");
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canOpenConsole = user.permissions.includes("vms.console");
+  const canReadMetrics = user.permissions.includes("metrics.read");
   const canImport = user.permissions.includes("media.import");
   const canReadJobs = user.permissions.includes("tasks.read");
   const canSeeRequirements = user.permissions.includes("features.read");
@@ -369,6 +371,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             </section>
             <ResourceDetails key={selected?.id} resource={selected} host={selected && byID.get(selected.hostId)} t={t} language={language}
               canOpenConsole={canOpenConsole}
+              canReadMetrics={canReadMetrics}
               installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
                 (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
                 byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
@@ -433,12 +436,14 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, canOpenConsole }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, canOpenConsole, canReadMetrics }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   canOpenConsole: boolean;
+  canReadMetrics: boolean;
 }) {
   const [consoleKind, setConsoleKind] = useState<ConsoleKind>();
+  const [showHistory, setShowHistory] = useState(false);
   if (!resource) return <aside className="surface detail" aria-label={t("Detaljer", "Details")}>
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
     <p className="empty">{t("Vælg en ressource i inventaret.", "Choose a resource in the inventory.")}</p>
@@ -497,6 +502,16 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       </div>)}
     </div>}
     {installationAction}
+    {canReadMetrics && ["host", "vm", "container"].includes(resource.kind) && <>
+      <div className="detail-footer">
+        <button type="button" className="secondary" onClick={() => setShowHistory(true)}>
+          {t("Se forbrugshistorik", "View usage history")} <span aria-hidden="true">↗</span>
+        </button>
+      </div>
+      {showHistory && <Suspense fallback={<p role="status" className="empty">{t("Henter målinger…", "Loading measurements…")}</p>}>
+        <MetricHistory resource={resource} language={language} t={t} onClose={() => setShowHistory(false)} />
+      </Suspense>}
+    </>}
     {canOpenConsole && resource.kind === "vm" && host && <>
       <div className="detail-footer console-launch">
         <button type="button" className="secondary" disabled={resource.status === "stopped"} onClick={() => setConsoleKind("graphical")}>

@@ -110,6 +110,14 @@ Begge konsoller virker uden netkort i gæsten. Management bruger en mTLS-forbind
 
 Superadministratorer, infrastrukturoperatører og supportteknikere kan åbne konsollerne inden for organisationen. Hver VM kan have én grafisk og én seriel session ad gangen. Ved brud frigives forbindelsen, så du kan trykke **Forbind igen**. Management journalfører åbning og lukning med VM-id, bruger og konsoltype. Webpanelet leverer noVNC-kildehenvisningen og licensteksten under `/third-party/novnc.txt`.
 
+## Se forbrugshistorik
+
+Vælg en vært, VM eller LXC-container i **Inventar** og tryk **Se forbrugshistorik**. Vælg perioden og brug tidsvælgeren eller peg på en graf for at se de fire målinger for det valgte interval. Panelet viser datoen for seneste måling. Utilgængelige ressourcer og observationer ældre end 90 sekunder markeres som forældede. Der er huller, hvor målinger mangler, eller hvor et tællerskift gør ændringen ukendt.
+
+Værtsagenten læser Linux’ CPU- og hukommelsestal, disk I/O fra værtsdiske og netværkstrafik fra værtsporte. VM’ers RAM og disk I/O er forbrug på værten målt gennem cgroups. VM-netværk måles set fra gæstens side af TAP-porten. For LXC aflæses containerens cgroup og dens eget netværksnavnerum. En serie vises, når den tilsvarende kilde er tilgængelig. VM’er, der allerede kørte ved opgraderingen, får den eksplicitte diskregistrering ved næste start.
+
+Tilgangen kræver superadministrator eller infrastrukturoperatør. Historik gemmes som standard i 30 dage. Indstil `BBHYPER_METRICS_RETENTION_DAYS` til 1–90 på managementtjenesten. På den installerede appliance kan variablen sættes i et systemd-drop-in til `bbh-manager.service`. I Compose kan variablen sættes i miljøet ved opstart. Management rydder udløbne målinger ved opstart og derefter en gang i timen.
+
 ## Første VM fra den lokale konsol
 
 Placér et godkendt ISO-medie i `/var/lib/bbhyper/content/iso`. Compute-motoren bruger samme konfiguration, når en VM genstartes.

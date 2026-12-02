@@ -48,29 +48,54 @@ done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
 gui_ready() {
+    local invocation
+    invocation=$(systemctl show --property=InvocationID --value bbh-local-console.service)
+    [[ -n $invocation ]] || return 1
     journalctl --boot --no-pager --unit bbh-local-console.service --output=cat \
-        --grep '^BBHyper graphical console ready$' --lines 1 |
+        "_SYSTEMD_INVOCATION_ID=$invocation" --grep '^BBHyper graphical console ready$' --lines 1 |
         grep -Fxq 'BBHyper graphical console ready'
 }
-for ((waited=0; waited<30; waited++)); do
-    if gui_ready; then break; fi
-    sleep 1
-done
-gui_ready
+wait_console() {
+    local waited
+    for ((waited=0; waited<30; waited++)); do
+        if gui_ready; then return; fi
+        sleep 1
+    done
+    gui_ready
+}
+wait_console
 test -z "$(ss -H -ltn 'sport = :6000')"
-python3 - "$temp" <<'PYTHON'
+language_file=/var/lib/bbhyper/console-language
+test ! -e "$language_file"
+initial_language=$(python3 - <<'PYTHON'
 import runpy
-import sys
-from pathlib import Path
 
 console = runpy.run_path("/usr/lib/bbhyper/bbhyper-console-gui")
-save_language = console["remember_language"]
-save_language.__globals__["LANGUAGE_FILE"] = Path(sys.argv[1]) / "console-language"
-for language in ("da", "en"):
-    save_language(language)
-    assert console["default_language"]() == language
+print(console["default_language"]())
 PYTHON
+)
+case $initial_language in
+    da) next_language=en ;;
+    en) next_language=da ;;
+    *) exit 1 ;;
+esac
+expect_console_language() {
+    local expected=$1 waited
+    for ((waited=0; waited<30; waited++)); do
+        if [[ -f $language_file && $(< "$language_file") == "$expected" ]]; then return; fi
+        sleep 1
+    done
+    printf 'The graphical console did not store language %s after F2.\n' "$expected" >&2
+    return 1
+}
+echo BBHYPER_LOCAL_GUI_F2_FIRST
+expect_console_language "$next_language"
+systemctl restart bbh-local-console.service
+wait_console
+echo BBHYPER_LOCAL_GUI_F2_SECOND
+expect_console_language "$initial_language"
 echo BBHYPER_LOCAL_GUI_OK
+echo BBHYPER_LOCAL_GUI_LANGUAGE_OK
 unshare --net bash -euc '
     ip link add lxcbr0 type bridge
     ip link set lxcbr0 up

@@ -10,11 +10,14 @@ if [ -x /usr/lib/xorg/Xorg ] && [ -x /usr/bin/xinit ] && [ -x /usr/bin/xauth ]; 
     for device in /dev/dri/card* /dev/fb0; do
         [ -c "$device" ] || continue
         auth=$(mktemp /run/bbh-console-xauth.XXXXXX)
+        trap 'rm -f -- "$auth"' EXIT
+        trap 'exit 0' INT TERM
         if cookie=$(mcookie) && xauth -f "$auth" add :0 MIT-MAGIC-COOKIE-1 "$cookie"; then
             XAUTHORITY="$auth" xinit /usr/lib/bbhyper/bbhyper-console-gui -- \
                 /usr/lib/xorg/Xorg :0 vt1 -nolisten tcp -noreset -auth "$auth" || true
         fi
         rm -f -- "$auth"
+        trap - EXIT INT TERM
         break
     done
 fi

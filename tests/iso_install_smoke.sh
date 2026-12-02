@@ -80,9 +80,47 @@ if [[ $(sha256sum "$work/existing-storage.raw") != "$existing_storage_sha" ]]; t
 fi
 echo 'BBHYPER_EXISTING_STORAGE_PRESERVED'
 
-qemu-system-x86_64 "${common[@]}" -serial "file:$work/installed.log" -boot c &
+qemu-system-x86_64 "${common[@]}" -serial "file:$work/installed.log" \
+    -qmp "unix:$work/installed.qmp,server=on,wait=off" -boot c &
 pid=$!
+send_console_f2() {
+    python3 - "$work/installed.qmp" <<'PYTHON'
+import json
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as monitor:
+    monitor.settimeout(5)
+    monitor.connect(sys.argv[1])
+    with monitor.makefile("rwb") as channel:
+        if "QMP" not in json.loads(channel.readline()):
+            raise RuntimeError("The installed VM did not send a QMP greeting")
+        for request in (
+            {"execute": "qmp_capabilities", "id": "enable"},
+            {"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": "f2"}]}, "id": "language"},
+        ):
+            channel.write(json.dumps(request).encode() + b"\n")
+            channel.flush()
+            while True:
+                reply = json.loads(channel.readline())
+                if reply.get("id") != request["id"]:
+                    continue
+                if "return" not in reply:
+                    raise RuntimeError(f"QMP rejected the installed console test: {reply}")
+                break
+PYTHON
+}
+first_f2_sent=false
+second_f2_sent=false
 for ((waited=0; waited<320; waited+=2)); do
+    if [[ $first_f2_sent == false ]] && grep -Fq 'BBHYPER_LOCAL_GUI_F2_FIRST' "$work/installed.log" 2>/dev/null; then
+        send_console_f2
+        first_f2_sent=true
+    fi
+    if [[ $second_f2_sent == false ]] && grep -Fq 'BBHYPER_LOCAL_GUI_F2_SECOND' "$work/installed.log" 2>/dev/null; then
+        send_console_f2
+        second_f2_sent=true
+    fi
     if grep -Fq 'BBHYPER_INSTALLED_SMOKE_OK' "$work/installed.log" 2>/dev/null; then
         echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment, VM creation and restart checks."
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
@@ -93,6 +131,7 @@ for ((waited=0; waited<320; waited+=2)); do
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"
+        grep -F 'BBHYPER_LOCAL_GUI_LANGUAGE_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_CATALOG_VM_SOFTWARE_BOOT_OK' "$work/installed.log"
         fi

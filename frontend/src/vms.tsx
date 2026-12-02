@@ -9,7 +9,7 @@ import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { catalogHostError, catalogImageName } from "./catalog";
 
-export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, onCreated, onImport }: {
+export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, onCreated, canImport }: {
   hosts: Host[];
   isoSources: Host[];
   exportSource?: { hostID: string; exportID: string };
@@ -17,7 +17,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   t: Translate;
   onClose: () => void;
   onCreated: (id: string) => void;
-  onImport?: (id: string) => void;
+  canImport: boolean;
 }) {
   const [hostID, setHostID] = useState(exportSource?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
@@ -26,6 +26,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [peerISO, setPeerISO] = useState<PeerISOSource>();
   const [browse, setBrowse] = useState(false);
   const [upload, setUpload] = useState(false);
+  const [showDownloadOptions, setShowDownloadOptions] = useState(false);
   const [uploaded, setUploaded] = useState<string[]>([]);
   const [networkVlan, setNetworkVlan] = useState(0);
   const [networkGeneration, setNetworkGeneration] = useState<string>();
@@ -59,7 +60,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const portGroups = host?.capabilities.portGroups ?? [];
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
   const catalogAvailable = Boolean(host?.capabilities.catalogVM);
-  const urlAvailable = Boolean(host?.capabilities.isoUrl && onImport);
+  const urlAvailable = Boolean(host?.capabilities.isoUrl && canImport);
   const useURL = iso === "url:";
   const selectedImage = images.find(image => iso === "catalog:" + image.id);
   const availableFirmware = host?.capabilities.guestFirmware;
@@ -92,6 +93,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   }, [catalogAvailable]);
 
   function chooseISO(value: string) {
+    setShowDownloadOptions(false);
     setExternalISO(undefined);
     setPeerISO(undefined);
     setISO(value);
@@ -121,6 +123,13 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
     overrides.current.add(key);
     setResources(previous => ({ ...previous, [key]: value }));
   }
+
+  const catalogOptions = images.map(image => {
+    const incompatible = Boolean(catalogHostError(image, host));
+    return <option key={image.id} value={"catalog:" + image.id} disabled={incompatible}>
+      {catalogImageName(image, t)}{incompatible && t(" · kræver værtsopdatering", " · requires host update")}
+    </option>;
+  });
 
   async function checkDisk() {
     if (!canCheckDisk || busy.current) return;
@@ -375,14 +384,29 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
             {localMedia.map(file => <option key={file} value={file}>{file}</option>)}
           </optgroup> : null}
           {catalogAvailable && images.length > 0 && <optgroup label={t("OS-katalog", "OS catalog")}>
-            {images.map(image => {
-              const incompatible = Boolean(catalogHostError(image, host));
-              return <option key={image.id} value={"catalog:" + image.id} disabled={incompatible}>
-                {catalogImageName(image, t)}{incompatible && t(" · kræver værtsopdatering", " · requires host update")}
-              </option>;
-            })}
+            {catalogOptions}
           </optgroup>}
         </select></label>
+        {(catalogAvailable || urlAvailable) && <div className="full">
+          <button type="button" className="secondary" disabled={browse || upload} aria-expanded={showDownloadOptions}
+            aria-controls={showDownloadOptions ? "vm-iso-download" : undefined} onClick={() => setShowDownloadOptions(current => !current)}>
+            {t("Hent ISO’er", "Download ISOs")}
+          </button>
+        </div>}
+        {showDownloadOptions && <div className="full vm-iso-download" id="vm-iso-download">
+          {catalogAvailable && images.length > 0 && <label>{t("Vælg ISO fra OS-kataloget", "Choose an ISO from the OS catalog")}
+            <select value={selectedImage ? iso : ""} onChange={event => chooseISO(event.target.value)}>
+              <option value="" disabled>{t("Vælg installationsmedie", "Choose installation media")}</option>
+              {catalogOptions}
+            </select>
+          </label>}
+          {catalogAvailable && !images.length && <p className="field-note">
+            {t("OS-kataloget har ingen tilgængelige ISO’er.", "The OS catalog has no available ISOs.")}
+          </p>}
+          {urlAvailable && <button type="button" className="secondary" onClick={() => chooseISO("url:")}>
+            {t("Brug en HTTPS-adresse", "Use an HTTPS URL")}
+          </button>}
+        </div>}
         {useURL && !browse && !upload && <>
           <label className="full">{t("ISO’ens HTTPS-adresse", "ISO HTTPS URL")}
             <input name="iso-url" type="url" required maxLength={4096} autoComplete="off" />
@@ -412,7 +436,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         )}
         {peerISO && <p className="field-note full">{t("ISO’en kopieres midlertidigt fra kildeværten, før VM’en oprettes.",
           "The ISO is copied temporarily from the source host before the VM is created.")}</p>}
-        {!browse && (upload || host?.capabilities.isoUpload) && csrf && onImport && (upload ?
+        {!browse && (upload || host?.capabilities.isoUpload) && csrf && canImport && (upload ?
           <ISOUpload key={hostID} hostID={hostID} csrf={csrf} t={t} onClose={() => setUpload(false)}
             onUploaded={name => setUploaded(files => [...files, name])} onChoose={name => {
               chooseISO(name);
@@ -444,7 +468,6 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         : t("Denne agent kan ikke starte VM’er uden KVM. Vælg en vært med KVM, eller opdatér agenten.", "This agent cannot start VMs without KVM. Select a KVM host or update the agent.")}</p>}
       <div className="vm-form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>{t("Luk", "Close")}</button>
-        {!importing && host?.capabilities.isoImport && onImport && <button type="button" className="secondary" disabled={saving || upload} onClick={() => onImport(host.id)}>{t("Hent ISO’er", "Download ISOs")}</button>}
         <button type="submit" className="primary" disabled={saving || checkingDisk || browse || upload ||
           (!pending.current && (!host || (importing && (!diskSource || !diskImportAvailable))))}>
           {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") :

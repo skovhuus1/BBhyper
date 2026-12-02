@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"virtualization-platform/network-engine"
@@ -17,6 +18,7 @@ import (
 const QEMU = "/usr/bin/qemu-system-x86_64"
 const imageTool = "/usr/bin/qemu-img"
 const systemDiskNode = "disk0"
+const systemDiskDevice = "bbh-system-disk"
 
 // Start runs the definition in its own systemd service and waits for QMP.
 func Start(ctx context.Context, id string) error {
@@ -36,6 +38,9 @@ func Start(ctx context.Context, id string) error {
 		if startup.Err() != nil {
 			return fmt.Errorf("start %s: %w", unit, startup.Err())
 		}
+		if vmServiceDiskCapacity(startup, unit) {
+			return ErrDiskCapacity
+		}
 		return fmt.Errorf("start %s: %w", unit, err)
 	}
 	ticker := time.NewTicker(250 * time.Millisecond)
@@ -46,6 +51,9 @@ func Start(ctx context.Context, id string) error {
 			return nil
 		}
 		if err := exec.CommandContext(startup, "/usr/bin/systemctl", "is-failed", "--quiet", unit).Run(); err == nil {
+			if vmServiceDiskCapacity(startup, unit) {
+				return ErrDiskCapacity
+			}
 			return fmt.Errorf("%s failed before QMP became ready", unit)
 		}
 		select {
@@ -54,6 +62,21 @@ func Start(ctx context.Context, id string) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+func vmServiceDiskCapacity(ctx context.Context, unit string) bool {
+	output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show",
+		"--property=Result", "--property=ExecMainStatus", unit).Output()
+	if err != nil {
+		return false
+	}
+	fields := strings.Split(strings.TrimSpace(string(output)), "\n")
+	var exited, lowCapacity bool
+	for _, field := range fields {
+		exited = exited || field == "Result=exit-code"
+		lowCapacity = lowCapacity || field == "ExecMainStatus="+strconv.Itoa(DiskCapacityExitCode)
+	}
+	return exited && lowCapacity
 }
 
 func Run(ctx context.Context, d Definition) error {
@@ -112,34 +135,12 @@ func qemuCommand(ctx context.Context, args []string) *exec.Cmd {
 	return command
 }
 
-func provisionDisk(ctx context.Context, disk string, size uint64) error {
-	info, err := os.Lstat(disk)
-	if err == nil {
-		if !info.Mode().IsRegular() || info.Size() < 4 {
-			return errors.New("invalid VM disk file")
-		}
-		return nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(disk), ".qcow2-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	command := exec.CommandContext(ctx, imageTool, "create", "-f", "qcow2", temp.Name(), strconv.FormatUint(size, 10)+"G")
-	if message, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("create VM disk: %w: %s", err, message)
-	}
-	return os.Link(temp.Name(), disk)
-}
-
 func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]string, error) {
-	diskJSON, err := fileBlock(systemDiskNode, "qcow2", disk, false)
+	discard := "off"
+	if diskSupportsDiscard(disk) {
+		discard = "on"
+	}
+	diskJSON, err := fileBlock(systemDiskNode, "qcow2", disk, false, discard == "on")
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +160,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-device", "qemu-xhci,id=consoleusb",
 		"-device", "usb-kbd,bus=consoleusb.0",
 		"-device", "usb-tablet,bus=consoleusb.0",
-		"-blockdev", diskJSON, "-device", "virtio-blk-pci,drive=" + systemDiskNode + ",bootindex=" + diskIndex,
+		"-blockdev", diskJSON, "-device", "virtio-blk-pci,id=" + systemDiskDevice + ",drive=" + systemDiskNode + ",discard=" + discard + ",bootindex=" + diskIndex,
 	}
 	if d.NetworkVLAN == 0 {
 		args = append(args, "-nic", "none")
@@ -168,7 +169,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 			"-device", "virtio-net-pci,netdev=guestnet,mac="+network.MAC(d.ID))
 	}
 	if iso != "" {
-		mediaJSON, err := fileBlock(installationBlockNode, "raw", iso, true)
+		mediaJSON, err := fileBlock(installationBlockNode, "raw", iso, true, false)
 		if err != nil {
 			return nil, err
 		}
@@ -177,12 +178,18 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	return args, nil
 }
 
-func fileBlock(name, driver, path string, readOnly bool) (string, error) {
-	data, err := json.Marshal(map[string]any{
+func fileBlock(name, driver, path string, readOnly, discard bool) (string, error) {
+	file := map[string]string{"driver": "file", "filename": path}
+	options := map[string]any{
 		"node-name": name,
 		"driver":    driver,
 		"read-only": readOnly,
-		"file":      map[string]string{"driver": "file", "filename": path},
-	})
+		"file":      file,
+	}
+	if discard {
+		options["discard"] = "unmap"
+		file["discard"] = "unmap"
+	}
+	data, err := json.Marshal(options)
 	return string(data), err
 }

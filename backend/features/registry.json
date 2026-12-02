@@ -697,8 +697,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "QEMUs bloklag er afprøvet med en lokal QCOW2-disk på Linux og ext4. Produktintegrationen afventer.",
+      "status": "In development",
+      "testStatus": "Lokal QCOW2-provisionering, inventarmåling og discard er koblet til BBHypers VM-motor. Den native gæste- og installationsprøve afventer.",
       "validationEvidence": [
         "En disponibel Debian 13-vært med ext4 på en separat testdisk viste 197.632 allokerede byte for et image med 1 GiB logisk kapacitet. Efter 9 MiB testdata brugte imaget 9.700.352 byte. Discard af 8 MiB bragte forbruget ned på 1.311.744 byte, og qemu-io læste den resterende MiB tilbage med samme datamønster.",
         "På samme værts separate tmpfs med 128 KiB ledig kapacitet afviste qemu-img at oprette en disk på 1 GiB, da værten manglede plads til refcount-tabellen."

@@ -64,6 +64,8 @@ export interface Resource {
   memoryPressure?: number;
   diskBytes?: number;
   totalDisk?: number;
+  diskAllocatedBytes?: number;
+  systemDiskDiscard?: boolean;
   iso?: string;
   isoSha256?: string;
   isoTemporary?: boolean;

@@ -13,8 +13,9 @@ import (
 )
 
 type Status struct {
-	State   string `json:"status"`
-	Running bool   `json:"running"`
+	State             string `json:"status"`
+	Running           bool   `json:"running"`
+	SystemDiskDiscard *bool  `json:"systemDiskDiscard,omitempty"`
 }
 
 type reply struct {
@@ -37,6 +38,14 @@ type qmp struct {
 }
 
 func State(ctx context.Context, socket string) (Status, error) {
+	return readState(ctx, socket, false)
+}
+
+func StateWithSystemDisk(ctx context.Context, socket string) (Status, error) {
+	return readState(ctx, socket, true)
+}
+
+func readState(ctx context.Context, socket string, includeDisk bool) (Status, error) {
 	if _, err := os.Lstat(socket); errors.Is(err, os.ErrNotExist) {
 		return Status{State: "stopped"}, nil
 	} else if err != nil {
@@ -44,7 +53,19 @@ func State(ctx context.Context, socket string) (Status, error) {
 	}
 	var state Status
 	err := withMonitor(ctx, socket, func(monitor *qmp) error {
-		return monitor.call("query-status", &state)
+		if err := monitor.call("query-status", &state); err != nil {
+			return err
+		}
+		if includeDisk && (state.State == "running" || state.State == "paused") {
+			var discard *bool
+			err := monitor.callWith("qom-get", map[string]string{
+				"path": "/machine/peripheral/" + systemDiskDevice + "/virtio-backend", "property": "discard",
+			}, &discard)
+			if err == nil {
+				state.SystemDiskDiscard = discard
+			}
+		}
+		return nil
 	})
 	if err != nil || state.State == "" {
 		if err == nil {

@@ -131,6 +131,9 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 			return VMResult{ID: id, State: "starting"}, nil
 		}
 		if err := compute.Start(ctx, id); err != nil {
+			if errors.Is(err, compute.ErrDiskCapacity) {
+				return VMResult{}, VMError{"vm_disk_capacity"}
+			}
 			if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 				return VMResult{}, err
 			}

@@ -181,7 +181,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		failed = failedVMServices(ctx)
 	}
 	for _, machine := range machines {
-		state, _ := compute.State(ctx, compute.SocketPath(machine.ID))
+		state, _ := compute.StateWithSystemDisk(ctx, compute.SocketPath(machine.ID))
 		if ctx.Err() != nil {
 			return observations{}
 		}
@@ -196,6 +196,13 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		var metrics *MetricCounters
 		if status == "running" || status == "suspended" {
 			metrics = vmCounters(clock, machine)
+		}
+		var allocated *int64
+		if storage, err := compute.InspectVMState("/var/lib", machine.ID); err == nil {
+			allocated = storage.DiskAllocatedBytes
+			if !storage.Disk {
+				allocated = new(int64)
+			}
 		}
 		var ubuntuPhase string
 		if machine.UbuntuAutoinstall {
@@ -212,6 +219,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
+			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard,
 			ISO: machine.ISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
 			InstallationFinished:  machine.FinishedInstallation.Name != "",
 			ISOCanPin:             machine.ISOCacheID != "",

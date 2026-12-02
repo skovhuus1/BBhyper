@@ -524,7 +524,14 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
     <p className="empty">{t("Vælg en ressource i inventaret.", "Choose a resource in the inventory.")}</p>
   </aside>;
-  const units = (bytes: number) => new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 }).format(bytes / 2 ** 30) + " GiB";
+  const number = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
+  const units = (bytes: number) => number.format(bytes / 2 ** 30) + " GiB";
+  const allocation = (bytes: number) => {
+    if (bytes >= 2 ** 30) return units(bytes);
+    if (bytes >= 2 ** 20) return number.format(bytes / 2 ** 20) + " MiB";
+    if (bytes >= 2 ** 10) return number.format(bytes / 2 ** 10) + " KiB";
+    return number.format(bytes) + " B";
+  };
   const portGroup = host?.capabilities.portGroups?.find(group => group.vlan === resource.networkVlan);
   const networkLabel = portGroup ? portGroupLabel(portGroup, t) :
     resource.networkVlan ? "VLAN " + resource.networkVlan : t("Frakoblet", "Disconnected");
@@ -575,6 +582,13 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       {host?.cluster && <><dt>{t("Klynge", "Cluster")}</dt><dd>{host.cluster}</dd></>}
       {!resource.stale && resource.cpuCapacity !== undefined && <><dt>{resource.kind === "vm" ? "vCPU" : "CPU"}</dt><dd>{resource.cpuCapacity}</dd></>}
       {!resource.stale && resource.kind === "vm" && resource.totalMemory !== undefined && <><dt>{t("RAM-grænse", "RAM limit")}</dt><dd>{units(resource.totalMemory)}</dd></>}
+      {!resource.stale && resource.kind === "vm" && resource.totalDisk !== undefined && <>
+        <dt>{t("Systemdiskens kapacitet", "System disk capacity")}</dt><dd>{units(resource.totalDisk)}</dd>
+        {resource.diskAllocatedBytes !== undefined && <><dt>{t("Optaget på værten", "Allocated on host")}</dt>
+          <dd>{allocation(resource.diskAllocatedBytes)}</dd></>}
+        {resource.systemDiskDiscard !== undefined && <><dt>TRIM / Discard</dt>
+          <dd>{resource.systemDiskDiscard ? t("Aktiveret", "Enabled") : t("Ikke tilgængelig på dette lager", "Unavailable on this storage")}</dd></>}
+      </>}
       {!resource.stale && resource.diskLimits && <DiskLimitValues limits={resource.diskLimits} t={t} />}
       {!resource.stale && resource.memoryPressure !== undefined && <><dt>{t("Hukommelsesventetid (60 sek.)", "Memory stalls (60 sec)")}</dt>
         <dd>{new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { style: "percent", maximumFractionDigits: 2 }).format(resource.memoryPressure / 100)}</dd></>}

@@ -60,6 +60,8 @@ type Resource struct {
 	MemoryPressure        *float64           `json:"memoryPressure,omitempty"`
 	DiskBytes             *int64             `json:"diskBytes,omitempty"`
 	TotalDisk             *int64             `json:"totalDisk,omitempty"`
+	DiskAllocatedBytes    *int64             `json:"diskAllocatedBytes,omitempty"`
+	SystemDiskDiscard     *bool              `json:"systemDiskDiscard,omitempty"`
 	ISO                   string             `json:"iso,omitempty"`
 	ISOSHA256             string             `json:"isoSha256,omitempty"`
 	ISOTemporary          bool               `json:"isoTemporary,omitempty"`
@@ -191,6 +193,10 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.ConfigurationRevision != "" && (r.Kind != "vm" || !compute.ValidMediaDigest(r.ConfigurationRevision)) {
+			return ErrProtocol
+		}
+		if (r.DiskAllocatedBytes != nil && (r.Kind != "vm" || r.TotalDisk == nil || *r.DiskAllocatedBytes < 0)) ||
+			(r.SystemDiskDiscard != nil && (r.Kind != "vm" || (r.Status != "running" && !r.Paused))) {
 			return ErrProtocol
 		}
 		if r.DiskLimits != (compute.DiskLimits{}) && (r.Kind != "vm" || !s.Capabilities.VMDiskLimits || !r.DiskLimits.Valid()) {

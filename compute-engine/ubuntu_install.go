@@ -70,6 +70,9 @@ func UbuntuServiceFailed(ctx context.Context, id, phase string) (bool, error) {
 		return false, err
 	}
 	state := strings.TrimSpace(string(output))
+	if state == "failed" && vmServiceDiskCapacity(ctx, "bbhyper-vm@"+id+".service") {
+		return false, ErrDiskCapacity
+	}
 	return state == "failed" || (state == "inactive" && phase != UbuntuReady), nil
 }
 
@@ -213,7 +216,7 @@ func bootUbuntuInstaller(ctx context.Context, d Definition, credential ubuntuCre
 	if err != nil {
 		return err
 	}
-	seedBlock, err := fileBlock("ubuntu-seed", "raw", seed, true)
+	seedBlock, err := fileBlock("ubuntu-seed", "raw", seed, true, false)
 	if err != nil {
 		return err
 	}

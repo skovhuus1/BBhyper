@@ -714,6 +714,37 @@ if [[ $start == true ]]; then
             --data-binary "$(printf '{"id":"%s","revision":"%s","confirmName":"%s","diskPolicy":"%s"}' "$operation" "$expected_revision" "$display_name" "$disk_policy")" \
             "$origin/api/v1/vms/$guest" > "$temp/delete-accepted"
     }
+
+    thin_vm=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","name":"CI thin disk","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false}' "$thin_vm" > "$temp/thin-vm"
+    create "$temp/thin-vm" > "$temp/thin-vm-accepted"
+    wait_job "$thin_vm" "$temp/thin-vm-job"
+    thin_directory="/var/lib/private/bbhyper-guest-$thin_vm"
+    install -d -m 0700 -- "$thin_directory"
+    mount -t tmpfs -o size=128k,mode=0700 tmpfs "$thin_directory"
+    if power_job "$thin_vm" start running; then
+        echo 'A VM started when the test filesystem could not hold its disk metadata.' >&2
+        exit 1
+    fi
+    grep -Fq '"errorCode":"vm_disk_capacity"' "$temp/power-job"
+    test ! -e "$thin_directory/disk.qcow2"
+    umount "$thin_directory"
+    power_job "$thin_vm" start running
+    request -b "$cookiejar" "$origin/api/v1/inventory" |
+        grep -oE "\"externalId\":\"$thin_vm\"[^{}]*" > "$temp/thin-disk-inventory"
+    grep -Fq '"totalDisk":1073741824' "$temp/thin-disk-inventory"
+    grep -Fq '"systemDiskDiscard":true' "$temp/thin-disk-inventory"
+    allocated=$(sed -nE 's/.*"diskAllocatedBytes":([0-9]+).*/\1/p' "$temp/thin-disk-inventory")
+    test "$allocated" -gt 0
+    test "$allocated" -lt 4194304
+    power_job "$thin_vm" force-stop stopped
+    thin_revision=$(read_vm_revision "$thin_vm")
+    test "${#thin_revision}" -eq 64
+    thin_purge=$(< /proc/sys/kernel/random/uuid)
+    queue_delete "$thin_vm" "$thin_purge" "$thin_revision" "CI thin disk" delete
+    wait_job "$thin_purge" "$temp/thin-cleanup-job"
+    echo BBHYPER_VM_THIN_STORAGE_OK
+
     delete_active=$(< /proc/sys/kernel/random/uuid)
     queue_delete "$vm" "$delete_active" "$revision" "CI VM edited" keep
     if wait_job "$delete_active" "$temp/delete-active-job" 2>/dev/null; then

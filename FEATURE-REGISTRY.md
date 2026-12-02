@@ -382,8 +382,8 @@ NFS, SMB, iSCSI og Fibre Channel.
 
 Dynamisk fysisk allokering.
 
-- Implementering — Not implemented
-- Test — QEMUs bloklag er afprøvet med en lokal QCOW2-disk på Linux og ext4. Produktintegrationen afventer.
+- Implementering — In development
+- Test — Lokal QCOW2-provisionering, inventarmåling og discard er koblet til BBHypers VM-motor. Den native gæste- og installationsprøve afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Tyndt provisioneret LVM-, QCOW2-, RBD- eller anden valideret backend
 - Rolle — Storage Administrator

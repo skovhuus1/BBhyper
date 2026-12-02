@@ -96,6 +96,7 @@ export function errorText(error: unknown, t: Translate) {
     case "host_busy": return t("Værten behandler en anden opgave.", "The host is processing another job.");
     case "compute_unavailable": return t("Den valgte vært understøtter ikke VM-oprettelse endnu.", "The selected host does not support VM creation yet.");
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
+    case "vm_disk_capacity": return t("Værtens lager har for lidt ledig plads til at oprette systemdisken.", "The host storage has insufficient free space to create the system disk.");
     case "vm_iso_missing": return t("ISO’en er ikke længere tilgængelig på værten.", "The ISO is no longer available on the host.");
     case "vm_network_missing": return t("Den valgte portgruppe findes ikke længere på værten.", "The selected port group is no longer defined on the host.");
     case "vm_network_unavailable": return t("Gæstenetværket er midlertidigt utilgængeligt på værten.", "Guest networking is temporarily unavailable on the host.");

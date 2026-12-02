@@ -88,6 +88,8 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **I/O-grænser for systemdisk** giver lager- og superadministratorer separate grænser for læsning og skrivning i byte/s og IOPS på lokale QCOW2-systemdiske. En kørende VM får ændringen via QMP. En stoppet VM får sine gemte grænser, før gæsten begynder at køre ved næste start. [Indstil I/O-grænser for en systemdisk](INSTALLATION.md#indstil-io-grænser-for-en-systemdisk)
 
+Lokale QCOW2-systemdiske allokerer fysisk plads efter behov. Inventaret viser diskens logiske kapacitet og de blokke, filsystemet har allokeret. BBHyper kontrollerer pladsen til diskens metadata før første opstart og stiller TRIM til rådighed efter en frigivelsesprøve på diskens filsystem. [Se systemdiskens lagerforbrug](INSTALLATION.md#se-systemdiskens-lagerforbrug)
+
 BBHyper kan oprette, starte, stoppe, fryse, fortsætte, klone og slette LXC-containere fra webpanelet og værtskonsollen. En normal container får sit eget UID- og GID-område. Webpanelet viser de lokale rootfs-skabeloner på den valgte vært. **Opgaver** følger værtsagentens arbejde og tilbyder genoptagelse med samme opgave-id, hvis resultatet er uafklaret. [Styr LXC-containere](INSTALLATION.md#styr-lxc-containere)
 
 ## Start udviklingsmiljøet

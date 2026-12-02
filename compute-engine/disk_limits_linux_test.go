@@ -27,7 +27,7 @@ func TestNativeDiskLimits(t *testing.T) {
 	operations := DiskLimits{ReadIOPS: 40, WriteIOPS: 64}
 
 	t.Run("live", func(t *testing.T) {
-		ctx, socket, disk, serial := launchDiskLimitsProbe(t, image, DiskLimits{})
+		ctx, socket, disk, serial := launchDiskIOProbe(t, image, DiskLimits{})
 		scanner := bufio.NewScanner(io.LimitReader(serial, 1024*1024))
 		awaitDiskIOReady(t, scanner)
 		baselineWrite, baselineRead := measureGuestIO(t, serial, scanner, 'W'), measureGuestIO(t, serial, scanner, 'R')
@@ -62,7 +62,7 @@ func TestNativeDiskLimits(t *testing.T) {
 	})
 
 	t.Run("boot with saved limits", func(t *testing.T) {
-		ctx, socket, disk, serial := launchDiskLimitsProbe(t, image, bandwidth)
+		ctx, socket, disk, serial := launchDiskIOProbe(t, image, bandwidth)
 		scanner := bufio.NewScanner(io.LimitReader(serial, 1024*1024))
 		awaitDiskIOReady(t, scanner)
 		if err := withMonitor(ctx, socket, func(monitor *qmp) error {
@@ -81,7 +81,7 @@ func TestNativeDiskLimits(t *testing.T) {
 	})
 }
 
-func launchDiskLimitsProbe(t *testing.T, image string, limits DiskLimits) (context.Context, string, string, net.Conn) {
+func launchDiskIOProbe(t *testing.T, image string, limits DiskLimits) (context.Context, string, string, net.Conn) {
 	t.Helper()
 	dir := t.TempDir()
 	machine := Definition{Version: Version, ID: NewID(), Name: "Disk I/O probe", VCPUs: 1, MemoryMiB: 384,
@@ -118,14 +118,19 @@ func launchDiskLimitsProbe(t *testing.T, image string, limits DiskLimits) (conte
 
 func awaitDiskIOReady(t *testing.T, scanner *bufio.Scanner) {
 	t.Helper()
+	awaitDiskIOMessage(t, scanner, "BBHYPER_DISK_IO_READY")
+}
+
+func awaitDiskIOMessage(t *testing.T, scanner *bufio.Scanner, marker string) {
+	t.Helper()
 	var last string
 	for scanner.Scan() {
 		last = scanner.Text()
-		if strings.Contains(last, "BBHYPER_DISK_IO_READY") {
+		if strings.Contains(last, marker) {
 			return
 		}
 	}
-	t.Fatalf("Linux disk I/O probe did not start: %v (%s)", scanner.Err(), last)
+	t.Fatalf("Linux disk I/O probe did not report %s: %v (%s)", marker, scanner.Err(), last)
 }
 
 func measureGuestIO(t *testing.T, serial net.Conn, scanner *bufio.Scanner, command byte) float64 {

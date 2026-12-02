@@ -297,6 +297,14 @@ Vælg en VM i **Inventar** som lager- eller superadministrator, og åbn **I/O-gr
 
 API-klienter med `vms.disk.limits` kan kalde `POST /api/v1/hosts/{host}/vms/{vm}/disk-limits`. Send et nyt UUID i `id`, inventarets `configurationRevision` i `revision` og et `diskLimits`-objekt med `readBytesPerSecond`, `writeBytesPerSecond`, `readIops` og `writeIops`. Objektet erstatter de fire grænser samlet. Udeladte felter får værdien nul. Hvis et svar udebliver, kan det samme opgave-id sendes igen. Hvis opgaven kræver genoptagelse, bruges knappen i **Opgaver** eller `POST /api/v1/jobs/{id}/resume-disk-limits`.
 
+### Se systemdiskens lagerforbrug
+
+Vælg en VM i **Inventar**. **Systemdiskens kapacitet** viser den logiske størrelse i gæsten. **Optaget på værten** viser de fysisk allokerede blokke for den lokale QCOW2-fil inklusive metadata. Nye, endnu ikke oprettede diskfiler vises med nul optaget plads. Tynde diske optager plads på værten, efterhånden som gæsten skriver data.
+
+Før første opstart måler BBHyper, hvor meget plads det tomme image kræver, og sammenligner med pladsen til den almindelige bruger på det valgte filsystem. Hvis pladsen er for lille, afviser værten handlingen, og **Opgaver** viser årsagen. Efter frigivelse af plads kan du starte den gemte VM igen.
+
+Ved opstart prøver BBHyper filsystemets evne til at frigive allokerede blokke i en midlertidig fil. Når lageret består prøven, kan gæsten sende TRIM eller discard gennem den virtuelle disk. Gæsten skal selv sende anmodningen, eksempelvis via `fstrim` på et Linux-filsystem. Inventarets `diskAllocatedBytes` viser det målte forbrug for den lokale fil, og `systemDiskDiscard` viser, om den kørende VM rapporterer funktionen aktiveret. [QEMUs diskindstillinger](https://www.qemu.org/docs/master/system/invocation.html)
+
 ### Slet en virtuel maskine
 
 Åbn en stoppet VM i **Inventar**, og vælg **Slet VM**. Vælg, om systemdisken skal bevares, og skriv VM’ens nøjagtige navn. Anmodningen gælder den viste konfigurationsrevision. Infrastrukturoperatører kan bevare systemdisken. Superadministratorer kan desuden vælge permanent sletning af systemdisken og den lokale VM-tilstand.

@@ -1,0 +1,263 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+const managedIdentity = "bbhyper-repository-id"
+
+func RegisterManagedRepository(input ManagedRepository) error {
+	return registerManagedRepository(ManagedRepositoriesDir, input)
+}
+
+func registerManagedRepository(config string, input ManagedRepository) error {
+	if !input.valid() {
+		return ErrRepository
+	}
+	repository, err := OpenRepository(input.Path)
+	if err != nil {
+		return err
+	}
+	defer repository.Close()
+	if err := os.MkdirAll(config, 0700); err != nil {
+		return err
+	}
+	registry, err := openDirectory(config)
+	if err != nil {
+		return err
+	}
+	defer registry.Close()
+	if err := unix.Flock(int(registry.dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return err
+	}
+	if existing, err := readManagedRepository(registry.root, input.ID); err == nil {
+		if existing != input {
+			return ErrManagedRepository
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := publishMatchingMetadata(repository, managedIdentity, []byte(input.ID)); err != nil {
+		return err
+	}
+	data, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	return publishMatchingMetadata(registry, input.ID+".json", data)
+}
+
+func publishMatchingMetadata(repository *Repository, name string, data []byte) error {
+	err := publishMetadata(repository.dir, name, data)
+	if !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	actual, err := readMetadata(repository.root, name, 8192)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(actual, data) {
+		return ErrManagedRepository
+	}
+	return repository.dir.Sync()
+}
+
+func (r ManagedRepository) valid() bool {
+	return ValidID(r.ID) && validRepositoryName(r.Name) && filepath.IsAbs(r.Path) &&
+		filepath.Clean(r.Path) == r.Path && len(r.Path) <= 4096
+}
+
+func readManagedRepository(config *os.Root, id string) (ManagedRepository, error) {
+	var result ManagedRepository
+	raw, err := readMetadata(config, id+".json", 8192)
+	if err != nil {
+		return result, err
+	}
+	if err := json.Unmarshal(raw, &result); err != nil || !result.valid() || result.ID != id {
+		return ManagedRepository{}, ErrRepository
+	}
+	return result, nil
+}
+
+func openManagedRepository(config *os.Root, id string) (*Repository, error) {
+	descriptor, err := readManagedRepository(config, id)
+	if err != nil {
+		return nil, err
+	}
+	return descriptor.open()
+}
+
+func (r ManagedRepository) open() (*Repository, error) {
+	repository, err := OpenRepository(r.Path)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrManagedRepository, err)
+	}
+	id, err := readMetadata(repository.root, managedIdentity, 128)
+	if err != nil || string(id) != r.ID {
+		repository.Close()
+		return nil, ErrManagedRepository
+	}
+	return repository, nil
+}
+
+func ReadManagedCatalog(ctx context.Context, query CatalogQuery) (Catalog, error) {
+	return readManagedCatalog(ctx, ManagedRepositoriesDir, query)
+}
+
+func readManagedCatalog(ctx context.Context, config string, query CatalogQuery) (Catalog, error) {
+	catalog := Catalog{RepositoryID: query.RepositoryID, PointID: query.PointID}
+	if !query.Valid() {
+		return catalog, ErrRepository
+	}
+	registry, err := openDirectory(config)
+	if errors.Is(err, os.ErrNotExist) && query.RepositoryID == "" {
+		catalog.Repositories = []RepositorySummary{}
+		return catalog, nil
+	}
+	if err != nil {
+		return catalog, err
+	}
+	defer registry.Close()
+	if query.RepositoryID == "" {
+		catalog.Repositories, err = listManagedRepositories(ctx, registry)
+		return catalog, err
+	}
+	repository, err := openManagedRepository(registry.root, query.RepositoryID)
+	if err != nil {
+		return catalog, err
+	}
+	defer repository.Close()
+	if query.PointID == "" {
+		points, err := repository.pointSummaries(ctx)
+		if err != nil {
+			return catalog, err
+		}
+		catalog.Points, catalog.NextOffset = catalogPage(points, query)
+		return catalog, nil
+	}
+	point, err := repository.OpenPoint(query.PointID)
+	if err != nil {
+		return catalog, err
+	}
+	defer point.Close()
+	reports, err := repository.RestoreReports(point)
+	if err != nil {
+		return catalog, err
+	}
+	page, next := catalogPage(reports, query)
+	catalog.Reports = make([]CatalogReport, 0, len(page))
+	for _, report := range page {
+		catalog.Reports = append(catalog.Reports, CatalogReport{
+			ID: report.ID, StartedAt: report.StartedAt, FinishedAt: report.FinishedAt,
+			BackupCompleted: report.BackupCompleted, IntegrityVerified: report.IntegrityVerified,
+			BootVerified: report.BootVerified, GuestAgentVerified: report.GuestAgentVerified,
+			RestoreTested: report.RestoreTested, ApplicationHealthStatus: report.ApplicationHealthStatus,
+			CleanupCompleted: report.CleanupCompleted, Failed: report.Error != "",
+		})
+	}
+	catalog.NextOffset = next
+	return catalog, nil
+}
+
+func listManagedRepositories(ctx context.Context, registry *Repository) ([]RepositorySummary, error) {
+	entries, err := registry.dir.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]RepositorySummary, 0)
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		id, ok := strings.CutSuffix(entry.Name(), ".json")
+		if !ok || !ValidID(id) {
+			continue
+		}
+		descriptor, err := readManagedRepository(registry.root, id)
+		if err != nil {
+			return nil, err
+		}
+		item := RepositorySummary{ID: id, Name: descriptor.Name}
+		if repository, err := descriptor.open(); err == nil {
+			item.Available, item.FormatVersion = true, Version
+			var stat unix.Statfs_t
+			if unix.Fstatfs(int(repository.dir.Fd()), &stat) == nil {
+				item.CapacityBytes = stat.Blocks * uint64(stat.Bsize)
+				item.FreeBytes = stat.Bavail * uint64(stat.Bsize)
+			}
+			repository.Close()
+		}
+		result = append(result, item)
+	}
+	slices.SortFunc(result, func(a, b RepositorySummary) int {
+		if a.Name == b.Name {
+			return strings.Compare(a.ID, b.ID)
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return result, nil
+}
+
+func (r *Repository) pointSummaries(ctx context.Context) ([]PointSummary, error) {
+	entries, err := r.dir.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]PointSummary, 0)
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		id := entry.Name()
+		if !ValidID(id) {
+			continue
+		}
+		item := PointSummary{ID: id}
+		if point, err := r.OpenPoint(id); err == nil {
+			var definition struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(point.Manifest.Definition, &definition) == nil && len(definition.Name) <= 1024 {
+				item.VMName = definition.Name
+			}
+			item.VMID, item.VirtualBytes = point.Manifest.VMID, point.Manifest.VirtualBytes
+			item.CreatedAt, item.ManifestSHA256, item.Readable = &point.Manifest.CreatedAt, point.SHA256, true
+			point.Close()
+		}
+		result = append(result, item)
+	}
+	slices.SortFunc(result, func(a, b PointSummary) int {
+		if a.Readable != b.Readable {
+			if a.Readable {
+				return -1
+			}
+			return 1
+		}
+		if a.Readable {
+			if order := b.CreatedAt.Compare(*a.CreatedAt); order != 0 {
+				return order
+			}
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return result, nil
+}
+
+func catalogPage[T any](items []T, query CatalogQuery) ([]T, *int) {
+	start := min(query.Offset, len(items))
+	end := min(start+query.Limit, len(items))
+	if end < len(items) {
+		return items[start:end], &end
+	}
+	return items[start:end], nil
+}

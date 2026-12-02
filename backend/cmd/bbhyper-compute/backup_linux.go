@@ -16,7 +16,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|create|list|verify|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> --repository <path> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> --repository <path> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -29,6 +29,9 @@ func runBackup(ctx context.Context, args []string) error {
 	var check compute.RestoreCheckOptions
 	switch command {
 	case "init", "list":
+	case "register":
+		flags.StringVar(&id, "id", "", "Stable repository UUID")
+		flags.StringVar(&name, "name", "", "Repository name shown in management")
 	case "create":
 		flags.StringVar(&id, "id", "", "Recovery point UUID to reuse when resuming")
 		flags.StringVar(&vmID, "vm-id", "", "Source VM UUID")
@@ -71,6 +74,12 @@ func runBackup(ctx context.Context, args []string) error {
 	}
 	if command == "init" {
 		return backup.Initialize(*path)
+	}
+	if command == "register" {
+		if err := backup.RegisterManagedRepository(backup.ManagedRepository{ID: id, Name: name, Path: *path}); err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]string{"id": id, "name": name})
 	}
 	repository, err := backup.OpenRepository(*path)
 	if err != nil {

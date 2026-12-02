@@ -37,9 +37,11 @@ jobs:
         run: |
           sudo test -c /dev/kvm
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-recovery.test" ./compute-engine
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-catalog.test" ./backup-engine
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
           docker run --rm --privileged \
             --mount "type=bind,src=$RUNNER_TEMP/backup-recovery.test,dst=/backup-recovery.test,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/backup-catalog.test,dst=/backup-catalog.test,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/bbhyper-compute,dst=/bbhyper-compute,readonly" \
             --mount "type=bind,src=$PWD/tests/build-restore-check-guest.sh,dst=/build-restore-check-guest.sh,readonly" \
             --env DEBIAN_FRONTEND=noninteractive --env BBHYPER_TEST_BACKUP_FILES=1 \
@@ -56,4 +58,5 @@ jobs:
               BBHYPER_TEST_RESTORE_GUEST=/tmp/restore-guest.iso \
                 /backup-recovery.test -test.v -test.run "^TestNativeRestoreHealthCheck$" -test.timeout 4m
               /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
+              BBHYPER_TEST_MANAGED_BACKUP=1 /backup-catalog.test -test.v -test.run "^TestNativeManagedBackupCatalog$"
             '

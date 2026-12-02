@@ -6,6 +6,7 @@
 - Værtskonsollen kan gendanne systemdisken fra et lokalt gendannelsespunkt til en selvstændig QCOW2-fil og bevare en eksisterende destinationsfil.
 - Værtskonsollen kan finde filsystemer, vise mapper og gendanne indholdet af en valgt fil fra et lokalt gendannelsespunkt med libguestfs.
 - Værtskonsollen kan starte en isoleret testgæst fra backup og gemme særskilte resultater for integritet, opstart, gæsteagent og en valgfri applikationskontrol.
+- Backup og gendannelse viser registrerede lokale backupmål, gendannelsespunkter og gemte testrapporter gennem værtens mTLS-forbindelse.
 
 ## 0.1.0-dev.86
 

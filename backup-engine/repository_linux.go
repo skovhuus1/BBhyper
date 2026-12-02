@@ -51,26 +51,31 @@ func Initialize(path string) error {
 		}
 		return fmt.Errorf("%w: initialize an empty private directory", ErrRepository)
 	}
-	fd, err := unix.Openat(int(repository.dir.Fd()), ".", unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
+	err = publishMetadata(repository.dir, repositoryName, repositoryMarker)
+	if errors.Is(err, os.ErrExist) {
+		return repository.checkFormat()
+	}
+	return err
+}
+
+func publishMetadata(directory *os.File, name string, data []byte) error {
+	fd, err := unix.Openat(int(directory.Fd()), ".", unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return err
 	}
-	file := os.NewFile(uintptr(fd), "backup repository marker")
+	file := os.NewFile(uintptr(fd), "backup repository metadata")
 	defer file.Close()
-	if _, err := file.Write(repositoryMarker); err != nil {
+	if _, err := file.Write(data); err != nil {
 		return err
 	}
 	if err := file.Sync(); err != nil {
 		return err
 	}
-	path = fmt.Sprintf("/proc/self/fd/%d", fd)
-	if err := unix.Linkat(unix.AT_FDCWD, path, int(repository.dir.Fd()), repositoryName, unix.AT_SYMLINK_FOLLOW); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return repository.checkFormat()
-		}
+	path := fmt.Sprintf("/proc/self/fd/%d", fd)
+	if err := unix.Linkat(unix.AT_FDCWD, path, int(directory.Fd()), name, unix.AT_SYMLINK_FOLLOW); err != nil {
 		return err
 	}
-	return repository.dir.Sync()
+	return directory.Sync()
 }
 
 func OpenRepository(path string) (*Repository, error) {

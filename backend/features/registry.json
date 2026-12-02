@@ -2121,7 +2121,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. Fjernmål og protokolafprøvning afventer.",
+      "testStatus": "Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. En vært kan registrere målet med et fast id og vise tilgængelighed og plads i management. Fjernmål og protokolafprøvning afventer.",
       "validationEvidence": [
         "TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver."
       ],

@@ -3,13 +3,10 @@ package backup
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 const restoreReports = "restore-checks"
@@ -58,24 +55,8 @@ func (r *Repository) SaveRestoreReport(report RestoreReport) error {
 	if err != nil {
 		return err
 	}
-	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
-	if err != nil {
-		return err
-	}
-	file := os.NewFile(uintptr(fd), "restore check report")
-	defer file.Close()
-	if _, err := file.Write(data); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
 	name := report.RecoveryPointID + "-" + report.ID + ".json"
-	path := fmt.Sprintf("/proc/self/fd/%d", fd)
-	if err := unix.Linkat(unix.AT_FDCWD, path, int(dir.Fd()), name, unix.AT_SYMLINK_FOLLOW); err != nil {
-		return err
-	}
-	if err := dir.Sync(); err != nil {
+	if err := publishMetadata(dir, name, data); err != nil {
 		return err
 	}
 	return r.dir.Sync()

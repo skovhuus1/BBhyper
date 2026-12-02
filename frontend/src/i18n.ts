@@ -212,6 +212,12 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_export_no_disk": return t("VM’en har ingen tilgængelig systemdisk til eksport.", "The VM has no system disk available for export.");
     case "vm_export_conflict": return t("Eksportens job-id eller arkiv er ændret.", "The export job ID or archive has changed.");
     case "vm_export_unavailable": return t("VM-eksport er utilgængelig på værten.", "VM export is unavailable on the host.");
+    case "invalid_backup_catalog": return t("Backupkataloget kunne ikke åbnes med de valgte oplysninger.", "The backup catalog could not be opened with the selected values.");
+    case "backup_catalog_unsupported": return t("Opdatér værtens BBHyper-agent for at vise backupkataloget.", "Update the BBHyper host agent to view the backup catalog.");
+    case "backup_catalog_missing": return t("Backupmålet eller gendannelsespunktet er ikke længere tilgængeligt.", "The repository or recovery point is no longer available.");
+    case "backup_catalog_integrity": return t("Gendannelsespunktets metadata kunne ikke verificeres.", "The recovery metadata could not be verified.");
+    case "backup_repository_unavailable": return t("Det registrerede backupmål er utilgængeligt.", "The registered backup repository is unavailable.");
+    case "backup_catalog_unavailable": return t("Backupkataloget kunne ikke læses på værten.", "The backup catalog could not be read from its host.");
     case "vm_export_failed": return t("Værten kunne ikke oprette OVA-arkivet.", "The host could not create the OVA archive.");
     case "vm_export_unknown": return t("Værten har ikke bekræftet resultatet. Genoptag den samme eksport.", "The host has not confirmed the result. Resume the same export.");
     case "vm_export_resume_unavailable": return t("Eksporten afventer ikke genoptagelse.", "The export is not awaiting recovery.");

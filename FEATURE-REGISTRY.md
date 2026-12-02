@@ -1190,7 +1190,7 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. Fjernmål og protokolafprøvning afventer.
+- Test — Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. En vært kan registrere målet med et fast id og vise tilgængelighed og plads i management. Fjernmål og protokolafprøvning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator

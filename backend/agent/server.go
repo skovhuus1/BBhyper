@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"virtualization-platform/backend/media"
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
@@ -35,6 +36,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
+	BackupCatalog     func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
 	PreviewDiskImport func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
 	ImportVM          func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM          func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
@@ -70,6 +72,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		operations = native[0]
 	}
 	mux := http.NewServeMux()
+	if operations.BackupCatalog != nil {
+		mux.HandleFunc("PUT /v1/backup-catalog/{id}", backupCatalogHandler(agentID, operations.BackupCatalog))
+	}
 	if operations.UpdateReceiver != nil {
 		deliver := updateDeliveryHandler(agentID, operations.UpdateReceiver)
 		mux.HandleFunc("GET /v1/updates/{id}", deliver)

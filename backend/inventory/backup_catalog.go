@@ -1,0 +1,36 @@
+package inventory
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"virtualization-platform/backup-engine"
+)
+
+type BackupHost struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Datacenter string `json:"datacenter"`
+}
+
+func (s *Service) BackupHosts(ctx context.Context, organization string) ([]BackupHost, error) {
+	rows, err := s.db.Query(ctx, `SELECT h.id::text,h.name,d.name FROM host_connections h
+		JOIN datacenters d ON d.id=h.datacenter_id WHERE h.organization_id=$1 ORDER BY d.name,h.name,h.id`, organization)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BackupHost, error) {
+		var host BackupHost
+		err := row.Scan(&host.ID, &host.Name, &host.Datacenter)
+		return host, err
+	})
+}
+
+func (s *Service) BackupCatalog(ctx context.Context, organization, host string, query backup.CatalogQuery) (backup.Catalog, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.Catalog{}, err
+	}
+	defer client.Close()
+	return client.BackupCatalog(ctx, expected, query)
+}

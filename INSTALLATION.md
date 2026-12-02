@@ -565,6 +565,17 @@ sudo "$compute" backup test-results --repository "$repo" --id "$point_id"
 
 Testgæsten får nyt VM-id, ny MAC-adresse og et privat netværk uden forbindelse til værten eller produktionsnettet. En kørende QEMU-proces og et svar fra gæsteagenten bekræfter opstart. `--check-program` er valgfrit. Programmet kører i testgæsten og rapporterer succes med exitkode 0. Resultatet viser backup, integritet, opstart, gæsteagent, applikationskontrol og oprydning særskilt. En mislykket prøve gemmer også sin rapport og returnerer en exitkode forskellig fra 0. En fejlet applikationskontrol vises særskilt fra en bestået VM-gendannelse.
 
+## Vis lokale backupmål i management
+
+Registrér et initialiseret repository fra værtskonsollen. Gem det UUID, du vælger, sammen med navnet og stien, hvis registreringen skal gentages.
+
+```bash
+read -r repository_id < /proc/sys/kernel/random/uuid
+sudo "$compute" backup register --repository "$repo" --id "$repository_id" --name "Lokal backup"
+```
+
+Registreringen gemmer en privat konfiguration på værten og det samme UUID på backupmålet. Management læser kun registrerede mål, hvor identiteten stadig matcher. Åbn **Backup og gendannelse**, vælg værten, og åbn et backupmål eller et punkts rapporter. Oversigten kræver `backups.read`, som tildeles Super Administrator og Backup Administrator. Registrering, backup og gendannelse køres fra værtskonsollen i denne version.
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

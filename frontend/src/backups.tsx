@@ -3,7 +3,9 @@ import { api, RequestError, type BackupCheckJob, type BackupCreationJob, type Ba
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
-type BackupHost = { id: string; name: string; datacenter: string; restoreCheckAvailable: boolean };
+type BackupHost = {
+  id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
+};
 type Repository = { id: string; name: string; available: boolean; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; readable: boolean };
 type Report = {
@@ -138,6 +140,9 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       {points?.data && <Pagination offset={pointOffset} next={points.data.nextOffset}
         onOffset={value => { setPointOffset(value); setPointId(""); setReportOffset(0); }} t={t} />}
     </section>}
+    {host && <BackupCheckSchedules key={host.id} host={host} repositories={repositories?.data?.repositories ?? []}
+      points={points?.data?.points ?? []} selectedPoint={point} repositoryId={repo?.id}
+      canCheck={canCheck} csrf={csrf} date={date} t={t} />}
     {host && point?.manifestSha256 && <BackupRestore key={"restore:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
       path={pointURL + "/" + point.id + "/restores"} digest={point.manifestSha256} host={host}
       originalName={point.vmName} revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
@@ -243,6 +248,35 @@ function useBackupHistory<T>(path: string) {
 
 type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };
 
+function checkSettings(timeout: string, application: string, argumentsText: string) {
+  const timeoutSeconds = Number(timeout);
+  const command = application.trim();
+  const args = command && argumentsText ? argumentsText.split(/\r?\n/) : [];
+  const encoder = new TextEncoder();
+  if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 1800 || encoder.encode(command).length > 512 ||
+    args.length > 64 || args.reduce((size, arg) => size + encoder.encode(arg).length, 0) > 4096) return null;
+  return { timeoutSeconds, application: command || undefined, arguments: args.length ? args : undefined };
+}
+
+function CheckSettingsFields({ timeout, application, argumentsText, onTimeout, onApplication, onArguments, busy, t }: {
+  timeout: string; application: string; argumentsText: string; busy: boolean; t: Translate;
+  onTimeout: (value: string) => void; onApplication: (value: string) => void; onArguments: (value: string) => void;
+}) {
+  return <>
+    <label>{t("Tidsgrænse i sekunder", "Timeout in seconds")}
+      <input type="number" min={1} max={1800} step={1} value={timeout} disabled={busy}
+        onChange={event => onTimeout(event.target.value)} />
+    </label>
+    <label>{t("Valgfri kommando i testgæsten", "Optional command in the test guest")}
+      <input value={application} maxLength={512} disabled={busy} onChange={event => onApplication(event.target.value)} />
+    </label>
+    {application.trim() && <label>{t("Argumenter, ét pr. linje", "Arguments, one per line")}
+      <textarea value={argumentsText} maxLength={4096} rows={2} disabled={busy}
+        onChange={event => onArguments(event.target.value)} />
+    </label>}
+  </>;
+}
+
 function BackupCheck({ path, digest, available, canCheck, csrf, onReport, date, t }: {
   path: string; digest: string; available: boolean; canCheck: boolean; csrf?: string;
   onReport: () => void; date: Intl.DateTimeFormat; t: Translate;
@@ -267,13 +301,7 @@ function BackupCheck({ path, digest, available, canCheck, csrf, onReport, date, 
     }
   }, [jobs]);
 
-  const seconds = Number(timeout);
-  const command = application.trim();
-  const args = argumentsText ? argumentsText.split(/\r?\n/) : [];
-  const encoder = new TextEncoder();
-  const valid = Number.isInteger(seconds) && seconds >= 1 && seconds <= 1800 && encoder.encode(command).length <= 512 &&
-    args.length <= 64 && args.reduce((size, arg) => size + encoder.encode(arg).length, 0) <= 4096 &&
-    (command !== "" || args.length === 0);
+  const settings = checkSettings(timeout, application, argumentsText);
 
   function change() {
     request.current = null;
@@ -282,11 +310,8 @@ function BackupCheck({ path, digest, available, canCheck, csrf, onReport, date, 
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !available || !valid || running) return;
-    const input = request.current ?? {
-      id: crypto.randomUUID(), manifestSha256: digest, timeoutSeconds: seconds,
-      application: command || undefined, arguments: args.length ? args : undefined,
-    };
+    if (busy || !available || !settings || running) return;
+    const input = request.current ?? { id: crypto.randomUUID(), manifestSha256: digest, ...settings };
     request.current = input;
     setBusy(true);
     setSubmitError(null);
@@ -302,19 +327,10 @@ function BackupCheck({ path, digest, available, canCheck, csrf, onReport, date, 
 
   return <>
     {canCheck && available && <form className="filters" onSubmit={submit}>
-      <label>{t("Tidsgrænse i sekunder", "Timeout in seconds")}
-        <input type="number" min={1} max={1800} step={1} value={timeout} disabled={busy}
-          onChange={event => { setTimeoutValue(event.target.value); change(); }} />
-      </label>
-      <label>{t("Valgfri kommando i testgæsten", "Optional command in the test guest")}
-        <input value={application} maxLength={512} disabled={busy}
-          onChange={event => { setApplication(event.target.value); change(); }} />
-      </label>
-      {command && <label>{t("Argumenter, ét pr. linje", "Arguments, one per line")}
-        <textarea value={argumentsText} maxLength={4096} rows={2} disabled={busy}
-          onChange={event => { setArgumentsText(event.target.value); change(); }} />
-      </label>}
-      <button className="primary" type="submit" disabled={!valid || busy || running || !jobs || failure !== null}>
+      <CheckSettingsFields timeout={timeout} application={application} argumentsText={argumentsText} busy={busy} t={t}
+        onTimeout={value => { setTimeoutValue(value); change(); }} onApplication={value => { setApplication(value); change(); }}
+        onArguments={value => { setArgumentsText(value); change(); }} />
+      <button className="primary" type="submit" disabled={!settings || busy || running || !jobs || failure !== null}>
         {t("Start gendannelsestest", "Start recovery check")}
       </button>
     </form>}
@@ -332,6 +348,136 @@ function BackupCheck({ path, digest, available, canCheck, csrf, onReport, date, 
       </tr>)}</tbody>
     </table></div>}
   </>;
+}
+
+type CheckSchedule = {
+  id: string; repositoryId: string; vmId: string; revision: string; enabled: boolean; intervalHours: number; nextRunAt: string;
+  timeoutSeconds: number; application?: string; arguments?: string[];
+  lastOutcome?: string; lastJobStatus?: string; lastJobError?: string;
+};
+
+function scheduleOutcome(outcome: string | undefined, t: Translate) {
+  switch (outcome) {
+    case "queued": return t("Test sat i kø", "Check queued");
+    case "no_backup": return t("Intet læsbart gendannelsespunkt", "No readable recovery point");
+    case "already_checked": return t("Seneste punkt har en testopgave", "Latest point already has a check job");
+    case "host_unavailable": return t("Afventer værten", "Waiting for host");
+    case "repository_unavailable": return t("Afventer backupmålet", "Waiting for repository");
+    case "host_busy": return t("Afventer en anden test på værten", "Waiting for another check on the host");
+    case "authorization_revoked": return t("Planens ejer har mistet testrettigheden", "The schedule owner lost permission to run checks");
+    case "lookup_failed": return t("Gendannelsespunktet kunne ikke læses", "Could not read the recovery point");
+    default: return "—";
+  }
+}
+
+type ScheduleTarget = { vmId: string; repositoryId: string; name: string; existing?: CheckSchedule };
+
+function BackupCheckSchedules({ host, repositories, selectedPoint, points, repositoryId, canCheck, csrf, date, t }: {
+  host: BackupHost; repositories: Repository[]; selectedPoint?: Point; points: Point[]; repositoryId?: string;
+  canCheck: boolean; csrf?: string; date: Intl.DateTimeFormat; t: Translate;
+}) {
+  const path = "/hosts/" + host.id;
+  const { jobs: schedules, setJobs: setSchedules, failure } = useBackupHistory<CheckSchedule>(path + "/backup-check-schedules");
+  const [editor, setEditor] = useState<ScheduleTarget>();
+  const vmName = (id: string) => points.find(item => item.vmId === id)?.vmName || id;
+  const selectedVM = selectedPoint?.vmId;
+  const existing = schedules?.find(item => item.vmId === selectedVM && item.repositoryId === repositoryId);
+  return <section className="surface" aria-label={t("Planlagte gendannelsestests", "Scheduled recovery checks")}>
+    <header className="section-heading">
+      <h2>{t("Planlagte gendannelsestests", "Scheduled recovery checks")}</h2>
+      {canCheck && schedules && failure === null && selectedVM && repositoryId && !existing && host.restoreCheckScheduleAvailable &&
+        <button type="button" className="secondary"
+          onClick={() => setEditor({ vmId: selectedVM, repositoryId, name: selectedPoint.vmName || selectedVM })}>
+          {t("Planlæg test for valgt VM", "Schedule check for selected VM")}
+        </button>}
+    </header>
+    {canCheck && selectedVM && !host.restoreCheckScheduleAvailable &&
+      <p className="empty">{t("Værten er ikke klar til at oprette en testplan.", "The host is not ready to create a check schedule.")}</p>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {!schedules && failure === null && <p className="empty" role="status">{t("Henter testplaner…", "Loading check schedules…")}</p>}
+    {schedules?.length === 0 && <p className="empty">
+      {canCheck && host.restoreCheckScheduleAvailable && !selectedVM ?
+        t("Åbn et gendannelsespunkt for at planlægge test af den VM.", "Open a recovery point to schedule checks for its VM.") :
+        t("Ingen registrerede testplaner.", "No check schedules registered.")}
+    </p>}
+    {!!schedules?.length && <div className="table-wrap"><table className="resource-table">
+      <thead><tr><th scope="col">VM</th><th scope="col">{t("Backupmål", "Repository")}</th><th scope="col">Status</th>
+        <th scope="col">{t("Næste kørsel", "Next run")}</th><th scope="col">{t("Seneste test", "Last check")}</th>{canCheck && <th scope="col">{t("Handling", "Action")}</th>}</tr></thead>
+      <tbody>{schedules.map(schedule => <tr key={schedule.id}>
+        <th scope="row">{vmName(schedule.vmId)}</th>
+        <td>{repositories.find(item => item.id === schedule.repositoryId)?.name || schedule.repositoryId}</td>
+        <td><span className="status" data-state={schedule.enabled ? "available" : "unknown"}>
+          {schedule.enabled ? t("Aktiv", "Active") : t("Pauseret", "Paused")}
+        </span><br />{scheduleOutcome(schedule.lastOutcome, t)}</td>
+        <td>{schedule.enabled ? <time dateTime={schedule.nextRunAt}>{date.format(new Date(schedule.nextRunAt))}</time> : "—"}</td>
+        <td>{schedule.lastJobStatus ? stateText(schedule.lastJobStatus, t) : "—"}
+          {schedule.lastJobError && <><br />{errorText(new RequestError(409, schedule.lastJobError), t)}</>}</td>
+        {canCheck && <td><button className="secondary" type="button"
+          onClick={() => setEditor({ vmId: schedule.vmId, repositoryId: schedule.repositoryId, name: vmName(schedule.vmId), existing: schedule })}>
+          {t("Rediger testplan", "Edit check schedule")}
+        </button></td>}
+      </tr>)}</tbody>
+    </table></div>}
+    {editor && <BackupCheckScheduleForm key={editor.repositoryId + "/" + editor.vmId + "/" + (editor.existing?.revision ?? "new")}
+      target={editor} path={path + "/backup-repositories/" + editor.repositoryId + "/check-schedules/" + editor.vmId}
+      csrf={csrf} t={t} onCancel={() => setEditor(undefined)} onSave={schedule => {
+        setSchedules(previous => [...(previous ?? []).filter(item => item.id !== schedule.id), schedule]);
+        setEditor(undefined);
+      }} />}
+  </section>;
+}
+
+function BackupCheckScheduleForm({ target, path, csrf, t, onCancel, onSave }: {
+  target: ScheduleTarget; path: string; csrf?: string; t: Translate; onCancel: () => void; onSave: (schedule: CheckSchedule) => void;
+}) {
+  const current = target.existing;
+  const [enabled, setEnabled] = useState(current?.enabled ?? true);
+  const [interval, setIntervalValue] = useState(String(current?.intervalHours ?? 24));
+  const [nextRun, setNextRun] = useState("");
+  const [timeout, setTimeoutValue] = useState(String(current?.timeoutSeconds ?? 300));
+  const [application, setApplication] = useState(current?.application ?? "");
+  const [argumentsText, setArgumentsText] = useState(current?.arguments?.join("\n") ?? "");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const intervalHours = Number(interval);
+  const requestedTime = nextRun ? new Date(nextRun) : undefined;
+  const settings = checkSettings(timeout, application, argumentsText);
+  const valid = settings && Number.isInteger(intervalHours) && intervalHours >= 1 && intervalHours <= 744 &&
+    (!requestedTime || Number.isFinite(requestedTime.getTime()));
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !valid) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const saved = await api<CheckSchedule>(path, "PUT", {
+        revision: current?.revision, enabled, intervalHours, nextRunAt: requestedTime?.toISOString(), ...settings,
+      }, csrf);
+      onSave(saved);
+    } catch (error) {
+      setFailure(error);
+    } finally { setBusy(false); }
+  }
+
+  return <form className="filters" aria-label={t("Rediger gendannelsestestplan", "Edit recovery check schedule")} onSubmit={submit}>
+    <strong>{target.name}</strong>
+    <label>{t("Aktiv testplan", "Enable check schedule")}
+      <input type="checkbox" checked={enabled} disabled={busy} onChange={event => setEnabled(event.target.checked)} />
+    </label>
+    <label>{t("Interval i timer", "Interval in hours")}
+      <input type="number" min={1} max={744} step={1} value={interval} disabled={busy}
+        onChange={event => setIntervalValue(event.target.value)} />
+    </label>
+    <label>{current ? t("Ny næste kørsel", "Reschedule next run") : t("Første kørsel (tom betyder nu)", "First run (leave blank for now)")}
+      <input type="datetime-local" value={nextRun} disabled={busy} onChange={event => setNextRun(event.target.value)} />
+    </label>
+    <CheckSettingsFields timeout={timeout} application={application} argumentsText={argumentsText} busy={busy} t={t}
+      onTimeout={setTimeoutValue} onApplication={setApplication} onArguments={setArgumentsText} />
+    <button className="primary" type="submit" disabled={!valid || busy}>{t("Gem testplan", "Save check schedule")}</button>
+    <button className="secondary" type="button" disabled={busy} onClick={onCancel}>{t("Annuller", "Cancel")}</button>
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+  </form>;
 }
 
 type RestoreTarget = { available: boolean; portGroups: { vlan: number; name: string; generation: string }[] };

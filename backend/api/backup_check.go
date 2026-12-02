@@ -30,18 +30,16 @@ func (s *Server) submitBackupCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ID             string   `json:"id"`
-		ManifestSHA256 string   `json:"manifestSha256"`
-		TimeoutSeconds uint16   `json:"timeoutSeconds"`
-		Application    string   `json:"application,omitempty"`
-		Arguments      []string `json:"arguments,omitempty"`
+		ID             string `json:"id"`
+		ManifestSHA256 string `json:"manifestSha256"`
+		backup.RestoreCheckSettings
 	}
 	if !decodeBody(w, r, &body, 24*1024) {
 		return
 	}
 	input := backup.RestoreCheckRequest{VerificationRequest: backup.VerificationRequest{
 		RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: body.ManifestSHA256,
-	}, TimeoutSeconds: body.TimeoutSeconds, Application: body.Application, Arguments: body.Arguments}
+	}, RestoreCheckSettings: body.RestoreCheckSettings}
 	job, err := s.jobs.SubmitBackupCheck(r.Context(), user, r.PathValue("id"), body.ID, input)
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):

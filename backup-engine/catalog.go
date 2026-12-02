@@ -40,15 +40,17 @@ type PointSummary struct {
 type CatalogQuery struct {
 	RepositoryID string `json:"repositoryId,omitempty"`
 	PointID      string `json:"pointId,omitempty"`
+	VMID         string `json:"vmId,omitempty"`
 	Offset       int    `json:"offset,omitempty"`
 	Limit        int    `json:"limit,omitempty"`
 }
 
 func (q CatalogQuery) Valid() bool {
 	if q.RepositoryID == "" {
-		return q.PointID == "" && q.Offset == 0 && q.Limit == 0
+		return q.PointID == "" && q.VMID == "" && q.Offset == 0 && q.Limit == 0
 	}
 	return ValidID(q.RepositoryID) && (q.PointID == "" || ValidID(q.PointID)) &&
+		(q.VMID == "" || (ValidID(q.VMID) && q.PointID == "")) &&
 		q.Offset >= 0 && q.Offset <= 1_000_000 && q.Limit >= 1 && q.Limit <= 100
 }
 
@@ -91,6 +93,9 @@ func (c Catalog) Valid(q CatalogQuery) bool {
 	case q.PointID == "":
 		return c.Points != nil && len(c.Points) <= q.Limit && len(c.Repositories) == 0 && len(c.Reports) == 0 &&
 			validCatalogIDs(c.Points, func(item PointSummary) (string, bool) {
+				if q.VMID != "" && (!item.Readable || item.VMID != q.VMID) {
+					return item.ID, false
+				}
 				if !item.Readable {
 					return item.ID, item.VMID == "" && item.VMName == "" && item.CreatedAt == nil &&
 						item.ManifestSHA256 == "" && item.VirtualBytes == 0

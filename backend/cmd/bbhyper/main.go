@@ -131,6 +131,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN)
 	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
+	workers.Go(func() { jobService.RunBackupCheckSchedules(pollContext, logger, inventoryService.BackupCatalog) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {
 		stopPolling()

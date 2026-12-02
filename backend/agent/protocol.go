@@ -56,16 +56,17 @@ type Capabilities struct {
 	ContainerTemplates    []string            `json:"containerTemplates,omitempty"`
 	Storage               Runtime             `json:"storage"`
 
-	GuestFirmware    compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
-	VMDiskImport     bool                         `json:"vmDiskImport,omitempty"`
-	VMPackageImport  bool                         `json:"vmPackageImport,omitempty"`
-	VMXVAImport      bool                         `json:"vmXvaImport,omitempty"`
-	VMExport         bool                         `json:"vmExport,omitempty"`
-	VMBackup         bool                         `json:"vmBackup,omitempty"`
-	VMRestore        bool                         `json:"vmRestore,omitempty"`
-	VMBackupCheck    bool                         `json:"vmBackupCheck,omitempty"`
-	VMExportImport   bool                         `json:"vmExportImport,omitempty"`
-	VMImportTransfer bool                         `json:"vmImportTransfer,omitempty"`
+	GuestFirmware         compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
+	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
+	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
+	VMXVAImport           bool                         `json:"vmXvaImport,omitempty"`
+	VMExport              bool                         `json:"vmExport,omitempty"`
+	VMBackup              bool                         `json:"vmBackup,omitempty"`
+	VMRestore             bool                         `json:"vmRestore,omitempty"`
+	VMBackupCheck         bool                         `json:"vmBackupCheck,omitempty"`
+	VMBackupCheckSchedule bool                         `json:"vmBackupCheckSchedule,omitempty"`
+	VMExportImport        bool                         `json:"vmExportImport,omitempty"`
+	VMImportTransfer      bool                         `json:"vmImportTransfer,omitempty"`
 }
 
 type Resource struct {
@@ -156,6 +157,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMDiskImport || s.Capabilities.VMExport || s.Capabilities.VMBackup || s.Capabilities.VMRestore || s.Capabilities.VMBackupCheck) && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMBackupCheckSchedule && !s.Capabilities.VMBackupCheck {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMPackageImport && !s.Capabilities.VMDiskImport {

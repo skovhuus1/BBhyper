@@ -1956,12 +1956,14 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Værtskonsollen og backupkataloget kan starte en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Webpanelet følger opgaven gennem managements jobkø. Planlagte tests afventer.",
+      "testStatus": "Værtskonsollen og backupkataloget kan starte en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Management kan desuden planlægge tilbagevendende tests af seneste læsbare punkt pr. VM og backupmål.",
       "validationEvidence": [
         "GitHub Actions 46891222618 afprøvede commit ad62c6e på Debian 13 med KVM og en BIOS-gæst med QEMU Guest Agent. Testgæsten havde ny MAC og kunne ikke nå en lyttende tjeneste på værten. En applikationsfejl bevarede den selvstændige status for bestået VM-gendannelse.",
         "Samme kørsel afviste en beskadiget backup og afprøvede en intakt disk, hvor opstart og gæsteagent aldrig blev bekræftet. Arbejdsområdet blev tømt, og test-results læste gemte rapporter via den byggede CLI.",
         "Managementprøven over mTLS med PGlite afprøvede adgang, CSRF, organisation, jobgentagelse og afvisning af en ekstra test på samme vært. Den bevarede en bestået opstart ved applikationsfejl. Chrome afprøvede indsendelse og opdatering af rapportlisten med testdata.",
-        "TestNativeBackupCheckJournal bestod på en disponibel Debian 13-node med systemd og indlejret KVM. Tjenesten afviste et ændret manifest, startede testgæster med QEMU Guest Agent, skelnede mellem bestået opstart og fejlet applikationskontrol, genbrugte den publicerede rapport og fjernede arbejdsfilerne."
+        "TestNativeBackupCheckJournal bestod på en disponibel Debian 13-node med systemd og indlejret KVM. Tjenesten afviste et ændret manifest, startede testgæster med QEMU Guest Agent, skelnede mellem bestået opstart og fejlet applikationskontrol, genbrugte den publicerede rapport og fjernede arbejdsfilerne.",
+        "Planlægningsprøven med PGlite afprøvede fast interval, en travl eller utilgængelig vært, udløbet lease, pause under opslag, deduplikering og bortfald af adgang. Managementprøven oprettede et testjob fra en gemt plan gennem katalog og jobkø over mTLS med en testagent.",
+        "På Debian 13 valgte det native backupkatalog seneste læsbare punkt for den valgte VM, selv om en anden VM havde en nyere backup. Chrome afprøvede oprettelse og pause af en plan samt visning af jobstatus med testdata."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Isoleret testnetværk, kompatibel VM og helbredskontrol",

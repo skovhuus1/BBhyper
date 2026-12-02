@@ -8,13 +8,21 @@ import (
 
 type RestoreCheckRequest struct {
 	VerificationRequest
+	RestoreCheckSettings
+}
+
+type RestoreCheckSettings struct {
 	TimeoutSeconds uint16   `json:"timeoutSeconds"`
 	Application    string   `json:"application,omitempty"`
 	Arguments      []string `json:"arguments,omitempty"`
 }
 
 func (input RestoreCheckRequest) Valid() bool {
-	if !input.VerificationRequest.Valid() || input.TimeoutSeconds == 0 || input.TimeoutSeconds > 1800 ||
+	return input.VerificationRequest.Valid() && input.RestoreCheckSettings.Valid()
+}
+
+func (input RestoreCheckSettings) Valid() bool {
+	if input.TimeoutSeconds == 0 || input.TimeoutSeconds > 1800 ||
 		len(input.Arguments) > 64 || len(input.Application) > 512 || strings.IndexFunc(input.Application, unicode.IsControl) >= 0 ||
 		input.Application != strings.TrimSpace(input.Application) || (input.Application == "" && len(input.Arguments) != 0) {
 		return false

@@ -247,6 +247,8 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_check_application_failed": return t("Applikationskontrollen i testgæsten fejlede.", "The application check in the test guest failed.");
     case "backup_check_cleanup_failed": return t("Værten kunne ikke fjerne alle testfiler.", "The host could not remove all test files.");
     case "backup_check_failed": return t("Værten kunne ikke bekræfte gendannelsen.", "The host could not verify the restore.");
+    case "invalid_backup_check_schedule": return t("Kontrollér testplanens tidspunkt, interval og testindstillinger.", "Check the schedule time, interval and test settings.");
+    case "backup_check_schedule_changed": return t("Testplanen er ændret. Luk formularen, og åbn planen igen.", "The schedule has changed. Close the form and open it again.");
     case "vm_export_failed": return t("Værten kunne ikke oprette OVA-arkivet.", "The host could not create the OVA archive.");
     case "vm_export_unknown": return t("Værten har ikke bekræftet resultatet. Genoptag den samme eksport.", "The host has not confirmed the result. Resume the same export.");
     case "vm_export_resume_unavailable": return t("Eksporten afventer ikke genoptagelse.", "The export is not awaiting recovery.");

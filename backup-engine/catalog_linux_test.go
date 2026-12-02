@@ -45,28 +45,31 @@ func TestNativeManagedBackupCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repository.Close()
-	stage, err := repository.Begin(pointID)
-	if err != nil {
-		t.Fatal(err)
+	savePoint := func(id, owner string, at time.Time, definition string) RecoveryPoint {
+		t.Helper()
+		stage, err := repository.Begin(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stage.Close()
+		if err := stage.Root().WriteFile(DiskName, []byte{1, 2, 3}, 0600); err != nil {
+			t.Fatal(err)
+		}
+		disk, err := stage.Fingerprint(t.Context(), DiskName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		point, err := stage.Seal(Manifest{Version: Version, ID: id, VMID: owner, CreatedAt: at,
+			VirtualBytes: 512, Definition: []byte(definition), Files: []File{disk}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stage.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		return point
 	}
-	defer stage.Close()
-	if err := stage.Root().WriteFile(DiskName, []byte{1, 2, 3}, 0600); err != nil {
-		t.Fatal(err)
-	}
-	data, err := stage.Fingerprint(t.Context(), DiskName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	point, err := stage.Seal(Manifest{
-		Version: Version, ID: pointID, VMID: vmID, CreatedAt: start, VirtualBytes: 512,
-		Definition: []byte(`{"name":"Guest one","private":"hidden-definition"}`), Files: []File{data},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := stage.Publish(); err != nil {
-		t.Fatal(err)
-	}
+	point := savePoint(pointID, vmID, start, `{"name":"Guest one","private":"hidden-definition"}`)
 	if err := os.Mkdir(filepath.Join(path, badPointID), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +113,19 @@ func TestNativeManagedBackupCatalog(t *testing.T) {
 	query.Offset = *first.NextOffset
 	if second := read(query); len(second.Points) != 1 || second.Points[0].ID != badPointID || second.Points[0].Readable {
 		t.Fatalf("corrupted recovery point was not isolated: %+v", second)
+	}
+	otherVM := "82e260d4-be6e-4e31-b050-c56c5780e723"
+	newPoint := "72ce9f07-55ab-4991-ae8d-4c7dea84d04b"
+	savePoint(newPoint, vmID, start.Add(time.Minute), `{"name":"Guest"}`)
+	savePoint("3bc96306-46db-4940-935a-607f5a1b9420", otherVM, start.Add(2*time.Minute), `{"name":"Other guest"}`)
+	filter := CatalogQuery{RepositoryID: descriptor.ID, VMID: vmID, Limit: 1}
+	selected := read(filter)
+	if len(selected.Points) != 1 || selected.Points[0].ID != newPoint || selected.NextOffset == nil {
+		t.Fatalf("wrong latest point for the selected VM: %+v", selected)
+	}
+	filter.Offset = *selected.NextOffset
+	if remaining := read(filter); len(remaining.Points) != 1 || remaining.Points[0].ID != pointID || remaining.NextOffset != nil {
+		t.Fatalf("VM-filtered catalog included unrelated or unreadable points: %+v", remaining)
 	}
 	if reports := read(CatalogQuery{RepositoryID: descriptor.ID, PointID: pointID, Limit: 1}); len(reports.Reports) != 1 ||
 		!reports.Reports[0].RestoreTested || !reports.Reports[0].Failed {

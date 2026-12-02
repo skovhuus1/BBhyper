@@ -41,11 +41,15 @@ func (s *Service) SubmitBackupCheck(ctx context.Context, actor auth.User, host, 
 		job, _, err = enqueue(ctx, tx, actor, host, id, CheckBackup, input)
 		return err
 	})
-	var databaseError *pgconn.PgError
-	if errors.As(err, &databaseError) && databaseError.Code == "23505" && databaseError.ConstraintName == "jobs_backup_check_active_host" {
+	if backupCheckHostBusy(err) {
 		return Job{}, ErrBackupCheckBusy
 	}
 	return job, err
+}
+
+func backupCheckHostBusy(err error) bool {
+	var databaseError *pgconn.PgError
+	return errors.As(err, &databaseError) && databaseError.Code == "23505" && databaseError.ConstraintName == "jobs_backup_check_active_host"
 }
 
 func (s *Service) BackupCheckHistory(ctx context.Context, org, host, repository, point string) ([]Job, error) {

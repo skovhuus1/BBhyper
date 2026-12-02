@@ -1100,7 +1100,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 Automatisk gendannelse og opstartstest.
 
 - Implementering — In development
-- Test — Værtskonsollen og backupkataloget kan starte en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Webpanelet følger opgaven gennem managements jobkø. Planlagte tests afventer.
+- Test — Værtskonsollen og backupkataloget kan starte en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Management kan desuden planlægge tilbagevendende tests af seneste læsbare punkt pr. VM og backupmål.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
 - Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
 - Rolle — Backup Administrator
@@ -1109,6 +1109,8 @@ Automatisk gendannelse og opstartstest.
 - Verifikationsbevis — Samme kørsel afviste en beskadiget backup og afprøvede en intakt disk, hvor opstart og gæsteagent aldrig blev bekræftet. Arbejdsområdet blev tømt, og test-results læste gemte rapporter via den byggede CLI.
 - Verifikationsbevis — Managementprøven over mTLS med PGlite afprøvede adgang, CSRF, organisation, jobgentagelse og afvisning af en ekstra test på samme vært. Den bevarede en bestået opstart ved applikationsfejl. Chrome afprøvede indsendelse og opdatering af rapportlisten med testdata.
 - Verifikationsbevis — TestNativeBackupCheckJournal bestod på en disponibel Debian 13-node med systemd og indlejret KVM. Tjenesten afviste et ændret manifest, startede testgæster med QEMU Guest Agent, skelnede mellem bestået opstart og fejlet applikationskontrol, genbrugte den publicerede rapport og fjernede arbejdsfilerne.
+- Verifikationsbevis — Planlægningsprøven med PGlite afprøvede fast interval, en travl eller utilgængelig vært, udløbet lease, pause under opslag, deduplikering og bortfald af adgang. Managementprøven oprettede et testjob fra en gemt plan gennem katalog og jobkø over mTLS med en testagent.
+- Verifikationsbevis — På Debian 13 valgte det native backupkatalog seneste læsbare punkt for den valgte VM, selv om en anden VM havde en nyere backup. Chrome afprøvede oprettelse og pause af en plan samt visning af jobstatus med testdata.
 
 **Acceptkriterier**
 

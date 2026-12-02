@@ -150,7 +150,7 @@ func readManagedCatalog(ctx context.Context, config string, query CatalogQuery) 
 	}
 	defer repository.Close()
 	if query.PointID == "" {
-		points, err := repository.pointSummaries(ctx)
+		points, err := repository.pointSummaries(ctx, query.VMID)
 		if err != nil {
 			return catalog, err
 		}
@@ -220,7 +220,7 @@ func listManagedRepositories(ctx context.Context, registry *Repository) ([]Repos
 	return result, nil
 }
 
-func (r *Repository) pointSummaries(ctx context.Context) ([]PointSummary, error) {
+func (r *Repository) pointSummaries(ctx context.Context, vmID string) ([]PointSummary, error) {
 	entries, err := r.dir.ReadDir(-1)
 	if err != nil {
 		return nil, err
@@ -236,6 +236,10 @@ func (r *Repository) pointSummaries(ctx context.Context) ([]PointSummary, error)
 		}
 		item := PointSummary{ID: id}
 		if point, err := r.OpenPoint(id); err == nil {
+			if vmID != "" && point.Manifest.VMID != vmID {
+				point.Close()
+				continue
+			}
 			var definition struct {
 				Name string `json:"name"`
 			}
@@ -245,6 +249,9 @@ func (r *Repository) pointSummaries(ctx context.Context) ([]PointSummary, error)
 			item.VMID, item.VirtualBytes = point.Manifest.VMID, point.Manifest.VirtualBytes
 			item.CreatedAt, item.ManifestSHA256, item.Readable = &point.Manifest.CreatedAt, point.SHA256, true
 			point.Close()
+		}
+		if vmID != "" && !item.Readable {
+			continue
 		}
 		result = append(result, item)
 	}

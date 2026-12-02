@@ -103,7 +103,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	agentHandler, err := agent.Handler(token, agentID, func(context.Context) (agent.Snapshot, error) {
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
+				VMBackupCheckSchedule: true,
+				PortGroups:            []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
 				{Kind: "vm", ExternalID: vmID, Name: "Stopped backup source", Node: "backup-fixture", Status: "stopped", ConfigurationRevision: vmRevision},
@@ -175,6 +176,13 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			if query.RepositoryID == repositoryID && query.Offset == 25 && query.Limit == 25 {
 				return backup.Catalog{RepositoryID: repositoryID, Points: []backup.PointSummary{}}, nil
 			}
+			if query == (backup.CatalogQuery{RepositoryID: repositoryID, VMID: vmID, Limit: 1}) {
+				now := time.Now().UTC()
+				return backup.Catalog{RepositoryID: repositoryID, Points: []backup.PointSummary{
+					{ID: pointID, VMID: vmID, VMName: "Stopped backup source", CreatedAt: &now,
+						VirtualBytes: 512, ManifestSHA256: manifestDigest, Readable: true},
+				}}, nil
+			}
 			return backup.Catalog{}, agent.VMError{Code: "backup_catalog_missing"}
 		},
 	})
@@ -216,7 +224,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		t.Fatalf("another organization saw backup hosts: %+v", hosts)
 	}
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
-	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable {
+	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
@@ -229,11 +237,11 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 
 	verificationURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/verifications"
 	jobID := compute.NewID()
-	postPath := func(path, token string, input any, withCSRF bool, status int) {
+	mutate := func(method, path, token string, input any, withCSRF bool, status int) []byte {
 		t.Helper()
 		payload, err := json.Marshal(input)
 		must(err)
-		request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(payload))
+		request := httptest.NewRequest(method, path, bytes.NewReader(payload))
 		request.AddCookie(&http.Cookie{Name: s.cookieName(), Value: token})
 		request.Header.Set("Origin", s.origin)
 		request.Header.Set("Content-Type", "application/json")
@@ -243,8 +251,38 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != status {
-			t.Fatalf("POST %s returned %d, want %d: %s", path, response.Code, status, response.Body)
+			t.Fatalf("%s %s returned %d, want %d: %s", method, path, response.Code, status, response.Body)
 		}
+		return response.Body.Bytes()
+	}
+	postPath := func(path, token string, input any, withCSRF bool, status int) {
+		t.Helper()
+		mutate(http.MethodPost, path, token, input, withCSRF, status)
+	}
+	schedulesURL := "/api/v1/hosts/" + host + "/backup-check-schedules"
+	scheduleURL := catalogURL + "/" + repositoryID + "/check-schedules/" + vmID
+	scheduleInput := jobs.BackupCheckScheduleInput{
+		Enabled: true, IntervalHours: 24, RestoreCheckSettings: backup.RestoreCheckSettings{
+			TimeoutSeconds: 30, Application: "/bin/check-app", Arguments: []string{"pass"},
+		},
+	}
+	mutate(http.MethodPut, scheduleURL, otherSession, scheduleInput, true, http.StatusNotFound)
+	mutate(http.MethodPut, scheduleURL, readOnlySession, scheduleInput, true, http.StatusForbidden)
+	mutate(http.MethodPut, scheduleURL, backupSession, scheduleInput, false, http.StatusForbidden)
+	var schedule jobs.BackupCheckSchedule
+	must(json.Unmarshal(mutate(http.MethodPut, scheduleURL, backupSession, scheduleInput, true, http.StatusOK), &schedule))
+	if !schedule.Enabled || !agent.ValidID(schedule.Revision) || schedule.RepositoryID != repositoryID || schedule.VMID != vmID {
+		t.Fatalf("schedule was not saved for the selected VM: %+v", schedule)
+	}
+	read(schedulesURL, otherSession, http.StatusNotFound)
+	mutate(http.MethodPut, scheduleURL, backupSession, scheduleInput, true, http.StatusConflict)
+	scheduleInput.Revision, scheduleInput.Enabled = schedule.Revision, false
+	mutate(http.MethodPut, scheduleURL, backupSession, scheduleInput, true, http.StatusOK)
+	mutate(http.MethodPut, scheduleURL, backupSession, scheduleInput, true, http.StatusConflict)
+	var schedules []jobs.BackupCheckSchedule
+	must(json.Unmarshal(read(schedulesURL, backupSession, http.StatusOK), &schedules))
+	if len(schedules) != 1 || schedules[0].Enabled || schedules[0].Revision == schedule.Revision {
+		t.Fatalf("schedule was not paused with a new revision: %+v", schedules)
 	}
 	post := func(token, id, digest string, withCSRF bool, status int) {
 		t.Helper()
@@ -412,5 +450,29 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(json.Unmarshal(read(checkURL, otherSession, http.StatusOK), &hidden))
 	if len(hidden) != 0 {
 		t.Fatal("another organization received recovery check history")
+	}
+
+	scheduleInput.Revision, scheduleInput.Enabled = schedules[0].Revision, true
+	mutate(http.MethodPut, scheduleURL, backupSession, scheduleInput, true, http.StatusOK)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		jobService.RunBackupCheckSchedules(worker, log, inventoryService.BackupCatalog)
+	}()
+	defer func() { stop(); <-schedulerDone }()
+	deadline = time.Now().Add(12 * time.Second)
+	for {
+		must(json.Unmarshal(read(schedulesURL, backupSession, http.StatusOK), &schedules))
+		if len(schedules) == 1 && schedules[0].LastJobStatus == "completed" {
+			if schedules[0].LastJobID == checkID || schedules[0].LastJobID == appFailureID ||
+				schedules[0].LastOutcome != "queued" || time.Until(schedules[0].NextRunAt) < 23*time.Hour {
+				t.Fatalf("the scheduler did not create its own isolated check: %+v", schedules[0])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the scheduled job did not complete over mTLS: %+v", schedules)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }

@@ -31,7 +31,7 @@ func TestNativeBackupCheckJournal(t *testing.T) {
 	defer cancel()
 	input := backup.RestoreCheckRequest{VerificationRequest: backup.VerificationRequest{
 		RepositoryID: repository.ID, PointID: point.Manifest.ID, ManifestSHA256: point.SHA256,
-	}, TimeoutSeconds: 240, Application: "/bin/busybox", Arguments: []string{"true"}}
+	}, RestoreCheckSettings: backup.RestoreCheckSettings{TimeoutSeconds: 240, Application: "/bin/busybox", Arguments: []string{"true"}}}
 	await := func(id string, input backup.RestoreCheckRequest) backup.RestoreCheckStatus {
 		t.Helper()
 		ticker := time.NewTicker(150 * time.Millisecond)

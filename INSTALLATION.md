@@ -584,6 +584,10 @@ Under **Gendan som ny VM** kan du angive et VM-navn og vælge destinationsnetvæ
 
 Under **Gendannelsestest** kan du vælge tidsgrænse og starte en isoleret test af det valgte punkt. Installér og aktivér QEMU Guest Agent i originalgæsten før backup. Tidsgrænsen dækker opstart, gæsteagent og en valgfri applikationskontrol. Angiv en kommando, der findes i testgæsten, og skriv ét argument pr. linje. En exitkode på nul godkender applikationskontrollen. Handlingen kræver `backups.test` og en vært med KVM. Historikken viser køstatus, og rapportlisten viser resultatet for integritet, opstart, gæsteagent, applikation og oprydning.
 
+Vælg et gendannelsespunkt og derefter **Planlæg test for valgt VM** for at oprette en testplan på det valgte backupmål. Angiv et første tidspunkt i din lokale tidszone, og vælg, hvor mange timer der skal være mellem kørslerne. Et tomt første tidspunkt gør planen klar med det samme. Ved hver kørsel finder BBHyper VM’ens seneste læsbare gendannelsespunkt. Planen sætter ét job i kø pr. kombination af punkt og manifestdigest. Du kan starte en ny manuel test af det samme punkt fra **Gendannelsestest**.
+
+Under **Planlagte gendannelsestests** kan du redigere eller pausere værtsplaner og se næste kørsel og seneste jobstatus. Pause gælder kommende kørsler. Et job, der allerede er sat i kø, fortsætter i jobkøen. Efter nedetid behandler planlæggeren én forfalden kørsel og fortsætter derefter med det valgte interval.
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

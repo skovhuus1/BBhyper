@@ -7,6 +7,7 @@ import { containerActionName } from "./containers";
 import { ISOBrowser } from "./iso-library";
 import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
+import { catalogImageName } from "./catalog";
 
 export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImport }: {
   hosts: Host[];
@@ -209,7 +210,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
             {localMedia.map(file => <option key={file} value={file}>{file}</option>)}
           </optgroup> : null}
           {catalogAvailable && images.length > 0 && <optgroup label={t("Verificeret OS-katalog", "Verified OS catalog")}>
-            {images.map(image => <option key={image.id} value={"catalog:" + image.id}>{image.product} {image.version}{image.lts ? " LTS" : ""}</option>)}
+            {images.map(image => <option key={image.id} value={"catalog:" + image.id}>{catalogImageName(image, t)}</option>)}
           </optgroup>}
         </select></label>
         {useURL && !browse && !upload && <>

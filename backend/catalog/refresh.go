@@ -98,7 +98,7 @@ func (s *Service) List(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	for _, image := range images {
-		if s.trusted(image) {
+		if s.trusted(image) && (image.Family != "fedora" || !fedoraExpired(image.StandardUntil, now)) {
 			result.Images = append(result.Images, image)
 		}
 	}
@@ -153,7 +153,10 @@ func (s *Service) trusted(image Image) bool {
 		if source.ID == image.SourceID {
 			generated, ok := identify(source, image.Filename)
 			return ok && generated.URL == image.URL && generated.Signer == image.Signer &&
-				generated.Version == image.Version && generated.Product == image.Product
+				generated.Version == image.Version && generated.Product == image.Product &&
+				(source.Family != "fedora" || generated.Family == image.Family && generated.Architecture == image.Architecture &&
+					generated.Series == image.Series && generated.Format == image.Format &&
+					generated.StandardUntil == image.StandardUntil && generated.SupportPage == image.SupportPage)
 		}
 	}
 	return false
@@ -204,6 +207,13 @@ func (s *Service) refresh(ctx context.Context, source definition) error {
 }
 
 func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error) {
+	if source.Family == "fedora" {
+		discovered, err := s.fetchFedora(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		return s.availableImages(ctx, discovered)
+	}
 	manifest, err := metadata(ctx, s.client, source.Base+"SHA256SUMS")
 	if err != nil {
 		return nil, err
@@ -219,6 +229,10 @@ func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error)
 	if err != nil {
 		return nil, err
 	}
+	return s.availableImages(ctx, discovered)
+}
+
+func (s *Service) availableImages(ctx context.Context, discovered []Image) ([]Image, error) {
 	images := make([]Image, 0, len(discovered))
 	for _, image := range discovered {
 		request, err := http.NewRequestWithContext(ctx, http.MethodHead, image.URL, nil)
@@ -234,7 +248,12 @@ func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error)
 		case http.StatusForbidden, http.StatusNotFound, http.StatusGone:
 			continue
 		case http.StatusOK:
-			image.Bytes = max(0, response.ContentLength)
+			if image.Bytes != 0 && response.ContentLength > 0 && image.Bytes != response.ContentLength {
+				return nil, errors.New("published image size differs from the signed size")
+			}
+			if image.Bytes == 0 {
+				image.Bytes = max(0, response.ContentLength)
+			}
 		default:
 			return nil, fmt.Errorf("catalog image metadata returned HTTP %d", response.StatusCode)
 		}

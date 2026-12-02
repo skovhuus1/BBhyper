@@ -38,5 +38,19 @@
     "standardUntil": "2028-08",
     "supportPage": "https://www.debian.org/releases/trixie/",
     "lts": false
+  },
+  {
+    "id": "fedora",
+    "family": "fedora",
+    "base": "https://dl.fedoraproject.org/pub/fedora/linux/releases/",
+    "index": "https://fedoraproject.org/releases.json",
+    "supportPage": "https://docs.fedoraproject.org/en-US/releases/lifecycle/",
+    "releases": {
+      "43": { "fingerprint": "C6E7F081CF80E13146676E88829B606631645531", "supportUntil": "2026-12-02" },
+      "44": { "fingerprint": "36F612DCF27F7D1A48A835E4DBFCF71C6D9F90A6" },
+      "45": { "fingerprint": "4F50A6114CD5C6976A7F1179655A4B02F577861E" },
+      "46": { "fingerprint": "D924B10D3E810DABDD8B56B596E7E91491211FCE" },
+      "47": { "fingerprint": "B2E766FA50CA6FA2D5ED06FC09D879E09488FB64" }
+    }
   }
 ]

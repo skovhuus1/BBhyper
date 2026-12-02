@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- OS-kataloget finder Fedora Server DVD, Server Netinstallation og Workstation Live ISO fra Fedoras officielle udgaveregister. BBHyper verificerer den valgte udgavenøgle, SHA-256 og den signerede filstørrelse før katalogvisning.
 - Lageradministratorer kan skjule og gendanne eksterne ISO-henvisninger i biblioteket. BBHyper bevarer kildefilerne og registrerer ændringen pr. vært og filrevision.
 - **ISO-bibliotek** samler valg af datacenter, klynge, vært og lager med multivalg. Lageradministratorer kan bekræfte permanent sletning af udvalgte biblioteksfiler. Opgaverne genoptages med den valgte filrevision og beskytter VM’er og aktive opgaver.
 - VM-guiden kan hente installationsmediet fra en manuelt angivet HTTPS-adresse og gemme det permanent. VM-guiden og batchimporten understøtter HTTP Basic og Bearer-token for HTTPS-kilder, der er godkendt på destinationsværten.

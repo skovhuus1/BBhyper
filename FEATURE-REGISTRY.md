@@ -95,6 +95,7 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Verifikationsbevis — Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.
 - Verifikationsbevis — Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.
 - Verifikationsbevis — Lokal liveprøve verificerede signaturer og opslag af 12 tilgængelige amd64-medier fra Ubuntu 22.04, 24.04 og 26.04 LTS samt Debian 13.
+- Verifikationsbevis — En liveprøve verificerede signaturer, SHA-256 og filstørrelser for seks officielle Fedora 44- og 45-ISO'er. Chrome køsatte Server DVD og Workstation Live ISO samlet og brugte Server Netinstallation i VM-guiden med simuleret nodehåndtering.
 - Verifikationsbevis — Browserprøve valgte Ubuntu Server 24.04 i VM-guiden. Med en testagent fortsatte oprettelsen efter fejl uden et ekstra downloadtrin, og mediets checksum blev bevaret i jobhistorikken.
 - Verifikationsbevis — Agenttest afviste et ændret eller låst ISO og bekræftede, at en gentaget afslutning genbrugte den persistente bekræftelse, efter at bootkonfigurationen var opdateret.
 - Verifikationsbevis — Linux-test af cacheoprydning bevarede permanente hardlinks, ukendt eller ændret filidentitet og en senere udgave med samme SHA256.

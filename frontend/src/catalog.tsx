@@ -118,29 +118,42 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
   </section>;
 }
 
+export function catalogImageName(image: CatalogImage, t: Translate) {
+  const format = { dvd: "DVD", netinst: t("Netinstallation", "Network installer"), live: "Live ISO" };
+  const name = image.product + " " + image.version + (image.lts ? " LTS" : "");
+  return image.format ? name + " · " + format[image.format] : name;
+}
+
 function CatalogRow({ image, checked, disabled, update, t }: {
   image: CatalogImage; checked: boolean; disabled: boolean; update: (checked: boolean) => void; t: Translate;
 }) {
   const language = t("da-DK","en-GB");
   const amount = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
-  const end = new Date(image.standardUntil + "-01T00:00:00Z");
-  const until = new Intl.DateTimeFormat(language, { month: "short", year: "numeric", timeZone: "UTC" }).format(end);
-  const standard = new Date().toISOString().slice(0,7) <= image.standardUntil;
+  const day = image.standardUntil.length === 10;
+  const end = new Date(image.standardUntil + (day ? "T00:00:00Z" : "-01T00:00:00Z"));
+  const until = Number.isNaN(end.getTime()) ? "" : new Intl.DateTimeFormat(language, {
+    day: day ? "numeric" : undefined, month: "short", year: "numeric", timeZone: "UTC",
+  }).format(end);
+  const today = new Date().toISOString();
+  const standard = day ? today.slice(0, 10) < image.standardUntil : today.slice(0, 7) <= image.standardUntil;
+  const title = catalogImageName(image, t);
   return <tr>
     <td><input type="checkbox" checked={checked} disabled={disabled} onChange={event => update(event.target.checked)}
-      aria-label={[image.product,image.version,image.architecture].join(" ")} /></td>
+      aria-label={(image.format ? title : image.product + " " + image.version) + " " + image.architecture} /></td>
     <td><details>
-      <summary><strong>{image.product} {image.version}</strong> · {image.architecture}{image.lts ? " · LTS" : ""}</summary>
+      <summary><strong>{title}</strong> · {image.architecture}</summary>
       <dl className="catalog-properties">
-        <dt>{t("Kilde", "Source")}</dt><dd>{new URL(image.url).hostname}</dd>
+        <dt>{t("Kilde", "Source")}</dt><dd><a href={image.url} target="_blank" rel="noreferrer">{new URL(image.url).hostname}</a></dd>
         <dt>SHA256</dt><dd className="mono digest">{image.sha256}</dd>
         <dt>{t("Kontrol", "Verification")}</dt><dd>{t("Checksum signeret af udgiveren", "Checksum signed by the publisher")}</dd>
+        <dt>{t("Signaturnøgle", "Signing key")}</dt><dd className="mono digest">{image.signer}</dd>
         <dt>{t("Forslag til VM", "Suggested VM")}</dt>
         <dd>{image.resources.vcpus} vCPU · {image.resources.memoryMiB} MiB RAM · {image.resources.diskGiB} GiB</dd>
         {image.unattended && <><dt>{t("Udgiverens installationsmetode", "Publisher installation method")}</dt><dd>{image.unattended}</dd></>}
       </dl>
     </details></td>
     <td>{image.bytes ? amount.format(image.bytes / 2 ** 30) + " GiB" : "—"}</td>
-    <td>{until}<small>{standard ? t("Under standardsupport", "In standard support") : t("Efter standardsupport", "Past standard support")}</small></td>
+    <td>{until ? <>{until}<small>{standard ? t("Under standardsupport", "In standard support") : t("Efter standardsupport", "Past standard support")}</small></> :
+      <a href={image.supportPage} target="_blank" rel="noreferrer">{t("Udgiverens livscyklus", "Publisher lifecycle")}</a>}</td>
   </tr>;
 }

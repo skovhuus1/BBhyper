@@ -28,14 +28,21 @@ import (
 var assets embed.FS
 
 type definition struct {
-	ID            string `json:"id"`
-	Family        string `json:"family"`
-	Series        string `json:"series"`
-	Base          string `json:"base"`
-	Signature     string `json:"signature"`
-	StandardUntil string `json:"standardUntil"`
-	SupportPage   string `json:"supportPage"`
-	LTS           bool   `json:"lts"`
+	ID            string                      `json:"id"`
+	Family        string                      `json:"family"`
+	Series        string                      `json:"series"`
+	Base          string                      `json:"base"`
+	Signature     string                      `json:"signature"`
+	StandardUntil string                      `json:"standardUntil"`
+	SupportPage   string                      `json:"supportPage"`
+	LTS           bool                        `json:"lts"`
+	Index         string                      `json:"index,omitempty"`
+	Releases      map[string]publisherRelease `json:"releases,omitempty"`
+}
+
+type publisherRelease struct {
+	Fingerprint  string `json:"fingerprint"`
+	SupportUntil string `json:"supportUntil,omitempty"`
 }
 
 type Resources struct {
@@ -61,6 +68,7 @@ type Image struct {
 	StandardUntil string    `json:"standardUntil"`
 	SupportPage   string    `json:"supportPage"`
 	Unattended    string    `json:"unattended,omitempty"`
+	Format        string    `json:"format,omitempty"`
 	Resources     Resources `json:"resources"`
 }
 
@@ -85,6 +93,16 @@ func sourceDefinitions() ([]definition, error) {
 	}
 	seen := make(map[string]bool, len(definitions))
 	for _, source := range definitions {
+		if seen[source.ID] {
+			return nil, fmt.Errorf("duplicate catalog definition %q", source.ID)
+		}
+		seen[source.ID] = true
+		if source.Family == "fedora" {
+			if err := validateFedoraSource(source); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		base, err := url.Parse(source.Base)
 		expectedHost, expectedSignature := "releases.ubuntu.com", "SHA256SUMS.gpg"
 		switch source.Family {
@@ -97,11 +115,10 @@ func sourceDefinitions() ([]definition, error) {
 		_, dateErr := time.Parse("2006-01", source.StandardUntil)
 		if err != nil || base.Scheme != "https" || base.Host != expectedHost || base.User != nil ||
 			base.RawQuery != "" || base.Fragment != "" || !strings.HasSuffix(base.Path, "/") ||
-			seen[source.ID] || source.ID != source.Family+"-"+source.Series || source.Series == "" ||
-			source.Signature != expectedSignature || dateErr != nil {
+			source.ID != source.Family+"-"+source.Series || source.Series == "" ||
+			source.Signature != expectedSignature || source.Index != "" || len(source.Releases) != 0 || dateErr != nil {
 			return nil, fmt.Errorf("invalid catalog definition %q", source.ID)
 		}
-		seen[source.ID] = true
 	}
 	return definitions, nil
 }
@@ -162,6 +179,10 @@ func signingKey(source definition) string {
 }
 
 func identify(source definition, filename string) (Image, bool) {
+	if source.Family == "fedora" {
+		image, _, ok := fedoraImage(source, filename)
+		return image, ok
+	}
 	image := Image{
 		SourceID: source.ID, Family: source.Family, Series: source.Series, Architecture: "amd64",
 		Filename: filename, URL: source.Base + filename, LTS: source.LTS,
@@ -214,35 +235,52 @@ func compareVersion(a, b string) int {
 }
 
 func verifyManifest(ctx context.Context, verifier string, source definition, manifest, signature []byte) error {
-	keyring, err := assets.ReadFile("trust/" + source.Family + ".gpg")
+	if len(signature) == 0 {
+		return errors.New("catalog manifest is missing its detached signature")
+	}
+	_, err := verifySignedManifest(ctx, verifier, source.Family, signingKey(source), manifest, signature)
+	return err
+}
+
+func verifySignedManifest(ctx context.Context, verifier, family, fingerprint string, manifest, signature []byte) ([]byte, error) {
+	keyring, err := assets.ReadFile("trust/" + family + ".gpg")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "bbhyper-catalog-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	files := map[string][]byte{"trusted.gpg": keyring, "SHA256SUMS": manifest, "SHA256SUMS.sig": signature}
+	files := map[string][]byte{"trusted.gpg": keyring, "SHA256SUMS": manifest}
+	args := []string{"--status-fd", "2", "--homedir", ".", "--keyring", "./trusted.gpg"}
+	if len(signature) != 0 {
+		files["SHA256SUMS.sig"] = signature
+		args = append(args, "SHA256SUMS.sig", "SHA256SUMS")
+	} else {
+		args = append(args, "--output", "-", "SHA256SUMS")
+	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), content, 0600); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	cmd := exec.CommandContext(ctx, verifier, "--status-fd", "1", "--homedir", ".", "--keyring", "./trusted.gpg", "SHA256SUMS.sig", "SHA256SUMS")
+	cmd := exec.CommandContext(ctx, verifier, args...)
 	cmd.Dir = dir
-	status, err := cmd.Output()
+	var status bytes.Buffer
+	cmd.Stderr = &status
+	content, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("publisher signature verification failed: %w", err)
+		return nil, fmt.Errorf("publisher signature verification failed: %w", err)
 	}
-	scanner := bufio.NewScanner(bytes.NewReader(status))
+	scanner := bufio.NewScanner(&status)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
-		if len(fields) >= 3 && fields[0] == "[GNUPG:]" && fields[1] == "VALIDSIG" && strings.EqualFold(fields[2], signingKey(source)) {
-			return nil
+		if len(fields) >= 3 && fields[0] == "[GNUPG:]" && fields[1] == "VALIDSIG" && strings.EqualFold(fields[2], fingerprint) {
+			return content, nil
 		}
 	}
-	return errors.New("catalog signature did not match the pinned publisher fingerprint")
+	return nil, errors.New("catalog signature did not match the pinned publisher fingerprint")
 }
 
 func metadata(ctx context.Context, client *http.Client, address string) ([]byte, error) {

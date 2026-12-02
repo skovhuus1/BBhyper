@@ -3,6 +3,35 @@ set -euo pipefail
 
 image=$(realpath -- "$1")
 mode=$2
+
+if [[ $mode == both ]]; then
+    available_memory=$(awk '$1 == "MemAvailable:" { print $2; exit }' /proc/meminfo)
+    available_disk=$(df -Pk -- "${TMPDIR:-/tmp}" | awk 'NR == 2 { print $4 }')
+    if (( $(nproc) >= 4 && available_memory >= 7 * 1024 * 1024 && available_disk >= 12 * 1024 * 1024 )); then
+        logs=$(mktemp -d)
+        trap 'rm -rf -- "$logs"' EXIT
+        echo 'Running the BIOS and UEFI RAID checks in parallel.'
+        bash "$0" "$image" bios > "$logs/bios.log" 2>&1 &
+        bios_pid=$!
+        bash "$0" "$image" uefi > "$logs/uefi.log" 2>&1 &
+        uefi_pid=$!
+        result=0
+        wait "$bios_pid" || result=1
+        wait "$uefi_pid" || result=1
+        for firmware_mode in bios uefi; do
+            printf '\nRAID check with %s\n' "$firmware_mode"
+            cat -- "$logs/$firmware_mode.log"
+        done
+        exit "$result"
+    fi
+
+    echo 'Running the BIOS and UEFI RAID checks sequentially on this runner.'
+    result=0
+    bash "$0" "$image" bios || result=1
+    bash "$0" "$image" uefi || result=1
+    exit "$result"
+fi
+
 case "$mode" in bios|uefi) ;; *) exit 2 ;; esac
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$tests/boot-media.sh"
@@ -58,12 +87,15 @@ configure_firmware() {
 }
 
 common=(-machine q35 -accel kvm -cpu host -smp 2 -m 2560 -nic none -display none -monitor none -no-reboot)
+# RAID synchronization writes zeros across idle blocks. Keep the disposable
+# QCOW2 files sparse while reading back the same guest-visible bytes.
+sparse_drive=discard=unmap,detect-zeroes=unmap
 configure_firmware installer
 qemu-system-x86_64 "${common[@]}" "${firmware[@]}" \
     -chardev "socket,id=console,path=$work/console.sock,server=on,wait=off,logfile=$work/installer.log" -serial chardev:console \
     -serial "file:$work/storage.log" \
-    -drive "file=$work/first.qcow2,if=none,format=qcow2,id=first" -device virtio-blk-pci,drive=first,serial=bbh-raid-first \
-    -drive "file=$work/second.qcow2,if=none,format=qcow2,id=second" -device virtio-blk-pci,drive=second,serial=bbh-raid-second \
+    -drive "file=$work/first.qcow2,if=none,format=qcow2,id=first,$sparse_drive" -device virtio-blk-pci,drive=first,serial=bbh-raid-first \
+    -drive "file=$work/second.qcow2,if=none,format=qcow2,id=second,$sparse_drive" -device virtio-blk-pci,drive=second,serial=bbh-raid-second \
     -drive "file=$work/existing.raw,if=none,format=raw,id=existing" -device virtio-blk-pci,drive=existing,serial=bbh-raid-existing \
     -cdrom "$image" -kernel "$kernel" -initrd "$work/initrd" \
     -append 'bbhyper.guided=1 priority=critical console=ttyS0,115200 TERM=vt102' &

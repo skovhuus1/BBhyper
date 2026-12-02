@@ -104,9 +104,7 @@ jobs:
           .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test
           .bbhyper-build/console-guest-debian.iso
       - name: Start RAID 1 fra hvert systemmedlem
-        run: |
-          sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso bios
-          sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso uefi
+        run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both
       - id: image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' || inputs.version != ''

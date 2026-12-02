@@ -10,7 +10,8 @@ finish() {
     if ((status != 0)); then
         systemctl --no-pager --plain --failed || true
         systemctl show -p Id -p ActiveState -p Result -p ExecMainStatus \
-            bbh-state.service bbh-init.service bbh-manager.service bbh-web.service || true
+            bbh-state.service bbh-init.service bbh-manager.service bbh-web.service bbh-local-console.service || true
+        journalctl --boot --unit bbh-local-console.service --no-pager --lines 24 || true
         while read -r unit _; do
             systemctl show -p Id -p Result -p ExecStartPre -p ExecMainStatus "$unit" || true
             journalctl --boot --unit "$unit" --no-pager --lines 16 || true
@@ -46,16 +47,71 @@ for ((waited=0; waited<60; waited++)); do
 done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
+gui_ready() {
+    local invocation
+    invocation=$(systemctl show --property=InvocationID --value bbh-local-console.service)
+    [[ -n $invocation ]] || return 1
+    journalctl --boot --no-pager --unit bbh-local-console.service --output=cat \
+        "_SYSTEMD_INVOCATION_ID=$invocation" --grep '^BBHyper graphical console ready$' --lines 1 |
+        grep -Fxq 'BBHyper graphical console ready'
+}
+wait_console() {
+    local waited
+    for ((waited=0; waited<30; waited++)); do
+        if gui_ready; then return; fi
+        sleep 1
+    done
+    gui_ready
+}
+wait_console
+test -z "$(ss -H -ltn 'sport = :6000')"
+language_file=/var/lib/bbhyper/console-language
+test ! -e "$language_file"
+initial_language=$(python3 - <<'PYTHON'
+import runpy
+
+console = runpy.run_path("/usr/lib/bbhyper/bbhyper-console-gui")
+print(console["default_language"]())
+PYTHON
+)
+case $initial_language in
+    da) next_language=en ;;
+    en) next_language=da ;;
+    *) exit 1 ;;
+esac
+expect_console_language() {
+    local expected=$1 waited
+    for ((waited=0; waited<30; waited++)); do
+        if [[ -f $language_file && $(< "$language_file") == "$expected" ]]; then return; fi
+        sleep 1
+    done
+    printf 'The graphical console did not store language %s after F2.\n' "$expected" >&2
+    return 1
+}
+echo BBHYPER_LOCAL_GUI_F2_FIRST
+expect_console_language "$next_language"
+systemctl restart bbh-local-console.service
+wait_console
+echo BBHYPER_LOCAL_GUI_F2_SECOND
+expect_console_language "$initial_language"
+echo BBHYPER_LOCAL_GUI_OK
+echo BBHYPER_LOCAL_GUI_LANGUAGE_OK
 unshare --net bash -euc '
     ip link add lxcbr0 type bridge
     ip link set lxcbr0 up
     ip addr add 10.0.3.1/24 dev lxcbr0
     test -z "$(/usr/lib/bbhyper/bbhyper-init --address)"
+    summary=$(/usr/lib/bbhyper/bbhyper-console)
+    if grep -q "^MAC " <<< "$summary"; then exit 1; fi
     ip link add managed0 type veth peer name managed1
+    ip link set managed0 address 02:bb:00:00:00:42
     ip link set managed0 up
     ip link set managed1 up
     ip addr add 192.0.2.42/24 dev managed0
     test "$(/usr/lib/bbhyper/bbhyper-init --address)" = 192.0.2.42
+    summary=$(/usr/lib/bbhyper/bbhyper-console)
+    grep -Fxq "IP    192.0.2.42 (web interface pending)" <<< "$summary"
+    grep -Fxq "MAC   02:bb:00:00:00:42" <<< "$summary"
 '
 web=/usr/share/bbhyper/web
 test "$(stat -c '%a' /etc/bbhyper/nginx.conf)" = 644

@@ -15,9 +15,14 @@ printf 'Host  %s\n' "$(hostname)"
 if grep -qw 'boot=live' /proc/cmdline; then
     printf 'Mode  Boot media\n'
 else
+    active_ipv4=$(ip -o -4 addr show scope global up || true)
+    link_for_address() {
+        printf '%s\n' "$active_ipv4" |
+            awk -v address="$1" '$3 == "inet" { split($4, cidr, "/"); if (cidr[1] == address) { print $1; exit } }'
+    }
     bound=$(sed -n 's|^BBHYPER_PUBLIC_ORIGIN=https://||p' /etc/bbhyper/manager.env 2>/dev/null || true)
-    if [ -n "$bound" ] && ip -o -4 addr show scope global up |
-        awk -v address="$bound" '$3 == "inet" {sub(/\/.*/, "", $4); if ($4 == address) found=1} END {exit !found}'; then
+    link=$(link_for_address "$bound")
+    if [ -n "$link" ]; then
         printf 'IP    %s\n' "$bound"
         if systemctl is-active --quiet bbh-web.service; then
             printf 'Web   https://%s\n' "$bound"
@@ -28,8 +33,18 @@ else
         address=$(/usr/lib/bbhyper/bbhyper-init --address)
         case "$address" in
             ''|127.*) printf 'IP    Waiting for a management IPv4 address\n' ;;
-            *) printf 'IP    %s (web interface pending)\n' "$address" ;;
+            *)
+                printf 'IP    %s (web interface pending)\n' "$address"
+                link=$(link_for_address "$address")
+                ;;
         esac
+    fi
+    if [ -n "$link" ]; then
+        ip -o link show | awk -v link="$link" '$1 == link {
+            for (i = 1; i < NF; i++) {
+                if ($i == "link/ether") { printf "MAC   %s\n", $(i+1); exit }
+            }
+        }'
     fi
 fi
 printf 'CPU   %s logical CPUs\n' "$(getconf _NPROCESSORS_ONLN)"

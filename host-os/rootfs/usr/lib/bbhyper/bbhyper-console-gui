@@ -1,0 +1,547 @@
+#!/usr/bin/python3
+
+import os
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import messagebox
+
+
+BG = "#111629"
+SIDE = "#1c2336"
+CARD = "#1b2234"
+BORDER = "#414e67"
+TEXT = "#eef1f7"
+MUTED = "#b4bed0"
+BLUE = "#aac9e9"
+SELECTED = "#2c405b"
+GREEN = "#9ed5b5"
+AMBER = "#e9c398"
+FONT = "Consolas" if sys.platform == "win32" else "DejaVu Sans Mono"
+LANGUAGE_FILE = Path("/var/lib/bbhyper/console-language")
+
+PREVIEW = {
+    "version": "0.1.0-dev.92", "Host": "bbhyper-demo", "IP": "192.168.4.20", "MAC": "02:bb:00:00:04:20",
+    "Web": "https://192.168.4.20", "CPU": "6 logical CPUs", "RAM": "7938 MiB",
+    "Disk": "118G free / 128G total", "VMs": "2 running", "KVM": "Device available",
+}
+SERVICES = (
+    ("bbh-manager", "Management-API", "Management API"), ("bbh-web", "Webpanel", "Web panel"),
+    ("bbh-agent", "Værtsagent", "Host agent"), ("bbh-state", "Systemlager", "System storage"),
+    ("openvswitch-switch", "Virtuelt netværk", "Virtual networking"), ("ssh", "OpenSSH", "OpenSSH"),
+)
+SERVICE_LABELS = {
+    "active": ("Aktiv", "Active"), "inactive": ("Stoppet", "Stopped"), "failed": ("Fejl", "Failed"),
+    "activating": ("Starter", "Starting"), "deactivating": ("Stopper", "Stopping"), "unknown": ("Ukendt", "Unknown"),
+}
+OPERATION_NOTICES = {
+    "demo-gateway": ("192.168.4.1 svarede på netværksprøven (eksempel).", "192.168.4.1 replied to the network test (example)."),
+    "no-gateway": ("Værten har ingen IPv4-standardgateway.", "The host has no IPv4 default gateway."),
+    "demo-login": ("På værten åbner knappen login på terminal 2.", "On the host, this button opens the login prompt on terminal 2."),
+    "login-open": ("Terminal 2 er åbnet. Vend tilbage med Alt+F1.", "Terminal 2 is open. Return with Alt+F1."),
+    "demo-restart": ("Genstart er simuleret i forhåndsvisningen.", "Restart is simulated in this preview."),
+}
+
+
+def default_language():
+    try:
+        saved = LANGUAGE_FILE.read_text(encoding="utf-8").strip()
+        if saved in {"da", "en"}:
+            return saved
+    except (OSError, UnicodeError):
+        pass
+    locale = os.environ.get("LANG", "en")
+    for location in (Path("/etc/locale.conf"), Path("/etc/default/locale")):
+        try:
+            setting = next((line[5:] for line in location.read_text().splitlines() if line.startswith("LANG=")), "")
+        except (OSError, UnicodeError):
+            continue
+        if setting:
+            locale = setting.strip().strip("\"'")
+            break
+    locale = locale.lower().replace("-", "_").split(".")[0]
+    return "da" if locale == "da" or locale.startswith("da_") else "en"
+
+
+def remember_language(language):
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=LANGUAGE_FILE.parent,
+                                         prefix=".console-language-", delete=False) as pending:
+            temporary = Path(pending.name)
+            pending.write(language + "\n")
+        temporary.replace(LANGUAGE_FILE)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def command(*args, timeout=5):
+    try:
+        result = subprocess.run(args, text=True, errors="replace", capture_output=True, timeout=timeout,
+                                env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return False, str(error)
+    return result.returncode == 0, (result.stdout or result.stderr).strip()
+
+
+def rounded_points(left, top, right, bottom, radius):
+    radius = min(radius, (right - left) / 2, (bottom - top) / 2)
+    return (
+        left + radius, top, left + radius, top, right - radius, top, right - radius, top,
+        right, top, right, top + radius, right, top + radius, right, bottom - radius, right, bottom - radius,
+        right, bottom, right - radius, bottom, right - radius, bottom, left + radius, bottom, left + radius, bottom,
+        left, bottom, left, bottom - radius, left, bottom - radius, left, top + radius, left, top + radius, left, top,
+    )
+
+
+class MenuItem(tk.Canvas):
+    def __init__(self, parent, title, action):
+        super().__init__(parent, bg=SIDE, highlightthickness=0, borderwidth=0,
+                         height=32, takefocus=True, cursor="hand2")
+        self.selected = False
+        self.surface = self.create_polygon(0, 0, 0, 0, 0, 0, smooth=True, width=1)
+        self.caption = self.create_text(11, 16, text=title, fill=TEXT, anchor="w", font=(FONT, -13, "bold"))
+        for event in ("<Configure>", "<FocusIn>", "<FocusOut>"):
+            self.bind(event, self.draw)
+        for event in ("<Button-1>", "<Return>", "<space>"):
+            self.bind(event, lambda event: action())
+
+    def set_selected(self, selected):
+        self.selected = selected
+        self.draw()
+
+    def set_title(self, title):
+        self.itemconfigure(self.caption, text=title)
+
+    def draw(self, event=None):
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 4 or height < 4:
+            return
+        self.coords(self.surface, *rounded_points(1, 1, width - 1, height - 1, 6))
+        fill = SELECTED if self.selected else SIDE
+        outline = "#6983a1" if self.focus_get() == self else fill
+        self.itemconfigure(self.surface, fill=fill, outline=outline)
+
+
+class Host:
+    def __init__(self, preview):
+        self.preview = preview
+        self.live = not preview and "boot=live" in Path("/proc/cmdline").read_text().split()
+
+    def snapshot(self):
+        if self.preview:
+            return PREVIEW.copy()
+        ok, summary = command("/usr/lib/bbhyper/bbhyper-console")
+        if not ok:
+            return {}
+        values = {}
+        for line in summary.splitlines():
+            if line.startswith("BBHyper ") and line.endswith(" Console"):
+                values["version"] = line.removeprefix("BBHyper ").removesuffix(" Console")
+            elif " " in line:
+                key, value = line.split(" ", 1)
+                values[key] = value.strip()
+        return values
+
+    def network(self):
+        if self.preview:
+            return ("enp1s0   UP   192.168.4.20/24", "default via 192.168.4.1 dev enp1s0", "192.168.4.1")
+        _, addresses = command("ip", "-br", "-4", "addr", "show", "scope", "global")
+        _, routes = command("ip", "-4", "route", "show", "default")
+        _, dns = command("awk", "/^nameserver / {print $2}", "/etc/resolv.conf")
+        return addresses, routes, dns
+
+    def services(self):
+        if self.preview:
+            return ["active"] * len(SERVICES)
+        units = [unit + ".service" for unit, _, _ in SERVICES]
+        _, output = command("systemctl", "is-active", *units)
+        states = output.splitlines()
+        if len(states) != len(SERVICES):
+            states = ["unknown"] * len(SERVICES)
+        return states
+
+    def gateway(self):
+        if self.preview:
+            return True, "demo-gateway", ""
+        ok, routes = command("ip", "-4", "route", "show", "default")
+        if not ok:
+            return False, "", routes
+        fields = routes.splitlines()[0].split() if routes else []
+        if "via" not in fields or fields.index("via") + 1 >= len(fields):
+            return False, "no-gateway", ""
+        address = fields[fields.index("via") + 1]
+        ok, output = command("ping", "-n", "-c", "1", "-W", "2", "--", address)
+        return ok, "", output
+
+    def login(self):
+        if self.preview:
+            return True, "demo-login", ""
+        ok, output = command("systemctl", "start", "getty@tty2.service")
+        if not ok:
+            return False, "", output
+        ok, output = command("chvt", "2")
+        return (True, "login-open", "") if ok else (False, "", output)
+
+    def restart(self):
+        if self.preview:
+            return True, "demo-restart", ""
+        ok, output = command("systemctl", "reboot", "--no-block")
+        return ok, "", output
+
+
+class Console:
+    def __init__(self, root, host):
+        self.root, self.host = root, host
+        self.language = "da" if host.preview else default_language()
+        self.snapshot = PREVIEW.copy() if host.preview else {}
+        self.details = {}
+        self.events = queue.SimpleQueue()
+        self.pending = set()
+        self.tabs = [
+            ("overview", "Værtsstatus", "Host status"),
+            ("network", "Management-netværk", "Management network"),
+            ("services", "Systemtjenester", "System services"),
+            ("diagnostics", "Diagnostik", "Diagnostics"),
+            ("login", "Installér BBHyper", "Install BBHyper") if host.live else ("login", "Lokalt login", "Local login"),
+        ]
+        self.current = "overview"
+        self.compact = not host.preview and (root.winfo_screenwidth() < 800 or root.winfo_screenheight() < 480)
+        self.gap = 11 if self.compact else 17
+        root.configure(bg=BG)
+        if host.preview:
+            root.geometry("1160x730")
+            root.minsize(800, 540)
+        else:
+            root.overrideredirect(True)
+            root.geometry(f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0")
+            root.protocol("WM_DELETE_WINDOW", lambda: None)
+
+        self.shell = tk.Canvas(root, bg=BG, highlightthickness=0, borderwidth=0)
+        self.surface = self.shell.create_polygon(0, 0, 0, 0, 0, 0, fill=CARD,
+                                                 outline=BORDER, width=1, smooth=True)
+        self.frame = tk.Frame(self.shell, bg=CARD)
+        self.contents = self.shell.create_window(7, 7, anchor="nw", window=self.frame)
+        root.bind("<Configure>", self.resize)
+
+        header = tk.Frame(self.frame, bg=CARD)
+        header.pack(fill="x")
+        self.label(header, "BBHyper", 17, color=BLUE, bold=True).pack(side="left", padx=(self.gap, 14), pady=10)
+        self.subtitle = self.label(header, "", 13, color=MUTED)
+        if not self.compact:
+            self.subtitle.pack(side="left")
+        self.version = self.label(header, "", 12, color=MUTED)
+        self.version.pack(side="right", padx=self.gap)
+        languages = tk.Frame(header, bg=CARD)
+        languages.pack(side="right", pady=4)
+        self.language_buttons = {}
+        for language in ("da", "en"):
+            option = self.button(languages, language.upper(), lambda code=language: self.change_language(code), color=CARD)
+            option.configure(font=(FONT, -11, "bold"), padx=7, pady=3)
+            option.pack(side="left", padx=1)
+            self.language_buttons[language] = option
+        tk.Frame(self.frame, bg=BORDER, height=1).pack(fill="x")
+
+        footer = tk.Frame(self.frame, bg=CARD)
+        footer.pack(side="bottom", fill="x")
+        self.footer_help = self.label(footer, "", 12, color=MUTED)
+        self.footer_help.pack(side="left", padx=self.gap, pady=9)
+        self.footer_status = self.label(footer, "", 12, color=BLUE)
+        self.footer_status.pack(side="right", padx=self.gap)
+        tk.Frame(self.frame, bg=BORDER, height=1).pack(side="bottom", fill="x")
+
+        work = tk.Frame(self.frame, bg=CARD)
+        work.pack(fill="both", expand=True)
+        nav = tk.Frame(work, bg=SIDE, width=176 if self.compact else 229)
+        nav.pack(side="left", fill="y")
+        nav.pack_propagate(False)
+        tk.Frame(work, bg=BORDER, width=1).pack(side="left", fill="y")
+        self.nav_heading = self.label(nav, "", 14, color=BLUE, bold=True)
+        self.nav_heading.pack(anchor="w", padx=self.gap, pady=(14, 11))
+        self.nav_buttons = {}
+        for index, (key, _, _) in enumerate(self.tabs, 1):
+            nav_button = MenuItem(nav, "", lambda tab=key: self.select(tab))
+            nav_button.pack(fill="x", padx=9, pady=1)
+            self.nav_buttons[key] = nav_button
+            root.bind(f"<KeyPress-{index}>", lambda event, tab=key: self.select(tab))
+            nav_button.bind("<Up>", lambda event, offset=-1: self.move(offset))
+            nav_button.bind("<Down>", lambda event, offset=1: self.move(offset))
+
+        self.panel = tk.Frame(work, bg=CARD)
+        self.panel.pack(side="left", fill="both", expand=True, padx=self.gap, pady=13)
+        root.bind("<Escape>", lambda event: self.select("overview"))
+        root.bind("<F2>", lambda event: self.change_language("en" if self.language == "da" else "da"))
+        root.bind("<F5>", lambda event: self.refresh())
+        self.configure_language()
+        self.select("overview")
+        if not host.preview:
+            root.after_idle(self.ready)
+        root.after(100, self.drain)
+        self.tick()
+
+    def tr(self, da, en):
+        return da if self.language == "da" else en
+
+    def configure_language(self):
+        self.root.title(self.tr("BBHyper – lokal konsol", "BBHyper – local console"))
+        self.subtitle.configure(text=self.tr("Lokal værtskonsol", "Local host console"))
+        self.nav_heading.configure(text=self.tr("Konfiguration", "Configuration"))
+        keys = self.tr("↑↓ Menu   Tab Handling   F2 DA/EN   F5 Opdatér",
+                       "↑↓ Menu   Tab Action   F2 DA/EN   F5 Refresh")
+        if not self.compact:
+            keys = self.tr("↑↓ Menu   1–5 Sider   Tab Handling   F2 DA/EN   F5 Opdatér   Esc Oversigt",
+                           "↑↓ Menu   1–5 Pages   Tab Action   F2 DA/EN   F5 Refresh   Esc Overview")
+        self.footer_help.configure(text=keys)
+        for index, (key, da, en) in enumerate(self.tabs, 1):
+            self.nav_buttons[key].set_title(f"{index}   {self.tr(da, en)}")
+        for code, button in self.language_buttons.items():
+            active = code == self.language
+            color = SELECTED if active else CARD
+            button.configure(bg=color, highlightbackground=color, fg=TEXT if active else MUTED)
+
+    def change_language(self, language):
+        if self.language == language:
+            return
+        self.language = language
+        self.configure_language()
+        self.render()
+        if not self.host.preview:
+            try:
+                remember_language(language)
+            except OSError as error:
+                print(f"Could not save console language: {error}", file=sys.stderr, flush=True)
+                self.footer_status.configure(text=self.tr("Sprogvalg kunne ikke gemmes", "Language setting could not be saved"))
+
+    def resize(self, event):
+        if event.widget != self.root:
+            return
+        width = min(820, max(1, event.width - (24 if self.compact else 60)))
+        height = min(440, max(1, event.height - 32))
+        if width < 16 or height < 16:
+            return
+        self.shell.place(relx=0.5, rely=0.5, anchor="center", width=width, height=height)
+        self.shell.coords(self.surface, *rounded_points(1, 1, width - 1, height - 1, 13))
+        self.shell.itemconfigure(self.contents, width=width - 14, height=height - 14)
+
+    def ready(self):
+        self.nav_buttons[self.current].focus_force()
+        print("BBHyper graphical console ready", file=sys.stderr, flush=True)
+
+    def label(self, parent, text, size, color=TEXT, bold=False):
+        return tk.Label(parent, text=text, bg=parent.cget("bg"), fg=color,
+                        font=(FONT, -size, "bold" if bold else "normal"), anchor="w", justify="left")
+
+    def button(self, parent, text, action, color=SELECTED):
+        button = tk.Button(parent, text=text, command=action, bg=color, fg=TEXT,
+                           activebackground="#3b5371", activeforeground=TEXT, cursor="hand2",
+                           font=(FONT, -13, "bold"), bd=0, padx=12, pady=6,
+                           highlightthickness=2, highlightbackground=color, highlightcolor=BLUE)
+        button.bind("<Return>", lambda event: button.invoke())
+        return button
+
+    def box(self, parent):
+        return tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+
+    def select(self, tab):
+        self.current = tab
+        for key, button in self.nav_buttons.items():
+            button.set_selected(key == tab)
+        self.nav_buttons[tab].focus_set()
+        self.render()
+        if tab in {"network", "services"}:
+            self.request(tab, getattr(self.host, tab))
+
+    def move(self, offset):
+        tabs = [key for key, _, _ in self.tabs]
+        self.select(tabs[(tabs.index(self.current) + offset) % len(tabs)])
+        return "break"
+
+    def request(self, key, work):
+        if key in self.pending:
+            return
+        self.pending.add(key)
+
+        def run():
+            self.events.put((key, work()))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def drain(self):
+        while True:
+            try:
+                key, value = self.events.get_nowait()
+            except queue.Empty:
+                break
+            self.pending.discard(key)
+            if key == "snapshot":
+                if self.snapshot != value:
+                    self.snapshot = value
+                    if self.current in {"overview", "network"}:
+                        self.render()
+            elif self.details.get(key) != value:
+                self.details[key] = value
+                if self.current == key:
+                    self.render()
+        self.version.configure(text=self.snapshot.get("version", ""))
+        self.root.after(100, self.drain)
+
+    def tick(self):
+        self.request("snapshot", self.host.snapshot)
+        if self.current == "services":
+            self.request("services", self.host.services)
+        self.root.after(10000, self.tick)
+
+    def refresh(self):
+        self.footer_status.configure(text=self.tr("Opdaterer …", "Refreshing …"))
+        self.root.after(1600, lambda: self.footer_status.configure(text=""))
+        self.request("snapshot", self.host.snapshot)
+        if self.current in {"network", "services"}:
+            self.request(self.current, getattr(self.host, self.current))
+
+    def render(self):
+        for child in self.panel.winfo_children():
+            child.destroy()
+        title = next(self.tr(da, en) for key, da, en in self.tabs if key == self.current)
+        self.label(self.panel, title, 15, color=BLUE, bold=True).pack(anchor="w", pady=(0, 9))
+        getattr(self, self.current)()
+
+    def overview(self):
+        self.status_row(self.panel, self.tr("Værtsnavn", "Hostname"), self.snapshot.get("Host", "—"))
+        web = self.snapshot.get("Web", "")
+        ready = web.startswith("https://")
+        if self.host.live:
+            mode = self.tr("Installationsmedie", "Installation media")
+        else:
+            mode = self.tr("Klar", "Ready") if ready else self.tr("Afventer", "Waiting")
+        self.status_row(self.panel, self.tr("Webpanel", "Web panel"), mode, GREEN if ready else AMBER)
+        address = self.snapshot.get("IP", "").split(" ", 1)[0]
+        self.status_row(self.panel, self.tr("Management-IPv4", "Management IPv4"),
+                        address if address and address[0].isdigit() else "—")
+        self.status_row(self.panel, self.tr("MAC-adresse", "MAC address"), self.snapshot.get("MAC", "—"))
+        self.label(self.panel, web if ready else self.tr("HTTPS-adresse afventer", "Waiting for HTTPS address"),
+                   17 if self.compact else 20, color=BLUE if ready else MUTED, bold=True).pack(anchor="w", pady=(4, 9))
+        tk.Frame(self.panel, bg=BORDER, height=1).pack(fill="x", pady=(0, 7))
+        self.label(self.panel, self.tr("Ressourcer", "Resources"), 14, color=BLUE, bold=True).pack(anchor="w", pady=(0, 4))
+        vms = self.snapshot.get("VMs", "—").removesuffix(" running")
+        status = self.snapshot.get("KVM", "")
+        kvm = {"Device available": ("Enhed til stede", "Device present"),
+               "Device unavailable": ("Ingen enhed", "No device")}.get(status, ("Ukendt", "Unknown"))
+        cpu = self.snapshot.get("CPU", "—").replace(" logical CPUs", self.tr(" logiske kerner", " logical CPUs"))
+        disk = self.snapshot.get("Disk", "—").replace(" free / ", self.tr(" fri / ", " free / ")).removesuffix(" total")
+        for name, value in (("CPU", cpu), (self.tr("Hukommelse", "Memory"), self.snapshot.get("RAM", "—")),
+                            (self.tr("Systemlager", "System storage"), disk), (self.tr("Kørende VM’er", "Running VMs"), vms),
+                            ("KVM", self.tr(*kvm))):
+            self.status_row(self.panel, name, value)
+
+    def status_row(self, parent, name, value, color=TEXT):
+        row = tk.Frame(parent, bg=CARD)
+        row.pack(fill="x", pady=0 if self.compact else 2)
+        key = self.label(row, name, 12, color=MUTED)
+        key.configure(width=20)
+        key.pack(side="left")
+        self.label(row, value, 12, color=color, bold=True).pack(side="left")
+
+    def network(self):
+        data = self.details.get("network")
+        if data is None:
+            self.rows([], self.tr("Indlæser netværksoplysninger …", "Loading network details …"))
+            return
+        addresses, routes, dns = data
+        self.rows([
+            (self.tr("IPv4-adresser", "IPv4 addresses"), addresses or self.tr("Ingen aktiv IPv4-adresse", "No active IPv4 address")),
+            (self.tr("MAC-adresse (management)", "Management MAC address"),
+             self.snapshot.get("MAC", self.tr("Afventer management", "Waiting for management"))),
+            (self.tr("Standardrute", "Default route"), routes or self.tr("Ingen standardrute", "No default route")),
+            (self.tr("DNS-servere", "DNS servers"), dns or self.tr("Ingen DNS-server", "No DNS server")),
+        ], "")
+
+    def services(self):
+        states = self.details.get("services", [])
+        self.rows(
+            [(self.tr(da, en), self.tr(*SERVICE_LABELS.get(state, (state, state))))
+             for (_, da, en), state in zip(SERVICES, states)],
+            self.tr("Indlæser tjenester …", "Loading services …"),
+        )
+
+    def rows(self, items, empty):
+        card = self.box(self.panel)
+        card.pack(fill="both", expand=True)
+        if not items:
+            self.label(card, empty, 15, color=MUTED).pack(anchor="w", padx=16, pady=16)
+            return
+        body = tk.Text(card, bg=CARD, fg=TEXT, insertbackground=TEXT, borderwidth=0, highlightthickness=0,
+                       font=(FONT, -15), wrap="word", padx=16, pady=10)
+        scroll = tk.Scrollbar(card, orient="vertical", command=body.yview)
+        def scroll_changed(first, last):
+            scroll.set(first, last)
+            if float(first) == 0 and float(last) == 1:
+                scroll.pack_forget()
+            elif not scroll.winfo_manager():
+                scroll.pack(side="right", fill="y", before=body)
+
+        body.configure(yscrollcommand=scroll_changed)
+        body.tag_configure("header", foreground=BLUE, font=(FONT, -15, "bold"))
+        for name, value in items:
+            body.insert("end", name + "\n", "header")
+            body.insert("end", value + "\n\n")
+        body.configure(state="disabled")
+        body.pack(fill="both", expand=True)
+
+    def diagnostics(self):
+        self.button(self.panel, self.tr("Test standardgateway", "Test default gateway"), self.check_gateway).pack(
+            anchor="w", pady=(0, 12))
+        result = self.details.get("diagnostics")
+        if result is None:
+            self.rows([], self.tr("Kør en netværksprøve for at se resultatet.", "Run a network test to see the result."))
+            return
+        title = self.tr("Gateway svarede", "Gateway replied") if result[0] else (
+            self.tr("Gatewayprøven mislykkedes", "Gateway test failed"))
+        self.rows([(title, self.operation_message(result))], "")
+
+    def operation_message(self, result):
+        _, code, output = result
+        return self.tr(*OPERATION_NOTICES[code]) if code else output
+
+    def check_gateway(self):
+        if "diagnostics" not in self.pending:
+            self.footer_status.configure(text=self.tr("Tester netværk …", "Testing network …"))
+            self.root.after(3000, lambda: self.footer_status.configure(text=""))
+            self.request("diagnostics", self.host.gateway)
+
+    def login(self):
+        if self.host.live:
+            self.label(self.panel, self.tr("Genstart mediet for at åbne installationsmenuen.",
+                                           "Restart the media to open the installation menu."), 15, color=MUTED).pack(anchor="w")
+            self.button(self.panel, self.tr("Genstart til installationsmenu", "Restart to installation menu"),
+                        self.restart).pack(anchor="w", pady=14)
+        else:
+            self.label(self.panel, self.tr("Åbn den lokale loginprompt på terminal 2.",
+                                           "Open the local login prompt on terminal 2."), 15, color=MUTED).pack(anchor="w")
+            self.label(self.panel, self.tr("Vend tilbage med Alt+F1.", "Return with Alt+F1."), 15, color=MUTED).pack(
+                anchor="w", pady=(4, 0))
+            self.button(self.panel, self.tr("Åbn lokal loginprompt", "Open local login prompt"),
+                        lambda: self.request("login", self.host.login)).pack(anchor="w", pady=14)
+        result = self.details.get("login")
+        notice_text = self.operation_message(result) if result else ""
+        if notice_text:
+            color = GREEN if result[0] else AMBER
+            notice = self.label(self.panel, notice_text, 15, color=color)
+            notice.configure(wraplength=390)
+            notice.pack(anchor="w")
+
+    def restart(self):
+        if messagebox.askyesno(self.tr("Genstart BBHyper", "Restart BBHyper"),
+                               self.tr("Genstart nu og åbn installationsmenuen?", "Restart now and open the installation menu?"),
+                               parent=self.root, default=messagebox.NO):
+            self.request("login", self.host.restart)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    Console(root, Host(sys.argv[1:] == ["--preview"]))
+    root.mainloop()

@@ -157,6 +157,8 @@ På en vært installeret med den guidede ISO logger du ind i panelet med det bru
 
 Udvikling og test af appliance-imaget kræver en amd64 Linux-vært. Se [ISO-build, boot og første login](INSTALLATION.md). Passwords, private nøgler og lokale buildresultater holdes uden for Git.
 
+På en vært fra den nye ISO viser den lokale grafiske fuldskærmskonsol webpanelets adresse, forbindelsesstatus og værtsressourcer. Åbn netværksdiagnostik, tjenestestatus eller lokalt login med mus eller tastatur. Værter uden understøttet grafik bruger terminalkonsollen.
+
 ## Projekt
 
 - [Arkitektur](ARCHITECTURE.md)

@@ -79,6 +79,10 @@ func requiredDiskBytes(ctx context.Context, virtual string) (uint64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("measure VM disk: %w", err)
 	}
+	return parseDiskMeasurement(output)
+}
+
+func parseDiskMeasurement(output []byte) (uint64, error) {
 	var measured struct {
 		Required uint64 `json:"required"`
 		Full     uint64 `json:"fully-allocated"`

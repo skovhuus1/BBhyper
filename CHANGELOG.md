@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-diske til verificeret QCOW2. Kilden åbnes skrivebeskyttet, og en eksisterende måldisk beskyttes mod overskrivning.
 - VM-guiden kan vælge BIOS eller UEFI og aktivere Secure Boot og virtuel TPM 2.0 på kompatible værter. EFI-variabler og TPM-tilstand gemmes pr. VM og bruges igen ved næste opstart.
 - OS-kataloget tilbyder Microsofts Windows 10-, Windows 11- og Windows Server 2022/2025-medier med direkte hentning på destinationsværten, når brugeren har valgt udgave og fået ISO-linket hos Microsoft. Kataloget henter sprog og offentliggjorte SHA-256-værdier, og lokale ISO-filer kan uploades fra samme arbejdsgang.
 - OS-kataloget finder den aktuelle Arch Linux Live ISO og understøttede FreeBSD-udgaver med netinstallation, Disc 1 og DVD. Management verificerer FreeBSDs checksum-manifester, og værtsagenten verificerer Arch-signaturen på selve ISO-filen.

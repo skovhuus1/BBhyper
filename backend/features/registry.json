@@ -282,9 +282,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Det lokale diskværktøj konverterer selvstændige diskimages på Debian 13. Importguide, snapshotkæder, VM-konfiguration og kildeplatformenes samlede importforløb afventer.",
+      "validationEvidence": [
+        "Værtskonsollen konverterede RAW, QCOW2, VHD, VHDX, VMDK monolithicSparse og VMDK streamOptimized til QCOW2 på Debian 13. QEMU sammenlignede diskindholdet, og kildefilernes SHA-256 var uændret. Disk med backing-fil, snapshot eller forkert format samt et eksisterende destinationsnavn blev afvist."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev",
       "acceptanceCriteria": [

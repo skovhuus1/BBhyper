@@ -28,6 +28,9 @@ type diskImage struct {
 		Data struct {
 			DataFile string `json:"data-file"`
 			Corrupt  bool   `json:"corrupt"`
+			Extents  []struct {
+				Filename string `json:"filename"`
+			} `json:"extents"`
 		} `json:"data"`
 	} `json:"format-specific"`
 }

@@ -165,12 +165,13 @@ UEFI, Secure Boot, EFI-diske og virtuel TPM.
 
 Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Det lokale diskværktøj konverterer selvstændige diskimages på Debian 13. Importguide, snapshotkæder, VM-konfiguration og kildeplatformenes samlede importforløb afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
 - Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/9)
+- Verifikationsbevis — Værtskonsollen konverterede RAW, QCOW2, VHD, VHDX, VMDK monolithicSparse og VMDK streamOptimized til QCOW2 på Debian 13. QEMU sammenlignede diskindholdet, og kildefilernes SHA-256 var uændret. Disk med backing-fil, snapshot eller forkert format samt et eksisterende destinationsnavn blev afvist.
 
 **Acceptkriterier**
 

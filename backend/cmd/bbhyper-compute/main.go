@@ -32,9 +32,25 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
 	}
 	switch args[0] {
+	case "convert-disk":
+		flags := flag.NewFlagSet("convert-disk", flag.ContinueOnError)
+		source := flags.String("source", "", "Absolute path to the standalone source disk")
+		format := flags.String("format", "", "Source format (raw, qcow2, vhd, vhdx or vmdk)")
+		target := flags.String("destination", "", "Absolute path for the new QCOW2 disk")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || *source == "" || *format == "" || *target == "" {
+			return errors.New("provide --source, --format and --destination")
+		}
+		result, err := compute.ConvertDisk(ctx, *source, *format, *target)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
 	case "define":
 		flags := flag.NewFlagSet("define", flag.ContinueOnError)
 		definition := compute.Definition{Version: compute.Version, ID: compute.NewID()}

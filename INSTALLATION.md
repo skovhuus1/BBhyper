@@ -395,6 +395,18 @@ Vælg **Redigér VM** på en stoppet VM for at ændre navn, antal vCPU’er, RAM
 
 API-klienter med `vms.edit` kan bruge `PATCH /api/v1/vms/{vm}/configuration` eller `PATCH /api/v1/hosts/{host}/vms/{vm}/configuration`. Send et nyt UUID i `id`, inventarets `configurationRevision` i `revision`, samt `name`, `vcpus`, `memoryMiB` og `networkVlan`. VLAN 0 frakobler VM’en. Ved en tilvalgt portgruppe sendes dens `generation` fra inventaret som `networkGeneration`. Et gentaget kald med samme opgave-id returnerer den eksisterende opgave.
 
+### Konvertér en eksisterende virtuel disk
+
+Eksportér en disk fra den stoppede kildemaskine. På BBHyper-værten skal der være en eksisterende destinationsmappe med plads til den konverterede disk. Brug formatet `raw`, `qcow2`, `vhd`, `vhdx` eller `vmdk` for kildefilen. Kommandoen skriver resultatet til en ny, selvstændig QCOW2-fil og viser den virtuelle kapacitet i byte.
+
+```bash
+/usr/lib/bbhyper/bbhyper-compute convert-disk \
+  --source /srv/exports/guest.vhdx --format vhdx \
+  --destination /srv/imports/guest.qcow2
+```
+
+Debian 13-værten skal have `qemu-utils` og `bubblewrap`. Den lokale destinationsmappe skal ligge på et filsystem med understøttelse af unavngivne midlertidige filer (`O_TMPFILE`), eksempelvis ext4. Konvertering understøtter selvstændige diske. Eksportér snapshotkæder eller opdelte VMDK-diske som ét uafhængigt diskimage på kildesiden. Kommandoen udfører diskforberedelse og efterlader den eksporterede kildefil uændret. [QEMU-diskkonvertering](https://www.qemu.org/docs/master/tools/qemu-img.html) [Debians Bubblewrap-manual](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html)
+
 ### Udvid en systemdisk
 
 Åbn en kørende VM i **Inventar** som lager- eller superadministrator. Vælg **Udvid systemdisk**, og angiv den nye samlede størrelse i GiB. Handlingen gælder en lokal, skrivbar QCOW2-systemdisk med et selvstændigt diskimage. I **Opgaver** vises den bekræftede størrelse. Udvid partitionen og filsystemet inde i gæsten, når det er nødvendigt.

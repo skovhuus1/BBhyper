@@ -82,6 +82,8 @@ Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer
 
 **Opret VM** kan vælge BIOS eller UEFI med Secure Boot og virtuel TPM 2.0, når værten understøtter valget. VM’en gemmer sine EFI-variabler og TPM-tilstand i sit private lager. [Vælg gæstefirmware](INSTALLATION.md#vælg-gæstefirmware)
 
+Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-diske til lokale QCOW2-filer og kontrollere deres læsbare indhold mod kilden. [Konvertér en eksisterende virtuel disk](INSTALLATION.md#konvertér-en-eksisterende-virtuel-disk)
+
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)

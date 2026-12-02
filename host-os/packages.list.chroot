@@ -13,6 +13,7 @@ qemu-system-x86
 ovmf
 swtpm
 qemu-utils
+bubblewrap
 redis-server
 smartmontools
 sudo

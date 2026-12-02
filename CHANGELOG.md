@@ -3,6 +3,7 @@
 ## 0.1.0-dev.92
 
 - Den guidede offlineinstallation tilbyder ext4 og, når installerens værktøjer og kernel understøtter det, XFS til systemdisken. Bekræftelsesskærmen viser det valgte filsystem, før installationen ændrer disken.
+- Guiden kan installere system og swap som RAID 1 på to kompatible, tomme diske efter eksplicit bekræftelse af begge diskstier. På UEFI spejler BBHyper opstartsfilerne mellem de to registrerede EFI-partitioner.
 
 ## 0.1.0-dev.91
 

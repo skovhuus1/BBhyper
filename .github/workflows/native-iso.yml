@@ -22,7 +22,7 @@ permissions:
 jobs:
   native-iso:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 65
     env:
       BBHYPER_VERSION: ${{ inputs.version || format('0.1.0-dev.{0}', github.run_number) }}
       BBHYPER_RELEASE_CHANNEL: ${{ inputs.channel || 'development' }}
@@ -66,7 +66,7 @@ jobs:
       - name: Afprøv QEMU og QMP
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils busybox-static cpio e2fsprogs grub-pc-bin qemu-system-x86 qemu-utils squashfs-tools xorriso zstd
+          sudo apt-get install -y --no-install-recommends binutils busybox-static cpio e2fsprogs grub-pc-bin ovmf qemu-system-x86 qemu-utils squashfs-tools xorriso zstd
           sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
@@ -103,6 +103,10 @@ jobs:
           sudo bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
           .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test
           .bbhyper-build/console-guest-debian.iso
+      - name: Start RAID 1 fra hvert systemmedlem
+        run: |
+          sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso bios
+          sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso uefi
       - id: image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' || inputs.version != ''

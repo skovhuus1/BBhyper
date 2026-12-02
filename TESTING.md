@@ -115,7 +115,7 @@ Workflowet **BBHyper på BB** kører udvalgte testpakker i Debian under WSL på 
 
 Den native prøve bruger Debian-kernen fra BBHyper-ISO'en som testgæst ved KVM-test. Når værten har tilstrækkelig ledig hukommelse og diskplads, kører den den almindelige offlineinstallation og BIOS-prøven for RAID 1 samtidig. Den afprøver også UEFI og separat start fra begge RAID-diske.
 
-Kørslen kræver Debian under WSL med Docker, Compose, Python 3 og værktøjerne fra det almindelige `native-iso`-job. Signering, publicering og fremføring af `main` følger releaseworkflowet.
+Kørslen kræver Debian under WSL med Docker, Compose, Python 3 og værktøjerne fra det almindelige `native-iso`-job. Checkout og prøvefiler ligger under `/var/tmp` på Debian-disken, så ISO og gæstediske kan rummes på værter med RAM-baseret `/tmp`. Signering, publicering og fremføring af `main` følger releaseworkflowet.
 
 ## Verificeret på udviklingsgrenen
 

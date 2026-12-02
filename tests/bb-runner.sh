@@ -6,7 +6,8 @@ suite=${1:?Specify a test suite.}
 export BBHYPER_VERSION=${2:?Specify a development version.}
 export BBHYPER_RELEASE_CHANNEL=development
 source_dir=$(pwd -P)
-tmp=$(mktemp -d)
+tmp=$(mktemp -d /var/tmp/bbhyper-tests.XXXXXX)
+export TMPDIR="$tmp"
 trap 'rm -rf -- "$tmp"' EXIT
 project_id=${tmp##*.}
 project_id=${project_id,,}

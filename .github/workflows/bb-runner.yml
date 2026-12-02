@@ -59,7 +59,7 @@ jobs:
           }
           $bootstrap = @'
           set -euo pipefail
-          workspace=$(mktemp -d)
+          workspace=$(mktemp -d /var/tmp/bbhyper-actions.XXXXXX)
           trap 'rm -rf -- "$workspace"' EXIT
           git init --quiet "$workspace/source"
           git -C "$workspace/source" fetch --quiet --depth=1 --no-tags https://github.com/skovhuus1/BBhyper.git "$1"

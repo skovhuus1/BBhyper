@@ -34,6 +34,7 @@ type Result struct {
 	Bytes    int64  `json:"bytes"`
 	SHA256   string `json:"sha256"`
 	SHA512   string `json:"sha512,omitempty"`
+	Signer   string `json:"signer,omitempty"`
 	Verified bool   `json:"verified"`
 	Reused   bool   `json:"reused"`
 	Policy   string `json:"policy,omitempty"`
@@ -45,6 +46,10 @@ func (r Result) MatchesChecksums(expected256, expected512 string) bool {
 	return ValidChecksum(r.SHA256) &&
 		(expected256 == "" || r.Verified && r.SHA256 == expected256) &&
 		(expected512 == "" || r.Verified && r.SHA512 == expected512)
+}
+
+func (r Result) MatchesPublisher(signature *PublisherSignature) bool {
+	return signature == nil || r.Verified && r.Signer == signature.Fingerprint
 }
 
 const (
@@ -163,7 +168,7 @@ func (d *Downloader) promoteCached(ctx context.Context, request Request) (Result
 		return Result{}, false
 	}
 	path := filepath.Join(compute.MediaCacheName, request.SHA256+".iso")
-	result, err := inspectChecksums(ctx, root, path, request.SHA256, request.SHA512)
+	result, err := inspectDownload(ctx, root, path, request.SHA256, request.SHA512, request.Signature)
 	if err != nil || ctx.Err() != nil || root.Link(path, request.Name) != nil {
 		return Result{}, false
 	}
@@ -188,7 +193,7 @@ func (d *Downloader) downloadTemporary(ctx context.Context, id string, request R
 		return Result{}, Error{Code: "iso_storage_unavailable"}
 	}
 	defer root.Close()
-	if result, err := inspectChecksums(ctx, root, request.Name, request.SHA256, request.SHA512); err == nil {
+	if result, err := inspectDownload(ctx, root, request.Name, request.SHA256, request.SHA512, request.Signature); err == nil {
 		result.Verified, result.Reused, result.Policy = true, true, Permanent
 		return result, nil
 	}
@@ -254,10 +259,13 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 		if !ValidChecksum(expected) {
 			return Result{}, Error{Code: "iso_conflict"}
 		}
-		result, err := inspectChecksums(ctx, root, request.Name, expected, request.SHA512)
+		result, err := inspectDownload(ctx, root, request.Name, expected, request.SHA512, request.Signature)
 		if err != nil {
 			if ctx.Err() != nil {
 				return Result{}, ctx.Err()
+			}
+			if errors.Is(err, Error{Code: "iso_signature_unavailable"}) {
+				return Result{}, err
 			}
 			return Result{}, Error{Code: "iso_conflict"}
 		}
@@ -290,10 +298,10 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 	if expected == "" {
 		expected = state.SHA256
 	}
-	result, err := inspectChecksums(ctx, root, temporary, expected, request.SHA512)
+	result, err := inspectDownload(ctx, root, temporary, expected, request.SHA512, request.Signature)
 	if err != nil {
 		var failure Error
-		if errors.As(err, &failure) && (failure.Code == "iso_checksum" || failure.Code == "iso_format") {
+		if errors.As(err, &failure) && (failure.Code == "iso_checksum" || failure.Code == "iso_format" || failure.Code == "iso_signature") {
 			_ = root.Remove(temporary)
 			_ = root.Remove(recordPath)
 		}
@@ -371,10 +379,10 @@ func saveMediaRecord(root *os.Root, directory, name string, value any) error {
 }
 
 func inspect(ctx context.Context, root *os.Root, path, expected string) (Result, error) {
-	return inspectChecksums(ctx, root, path, expected, "")
+	return inspectDownload(ctx, root, path, expected, "", nil)
 }
 
-func inspectChecksums(ctx context.Context, root *os.Root, path, expected256, expected512 string) (Result, error) {
+func inspectDownload(ctx context.Context, root *os.Root, path, expected256, expected512 string, signature *PublisherSignature) (Result, error) {
 	info, err := root.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
@@ -399,10 +407,6 @@ func inspectChecksums(ctx context.Context, root *os.Root, path, expected256, exp
 	if _, err := io.Copy(digests, contextReader{ctx, file}); err != nil {
 		return Result{}, err
 	}
-	after, err := file.Stat()
-	if err != nil || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
-		return Result{}, Error{Code: "iso_conflict"}
-	}
 	result := Result{Name: path, Bytes: info.Size(), SHA256: hex.EncodeToString(hash256.Sum(nil))}
 	if expected256 != "" && expected256 != result.SHA256 {
 		return Result{}, Error{Code: "iso_checksum"}
@@ -412,6 +416,16 @@ func inspectChecksums(ctx context.Context, root *os.Root, path, expected256, exp
 		if result.SHA512 != expected512 {
 			return Result{}, Error{Code: "iso_checksum"}
 		}
+	}
+	if signature != nil {
+		if err := signature.verify(ctx, file); err != nil {
+			return Result{}, err
+		}
+		result.Signer = signature.Fingerprint
+	}
+	after, err := file.Stat()
+	if err != nil || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
+		return Result{}, Error{Code: "iso_conflict"}
 	}
 	return result, nil
 }

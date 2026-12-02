@@ -99,7 +99,9 @@ func (s *Service) List(ctx context.Context) (Snapshot, error) {
 	}
 	for _, image := range images {
 		if s.trusted(image) && !catalogDateReached(image.EndOfLife, now) &&
-			(image.Family != "fedora" || !catalogDateReached(image.StandardUntil, now)) {
+			(image.Family != "fedora" || !catalogDateReached(image.StandardUntil, now)) &&
+			(image.Family != "linuxmint" || image.StandardUntil == "" || now.UTC().Format("2006-01") <= image.StandardUntil) {
+			image.Signature = nil
 			result.Images = append(result.Images, image)
 		}
 	}
@@ -154,23 +156,45 @@ func (s *Service) trusted(image Image) bool {
 		if source.ID == image.SourceID {
 			generated, ok := identify(source, image.Filename)
 			if !ok || generated.URL != image.URL || generated.Signer != image.Signer ||
-				generated.Version != image.Version || generated.Product != image.Product {
+				generated.Version != image.Version || generated.Product != image.Product || generated.SignatureOnHost != image.SignatureOnHost {
 				return false
 			}
 			requiresSHA512 := source.Family == "opensuse" && source.Series != suseTumbleweed
 			if (requiresSHA512 && !media.ValidSHA512(image.SHA512)) || (!requiresSHA512 && image.SHA512 != "") {
 				return false
 			}
+			if generated.SignatureOnHost {
+				if image.Signature == nil || !image.Signature.Valid() || image.Signature.Fingerprint != generated.Signer {
+					return false
+				}
+			} else if image.Signature != nil {
+				return false
+			}
 			if source.Family == "ubuntu" || source.Family == "debian" {
 				return true
 			}
-			return generated.Family == image.Family && generated.Architecture == image.Architecture &&
+			identityMatches := generated.Family == image.Family && generated.Architecture == image.Architecture &&
 				generated.Series == image.Series && generated.Format == image.Format && generated.CPUProfile == image.CPUProfile &&
-				generated.Rolling == image.Rolling &&
-				generated.StandardUntil == image.StandardUntil && generated.EndOfLife == image.EndOfLife && generated.SupportPage == image.SupportPage
+				generated.Rolling == image.Rolling && generated.SupportPage == image.SupportPage
+			return identityMatches && validImageLifecycle(source, generated, image)
 		}
 	}
 	return false
+}
+
+func validImageLifecycle(source definition, expected, image Image) bool {
+	switch source.Family {
+	case "linuxmint":
+		_, err := time.Parse("2006-01", image.StandardUntil)
+		return image.LTS && image.EndOfLife == "" && image.SupportScope == "" &&
+			(err == nil || source.Series == "lmde" && image.StandardUntil == "")
+	case "alpine":
+		_, err := time.Parse(time.DateOnly, image.EndOfLife)
+		return !image.LTS && err == nil && image.StandardUntil == image.EndOfLife &&
+			(image.SupportScope == "main" || image.SupportScope == "main and community")
+	default:
+		return expected.StandardUntil == image.StandardUntil && expected.EndOfLife == image.EndOfLife
+	}
 }
 
 func (s *Service) Run(ctx context.Context, log *slog.Logger) {
@@ -221,6 +245,10 @@ func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error)
 	var discovered []Image
 	var err error
 	switch {
+	case source.Family == "linuxmint":
+		discovered, err = s.fetchMint(ctx, source)
+	case source.Family == "alpine":
+		discovered, err = s.fetchAlpine(ctx, source)
 	case source.Family == "centos":
 		discovered, err = s.fetchCentOS(ctx, source)
 	case source.Family == "opensuse":

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -97,6 +98,34 @@ func TestDownloadRejectsChecksumMismatch(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "test.iso")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("ISO with a mismatched SHA-512 was published: %v", err)
+	}
+}
+
+func TestDownloadDoesNotPublishAFileWithoutItsRequiredSignature(t *testing.T) {
+	if _, err := exec.LookPath("gpgv"); err != nil {
+		t.Skip("gpgv executable is required for publisher signature checks")
+	}
+	image := make([]byte, 20*2048)
+	copy(image[16*2048+1:], "CD001")
+	signedForDifferentISO, err := os.ReadFile("testdata/alpine-virt-3.24.4.sig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(image)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	request := Request{
+		URL: "https://mirror.example.test/test.iso", SHA256: fmt.Sprintf("%x", sha256.Sum256(image)),
+		Signature: &PublisherSignature{Fingerprint: AlpineISOSigner, OpenPGP: signedForDifferentISO},
+	}
+	_, err = testDownloader(t, dir, server).Download(t.Context(), compute.NewID(), request, func(Progress) error { return nil })
+	if !errors.Is(err, Error{Code: "iso_signature"}) {
+		t.Fatalf("a correct checksum bypassed publisher signature verification: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "test.iso")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ISO with a mismatched publisher signature was published: %v", err)
 	}
 }
 

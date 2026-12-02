@@ -18,13 +18,14 @@ import (
 )
 
 type Request struct {
-	URL          string      `json:"url"`
-	Name         string      `json:"name"`
-	SHA256       string      `json:"sha256,omitempty"`
-	SHA512       string      `json:"sha512,omitempty"`
-	MiBPerSecond int64       `json:"mibPerSecond,omitempty"`
-	Temporary    bool        `json:"temporary,omitempty"`
-	Auth         *SourceAuth `json:"auth,omitempty"`
+	URL          string              `json:"url"`
+	Name         string              `json:"name"`
+	SHA256       string              `json:"sha256,omitempty"`
+	SHA512       string              `json:"sha512,omitempty"`
+	Signature    *PublisherSignature `json:"publisherSignature,omitempty"`
+	MiBPerSecond int64               `json:"mibPerSecond,omitempty"`
+	Temporary    bool                `json:"temporary,omitempty"`
+	Auth         *SourceAuth         `json:"auth,omitempty"`
 	requireOwner bool
 }
 
@@ -80,6 +81,7 @@ func (r Request) Normalize() (Request, error) {
 	r.SHA512 = strings.ToLower(strings.TrimSpace(r.SHA512))
 	if !compute.ValidMediaName(r.Name) || ((r.SHA256 != "" || r.Temporary || r.SHA512 != "") && !ValidChecksum(r.SHA256)) ||
 		(r.SHA512 != "" && !ValidSHA512(r.SHA512)) ||
+		(r.Signature != nil && (!ValidChecksum(r.SHA256) || !r.Signature.Valid() || r.Auth != nil)) ||
 		r.MiBPerSecond < 0 || r.MiBPerSecond > 10000 {
 		return Request{}, Error{Code: "invalid_iso"}
 	}

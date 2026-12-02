@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- OS-kataloget finder de aktuelle, understøttede serier af Linux Mint, Linux Mint Debian Edition og Alpine Linux. Værten verificerer Alpines separate OpenPGP-signatur på selve ISO-filen før import, genbrug og VM-oprettelse.
 - OS-kataloget finder CentOS Stream 9 og 10, openSUSE Leap 16.0 og 16.1 samt Tumbleweed med live- og redningsmedier. Værtsagenten verificerer den signerede SHA-512 og filens SHA-256, før et Leap-medie kan genbruges eller tilsluttes en VM.
 - OS-kataloget tilføjer AlmaLinux og Rocky Linux 8, 9 og 10 med signeret SHA-256, DVD, Minimal ISO, netinstallation og supportdatoer. AlmaLinux 10 har også ISO’er til x86-64-v2.
 - OS-kataloget finder Fedora Server DVD, Server Netinstallation og Workstation Live ISO fra Fedoras officielle udgaveregister. BBHyper verificerer den valgte udgavenøgle, SHA-256 og den signerede filstørrelse før katalogvisning.

@@ -1,7 +1,9 @@
 * text=auto eol=lf
 docs/specifikation.md -text
 backend/catalog/trust/*.gpg binary
+backend/media/trust/*.gpg binary
 backend/catalog/testdata/*.sig binary
+backend/media/testdata/*.sig binary
 backend/catalog/testdata/*.sums -text
 backend/catalog/testdata/*.checksum -text
 backend/catalog/testdata/*.checksum.asc -text

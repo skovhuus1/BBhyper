@@ -179,5 +179,37 @@
     "fingerprint": "AD485664E901B867051AB15F35A2F86E29B700A4",
     "standardUntil": "2028-10",
     "supportPage": "https://get.opensuse.org/leap/16.1/"
+  },
+  {
+    "id": "linuxmint-stable",
+    "family": "linuxmint",
+    "series": "stable",
+    "base": "https://pub.linuxmint.io/",
+    "index": "https://linuxmint.com/download_all.php",
+    "signature": "sha256sum.txt.gpg",
+    "fingerprint": "27DEB15644C6B3CF3BD7D291300F846BA25BAE09",
+    "lts": true,
+    "supportPage": "https://linuxmint.com/download_all.php"
+  },
+  {
+    "id": "linuxmint-lmde",
+    "family": "linuxmint",
+    "series": "lmde",
+    "base": "https://pub.linuxmint.io/",
+    "index": "https://linuxmint.com/download_all.php",
+    "signature": "sha256sum.txt.gpg",
+    "fingerprint": "27DEB15644C6B3CF3BD7D291300F846BA25BAE09",
+    "lts": true,
+    "supportPage": "https://linuxmint.com/download_all.php"
+  },
+  {
+    "id": "alpine-stable",
+    "family": "alpine",
+    "series": "stable",
+    "base": "https://dl-cdn.alpinelinux.org/alpine/",
+    "index": "https://www.alpinelinux.org/releases/",
+    "signature": ".asc",
+    "fingerprint": "0482D84022F52DF1C4E7CD43293ACD0907D9495A",
+    "supportPage": "https://www.alpinelinux.org/releases/"
   }
 ]

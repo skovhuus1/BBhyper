@@ -45,3 +45,22 @@ func TestCatalogVMRefusesAnOlderAgentReceiptForSHA512(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogVMRefusesAnISOReceiptWithoutPublisherVerification(t *testing.T) {
+	const name = "alpine-virt.iso"
+	digest := strings.Repeat("a", 64)
+	signature := media.PublisherSignature{Fingerprint: media.AlpineISOSigner}
+	request, err := json.Marshal(CatalogVMRequest{
+		Installation: ISOPublicRequest{Name: name, SHA256: digest, Signature: &signature},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, signer := range []string{"", strings.Repeat("A", 40)} {
+		file := media.Result{Name: name, SHA256: digest, Policy: media.Permanent, Verified: true, Signer: signer}
+		job := Job{Request: request, InstallationMedia: &file}
+		if _, err := (&Service{}).createVMWithMedia(t.Context(), job, ""); !errors.Is(err, agent.ErrProtocol) {
+			t.Fatalf("receipt without the requested ISO publisher reached provisioning: %v", err)
+		}
+	}
+}

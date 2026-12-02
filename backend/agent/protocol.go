@@ -22,37 +22,38 @@ type Runtime struct {
 }
 
 type Capabilities struct {
-	BootUpdates          bool                `json:"bootUpdates,omitempty"`
-	BootReboot           bool                `json:"bootReboot,omitempty"`
-	VMFinishInstallation bool                `json:"vmFinishInstallation,omitempty"`
-	UbuntuAutoinstall    bool                `json:"ubuntuAutoinstall,omitempty"`
-	CatalogVM            bool                `json:"catalogVM,omitempty"`
-	ISOImport            bool                `json:"isoImport,omitempty"`
-	ISOUpload            bool                `json:"isoUpload,omitempty"`
-	ISOURL               bool                `json:"isoUrl,omitempty"`
-	ISOSHA512            bool                `json:"isoSha512,omitempty"`
-	ISODelete            bool                `json:"isoDelete,omitempty"`
-	ISOLibrary           bool                `json:"isoLibrary,omitempty"`
-	ISOShared            bool                `json:"isoShared,omitempty"`
-	ISOPeer              bool                `json:"isoPeer,omitempty"`
-	VMCreate             bool                `json:"vmCreate,omitempty"`
-	VMPower              bool                `json:"vmPower,omitempty"`
-	VMEdit               bool                `json:"vmEdit,omitempty"`
-	VMDiskResize         bool                `json:"vmDiskResize,omitempty"`
-	VMDiskLimits         bool                `json:"vmDiskLimits,omitempty"`
-	VMDelete             bool                `json:"vmDelete,omitempty"`
-	PortGroups           []network.PortGroup `json:"portGroups,omitempty"`
-	PortGroupManagement  bool                `json:"portGroupManagement,omitempty"`
-	PortGroupLifecycle   bool                `json:"portGroupLifecycle,omitempty"`
-	VXLANManagement      bool                `json:"vxlanManagement,omitempty"`
-	VXLANMonitoring      bool                `json:"vxlanMonitoring,omitempty"`
-	ISOMedia             []string            `json:"isoMedia,omitempty"`
-	KVMDevice            bool                `json:"kvmDevice"`
-	QEMU                 Runtime             `json:"qemu"`
-	LXC                  Runtime             `json:"lxc"`
-	ContainerManagement  bool                `json:"containerManagement,omitempty"`
-	ContainerTemplates   []string            `json:"containerTemplates,omitempty"`
-	Storage              Runtime             `json:"storage"`
+	BootUpdates           bool                `json:"bootUpdates,omitempty"`
+	BootReboot            bool                `json:"bootReboot,omitempty"`
+	VMFinishInstallation  bool                `json:"vmFinishInstallation,omitempty"`
+	UbuntuAutoinstall     bool                `json:"ubuntuAutoinstall,omitempty"`
+	CatalogVM             bool                `json:"catalogVM,omitempty"`
+	ISOImport             bool                `json:"isoImport,omitempty"`
+	ISOUpload             bool                `json:"isoUpload,omitempty"`
+	ISOURL                bool                `json:"isoUrl,omitempty"`
+	ISOSHA512             bool                `json:"isoSha512,omitempty"`
+	ISOPublisherSignature bool                `json:"isoPublisherSignature,omitempty"`
+	ISODelete             bool                `json:"isoDelete,omitempty"`
+	ISOLibrary            bool                `json:"isoLibrary,omitempty"`
+	ISOShared             bool                `json:"isoShared,omitempty"`
+	ISOPeer               bool                `json:"isoPeer,omitempty"`
+	VMCreate              bool                `json:"vmCreate,omitempty"`
+	VMPower               bool                `json:"vmPower,omitempty"`
+	VMEdit                bool                `json:"vmEdit,omitempty"`
+	VMDiskResize          bool                `json:"vmDiskResize,omitempty"`
+	VMDiskLimits          bool                `json:"vmDiskLimits,omitempty"`
+	VMDelete              bool                `json:"vmDelete,omitempty"`
+	PortGroups            []network.PortGroup `json:"portGroups,omitempty"`
+	PortGroupManagement   bool                `json:"portGroupManagement,omitempty"`
+	PortGroupLifecycle    bool                `json:"portGroupLifecycle,omitempty"`
+	VXLANManagement       bool                `json:"vxlanManagement,omitempty"`
+	VXLANMonitoring       bool                `json:"vxlanMonitoring,omitempty"`
+	ISOMedia              []string            `json:"isoMedia,omitempty"`
+	KVMDevice             bool                `json:"kvmDevice"`
+	QEMU                  Runtime             `json:"qemu"`
+	LXC                   Runtime             `json:"lxc"`
+	ContainerManagement   bool                `json:"containerManagement,omitempty"`
+	ContainerTemplates    []string            `json:"containerTemplates,omitempty"`
+	Storage               Runtime             `json:"storage"`
 }
 
 type Resource struct {
@@ -157,7 +158,7 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.CatalogVM && (!s.Capabilities.VMCreate || !s.Capabilities.ISOImport) {
 		return ErrProtocol
 	}
-	if (s.Capabilities.ISOUpload || s.Capabilities.ISOURL || s.Capabilities.ISOSHA512) && !s.Capabilities.ISOImport {
+	if (s.Capabilities.ISOUpload || s.Capabilities.ISOURL || s.Capabilities.ISOSHA512 || s.Capabilities.ISOPublisherSignature) && !s.Capabilities.ISOImport {
 		return ErrProtocol
 	}
 	if s.Capabilities.ISODelete && (!s.Capabilities.ISOLibrary || !s.Capabilities.ISOImport) {

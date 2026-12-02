@@ -55,28 +55,31 @@ type Resources struct {
 }
 
 type Image struct {
-	ID            string    `json:"id"`
-	SourceID      string    `json:"sourceId"`
-	Product       string    `json:"product"`
-	Family        string    `json:"family"`
-	Series        string    `json:"series"`
-	Version       string    `json:"version"`
-	Architecture  string    `json:"architecture"`
-	CPUProfile    string    `json:"cpuProfile,omitempty"`
-	Filename      string    `json:"filename"`
-	URL           string    `json:"url"`
-	SHA256        string    `json:"sha256"`
-	SHA512        string    `json:"sha512,omitempty"`
-	Signer        string    `json:"signer"`
-	Bytes         int64     `json:"bytes,omitempty"`
-	LTS           bool      `json:"lts"`
-	StandardUntil string    `json:"standardUntil"`
-	EndOfLife     string    `json:"endOfLife,omitempty"`
-	SupportPage   string    `json:"supportPage"`
-	Unattended    string    `json:"unattended,omitempty"`
-	Format        string    `json:"format,omitempty"`
-	Rolling       bool      `json:"rolling,omitempty"`
-	Resources     Resources `json:"resources"`
+	ID              string                    `json:"id"`
+	SourceID        string                    `json:"sourceId"`
+	Product         string                    `json:"product"`
+	Family          string                    `json:"family"`
+	Series          string                    `json:"series"`
+	Version         string                    `json:"version"`
+	Architecture    string                    `json:"architecture"`
+	CPUProfile      string                    `json:"cpuProfile,omitempty"`
+	Filename        string                    `json:"filename"`
+	URL             string                    `json:"url"`
+	SHA256          string                    `json:"sha256"`
+	SHA512          string                    `json:"sha512,omitempty"`
+	Signer          string                    `json:"signer"`
+	Signature       *media.PublisherSignature `json:"publisherSignature,omitempty"`
+	SignatureOnHost bool                      `json:"signatureOnHost,omitempty"`
+	Bytes           int64                     `json:"bytes,omitempty"`
+	LTS             bool                      `json:"lts"`
+	StandardUntil   string                    `json:"standardUntil"`
+	EndOfLife       string                    `json:"endOfLife,omitempty"`
+	SupportPage     string                    `json:"supportPage"`
+	SupportScope    string                    `json:"supportScope,omitempty"`
+	Unattended      string                    `json:"unattended,omitempty"`
+	Format          string                    `json:"format,omitempty"`
+	Rolling         bool                      `json:"rolling,omitempty"`
+	Resources       Resources                 `json:"resources"`
 }
 
 const (
@@ -106,6 +109,16 @@ func sourceDefinitions() ([]definition, error) {
 		}
 		seen[source.ID] = true
 		switch source.Family {
+		case "linuxmint":
+			if err := validateMintSource(source); err != nil {
+				return nil, err
+			}
+			continue
+		case "alpine":
+			if err := validateAlpineSource(source); err != nil {
+				return nil, err
+			}
+			continue
 		case "centos":
 			if err := validateCentOSSource(source); err != nil {
 				return nil, err
@@ -203,6 +216,9 @@ func (i Image) catalogID() string {
 	if i.SHA512 != "" {
 		digest += "\n" + i.SHA512
 	}
+	if i.Signature != nil {
+		digest += fmt.Sprintf("\n%x", sha256.Sum256(i.Signature.OpenPGP))
+	}
 	return imageID(i.SourceID, i.Filename, digest)
 }
 
@@ -215,6 +231,10 @@ func signingKey(source definition) string {
 
 func identify(source definition, filename string) (Image, bool) {
 	switch source.Family {
+	case "linuxmint":
+		return mintImage(source, filename)
+	case "alpine":
+		return alpineImage(source, filename)
 	case "centos":
 		return centOSImage(source, filename)
 	case "opensuse":

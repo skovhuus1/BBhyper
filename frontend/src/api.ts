@@ -32,6 +32,7 @@ export interface Host {
     isoImport?: boolean;
     isoUrl?: boolean;
     isoSha512?: boolean;
+    isoPublisherSignature?: boolean;
     isoDelete?: boolean;
     isoUpload?: boolean;
     catalogVM?: boolean;
@@ -260,7 +261,7 @@ export interface ISORequest {
   sha256?: string;
   sha512?: string;
   temporary?: boolean;
-  catalog?: { id: string; product: string; version: string; signer: string };
+  catalog?: { id: string; product: string; version: string; signer: string; signatureOnHost?: boolean };
 }
 
 export interface ISOResult {
@@ -268,6 +269,7 @@ export interface ISOResult {
   bytes: number;
   sha256: string;
   sha512?: string;
+  signer?: string;
   verified: boolean;
   reused: boolean;
   policy?: "TEMPORARY" | "PERMANENT";
@@ -381,14 +383,17 @@ export interface CatalogImage {
   sha256: string;
   sha512?: string;
   signer: string;
+  signatureOnHost?: boolean;
   bytes?: number;
   lts: boolean;
   standardUntil: string;
   endOfLife?: string;
   cpuProfile?: string;
-  format?: "dvd" | "netinst" | "live" | "minimal" | "offline" | "gnome-live" | "kde-live" | "xfce-live" | "rescue";
+  format?: "dvd" | "netinst" | "live" | "minimal" | "offline" | "gnome-live" | "kde-live" | "xfce-live" | "rescue" |
+    "cinnamon" | "cinnamon-edge" | "mate" | "xfce" | "standard" | "extended" | "virt" | "xen";
   rolling?: boolean;
   supportPage: string;
+  supportScope?: "main" | "main and community";
   unattended?: string;
   resources: { vcpus: number; memoryMiB: number; diskGiB: number };
 }

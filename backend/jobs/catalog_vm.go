@@ -39,7 +39,7 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 	vm.Name = strings.TrimSpace(vm.Name)
 	if !agent.ValidID(host) || vm.ISO != "" || vm.ExternalISO != (compute.ExternalISO{}) || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
 		vm.UbuntuProfile != nil || vm.Definition(id).Validate() != nil ||
-		(iso.Catalog == nil && (iso.Temporary || profile != nil)) ||
+		(iso.Catalog == nil && (iso.Temporary || profile != nil || iso.Signature != nil)) ||
 		(iso.Catalog != nil && (!media.ValidChecksum(iso.SHA256) || iso.Auth != nil)) {
 		return Job{}, ErrInvalid
 	}
@@ -69,10 +69,8 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 				return err
 			}
 		}
-		if iso.SHA512 != "" {
-			if err := requireISOSHA512(ctx, tx, actor.OrganizationID, host); err != nil {
-				return err
-			}
+		if err := requireISOVerification(ctx, tx, actor.OrganizationID, host, iso.SHA512 != "", iso.Signature != nil); err != nil {
+			return err
 		}
 		if err := LockMediaSubmissions(ctx, tx, host); err != nil {
 			return err
@@ -134,6 +132,7 @@ func (s *Service) createVMWithMedia(ctx context.Context, job Job, lease string) 
 		verified = &result
 	}
 	if verified.Name != request.Installation.Name || !verified.MatchesChecksums(request.Installation.SHA256, request.Installation.SHA512) ||
+		!verified.MatchesPublisher(request.Installation.Signature) ||
 		(request.Peer != nil && (!verified.Verified || verified.Policy == media.Temporary && verified.CacheID == "")) ||
 		(verified.Policy != media.Permanent && verified.Policy != media.Temporary) ||
 		(!request.Installation.Temporary && verified.Policy != media.Permanent) ||

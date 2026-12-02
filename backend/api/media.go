@@ -259,8 +259,9 @@ func (s *Server) submitCatalogISOs(w http.ResponseWriter, r *http.Request) {
 
 func catalogISO(id string, image catalog.Image, rate int64, temporary bool) jobs.ISOInput {
 	return jobs.ISOInput{
-		ID: id, Request: media.Request{URL: image.URL, Name: image.Filename, SHA256: image.SHA256, SHA512: image.SHA512, MiBPerSecond: rate, Temporary: temporary},
-		Catalog: &jobs.CatalogOrigin{ID: image.ID, Product: image.Product, Version: image.Version, Signer: image.Signer},
+		ID: id, Request: media.Request{URL: image.URL, Name: image.Filename, SHA256: image.SHA256, SHA512: image.SHA512,
+			Signature: image.Signature, MiBPerSecond: rate, Temporary: temporary},
+		Catalog: &jobs.CatalogOrigin{ID: image.ID, Product: image.Product, Version: image.Version, Signer: image.Signer, SignatureOnHost: image.SignatureOnHost},
 	}
 }
 
@@ -288,6 +289,8 @@ func replyISOInputError(w http.ResponseWriter, err media.Error) {
 		writeError(w, http.StatusConflict, err.Code, "The host does not support this URL import.")
 	case "iso_sha512_unavailable":
 		writeError(w, http.StatusConflict, err.Code, "The host does not support SHA-512 ISO verification.")
+	case "iso_signature_unavailable":
+		writeError(w, http.StatusConflict, err.Code, "The host does not support publisher signature verification.")
 	case "invalid_iso_auth":
 		writeError(w, http.StatusBadRequest, err.Code, "Check the ISO source credentials.")
 	default:

@@ -137,6 +137,9 @@ if args.expect_local_node:
             assert re.fullmatch(r"[A-F0-9]{40}", image["signer"])
         if image["family"] == "opensuse" and not image.get("rolling"):
             assert re.fullmatch(r"[a-f0-9]{128}", image["sha512"])
+        if image["family"] == "alpine":
+            assert image["signatureOnHost"] and image["signer"] == configured["fingerprint"]
+            assert "publisherSignature" not in image
     unknown, _ = request("/api/v1/hosts/" + node["id"] + "/isos/catalog", 404, csrf=session["csrfToken"],
                          body={"items": [{"id": str(uuid.uuid4()), "imageId": "0"*64}]})
     assert unknown["code"] == "catalog_image_missing"

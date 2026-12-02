@@ -97,6 +97,10 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.ISOUpload = result.Capabilities.ISOImport
 	result.Capabilities.ISOURL = result.Capabilities.ISOImport
 	result.Capabilities.ISOSHA512 = result.Capabilities.ISOImport
+	if result.Capabilities.ISOImport {
+		_, verifierErr := exec.LookPath("gpgv")
+		result.Capabilities.ISOPublisherSignature = verifierErr == nil
+	}
 	result.Capabilities.ISODelete = result.Capabilities.ISOImport && result.Capabilities.ISOLibrary
 	result.Capabilities.CatalogVM = result.Capabilities.VMCreate && result.Capabilities.ISOImport
 	if qemu.runtime.Available {

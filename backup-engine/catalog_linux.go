@@ -190,6 +190,7 @@ func listManagedRepositories(ctx context.Context, registry *Repository) ([]Repos
 		return nil, err
 	}
 	result := make([]RepositorySummary, 0)
+entries:
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -202,17 +203,21 @@ func listManagedRepositories(ctx context.Context, registry *Repository) ([]Repos
 			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "sftp", Available: true, FormatVersion: Version})
 			continue
 		}
-		if id, ok := strings.CutSuffix(entry.Name(), nfsProfileSuffix); ok && ValidID(id) {
-			profile, err := loadNFSProfile(registry.root, id)
+		for _, kind := range mountedRepositoryKinds {
+			id, ok := strings.CutSuffix(entry.Name(), kind.suffix())
+			if !ok || !ValidID(id) {
+				continue
+			}
+			profile, err := loadMountedProfile(registry.root, id, kind)
 			if err != nil {
 				return nil, err
 			}
-			item := RepositorySummary{ID: id, Name: profile.Name, Kind: "nfs"}
+			item := RepositorySummary{ID: id, Name: profile.Name, Kind: string(kind)}
 			if profile.checkMount(0) == nil {
 				item.Available, item.FormatVersion = true, Version
 			}
 			result = append(result, item)
-			continue
+			continue entries
 		}
 		id, ok := strings.CutSuffix(entry.Name(), ".json")
 		if !ok || !ValidID(id) {

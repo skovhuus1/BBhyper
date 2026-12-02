@@ -53,7 +53,7 @@ func backupCopyError(err error) string {
 		return "backup_sftp_host_key"
 	case errors.Is(err, backup.ErrSFTPStorage):
 		return "backup_sftp_capabilities"
-	case errors.Is(err, backup.ErrSFTPRepository), errors.Is(err, backup.ErrNFSMount):
+	case errors.Is(err, backup.ErrSFTPRepository), errors.Is(err, backup.ErrBackupMount):
 		return "backup_repository_unavailable"
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"

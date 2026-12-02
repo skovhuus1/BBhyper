@@ -80,7 +80,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	authentication, err := auth.New(db, "", key)
 	must(err)
 	agentID, repositoryID := compute.NewID(), compute.NewID()
-	copyRepositoryID, sftpRepositoryID := compute.NewID(), compute.NewID()
+	copyRepositoryID, sftpRepositoryID, nfsRepositoryID := compute.NewID(), compute.NewID(), compute.NewID()
 	vmID, runningVMID := compute.NewID(), compute.NewID()
 	vmRevision := strings.Repeat("d", 64)
 	pointID := compute.NewID()
@@ -205,8 +205,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			if query.RepositoryID == "" {
 				return backup.Catalog{Repositories: []backup.RepositorySummary{
 					{ID: repositoryID, Name: "Local repository"},
-					{ID: copyRepositoryID, Name: "NFS copy", Kind: "nfs", FormatVersion: backup.Version, Available: true},
+					{ID: copyRepositoryID, Name: "SMB copy", Kind: "smb", FormatVersion: backup.Version, Available: true},
 					{ID: sftpRepositoryID, Name: "SFTP copy", Kind: "sftp", FormatVersion: backup.Version, Available: true},
+					{ID: nfsRepositoryID, Name: "NFS copy", Kind: "nfs", FormatVersion: backup.Version, Available: true},
 				}}, nil
 			}
 			if query.RepositoryID == repositoryID && query.Offset == 25 && query.Limit == 25 {
@@ -267,9 +268,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	var catalog backup.Catalog
 	must(json.Unmarshal(read(catalogURL, backupSession, http.StatusOK), &catalog))
-	if len(catalog.Repositories) != 3 || catalog.Repositories[0].ID != repositoryID ||
-		catalog.Repositories[1].ID != copyRepositoryID || catalog.Repositories[1].Kind != "nfs" ||
-		catalog.Repositories[2].ID != sftpRepositoryID || catalog.Repositories[2].Kind != "sftp" {
+	if len(catalog.Repositories) != 4 || catalog.Repositories[0].ID != repositoryID ||
+		catalog.Repositories[1].ID != copyRepositoryID || catalog.Repositories[1].Kind != "smb" ||
+		catalog.Repositories[2].ID != sftpRepositoryID || catalog.Repositories[2].Kind != "sftp" ||
+		catalog.Repositories[3].ID != nfsRepositoryID || catalog.Repositories[3].Kind != "nfs" {
 		t.Fatalf("backup admin could not read the node catalog: %+v", catalog)
 	}
 	read(catalogURL+"/"+repositoryID+"/points?offset=25", backupSession, http.StatusOK)

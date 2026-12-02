@@ -20,7 +20,7 @@ type offsiteRepository interface {
 }
 
 func checkRepositoryIDAvailable(root *os.Root, id, ownSuffix string) error {
-	for _, suffix := range []string{".json", sftpProfileSuffix, nfsProfileSuffix} {
+	for _, suffix := range []string{".json", sftpProfileSuffix, mountedNFS.suffix(), mountedSMB.suffix()} {
 		if suffix == ownSuffix {
 			continue
 		}
@@ -46,8 +46,12 @@ func IsManagedOffsiteRepository(id string) bool {
 	if _, err := loadSFTPProfile(root, id); err == nil {
 		return true
 	}
-	_, err = loadNFSProfile(root, id)
-	return err == nil
+	for _, kind := range mountedRepositoryKinds {
+		if _, err := loadMountedProfile(root, id, kind); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func openManagedOffsiteRepository(ctx context.Context, root *os.Root, id string) (offsiteRepository, error) {
@@ -58,11 +62,17 @@ func openManagedOffsiteRepository(ctx context.Context, root *os.Root, id string)
 		}
 		return connectSFTPRepository(ctx, sftp)
 	}
-	nfs, err := loadNFSProfile(root, id)
-	if err != nil {
-		return nil, err
+	for _, kind := range mountedRepositoryKinds {
+		profile, err := loadMountedProfile(root, id, kind)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return openMountedRepository(ctx, profile)
 	}
-	return openNFSRepository(ctx, nfs)
+	return nil, os.ErrNotExist
 }
 
 func offsiteObjectName(pointID string) string { return pointID + ".bbh.age" }

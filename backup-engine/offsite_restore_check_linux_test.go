@@ -43,51 +43,72 @@ func TestNativeSFTPRestoreCheck(t *testing.T) {
 }
 
 func TestNativeNFSRestoreCheck(t *testing.T) {
-	mount, source := os.Getenv("BBHYPER_TEST_NFS_MOUNT"), os.Getenv("BBHYPER_TEST_NFS_SOURCE")
+	testNativeMountedRestoreCheck(t, mountedRepositoryProfile{
+		kind: mountedNFS, MountPath: os.Getenv("BBHYPER_TEST_NFS_MOUNT"), Source: os.Getenv("BBHYPER_TEST_NFS_SOURCE"),
+		Version: "4.2", Security: "sys",
+	})
+}
+
+func TestNativeSMBRestoreCheck(t *testing.T) {
+	testNativeMountedRestoreCheck(t, mountedRepositoryProfile{
+		kind: mountedSMB, MountPath: os.Getenv("BBHYPER_TEST_SMB_MOUNT"), Source: os.Getenv("BBHYPER_TEST_SMB_SOURCE"),
+		Version: "3.1.1", Security: "ntlmssp", Subdirectory: "bbhyper",
+	})
+}
+
+func testNativeMountedRestoreCheck(t *testing.T, profile mountedRepositoryProfile) {
+	t.Helper()
 	guest, binary := os.Getenv("BBHYPER_TEST_RESTORE_GUEST"), os.Getenv("BBHYPER_TEST_BACKUP_COMPUTE")
-	if mount == "" || source == "" || guest == "" || binary == "" || os.Geteuid() != 0 {
-		t.Skip("requires a disposable BBHyper KVM node and a dedicated, empty NFS 4.2 test mount")
+	if profile.MountPath == "" || profile.Source == "" || guest == "" || binary == "" || os.Geteuid() != 0 {
+		t.Skip("requires a disposable BBHyper KVM node and a dedicated, empty backup test mount")
 	}
-	if _, err := os.Stat(filepath.Join(mount, nfsRepositoryMarker)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("use a dedicated empty NFS test export: %v", err)
+	path := filepath.Join(profile.MountPath, profile.Subdirectory)
+	marker := filepath.Join(path, profile.kind.marker())
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("use a dedicated empty test directory: %v", err)
 	}
 	testNativeOffsiteRestoreCheck(t, guest, binary, func(ctx context.Context, work, id, key string) string {
 		t.Helper()
-		profile := nfsRepositoryProfile{ID: id, Name: "NFS check fixture",
-			MountPath: mount, Source: source, Version: "4.2", Security: "sys", IdentityFile: key}
-		config := filepath.Join(work, "nfs.json")
+		profile.ID, profile.Name, profile.IdentityFile = id, "Mounted check fixture", key
+		protocol := string(profile.kind)
+		config := filepath.Join(work, "mount.json")
 		raw, err := json.Marshal(profile)
 		requireOffsiteTest(t, err)
 		requireOffsiteTest(t, os.WriteFile(config, raw, 0600))
-		for _, command := range []string{"nfs-test", "nfs-register", "nfs-register"} {
-			out := runOffsiteTestCommand(t, ctx, binary, "backup", command, "--file", config)
-			var result NFSRepositoryTest
+		for _, operation := range []string{"test", "register", "register"} {
+			out := runOffsiteTestCommand(t, ctx, binary, "backup", protocol+"-"+operation, "--file", config)
+			var result MountedRepositoryTest
 			requireOffsiteTest(t, json.Unmarshal(out, &result))
 			if result.CapacityBytes == 0 || result.FreeBytes > result.CapacityBytes {
-				t.Fatalf("invalid NFS capacity for %s: %+v", command, result)
+				t.Fatalf("invalid %s capacity for %s: %+v", protocol, operation, result)
 			}
 		}
 		t.Cleanup(func() {
-			_ = os.Remove(filepath.Join(ManagedRepositoriesDir, id+nfsProfileSuffix))
-			_ = os.Remove(filepath.Join(mount, nfsRepositoryMarker))
+			_ = os.Remove(filepath.Join(ManagedRepositoriesDir, id+profile.kind.suffix()))
+			_ = os.Remove(marker)
 		})
+		if profile.Subdirectory != "" {
+			if _, err := os.Stat(filepath.Join(profile.MountPath, profile.kind.marker())); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("registration wrote to the share root: %v", err)
+			}
+		}
 		catalog, err := ReadManagedCatalog(ctx, CatalogQuery{})
 		requireOffsiteTest(t, err)
 		if !catalog.Valid(CatalogQuery{}) {
-			t.Fatalf("registered NFS invalidates the catalog: %+v", catalog)
+			t.Fatalf("registered %s invalidates the catalog: %+v", protocol, catalog)
 		}
 		for _, item := range catalog.Repositories {
-			if item.ID == id && item.Kind == "nfs" && item.Available {
-				return mount
+			if item.ID == id && item.Kind == protocol && item.Available {
+				return path
 			}
 		}
-		t.Fatalf("mounted NFS repository unavailable in catalog: %+v", catalog)
+		t.Fatalf("mounted %s repository unavailable in catalog: %+v", protocol, catalog)
 		return ""
 	})
 }
 
 func TestNFSMountIdentity(t *testing.T) {
-	profile := nfsRepositoryProfile{MountPath: "/mnt/backup share", Source: "backup:/recovery share", Version: "4.2", Security: "krb5p"}
+	profile := mountedRepositoryProfile{kind: mountedNFS, MountPath: "/mnt/backup share", Source: "backup:/recovery share", Version: "4.2", Security: "krb5p"}
 	mount := `19 30 0:44 / /mnt/backup\040share rw,nosuid,nodev,noexec,relatime shared:2 - nfs4 backup:/recovery\040share rw,vers=4.2,hard,sec=krb5p`
 	requireOffsiteTest(t, profile.matchMount(strings.NewReader(mount), 19))
 	for _, invalid := range []string{
@@ -98,8 +119,34 @@ func TestNFSMountIdentity(t *testing.T) {
 		strings.Replace(mount, "sec=krb5p", "sec=sys", 1),
 		strings.Join([]string{mount, mount}, "\n"),
 	} {
-		if err := profile.matchMount(strings.NewReader(invalid), 19); !errors.Is(err, ErrNFSMount) {
+		if err := profile.matchMount(strings.NewReader(invalid), 19); !errors.Is(err, ErrBackupMount) {
 			t.Fatalf("accepted a different mount: %s (%v)", invalid, err)
+		}
+	}
+}
+
+func TestSMBMountIdentity(t *testing.T) {
+	profile := mountedRepositoryProfile{kind: mountedSMB, MountPath: "/mnt/backup", Source: "//backup/share", Version: "3.1.1",
+		Security: "ntlmssp", Subdirectory: "bbhyper"}
+	mount := `19 30 0:44 / /mnt/backup rw,nosuid,nodev,noexec,relatime - cifs //backup/share rw,vers=3.1.1,sec=ntlmssp,nodfs,cache=strict,seal`
+	requireOffsiteTest(t, profile.matchMount(strings.NewReader(mount), 19))
+	unsealed := strings.TrimSuffix(mount, ",seal")
+	for _, invalid := range []string{
+		unsealed,
+		strings.Replace(mount, "//backup/share", "//backup/other", 1),
+		strings.Replace(mount, "vers=3.1.1", "vers=2.1", 1),
+		strings.Replace(mount, "cache=strict", "cache=loose", 1),
+		strings.Replace(mount, ",nodfs", "", 1), mount + ",nostrictsync",
+	} {
+		if err := profile.matchMount(strings.NewReader(invalid), 19); !errors.Is(err, ErrBackupMount) {
+			t.Fatalf("accepted a different SMB mount: %s (%v)", invalid, err)
+		}
+	}
+	profile.AllowUnencryptedTransport = true
+	requireOffsiteTest(t, profile.matchMount(strings.NewReader(unsealed), 19))
+	for _, invalid := range []string{"..", "repo/..", "repo/.. ", "repo/../other", "repo\\other", "repo/alternate:stream", "/repo"} {
+		if validSMBPath(invalid) {
+			t.Fatalf("accepted a non-repository subdirectory: %q", invalid)
 		}
 	}
 }

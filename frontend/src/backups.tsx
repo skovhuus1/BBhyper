@@ -7,7 +7,7 @@ type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
   remoteRestoreCheckAvailable: boolean; copyAvailable: boolean;
 };
-type OffsiteKind = "sftp" | "nfs";
+type OffsiteKind = "sftp" | "nfs" | "smb";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; readable: boolean };
 type Report = {
@@ -111,7 +111,8 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
                 item.name}</th>
               <td><span className="status" data-state={item.available ? "available" : "unavailable"}>
                 {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" ? t("Registreret SFTP", "Registered SFTP") :
-                  item.kind === "nfs" ? t("Monteret NFS", "Mounted NFS") : t("Tilgængeligt", "Available")}</span></td>
+                  item.kind ? t(`Monteret ${item.kind.toUpperCase()}`, `Mounted ${item.kind.toUpperCase()}`) :
+                    t("Tilgængeligt", "Available")}</span></td>
               <td>{size(!item.kind && item.capacityBytes !== undefined ? item.freeBytes ?? 0 : undefined)}</td>
               <td>{size(item.kind ? undefined : item.capacityBytes)}</td>
             </tr>)}</tbody>

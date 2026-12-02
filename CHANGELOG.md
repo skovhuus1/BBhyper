@@ -17,6 +17,7 @@
 - BBHyper kan gemme krypterede backupkopier på et registreret SFTP-mål og hente dem tilbage til lokal gendannelse. Overførslen kontrollerer serverens SSH-fingeraftryk og bruger en separat age-gendannelsesnøgle.
 - Backupplaner og webpanelet kan starte en isoleret gendannelsestest fra en krypteret SFTP-kopi. Værten henter og verificerer punktet, starter testgæsten og fjerner midlertidige data efter testen.
 - Krypterede backupkopier kan gemmes på registrerede NFSv4.1- og NFSv4.2-eksporter fra webpanelet eller en backupplan. Værtskonsollen tester eksporten før registrering. Et punkt kan hentes til lokal gendannelse eller bruges til en isoleret gendannelsestest.
+- Registrerede SMB3-shares kan bruges til krypteret kopiering, lokal hentning og isoleret gendannelsestest. Værtskonsollen afprøver monteringen og den valgte undermappe, og webpanelet gør målet tilgængeligt for backupplaner.
 
 ## 0.1.0-dev.86
 

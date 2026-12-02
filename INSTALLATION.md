@@ -686,6 +686,45 @@ sudo "$compute" backup copy --source-id "$nfs_repo_id" --destination-id "$local_
 
 En monteret NFS-eksport kan stå som klar i kataloget, selv om serveren efterfølgende mister forbindelsen. En aktiv operation på en `hard`-montering kan afvente serveren. Hvis selve monteringen mangler eller er ændret, afviser BBHyper operationen. [Linux NFS-montering](https://man7.org/linux/man-pages/man5/nfs.5.html)
 
+### Registrér SMB som backupmål
+
+Brug et SMB3-share med plads til backup og serverunderstøttelse af hardlinks og synkronisering. Opret den ønskede mappe på serveren, og giv backupkontoen læse- og skriveadgang til den. Værten skal have `mount.cifs` fra pakken `cifs-utils`, som følger med nye BBHyper-installationer. Eksemplet viser NTLMSSP og krypteret SMB-transport. Gem bruger, adgangskode og eventuelt domæne eller arbejdsgruppe i `/root/bbhyper-smb.credentials` som en root-ejet fil med rettighed `0600`. Formatet er `username=...`, `password=...` og eventuelt `domain=...` på hver sin linje.
+
+```bash
+compute=/usr/lib/bbhyper/bbhyper-compute
+sudo install -d -m 0700 /mnt/bbhyper-smb
+sudo mount -t cifs //nas.example.net/backup /mnt/bbhyper-smb \
+  -o credentials=/root/bbhyper-smb.credentials,vers=3.1.1,sec=ntlmssp,seal,nodfs,nosuid,nodev,noexec,cache=strict,strictsync,uid=0,gid=0,file_mode=0600,dir_mode=0700
+sudo "$compute" backup offsite-keygen --file /root/bbhyper-smb.age-key
+```
+
+Opret en root-ejet profil med rettighed `0600` i `/root/bbhyper-smb.json`. Brug kilde, version og sikkerhedstype fra monteringen. Vælg et nyt UUID, og behold det sammen med gendannelsesnøglen til brug på en recovery-node. Angiv `subdirectory` relativt til sharets rod, eller udelad feltet for at bruge roden. SMB 3.1.1 er anbefalet. BBHyper accepterer også SMB 3.0 og 3.02, når serveren og monteringen tilbyder samme version. Vælg kun `allowUnencryptedTransport: true` i profilen, hvis netværket er betroet, og serveren kræver en montering uden `seal`. Backupfilerne krypteres stadig med age.
+
+```json
+{
+  "id": "6525d87d-a72f-4df6-b0a1-2df6dfb5d512",
+  "name": "Ekstern SMB-backup",
+  "mountPath": "/mnt/bbhyper-smb",
+  "source": "//nas.example.net/backup",
+  "version": "3.1.1",
+  "security": "ntlmssp",
+  "subdirectory": "bbhyper",
+  "identityFile": "/root/bbhyper-smb.age-key"
+}
+```
+
+```bash
+sudo "$compute" backup smb-test --file /root/bbhyper-smb.json
+sudo "$compute" backup smb-register --file /root/bbhyper-smb.json
+```
+
+Registreringen tester læsning, skrivning og publicering uden overskrivning. Den viser samlet og ledig kapacitet. Gendan monteringen efter genstart med samme indstillinger. Vælg derefter målet i **Backup og gendannelse** eller i en backupplan. Gem punkt-id og manifestets SHA-256 til senere hentning eller gendannelsestest. Fra værtskonsollen kan du hente punktet til et registreret lokalt mål, hvis management er utilgængeligt.
+
+```bash
+sudo "$compute" backup copy --source-id "$smb_repo_id" --destination-id "$local_repo_id" \
+  --id "$point_id" --expect-manifest "$manifest_sha256"
+```
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

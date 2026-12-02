@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"virtualization-platform/backup-engine"
@@ -16,14 +17,14 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|copy|offsite-keygen|sftp-register|sftp-fetch|nfs-test|nfs-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|copy|offsite-keygen|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
 	}
 	command := args[0]
 	switch command {
-	case "offsite-keygen", "sftp-keygen", "sftp-register", "nfs-test", "nfs-register":
+	case "offsite-keygen", "sftp-keygen", "sftp-register", "nfs-test", "nfs-register", "smb-test", "smb-register":
 		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 		filename := flags.String("file", "", "Absolute path to the recovery key or private repository configuration")
 		if err := flags.Parse(args[1:]); err != nil {
@@ -35,8 +36,9 @@ func runBackup(ctx context.Context, args []string) error {
 		switch command {
 		case "sftp-register":
 			return backup.RegisterManagedSFTPRepository(ctx, *filename)
-		case "nfs-test", "nfs-register":
-			result, err := backup.ConfigureManagedNFSRepository(ctx, *filename, command == "nfs-register")
+		case "nfs-test", "nfs-register", "smb-test", "smb-register":
+			protocol, operation, _ := strings.Cut(command, "-")
+			result, err := backup.ConfigureManagedMountedRepository(ctx, protocol, *filename, operation == "register")
 			if err != nil {
 				return err
 			}

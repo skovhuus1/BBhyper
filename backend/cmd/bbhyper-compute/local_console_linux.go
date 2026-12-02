@@ -33,7 +33,11 @@ func runLocalConsole(ctx context.Context) error {
 	}()
 
 	cmdline, _ := os.ReadFile("/proc/cmdline")
-	screen := consoleScreen{live: strings.Contains(" "+strings.TrimSpace(string(cmdline))+" ", " boot=live ")}
+	screen := consoleScreen{
+		live:         strings.Contains(" "+strings.TrimSpace(string(cmdline))+" ", " boot=live "),
+		language:     readConsoleLanguage(consoleLanguagePath, systemConsoleLocale()),
+		languagePath: consoleLanguagePath,
+	}
 	lastFrame := ""
 	var nextRefresh time.Time
 	for ctx.Err() == nil {
@@ -90,17 +94,5 @@ func readConsoleKey(fd int) (byte, error) {
 	if err != nil || key != '\x1b' {
 		return key, err
 	}
-	prefix, err := read(35)
-	if err != nil || (prefix != '[' && prefix != 'O') {
-		return '\x1b', err
-	}
-	direction, err := read(35)
-	switch direction {
-	case 'A':
-		return consoleUp, err
-	case 'B':
-		return consoleDown, err
-	default:
-		return 0, err
-	}
+	return decodeConsoleEscape(read)
 }

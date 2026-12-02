@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -37,5 +38,48 @@ func TestLocalConsoleShowsManagementAndKeyboardActions(t *testing.T) {
 	screen.handleKey(ctx, '\x1b', 25)
 	if screen.confirm || screen.detailTitle != "" {
 		t.Fatal("the Escape key did not return to the dashboard")
+	}
+}
+
+func TestLocalConsoleLanguagePersistsAcrossViews(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "console-language")
+	screen := consoleScreen{
+		language: readConsoleLanguage(path, "en_US.UTF-8"), languagePath: path,
+		summary: map[string]string{"IP": "192.168.4.20", "Web": "https://192.168.4.20", "MAC": "02:bb:00:00:04:20"},
+	}
+	ctx := context.Background()
+	screen.handleKey(ctx, consoleLanguage, 25)
+	if got := readConsoleLanguage(path, "en_US.UTF-8"); got != "da" {
+		t.Fatalf("the terminal did not store Danish: %q", got)
+	}
+	for _, viewport := range [][2]int{{80, 25}, {48, 17}} {
+		frame := screen.render(viewport[0], viewport[1])
+		for _, label := range []string{"LOKAL VÆRTSKONSOL", "Management-netværk", "F2 DA/EN", "02:bb:00:00:04:20"} {
+			if !strings.Contains(frame, label) {
+				t.Errorf("the %dx%d Danish console is missing %q", viewport[0], viewport[1], label)
+			}
+		}
+	}
+	reopened := consoleScreen{language: readConsoleLanguage(path, "en_US.UTF-8"), languagePath: path}
+	reopened.handleKey(ctx, 'l', 25)
+	if got := readConsoleLanguage(path, "da_DK.UTF-8"); got != "en" {
+		t.Fatalf("the reopened terminal did not store English: %q", got)
+	}
+}
+
+func TestLocalConsoleF2EscapeSequences(t *testing.T) {
+	for _, sequence := range []string{"[[B", "OQ", "[12~"} {
+		data := []byte(sequence)
+		key, err := decodeConsoleEscape(func(_ int) (byte, error) {
+			if len(data) == 0 {
+				return 0, nil
+			}
+			key := data[0]
+			data = data[1:]
+			return key, nil
+		})
+		if err != nil || key != consoleLanguage {
+			t.Errorf("did not decode F2 for %q: key=%d err=%v", sequence, key, err)
+		}
 	}
 }

@@ -30,6 +30,7 @@ export interface Host {
     vmDelete?: boolean;
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
+    isoUpload?: boolean;
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
@@ -567,16 +568,20 @@ export class RequestError extends Error {
   }
 }
 
-export async function api<T>(path: string, method = "GET", data?: object, csrf?: string): Promise<T> {
-  const headers = new Headers({ Accept: "application/json" });
-  if (data) headers.set("Content-Type", "application/json");
+export async function api<T>(path: string, method = "GET", data?: object, csrf?: string,
+  options?: { signal?: AbortSignal; headers?: HeadersInit }): Promise<T> {
+  const headers = new Headers(options?.headers);
+  const binary = data instanceof Blob;
+  headers.set("Accept", "application/json");
+  if (data) headers.set("Content-Type", binary ? "application/octet-stream" : "application/json");
   if (csrf) headers.set("X-CSRF-Token", csrf);
   const response = await fetch("/api/v1" + path, {
     method,
     credentials: "same-origin",
     cache: "no-store",
     headers,
-    body: data ? JSON.stringify(data) : undefined,
+    body: binary ? data : data ? JSON.stringify(data) : undefined,
+    signal: options?.signal,
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);

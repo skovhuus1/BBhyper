@@ -30,20 +30,21 @@ import (
 )
 
 type Server struct {
-	log           *slog.Logger
-	updates       *updatecenter.Service
-	db            *pgxpool.Pool
-	redis         *redis.Client
-	auth          *auth.Service
-	catalog       features.Registry
-	inventory     *inventory.Service
-	jobs          *jobs.Service
-	osCatalog     *catalog.Service
-	notifications *notifications.Service
-	nodeInspector nodeInspector
-	localAgent    *config.LocalAgent
-	origin        string
-	secure        bool
+	log            *slog.Logger
+	updates        *updatecenter.Service
+	db             *pgxpool.Pool
+	redis          *redis.Client
+	auth           *auth.Service
+	catalog        features.Registry
+	inventory      *inventory.Service
+	jobs           *jobs.Service
+	osCatalog      *catalog.Service
+	notifications  *notifications.Service
+	nodeInspector  nodeInspector
+	localAgent     *config.LocalAgent
+	origin         string
+	secure         bool
+	isoUploadSlots chan struct{}
 }
 
 func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authentication *auth.Service,
@@ -58,7 +59,8 @@ func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authenti
 		updates: updateService,
 		log:     log, db: db, redis: redisClient, auth: authentication, catalog: features,
 		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, jobs: jobService, osCatalog: osCatalog, localAgent: localAgent,
-		notifications: notificationService, nodeInspector: nodepreflight.New(),
+		isoUploadSlots: make(chan struct{}, 8),
+		notifications:  notificationService, nodeInspector: nodepreflight.New(),
 	}
 }
 
@@ -93,6 +95,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-library", s.browseISO)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-uploads/{upload}", s.manageISOUpload)
+	mux.HandleFunc("PUT /api/v1/hosts/{id}/iso-uploads/{upload}", s.appendISOUpload)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/containers", s.submitContainer)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/containers/{container}/operations", s.submitContainer)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-container", s.resumeContainer)

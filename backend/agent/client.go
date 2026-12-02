@@ -144,7 +144,11 @@ func (c *Client) jsonOperationLimit(ctx context.Context, agentID, path string, i
 	if err != nil {
 		return err
 	}
-	response, err := c.client.Do(request)
+	return requestJSON(c.client, request, result, limit)
+}
+
+func requestJSON(client *http.Client, request *http.Request, result any, limit int64) error {
+	response, err := client.Do(request)
 	if err != nil {
 		return err
 	}

@@ -28,6 +28,7 @@ type Capabilities struct {
 	UbuntuAutoinstall    bool                `json:"ubuntuAutoinstall,omitempty"`
 	CatalogVM            bool                `json:"catalogVM,omitempty"`
 	ISOImport            bool                `json:"isoImport,omitempty"`
+	ISOUpload            bool                `json:"isoUpload,omitempty"`
 	ISOLibrary           bool                `json:"isoLibrary,omitempty"`
 	VMCreate             bool                `json:"vmCreate,omitempty"`
 	VMPower              bool                `json:"vmPower,omitempty"`
@@ -149,6 +150,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Capabilities.CatalogVM && (!s.Capabilities.VMCreate || !s.Capabilities.ISOImport) {
+		return ErrProtocol
+	}
+	if s.Capabilities.ISOUpload && !s.Capabilities.ISOImport {
 		return ErrProtocol
 	}
 	if s.Capabilities.ISOLibrary && !s.Capabilities.VMCreate {

@@ -61,10 +61,13 @@
 | ISO-download | `go test ./backend/media` og Compose-driftsprøven | Genoptagelse af afbrudt HTTPS-transfer, SHA256, genbrug og bevarelse af eksisterende filer. Compose afprøver batch, deduplikering, skjulte kildeparametre og netværksafgrænsning på agenten. |
 | OS-katalog | `go test ./backend/catalog` med `gpgv` | Udgiversignatur, afvisning af ændret liste, annoncerede versioner, bortfaldne filer og godkendte spejlinger |
 | ISO-lagerbrowser og filsti | `TestISOStoreConfinesPathsAndKeepsRevision`, `TestNativeExternalISO` og `tests/installed-appliance.sh` | Mapper, filtrering, sideinddeling, formatkontrol, ændret filrevision og afgrænsning til registrerede mapper. QEMU-prøven starter fra en skrivebeskyttet filbeskrivelse, gentager frakobling og kontrollerer kildefilens bytes. Det installerede API afprøver browser, filsti og VM-oprettelse med det eksterne medie. |
+| Upload af permanent ISO | `go test ./backend/media -run TestISOUpload` og `tests/installed-appliance.sh` | Afprøver genoptagelse fra en gemt position, gentagelse af en del, rettigheder, format og SHA-256, kolliderende filnavne og publicering som permanent medie. Prøven på den installerede vært genstarter agenten mellem to dele og kontrollerer ISO’ens bytes efter frakobling og VM-sletning. |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- En Chrome-prøve brugte webpanelet, management, PGlite og den faktiske uploadkode i en TLS-testagent. Den afbrød svaret efter første gemte del og genoptog med den resterende del. VM-guiden valgte den permanente ISO og gennemførte et VM-job med en testgæst. Filvælgeren gemte en anden ISO fra **Installationsmedier**. En bruger uden `media.import` fik HTTP 403.
 
 - Chrome valgte samme ISO gennem lagerbrowseren og med en absolut sti. Prøven brugte management, jobkøen, PGlite og en testagent over TLS. API’et afviste en sti uden for lageret og returnerede HTTP 403 for en bruger uden `vms.create`.
 

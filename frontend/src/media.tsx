@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type ISOJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { CatalogImports } from "./catalog";
+import { ISOUpload } from "./iso-upload";
 
 type Input = { id: string; url: string; name?: string; sha256?: string; mibPerSecond?: number };
 
@@ -15,17 +16,36 @@ type MediaProps = {
 
 export function MediaImports(props: MediaProps) {
   const { t } = props;
-  const [view, setView] = useState<"catalog" | "url">("catalog");
+  const [view, setView] = useState<"catalog" | "url" | "upload">("catalog");
   return <>
     <header className="page-heading">
       <h1>{t("Installationsmedier", "Installation media")}</h1>
       <div className="vm-heading-actions" aria-label={t("Installationskilde", "Installation source")}>
         <button type="button" className="filter" aria-pressed={view === "catalog"} onClick={() => setView("catalog")}>{t("OS-katalog", "OS catalog")}</button>
         <button type="button" className="filter" aria-pressed={view === "url"} onClick={() => setView("url")}>{t("Manuel URL", "Custom URL")}</button>
+        <button type="button" className="filter" aria-pressed={view === "upload"} onClick={() => setView("upload")}>{t("Upload ISO", "Upload ISO")}</button>
       </div>
     </header>
-    {view === "catalog" ? <CatalogImports {...props} /> : <URLImports {...props} />}
+    {view === "catalog" && <CatalogImports {...props} />}
+    {view === "url" && <URLImports {...props} />}
+    {view === "upload" && <UploadImports {...props} />}
   </>;
+}
+
+function UploadImports({ hosts, initialHost, csrf, t }: MediaProps) {
+  const supported = hosts.filter(host => host.capabilities.isoUpload);
+  const [hostID, setHostID] = useState(() => supported.some(host => host.id === initialHost) ? initialHost : supported[0]?.id ?? "");
+  const target = supported.find(host => host.id === hostID);
+  if (!supported.length) return <p className="empty">{t("Ingen tilsluttede værter understøtter ISO-upload.", "No connected hosts support ISO upload.")}</p>;
+  return <section className="surface">
+    <div className="fields">
+      <label>{t("Destinationsvært", "Destination host")}<select value={target?.id ?? ""} onChange={event => setHostID(event.target.value)}>
+        <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
+        {supported.map(host => <option key={host.id} value={host.id}>{[host.datacenter, host.cluster, host.name].filter(Boolean).join(" / ")}</option>)}
+      </select></label>
+      {target && csrf && <ISOUpload key={target.id} hostID={target.id} csrf={csrf} t={t} />}
+    </div>
+  </section>;
 }
 
 function URLImports({ hosts, initialHost, csrf, t, onQueued }: MediaProps) {

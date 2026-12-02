@@ -191,6 +191,14 @@ Samme opgave henter eller genbruger den verificerede udgave, tilslutter ISO’en
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
 
+### Upload en ISO fra din computer
+
+Åbn **Installationsmedier → Upload ISO**, og vælg destinationsværten. I **Opret VM** kan du åbne **Upload ISO fra computer** direkte. Vælg filen eller træk den ind i uploadfeltet. Du kan ændre det foreslåede filnavn og angive den forventede SHA-256 fra udgiveren. Upload kræver `media.import` og understøtter ISO-filer op til 64 GiB.
+
+Panelet viser antal gemte bytes. **Genoptag upload** fortsætter fra seneste bekræftede del, mens det samme panel og den valgte fil stadig er åbne. BBHyper kontrollerer ISO- eller UDF-formatet og sammenligner SHA-256, hvis du har angivet den. Værten gemmer den godkendte fil i `/var/lib/bbhyper/content/iso` og viser den beregnede SHA-256. En igangværende overførsel bruger et afgrænset arbejdsområde på værten. Forladte overførsler kan ryddes ved en ny upload, når de har været inaktive i 24 timer.
+
+VM-guiden vælger automatisk den færdige ISO. Du kan også vælge den senere under **Lokale ISO-filer**. En færdig upload gemmes permanent. Frakobling og VM-sletning bevarer filen. Hvis filnavnet findes på værten, kan du annullere overførslen og vælge et andet navn.
+
 ### Vælg en ISO fra værtens lager
 
 Vælg destinationsværten under **Opret VM**, og åbn **Gennemse ISO-lager**. Du kan vælge et lager, åbne undermapper og søge i den viste mappe. Tabellen viser navn, type, størrelse og ændringsdato. Angiv en absolut sti, hvis du kender ISO’ens placering. Værten opløser stien inden for de registrerede lagre.

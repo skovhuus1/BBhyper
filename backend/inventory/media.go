@@ -40,3 +40,25 @@ func (s *Service) CleanupISO(ctx context.Context, tx pgx.Tx, organizationID, hos
 	defer client.Close()
 	return client.CleanupISO(ctx, expectedID, vmID, ref)
 }
+
+func (s *Service) ManageISOUpload(ctx context.Context, owner media.UploadOwner, hostID, uploadID string, input media.UploadRequest) (media.UploadStatus, error) {
+	client, agentID, err := s.connectAgent(ctx, s.db, owner.Organization, hostID)
+	if err != nil {
+		return media.UploadStatus{}, err
+	}
+	defer client.Close()
+	status, err := client.ManageISOUpload(ctx, agentID, uploadID, owner, input)
+	if err == nil && status.Result != nil && input.Action == "finish" {
+		s.refreshAfterOperation(ctx, owner.Organization, hostID)
+	}
+	return status, err
+}
+
+func (s *Service) AppendISOUpload(ctx context.Context, owner media.UploadOwner, hostID, uploadID string, offset int64, chunk []byte) (media.UploadStatus, error) {
+	client, agentID, err := s.connectAgent(ctx, s.db, owner.Organization, hostID)
+	if err != nil {
+		return media.UploadStatus{}, err
+	}
+	defer client.Close()
+	return client.AppendISOUpload(ctx, agentID, uploadID, owner, offset, chunk)
+}

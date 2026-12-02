@@ -163,6 +163,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))
+		registerISOUploads(mux, agentID, importer)
 		if finishInstallation != nil {
 			clean := func(ctx context.Context, vmID string, ref media.CacheReference) (media.CacheDisposition, error) {
 				return cleanupISO(ctx, vmID, ref, compute.DefinitionsDir, importer)

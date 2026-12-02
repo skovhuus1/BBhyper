@@ -51,6 +51,7 @@ type Downloader struct {
 	directory string
 	client    *http.Client
 	download  sync.Mutex
+	upload    sync.Mutex
 }
 
 func NewDownloader(directory string) *Downloader {
@@ -277,11 +278,15 @@ func loadReceipt(root *os.Root, name string) (receipt, error) {
 }
 
 func (d *Downloader) saveReceipt(root *os.Root, name string, value receipt) error {
-	temp, err := os.CreateTemp(filepath.Join(d.directory, incomingDirectory), "record-")
+	return saveMediaRecord(root, incomingDirectory, name, value)
+}
+
+func saveMediaRecord(root *os.Root, directory, name string, value any) error {
+	relative := filepath.Join(directory, "record-"+compute.NewID())
+	temp, err := root.OpenFile(relative, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return Error{Code: "iso_storage_unavailable"}
 	}
-	relative := filepath.Join(incomingDirectory, filepath.Base(temp.Name()))
 	defer root.Remove(relative)
 	defer temp.Close()
 	if err := json.NewEncoder(temp).Encode(value); err != nil {
@@ -448,19 +453,20 @@ func fullRange(value string, offset, length int64) int64 {
 	return total
 }
 
-func (d *Downloader) writeImage(ctx context.Context, file *os.File, source io.Reader, offset, total, rate int64, report func(Progress) error) error {
+func (d *Downloader) availableSpace() (uint64, error) {
 	const reserveBytes = 256 << 20
-	remaining := func() (uint64, error) {
-		available, err := freeSpace(d.directory)
-		if err != nil {
-			return 0, Error{Code: "iso_storage_unavailable"}
-		}
-		if available <= reserveBytes {
-			return 0, Error{Code: "iso_disk_space"}
-		}
-		return available - reserveBytes, nil
+	available, err := freeSpace(d.directory)
+	if err != nil {
+		return 0, Error{Code: "iso_storage_unavailable"}
 	}
-	available, err := remaining()
+	if available <= reserveBytes {
+		return 0, Error{Code: "iso_disk_space"}
+	}
+	return available - reserveBytes, nil
+}
+
+func (d *Downloader) writeImage(ctx context.Context, file *os.File, source io.Reader, offset, total, rate int64, report func(Progress) error) error {
+	available, err := d.availableSpace()
 	if err != nil {
 		return err
 	}
@@ -503,7 +509,7 @@ func (d *Downloader) writeImage(ctx context.Context, file *os.File, source io.Re
 					return err
 				}
 				last = time.Now()
-				available, err = remaining()
+				available, err = d.availableSpace()
 				if err != nil {
 					return err
 				}

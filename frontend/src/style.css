@@ -367,6 +367,10 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .iso-browser-breadcrumb button { max-width: 100%; overflow-wrap: anywhere; }
 .iso-browser-table { max-height: 17rem; overflow: auto; }
 .iso-browser-table .resource-link { overflow-wrap: anywhere; }
+.iso-drop-zone { display: grid; gap: .55rem; padding: 1rem; border: 1px dashed var(--line); border-radius: .4rem; overflow-wrap: anywhere; }
+.iso-upload-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.iso-upload-progress progress { flex: 1 1 10rem; }
+.iso-browser [role="status"] { overflow-wrap: anywhere; }
 .vxlan-endpoint { display: grid; align-content: start; gap: .75rem; min-width: 0; }
 .vm-start { display: flex; flex-direction: row; align-items: center; gap: .45rem; }
 .vm-start input { width: auto; }

@@ -795,6 +795,65 @@ if [[ $start == true ]]; then
     sha256sum --status -c "$temp/external-iso.sha256"
     echo BBHYPER_EXTERNAL_ISO_LIBRARY_OK
 
+    upload_id=$(< /proc/sys/kernel/random/uuid)
+    upload_name="ci-upload-$upload_id.iso"
+    upload_url="$origin/api/v1/hosts/$host/iso-uploads/$upload_id"
+    upload_path="/var/lib/bbhyper/content/iso/$upload_name"
+    cp -- "$probe" "$temp/upload.iso"
+    upload_size=$((4 * 1024 * 1024 + 17 * 2048))
+    truncate -s "$upload_size" "$temp/upload.iso"
+    read -r upload_digest _ < <(sha256sum "$temp/upload.iso")
+    dd if="$temp/upload.iso" of="$temp/upload-first" bs=4M count=1 status=none
+    dd if="$temp/upload.iso" of="$temp/upload-tail" bs=4M skip=1 status=none
+    upload_begin=$(printf '{"action":"begin","name":"%s","size":%s,"sha256":"%s"}' "$upload_name" "$upload_size" "$upload_digest")
+    upload_control() {
+        request -X POST -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            --data-binary "$1" "$upload_url"
+    }
+    upload_chunk() {
+        request -X PUT -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/octet-stream' \
+            -H "Upload-Offset: $1" --data-binary "@$2" "$upload_url"
+    }
+    if request -b "$cookiejar" -H "Origin: $origin" -H 'Content-Type: application/json' \
+        --data-binary "$upload_begin" "$upload_url" > /dev/null 2>&1; then
+        echo 'ISO upload accepted a request without CSRF.' >&2
+        exit 1
+    fi
+    upload_control "$upload_begin" > "$temp/upload-ready"
+    grep -Fq '"offset":0' "$temp/upload-ready"
+    upload_chunk 0 "$temp/upload-first" > "$temp/upload-checkpoint"
+    grep -Fq '"offset":4194304' "$temp/upload-checkpoint"
+    test ! -e "$upload_path"
+    systemctl restart bbh-agent.service
+    upload_control "$upload_begin" > "$temp/upload-resumed"
+    cmp "$temp/upload-checkpoint" "$temp/upload-resumed"
+    upload_chunk 0 "$temp/upload-first" > "$temp/upload-replayed"
+    cmp "$temp/upload-checkpoint" "$temp/upload-replayed"
+    upload_chunk 4194304 "$temp/upload-tail" > "$temp/upload-sent"
+    grep -Fq "\"offset\":$upload_size" "$temp/upload-sent"
+    upload_control '{"action":"finish"}' > "$temp/upload-published"
+    grep -Fq '"policy":"PERMANENT"' "$temp/upload-published"
+    grep -Fq '"verified":true' "$temp/upload-published"
+    grep -Fq "\"sha256\":\"$upload_digest\"" "$temp/upload-published"
+    cmp "$temp/upload.iso" "$upload_path"
+
+    upload_vm=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","name":"CI uploaded ISO","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"iso":"%s"}' "$upload_vm" "$upload_name" > "$temp/upload-vm"
+    create "$temp/upload-vm" > "$temp/upload-vm-accepted"
+    wait_job "$upload_vm" "$temp/upload-vm-job"
+    grep -Fq '"state":"running"' "$temp/upload-vm-job"
+    upload_finish=$(< /proc/sys/kernel/random/uuid)
+    upload_finish_body=$(printf '{"id":"%s","confirmed":true,"media":{"name":"%s"}}' "$upload_finish" "$upload_name")
+    request "${finish_arguments[@]}" --data-binary "$upload_finish_body" "$origin/api/v1/hosts/$host/vms/$upload_vm/finish-installation" > "$temp/upload-vm-finish"
+    wait_job "$upload_finish" "$temp/upload-vm-finished"
+    power_job "$upload_vm" force-stop stopped
+    upload_vm_revision=$(read_vm_revision "$upload_vm")
+    upload_delete=$(< /proc/sys/kernel/random/uuid)
+    queue_delete "$upload_vm" "$upload_delete" "$upload_vm_revision" "CI uploaded ISO" delete
+    wait_job "$upload_delete" "$temp/upload-vm-deleted"
+    cmp "$temp/upload.iso" "$upload_path"
+    echo BBHYPER_PERMANENT_ISO_UPLOAD_OK
+
     delete_active=$(< /proc/sys/kernel/random/uuid)
     queue_delete "$vm" "$delete_active" "$revision" "CI VM edited" keep
     if wait_job "$delete_active" "$temp/delete-active-job" 2>/dev/null; then

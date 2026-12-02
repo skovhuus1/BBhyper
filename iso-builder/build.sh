@@ -37,6 +37,10 @@ install -d config/includes.chroot/usr/lib/bbhyper config/includes.chroot/usr/sha
 cp -a -- "$root/host-os/rootfs/." config/includes.chroot/
 python3 "$root/iso-builder/render-brand.py" config/bbh-brand "$version"
 install -Dm0644 config/bbh-brand/uefi.png config/includes.chroot/usr/share/bbhyper/boot/uefi.png
+if [[ $version == *-dev.* ]]; then
+    install -Dm0644 "$root/security/release-trust/bbh-development-ed25519.pem" \
+        config/includes.chroot/etc/bbhyper/update-keys/bbh-development-ed25519.pem
+fi
 install -m 0644 config/bbh-brand/wordmark.png config/includes.chroot/usr/share/plymouth/themes/bbhyper/wordmark.png
 install -m 0755 "$root/iso-builder/brand-boot-menu.sh" config/hooks/normal/0950-bbhyper-brand.hook.binary
 cp -a -- "$appliance/web/." config/includes.chroot/usr/share/bbhyper/web/

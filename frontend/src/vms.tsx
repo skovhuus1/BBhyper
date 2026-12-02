@@ -31,7 +31,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [networkGeneration, setNetworkGeneration] = useState<string>();
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [keepISO, setKeepISO] = useState(false);
-  const [start, setStart] = useState(false);
+  const [start, setStart] = useState<boolean>();
   const [autoinstall, setAutoinstall] = useState(false);
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
   const [importing, setImporting] = useState(Boolean(exportSource));
@@ -69,6 +69,9 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
     selectedImage.series === "24.04" && selectedImage.product === "Ubuntu Server");
   const ubuntuSupported = ubuntuInstaller && !customFirmware;
   const automatic = ubuntuSupported && autoinstall;
+  const canStart = Boolean(host?.capabilities.vmPower || host?.capabilities.kvmDevice);
+  const willDownload = Boolean(selectedImage || peerISO || useURL);
+  const startVM = canStart && (start ?? willDownload);
 
   useEffect(() => {
     if (!catalogAvailable) return;
@@ -209,7 +212,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       request: importing && diskSource ? { ...hardware, source: diskSource, diskBus } : {
         ...hardware,
         diskGiB: Number(form.get("disk")),
-        start: automatic || Boolean(host?.capabilities.kvmDevice && start),
+        start: automatic || startVM,
         iso: selectedImage || externalISO || peerISO || useURL ? undefined : iso || undefined,
         isoUrl: useURL ? {
           url: String(form.get("iso-url") ?? "").trim(),
@@ -281,7 +284,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
             setImporting(event.target.value === "import");
             setDiskSource(undefined);
             chooseISO("");
-            setStart(false);
+            setStart(undefined);
             setError(null);
           }}>
             <option value="new">{t("Ny QCOW2-disk", "New QCOW2 disk")}</option>
@@ -431,12 +434,14 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
           <p className="field-note full">{t("Angiv en adgangskode på mindst 12 tegn eller en offentlig SSH-nøgle. Installationen kører offline.",
             "Enter a password of at least 12 characters or a public SSH key. Installation runs offline.")}</p>
         </>}
-        <label className="vm-start full"><input name="start" type="checkbox" checked={automatic || start}
-          disabled={automatic || !host?.capabilities.kvmDevice} onChange={event => setStart(event.target.checked)} />
-          {t("Start VM’en efter oprettelse", "Start the VM after creation")}</label>
+        <label className="vm-start full"><input name="start" type="checkbox" checked={automatic || startVM}
+          disabled={automatic || !canStart} onChange={event => setStart(event.target.checked)} />
+          {willDownload ? t("Start VM’en, når ISO’en er klar", "Start the VM when the ISO is ready") : t("Start VM’en efter oprettelse", "Start the VM after creation")}</label>
         </>}
       </fieldset>
-      {!importing && !host?.capabilities.kvmDevice && host && <p className="empty">{t("KVM er utilgængelig på denne vært. VM’en kan oprettes til senere opstart.", "KVM is unavailable on this host. You can create the VM and start it later.")}</p>}
+      {!importing && host && !host.capabilities.kvmDevice && <p className="empty">{canStart
+        ? t("Værten bruger QEMU-softwareemulering. Opstart kan tage længere tid.", "The host uses QEMU software emulation. Startup can take longer.")
+        : t("Denne agent kan ikke starte VM’er uden KVM. Vælg en vært med KVM, eller opdatér agenten.", "This agent cannot start VMs without KVM. Select a KVM host or update the agent.")}</p>}
       <div className="vm-form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>{t("Luk", "Close")}</button>
         {!importing && host?.capabilities.isoImport && onImport && <button type="button" className="secondary" disabled={saving || upload} onClick={() => onImport(host.id)}>{t("Hent ISO’er", "Download ISOs")}</button>}
@@ -528,6 +533,7 @@ const states: Record<string, [string, string]> = {
   stopped: ["Stoppet", "Stopped"], suspended: ["Sat på pause", "Paused"], stopping: ["Lukker ned", "Shutting down"],
   crashed: ["Styrtet", "Crashed"], unknown: ["Ukendt", "Unknown"],
   downloading: ["Henter ISO", "Downloading ISO"], creating: ["Opretter VM", "Creating VM"],
+  awaiting_iso: ["Afventer ISO", "Waiting for ISO"],
   ubuntu_ready: ["Venter på installeren", "Waiting for installer"],
   ubuntu_installing: ["Installerer Ubuntu", "Installing Ubuntu"],
   ubuntu_booting: ["Starter fra systemdisken", "Starting from the system disk"],
@@ -560,6 +566,8 @@ function jobState(job: Job) {
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
+  if (job.kind === "vm.create-with-media" && ["queued", "running", "retrying"].includes(job.status) &&
+      (!job.phase || job.phase === "downloading")) return "awaiting_iso";
   if (job.status !== "running") return job.status;
   if (job.kind === "iso.download") return "downloading";
   if (job.kind === "vm.create-with-media" && job.phase) return job.phase;

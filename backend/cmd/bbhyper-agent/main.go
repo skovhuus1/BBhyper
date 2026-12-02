@@ -177,6 +177,11 @@ func configuredUpdates(logger *slog.Logger) *agent.UpdateReceiver {
 	channel := strings.TrimSpace(os.Getenv("BBHYPER_NODE_UPDATE_CHANNEL"))
 	if channel == "" {
 		channel = "stable"
+		if strings.Contains(version, "-dev.") {
+			channel = "development"
+		} else if strings.Contains(version, "-beta.") {
+			channel = "beta"
+		}
 	}
 	receiver, err := agent.NewUpdateReceiver("/var/lib/bbhyper/node-updates", version, channel, keys)
 	if err != nil {

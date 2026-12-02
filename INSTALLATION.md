@@ -119,7 +119,7 @@ Kommandoen genverificerer signaturen og pakkens SHA-256 før installation. Den a
 
 ## Find og hent opdateringer fra webpanelet
 
-Placér de betroede offentlige Ed25519-nøgler som `.pem`-filer i `/etc/bbhyper/update-keys`. Management bruger som standard `skovhuus1/BBhyper`. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.
+Udviklings-ISO’en installerer BBHypers offentlige signeringsnøgle i `/etc/bbhyper/update-keys` og vælger kanalen **Udvikling**. Management bruger som standard `skovhuus1/BBhyper`. Ved et andet repository installerer administratoren de relevante offentlige Ed25519-nøgler som `.pem`-filer i samme mappe. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.
 
 ```ini
 [Service]
@@ -135,7 +135,7 @@ En superadministrator kan åbne **Opdateringer**, vælge kanal og trykke **Søg 
 
 ### Distribuér pakken til en node
 
-Placér den betroede offentlige Ed25519-nøgle i `/etc/bbhyper/update-keys` på managementserveren og på destinationsnoden. Noden bruger som standard kanalen `stable`. Til en testnode kan du sætte kanalen i en systemd-drop-in til `bbh-agent.service`.
+Managementserver og destinationsnode skal kunne verificere pakken med en nøgle i `/etc/bbhyper/update-keys`. Agenten vælger sin versionskanal ved opstart. Til en særskilt installationskanal kan du sætte `BBHYPER_NODE_UPDATE_CHANNEL` i en systemd-drop-in til `bbh-agent.service`.
 
 ```ini
 [Service]

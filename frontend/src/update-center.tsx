@@ -41,6 +41,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   const [deliveryPackage, setDeliveryPackage] = useState("");
   const [offlineID, setOfflineID] = useState("");
   const [offlineChannel, setOfflineChannel] = useState<UpdateChannel>("stable");
+  const initializedChannel = useRef(false);
   const deliveryRequest = useRef<{ key: string; jobId: string } | null>(null);
   const planRequests = useRef(new Map<string, string>());
   const [approval, setApproval] = useState<{ jobId: string; revision: string; config: boolean } | null>(null);
@@ -53,6 +54,13 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
       try {
         const state = await api<UpdateState>("/updates");
         if (active) {
+          if (!initializedChannel.current && state.installedVersion) {
+            initializedChannel.current = true;
+            const installed = state.installedVersion;
+            const initial = installed.includes("-dev.") ? "development" : installed.includes("-beta.") ? "beta" : "stable";
+            setChannel(initial);
+            setOfflineChannel(initial);
+          }
           setSnapshot(state);
           setReadError(null);
         }

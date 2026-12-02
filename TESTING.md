@@ -9,6 +9,7 @@
 | Management | `tests/deployment_smoke.py` efter Compose-opstart | HTTPS, adminopsætning, lokal værtsregistrering via mTLS, session, CSRF, adgangskontrol og persistens efter genstart. CI kontrollerer også deduplikering af VM-job, journal og en afvisning fra værten uden QEMU. |
 | Første administrator på ISO-værten | `tests/installed-appliance.sh` | Afprøver e-mail og adgangskode som eneste brugerinput, afviser spoofede proxyheaders fra en anden adresse og bekræfter, at opsætning lukkes efter første administrator. |
 | SSH på installeret vært | `tests/installed-appliance.sh` | Kontrollerer værtsnøglens filrettigheder og SSH-konfigurationen. Verificerer OpenSSH-svar på port 22, afslag med gammel revision, til- og frakobling gennem HTTPS-API’et og revisionsspor i databasen. |
+| Katalog-ISO og softwareemulering | `tests/installed-appliance.sh` | Afprøver oprettelse og opstart med den valgte katalog-ISO på en installeret vært. I KVM-prøven skjules `/dev/kvm` for netop kataloggæsten, og QEMU-processen skal køre med TCG. |
 | QEMU | `BBHYPER_TEST_QEMU=1 go test -v ./compute-engine -run TestNativeQEMU` på Linux med QEMU, binutils og xorriso | QCOW2-oprettelse, boot fra skrivebeskyttet test-ISO i bibliotek og katalogcache, serielt output, QMP-pause og genoptagelse. CI kræver både TCG og KVM |
 | VM-styring og job | `TestPowerReceiptSurvivesLostReply` samt `BBHYPER_TEST_VM_POWER_DB=<disponibel DSN> go test ./backend/jobs -run TestVMPowerQueue` | Kontrollerer genbrug af opgave-id, samtidige handlinger, bekræftelse, organisationstilhørsforhold og en gemt værtskvittering ved mistet svar. |
 | VM-redigering | `TestEditVMRetainsDiskAndRejectsStaleRevision`, `TestDefinitionWriterBlocksServiceStartupRead` og `TestVMPowerQueue` | Kontrollerer konflikt mellem VM-redigering og strømstyring, genafsendelse, revisionsafvisning, planlagt opstartsventetid og bevarelse af disk- og ISO-metadata. |
@@ -109,6 +110,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 ## Verificeret på udviklingsgrenen
 
 - En installeret QEMU-vært fra udviklingsbyg 46933735721 oprettede sin første administrator med kun e-mail og adgangskode og afviste et forsøg efter oprettelsen. En nginx-prøve i et isoleret netværksnavnerum accepterede en adresse fra managementsubnettet og afviste en anden adresse med manipulerede proxyheaders. I en separat prøve faldt management tilbage til loopback, da kun LXC-broen var oppe, og valgte managementinterfacet, da det fik en IPv4-adresse.
+
+- På den installerede QEMU-vært i udviklingsbyg 46935049025 startede OpenSSH ved opstart. Management stoppede og genaktiverede tjenesten gennem værtsagenten. Prøven kontrollerede port 22 og revisionsloggen undervejs.
 
 - En installerprøve i QEMU med dev.86-mediet og et separat installer-initramfs viste BBHyper-guidens egne konto- og netværksskærme og gik videre til partitioneringen efter skift til et ledigt kontonavn. En separat Debian 13-VM viste BBHyper-menuen på tty1 med sin lokale IPv4-adresse. En afprøvning i et netværksnavnerum fandt en lokal IPv4-adresse på et aktivt interface uden standardrute.
 

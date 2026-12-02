@@ -36,7 +36,7 @@ func TestInstalledGraphicalConsole(t *testing.T) {
 		t.Cleanup(func() { _ = ws.CloseNow() })
 		return ws
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
 	defer cancel()
 	serial := open(base + "/serial-console")
 	kind, data, err := serial.Read(ctx)

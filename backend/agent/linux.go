@@ -97,7 +97,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.ISOShared = compute.ConfiguredISOSharing()
 	result.Capabilities.ISOPeer = l.ISOPeer
 	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate || result.Capabilities.ISOShared || l.ISOPeer
-	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice
+	result.Capabilities.VMPower = result.Capabilities.VMCreate
 	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMDiskResize = result.Capabilities.VMCreate
 	result.Capabilities.VMDiskLimits = result.Capabilities.VMCreate

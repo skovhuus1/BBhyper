@@ -1,0 +1,319 @@
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { api, type Host, type MetricHistory, type Resource } from "./api";
+import type { Language, Translate } from "./i18n";
+
+type Usage = { used: number; total: number };
+type Point = { at: number; cpu?: number; ram?: number; disk?: number };
+type Action = { icon: string; label: string; run: () => void };
+type Props = {
+  hosts: Host[]; resources: Resource[]; loaded: boolean; scopeName?: string; siteCount: number;
+  clusterCount: number; lastContact: string | null; canReadMetrics: boolean; actions: Action[];
+  t: Translate; language: Language; children?: ReactNode; onFilter: (kind: string) => void;
+  onHost: (host: Host) => void; onVM: (id: string) => void;
+  onVMMenu: (event: MouseEvent, vm: Resource, anchored?: boolean) => void;
+  renderStatus: (status: string) => ReactNode; statusOf: (resource: Resource) => string;
+};
+
+function icon(name: string) {
+  return <span aria-hidden="true" className={"symbol symbol-" + name} />;
+}
+
+function utilization(items: Resource[], reading: "memoryBytes" | "diskBytes", capacity: "totalMemory" | "totalDisk") {
+  return items.reduce<Usage>((result, item) => {
+    const used = item[reading];
+    const total = item[capacity];
+    if (!item.stale && used != null && total != null && total > 0) {
+      result.used += used;
+      result.total += total;
+    }
+    return result;
+  }, { used: 0, total: 0 });
+}
+
+function timeSeries(histories: Record<string, MetricHistory>, hosts: Resource[]) {
+  const slots = new Map<number, { cpu: Usage; ram: Usage; disk?: number }>();
+  const latest: Record<string, number> = {};
+  for (const host of hosts) {
+    const history = histories[host.id];
+    if (!history) continue;
+    const last = history.points.reduce<number | undefined>((value, point) => point.cpuPercent ?? value, undefined);
+    if (last != null && !history.stale && !host.stale) latest[host.hostId] = last;
+    for (const point of history.points) {
+      const at = Date.parse(point.at);
+      if (!Number.isFinite(at)) continue;
+      const slot = slots.get(at) ?? { cpu: {used: 0, total: 0}, ram: {used: 0, total: 0} };
+      if (point.cpuPercent != null && host.cpuCapacity) {
+        slot.cpu.used += (point.cpuPercent / 100) * host.cpuCapacity;
+        slot.cpu.total += host.cpuCapacity;
+      }
+      if (point.memoryBytes != null && host.totalMemory) {
+        slot.ram.used += point.memoryBytes;
+        slot.ram.total += host.totalMemory;
+      }
+      if (point.diskReadBytesPerSecond != null || point.diskWriteBytesPerSecond != null) {
+        slot.disk = (slot.disk ?? 0) + (point.diskReadBytesPerSecond ?? 0) + (point.diskWriteBytesPerSecond ?? 0);
+      }
+      slots.set(at, slot);
+    }
+  }
+  const points = [...slots.entries()].sort(([a], [b]) => a - b).map(([at, {cpu, ram, disk}]): Point => ({
+    at, cpu: cpu.total ? 100 * cpu.used / cpu.total : undefined,
+    ram: ram.total ? 100 * ram.used / ram.total : undefined, disk,
+  }));
+  return { latest, points };
+}
+
+function useHostHistory(enabled: boolean, ids: string) {
+  const [results, setResults] = useState<{ ids: string; values: Record<string, MetricHistory> }>();
+  useEffect(() => {
+    if (!enabled || !ids) return;
+    const controller = new AbortController();
+    const resources = ids.split(",");
+    let timer: ReturnType<typeof setTimeout>;
+    async function read() {
+      const values: Record<string, MetricHistory> = {};
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(resources.length, 4) }, async () => {
+        while (next < resources.length && !controller.signal.aborted) {
+          const id = resources[next++];
+          try {
+            values[id] = await api<MetricHistory>("/inventory/" + encodeURIComponent(id) + "/metrics?period=24h",
+              "GET", undefined, undefined, { signal: controller.signal });
+          } catch {
+            // A missing series leaves a gap for this host.
+          }
+        }
+      }));
+      if (controller.signal.aborted) return;
+      setResults({ ids, values });
+      timer = setTimeout(read, 60_000);
+    }
+    void read();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [enabled, ids]);
+  return enabled && results?.ids === ids ? results.values : {};
+}
+
+export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clusterCount, lastContact, canReadMetrics, actions,
+  t, language, children, onFilter, onHost, onVM, onVMMenu, renderStatus, statusOf }: Props) {
+  const hostRecords = resources.filter(resource => resource.kind === "host");
+  const virtualMachines = resources.filter(resource => resource.kind === "vm");
+  const containers = resources.filter(resource => resource.kind === "container");
+  const stores = resources.filter(resource => resource.kind === "storage");
+  const histories = useHostHistory(canReadMetrics, hostRecords.map(host => host.id).sort().join(","));
+  const { latest, points } = timeSeries(histories, hostRecords);
+  const active = (items: Resource[]) => items.filter(resource => statusOf(resource) === "running").length;
+  const online = hosts.filter(host => host.status === "reachable").length;
+  const healthy = hosts.length > 0 && online === hosts.length;
+  const locale = language === "da" ? "da-DK" : "en-GB";
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const bytes = (value: number) => value >= 2 ** 40 ? number.format(value / 2 ** 40) + " TiB" :
+    number.format(value / 2 ** 30) + " GiB";
+  const ram = utilization(hostRecords, "memoryBytes", "totalMemory");
+  const storage = utilization(stores, "diskBytes", "totalDisk");
+  const cpu = hostRecords.reduce<Usage>((total, host) => {
+    if (latest[host.hostId] != null && host.cpuCapacity) {
+      total.total += host.cpuCapacity;
+      total.used += host.cpuCapacity * latest[host.hostId] / 100;
+    }
+    return total;
+  }, { used: 0, total: 0 });
+  const status = !loaded ? t("Indlæser inventar…", "Loading inventory…") : !hosts.length ?
+    t("Ingen tilsluttede værter", "No connected hosts") : healthy ?
+      t("Alle værter er online", "All hosts are online") : t("Værter kræver opmærksomhed", "Hosts need attention");
+  const location = siteCount === 1 ? hosts[0]?.datacenter : scopeName;
+
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return <div className="dashboard">
+    <header className="dashboard-hero">
+      <div>
+        <p>BBHyper <span aria-hidden="true">–</span> {location ?? t("Datacenter", "Datacenter")}</p>
+        <h1>{t("Driftsoversigt", "Operations dashboard")}</h1>
+        <div className="dashboard-facts">
+          <span>{icon("site")}{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
+          <span>{icon("host")}{hosts.length} {t("værter", "hosts")}</span>
+          <span>{icon("vm")}{virtualMachines.length} {t("VM’er", "VMs")}</span>
+          <span>{icon("container")}{containers.length} {t("containere", "containers")}</span>
+        </div>
+      </div>
+      <div className="dashboard-clock">
+        <time dateTime={clock.toISOString()}>{clock.toLocaleDateString(locale, {dateStyle: "full"})}
+          <strong>{clock.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})}</strong>
+        </time>
+        <span className="dashboard-health" data-healthy={healthy}>{icon("pulse")}{status}</span>
+      </div>
+    </header>
+    {children}
+    <div className="dashboard-columns">
+      <div className="dashboard-content">
+        <div className="dashboard-stats">
+          {[
+            ["host", t("Værter", "Hosts"), hosts.length, online + " online"],
+            ["vm", t("Virtuelle maskiner", "Virtual machines"), virtualMachines.length, active(virtualMachines) + t(" kører", " running")],
+            ["container", t("Containere", "Containers"), containers.length, active(containers) + t(" kører", " running")],
+            ["storage", t("Lager", "Storage"), storage.total ? bytes(storage.total) : "—",
+              storage.total ? bytes(storage.used) + t(" brugt", " used") : t("Ingen lagerdata", "No storage data")],
+          ].map(([kind, label, value, note]) => <button key={kind} type="button" className="dashboard-stat" data-kind={kind}
+            onClick={() => onFilter(String(kind))}>
+            {icon(kind === "host" ? "vm" : kind === "vm" ? "cluster" : String(kind))}
+            <span>{label}<strong>{loaded ? value : "—"}</strong><small>{loaded ? note : t("Indlæser…", "Loading…")}</small></span>
+          </button>)}
+        </div>
+        <div className="dashboard-pair">
+          <section className="surface dash-panel">
+            <h2>{icon("host")}{t("Ressourceforbrug", "Resource usage")}</h2>
+            <div className="dashboard-rings">
+              <Ring label="CPU" usage={cpu} channel="cpu" description={cpu.total ? number.format(cpu.used) + " / " + number.format(cpu.total) + " vCPU" : "—"} />
+              <Ring label="RAM" usage={ram} channel="ram" description={ram.total ? bytes(ram.used) + " / " + bytes(ram.total) : "—"} />
+              <Ring label={t("Lager", "Storage")} usage={storage} channel="disk" description={storage.total ? bytes(storage.used) + " / " + bytes(storage.total) : "—"} />
+            </div>
+          </section>
+          <UsageChart points={points} t={t} locale={locale} />
+        </div>
+        <div className="dashboard-pair dashboard-tables">
+          <section className="surface dash-panel">
+            <h2>{icon("host")}{t("Værter", "Hosts")} <button type="button" className="dash-count" onClick={() => onFilter("host")}>{hosts.length}</button></h2>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">Status</th><th scope="col">CPU</th><th scope="col">RAM</th><th scope="col">{t("Lager", "Storage")}</th></tr></thead>
+                <tbody>{hosts.slice(0, 5).map(host => {
+                  const memory = utilization(hostRecords.filter(record => record.hostId === host.id), "memoryBytes", "totalMemory");
+                  const disk = utilization(stores.filter(record => record.hostId === host.id), "diskBytes", "totalDisk");
+                  return <tr key={host.id}><td><button className="dash-row-name" type="button" onClick={() => onHost(host)}>{icon("host")}{host.name}</button></td>
+                    <td>{renderStatus(host.status)}</td><td><Meter value={latest[host.id]} channel="cpu" /></td>
+                    <td><Meter value={memory.total ? 100 * memory.used / memory.total : undefined} channel="ram" /></td>
+                    <td><Meter value={disk.total ? 100 * disk.used / disk.total : undefined} channel="disk" /></td></tr>;
+                })}</tbody>
+              </table>
+            </div>
+            {!hosts.length && <p className="empty">{t("Ingen tilsluttede værter.", "No connected hosts.")}</p>}
+          </section>
+          <section className="surface dash-panel">
+            <h2>{icon("vm")}{t("Virtuelle maskiner", "Virtual machines")} <button type="button" className="dash-count" onClick={() => onFilter("vm")}>{virtualMachines.length}</button></h2>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">Status</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">RAM</th><th scope="col"><span className="sr-only">{t("Handlinger", "Actions")}</span></th></tr></thead>
+                <tbody>{virtualMachines.slice(0, 5).map(vm => <tr key={vm.id} onContextMenu={event => onVMMenu(event, vm)}>
+                  <td><button type="button" aria-haspopup="dialog" className="dash-row-name" onClick={() => onVM(vm.id)}>{icon("vm")}{vm.name}</button></td>
+                  <td>{renderStatus(statusOf(vm))}</td><td>{hosts.find(host => host.id === vm.hostId)?.name ?? "—"}</td>
+                  <td>{!vm.stale && vm.totalMemory != null ? bytes(vm.totalMemory) : "—"}</td>
+                  <td><button type="button" className="vm-menu-trigger" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + vm.name}
+                    onClick={event => onVMMenu(event, vm, true)}>···</button></td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+            {!virtualMachines.length && <p className="empty">{t("Ingen virtuelle maskiner.", "No virtual machines.")}</p>}
+          </section>
+        </div>
+      </div>
+      <aside className="dashboard-side">
+        <section className="surface dash-panel">
+          <h2>{icon("cluster")}{t("Datacenter", "Datacenter")}{location && <> · {location}</>}</h2>
+          <div className="dashboard-topology">
+            <div className="topology-base" aria-hidden="true" />
+            <div className="topology-nodes">{hosts.slice(0, 3).map(host =>
+              <button key={host.id} type="button" data-online={host.status === "reachable"} onClick={() => onHost(host)} aria-label={host.name} title={host.name}>
+                <span aria-hidden="true" className="topology-server"><i /><i /><i /></span><small>{host.name}</small>
+              </button>)}</div>
+          </div>
+          <dl className="dashboard-datacenter">
+            <div><dt>{icon("pulse")}{t("Værter online", "Hosts online")}</dt><dd>{online} / {hosts.length}</dd></div>
+            <div><dt>{icon("cluster")}{t("Klynger", "Clusters")}</dt><dd>{clusterCount}</dd></div>
+            <div><dt>{icon("storage")}{t("Tilgængeligt lager", "Available storage")}</dt><dd>{storage.total ? bytes(Math.max(0, storage.total - storage.used)) : "—"}</dd></div>
+          </dl>
+        </section>
+        {actions.length > 0 && <section className="surface dash-panel">
+          <h2>{icon("bolt")}{t("Hurtig handling", "Quick actions")}</h2>
+          <div className="dashboard-quick">{actions.map(({ icon: name, label, run }) =>
+            <button type="button" key={label} onClick={run}>{icon(name)}{label}</button>)}</div>
+        </section>}
+      </aside>
+    </div>
+    <footer className="dashboard-footer surface">
+      <strong>{icon("pulse")}{t("Systemstatus", "System status")}</strong><span>{status}</span>
+      {lastContact && <time dateTime={lastContact}>{t("Seneste kontakt", "Last contact")} · {new Date(lastContact).toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})}</time>}
+    </footer>
+  </div>;
+}
+
+function Meter({ value, channel }: { value?: number; channel: string }) {
+  const percentage = value == null ? undefined : Math.max(0, Math.min(100, Math.round(value)));
+  return percentage == null ? <>—</> : <span className="dash-meter" data-channel={channel}>
+    {percentage} %<progress aria-label={channel} value={percentage} max={100} />
+  </span>;
+}
+
+function Ring({ label, usage, channel, description }: { label: string; usage: Usage; channel: string; description: string }) {
+  const value = usage.total ? Math.round(100 * Math.max(0, Math.min(1, usage.used / usage.total))) : null;
+  return <div className="dashboard-ring" data-channel={channel}>
+    <div className="dashboard-ring-outer" style={{ backgroundImage: `conic-gradient(var(--channel) ${value ?? 0}%, var(--ring-track) 0)` }}>
+      <strong>{value == null ? "—" : value + "%"}</strong>
+    </div>
+    <strong>{label}</strong><small>{description}</small>
+  </div>;
+}
+
+function UsageChart({ points, t, locale }: { points: Point[]; t: Translate; locale: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const end = points.at(-1)?.at ?? Date.now();
+  const start = end - 24 * 60 * 60 * 1000;
+  const range = Math.max(1, ...points.map(point => point.disk ?? 0));
+  const showDisk = points.some(point => point.disk != null);
+  useEffect(() => {
+    const element = canvas.current;
+    const ctx = element?.getContext("2d");
+    if (!element || !ctx) return;
+    function draw() {
+      if (!element || !ctx) return;
+      const { width, height } = element.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      element.width = Math.round(width * ratio);
+      element.height = Math.round(height * ratio);
+      ctx.scale(ratio, ratio);
+      ctx.lineWidth = 1.8;
+      for (const [channel, color, ceiling] of [["cpu", "#00aff0", 100], ["ram", "#a674fa", 100], ["disk", "#72ed8f", range]] as const) {
+        ctx.strokeStyle = ctx.fillStyle = color;
+        ctx.beginPath();
+        let last = 0;
+        for (const point of points) {
+          const value = point[channel];
+          if (value == null || point.at < start) { last = 0; continue; }
+          const x = (point.at - start) / (end - start) * (width - 4) + 2;
+          const y = (height - 5) * (1 - Math.min(1, Math.max(0, value / ceiling))) + 2;
+          if (!last || point.at - last > 7 * 60 * 1000) {
+            ctx.moveTo(x, y);
+            ctx.fillRect(x - 1, y - 1, 2, 2);
+          } else {
+            ctx.lineTo(x, y);
+          }
+          last = point.at;
+        }
+        ctx.stroke();
+      }
+    }
+    const observer = new ResizeObserver(draw);
+    observer.observe(element);
+    draw();
+    return () => observer.disconnect();
+  }, [points, start, end, range]);
+  const clock = (at: number) => new Date(at).toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"});
+  return <section className="surface dash-panel dashboard-chart">
+    <h2>{icon("pulse")}{t("Forbrug", "Usage")} <small>{t("Seneste 24 timer", "Last 24 hours")}</small></h2>
+    <div className="dashboard-chart-labels"><span data-channel="cpu">CPU</span><span data-channel="ram">RAM</span>
+      {showDisk && <span data-channel="disk">I/O · {(range / 2 ** 20).toLocaleString(locale, { maximumFractionDigits: 2 })} MiB/s</span>}</div>
+    <div className="dashboard-chart-area">
+      <div className="chart-axis" aria-hidden="true"><span>100 %</span><span>75 %</span><span>50 %</span><span>25 %</span><span>0 %</span></div>
+      <div className="chart-plot">
+        <canvas ref={canvas} aria-label={t("Historiske målinger for CPU, RAM og diskaktivitet", "Historical CPU, RAM and disk measurements")} role="img" />
+        {!points.length && <p>{t("Ingen målinger i perioden", "No measurements in this period")}</p>}
+      </div>
+    </div>
+    <div className="dashboard-chart-times" aria-hidden="true">{Array.from({ length: 5 }, (_, i) =>
+      <span key={i}>{clock(start + (end - start) * i / 4)}</span>)}</div>
+  </section>;
+}

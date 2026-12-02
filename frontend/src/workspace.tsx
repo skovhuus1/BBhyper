@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
 import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -13,6 +13,7 @@ import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
 import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
 import { HostSSHAccess } from "./host-ssh-access";
+import { Dashboard } from "./dashboard";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
@@ -29,6 +30,7 @@ type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: st
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
+type VMView = "details" | "power" | "console" | "configuration" | "history";
 
 const all: Scope = { kind: "all" };
 const empty: Inventory = { hosts: [], resources: [] };
@@ -87,7 +89,7 @@ function glyph(name: string) {
 }
 
 export function Brand() {
-  return <div className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /></span><span>BB<span>hyper</span></span></div>;
+  return <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>BBHyper</span></div>;
 }
 
 function Status({ value, t }: { value: string; t: Translate }) {
@@ -140,6 +142,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [kind, setKind] = useState("");
   const [query, setQuery] = useState("");
   const [selectedID, setSelectedID] = useState("");
+  const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView }>();
+  const [vmMenu, setVMMenu] = useState<{ id: string; x: number; y: number; trigger: HTMLElement }>();
   const [showForm, setShowForm] = useState(false);
   const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string }>(false);
   const vmExportSource = typeof showVM === "object" ? showVM : undefined;
@@ -215,6 +219,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setKind("");
     setQuery("");
     setSelectedID("");
+    setVMWindow(undefined);
+    setVMMenu(undefined);
     setShowForm(false);
     setShowVM(false);
     setShowContainer(false);
@@ -231,6 +237,27 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     navigate("jobs");
     setJobID(id);
   }
+
+  function openVM(id: string, view: VMView = "details") {
+    setVMMenu(undefined);
+    setVMWindow({ id, view });
+  }
+
+  function openVMMenu(event: MouseEvent, vm: Resource, anchored = false) {
+    event.preventDefault();
+    const trigger = event.currentTarget as HTMLElement;
+    const rect = trigger.getBoundingClientRect();
+    setVMMenu({
+      id: vm.id, trigger,
+      x: anchored || !event.clientX ? rect.left : event.clientX,
+      y: anchored || !event.clientY ? rect.bottom : event.clientY,
+    });
+  }
+
+  const closeVMMenu = useCallback((restoreFocus = false) => {
+    if (restoreFocus) vmMenu?.trigger.focus();
+    setVMMenu(undefined);
+  }, [vmMenu]);
 
   const inventory = data ?? empty;
   const byID = new Map(inventory.hosts.map(host => [host.id, host]));
@@ -275,7 +302,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     [resource.name, resource.node, resource.externalId, byID.get(resource.hostId)?.name].some(value =>
       String(value ?? "").toLocaleLowerCase(language).includes(queryText)));
   const selected = filtered.find(resource => resource.id === selectedID) ?? filtered[0];
-  const selectedHost = selected ? byID.get(selected.hostId) : undefined;
+  const windowVM = inventory.resources.find(resource => resource.id === vmWindow?.id && resource.kind === "vm");
+  const menuVM = inventory.resources.find(resource => resource.id === vmMenu?.id && resource.kind === "vm");
+  const menuHost = menuVM ? byID.get(menuVM.hostId) : undefined;
   const siteCount = new Set(hosts.map(host => host.datacenterId)).size;
   const clusterCount = new Set(hosts.flatMap(host => host.clusterId ? [host.clusterId] : [])).size;
   const scopeName = scope.kind === "all" ? t("Alle datacentre", "All datacenters") :
@@ -285,6 +314,16 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     item.lastContact && (!latest || Date.parse(item.lastContact) > Date.parse(latest)) ? item.lastContact : latest, null);
   const reachable = inventory.hosts.filter(host => host.status === "reachable").length;
   const currentScope = view === "overview" ? scope : undefined;
+  const showDashboard = scope.kind !== "host" && !kind && !queryText && !selectedID;
+  const quickActions = [
+    ...(canCreateVM ? [{icon:"add", label:t("Opret VM", "Create VM"), run:() => { setShowVM(!showVM); setShowContainer(false); }}] : []),
+    ...(canManageContainers ? [{icon:"container", label:t("Opret container", "Create container"), run:() => { setShowContainer(!showContainer); setShowVM(false); }}] : []),
+    ...(canReadDisks ? [{icon:"storage", label:t("Fysiske diske", "Physical disks"), run:() => navigate("disks")}] : []),
+    {icon:"link", label:t("Konfigurer gæstenetværk", "Configure guest networks"), run:() => navigate("network")},
+    ...((canImport || canDeleteISO) ? [{icon:"storage", label:t("Installationsmedier", "Installation media"), run:() => navigate("media")}] : []),
+    ...(canManageUpdates ? [{icon:"update", label:t("Opdateringer", "Updates"), run:() => navigate("updates")}] : []),
+    ...(canManage && !canReadDisks ? [{icon:"host", label:t("Tilslut vært", "Connect host"), run:connect}] : []),
+  ];
 
   function hostBranch(host: Host) {
     const root = roots.get(host.id);
@@ -294,49 +333,106 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       onSelect={() => chooseScope(hostScope,root?.id)} t={t}>
       {guests.length > 0 ? guests.map(guest =>
         <button key={guest.id} className="tree-select tree-leaf" aria-current={view === "overview" && selected?.id === guest.id ? "true" : undefined}
-          title={guest.name} onClick={() => chooseScope(hostScope,guest.id)}>{glyph(guest.kind)}<span>{guest.name}</span></button>) : null}
+          title={guest.name} aria-haspopup={guest.kind === "vm" ? "dialog" : undefined}
+          onContextMenu={guest.kind === "vm" ? event => openVMMenu(event, guest) : undefined}
+          onClick={() => guest.kind === "vm" ? openVM(guest.id) : chooseScope(hostScope, guest.id)}>
+          {glyph(guest.kind)}<span>{guest.name}</span></button>) : null}
     </TreeBranch>;
   }
 
+  function renderDetails(selected?: Resource, mode: VMView = "details") {
+    const selectedHost = selected ? byID.get(selected.hostId) : undefined;
+    return <ResourceDetails key={selected?.id} resource={selected} host={selectedHost} t={t} language={language} mode={mode}
+              canOpenConsole={canOpenConsole}
+              canReadMetrics={canReadMetrics}
+              powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
+                <VMPower vm={selected} csrf={csrf} t={t} onJob={showJob} onSettled={refreshPowerInventory} /> : null}
+              containerActions={canManageContainers && selected?.containerManaged && selectedHost?.status === "reachable" &&
+                selectedHost.capabilities.containerManagement && (!selected.containerPrivileged || canUsePrivilegedContainers) ?
+                <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
+                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "configuration"} /> : null}
+              exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
+                <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
+                <VMDiskResize vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              diskLimitsAction={canSetVMDiskLimits && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskLimits ?
+                <VMDiskLimits vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
+                <VMDelete vm={selected} csrf={csrf} t={t} canDeleteDisk={canDeleteDisk} onQueued={showJob} /> : null}
+              installationAction={canFinishInstallation && selected?.kind === "vm" && (selected.iso || selected.externalISO) && !selected.stale &&
+                (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
+                byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
+                <FinishVMInstallation key={selected.id + "/" + (selected.externalISO?.revision ?? selected.iso) + "/" + selected.isoSha256 + "/" + selected.isoTemporary}
+                  resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              onHost={id => {
+              navigate("hosts");
+              setScope({ kind: "host", id });
+            }} />;
+  }
+
+  const createForms = <>
+          {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
+            exportSource={vmExportSource}
+            isoSources={inventory.hosts.filter(host => host.status === "reachable" && (host.capabilities.isoShared || host.capabilities.isoPeer))}
+            csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob}
+            onImport={canImport ? id => { navigate("media"); setImportHostID(id); } : undefined} />}
+          {showContainer && canManageContainers && <ContainerCreation hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.containerManagement)}
+            csrf={csrf} t={t} canPrivileged={canUsePrivilegedContainers} onClose={() => setShowContainer(false)} onQueued={showJob} />}
+  </>;
+
   return <div className="shell">
-    <header className="global-bar">
+    <header className="global-bar platform-bar">
       <Brand />
+      <span className="platform-title">{t("Virtualiseringsplatform", "Virtualization platform")}</span>
       {canRead && <label className="global-search">
         {glyph("search")}
         <input ref={search} type="search" aria-label={t("Søg i hele infrastrukturen", "Search all infrastructure")}
-          placeholder={t("Søg navn, ID eller vært", "Search name, ID or host")} value={query} onChange={event => {
+          placeholder={t("Søg i hele platformen…", "Search the platform…")} value={query} onChange={event => {
             setQuery(event.target.value);
             setScope(all);
             setKind("");
             setView("overview");
           }} />
-        <kbd aria-hidden="true">Ctrl K</kbd>
+        <kbd aria-hidden="true">Ctrl + K</kbd>
       </label>}
       <div className="header-account">
-        {preferences}
+        {canReadAlerts && <button className="platform-icon" type="button" aria-label={t("Alarmer", "Alerts")} onClick={() => navigate("alerts")}>{glyph("alert")}</button>}
+        {canSeeRequirements && <button className="platform-icon" type="button" aria-label={t("Kravregister", "Requirements")} onClick={() => navigate("requirements")}><span aria-hidden="true">?</span></button>}
         <details className="account">
           <summary aria-label={t("Konto", "Account")} title={user.email}>
             <span className="avatar" aria-hidden="true">{user.email.slice(0, 2).toUpperCase()}</span>
             <span className="account-name">{user.email.split("@")[0]}</span><span className="caret" aria-hidden="true">⌄</span>
           </summary>
-          <div className="account-menu"><span>{user.email}</span><button type="button" className="secondary" onClick={onLogout}>{t("Log ud", "Sign out")}</button></div>
+          <div className="account-menu"><span>{user.email}</span>{preferences}<button type="button" className="secondary" onClick={onLogout}>{t("Log ud", "Sign out")}</button></div>
         </details>
       </div>
     </header>
     <div className="app-body">
       <aside className="rail">
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
-          {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Driftsoverblik", "Operations overview")}</button>}
+          {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Oversigt", "Overview")}</button>}
+          <div className="nav-group">
+          <h2>{t("Infrastruktur", "Infrastructure")}</h2>
           {(canRead || canInspectNodes) && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
+          {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
           {canReadDisks && <button className="nav-item" aria-current={view === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
           {(canImport || canDeleteISO) && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
+          </div>
+          <div className="nav-group">
+          <h2>{t("Drift", "Operations")}</h2>
           {canReadBackups && <button className="nav-item" aria-current={view === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
           {canReadAlerts && <button className="nav-item" aria-current={view === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
           {canManageMetricTokens && <button className="nav-item" aria-current={view === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
           {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>{glyph("list")}{t("Opgaver", "Jobs")}</button>}
           {canManageUpdates && <button className="nav-item" aria-current={view === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
+          </div>
+          <div className="nav-group">
+          <h2>{t("Administration", "Administration")}</h2>
           {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
+          </div>
         </nav>
         {canRead && <div className="rail-inventory">
           <h2>{t("Inventar", "Inventory")}</h2>
@@ -366,7 +462,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       <main className="workspace">
         {sessionError !== null && <p role="alert" className="error">{errorText(sessionError,t)}</p>}
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
-        {view === "overview" && canRead ? <>
+        {view === "overview" && canRead ? showDashboard ?
+          <Dashboard hosts={hosts} resources={scoped} loaded={data !== null} scopeName={scopeName} siteCount={siteCount}
+            clusterCount={clusterCount} lastContact={mostRecent} canReadMetrics={canReadMetrics} actions={quickActions}
+            t={t} language={language} onFilter={setKind} onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)}
+            onVM={openVM} onVMMenu={openVMMenu} renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>{createForms}</Dashboard> : <>
           <header className="page-heading">
             <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{t("Driftsoverblik", "Operations overview")}</h1></div>
             {(canCreateVM || canManage || canManageContainers) && <div className="vm-heading-actions">
@@ -378,13 +478,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               </button>}
             </div>}
           </header>
-          {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
-            exportSource={vmExportSource}
-            isoSources={inventory.hosts.filter(host => host.status === "reachable" && (host.capabilities.isoShared || host.capabilities.isoPeer))}
-            csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob}
-            onImport={canImport ? id => { navigate("media"); setImportHostID(id); } : undefined} />}
-          {showContainer && canManageContainers && <ContainerCreation hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.containerManagement)}
-            csrf={csrf} t={t} canPrivileged={canUsePrivilegedContainers} onClose={() => setShowContainer(false)} onQueued={showJob} />}
+          {createForms}
           <div className="scope-summary">
             <span>{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
             <span>{clusterCount} {t(clusterCount === 1 ? "klynge" : "klynger", clusterCount === 1 ? "cluster" : "clusters")}</span>
@@ -407,11 +501,17 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                   <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Placering", "Location")}</th><th scope="col">Status</th></tr></thead>
                   <tbody>{filtered.map(resource => {
                     const host = byID.get(resource.hostId);
-                    return <tr key={resource.id} data-selected={resource.id === selected?.id}>
-                      <td><button className="resource-link" type="button" aria-pressed={resource.id === selected?.id} onClick={() => setSelectedID(resource.id)}>
+                    return <tr key={resource.id} data-selected={resource.id === selected?.id}
+                      onContextMenu={resource.kind === "vm" ? event => openVMMenu(event, resource) : undefined}>
+                      <td><button className="resource-link" type="button"
+                        aria-haspopup={resource.kind === "vm" ? "dialog" : undefined}
+                        aria-pressed={resource.kind === "vm" ? undefined : resource.id === selected?.id}
+                        onClick={() => resource.kind === "vm" ? openVM(resource.id) : setSelectedID(resource.id)}>
                         <span className="resource-icon">{glyph(resource.kind)}</span>
                         <span><strong>{resource.kind === "host" ? host?.name ?? resource.name : resource.name}</strong><small>{kindLabel(resource,t)}</small></span>
-                      </button></td>
+                      </button>{resource.kind === "vm" &&
+                        <button className="vm-menu-trigger" type="button" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + resource.name}
+                          onClick={event => openVMMenu(event, resource, true)}>···</button>}</td>
                       <td>{host?.name || resource.node || "—"}<small>{host?.datacenter}</small></td>
                       <td><Status value={statusOf(resource)} t={t} /></td>
                     </tr>;
@@ -420,33 +520,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               </div>
               {!filtered.length && <p className="empty">{data ? t("Ingen ressourcer matcher visningen.", "No resources match this view.") : t("Ingen ressourcer indlæst.", "No resources loaded.")}</p>}
             </section>
-            <ResourceDetails key={selected?.id} resource={selected} host={selectedHost} t={t} language={language}
-              canOpenConsole={canOpenConsole}
-              canReadMetrics={canReadMetrics}
-              powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
-                <VMPower vm={selected} csrf={csrf} t={t} onJob={showJob} onSettled={refreshPowerInventory} /> : null}
-              containerActions={canManageContainers && selected?.containerManaged && selectedHost?.status === "reachable" &&
-                selectedHost.capabilities.containerManagement && (!selected.containerPrivileged || canUsePrivilegedContainers) ?
-                <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
-              editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
-                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} /> : null}
-              exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
-                <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
-              resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
-                <VMDiskResize vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
-              diskLimitsAction={canSetVMDiskLimits && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskLimits ?
-                <VMDiskLimits vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
-              deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
-                <VMDelete vm={selected} csrf={csrf} t={t} canDeleteDisk={canDeleteDisk} onQueued={showJob} /> : null}
-              installationAction={canFinishInstallation && selected?.kind === "vm" && (selected.iso || selected.externalISO) && !selected.stale &&
-                (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
-                byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
-                <FinishVMInstallation key={selected.id + "/" + (selected.externalISO?.revision ?? selected.iso) + "/" + selected.isoSha256 + "/" + selected.isoTemporary}
-                  resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
-              onHost={id => {
-              navigate("hosts");
-              setScope({ kind: "host", id });
-            }} />
+            {renderDetails(selected)}
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
@@ -468,7 +542,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "alerts" && canReadAlerts ? <Suspense fallback={<p className="empty" role="status">{t("Henter alarmer…", "Loading alerts…")}</p>}>
             <Notifications csrf={csrf} hosts={inventory.hosts} resources={inventory.resources} language={language} t={t}
               canAck={user.permissions.includes("notifications.ack")} canManage={user.permissions.includes("notifications.manage")}
-              openResource={(id, resourceId) => chooseScope({ kind: "host", id }, resourceId)} openJob={showJob} />
+              openResource={(id, resourceId) => {
+                if (resourceId && inventory.resources.some(resource => resource.id === resourceId && resource.kind === "vm")) {
+                  openVM(resourceId);
+                } else {
+                  chooseScope({ kind: "host", id }, resourceId);
+                }
+              }} openJob={showJob} />
           </Suspense> :
           view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
             <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} />
@@ -484,7 +564,77 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>
+    {vmMenu && menuVM && <VMContextMenu key={menuVM.id + "/" + vmMenu.x + "/" + vmMenu.y} name={menuVM.name} x={vmMenu.x} y={vmMenu.y}
+      close={closeVMMenu} choices={[
+        ["details", t("Åbn VM", "Open VM"), "vm"],
+        ...(canPowerVM && menuHost?.capabilities.vmPower ? [["power", t("Strømstyring", "Power controls"), "bolt"] as const] : []),
+        ...(canOpenConsole && !menuVM.stale && menuVM.status === "running" ? [["console", t("Åbn grafisk konsol", "Open graphical console"), "remote"] as const] : []),
+        ...(canEditVM && menuHost?.capabilities.vmEdit ? [["configuration", t("Redigér konfiguration", "Edit configuration"), "list"] as const] : []),
+        ...(canReadMetrics ? [["history", t("Forbrugshistorik", "Usage history"), "pulse"] as const] : []),
+      ]} open={mode => openVM(menuVM.id, mode)} />}
+    {vmWindow && <VMWindow key={vmWindow.id} title={windowVM?.name ?? t("Virtuel maskine", "Virtual machine")}
+      t={t} onClose={() => setVMWindow(undefined)}>
+      {windowVM ? renderDetails(windowVM, vmWindow.view) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
+    </VMWindow>}
   </div>;
+}
+
+function VMContextMenu({ name, x, y, close, choices, open }: {
+  name: string; x: number; y: number; close: (restoreFocus?: boolean) => void; open: (mode: VMView) => void;
+  choices: readonly (readonly [VMView, string, string])[];
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = menu.current;
+    if (!element) return;
+    const margin = 8;
+    element.style.left = Math.max(margin, Math.min(x, innerWidth - element.offsetWidth - margin)) + "px";
+    element.style.top = Math.max(margin, Math.min(y, innerHeight - element.offsetHeight - margin)) + "px";
+    element.querySelector("button")?.focus();
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !element?.contains(event.target)) close();
+    }
+    const resize = () => close();
+    document.addEventListener("pointerdown", dismiss);
+    window.addEventListener("resize", resize);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("resize", resize);
+    };
+  }, [x, y, close]);
+  return <div ref={menu} className="surface vm-context-menu" role="menu" aria-label={name}
+    onKeyDown={event => {
+      if (event.key === "Escape") { event.preventDefault(); close(true); return; }
+      if (event.key === "Tab") { close(); return; }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+      const active = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = (active + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[next]?.focus();
+    }}>
+    <p role="presentation">{name}</p>
+    {choices.map(([mode, label, icon]) => <button key={mode} type="button" role="menuitem" onClick={() => open(mode)}>{glyph(icon)}{label}</button>)}
+  </div>;
+}
+
+function VMWindow({ title, children, t, onClose }: { title: string; children: ReactNode; t: Translate; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => { element?.close(); };
+  }, []);
+  return <dialog ref={dialog} className="surface vm-window" aria-labelledby="vm-window-title" onCancel={event => {
+    event.preventDefault();
+    onClose();
+  }}>
+    <header className="vm-window-heading">
+      {glyph("vm")}<h2 id="vm-window-title">{title}</h2>
+      <button className="secondary" type="button" onClick={onClose}>{t("Luk", "Close")}</button>
+    </header>
+    <div className="vm-window-content">{children}</div>
+  </dialog>;
 }
 
 function TreeBranch({ title, icon, initialOpen = false, active, onSelect, children, t }: {
@@ -528,7 +678,7 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, mode }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -540,9 +690,10 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   deleteAction?: ReactNode;
   canOpenConsole: boolean;
   canReadMetrics: boolean;
+  mode: VMView;
 }) {
-  const [consoleKind, setConsoleKind] = useState<ConsoleKind>();
-  const [showHistory, setShowHistory] = useState(false);
+  const [consoleKind, setConsoleKind] = useState<ConsoleKind | undefined>(mode === "console" ? "graphical" : undefined);
+  const [showHistory, setShowHistory] = useState(mode === "history");
   if (!resource) return <aside className="surface detail" aria-label={t("Detaljer", "Details")}>
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
     <p className="empty">{t("Vælg en ressource i inventaret.", "Choose a resource in the inventory.")}</p>
@@ -580,6 +731,9 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       <div><small>{kindLabel(resource,t)}</small><h3>{resource.kind === "host" ? host?.name ?? resource.name : resource.name}</h3></div>
     </div>
     <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
+    {!powerAction && resource.kind === "vm" && host?.status === "reachable" && !host.capabilities.kvmDevice && !host.capabilities.vmPower &&
+      <p className="stale">{t("Værtsagenten kan oprette VM’er, men den kan ikke starte dem uden KVM. Opdatér agenten for at bruge QEMU-softwareemulering.",
+        "The host agent can create VMs but cannot start them without KVM. Update the agent to use QEMU software emulation.")}</p>}
     {powerAction}
     {containerActions}
     {editAction}

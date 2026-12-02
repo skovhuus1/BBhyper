@@ -6,14 +6,15 @@ type Settings = Omit<VMEditJob["request"], "vmId">;
 type Submission = Settings & { id: string };
 type Draft = Settings & { groups: NonNullable<Host["capabilities"]["portGroups"]> };
 
-export function VMEdit({ vm, host, csrf, t, onQueued }: {
+export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
   vm: Resource;
   host: Host;
   csrf?: string;
   t: Translate;
   onQueued: (jobId: string) => void;
+  initiallyOpen?: boolean;
 }) {
-  const [base, setBase] = useState<Draft>();
+  const [base, setBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
   const [repeat, setRepeat] = useState<Submission>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -22,14 +23,18 @@ export function VMEdit({ vm, host, csrf, t, onQueued }: {
   const revision = vm.configurationRevision;
   const obsolete = base !== undefined && revision !== base.revision;
 
-  function open() {
-    if (!revision || !vm.cpuCapacity || !vm.totalMemory) return;
-    setFailure(null);
-    setBase({
-      revision, name: vm.name, vcpus: vm.cpuCapacity,
+  function draft(): Draft | undefined {
+    if (!vm.configurationRevision || !vm.cpuCapacity || !vm.totalMemory) return undefined;
+    return {
+      revision: vm.configurationRevision, name: vm.name, vcpus: vm.cpuCapacity,
       memoryMiB: vm.totalMemory / 2 ** 20, networkVlan: vm.networkVlan ?? 0,
       networkGeneration: vm.networkGeneration, groups: host.capabilities.portGroups ?? [],
-    });
+    };
+  }
+
+  function open() {
+    setFailure(null);
+    setBase(draft());
   }
 
   async function send(request: Submission) {

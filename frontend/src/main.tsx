@@ -4,10 +4,11 @@ import { api, type Session } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { Brand, Workspace } from "./workspace";
 import "./style.css";
+import "./dashboard.css";
 
 function App() {
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem("bbhyper-language") === "en" ? "en" : "da");
-  const [theme, setTheme] = useState(() => localStorage.getItem("bbhyper-theme") === "dark" ? "dark" : "light");
+  const [theme, setTheme] = useState(() => localStorage.getItem("bbhyper-color-mode") === "light" ? "light" : "dark");
   const [session, setSession] = useState<Session | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const t: Translate = (da, en) => language === "da" ? da : en;
@@ -16,7 +17,7 @@ function App() {
     document.documentElement.lang = language;
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("bbhyper-language", language);
-    localStorage.setItem("bbhyper-theme", theme);
+    localStorage.setItem("bbhyper-color-mode", theme);
   }, [language, theme]);
 
   async function loadSession() {

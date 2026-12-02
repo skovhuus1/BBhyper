@@ -85,7 +85,7 @@ echo 'BBHYPER_EXISTING_STORAGE_PRESERVED'
 
 qemu-system-x86_64 "${common[@]}" -serial "file:$work/installed.log" -boot c &
 pid=$!
-for ((waited=0; waited<240; waited+=2)); do
+for ((waited=0; waited<320; waited+=2)); do
     if grep -Fq 'BBHYPER_INSTALLED_SMOKE_OK' "$work/installed.log" 2>/dev/null; then
         echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment, VM creation and restart checks."
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
@@ -95,6 +95,9 @@ for ((waited=0; waited<240; waited+=2)); do
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
+        if [[ $acceleration == kvm ]]; then
+            grep -F 'BBHYPER_CATALOG_VM_SOFTWARE_BOOT_OK' "$work/installed.log"
+        fi
         if [[ -n $console_probe ]]; then
             grep -F 'BBHYPER_METRIC_HISTORY_OK' "$work/installed.log"
         fi

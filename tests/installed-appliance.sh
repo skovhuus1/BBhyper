@@ -88,6 +88,13 @@ host=$(sed -n 's/^{"hosts":\[{"id":"\([0-9a-f-]*\)".*/\1/p' "$temp/inventory")
 test "${#host}" -eq 36
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
+if [[ $(< /etc/bbhyper/version) == *-dev.* ]]; then
+    test -s /etc/bbhyper/update-keys/bbh-development-ed25519.pem
+    request -b "$cookiejar" "$origin/api/v1/updates" > "$temp/update-readiness"
+    grep -q '"ready":true' "$temp/update-readiness"
+    grep -q '"distributionReady":true' "$temp/update-readiness"
+    echo BBHYPER_UPDATE_TRUST_OK
+fi
 
 ssh_url="$origin/api/v1/hosts/$host/ssh-access"
 ssh_request() {
@@ -214,6 +221,12 @@ VALUES (:'image_id', 'ubuntu-24.04', jsonb_build_object(
 );
 SQL
 catalog_vm=5d109c94-f00c-4c85-8e27-23f50d752d5b
+if [[ $start == true ]]; then
+    dropin="/run/systemd/system/bbhyper-vm@$catalog_vm.service.d"
+    install -d "$dropin"
+    printf '[Service]\nInaccessiblePaths=/dev/kvm\n' > "$dropin/60-test-software-acceleration.conf"
+    systemctl daemon-reload
+fi
 systemctl is-enabled --quiet openvswitch-switch.service
 systemctl is-active --quiet ovs-vswitchd.service
 test -c /dev/net/tun
@@ -262,6 +275,12 @@ grep -q "\"result\":{\"id\":\"$catalog_vm\",\"state\":\"$expected\"}" "$temp/cat
 grep -q '"reused":true' "$temp/catalog-job"
 grep -q '"policy":"TEMPORARY"' "$temp/catalog-job"
 grep -q '"isoTemporary": true' "/etc/bbhyper/vms/$catalog_vm.json"
+if [[ $start == true ]]; then
+    vm_runner=$(systemctl show -p MainPID --value "bbhyper-vm@$catalog_vm.service")
+    ps --ppid "$vm_runner" -o args= > "$temp/catalog-process"
+    grep -Fq ' -accel tcg ' "$temp/catalog-process"
+    echo BBHYPER_CATALOG_VM_SOFTWARE_BOOT_OK
+fi
 grep -q '"networkVlan": 203' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -Eq '"networkGeneration": "[0-9a-f]{64}"' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -q "\"isoSha256\": \"$digest\"" "/etc/bbhyper/vms/$catalog_vm.json"
@@ -401,6 +420,7 @@ SQL
             fi
         else
             graphical_failure=1
+            journalctl --boot --unit "bbhyper-vm@$graphical_vm.service" --no-pager --lines 24
         fi
         systemctl stop "bbhyper-vm@$graphical_vm.service"
     fi

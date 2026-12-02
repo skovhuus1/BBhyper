@@ -82,7 +82,7 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	if machine.VCPUs > uint(runtime.NumCPU()) || (total != nil && machine.MemoryMiB > uint64(*total)>>20) {
 		return VMResult{}, VMError{"vm_capacity"}
 	}
-	if request.Start {
+	if request.UbuntuProfile != nil {
 		device, err := os.Stat("/dev/kvm")
 		if err != nil || device.Mode()&os.ModeCharDevice == 0 {
 			return VMResult{}, VMError{"kvm_unavailable"}

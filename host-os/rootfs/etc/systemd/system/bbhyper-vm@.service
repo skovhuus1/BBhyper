@@ -1,6 +1,5 @@
 [Unit]
 Description=BBHyper virtual machine %i
-AssertPathExists=/dev/kvm
 AssertPathExists=/etc/bbhyper/vms/%i.json
 AssertPathExists=!/run/bbh-update-reboot
 After=local-fs.target openvswitch-switch.service

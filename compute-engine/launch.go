@@ -103,7 +103,12 @@ func Run(ctx context.Context, d Definition) error {
 		}
 		return launchUbuntu(ctx, d, profile, state, runtime, MediaDir, "kvm")
 	}
-	return launch(ctx, d, state, runtime, MediaDir, "kvm")
+	acceleration := "tcg"
+	if device, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err == nil {
+		device.Close()
+		acceleration = "kvm"
+	}
+	return launch(ctx, d, state, runtime, MediaDir, acceleration)
 }
 
 func launch(ctx context.Context, d Definition, state, runtime, media, acceleration string) error {

@@ -1097,8 +1097,8 @@ Gendan VM, virtuel disk eller enkelte filer.
 
 Automatisk gendannelse og opstartstest.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Værtskonsollen kan gendanne en midlertidig VM, afvente QEMU Guest Agent, køre en valgfri applikationskontrol og gemme særskilte resultater. KVM-driftsprøve samt integration med agent, jobkø og webpanel afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
 - Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
 - Rolle — Backup Administrator

@@ -179,6 +179,14 @@ func syncFirmwareState(root *os.Root) error {
 }
 
 func runWithGuestTPM(ctx context.Context, state, runtime string, run func(context.Context) error) error {
+	return runWithGuestTPMCommand(ctx, state, runtime, run, func(ctx context.Context, executable string, args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, executable, args...)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		return cmd
+	})
+}
+
+func runWithGuestTPMCommand(ctx context.Context, state, runtime string, run func(context.Context) error, command func(context.Context, string, ...string) *exec.Cmd) error {
 	socket := filepath.Join(runtime, tpmSocket)
 	if entry, err := os.Lstat(socket); err == nil {
 		if entry.Mode()&os.ModeSocket == 0 {
@@ -192,9 +200,8 @@ func runWithGuestTPM(ctx context.Context, state, runtime string, run func(contex
 	}
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(child, swtpm, "socket", "--tpm2", "--tpmstate", "dir="+filepath.Join(state, tpmState),
+	cmd := command(child, swtpm, "socket", "--tpm2", "--tpmstate", "dir="+filepath.Join(state, tpmState),
 		"--ctrl", "type=unixio,path="+socket+",mode=0600")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Start(); err != nil {

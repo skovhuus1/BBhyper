@@ -9,6 +9,7 @@ on:
       - 'compute-engine/**'
       - 'backend/cmd/bbhyper-compute/**'
       - 'host-os/packages.list.chroot'
+      - 'tests/build-restore-check-guest.sh'
   pull_request:
     paths:
       - '.github/workflows/backup-recovery.yml'
@@ -16,6 +17,7 @@ on:
       - 'compute-engine/**'
       - 'backend/cmd/bbhyper-compute/**'
       - 'host-os/packages.list.chroot'
+      - 'tests/build-restore-check-guest.sh'
 
 permissions:
   contents: read
@@ -39,14 +41,19 @@ jobs:
           docker run --rm --privileged \
             --mount "type=bind,src=$RUNNER_TEMP/backup-recovery.test,dst=/backup-recovery.test,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/bbhyper-compute,dst=/bbhyper-compute,readonly" \
+            --mount "type=bind,src=$PWD/tests/build-restore-check-guest.sh,dst=/build-restore-check-guest.sh,readonly" \
             --env DEBIAN_FRONTEND=noninteractive --env BBHYPER_TEST_BACKUP_FILES=1 \
             --env BBHYPER_TEST_BACKUP_COMPUTE=/bbhyper-compute \
             debian:13-slim bash -euc '
               apt-get update -qq
               apt-get install -y --no-install-recommends \
-                bubblewrap guestfish libguestfs-xfs linux-image-amd64 > /tmp/apt.log 2>&1 || {
+                bubblewrap guestfish libguestfs-xfs linux-image-amd64 \
+                busybox-static cpio grub-pc-bin qemu-guest-agent xorriso zstd > /tmp/apt.log 2>&1 || {
                   tail -80 /tmp/apt.log
                   exit 1
                 }
               /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
+              bash /build-restore-check-guest.sh /tmp/restore-guest.iso
+              BBHYPER_TEST_RESTORE_GUEST=/tmp/restore-guest.iso \
+                /backup-recovery.test -test.v -test.run "^TestNativeRestoreHealthCheck$" -test.timeout 4m
             '

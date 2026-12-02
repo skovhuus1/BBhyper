@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
@@ -15,7 +16,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|create|list|verify|restore|restore-disk|filesystems|browse|restore-file> --repository <path> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|create|list|verify|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> --repository <path> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -25,12 +26,13 @@ func runBackup(ctx context.Context, args []string) error {
 	path := flags.String("repository", "", "Absolute path to the private backup repository")
 	var id, vmID, name, expected, target, device, guestPath string
 	var vlan uint
+	var check compute.RestoreCheckOptions
 	switch command {
 	case "init", "list":
 	case "create":
 		flags.StringVar(&id, "id", "", "Recovery point UUID to reuse when resuming")
 		flags.StringVar(&vmID, "vm-id", "", "Source VM UUID")
-	case "verify", "restore", "restore-disk", "filesystems", "browse", "restore-file":
+	case "verify", "restore", "restore-disk", "filesystems", "browse", "restore-file", "restore-test", "test-results":
 		flags.StringVar(&id, "id", "", "Recovery point UUID")
 		flags.StringVar(&expected, "expect-manifest", "", "Recorded recovery point SHA-256")
 		if command == "restore" {
@@ -39,6 +41,13 @@ func runBackup(ctx context.Context, args []string) error {
 			flags.UintVar(&vlan, "network-vlan", 0, "Destination port group VLAN (0 for disconnected)")
 		}
 		switch command {
+		case "restore-test":
+			flags.DurationVar(&check.Timeout, "timeout", 3*time.Minute, "Time allowed for guest boot and the optional application check")
+			flags.StringVar(&check.Application, "check-program", "", "Optional program on the test guest, executed via the QEMU guest agent")
+			flags.Func("check-arg", "An argument to the guest check program (repeatable)", func(value string) error {
+				check.Arguments = append(check.Arguments, value)
+				return nil
+			})
 		case "restore-disk":
 			flags.StringVar(&target, "target", "", "Absolute path for the new standalone .qcow2 disk")
 		case "browse", "restore-file":
@@ -107,6 +116,18 @@ func runBackup(ctx context.Context, args []string) error {
 		return output.Encode(point.RecoveryPoint)
 	}
 	switch command {
+	case "test-results":
+		reports, err := repository.RestoreReports(point)
+		if err != nil {
+			return err
+		}
+		return output.Encode(reports)
+	case "restore-test":
+		report, err := compute.TestLocalBackupRestore(ctx, repository, point, check)
+		if report.ID != "" {
+			err = errors.Join(err, output.Encode(report))
+		}
+		return err
 	case "filesystems":
 		filesystems, err := compute.ListBackupFilesystems(ctx, point)
 		if err != nil {

@@ -554,6 +554,17 @@ sudo "$compute" backup restore-file --repository "$repo" --id "$point_id" \
 
 Kommandoerne bruger `guestfish` og `libguestfs-xfs` fra Debian 13. Pakkerne følger med nye BBHyper-ISO’er og nodeafhængigheder. På en ældre installation skal de bibliotekspakker, som værten mangler, installeres, før filkommandoerne kan bruges. Det første opslag bygger læsemiljøet i `/var/cache/bbhyper/guestfs` og kan tage længere tid. Værten returnerer filens længde og SHA-256 og gemmer resultatet privat med tilstand `0600`. Vælg en ny destinationssti i en eksisterende mappe. Brug `browse` til mapper. `restore-file` accepterer almindelige filer og afviser symbolske links og specialfiler.
 
+Brug `restore-test` på en KVM-vært til at starte en midlertidig kopi fra gendannelsespunktet. Installér og aktivér QEMU Guest Agent i originalgæsten før backup. Tidsgrænsen dækker opstart og en eventuel applikationskontrol. Kopiering og kontrol af backupdata sker inden opstart.
+
+```bash
+sudo "$compute" backup restore-test --repository "$repo" --id "$point_id" \
+  --expect-manifest "$manifest_sha256" --timeout 3m \
+  --check-program /usr/local/bin/check-service --check-arg 'ready'
+sudo "$compute" backup test-results --repository "$repo" --id "$point_id"
+```
+
+Testgæsten får nyt VM-id, ny MAC-adresse og et privat netværk uden forbindelse til værten eller produktionsnettet. En levende QEMU-proces og et svar fra gæsteagenten bekræfter opstart. `--check-program` er valgfrit. Programmet kører i testgæsten og rapporterer succes med exitkode 0. Resultatet viser backup, integritet, opstart, gæsteagent, applikationskontrol og oprydning særskilt. En mislykket prøve gemmer også sin rapport og returnerer en exitkode forskellig fra 0. Tegn på fejlet applikationskontrol ændrer kun den kontrol, hvis VM-gendannelsen bestod.
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

@@ -5,6 +5,7 @@
 - Den lokale backupmotor kan sikkerhedskopiere en stoppet VM og gendanne en selvstændig VM fra en verificeret kopi af systemdisk, definition, EFI-variabler og eventuel vTPM-tilstand.
 - Værtskonsollen kan gendanne systemdisken fra et lokalt gendannelsespunkt til en selvstændig QCOW2-fil og bevare en eksisterende destinationsfil.
 - Værtskonsollen kan finde filsystemer, vise mapper og gendanne indholdet af en valgt fil fra et lokalt gendannelsespunkt med libguestfs.
+- Værtskonsollen kan starte en isoleret testgæst fra backup og gemme særskilte resultater for integritet, opstart, gæsteagent og en valgfri applikationskontrol.
 
 ## 0.1.0-dev.86
 

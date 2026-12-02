@@ -1,0 +1,79 @@
+#!/bin/bash
+set -euo pipefail
+
+output=$1
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+root="$work/initramfs"
+boot="$work/media/boot"
+kernel=$(find /boot -maxdepth 1 -type f -name 'vmlinuz-*' -print | sort -V | tail -1)
+release=$(basename "$kernel")
+release=${release#vmlinuz-}
+mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys,run} "$boot/grub"
+mknod -m 0600 "$root/dev/console" c 5 1
+mknod -m 0666 "$root/dev/null" c 1 3
+install -m 0755 /usr/bin/busybox "$root/bin/busybox"
+ln -s busybox "$root/bin/sh"
+agent=/usr/sbin/qemu-ga
+install -Dm0755 "$agent" "$root$agent"
+while read -r library; do
+    install -Dm0755 "$library" "$root$library"
+done < <(ldd "$agent" | awk '$1 ~ /^\// {print $1} $3 ~ /^\// {print $3}')
+
+{
+    for module in virtio_pci virtio_console virtio_net; do
+        modprobe --set-version "$release" --show-depends "$module"
+    done
+} | awk '$1 == "insmod" && !seen[$2]++ {print $2}' > "$work/modules"
+touch "$root/etc/load-devices"
+while read -r source; do
+    module=$(basename "$source")
+    case "$module" in
+        *.zst) module=${module%.zst}; zstd -qdc "$source" > "$root/lib/modules/$module" ;;
+        *.xz)  module=${module%.xz}; xz -dc "$source" > "$root/lib/modules/$module" ;;
+        *.gz)  module=${module%.gz}; gzip -dc "$source" > "$root/lib/modules/$module" ;;
+        *)     cp "$source" "$root/lib/modules/$module" ;;
+    esac
+    printf '/bin/busybox insmod /lib/modules/%s\n' "$module" >> "$root/etc/load-devices"
+done < "$work/modules"
+
+cat > "$root/init" <<'EOF'
+#!/bin/sh
+set -eu
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sys /sys
+/bin/busybox mount -t devtmpfs dev /dev
+exec > /dev/ttyS0 2>&1
+. /etc/load-devices
+/bin/busybox ip link set eth0 up
+/bin/busybox ip addr add 192.0.2.15/24 dev eth0
+/bin/busybox ip route add default via 192.0.2.2
+for port in /sys/class/virtio-ports/*; do
+    if [ "$(/bin/busybox cat "$port/name")" = org.qemu.guest_agent.0 ]; then
+        exec /usr/sbin/qemu-ga -m virtio-serial -p "/dev/${port##*/}" -t /run
+    fi
+done
+exit 1
+EOF
+cat > "$root/bin/check-app" <<'EOF'
+#!/bin/sh
+set -eu
+[ "$1" != fail ] || exit 7
+/bin/busybox ip addr show dev eth0 | /bin/busybox grep -q '192.0.2.15/24'
+[ "$(/bin/busybox cat /sys/class/net/eth0/address)" != "$2" ]
+if /bin/busybox wget -T 2 -O /dev/null "http://192.0.2.2:$1/"; then
+    exit 8
+fi
+EOF
+chmod +x "$root/init" "$root/bin/check-app"
+(cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
+install -m 0644 "$kernel" "$boot/vmlinuz"
+cat > "$boot/grub/grub.cfg" <<'EOF'
+set timeout=0
+set default=0
+menuentry "BBHyper restore check fixture" {
+    linux /boot/vmlinuz rdinit=/init console=ttyS0,115200n8 loglevel=4 panic=-1
+    initrd /boot/guest.img
+}
+EOF
+grub-mkrescue --directory=/usr/lib/grub/i386-pc --output="$output" "$work/media"

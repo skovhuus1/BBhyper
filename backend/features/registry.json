@@ -1953,8 +1953,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Værtskonsollen kan gendanne en midlertidig VM, afvente QEMU Guest Agent, køre en valgfri applikationskontrol og gemme særskilte resultater. KVM-driftsprøve samt integration med agent, jobkø og webpanel afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Isoleret testnetværk, kompatibel VM og helbredskontrol",

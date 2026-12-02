@@ -314,6 +314,24 @@ func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.Fi
 }
 
 func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions, definitions, state, groups string) (Definition, error) {
+	vm, err := backupRestoreDefinition(point, options, groups)
+	if err != nil {
+		return Definition{}, err
+	}
+	request, err := json.Marshal(struct {
+		VM     Definition
+		Backup string
+	}{vm, point.SHA256})
+	if err != nil {
+		return Definition{}, err
+	}
+	return provisionVMWithDisk(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups,
+		func(stage string) (DiskConversion, error) {
+			return restoreBackupFiles(ctx, point, vm, stage)
+		})
+}
+
+func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, groups string) (Definition, error) {
 	var original Definition
 	if err := json.Unmarshal(point.Manifest.Definition, &original); err != nil || original.Validate() != nil ||
 		original.ID != point.Manifest.VMID || original.SystemDiskBytes() != point.Manifest.VirtualBytes {
@@ -351,17 +369,7 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	if !AvailableGuestFirmware().Supports(vm.GuestFirmware) {
 		return Definition{}, ErrImportUnavailable
 	}
-	request, err := json.Marshal(struct {
-		VM     Definition
-		Backup string
-	}{vm, point.SHA256})
-	if err != nil {
-		return Definition{}, err
-	}
-	return provisionVMWithDisk(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups,
-		func(stage string) (DiskConversion, error) {
-			return restoreBackupFiles(ctx, point, vm, stage)
-		})
+	return vm, nil
 }
 
 func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string) (DiskConversion, error) {

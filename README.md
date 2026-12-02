@@ -102,6 +102,8 @@ Værtskonsollen kan oprette og verificere lokale gendannelsespunkter for stopped
 
 En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontrollerer opstart og QEMU Guest Agent og kan køre en applikationskontrol. Rapporten gemmer resultaterne særskilt. [Gendannelsestest på værten](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
+**Backup og gendannelse** viser værtens registrerede backupmål, fri plads, gendannelsespunkter og gemte testrapporter. [Registrér og vis et backupmål](INSTALLATION.md#vis-lokale-backupmål-i-management)
+
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)

@@ -1080,7 +1080,7 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — Værtskonsollen kan gendanne en stoppet VM med én administreret disk som ny VM, skrive systemdisken som QCOW2 eller gendanne en valgt fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Overskrivningsflow og managementintegration afventer.
+- Test — Værtskonsollen kan gendanne en stoppet VM med én administreret disk som ny VM, skrive systemdisken som QCOW2 eller gendanne en valgt fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Management viser lokale gendannelsespunkter og rapporter. Start af gendannelse fra management og overskrivningsflow afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
@@ -1098,7 +1098,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 Automatisk gendannelse og opstartstest.
 
 - Implementering — In development
-- Test — Værtskonsollen kører en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Agentens API, planlægning, jobkø og webpanel afventer.
+- Test — Værtskonsollen kører en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Webpanelet viser de gemte resultater. Start via agentens API, planlægning og jobkø afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
 - Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
 - Rolle — Backup Administrator
@@ -1196,6 +1196,7 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/72)
 - Verifikationsbevis — TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.
+- Verifikationsbevis — GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.
 
 **Acceptkriterier**
 

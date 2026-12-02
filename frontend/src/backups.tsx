@@ -82,7 +82,7 @@ export default function Backups({ t, language }: { t: Translate; language: Langu
     {hosts?.data?.length === 0 && <p className="empty">{t("Ingen registrerede værter.", "No registered hosts.")}</p>}
     {host && <>
       <div className="filters"><label>{t("Vært", "Host")}
-        <select value={host.id} onChange={event => { setHostId(event.target.value); setRepositoryId(""); resetPoint(); }}>
+        <select aria-label={t("Vært", "Host")} value={host.id} onChange={event => { setHostId(event.target.value); setRepositoryId(""); resetPoint(); }}>
           {hosts?.data?.map(row => <option key={row.id} value={row.id}>{row.datacenter} / {row.name}</option>)}
         </select>
       </label></div>

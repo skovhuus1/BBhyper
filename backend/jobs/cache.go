@@ -143,6 +143,7 @@ func jobsUsingISO(ctx context.Context, tx pgx.Tx, hostID, digest string) (bool, 
 		((j.kind IN ('vm.create-with-media','iso.download') AND
 		  (CASE WHEN j.kind='vm.create-with-media' THEN j.request#>>'{installation,sha256}'
 		   ELSE j.request->>'sha256' END)=$2)
+		 OR (j.kind='vm.create-with-media' AND j.request ? 'peer' AND j.installation_media->>'sha256'=$2)
 		 OR (j.kind='vm.finish-installation' AND j.request @> '{"keepISO":true}'
 		  AND j.request#>>'{media,sha256}'=$2)))`, hostID, digest).Scan(&inUse)
 	return inUse, err

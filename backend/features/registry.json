@@ -158,7 +158,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Signeret katalog, HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er afprøvet efter offlineinstallation på en KVM-vært. Chrome afprøvede uploadkø og valg fra fælles lager. Linux-prøven sammenlignede SHA-256 og validerede destinationsværtens revision. Midlertidig overførsel mellem værter er stadig åben.",
+      "testStatus": "Signeret katalog, HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er afprøvet efter offlineinstallation på en KVM-vært. Chrome afprøvede uploadkø og valg fra fælles lager eller direkte kopiering. Linux-prøven afprøvede TLS, genoptagelse og oprydning af destinationens kopi.",
       "validationEvidence": [
         "Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.",
         "Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.",
@@ -174,7 +174,9 @@
         "I Chrome sendte træk og slip første del til værten. Prøven fjernede svaret til browseren for at simulere en afbrudt forbindelse. Genoptagelse sendte kun resten. Samme prøve valgte den færdige ISO i VM-guiden og gennemførte et VM-job mod en isoleret testagent.",
         "Offlineprøven for 8355c69 uploadede en ISO via HTTPS med to dele. Efter genstart af værtsagenten returnerede den samme position og accepterede en identisk gentagelse. Den publicerede fil havde den forventede SHA-256, og filens bytes stemte efter frakobling og sletning af KVM-gæsten.",
         "I Chrome fortsatte køen efter et tabt svar og et filnavn i konflikt. Genforsøget sendte resten af den afbrudte fil og ISO’en med det ændrede navn. Prøven bevarede den eksisterende fil, og et VM-job brugte mediet valgt fra de færdige uploads.",
-        "Chrome brugte to TLS-testagenter med særskilte lager-ID’er og det samme fælles UUID. VM-jobbet brugte destinationsværtens filrevision. Linux-prøven afviste et link uden for lageret, en udskiftet fil og en fil med samme størrelse og anden SHA-256."
+        "Chrome brugte to TLS-testagenter med særskilte lager-ID’er og det samme fælles UUID. VM-jobbet brugte destinationsværtens filrevision. Linux-prøven afviste et link uden for lageret, en udskiftet fil og en fil med samme størrelse og anden SHA-256.",
+        "To agenter i en isoleret Linux-prøve genoptog en direkte TLS-overførsel efter 512 KiB. Forbindelsen afviste en anden destinationsidentitet og et forsøg på at bruge destinationscertifikatet til et managementkald. Oprydning ventede på VM’ens reference og fjernede derefter kun den midlertidige kopi.",
+        "Chrome gennemførte VM-job med destinationsværtens fælles filrevision og VM-job med midlertidig kopiering fra en kilde uden brugbart fælles lager. Management gemte SHA-256, fremdrift og den registrerede cacheidentitet i jobhistorikken."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendt kilde, understøttet ISO-format og autoriseret destinationslager",

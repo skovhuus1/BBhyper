@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type CatalogImage, type CatalogSnapshot, type ExternalISO, type Host, type ISOJob, type Job, type JobDetail, type PortGroupJob, type Resource, type VMRequest } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type ExternalISO, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
@@ -19,6 +19,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const [hostID, setHostID] = useState(hosts[0]?.id ?? "");
   const [iso, setISO] = useState("");
   const [externalISO, setExternalISO] = useState<ExternalISO>();
+  const [peerISO, setPeerISO] = useState<PeerISOSource>();
   const [browse, setBrowse] = useState(false);
   const [upload, setUpload] = useState(false);
   const [uploaded, setUploaded] = useState<string[]>([]);
@@ -64,6 +65,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
 
   function chooseISO(value: string) {
     setExternalISO(undefined);
+    setPeerISO(undefined);
     setISO(value);
     setKeepISO(false);
     setAutoinstall(false);
@@ -124,8 +126,9 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         memoryMiB: Number(form.get("memory")),
         diskGiB: Number(form.get("disk")),
         start: automatic || Boolean(host?.capabilities.kvmDevice && start),
-        iso: selectedImage || externalISO ? undefined : iso || undefined,
+        iso: selectedImage || externalISO || peerISO ? undefined : iso || undefined,
         externalISO,
+        peerISO,
         catalogImageId: selectedImage?.id,
         keepISO: selectedImage && keepISO ? true : undefined,
         networkVlan: networkVlan || undefined,
@@ -183,10 +186,11 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
               <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
           </select>
         </label>}
-        <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : iso} disabled={upload}
+        <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
           <option value="">{t("Intet ISO", "No ISO")}</option>
           {externalISO && <option value="external:">{externalISO.path}</option>}
+          {peerISO && <option value="peer:">{peerISO.file.path}</option>}
           {localMedia.length ? <optgroup label={t("Lokale ISO-filer", "Local ISO files")}>
             {localMedia.map(file => <option key={file} value={file}>{file}</option>)}
           </optgroup> : null}
@@ -195,17 +199,24 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
           </optgroup>}
         </select></label>
         {!upload && host?.capabilities.isoLibrary && csrf && (
-          browse ? <ISOBrowser key={host.id} hostID={host.id} sourceHosts={host.capabilities.isoShared ? isoSources.filter(source => source.id !== host.id) : []}
+          browse ? <ISOBrowser key={host.id} host={host} sourceHosts={isoSources.filter(source => source.id !== host.id &&
+            (host.capabilities.isoShared && source.capabilities.isoShared || host.capabilities.isoPeer && host.capabilities.isoImport && source.capabilities.isoPeer))}
             csrf={csrf} t={t}
             onClose={() => setBrowse(false)} onChoose={reference => {
               chooseISO("");
               setExternalISO(reference);
+              setBrowse(false);
+            }} onCopy={source => {
+              chooseISO("");
+              setPeerISO(source);
               setBrowse(false);
             }} /> :
             <div className="full"><button type="button" className="secondary" onClick={() => setBrowse(true)}>
               {t("Gennemse ISO-lager", "Browse ISO storage")}
             </button></div>
         )}
+        {peerISO && <p className="field-note full">{t("ISO’en kopieres midlertidigt fra kildeværten, før VM’en oprettes.",
+          "The ISO is copied temporarily from the source host before the VM is created.")}</p>}
         {!browse && (upload || host?.capabilities.isoUpload) && csrf && onImport && (upload ?
           <ISOUpload key={hostID} hostID={hostID} csrf={csrf} t={t} onClose={() => setUpload(false)}
             onUploaded={name => setUploaded(files => [...files, name])} onChoose={name => {
@@ -597,7 +608,10 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         </dl>}
         {detail.kind === "iso.download" && <ISOProgress job={detail} t={t} language={language} />}
         {detail.kind === "vm.create-with-media" && <ISOProgress job={{
-          request: detail.request.installation, result: detail.installationMedia, progress: detail.progress, status: detail.status,
+          request: detail.request.peer ? { ...detail.request.installation,
+            source: hosts.find(host => host.id === detail.request.peer?.hostId)?.name ?? detail.request.peer.hostId } : detail.request.installation,
+          result: detail.request.peer && !detail.installationMedia?.verified ? undefined : detail.installationMedia,
+          progress: detail.progress, status: detail.status,
         }} t={t} language={language} />}
         {detail.kind === "vm.finish-installation" && <dl className="properties">
           <dt>{detail.status === "completed" ? t("Frakoblet ISO", "Ejected ISO") : t("Installationsmedie", "Installation media")}</dt>

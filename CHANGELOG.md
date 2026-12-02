@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- VM-guiden kan kopiere et ISO-medie direkte fra en anden vært, når mediet ikke er tilgængeligt via fælles lager. VM-jobbet verificerer kopien og gemmer den midlertidigt på destinationsværten.
 - VM-guiden kan bruge en ISO fra en anden vært, når begge værter har registreret det samme fælles lager og læser den samme SHA-256. Gæsten bruger filen fra destinationsværtens eget monteringspunkt.
 - Upload flere ISO’er fra din computer med filvælgeren eller træk og slip. Hver fil har sin egen fremdrift, SHA-256 og mulighed for genoptagelse. Når filerne er gemt permanent på værten, kan du vælge installationsmediet direkte i VM-guiden.
 - **Gennemse ISO-lager** i VM-guiden viser mapper og ISO-filer på den valgte vært. En direkte filsti kan bruges inden for registrerede lagre. Kilden tilsluttes skrivebeskyttet og bevares efter frakobling.

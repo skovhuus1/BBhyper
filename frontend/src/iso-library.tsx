@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { api, RequestError, type ExternalISO, type Host, type ISOEntry, type ISOLibrary, type ISOStore } from "./api";
+import { api, RequestError, type ExternalISO, type Host, type ISOEntry, type ISOLibrary, type ISOStore, type PeerISOSource } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type Selection = { filePath: string } | { reference: ExternalISO };
 
-export function ISOBrowser({ hostID, sourceHosts, csrf, t, onChoose, onClose }: {
-  hostID: string;
+export function ISOBrowser({ host, sourceHosts, csrf, t, onChoose, onCopy, onClose }: {
+  host: Host;
   sourceHosts: Host[];
   csrf: string;
   t: Translate;
   onChoose: (reference: ExternalISO) => void;
+  onCopy: (source: PeerISOSource) => void;
   onClose: () => void;
 }) {
-  const [sourceID, setSourceID] = useState(hostID);
+  const [sourceID, setSourceID] = useState(host.id);
   const [stores, setStores] = useState<ISOStore[]>();
+  const [shared, setShared] = useState<Set<string>>(new Set());
   const [retry, setRetry] = useState(0);
   const [storeID, setStoreID] = useState("");
   const [folder, setFolder] = useState("");
@@ -28,8 +30,11 @@ export function ISOBrowser({ hostID, sourceHosts, csrf, t, onChoose, onClose }: 
   const selection = useRef(0);
   const verification = useRef<AbortController | undefined>(undefined);
   const endpoint = "/hosts/" + sourceID + "/iso-library";
-  const destination = "/hosts/" + hostID + "/iso-library";
-  const remote = sourceID !== hostID;
+  const destination = "/hosts/" + host.id + "/iso-library";
+  const remote = sourceID !== host.id;
+  const sourceHost = sourceHosts.find(item => item.id === sourceID);
+  const canShare = remote && !!host.capabilities.isoShared && !!sourceHost?.capabilities.isoShared;
+  const canCopy = remote && !!host.capabilities.isoPeer && !!host.capabilities.isoImport && !!sourceHost?.capabilities.isoPeer;
   const store = stores?.find(item => item.id === storeID);
 
   useEffect(() => {
@@ -37,16 +42,17 @@ export function ISOBrowser({ hostID, sourceHosts, csrf, t, onChoose, onClose }: 
     setError(null);
     setStores(undefined);
     const source = api<ISOLibrary>(endpoint, "POST", {}, csrf);
-    const target = remote ? api<ISOLibrary>(destination, "POST", {}, csrf) : undefined;
+    const target = canShare ? api<ISOLibrary>(destination, "POST", {}, csrf) : undefined;
     Promise.all([source, target]).then(([data, targetData]) => {
       if (!active) return;
-      const targetShares = new Set((targetData?.stores ?? []).filter(item => item.available && item.sharedId).map(item => item.sharedId));
-      const accessible = (data.stores ?? []).filter(item => !remote || !!item.sharedId && targetShares.has(item.sharedId));
+      const targetShares = new Set((targetData?.stores ?? []).flatMap(item => item.available && item.sharedId ? [item.sharedId] : []));
+      const accessible = (data.stores ?? []).filter(item => !remote || canCopy || !!item.sharedId && targetShares.has(item.sharedId));
+      setShared(targetShares);
       setStores(accessible);
       setStoreID(accessible.find(item => item.available)?.id ?? "");
     }).catch(error => { if (active) setError(error); });
     return () => { active = false; };
-  }, [endpoint, destination, csrf, retry, remote]);
+  }, [endpoint, destination, csrf, retry, remote, canShare, canCopy]);
 
   useEffect(() => {
     if (!storeID) return;
@@ -69,6 +75,7 @@ export function ISOBrowser({ hostID, sourceHosts, csrf, t, onChoose, onClose }: 
   useEffect(() => () => { selection.current++; verification.current?.abort(); }, []);
 
   function navigate(store: string, directory: string, search = "") {
+    if (store === storeID && directory === folder && search === filter && after === "") return;
     setStoreID(store);
     setFolder(directory);
     setFilter(search);
@@ -89,10 +96,25 @@ export function ISOBrowser({ hostID, sourceHosts, csrf, t, onChoose, onClose }: 
       const data = await api<ISOLibrary>(endpoint, "POST", query, csrf, { signal: controller.signal });
       if (token !== selection.current) return;
       if (!data.file?.iso) throw new RequestError(400, "iso_library_invalid");
-      const reference = remote ? await api<ExternalISO>(destination + "/shared", "POST", {
-        sourceHostId: sourceID, source: data.file.iso,
-      }, csrf, { signal: controller.signal }) : data.file.iso;
-      if (token === selection.current) onChoose(reference);
+      const file = data.file.iso;
+      if (!remote) {
+        onChoose(file);
+        return;
+      }
+      const shareID = stores?.find(item => item.id === file.store)?.sharedId;
+      if (shareID && shared.has(shareID)) {
+        try {
+          const reference = await api<ExternalISO>(destination + "/shared", "POST", {
+            sourceHostId: sourceID, source: file,
+          }, csrf, { signal: controller.signal });
+          if (token === selection.current) onChoose(reference);
+          return;
+        } catch (failure) {
+          if (!canCopy || !(failure instanceof RequestError) || !["iso_share_unavailable", "iso_share_mismatch"].includes(failure.code)) throw failure;
+        }
+      }
+      if (!canCopy) throw new RequestError(409, "iso_share_unavailable");
+      if (token === selection.current) onCopy({ hostId: sourceID, file });
     } catch (error) {
       if (token === selection.current) setError(error);
     } finally {
@@ -115,7 +137,7 @@ export function ISOBrowser({ hostID, sourceHosts, csrf, t, onChoose, onClose }: 
       setStores(undefined);
       navigate("", "");
     }}>
-      <option value={hostID}>{t("Destinationsværten", "Destination host")}</option>
+      <option value={host.id}>{t("Destinationsværten", "Destination host")}</option>
       {sourceHosts.map(host => <option key={host.id} value={host.id}>{[host.datacenter, host.cluster, host.name].filter(Boolean).join(" / ")}</option>)}
     </select></label>}
     <div className="iso-browser-fields">
@@ -123,6 +145,7 @@ export function ISOBrowser({ hostID, sourceHosts, csrf, t, onChoose, onClose }: 
         {!storeID && <option value="">{t("Vælg lager", "Choose storage")}</option>}
         {stores?.map(item => <option key={item.id} value={item.id} disabled={!item.available}>
           {item.id === "library" ? t("ISO-bibliotek", "ISO library") : item.name}
+          {remote && item.sharedId && shared.has(item.sharedId) && " · " + t("Fælles lager", "Shared storage")}
           {!item.available && " · " + t("Utilgængeligt", "Unavailable")}
         </option>)}
       </select></label>
@@ -149,7 +172,7 @@ export function ISOBrowser({ hostID, sourceHosts, csrf, t, onChoose, onClose }: 
     </table></div>}
     {loading && <p className="field-note" role="status">{t("Indlæser mappe…", "Loading folder…")}</p>}
     {remote && stores?.length === 0 && error === null && <p className="field-note">{t("Værterne har ingen registrerede fælles ISO-lagre.", "The hosts have no registered shared ISO stores.")}</p>}
-    {remote && choosing && <p className="field-note" role="status">{t("Kontrollerer ISO’ens SHA-256 på begge værter…", "Checking the ISO’s SHA-256 on both hosts…")}</p>}
+    {remote && choosing && <p className="field-note" role="status">{t("Kontrollerer adgang til ISO’en…", "Checking access to the ISO…")}</p>}
     {store && !loading && entries.length === 0 && error === null && <p className="field-note">{t("Ingen mapper eller ISO-filer matcher.", "No matching folders or ISO files.")}</p>}
     {next && <button type="button" className="secondary" disabled={loading || choosing} onClick={() => setAfter(next)}>{t("Vis flere", "Show more")}</button>}
     <div className="iso-browser-fields">

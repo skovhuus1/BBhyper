@@ -41,6 +41,7 @@ export interface Host {
     isoMedia?: string[];
     isoLibrary?: boolean;
     isoShared?: boolean;
+    isoPeer?: boolean;
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
     containerManagement?: boolean;
@@ -96,6 +97,11 @@ export interface ExternalISO {
   revision: string;
 }
 
+export interface PeerISOSource {
+  hostId: string;
+  file: ExternalISO;
+}
+
 export interface ISOStore {
   id: string;
   name: string;
@@ -141,6 +147,7 @@ export interface MetricHistory {
 }
 
 export interface VMRequest {
+  peerISO?: PeerISOSource;
   name: string;
   vcpus: number;
   memoryMiB: number;
@@ -251,7 +258,7 @@ export interface ISOJob extends JobBase {
 
 export interface CatalogVMJob extends JobBase {
   kind: "vm.create-with-media";
-  request: Omit<VMRequest,"autoinstall"> & { installation: ISORequest; autoinstall?: boolean };
+  request: Omit<VMRequest,"autoinstall" | "peerISO"> & { installation: ISORequest; autoinstall?: boolean; peer?: PeerISOSource };
   phase?: "downloading" | "creating" | "ubuntu_ready" | "ubuntu_installing" | "ubuntu_booting";
   installationMedia?: ISOResult;
   progress?: ISOProgress;

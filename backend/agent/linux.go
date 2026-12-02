@@ -26,6 +26,7 @@ type Linux struct {
 	UpdateInstall *update.NodeInstallReceipt
 	BootUpdates   bool
 	BootReboot    bool
+	ISOPeer       bool
 	Disks         *DiskMonitor
 }
 
@@ -78,7 +79,8 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	result.Capabilities.ISOShared = compute.ConfiguredISOSharing()
-	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate || result.Capabilities.ISOShared
+	result.Capabilities.ISOPeer = l.ISOPeer
+	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate || result.Capabilities.ISOShared || l.ISOPeer
 	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice
 	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMDiskResize = result.Capabilities.VMCreate

@@ -234,6 +234,14 @@ Montér den samme delte mappe på kildeværten og destinationsværten. Tilføj d
 
 Vælg destinationsværten under **Opret VM**. Åbn **Gennemse ISO-lager**, vælg **Kildevært**, og vælg derefter mediet fra et fælles lager. Begge værter læser filens SHA-256 fra den registrerede mappe. VM-guiden bruger destinationsværtens filrevision, når indhold og størrelse matcher. En fil med samme navn og andet indhold bliver afvist. BBHyper tilslutter mediet skrivebeskyttet direkte fra lageret og bevarer det efter frakobling og VM-sletning.
 
+### Brug en ISO fra en anden vært
+
+Vælg destinationsværten under **Opret VM**. Åbn **Gennemse ISO-lager**, vælg **Kildevært**, og vælg mediet. BBHyper bruger fælles lager, når begge værter kan åbne den samme ISO der. Hvis guiden viser en midlertidig kopi, opretter BBHyper et VM-job, der henter ISO’en direkte til destinationen før VM-oprettelsen.
+
+Begge værter skal have en agent, der understøtter ISO-overførsel. Destinationsværten skal kunne nå kildeværtens registrerede HTTPS-agentadresse. Overførslen godkendes for én fil og ét destinationscertifikat. Hver vært beholder sine egne private nøgler, og management følger opgaven gennem agenternes kontrolforbindelser. Ved et nyt forsøg kan destinationen fortsætte fra den del, den allerede har gemt. Destinationen kontrollerer SHA-256 før VM-oprettelse.
+
+Kildefilen åbnes skrivebeskyttet. Den midlertidige kopi bruger værtens almindelige ISO-cache og kan genbruges af flere installationer. Efter afsluttet installation og frakobling rydder BBHyper den, når øvrige VM’er og jobs har frigivet den. Vælg **Behold ISO’en på værten**, hvis kopien skal bevares.
+
 ### Tilslut et lokalt gæstenetværk
 
 Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er som udgangspunkt **Frakoblet**. Værter med aktiv Open vSwitch tilbyder **Lokalt gæstenet · VLAN 1**. VM’ens detaljer viser portgruppen og VLAN-ID’et.

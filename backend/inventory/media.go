@@ -2,8 +2,11 @@ package inventory
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 )
@@ -33,7 +36,46 @@ func (s *Service) ResolveSharedISO(ctx context.Context, organizationID, destinat
 		return compute.ExternalISO{}, err
 	}
 	result, err := destination.VerifyISOShare(ctx, destinationAgent, compute.ISOShareRequest{Match: verified.Fingerprint})
+	var failure agent.VMError
+	if errors.As(err, &failure) && (failure.Code == "vm_iso_missing" || failure.Code == "iso_store_unavailable" || failure.Code == "vm_iso_format") {
+		return compute.ExternalISO{}, agent.VMError{Code: "iso_share_unavailable"}
+	}
 	return result.File, err
+}
+
+func (s *Service) CopyPeerISO(ctx context.Context, organizationID, destinationID, id, name string, source agent.PeerISOSource,
+	reserve func(string, int64) error, report func(media.Progress) error,
+) (media.Result, error) {
+	destination, destinationAgent, err := s.connectAgent(ctx, s.db, organizationID, destinationID)
+	if err != nil {
+		return media.Result{}, err
+	}
+	defer destination.Close()
+	provider, sourceAgent, err := s.connectAgent(ctx, s.db, organizationID, source.HostID)
+	if err != nil {
+		return media.Result{}, err
+	}
+	defer provider.Close()
+	if sourceAgent == destinationAgent {
+		return media.Result{}, agent.VMError{Code: "invalid_iso"}
+	}
+	identity, err := destination.ISODestinationIdentity(ctx, destinationAgent, id)
+	if err != nil {
+		return media.Result{}, err
+	}
+	offer, err := provider.OfferISO(ctx, sourceAgent, id, agent.ISOOfferRequest{Source: source.File, Destination: identity.SHA256})
+	if err != nil {
+		return media.Result{}, err
+	}
+	defer func() {
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+		defer cancel()
+		_ = provider.RevokeISO(release, sourceAgent, id, offer.Token)
+	}()
+	if err := reserve(offer.SHA256, offer.Bytes); err != nil {
+		return media.Result{}, err
+	}
+	return destination.PullISO(ctx, destinationAgent, id, provider.ISOPeerPullFrom(name, offer), report)
 }
 
 func (s *Service) DownloadISO(ctx context.Context, organizationID, hostID, id string, request media.Request,

@@ -33,46 +33,47 @@ func isoHandler(agentID string, importer *media.Downloader) http.HandlerFunc {
 			writeVM(w, http.StatusBadRequest, media.Error{Code: "invalid_iso"})
 			return
 		}
-		controller := http.NewResponseController(w)
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		encoder := json.NewEncoder(w)
-		send := func(event media.Event) error {
-			if err := controller.SetWriteDeadline(time.Now().Add(8 * time.Second)); err != nil {
-				return err
-			}
-			defer controller.SetWriteDeadline(time.Time{})
-			if err := encoder.Encode(event); err != nil {
-				return err
-			}
-			return controller.Flush()
-		}
-		if err := controller.SetWriteDeadline(time.Now().Add(8 * time.Second)); err != nil {
-			return
-		}
-		if err := controller.Flush(); err != nil {
-			return
-		}
-		if err := controller.SetWriteDeadline(time.Time{}); err != nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Hour)
-		defer cancel()
-		result, err := importer.Download(ctx, r.PathValue("id"), input, func(progress media.Progress) error {
-			return send(media.Event{Progress: &progress})
+		streamISOResult(w, r, func(ctx context.Context, report func(media.Progress) error) (media.Result, error) {
+			return importer.Download(ctx, r.PathValue("id"), input, report)
 		})
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			var failure media.Error
-			if !errors.As(err, &failure) {
-				failure = media.Error{Code: "iso_transfer_interrupted"}
-			}
-			_ = send(media.Event{Error: &failure})
-			return
-		}
-		_ = send(media.Event{Result: &result})
 	}
+}
+
+func streamISOResult(w http.ResponseWriter, r *http.Request,
+	perform func(context.Context, func(media.Progress) error) (media.Result, error),
+) {
+	controller := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	encoder := json.NewEncoder(w)
+	send := func(event media.Event) error {
+		if err := controller.SetWriteDeadline(time.Now().Add(8 * time.Second)); err != nil {
+			return err
+		}
+		defer controller.SetWriteDeadline(time.Time{})
+		if err := encoder.Encode(event); err != nil {
+			return err
+		}
+		return controller.Flush()
+	}
+	if controller.SetWriteDeadline(time.Now().Add(8*time.Second)) != nil || controller.Flush() != nil ||
+		controller.SetWriteDeadline(time.Time{}) != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Hour)
+	defer cancel()
+	result, err := perform(ctx, func(progress media.Progress) error { return send(media.Event{Progress: &progress}) })
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		var failure media.Error
+		if !errors.As(err, &failure) {
+			failure = media.Error{Code: "iso_transfer_interrupted"}
+		}
+		_ = send(media.Event{Error: &failure})
+		return
+	}
+	_ = send(media.Event{Result: &result})
 }
 
 func (c *Client) DownloadISO(ctx context.Context, agentID, id string, input media.Request, report func(media.Progress) error) (media.Result, error) {
@@ -83,6 +84,10 @@ func (c *Client) DownloadISO(ctx context.Context, agentID, id string, input medi
 	if err != nil {
 		return media.Result{}, err
 	}
+	return c.requestISOStream(request, input, report)
+}
+
+func (c *Client) requestISOStream(request *http.Request, input media.Request, report func(media.Progress) error) (media.Result, error) {
 	request.Header.Set("Accept", "application/x-ndjson")
 	stream := *c.client
 	stream.Timeout = 0

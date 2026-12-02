@@ -20,6 +20,7 @@ type Request struct {
 	SHA256       string `json:"sha256,omitempty"`
 	MiBPerSecond int64  `json:"mibPerSecond,omitempty"`
 	Temporary    bool   `json:"temporary,omitempty"`
+	requireOwner bool
 }
 
 type Error struct {

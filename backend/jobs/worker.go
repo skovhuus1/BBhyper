@@ -398,6 +398,7 @@ func failure(kind string, err error) (code string, retry bool) {
 	if errors.As(err, &iso) {
 		switch iso.Code {
 		case "invalid_iso", "invalid_iso_source", "iso_source_blocked", "iso_storage_unavailable",
+			"iso_cache_unavailable",
 			"iso_disk_space", "iso_format", "iso_checksum", "iso_conflict", "iso_source_denied", "iso_source_missing",
 			"iso_source_response", "host_identity":
 			return iso.Code, false
@@ -416,7 +417,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_network_missing", "invalid_port_group", "port_group_exists", "port_group_switch_conflict",
 			"port_group_in_use", "port_group_plan_changed", "port_group_name_unchanged",
 			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable", "vm_autoinstall_pending",
-			"iso_library_invalid", "iso_store_unavailable", "vm_iso_format":
+			"iso_library_invalid", "iso_store_unavailable", "iso_peer_unavailable", "vm_iso_format", "invalid_iso":
 			return input.Code, false
 		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",
 			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout",

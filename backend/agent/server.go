@@ -41,6 +41,7 @@ type NativeOperations struct {
 	DeleteVM        func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
 	BrowseISO       func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
 	VerifyISOShare  func(context.Context, string, compute.ISOShareRequest) (compute.ISOShareResult, error)
+	ISOPeer         *ISOPeer
 	ContainerJob    func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN           VXLANOperations
 	UpdateReceiver  *UpdateReceiver
@@ -169,6 +170,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))
 		registerISOUploads(mux, agentID, importer)
+		if operations.ISOPeer != nil {
+			operations.ISOPeer.register(mux, agentID, importer)
+		}
 		if finishInstallation != nil {
 			clean := func(ctx context.Context, vmID string, ref media.CacheReference) (media.CacheDisposition, error) {
 				return cleanupISO(ctx, vmID, ref, compute.DefinitionsDir, importer)

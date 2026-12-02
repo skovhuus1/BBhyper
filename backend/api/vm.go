@@ -19,16 +19,23 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID string `json:"id"`
 		agent.VMRequest
-		CatalogImageID string              `json:"catalogImageId,omitempty"`
-		KeepISO        bool                `json:"keepISO,omitempty"`
-		Autoinstall    *jobs.UbuntuOptions `json:"autoinstall,omitempty"`
+		CatalogImageID string               `json:"catalogImageId,omitempty"`
+		KeepISO        bool                 `json:"keepISO,omitempty"`
+		Autoinstall    *jobs.UbuntuOptions  `json:"autoinstall,omitempty"`
+		PeerISO        *agent.PeerISOSource `json:"peerISO,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 24*1024) {
 		return
 	}
 	var job jobs.Job
 	var err error
-	if input.CatalogImageID == "" {
+	if input.PeerISO != nil {
+		if input.CatalogImageID != "" || input.Autoinstall != nil || input.KeepISO {
+			err = jobs.ErrInvalid
+		} else {
+			job, err = s.jobs.SubmitVMWithPeerISO(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest, *input.PeerISO)
+		}
+	} else if input.CatalogImageID == "" {
 		if input.Autoinstall != nil {
 			err = jobs.ErrUbuntuProfile
 		} else if input.KeepISO {
@@ -62,6 +69,8 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_vm", "Check the VM name, CPU, memory, disk, network and ISO filename.")
 	case errors.As(err, &vmError) && (vmError.Code == "vm_network_missing" || vmError.Code == "vm_network_unavailable" || vmError.Code == "port_group_plan_changed"):
 		writeError(w, http.StatusConflict, vmError.Code, "The selected guest network is unavailable on the host.")
+	case errors.As(err, &vmError) && vmError.Code == "iso_peer_unavailable":
+		writeError(w, http.StatusConflict, vmError.Code, "Both hosts must support a direct ISO transfer to the destination.")
 	case errors.Is(err, jobs.ErrUbuntuProfile):
 		writeError(w, http.StatusBadRequest, "vm_autoinstall_profile", "Check the Ubuntu Server profile and minimum hardware requirements.")
 	case errors.Is(err, jobs.ErrUbuntuUnavailable):

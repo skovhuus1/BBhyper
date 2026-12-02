@@ -24,9 +24,10 @@ type HTTPError struct{ Status int }
 func (e *HTTPError) Error() string { return fmt.Sprintf("BBhyper agent returned HTTP %d", e.Status) }
 
 type Client struct {
-	endpoint string
-	token    string
-	client   *http.Client
+	endpoint    string
+	certificate string
+	token       string
+	client      *http.Client
 }
 
 func NormalizeEndpoint(raw string) (string, error) {
@@ -67,7 +68,7 @@ func NewClient(endpoint, token, certificate string, identity *tls.Certificate) (
 		ResponseHeaderTimeout: 35 * time.Second,
 		IdleConnTimeout:       15 * time.Second,
 	}
-	return &Client{endpoint: endpoint, token: token, client: &http.Client{
+	return &Client{endpoint: endpoint, certificate: certificate, token: token, client: &http.Client{
 		Transport: transport, Timeout: 38 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil

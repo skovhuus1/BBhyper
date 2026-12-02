@@ -79,7 +79,7 @@ func (d *Downloader) Download(ctx context.Context, id string, input Request, rep
 	}
 	defer d.download.Unlock()
 	if request.Temporary {
-		return d.downloadTemporary(ctx, id, request, report)
+		return d.downloadTemporary(ctx, id, request, d.client, report)
 	}
 	if result, promoted := d.promoteCached(ctx, request); promoted {
 		return result, nil
@@ -120,7 +120,18 @@ func (d *Downloader) promoteCached(ctx context.Context, request Request) (Result
 	return result, true
 }
 
-func (d *Downloader) downloadTemporary(ctx context.Context, id string, request Request, report func(Progress) error) (Result, error) {
+func (d *Downloader) PullPeerISO(ctx context.Context, id, name, digest, source string, client *http.Client, report func(Progress) error) (Result, error) {
+	if !compute.ValidID(id) || !compute.ValidMediaName(name) || !ValidChecksum(digest) || client == nil {
+		return Result{}, Error{Code: "invalid_iso"}
+	}
+	if !d.download.TryLock() {
+		return Result{}, Error{Code: "host_busy"}
+	}
+	defer d.download.Unlock()
+	return d.downloadTemporary(ctx, id, Request{URL: source, Name: name, SHA256: digest, Temporary: true, requireOwner: true}, client, report)
+}
+
+func (d *Downloader) downloadTemporary(ctx context.Context, id string, request Request, client *http.Client, report func(Progress) error) (Result, error) {
 	root, err := os.OpenRoot(d.directory)
 	if err != nil {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
@@ -144,7 +155,7 @@ func (d *Downloader) downloadTemporary(ctx context.Context, id string, request R
 	if err != nil || !info.IsDir() {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
 	}
-	cache := Downloader{directory: filepath.Join(d.directory, compute.MediaCacheName), client: d.client}
+	cache := Downloader{directory: filepath.Join(d.directory, compute.MediaCacheName), client: client}
 	content := request
 	content.Name = request.SHA256 + ".iso"
 	result, err := cache.downloadInto(ctx, id, content, report)
@@ -205,6 +216,9 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 				_ = file.Close()
 			}
 		}
+		if request.requireOwner && result.CacheID == "" {
+			return Result{}, Error{Code: "iso_cache_unavailable"}
+		}
 		return result, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
@@ -244,6 +258,9 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 	}
 	if request.Temporary {
 		result.CacheID = registerOwnedCache(file, result.SHA256)
+	}
+	if request.requireOwner && result.CacheID == "" {
+		return Result{}, Error{Code: "iso_cache_unavailable"}
 	}
 	if err := file.Close(); err != nil {
 		return Result{}, Error{Code: "iso_storage_unavailable"}

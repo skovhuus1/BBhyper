@@ -102,6 +102,10 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_store_unavailable": return t("Det valgte ISO-lager er utilgængeligt på værten.", "The selected ISO store is unavailable on the host.");
     case "vm_iso_format": return t("Den valgte fil har ikke et gyldigt ISO- eller UDF-format.", "The selected file has no valid ISO or UDF format.");
     case "iso_share_unavailable": return t("Det fælles lager er utilgængeligt på en af værterne.", "The shared store is unavailable on one of the hosts.");
+    case "iso_peer_unavailable": return t("ISO-overførsel kræver en kompatibel agent på begge værter og et tilgængeligt ISO-lager på destinationen.",
+      "ISO transfer requires compatible agents on both hosts and available ISO storage on the destination.");
+    case "iso_cache_unavailable": return t("Destinationens ISO-cache kan ikke registrere den midlertidige kopi.",
+      "The destination ISO cache cannot register the temporary copy.");
     case "iso_share_mismatch": return t("ISO’ens indhold er forskelligt på de to værter. Vælg et medie, der matcher på begge værter.",
       "The ISO content differs between the two hosts. Choose media that matches on both hosts.");
     case "vm_network_missing": return t("Den valgte portgruppe findes ikke længere på værten.", "The selected port group is no longer defined on the host.");

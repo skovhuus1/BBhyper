@@ -58,6 +58,7 @@ type Detail struct {
 }
 
 type Service struct {
+	copyPeerISO        PeerISOCopy
 	db                 *pgxpool.Pool
 	vault              *secrets.Vault
 	createVM           func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
@@ -81,6 +82,7 @@ type Service struct {
 }
 
 type NativeWorkerOperations struct {
+	CopyPeerISO       PeerISOCopy
 	VXLAN             VXLANWorkerOperations
 	PowerVM           func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 	EditVM            func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
@@ -117,6 +119,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.deliverUpdate = native[0].DeliverUpdate
 		s.planUpdate = native[0].PlanUpdate
 		s.controlBootUpdate = native[0].ControlBootUpdate
+		s.copyPeerISO = native[0].CopyPeerISO
 	}
 	return s
 }

@@ -62,11 +62,14 @@
 | OS-katalog | `go test ./backend/catalog` med `gpgv` | Udgiversignatur, afvisning af ændret liste, annoncerede versioner, bortfaldne filer og godkendte spejlinger |
 | ISO-lagerbrowser og filsti | `TestISOStoreConfinesPathsAndKeepsRevision`, `TestNativeExternalISO` og `tests/installed-appliance.sh` | Mapper, filtrering, sideinddeling, formatkontrol, ændret filrevision og afgrænsning til registrerede mapper. QEMU-prøven starter fra en skrivebeskyttet filbeskrivelse, gentager frakobling og kontrollerer kildefilens bytes. Det installerede API afprøver browser, filsti og VM-oprettelse med det eksterne medie. |
 | ISO på fælles lager | `TestSharedISOChecksBothHostsAndKeepsDestinationRevision`, `TestSharedISOStoreConfigurationRejectsAmbiguousIdentity` og `TestNativeExternalISO` | Afprøver samme lager-ID med forskellige lokale stier, SHA-256, links uden for lageret og en ændret fil med samme størrelse. QEMU-prøven åbner den verificerede fil fra destinationslagerets mappe. |
+| Direkte ISO-overførsel mellem værter | `go test ./backend/agent -run TestISOPeerTransferResumesAndReleasesOnlyTheCopiedMedia` på Linux | Afprøver afgrænset adgang over TLS, genoptagelse af en afbrudt overførsel, SHA-256, cacheejerskab og bevaring af den originale ISO efter oprydning. |
 | Upload af permanent ISO | `go test ./backend/media -run TestISOUpload` og `tests/installed-appliance.sh` | Afprøver genoptagelse fra en gemt position, gentagelse af en del, rettigheder, format og SHA-256, kolliderende filnavne og publicering som permanent medie. Prøven på den installerede vært genstarter agenten mellem to dele og kontrollerer ISO’ens bytes efter frakobling og VM-sletning. |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- En Debian 13-prøve kørte to separate TLS-agenter med forskellige overførselscertifikater. Den afbrød strømmen efter 512 KiB og genoptog fra den position. Kildeagenten afviste en forkert modtager, og modtagercertifikatet fik HTTP 403 på managementruten. Cacheprøven bevarede kopien, mens VM’en refererede til den, og fjernede kun destinationskopien efter frakobling. Chrome afprøvede fælles lager og den midlertidige vej med to testagenter og en isoleret jobdatabase.
 
 - En Chrome-prøve valgte en ISO fra en kildevært med lager og uden VM-oprettelse. De to TLS-testagenter brugte forskellige lokale lager-ID’er og samme fælles UUID. Management afviste et andet filindhold og en kildevært uden for det registrerede inventar. VM-jobbet gemte destinationsværtens filrevision. En separat Debian 13-prøve beregnede den faktiske SHA-256, afviste en anden fil med samme størrelse og kontrollerede, at kilden var uændret.
 

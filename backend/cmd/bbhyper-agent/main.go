@@ -63,7 +63,11 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	if err != nil {
 		return err
 	}
-	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, Disks: &agent.DiskMonitor{}}
+	peer, err := agent.NewISOPeer(tlsConfig.ClientCAs)
+	if err != nil {
+		return err
+	}
+	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, ISOPeer: true, Disks: &agent.DiskMonitor{}}
 	if system, err := os.OpenRoot("/"); err == nil {
 		receipt, receiptErr := update.BootedNodeInstall(system, version)
 		system.Close()
@@ -79,14 +83,14 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		media.NewDownloader(compute.MediaDir), provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
-			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
+			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare, ISOPeer: peer,
 			UpdateReceiver: receiver,
 			VXLAN:          agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}})
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Addr: listen, Handler: handler, TLSConfig: tlsConfig,
+		Addr: listen, Handler: peer.Handler(handler), TLSConfig: peer.TLS(tlsConfig),
 		ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 6 * time.Second, WriteTimeout: 36 * time.Second,
 		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024,
 	}

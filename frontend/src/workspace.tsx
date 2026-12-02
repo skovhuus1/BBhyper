@@ -370,7 +370,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             </div>}
           </header>
           {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
-            isoSources={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoShared)}
+            isoSources={inventory.hosts.filter(host => host.status === "reachable" && (host.capabilities.isoShared || host.capabilities.isoPeer))}
             csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob}
             onImport={canImport ? id => { navigate("media"); setImportHostID(id); } : undefined} />}
           {showContainer && canManageContainers && <ContainerCreation hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.containerManagement)}

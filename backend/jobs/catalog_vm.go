@@ -15,8 +15,9 @@ import (
 
 type CatalogVMRequest struct {
 	agent.VMRequest
-	Installation ISOPublicRequest `json:"installation"`
-	Autoinstall  bool             `json:"autoinstall,omitempty"`
+	Installation ISOPublicRequest     `json:"installation"`
+	Autoinstall  bool                 `json:"autoinstall,omitempty"`
+	Peer         *agent.PeerISOSource `json:"peer,omitempty"`
 }
 
 func (s *Service) SubmitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput) (Job, error) {
@@ -104,17 +105,25 @@ func (s *Service) createVMWithMedia(ctx context.Context, job Job, lease string) 
 		return s.verifyUbuntuInstall(ctx, job)
 	}
 	verified := job.InstallationMedia
-	if verified == nil {
+	if verified == nil || request.Peer != nil && !verified.Verified {
 		if err := s.setInstallationPhase(ctx, job.ID, lease, "downloading", nil); err != nil {
 			return agent.VMResult{}, err
 		}
-		result, err := s.transferISO(ctx, job, lease, request.Installation)
+		var result media.Result
+		var err error
+		if request.Peer != nil {
+			result, err = s.transferPeerISO(ctx, job, lease, request)
+		} else {
+			result, err = s.transferISO(ctx, job, lease, request.Installation)
+		}
 		if err != nil {
 			return agent.VMResult{}, err
 		}
 		verified = &result
 	}
-	if !verified.Verified || verified.Name != request.Installation.Name || verified.SHA256 != request.Installation.SHA256 ||
+	if !verified.Verified || verified.Name != request.Installation.Name ||
+		(request.Peer == nil && verified.SHA256 != request.Installation.SHA256) ||
+		(request.Peer != nil && (!media.ValidChecksum(verified.SHA256) || verified.Policy == media.Temporary && verified.CacheID == "")) ||
 		(verified.Policy != media.Permanent && verified.Policy != media.Temporary) ||
 		(!request.Installation.Temporary && verified.Policy != media.Permanent) ||
 		(verified.CacheID != "" && (verified.Policy != media.Temporary || !agent.ValidID(verified.CacheID))) {

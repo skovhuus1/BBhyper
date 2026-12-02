@@ -40,6 +40,29 @@ jobs:
         run: >
           docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts
           --output type=local,dest=.bbhyper-build/appliance .
+      - name: Hent kilden til updateren fra dev.83
+        if: inputs.version != '' && inputs.channel == 'development'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 022b2ad17b393895d1d1657c193f42e9779ff6fb # v0.1.0-dev.83
+          path: .bbhyper-build/update-baseline
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        if: inputs.version != '' && inputs.channel == 'development'
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - id: installed-updater
+        name: Byg updateren fra dev.83 som testværktøj
+        if: inputs.version != '' && inputs.channel == 'development'
+        working-directory: .bbhyper-build/update-baseline
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '022b2ad17b393895d1d1657c193f42e9779ff6fb'
+          test -z "$(git status --porcelain)"
+          updater="$GITHUB_WORKSPACE/.bbhyper-build/bbhyper-release-dev83"
+          CGO_ENABLED=0 go build -trimpath -o "$updater" ./backend/cmd/bbhyper-release
+          printf 'path=%s\nversion=0.1.0-dev.83\n' "$updater" >> "$GITHUB_OUTPUT"
       - name: Afprøv QEMU og QMP
         run: |
           sudo apt-get update
@@ -59,6 +82,9 @@ jobs:
           docker run --rm --privileged --env BBHYPER_VERSION "${mounts[@]}" bbhyper-iso-builder
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
       - name: Byg opdateringspakke og kontrollér releaseindhold
+        env:
+          BBHYPER_TEST_INSTALLED_UPDATER: ${{ steps.installed-updater.outputs.path }}
+          BBHYPER_TEST_INSTALLED_VERSION: ${{ steps.installed-updater.outputs.version }}
         run: |
           bash packaging/verify-development-release.sh .bbhyper-build/appliance .bbhyper-build/image "$BBHYPER_VERSION" "$BBHYPER_RELEASE_CHANNEL"
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)

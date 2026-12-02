@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Versionsbundne udviklingsbuilds afprøver opdateringspakken med updateren fra `0.1.0-dev.83` og kontrollerer den foreslåede versionsændring.
+
 ## 0.1.0-dev.85
 
 - Opdateringspakken bruger det filformat, som opdateringsmotoren i `0.1.0-dev.83` kan installere. Ved første opstart opretter værtsagenten de nye tjenester for VM-import og -eksport samt importmappen.

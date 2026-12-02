@@ -60,6 +60,8 @@ Det manuelle workflow **Udgiv signeret BBHyper** forbinder SemVer-tagget med den
 
 Ved opgradering fra `0.1.0-dev.83` klargør den opdaterede agent VM-import og -eksport, første gang den starter. [Klargøring efter opdatering](ARCHITECTURE.md#vm-overførsel-efter-opdatering)
 
+Versionsbundne udviklingsbuilds kontrollerer, at updateren fra `0.1.0-dev.83` kan planlægge installation af den nye pakke. [Bagudkompatibel pakkekontrol](CONTRIBUTING.md#byg-og-publicér-en-lokal-udviklingsrelease)
+
 `bbhyper-release fetch-iso` henter en valgt GitHub-udgivelse som én verificeret `BBHyper-amd64.iso`, også når udgivelsen er delt på grund af GitHubs filgrænse. [Hent og saml installations-ISO](CONTRIBUTING.md#saml-et-opdelt-installations-iso)
 
 **Fysiske diske** viser læste serienumre, modeller, hardwarestier, fysiske slots, Linux-software-RAID og SMART-resultater. Management gemmer den seneste observation fra værten. Visningen kræver `hardware.disks.read`. Fysiske slots og controllerens SMART-passthrough afhænger af hardwaren. [Diskoversigt](INSTALLATION.md#se-værtens-fysiske-diske)

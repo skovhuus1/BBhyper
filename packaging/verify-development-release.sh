@@ -38,6 +38,12 @@ install -m 0600 "$output/bbhyper-update-amd64.tar.zst" "$work/node-import/"
     --public-key "$work/test-trust.pem" --directory "$work/node-import" --artifact bbhyper-update-amd64.tar.zst
 install -m 0600 "$work/release-manifest.json" "$work/node-import/release-manifest.json"
 install -m 0600 "$work/test.sig" "$work/node-import/release-manifest.sig"
+if [[ -n ${BBHYPER_TEST_INSTALLED_UPDATER:-} || -n ${BBHYPER_TEST_INSTALLED_VERSION:-} ]]; then
+    test -n "${BBHYPER_TEST_INSTALLED_UPDATER:-}"
+    test -n "${BBHYPER_TEST_INSTALLED_VERSION:-}"
+    bash "$root/packaging/check-upgrade-plan.sh" "$BBHYPER_TEST_INSTALLED_UPDATER" "$BBHYPER_TEST_INSTALLED_VERSION" \
+        "$work/node-import" "$version" "$channel" "$work/test-trust.pem"
+fi
 stage=(
     --directory "$work/node-import" --public-key "$work/test-trust.pem"
     --cache "$work/update-cache" --channel "$channel"

@@ -71,6 +71,7 @@ type Service struct {
 	powerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 	editVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
 	resizeVMDisk       func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
+	setVMDiskLimits    func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
 	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
@@ -84,6 +85,7 @@ type NativeWorkerOperations struct {
 	PowerVM           func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 	EditVM            func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
 	ResizeVMDisk      func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
+	SetVMDiskLimits   func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
 	DeleteVM          func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	ContainerJob      func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	DownloadUpdate    func(context.Context, string, string) (*update.StagedUpdate, error)
@@ -108,6 +110,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.powerVM = native[0].PowerVM
 		s.editVM = native[0].EditVM
 		s.resizeVMDisk = native[0].ResizeVMDisk
+		s.setVMDiskLimits = native[0].SetVMDiskLimits
 		s.deleteVM = native[0].DeleteVM
 		s.containerJob = native[0].ContainerJob
 		s.downloadUpdate = native[0].DownloadUpdate

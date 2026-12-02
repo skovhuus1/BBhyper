@@ -412,12 +412,13 @@ Krav til redundans, ydelse og placering pr. VM.
 
 Begræns IOPS og throughput pr. disk.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Ændring og fjernelse af indstillingerne er kontrolleret mod QEMU via QMP. KVM-målinger og installationsprøve afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Backend understøtter den valgte QEMU- eller lagerbaserede throttle
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/27)
+- Verifikationsbevis — QEMU accepterede separate læse- og skrivegrænser for byte/s og IOPS på den lokale VirtIO-systemdisk. query-block rapporterede de valgte værdier og derefter nul for alle fire ved fjernelse.
 
 **Acceptkriterier**
 

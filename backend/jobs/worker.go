@@ -166,7 +166,8 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		reason, retry = failure(job.Kind, err)
 		status = "failed"
 		allowBusyRetry := reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation ||
-			((job.Kind == PowerVM || job.Kind == EditVM || job.Kind == DeleteVM || job.Kind == ResizeVMDisk) && time.Since(job.CreatedAt) < 2*time.Minute))
+			((job.Kind == PowerVM || job.Kind == EditVM || job.Kind == DeleteVM || job.Kind == ResizeVMDisk || job.Kind == SetVMDiskLimits) &&
+				time.Since(job.CreatedAt) < 2*time.Minute))
 		if job.Kind == ChangeContainer && (reason == container.JobUnknown ||
 			((job.Phase == containerOnHost || job.Attempts > 1) && unconfirmedContainerHost(reason))) {
 			status = "recovery_required"
@@ -181,7 +182,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,result=$5,
 			available_at=now()+make_interval(secs => attempts*3),
 			attempts=CASE WHEN kind IN ('iso.download','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
-				WHEN kind IN ('vm.power','vm.edit','vm.delete','vm.disk.resize') AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
+				WHEN kind IN ('vm.power','vm.edit','vm.delete','vm.disk.resize','vm.disk.limits') AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
 				ELSE attempts END,
 			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL
 			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
@@ -288,6 +289,13 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 		}
 		return s.runDiskResize(ctx, job, input)
 	}
+	if job.Kind == SetVMDiskLimits {
+		var input DiskLimitsRequest
+		if err := json.Unmarshal(job.Request, &input); err != nil {
+			return nil, err
+		}
+		return s.runDiskLimits(ctx, job, input)
+	}
 	if job.Kind == DeleteVM {
 		var input VMDeleteRequest
 		if err := json.Unmarshal(job.Request, &input); err != nil {
@@ -356,6 +364,9 @@ func unknownResult(kind string) string {
 	if kind == ResizeVMDisk {
 		return "vm_disk_resize_unknown"
 	}
+	if kind == SetVMDiskLimits {
+		return "vm_disk_limits_unknown"
+	}
 	if kind == DeleteVM {
 		return "vm_delete_unknown"
 	}
@@ -414,7 +425,9 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_vm_disk_resize", "vm_disk_resize_conflict", "vm_disk_resize_size", "vm_disk_resize_running", "vm_disk_resize_unsupported":
 			return input.Code, false
-		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown":
+		case "invalid_vm_disk_limits", "vm_disk_limits_conflict", "vm_disk_limits_unsupported":
+			return input.Code, false
+		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown":
 			return input.Code, true
 		case "vxlan_apply_unconfirmed", "vxlan_rollback_unconfirmed":
 			return input.Code, true

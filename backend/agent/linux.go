@@ -80,6 +80,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice
 	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMDiskResize = result.Capabilities.VMCreate
+	result.Capabilities.VMDiskLimits = result.Capabilities.VMCreate
 	result.Capabilities.VMDelete = result.Capabilities.VMCreate
 	result.Capabilities.ContainerManagement = lxc.runtime.Available && container.JobReady()
 	if result.Capabilities.ContainerManagement {
@@ -219,6 +220,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			NetworkGeneration:     machine.NetworkGeneration,
 			Paused:                state.State == "paused",
 			ConfigurationRevision: machine.Revision(),
+			DiskLimits:            machine.DiskLimits,
 			Metrics:               metrics,
 		})
 	}

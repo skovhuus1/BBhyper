@@ -130,33 +130,51 @@ func resizeLiveDisk(ctx context.Context, socket, path string, current, target ui
 	})
 }
 
+type systemDiskMedium struct {
+	blockMedium
+	Driver       string    `json:"drv"`
+	BackingDepth int       `json:"backing_file_depth"`
+	Encrypted    bool      `json:"encrypted"`
+	Image        diskImage `json:"image"`
+	diskThrottle
+}
+
 func liveSystemDisk(monitor *qmp, path string) (diskImage, error) {
+	_, medium, err := managedSystemDisk(monitor, path)
+	if errors.Is(err, errSystemDiskUnmatched) {
+		return diskImage{}, ErrDiskResizeUnsupported
+	}
+	if err != nil {
+		return diskImage{}, err
+	}
+	if medium.Encrypted || medium.BackingDepth != 0 || !medium.Image.supportsGrowth() {
+		return diskImage{}, ErrDiskResizeUnsupported
+	}
+	return medium.Image, nil
+}
+
+var errSystemDiskUnmatched = errors.New("QEMU does not expose the expected managed system disk")
+
+func managedSystemDisk(monitor *qmp, path string) (string, systemDiskMedium, error) {
 	var devices []struct {
-		QDev      string `json:"qdev"`
-		Removable bool   `json:"removable"`
-		Inserted  *struct {
-			blockMedium
-			Driver       string    `json:"drv"`
-			BackingDepth int       `json:"backing_file_depth"`
-			Encrypted    bool      `json:"encrypted"`
-			Image        diskImage `json:"image"`
-		} `json:"inserted"`
+		QDev      string            `json:"qdev"`
+		Removable bool              `json:"removable"`
+		Inserted  *systemDiskMedium `json:"inserted"`
 	}
 	if err := monitor.call("query-block", &devices); err != nil {
-		return diskImage{}, err
+		return "", systemDiskMedium{}, err
 	}
 	for _, device := range devices {
 		medium := device.Inserted
 		if medium == nil || medium.Name != systemDiskNode {
 			continue
 		}
-		if device.QDev == "" || device.Removable || medium.ReadOnly || medium.Encrypted || medium.File != path || medium.Driver != "qcow2" ||
-			medium.BackingDepth != 0 || !medium.Image.supportsGrowth() {
+		if device.QDev == "" || device.Removable || medium.ReadOnly || medium.File != path || medium.Driver != "qcow2" {
 			break
 		}
-		return medium.Image, nil
+		return device.QDev, *medium, nil
 	}
-	return diskImage{}, ErrDiskResizeUnsupported
+	return "", systemDiskMedium{}, errSystemDiskUnmatched
 }
 
 func verifyStoppedDiskCapacity(ctx context.Context, path string, target uint64) error {

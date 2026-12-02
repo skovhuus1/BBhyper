@@ -751,9 +751,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Ændring og fjernelse af indstillingerne er kontrolleret mod QEMU via QMP. KVM-målinger og installationsprøve afventer.",
+      "validationEvidence": [
+        "QEMU accepterede separate læse- og skrivegrænser for byte/s og IOPS på den lokale VirtIO-systemdisk. query-block rapporterede de valgte værdier og derefter nul for alle fire ved fjernelse."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Backend understøtter den valgte QEMU- eller lagerbaserede throttle",
       "acceptanceCriteria": [

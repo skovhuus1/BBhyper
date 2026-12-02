@@ -36,6 +36,9 @@ mknod -m 0600 "$root/dev/console" c 5 1
 mknod -m 0666 "$root/dev/null" c 1 3
 install -m 0755 /usr/bin/busybox "$root/bin/busybox"
 cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
+if [[ ${BBHYPER_TEST_DISK_LIMITS:-0} == 1 ]]; then
+    cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/disk-io" "$tests/fixtures/guest-disk-io.c"
+fi
 
 {
     for module in "${input_modules[@]}"; do
@@ -63,6 +66,9 @@ set -eu
 exec > /dev/ttyS0 2>&1
 printf 'BBHYPER_GRAPHICAL_VM_BOOT\n'
 . /etc/load-input
+if [ -x /bin/disk-io ]; then
+    exec /bin/disk-io
+fi
 if [ -b /dev/vda ]; then
     (
         marker=bbhyper-guest-data-before-resize

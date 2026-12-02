@@ -26,6 +26,7 @@ export interface Host {
     vmPower?: boolean;
     vmEdit?: boolean;
     vmDiskResize?: boolean;
+    vmDiskLimits?: boolean;
     vmDelete?: boolean;
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
@@ -71,6 +72,7 @@ export interface Resource {
   networkVlan?: number;
   paused?: boolean;
   configurationRevision?: string;
+  diskLimits?: DiskLimits;
   containerManaged?: boolean;
   containerPrivileged?: boolean;
   networkGeneration?: string;
@@ -148,6 +150,17 @@ export interface VMDiskResizeJob extends JobBase {
   kind: "vm.disk.resize";
   request: { vmId: string; revision: string; diskGiB: number };
   result?: { id: string; revision: string; diskGiB: number };
+}
+export interface DiskLimits {
+  readBytesPerSecond: number;
+  writeBytesPerSecond: number;
+  readIops: number;
+  writeIops: number;
+}
+export interface VMDiskLimitsJob extends JobBase {
+  kind: "vm.disk.limits";
+  request: { vmId: string; revision: string; diskLimits: DiskLimits };
+  result?: { id: string; revision: string; diskLimits: DiskLimits };
 }
 export interface VMDeleteJob extends JobBase {
   kind: "vm.delete";
@@ -499,7 +512,7 @@ export interface NodeDependencyInstallation {
   kernel?: { running: string; installed: string; rebootRequired: boolean };
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

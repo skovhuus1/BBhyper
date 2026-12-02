@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Lageradministratorer kan gemme uafhængige grænser for læse- og skrivehastighed samt IOPS på VM’ens lokale systemdisk. En kørende VM kan ændre eller fjerne grænserne under drift.
 - Lageradministratorer kan udvide en kørende VM’s lokale QCOW2-systemdisk fra VM-panelet. Opgaven viser den bekræftede størrelse og kan genoptages med samme opgave-id.
 - Sletning af en VM og dens systemdisk bruger værtens direkte forbindelse til systemd. En afbrudt sletning kan genoptages på en installation uden en D-Bus-systemtjeneste.
 - Installationsguiden viser hardwareoplysninger og registreret lager før partitioneringen. Ved automatisk installation kræver BBHyper et eksplicit diskvalg og gør de øvrige fundne diske skrivebeskyttede i installatøren.

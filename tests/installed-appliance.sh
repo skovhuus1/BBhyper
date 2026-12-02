@@ -576,8 +576,9 @@ if [[ $start == true ]]; then
     test "${#group_generation}" -eq 64
     read_vm_revision() {
         local guest=${1:-$vm}
-        request -b "$cookiejar" "$origin/api/v1/inventory" | grep -o '{[^{}]*}' |
-            grep -F "\"externalId\":\"$guest\"" | sed -n 's/.*"configurationRevision":"\([0-9a-f]*\)".*/\1/p'
+        request -b "$cookiejar" "$origin/api/v1/inventory" |
+            grep -oE "\"externalId\":\"$guest\"[^{}]*\"configurationRevision\":\"[0-9a-f]{64}\"" |
+            sed -E 's/.*"configurationRevision":"([0-9a-f]{64})"$/\1/'
     }
     queue_edit() {
         local operation=$1 revision=$2
@@ -662,6 +663,43 @@ if [[ $start == true ]]; then
     test "$(read_vm_revision)" = "$new_revision"
     revision=$new_revision
     echo BBHYPER_VM_DISK_RESIZE_OK
+
+    queue_disk_limits() {
+        local operation=$1 expected_revision=$2 read_iops=$3 write_rate=$4
+        request -X POST -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' +            --data-binary "$(printf '{"id":"%s","revision":"%s","diskLimits":{"readIops":%s,"writeBytesPerSecond":%s}}' +                "$operation" "$expected_revision" "$read_iops" "$write_rate")" +            "$origin/api/v1/hosts/$host/vms/$vm/disk-limits" > "$temp/limits-accepted"
+    }
+    limit=$(< /proc/sys/kernel/random/uuid)
+    queue_disk_limits "$limit" "$revision" 100 10485760
+    wait_job "$limit" "$temp/limits-job"
+    test "$(pgrep -f "^/usr/bin/qemu-system-x86_64 -name guest=$vm ")" = "$pid"
+    grep -Eq '^ *"readIops": 100,?$' "/etc/bbhyper/vms/$vm.json"
+    grep -Eq '^ *"writeBytesPerSecond": 10485760,?$' "/etc/bbhyper/vms/$vm.json"
+    limits_revision=$(read_vm_revision)
+    test "${#limits_revision}" -eq 64
+    test "$limits_revision" != "$revision"
+    grep -Fq "\"revision\":\"$limits_revision\"" "$temp/limits-job"
+    queue_disk_limits "$limit" "$revision" 100 10485760
+    wait_job "$limit" "$temp/limits-replayed"
+    test "$(read_vm_revision)" = "$limits_revision"
+    power_job "$vm" force-stop stopped
+    limit_offline=$(< /proc/sys/kernel/random/uuid)
+    queue_disk_limits "$limit_offline" "$limits_revision" 175 10485760
+    wait_job "$limit_offline" "$temp/limits-offline-job"
+    limits_revision=$(read_vm_revision)
+    test "${#limits_revision}" -eq 64
+    power_job "$vm" start running
+    wait_vm_running
+    pid=$(pgrep -f "^/usr/bin/qemu-system-x86_64 -name guest=$vm ")
+    tr '\0' '\n' < "/proc/$pid/cmdline" > "$temp/limited-qemu"
+    grep -Fxq -- '-S' "$temp/limited-qemu"
+    clear_limits=$(< /proc/sys/kernel/random/uuid)
+    queue_disk_limits "$clear_limits" "$limits_revision" 0 0
+    wait_job "$clear_limits" "$temp/limits-cleared-job"
+    test "$(pgrep -f "^/usr/bin/qemu-system-x86_64 -name guest=$vm ")" = "$pid"
+    ! grep -Fq '"diskLimits"' "/etc/bbhyper/vms/$vm.json"
+    revision=$(read_vm_revision)
+    test "${#revision}" -eq 64
+    echo BBHYPER_VM_DISK_LIMITS_OK
 
     queue_delete() {
         local guest=$1 operation=$2 expected_revision=$3 display_name=$4 disk_policy=$5

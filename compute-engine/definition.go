@@ -43,6 +43,8 @@ type Definition struct {
 	NetworkGeneration    string        `json:"networkGeneration,omitempty"`
 	LastEditID           string        `json:"lastEditId,omitempty"`
 	LastDiskResizeID     string        `json:"lastDiskResizeId,omitempty"`
+	DiskLimits           DiskLimits    `json:"diskLimits,omitzero"`
+	LastDiskLimitsID     string        `json:"lastDiskLimitsId,omitempty"`
 }
 
 type ISOAttachment struct {
@@ -82,7 +84,8 @@ func NewID() string {
 
 func (d Definition) Validate() error {
 	if d.Version != Version || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
-		(d.LastDiskResizeID != "" && !ValidID(d.LastDiskResizeID)) {
+		(d.LastDiskResizeID != "" && !ValidID(d.LastDiskResizeID)) ||
+		(d.LastDiskLimitsID != "" && !ValidID(d.LastDiskLimitsID)) {
 		return errors.New("invalid VM identifier or definition version")
 	}
 	if strings.TrimSpace(d.Name) == "" || len(d.Name) > 160 || strings.IndexFunc(d.Name, unicode.IsControl) != -1 {
@@ -111,6 +114,9 @@ func (d Definition) Validate() error {
 	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) &&
 		(!ubuntuServerISO.MatchString(d.ISO) || !ValidMediaDigest(d.ISOSHA256) || d.MemoryMiB < 3072 || d.DiskGiB < 12) {
 		return errors.New("Ubuntu Autoinstall requires a SHA256-verified Ubuntu Server 24.04 ISO, 3072 MiB RAM and 12 GiB disk")
+	}
+	if !d.DiskLimits.Valid() || (d.DiskLimits != (DiskLimits{}) && d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{})) {
+		return errors.New("invalid VM disk I/O limits")
 	}
 	return nil
 }

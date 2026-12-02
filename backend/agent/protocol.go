@@ -32,6 +32,7 @@ type Capabilities struct {
 	VMPower              bool                `json:"vmPower,omitempty"`
 	VMEdit               bool                `json:"vmEdit,omitempty"`
 	VMDiskResize         bool                `json:"vmDiskResize,omitempty"`
+	VMDiskLimits         bool                `json:"vmDiskLimits,omitempty"`
 	VMDelete             bool                `json:"vmDelete,omitempty"`
 	PortGroups           []network.PortGroup `json:"portGroups,omitempty"`
 	PortGroupManagement  bool                `json:"portGroupManagement,omitempty"`
@@ -48,30 +49,31 @@ type Capabilities struct {
 }
 
 type Resource struct {
-	Kind                  string          `json:"kind"`
-	ExternalID            string          `json:"externalId"`
-	Name                  string          `json:"name"`
-	Node                  string          `json:"node,omitempty"`
-	Status                string          `json:"status"`
-	CPUCapacity           *float64        `json:"cpuCapacity,omitempty"`
-	MemoryBytes           *int64          `json:"memoryBytes,omitempty"`
-	TotalMemory           *int64          `json:"totalMemory,omitempty"`
-	MemoryPressure        *float64        `json:"memoryPressure,omitempty"`
-	DiskBytes             *int64          `json:"diskBytes,omitempty"`
-	TotalDisk             *int64          `json:"totalDisk,omitempty"`
-	ISO                   string          `json:"iso,omitempty"`
-	ISOSHA256             string          `json:"isoSha256,omitempty"`
-	ISOTemporary          bool            `json:"isoTemporary,omitempty"`
-	InstallationFinished  bool            `json:"installationFinished,omitempty"`
-	ISOCanPin             bool            `json:"isoCanPin,omitempty"`
-	UbuntuInstallPhase    string          `json:"ubuntuInstallPhase,omitempty"`
-	NetworkVLAN           uint16          `json:"networkVlan,omitempty"`
-	NetworkGeneration     string          `json:"networkGeneration,omitempty"`
-	Paused                bool            `json:"paused,omitempty"`
-	ConfigurationRevision string          `json:"configurationRevision,omitempty"`
-	ContainerManaged      bool            `json:"containerManaged,omitempty"`
-	ContainerPrivileged   bool            `json:"containerPrivileged,omitempty"`
-	Metrics               *MetricCounters `json:"metrics,omitempty"`
+	Kind                  string             `json:"kind"`
+	ExternalID            string             `json:"externalId"`
+	Name                  string             `json:"name"`
+	Node                  string             `json:"node,omitempty"`
+	Status                string             `json:"status"`
+	CPUCapacity           *float64           `json:"cpuCapacity,omitempty"`
+	MemoryBytes           *int64             `json:"memoryBytes,omitempty"`
+	TotalMemory           *int64             `json:"totalMemory,omitempty"`
+	MemoryPressure        *float64           `json:"memoryPressure,omitempty"`
+	DiskBytes             *int64             `json:"diskBytes,omitempty"`
+	TotalDisk             *int64             `json:"totalDisk,omitempty"`
+	ISO                   string             `json:"iso,omitempty"`
+	ISOSHA256             string             `json:"isoSha256,omitempty"`
+	ISOTemporary          bool               `json:"isoTemporary,omitempty"`
+	InstallationFinished  bool               `json:"installationFinished,omitempty"`
+	ISOCanPin             bool               `json:"isoCanPin,omitempty"`
+	UbuntuInstallPhase    string             `json:"ubuntuInstallPhase,omitempty"`
+	NetworkVLAN           uint16             `json:"networkVlan,omitempty"`
+	NetworkGeneration     string             `json:"networkGeneration,omitempty"`
+	Paused                bool               `json:"paused,omitempty"`
+	ConfigurationRevision string             `json:"configurationRevision,omitempty"`
+	DiskLimits            compute.DiskLimits `json:"diskLimits,omitzero"`
+	ContainerManaged      bool               `json:"containerManaged,omitempty"`
+	ContainerPrivileged   bool               `json:"containerPrivileged,omitempty"`
+	Metrics               *MetricCounters    `json:"metrics,omitempty"`
 }
 
 type Snapshot struct {
@@ -120,7 +122,8 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.BootReboot && !s.Capabilities.BootUpdates {
 		return ErrProtocol
 	}
-	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit || s.Capabilities.VMDiskResize || s.Capabilities.VMDelete) && !s.Capabilities.QEMU.Available {
+	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit || s.Capabilities.VMDiskResize ||
+		s.Capabilities.VMDiskLimits || s.Capabilities.VMDelete) && !s.Capabilities.QEMU.Available {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
@@ -188,6 +191,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.ConfigurationRevision != "" && (r.Kind != "vm" || !compute.ValidMediaDigest(r.ConfigurationRevision)) {
+			return ErrProtocol
+		}
+		if r.DiskLimits != (compute.DiskLimits{}) && (r.Kind != "vm" || !s.Capabilities.VMDiskLimits || !r.DiskLimits.Valid()) {
 			return ErrProtocol
 		}
 		if r.ContainerManaged {

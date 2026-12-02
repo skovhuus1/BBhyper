@@ -14,7 +14,7 @@ import (
 const ResizeVMDisk = "vm.disk.resize"
 const ResizeVMDiskPermission = "vms.disk.resize"
 
-var ErrDiskResizeResume = errors.New("the disk resize is not awaiting recovery")
+var ErrDiskChangeResume = errors.New("the disk operation is not awaiting recovery")
 
 type DiskResizeRequest struct {
 	VMID string `json:"vmId"`
@@ -29,13 +29,17 @@ func (s *Service) SubmitDiskResize(ctx context.Context, actor auth.User, hostID,
 }
 
 func (s *Service) ResumeDiskResize(ctx context.Context, actor auth.User, id string) error {
+	return s.resumeDiskChange(ctx, actor, id, ResizeVMDisk)
+}
+
+func (s *Service) resumeDiskChange(ctx context.Context, actor auth.User, id, kind string) error {
 	if !agent.ValidID(id) {
 		return ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var status string
 		err := tx.QueryRow(ctx, `SELECT status FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3 FOR UPDATE`,
-			id, actor.OrganizationID, ResizeVMDisk).Scan(&status)
+			id, actor.OrganizationID, kind).Scan(&status)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -43,7 +47,7 @@ func (s *Service) ResumeDiskResize(ctx context.Context, actor auth.User, id stri
 			return err
 		}
 		if status != "recovery_required" {
-			return ErrDiskResizeResume
+			return ErrDiskChangeResume
 		}
 		_, err = tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,available_at=now() WHERE id=$1`, id)
 		var pgErr *pgconn.PgError
@@ -57,7 +61,7 @@ func (s *Service) ResumeDiskResize(ctx context.Context, actor auth.User, id stri
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO audit_logs (organization_id,actor_id,subject_id,action,result)
-			VALUES ($1,$2,$3,'vm.disk.resize.resume','queued')`, actor.OrganizationID, actor.ID, id)
+			VALUES ($1,$2,$3,$4,'queued')`, actor.OrganizationID, actor.ID, id, kind+".resume")
 		return err
 	})
 }

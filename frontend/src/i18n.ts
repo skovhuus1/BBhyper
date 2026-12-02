@@ -137,6 +137,12 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_disk_resize_unknown": return t("Størrelsen kunne ikke bekræftes. Genoptag den samme opgave.", "The capacity could not be verified. Resume the same job.");
     case "vm_disk_resize_not_found": return t("Diskudvidelsen blev ikke fundet.", "The disk resize job was not found.");
     case "vm_disk_resize_resume_unavailable": return t("Diskudvidelsen afventer ikke genoptagelse.", "The disk resize job is not awaiting recovery.");
+    case "invalid_vm_disk_limits": return t("Kontrollér VM-revisionen og værdierne for diskens I/O-grænser.", "Check the VM revision and the disk I/O limits.");
+    case "vm_disk_limits_conflict": return t("Opgave-id’et er allerede knyttet til andre I/O-grænser.", "The job ID is already bound to different I/O limits.");
+    case "vm_disk_limits_unsupported": return t("Værten eller diskens opsætning understøtter ikke denne I/O-styring.", "The host or disk layout does not support these I/O controls.");
+    case "vm_disk_limits_unknown": return t("I/O-grænserne kunne ikke bekræftes. Genoptag den samme opgave.", "The I/O limits could not be verified. Resume the same job.");
+    case "vm_disk_limits_not_found": return t("Opgaven for I/O-grænser blev ikke fundet.", "The disk I/O limits job was not found.");
+    case "vm_disk_limits_resume_unavailable": return t("Opgaven for I/O-grænser afventer ikke genoptagelse.", "The disk I/O limits job is not awaiting recovery.");
     case "invalid_vm_delete": return t("Kontrollér VM-navnet, konfigurationsrevisionen og valget for systemdisken.", "Check the VM name, configuration revision and disk choice.");
     case "vm_delete_unavailable": return t("Værten kan ikke slette VM’en.", "The host cannot delete the VM.");
     case "vm_delete_disk_forbidden": return t("Din rolle har ikke ret til at slette systemdisken.", "Your role cannot delete the system disk.");

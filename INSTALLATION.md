@@ -291,6 +291,12 @@ API-klienter med `vms.edit` kan bruge `PATCH /api/v1/vms/{vm}/configuration` ell
 
 Med tilladelsen `vms.disk.resize` kan API-klienter kalde `POST /api/v1/hosts/{host}/vms/{vm}/disk-resize` med et nyt UUID i `id`, inventarets `configurationRevision` i `revision` og den nye kapacitet i `diskGiB`. Hvis opgaven kræver genoptagelse, bruges **Genoptag diskudvidelse** eller `POST /api/v1/jobs/{id}/resume-disk-resize`. Et gentaget kald bruger det oprindelige opgave-id og den oprindelige størrelse.
 
+### Indstil I/O-grænser for en systemdisk
+
+Vælg en VM i **Inventar** som lager- eller superadministrator, og åbn **I/O-grænser for systemdisk**. Angiv, hvor mange byte og I/O-operationer gæsten må læse og skrive pr. sekund på sin lokale QCOW2-systemdisk. Brug værdien `0` for ubegrænset i det enkelte felt. QEMU håndhæver de valgte grænser på diskens blok-I/O. Ændringer på en kørende eller pauset VM verificeres direkte hos QEMU, og gemte grænser bliver anvendt, før gæsten kører ved næste opstart. Færdiggør en igangværende Ubuntu Autoinstall, før du indstiller grænserne.
+
+API-klienter med `vms.disk.limits` kan kalde `POST /api/v1/hosts/{host}/vms/{vm}/disk-limits`. Send et nyt UUID i `id`, inventarets `configurationRevision` i `revision` og et `diskLimits`-objekt med `readBytesPerSecond`, `writeBytesPerSecond`, `readIops` og `writeIops`. Objektet erstatter de fire grænser samlet. Udeladte felter får værdien nul. Hvis et svar udebliver, kan det samme opgave-id sendes igen. Hvis opgaven kræver genoptagelse, bruges knappen i **Opgaver** eller `POST /api/v1/jobs/{id}/resume-disk-limits`.
+
 ### Slet en virtuel maskine
 
 Åbn en stoppet VM i **Inventar**, og vælg **Slet VM**. Vælg, om systemdisken skal bevares, og skriv VM’ens nøjagtige navn. Anmodningen gælder den viste konfigurationsrevision. Infrastrukturoperatører kan bevare systemdisken. Superadministratorer kan desuden vælge permanent sletning af systemdisken og den lokale VM-tilstand.

@@ -92,19 +92,24 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
 		return err
 	}
-	args, err := qemuArguments(d, disk, filepath.Join(runtime, "qmp.sock"), iso, acceleration)
+	socket := filepath.Join(runtime, "qmp.sock")
+	args, err := qemuArguments(d, disk, socket, iso, acceleration)
 	if err != nil {
 		return err
 	}
-	return runQEMU(ctx, args)
+	return runWithDiskLimits(ctx, args, socket, disk, d.DiskLimits)
 }
 
 func runQEMU(ctx context.Context, args []string) error {
+	return qemuCommand(ctx, args).Run()
+}
+
+func qemuCommand(ctx context.Context, args []string) *exec.Cmd {
 	command := exec.CommandContext(ctx, QEMU, args...)
 	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
-	return command.Run()
+	return command
 }
 
 func provisionDisk(ctx context.Context, disk string, size uint64) error {

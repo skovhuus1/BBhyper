@@ -78,7 +78,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
 		media.NewDownloader(compute.MediaDir), provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
-		agent.NativeOperations{PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, DeleteVM: provider.DeleteVM, ContainerJob: provider.ContainerJob,
+		agent.NativeOperations{PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM, ContainerJob: provider.ContainerJob,
 			UpdateReceiver: receiver,
 			VXLAN:          agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}})
 	if err != nil {

@@ -83,6 +83,17 @@ func (s *Service) ResizeVMDisk(ctx context.Context, organizationID, hostID, vmID
 	return result, err
 }
 
+func (s *Service) SetVMDiskLimits(ctx context.Context, organizationID, hostID, vmID string, input agent.DiskLimitsInput) (agent.DiskLimitsResult, error) {
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
+	if err != nil {
+		return agent.DiskLimitsResult{}, err
+	}
+	defer client.Close()
+	result, err := client.SetVMDiskLimits(ctx, expectedID, vmID, input)
+	s.refreshAfterOperation(ctx, organizationID, hostID)
+	return result, err
+}
+
 func (s *Service) VerifyUbuntu(ctx context.Context, organizationID, hostID, id string) (agent.UbuntuResult, error) {
 	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {

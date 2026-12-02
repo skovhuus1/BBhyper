@@ -52,7 +52,7 @@ func (s *Server) resumeDiskResize(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "vm_disk_resize_not_found", "The disk resize job was not found.")
-	case errors.Is(err, jobs.ErrDiskResizeResume):
+	case errors.Is(err, jobs.ErrDiskChangeResume):
 		writeError(w, http.StatusConflict, "vm_disk_resize_resume_unavailable", "The disk resize job is not awaiting recovery.")
 	case errors.Is(err, jobs.ErrPowerBusy):
 		writeError(w, http.StatusConflict, "vm_power_busy", "The VM already has an active operation.")

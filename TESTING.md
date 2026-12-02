@@ -108,6 +108,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## Verificeret på udviklingsgrenen
 
+- En installeret QEMU-vært fra udviklingsbyg 46933735721 oprettede sin første administrator med kun e-mail og adgangskode og afviste et forsøg efter oprettelsen. En nginx-prøve i et isoleret netværksnavnerum accepterede en adresse fra managementsubnettet og afviste en anden adresse med manipulerede proxyheaders. I en separat prøve faldt management tilbage til loopback, da kun LXC-broen var oppe, og valgte managementinterfacet, da det fik en IPv4-adresse.
+
 - En installerprøve i QEMU med dev.86-mediet og et separat installer-initramfs viste BBHyper-guidens egne konto- og netværksskærme og gik videre til partitioneringen efter skift til et ledigt kontonavn. En separat Debian 13-VM viste BBHyper-menuen på tty1 med sin lokale IPv4-adresse. En afprøvning i et netværksnavnerum fandt en lokal IPv4-adresse på et aktivt interface uden standardrute.
 
 - På en disponibel Debian 13-VM kunne en proces under `ProtectSystem=strict` aktivere, starte, stoppe og deaktivere en særskilt testenhed gennem systemd. ISO-installationsprøven indeholder en særskilt kontrol af OpenSSH gennem den installerede management-API og værtsagent.

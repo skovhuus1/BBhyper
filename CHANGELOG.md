@@ -1,6 +1,6 @@
 # Versionshistorik
 
-## 0.1.0-dev.89
+## 0.1.0-dev.90
 
 - ISO’en starter BBHypers egen installationsguide fra de nye BIOS- og UEFI-menuer. Guiden indsamler netværks- og kontooplysninger og kræver den valgte systemdisks enhedsnavn, før den formateres.
 - Den lokale BBHyper-konsol giver adgang til netværksoplysninger, tjenestestatus, ping af standardgatewayen og administratorlogin. Konsollen viser værtens lokale IP og webadresse, og management kan skifte til en IP, som bliver tildelt efter opstart.

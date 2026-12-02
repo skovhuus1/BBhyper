@@ -4,7 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -49,6 +53,11 @@ func (u sshUnit) onBoot() bool {
 	return u.files == "enabled"
 }
 
+func (u sshUnit) availableNowOrAtBoot() bool {
+	return u.running() || u.active == "activating" || u.active == "deactivating" ||
+		u.onBoot() || u.files == "enabled-runtime"
+}
+
 type sshUnits struct{ service, socket sshUnit }
 
 func (u sshUnits) state() SSHAccessState {
@@ -68,11 +77,7 @@ func (u sshUnits) matches(enabled bool) bool {
 		return (u.service.running() && u.service.onBoot()) ||
 			(u.socket.running() && u.socket.onBoot())
 	}
-	canStart := func(unit sshUnit) bool {
-		return unit.running() || unit.active == "activating" ||
-			unit.onBoot() || unit.files == "enabled-runtime"
-	}
-	return !canStart(u.service) && !canStart(u.socket)
+	return !u.service.availableNowOrAtBoot() && !u.socket.availableNowOrAtBoot()
 }
 
 type sshSystemctl func(context.Context, ...string) ([]byte, error)
@@ -120,8 +125,17 @@ func (l Linux) SSHAccess(ctx context.Context, _ string, command SSHAccessCommand
 		return SSHAccessState{}, VMError{"ssh_access_unsupported"}
 	}
 	return sshAccess(ctx, command, func(ctx context.Context, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, "/usr/bin/systemctl",
-			append([]string{"--system", "--no-ask-password"}, args...)...).Output()
+		systemctl := exec.CommandContext(ctx, "/usr/bin/systemctl",
+			append([]string{"--system", "--no-ask-password"}, args...)...)
+		// Debian also ships /etc/init.d/ssh. Manage the native units through
+		// systemd without invoking update-rc.d in the agent's read-only /etc.
+		systemctl.Env = append(os.Environ(), "SYSTEMCTL_SKIP_SYSV=1")
+		output, err := systemctl.Output()
+		var failure *exec.ExitError
+		if errors.As(err, &failure) && len(failure.Stderr) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(failure.Stderr)))
+		}
+		return output, err
 	})
 }
 
@@ -144,24 +158,22 @@ func sshAccess(ctx context.Context, command SSHAccessCommand, systemctl sshSyste
 		}
 		_, err = systemctl(ctx, "enable", "--now", unit.name)
 	} else {
-		// Stop both the socket and the daemon so neither can accept new connections.
-		names := []string{units.service.name}
-		if units.socket.load != "not-found" && units.socket.load != "masked" {
-			names = append([]string{units.socket.name}, names...)
+		args := []string{"disable", "--now"}
+		// An inactive, disabled socket has no stop job after the unit files reload.
+		for _, unit := range []sshUnit{units.socket, units.service} {
+			if unit.availableNowOrAtBoot() {
+				args = append(args, unit.name)
+			}
 		}
-		_, err = systemctl(ctx, append([]string{"disable", "--now"}, names...)...)
+		_, err = systemctl(ctx, args...)
 	}
-	if err != nil {
-		return SSHAccessState{}, VMError{"ssh_access_unavailable"}
+	observed, readErr := readSSHUnits(ctx, systemctl)
+	if readErr == nil && observed.matches(*command.Enabled) {
+		return observed.state(), nil
 	}
-	units, err = readSSHUnits(ctx, systemctl)
-	if err != nil {
-		return SSHAccessState{}, err
-	}
-	if !units.matches(*command.Enabled) {
-		return SSHAccessState{}, VMError{"ssh_access_unavailable"}
-	}
-	return units.state(), nil
+	slog.Warn("OpenSSH state could not be confirmed", "enabled", *command.Enabled,
+		"systemctl_error", err, "read_error", readErr, "service", observed.service.active, "socket", observed.socket.active)
+	return SSHAccessState{}, VMError{"ssh_access_unavailable"}
 }
 
 func sshAccessHandler(agentID string, access func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)) http.HandlerFunc {

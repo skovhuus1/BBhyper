@@ -81,6 +81,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	if result.Capabilities.VMCreate {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
+		result.Capabilities.VMDiskImport = compute.VMImportReady()
 	}
 	result.Capabilities.ISOShared = compute.ConfiguredISOSharing()
 	result.Capabilities.ISOPeer = l.ISOPeer

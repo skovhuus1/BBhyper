@@ -7,6 +7,7 @@ if ! getent passwd bbhyper >/dev/null; then
 fi
 install -d -m 0755 /etc/bbhyper/vms /etc/bbhyper/networks /var/lib/bbhyper/content/iso /etc/credstore
 install -d -m 0700 /etc/bbhyper-agent /var/lib/bbhyper/credentials
+install -d -m 0700 /var/lib/bbhyper/content/disk-import /var/lib/private
 
 # Give each installed system its own PostgreSQL identity.
 if [ -d /etc/postgresql/17/main ]; then

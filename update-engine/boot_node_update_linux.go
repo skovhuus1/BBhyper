@@ -213,7 +213,7 @@ func requireSystemUpdateBoot(ctx context.Context, scheduledBoot string) error {
 	check, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	err = exec.CommandContext(check, "/usr/bin/systemctl", "is-active", "--quiet", "multi-user.target", "graphical.target",
-		"bbh-manager.service", "bbh-agent.service", remoteAgentUnit, "bbhyper-vm@*.service", "bbhyper-container@*.service").Run()
+		"bbh-manager.service", "bbh-agent.service", remoteAgentUnit, "bbhyper-vm@*.service", "bbhyper-container@*.service", "bbhyper-vm-import@*.service").Run()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || (exit.ExitCode() != 3 && exit.ExitCode() != 4) {
 		return errors.New("could not establish that BBHyper and its workloads are offline in the update target")

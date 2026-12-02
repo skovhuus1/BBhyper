@@ -57,6 +57,7 @@ type Capabilities struct {
 	Storage               Runtime             `json:"storage"`
 
 	GuestFirmware compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
+	VMDiskImport  bool                         `json:"vmDiskImport,omitempty"`
 }
 
 type Resource struct {
@@ -144,6 +145,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMDiskImport && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
 	if (s.Capabilities.GuestFirmware != (compute.GuestFirmwareSupport{}) && !s.Capabilities.VMCreate) ||

@@ -234,6 +234,14 @@ func prepareRemoteRuntime(ctx context.Context, system *os.Root, id string, keys 
 			return err
 		}
 	}
+	const importTmpfiles = "etc/tmpfiles.d/bbhyper-disk-import.conf"
+	if _, err := system.Lstat(importTmpfiles); err == nil {
+		if err := runActivationCommand(ctx, "/usr/bin/systemd-tmpfiles", "--create", "/"+importTmpfiles); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	for _, key := range keys {
 		der, err := x509.MarshalPKIXPublicKey(key)
 		if err != nil {

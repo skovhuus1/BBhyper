@@ -94,6 +94,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM, ResizeVMDisk: inventoryService.ResizeVMDisk,
+			ImportVM:        inventoryService.ImportVM,
 			SetVMDiskLimits: inventoryService.SetVMDiskLimits, DeleteVM: inventoryService.DeleteVM,
 			ContainerJob: inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
 			PlanUpdate: inventoryService.PlanUpdate, ControlBootUpdate: inventoryService.ControlBootUpdate, CopyPeerISO: inventoryService.CopyPeerISO,
@@ -119,7 +120,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { notificationService.Run(pollContext, logger) })
 	workers.Go(func() {
 		jobService.Run(pollContext, logger,
-			jobs.CreateVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.DeleteVM, jobs.ChangeContainer,
+			jobs.CreateVM, jobs.ImportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.DeleteVM, jobs.ChangeContainer,
 			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
 			jobs.BootUpdate, jobs.FinishInstallation, jobs.CreateVMWithMedia,
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN)

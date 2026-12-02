@@ -86,6 +86,8 @@ Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-d
 
 `bbhyper-compute import-vm` opretter en stoppet VM fra den verificerede disk med valg af firmware, SATA eller VirtIO og en lokal portgruppe. [Opret en VM fra en eksisterende virtuel disk](INSTALLATION.md#opret-en-vm-fra-en-eksisterende-virtuel-disk)
 
+I **Opret VM** kan operatøren vælge **Importér eksisterende disk**, få kontrolleret diskens virtuelle kapacitet og følge konverteringen hos destinationsværten under **Opgaver**. [Importér en virtuel disk fra VM-guiden](INSTALLATION.md#importér-en-virtuel-disk-fra-vm-guiden)
+
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)

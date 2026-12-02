@@ -34,17 +34,19 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
-	PowerVM         func(context.Context, string, PowerInput) (VMResult, error)
-	EditVM          func(context.Context, string, VMEditInput) (VMEditResult, error)
-	ResizeVMDisk    func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
-	SetVMDiskLimits func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
-	DeleteVM        func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
-	BrowseISO       func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
-	VerifyISOShare  func(context.Context, string, compute.ISOShareRequest) (compute.ISOShareResult, error)
-	ISOPeer         *ISOPeer
-	ContainerJob    func(context.Context, string, container.JobInput) (container.JobStatus, error)
-	VXLAN           VXLANOperations
-	UpdateReceiver  *UpdateReceiver
+	PreviewDiskImport func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
+	ImportVM          func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
+	PowerVM           func(context.Context, string, PowerInput) (VMResult, error)
+	EditVM            func(context.Context, string, VMEditInput) (VMEditResult, error)
+	ResizeVMDisk      func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
+	SetVMDiskLimits   func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
+	DeleteVM          func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
+	BrowseISO         func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
+	VerifyISOShare    func(context.Context, string, compute.ISOShareRequest) (compute.ISOShareResult, error)
+	ISOPeer           *ISOPeer
+	ContainerJob      func(context.Context, string, container.JobInput) (container.JobStatus, error)
+	VXLAN             VXLANOperations
+	UpdateReceiver    *UpdateReceiver
 }
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
@@ -95,6 +97,16 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		_ = json.NewEncoder(w).Encode(result)
 	})
 	vmSlot := make(chan struct{}, 1)
+	if operations.PreviewDiskImport != nil {
+		mux.HandleFunc("PUT /v1/disk-imports/{id}/preview", operationHandler(agentID, make(chan struct{}, 2), "invalid_vm_import",
+			operations.PreviewDiskImport, func(id string, input DiskImportQuery) bool {
+				return id == agentID && compute.DiskImportSourceFormat(input.Name) != ""
+			}))
+	}
+	if operations.ImportVM != nil {
+		mux.HandleFunc("PUT /v1/disk-imports/{id}", operationHandler(agentID, make(chan struct{}, 1), "invalid_vm_import",
+			operations.ImportVM, func(id string, input compute.VMImportSpec) bool { return input.Valid(id) }))
+	}
 	if operations.BrowseISO != nil {
 		mux.HandleFunc("PUT /v1/iso-library/{id}", operationHandler(agentID, make(chan struct{}, 2), "iso_library_invalid",
 			operations.BrowseISO, func(id string, input compute.ISOLibraryRequest) bool { return id == agentID && input.Valid() }))

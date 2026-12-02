@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 )
 
@@ -130,7 +131,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		if err != nil {
 			return err
 		}
-		if job.InstallationDeadline == nil && job.Phase != containerOnHost {
+		if job.InstallationDeadline == nil && job.Phase != containerOnHost && job.Phase != vmImportOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -159,6 +160,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	var pendingContainer containerPending
 	if errors.As(err, &pendingContainer) {
 		return s.deferContainer(record, job, lease)
+	}
+	var pendingImport vmImportPending
+	if errors.As(err, &pendingImport) {
+		return s.deferVMImport(record, job, lease)
 	}
 	status, reason := "completed", ""
 	if err != nil {
@@ -220,6 +225,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 }
 
 func (s *Service) perform(ctx context.Context, job Job, lease string) (any, error) {
+	if job.Kind == ImportVM {
+		return s.runVMImport(ctx, job)
+	}
 	if job.Kind == DeleteISO {
 		return s.runDeleteISO(ctx, job)
 	}
@@ -337,6 +345,9 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 }
 
 func unknownResult(kind string) string {
+	if kind == ImportVM {
+		return "vm_import_unknown"
+	}
 	if kind == DownloadUpdate {
 		return "update_download_interrupted"
 	}
@@ -412,6 +423,9 @@ func failure(kind string, err error) (code string, retry bool) {
 	}
 	var input agent.VMError
 	if errors.As(err, &input) {
+		if kind == ImportVM && compute.ValidVMImportError(input.Code) {
+			return input.Code, false
+		}
 		if kind == ChangeContainer && container.ValidJobError(input.Code) {
 			return input.Code, false
 		}
@@ -435,7 +449,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_vm_disk_limits", "vm_disk_limits_conflict", "vm_disk_limits_unsupported":
 			return input.Code, false
-		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown":
+		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown":
 			return input.Code, true
 		case "vxlan_apply_unconfirmed", "vxlan_rollback_unconfirmed":
 			return input.Code, true

@@ -14,3 +14,17 @@ func ConvertDisk(context.Context, string, string, string) (DiskConversion, error
 func ImportLocalVM(context.Context, Definition, string, string) (Definition, error) {
 	return Definition{}, errors.New("VM import requires a Linux host")
 }
+
+func VMImportReady() bool { return false }
+
+func PreviewDiskImport(context.Context, string) (DiskImportSource, error) {
+	return DiskImportSource{}, ErrImportUnavailable
+}
+
+func DispatchVMImport(context.Context, string, VMImportSpec) (VMImportStatus, error) {
+	return VMImportStatus{}, ErrImportUnavailable
+}
+
+func RunVMImportJob(context.Context, string) error { return ErrImportUnavailable }
+
+func VMImportErrorCode(error) string { return "vm_import_unavailable" }

@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- VM-guiden kan kontrollere en eksisterende virtuel disk på destinationsværten og importere den som systemdisk via jobkøen. Importen gemmer diskrevisionen og værtskvitteringen og kan afstemmes igen efter en afbrydelse.
 - `bbhyper-compute import-vm` kan oprette en native VM fra en selvstændig virtuel disk. Importen bevarer kilden, gemmer den verificerede systemdisk i VM’ens private lager og understøtter valg af SATA eller VirtIO, BIOS eller UEFI og en lokal portgruppe.
 - Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-diske til verificeret QCOW2. Kilden åbnes skrivebeskyttet, og en eksisterende måldisk beskyttes mod overskrivning.
 - VM-guiden kan vælge BIOS eller UEFI og aktivere Secure Boot og virtuel TPM 2.0 på kompatible værter. EFI-variabler og TPM-tilstand gemmes pr. VM og bruges igen ved næste opstart.

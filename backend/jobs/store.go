@@ -64,6 +64,7 @@ type Service struct {
 	db                 *pgxpool.Pool
 	vault              *secrets.Vault
 	createVM           func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
+	importVM           func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	downloadISO        func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
 	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error)
 	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
@@ -84,6 +85,7 @@ type Service struct {
 }
 
 type NativeWorkerOperations struct {
+	ImportVM          func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	CopyPeerISO       PeerISOCopy
 	DeleteISO         DeleteISOOperation
 	VXLAN             VXLANWorkerOperations
@@ -111,6 +113,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	s := &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
 		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, applyPortGroup: applyPortGroup}
 	if len(native) > 0 {
+		s.importVM = native[0].ImportVM
 		s.applyVXLAN, s.inspectVXLAN = native[0].VXLAN.Apply, native[0].VXLAN.Inspect
 		s.powerVM = native[0].PowerVM
 		s.editVM = native[0].EditVM

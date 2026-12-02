@@ -49,7 +49,8 @@ func (s *Service) resumeDiskChange(ctx context.Context, actor auth.User, id, kin
 		if status != "recovery_required" {
 			return ErrDiskChangeResume
 		}
-		_, err = tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,available_at=now() WHERE id=$1`, id)
+		_, err = tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,available_at=now(),
+			started_at=CASE WHEN kind='vm.import' THEN NULL ELSE started_at END WHERE id=$1`, id)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.ConstraintName == "jobs_active_vm_change" {
 			return ErrPowerBusy

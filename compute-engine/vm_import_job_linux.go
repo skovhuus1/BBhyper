@@ -1,0 +1,230 @@
+package compute
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/network-engine"
+)
+
+const importJobs = DefinitionsDir + "/.import-jobs"
+
+func VMImportReady() bool {
+	if !trustedImportDir(DiskImportInbox) {
+		return false
+	}
+	for _, path := range []string{diskConverter, imageTool, "/etc/systemd/system/" + importJobUnit + ".service"} {
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
+}
+
+func PreviewDiskImport(ctx context.Context, name string) (DiskImportSource, error) {
+	if !VMImportReady() {
+		return DiskImportSource{}, ErrImportUnavailable
+	}
+	format := DiskImportSourceFormat(name)
+	driver, err := diskImportDriver(format)
+	if err != nil {
+		return DiskImportSource{}, ErrImportFormat
+	}
+	file, before, err := openImportDisk(filepath.Join(DiskImportInbox, name))
+	if err != nil {
+		return DiskImportSource{}, err
+	}
+	defer file.Close()
+	if before.Uid != 0 || before.Mode&0022 != 0 {
+		return DiskImportSource{}, ErrImportSource
+	}
+	image, err := inspectImportDisk(ctx, []*os.File{file}, driver, importSource)
+	if err != nil {
+		if ctx.Err() != nil {
+			return DiskImportSource{}, ctx.Err()
+		}
+		return DiskImportSource{}, fmt.Errorf("%w: %w", ErrImportFormat, err)
+	}
+	reference := DiskImportSource{Name: name, Revision: importDiskRevision(before), VirtualBytes: image.VirtualSize}
+	if !reference.Valid() || (format == "raw" && uint64(before.Size) != image.VirtualSize) {
+		return DiskImportSource{}, ErrImportFormat
+	}
+	var after unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &after); err != nil {
+		return DiskImportSource{}, err
+	}
+	if reference.Revision != importDiskRevision(after) {
+		return DiskImportSource{}, ErrImportChanged
+	}
+	return reference, nil
+}
+
+func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImportStatus, error) {
+	if !spec.Valid(id) {
+		return VMImportStatus{}, ErrImportFormat
+	}
+	if !trustedImportDir(importJobs) && !VMImportReady() {
+		return VMImportStatus{}, ErrImportUnavailable
+	}
+	if err := os.Mkdir(importJobs, 0700); err == nil {
+		if err := SyncDefinitions(DefinitionsDir); err != nil {
+			return VMImportStatus{}, err
+		}
+	} else if !errors.Is(err, os.ErrExist) {
+		return VMImportStatus{}, err
+	}
+	if !trustedImportDir(importJobs) {
+		return VMImportStatus{}, ErrImportUnavailable
+	}
+	var status VMImportStatus
+	err := WithDefinitionLock(ctx, importJobs, true, func() error {
+		var saved VMImportSpec
+		err := readImportJobRecord(id+".json", &saved)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			if !VMImportReady() {
+				return ErrImportUnavailable
+			}
+			if err := writeImportJobRecord(id+".json", spec); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		case saved != spec:
+			return ErrImportConflict
+		}
+		err = readImportJobRecord(id+".result", &status)
+		if err == nil {
+			if !status.Valid(id, spec.Source) || status.State == "pending" {
+				return ErrImportConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if !VMImportReady() {
+			return ErrImportUnavailable
+		}
+		cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", "--no-block", "start", importJobUnit+id+".service")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("queue VM import: %w: %s", err, output)
+		}
+		status = VMImportStatus{State: "pending"}
+		return nil
+	})
+	return status, err
+}
+
+func RunVMImportJob(ctx context.Context, id string) error {
+	if !ValidID(id) || !trustedImportDir(importJobs) || !trustedImportDir(DiskImportInbox) {
+		return ErrImportUnavailable
+	}
+	var spec VMImportSpec
+	if err := readImportJobRecord(id+".json", &spec); err != nil {
+		return err
+	}
+	if !spec.Valid(id) {
+		return ErrImportFormat
+	}
+	var status VMImportStatus
+	if err := readImportJobRecord(id+".result", &status); err == nil {
+		if !status.Valid(id, spec.Source) || status.State == "pending" {
+			return ErrImportConflict
+		}
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	vm := spec.Definition(id)
+	if !AvailableGuestFirmware().Supports(vm.GuestFirmware) {
+		status = VMImportStatus{State: "failed", ErrorCode: "vm_firmware_unavailable"}
+		return writeImportJobRecord(id+".result", status)
+	}
+	origin := diskImportOrigin{Path: filepath.Join(DiskImportInbox, spec.Source.Name), Format: DiskImportSourceFormat(spec.Source.Name),
+		Revision: spec.Source.Revision, VirtualBytes: spec.Source.VirtualBytes}
+	guest, err := importVMFromDisk(ctx, vm, origin, DefinitionsDir, "/var/lib", network.GroupsDir)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		status = VMImportStatus{State: "failed", ErrorCode: VMImportErrorCode(err)}
+		if status.ErrorCode == "vm_import_failed" {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	} else {
+		status = VMImportStatus{State: "completed", VMID: guest.ID, VirtualBytes: guest.ImportedDisk.VirtualBytes}
+	}
+	return writeImportJobRecord(id+".result", status)
+}
+
+func VMImportErrorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrImportUnavailable):
+		return "vm_import_unavailable"
+	case errors.Is(err, ErrImportChanged):
+		return "vm_import_changed"
+	case errors.Is(err, ErrImportSource):
+		return "vm_import_source"
+	case errors.Is(err, ErrImportFormat):
+		return "vm_import_format"
+	case errors.Is(err, ErrImportConflict), errors.Is(err, ErrVMRetired), errors.Is(err, ErrVMStateLayout):
+		return "vm_import_conflict"
+	case errors.Is(err, ErrDiskCapacity), errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
+		return "vm_disk_capacity"
+	case errors.Is(err, network.ErrGroupChanged):
+		return "port_group_plan_changed"
+	default:
+		return "vm_import_failed"
+	}
+}
+
+func trustedImportDir(path string) bool {
+	var info unix.Stat_t
+	return unix.Lstat(path, &info) == nil && info.Mode&unix.S_IFMT == unix.S_IFDIR && info.Uid == 0 && info.Mode&0077 == 0
+}
+
+func readImportJobRecord(name string, value any) error {
+	path := filepath.Join(importJobs, name)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 16*1024 || info.Mode().Perm()&0077 != 0 {
+		return ErrImportConflict
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, value)
+}
+
+func writeImportJobRecord(name string, value any) error {
+	temp, err := os.CreateTemp(importJobs, ".record-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
+	if err := json.NewEncoder(temp).Encode(value); err != nil {
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	if err := os.Link(temp.Name(), filepath.Join(importJobs, name)); err != nil {
+		return err
+	}
+	return SyncDefinitions(importJobs)
+}

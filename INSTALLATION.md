@@ -420,6 +420,16 @@ vm_id=$(cat /proc/sys/kernel/random/uuid)
 
 Gem VM-id’et. Ved en afbrudt import skal du gentage samme kommando med samme id og indstillinger. Når VM’en vises i **Inventar**, kan du starte den og åbne dens konsol. Brug `--network-vlan` til at vælge en eksisterende lokal portgruppe. Standardvalget er frakoblet netværk. Vælg `--secure-boot` med UEFI eller `--tpm2`, hvis gæsten kræver det. Importen opretter ny EFI- og TPM-tilstand til destinationen.
 
+### Importér en virtuel disk fra VM-guiden
+
+Placér en selvstændig RAW-, QCOW2-, VHD-, VHDX- eller VMDK-eksport i `/var/lib/bbhyper/content/disk-import` som en root-ejet fil, eksempelvis med filtilstand `0600`. Destinationsværten skal have `qemu-utils`, `bubblewrap` og BBHypers importtjeneste.
+
+1. Åbn **Opret VM** på destinationsværten. Vælg **Systemdisk → Importér eksisterende disk**.
+2. Skriv eksportfilens navn, og vælg **Kontrollér disk**. Kontrollér den viste virtuelle kapacitet. Vælg CPU, RAM, firmware, diskcontroller og den ønskede lokale portgruppe.
+3. Vælg **Importér VM**, og følg køen under **Opgaver**. VM’en oprettes i stoppet tilstand. Jobdetaljen viser den kontrollerede kildedisk, kapaciteten og VM-id’et.
+
+Hvis forbindelsen til værten afbrydes, gemmer BBHyper opgaven og kan aflæse den samme værtskvittering igen. Knappen **Genoptag VM-import** er tilgængelig, når en opgave afventer afstemning. Hvis diskfilens revision er ændret, skal du kontrollere den aktuelle fil og oprette en ny import. Kildeeksporten bevares.
+
 ### Udvid en systemdisk
 
 Åbn en kørende VM i **Inventar** som lager- eller superadministrator. Vælg **Udvid systemdisk**, og angiv den nye samlede størrelse i GiB. Handlingen gælder en lokal, skrivbar QCOW2-systemdisk med et selvstændigt diskimage. I **Opgaver** vises den bekræftede størrelse. Udvid partitionen og filsystemet inde i gæsten, når det er nødvendigt.

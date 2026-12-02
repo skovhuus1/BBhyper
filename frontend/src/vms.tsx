@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type CatalogImage, type CatalogSnapshot, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMRequest } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
@@ -32,12 +32,17 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const [start, setStart] = useState(false);
   const [autoinstall, setAutoinstall] = useState(false);
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
+  const [importing, setImporting] = useState(false);
+  const [diskName, setDiskName] = useState("");
+  const [diskSource, setDiskSource] = useState<DiskImportSource>();
+  const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
+  const [checkingDisk, setCheckingDisk] = useState(false);
   const [resources, setResources] = useState({vcpus: "2", memoryMiB: "2048", diskGiB: "20"});
   const overrides = useRef(new Set<keyof typeof resources>());
   const [error, setError] = useState<unknown>(null);
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
-  const pending = useRef<{ id: string; hostId: string; request: VMRequest } | null>(null);
+  const pending = useRef<{ id: string; path: string; request: VMRequest | VMImportRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
   const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...uploaded]));
   const portGroups = host?.capabilities.portGroups ?? [];
@@ -103,9 +108,30 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
     setResources(previous => ({ ...previous, [key]: value }));
   }
 
+  async function checkDisk() {
+    if (!host?.capabilities.vmDiskImport || !diskName.trim() || !csrf || busy.current) return;
+    busy.current = true;
+    setCheckingDisk(true);
+    setDiskSource(undefined);
+    setError(null);
+    try {
+      const source = await api<DiskImportSource>("/hosts/" + hostID + "/disk-imports/preview", "POST", {name: diskName.trim()}, csrf);
+      setDiskSource(source);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      busy.current = false;
+      setCheckingDisk(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if ((!host && !pending.current) || browse || upload || busy.current) return;
+    if (!pending.current && importing && (!host?.capabilities.vmDiskImport || !diskSource)) {
+      setError(new RequestError(409, host?.capabilities.vmDiskImport ? "vm_import_changed" : "vm_import_unavailable"));
+      return;
+    }
     if (!pending.current && iso.startsWith("catalog:") && (!catalogAvailable || !selectedImage)) {
       setError(new RequestError(404,"catalog_image_missing"));
       return;
@@ -140,15 +166,20 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
       setError(new RequestError(400,"vm_autoinstall_profile"));
       return;
     }
+    const hardware = {
+      name: String(form.get("name") ?? "").trim(),
+      vcpus: Number(form.get("vcpus")),
+      memoryMiB: Number(form.get("memory")),
+      guestFirmware: customFirmware ? guestFirmware : undefined,
+      networkVlan: networkVlan || undefined,
+      networkGeneration,
+    };
     const request = pending.current ?? {
       id: crypto.randomUUID(),
-      hostId: hostID,
-      request: {
-        name: String(form.get("name") ?? "").trim(),
-        vcpus: Number(form.get("vcpus")),
-        memoryMiB: Number(form.get("memory")),
+      path: "/hosts/" + hostID + (importing ? "/disk-imports" : "/vms"),
+      request: importing && diskSource ? { ...hardware, source: diskSource, diskBus } : {
+        ...hardware,
         diskGiB: Number(form.get("disk")),
-        guestFirmware: customFirmware ? guestFirmware : undefined,
         start: automatic || Boolean(host?.capabilities.kvmDevice && start),
         iso: selectedImage || externalISO || peerISO || useURL ? undefined : iso || undefined,
         isoUrl: useURL ? {
@@ -161,8 +192,6 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         peerISO,
         catalogImageId: selectedImage?.id,
         keepISO: selectedImage && keepISO ? true : undefined,
-        networkVlan: networkVlan || undefined,
-        networkGeneration,
         autoinstall: profile,
       },
     };
@@ -171,11 +200,12 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
     setSaving(true);
     setError(null);
     try {
-      const job = await api<Job>("/hosts/" + request.hostId + "/vms", "POST", { id: request.id, ...request.request }, csrf);
+      const job = await api<Job>(request.path, "POST", { id: request.id, ...request.request }, csrf);
       pending.current = null;
       onCreated(job.id);
     } catch (failure) {
       if (failure instanceof RequestError && failure.status < 500) pending.current = null;
+      if (failure instanceof RequestError && failure.code === "vm_import_changed") setDiskSource(undefined);
       setError(failure);
     } finally {
       busy.current = false;
@@ -188,7 +218,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
     {!hosts.length && <p className="empty">{t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
     {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
     <form onSubmit={submit}>
-      <fieldset className="fields vm-fields" disabled={saving || pending.current !== null}>
+      <fieldset className="fields vm-fields" disabled={saving || checkingDisk || pending.current !== null}>
         <label>{t("Vært", "Host")}<select name="host" required value={hostID} disabled={upload} onChange={event => {
           setHostID(event.target.value);
           setBrowse(false);
@@ -197,6 +227,10 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
           setNetworkVlan(0);
           setNetworkGeneration(undefined);
           setGuestFirmware({});
+          setImporting(false);
+          setDiskName("");
+          setDiskSource(undefined);
+          setDiskBus("sata");
         }}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
@@ -204,7 +238,37 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         <label>{t("VM-navn", "VM name")}<input name="name" required maxLength={160} /></label>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
-        <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>
+        {(host?.capabilities.vmDiskImport || importing) && <label>{t("Systemdisk", "System disk")}
+          <select name="disk-mode" value={importing ? "import" : "new"} disabled={browse || upload} onChange={event => {
+            setImporting(event.target.value === "import");
+            setDiskSource(undefined);
+            chooseISO("");
+            setStart(false);
+            setError(null);
+          }}>
+            <option value="new">{t("Ny QCOW2-disk", "New QCOW2 disk")}</option>
+            <option value="import" disabled={!host?.capabilities.vmDiskImport}>{t("Importér eksisterende disk", "Import an existing disk")}</option>
+          </select>
+        </label>}
+        {!importing && <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
+        {importing && <>
+          <label>{t("Diskcontroller", "Disk controller")}<select name="disk-bus" value={diskBus}
+            onChange={event => setDiskBus(event.target.value === "virtio" ? "virtio" : "sata")}>
+            <option value="sata">SATA</option><option value="virtio">VirtIO</option>
+          </select></label>
+          <label className="full">{t("Diskfil på værten", "Disk file on host")}
+            <input name="disk-file" required maxLength={255} value={diskName} onChange={event => {
+              setDiskName(event.target.value);
+              setDiskSource(undefined);
+            }} />
+          </label>
+          <p className="field-note full">{t("Angiv filnavnet i værtens importmappe", "Enter the filename in the host import directory")}
+            {" "}<code>/var/lib/bbhyper/content/disk-import</code>.</p>
+          <div className="full"><button type="button" className="secondary" disabled={!csrf || !diskName.trim() || !host?.capabilities.vmDiskImport}
+            onClick={() => void checkDisk()}>{checkingDisk ? t("Kontrollerer…", "Checking…") : t("Kontrollér disk", "Check disk")}</button></div>
+          {diskSource && <p className="field-note full" role="status">{t("Virtuel kapacitet", "Virtual capacity")}{" "}
+            {diskSource.virtualBytes.toLocaleString(t("da-DK", "en-GB"))} {t("byte", "bytes")}</p>}
+        </>}
         <label>Firmware<select name="firmware" value={uefi ? "uefi" : "bios"} onChange={event => {
           const mode = event.target.value === "uefi" ? "uefi" : "bios";
           setGuestFirmware(previous => ({ ...previous, mode, secureBoot: mode === "uefi" && previous.secureBoot }));
@@ -240,6 +304,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
               <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
           </select>
         </label>}
+        {!importing && <>
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
           <option value="">{t("Intet ISO", "No ISO")}</option>
@@ -312,13 +377,15 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         <label className="vm-start full"><input name="start" type="checkbox" checked={automatic || start}
           disabled={automatic || !host?.capabilities.kvmDevice} onChange={event => setStart(event.target.checked)} />
           {t("Start VM’en efter oprettelse", "Start the VM after creation")}</label>
+        </>}
       </fieldset>
-      {!host?.capabilities.kvmDevice && host && <p className="empty">{t("KVM er utilgængelig på denne vært. VM’en kan oprettes til senere opstart.", "KVM is unavailable on this host. You can create the VM and start it later.")}</p>}
+      {!importing && !host?.capabilities.kvmDevice && host && <p className="empty">{t("KVM er utilgængelig på denne vært. VM’en kan oprettes til senere opstart.", "KVM is unavailable on this host. You can create the VM and start it later.")}</p>}
       <div className="vm-form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>{t("Luk", "Close")}</button>
-        {host?.capabilities.isoImport && onImport && <button type="button" className="secondary" disabled={saving || upload} onClick={() => onImport(host.id)}>{t("Hent ISO’er", "Download ISOs")}</button>}
-        <button type="submit" className="primary" disabled={saving || browse || upload || (!host && pending.current === null)}>
-          {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") : t("Opret VM", "Create VM")}
+        {!importing && host?.capabilities.isoImport && onImport && <button type="button" className="secondary" disabled={saving || upload} onClick={() => onImport(host.id)}>{t("Hent ISO’er", "Download ISOs")}</button>}
+        <button type="submit" className="primary" disabled={saving || checkingDisk || browse || upload || (!pending.current && (!host || (importing && !diskSource)))}>
+          {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") :
+            importing ? t("Importér VM", "Import VM") : t("Opret VM", "Create VM")}
         </button>
       </div>
     </form>
@@ -415,6 +482,7 @@ const states: Record<string, [string, string]> = {
   vxlan_rollback: ["Tilbagefører første vært", "Rolling back first host"],
   vxlan_verify: ["Kontrollerer begge værter", "Checking both hosts"],
   container_on_host: ["Udføres på værten", "Running on host"],
+  vm_import_on_host: ["Importeres på værten", "Importing on host"],
   removed: ["Slettet", "Deleted"],
 };
 
@@ -423,7 +491,7 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
-  if (job.kind === "container.change" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if ((job.kind === "container.change" || job.kind === "vm.import") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
@@ -440,6 +508,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "network.portgroup.remove") return t("Fjern portgruppe", "Remove port group");
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
   if (job.kind === "iso.delete") return t("Slet ISO", "Delete ISO");
+  if (job.kind === "vm.import") return t("VM-import", "VM import");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
@@ -468,13 +537,14 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
   language: Language;
   t: Translate;
   canManageVXLAN: boolean;
+  canCreateVM: boolean;
   canDeleteVM: boolean;
   canDeleteDisk: boolean;
   canDeleteISO: boolean;
@@ -538,6 +608,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
+        detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", undefined, csrf);
       setDetail(await api<JobDetail>("/jobs/" + id));
@@ -569,6 +640,21 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {detail.kind === "vm.import" && <>
+          <dl className="properties">
+            <dt>{t("Kildedisk", "Source disk")}</dt><dd className="digest">{detail.request.source.name}</dd>
+            <dt>{t("Virtuel kapacitet", "Virtual capacity")}</dt>
+            <dd>{(detail.result?.virtualBytes ?? detail.request.source.virtualBytes).toLocaleString(language === "da" ? "da-DK" : "en-GB")} {t("byte", "bytes")}</dd>
+            <dt>{t("Diskcontroller", "Disk controller")}</dt><dd>{detail.request.diskBus === "sata" ? "SATA" : "VirtIO"}</dd>
+            <dt>Firmware</dt><dd>{detail.request.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd>
+            {detail.result && <><dt>VM UUID</dt><dd className="mono">{detail.result.vmId}</dd></>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canCreateVM && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
+              {t("Genoptag VM-import", "Resume VM import")}
+            </button>}
+        </>}
         {detail.kind === "vm.power" && <dl className="properties">
           <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
         </dl>}
@@ -659,7 +745,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           {detail.status === "completed" && detail.result?.version && <><dt>{t("Version", "Version")}</dt><dd>{detail.result.version}</dd></>}
         </dl>}
         {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
-          detail.kind !== "iso.delete" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
+          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

@@ -29,25 +29,40 @@ func ImportLocalVM(ctx context.Context, vm Definition, source, format string) (D
 }
 
 func importLocalVM(ctx context.Context, vm Definition, source, format, definitions, state, groups string) (Definition, error) {
+	return importVMFromDisk(ctx, vm, diskImportOrigin{Path: source, Format: format}, definitions, state, groups)
+}
+
+func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigin, definitions, state, groups string) (Definition, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
 	if vm.GuestFirmware.Mode == FirmwareBIOS {
 		vm.GuestFirmware.Mode = ""
 	}
 	vm.DiskGiB = 1 // The final size is set after inspecting the converted image.
-	if !filepath.IsAbs(source) || vm.AttachedISO() != (ISOAttachment{}) ||
+	if !filepath.IsAbs(source.Path) || vm.AttachedISO() != (ISOAttachment{}) ||
 		vm.ImportedDisk != (ImportedDisk{}) || vm.UbuntuAutoinstall {
 		return Definition{}, errors.New("provide a standalone disk and a new VM definition")
 	}
 	if err := vm.Validate(); err != nil {
 		return Definition{}, err
 	}
-	if _, err := diskImportDriver(format); err != nil {
+	if _, err := diskImportDriver(source.Format); err != nil {
 		return Definition{}, err
 	}
-	encoded, err := json.Marshal(struct {
-		VM             Definition
-		Source, Format string
-	}{vm, filepath.Clean(source), format})
+	source.Path = filepath.Clean(source.Path)
+	var encoded []byte
+	var err error
+	if source.Revision == "" {
+		// Keep the receipt identity used by previous local console imports.
+		encoded, err = json.Marshal(struct {
+			VM             Definition
+			Source, Format string
+		}{vm, source.Path, source.Format})
+	} else {
+		encoded, err = json.Marshal(struct {
+			VM     Definition
+			Source diskImportOrigin
+		}{vm, source})
+	}
 	if err != nil {
 		return Definition{}, err
 	}
@@ -81,7 +96,7 @@ func importLocalVM(ctx context.Context, vm Definition, source, format, definitio
 		prepared := guest
 		if !layout.Directory {
 			prepared = stage
-			if err := stageImportedDisk(ctx, vm, source, format, request, stage); err != nil {
+			if err := stageImportedDisk(ctx, vm, source, request, stage); err != nil {
 				return err
 			}
 			defer os.RemoveAll(stage)
@@ -148,7 +163,7 @@ func existingDiskImport(definitions, state, id, request string) (Definition, err
 		return Definition{}, err
 	}
 	if existing.ImportedDisk.Request != request {
-		return Definition{}, errors.New("the VM identifier belongs to another operation")
+		return Definition{}, ErrImportConflict
 	}
 	layout, err := InspectVMState(state, id)
 	if err != nil {
@@ -163,7 +178,7 @@ func existingDiskImport(definitions, state, id, request string) (Definition, err
 	return existing, SyncDefinitions(definitions)
 }
 
-func stageImportedDisk(ctx context.Context, vm Definition, source, format, request, stage string) (err error) {
+func stageImportedDisk(ctx context.Context, vm Definition, source diskImportOrigin, request, stage string) (err error) {
 	if err := requirePrivateImportDirectory(stage); err == nil {
 		// The import lock excludes any live writer of this operation's staging directory.
 		if err := os.RemoveAll(stage); err != nil {
@@ -183,7 +198,7 @@ func stageImportedDisk(ctx context.Context, vm Definition, source, format, reque
 	if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
 		return err
 	}
-	disk, err := ConvertDisk(ctx, source, format, filepath.Join(stage, "disk.qcow2"))
+	disk, err := convertDisk(ctx, source, filepath.Join(stage, "disk.qcow2"))
 	if err != nil {
 		return err
 	}

@@ -35,6 +35,20 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
 	}
 	switch args[0] {
+	case "vm-import-job":
+		if len(args) != 2 || !compute.ValidID(args[1]) {
+			return errors.New("provide a valid VM import identifier")
+		}
+		return compute.RunVMImportJob(ctx, args[1])
+	case "vm-import-preview":
+		if len(args) != 2 || compute.DiskImportSourceFormat(args[1]) == "" {
+			return errors.New("provide a valid disk filename")
+		}
+		source, err := compute.PreviewDiskImport(ctx, args[1])
+		if err != nil {
+			return json.NewEncoder(os.Stdout).Encode(compute.DiskImportPreview{ErrorCode: compute.VMImportErrorCode(err)})
+		}
+		return json.NewEncoder(os.Stdout).Encode(compute.DiskImportPreview{Source: &source})
 	case "import-vm":
 		return importVM(ctx, args[1:])
 	case "convert-disk":

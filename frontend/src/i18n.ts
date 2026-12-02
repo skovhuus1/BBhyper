@@ -195,6 +195,15 @@ export function errorText(error: unknown, t: Translate) {
     case "kvm_unavailable": return t("KVM er ikke tilgængelig på den valgte vært.", "KVM is unavailable on the selected host.");
     case "vm_start_failed": return t("VM’en blev oprettet, men værten kunne ikke starte den.", "The VM was created, but the host could not start it.");
     case "vm_firmware_unavailable": return t("Værten understøtter ikke de valgte firmwareindstillinger.", "The host does not support the selected firmware settings.");
+    case "invalid_vm_import": return t("Kontrollér diskens filnavn og de valgte VM-indstillinger.", "Check the disk filename and VM settings.");
+    case "vm_import_unavailable": return t("VM-import er utilgængelig på den valgte vært.", "VM import is unavailable on the selected host.");
+    case "vm_import_source": return t("Værten kunne ikke åbne diskfilen i importmappen.", "The host could not open the disk in the import directory.");
+    case "vm_import_changed": return t("Kontrollér diskfilen igen for at bekræfte dens aktuelle revision.", "Check the disk file again to confirm its current revision.");
+    case "vm_import_format": return t("Vælg en selvstændig RAW-, QCOW2-, VHD-, VHDX- eller VMDK-disk.", "Choose a standalone RAW, QCOW2, VHD, VHDX, or VMDK disk.");
+    case "vm_import_conflict": return t("Opgavens id tilhører en anden VM eller import.", "The job identifier belongs to another VM or import.");
+    case "vm_import_failed": return t("Værten meldte en fejl under VM-importen.", "The host reported a VM import failure.");
+    case "vm_import_unknown": return t("Værten har endnu ikke bekræftet resultatet af importen.", "The host has not confirmed the import outcome.");
+    case "vm_import_resume_unavailable": return t("Opgaven kan kun genoptages, når den afventer bekræftelse fra værten.", "You can resume the job when it is awaiting host confirmation.");
     case "vm_result_unknown": return t("Værten kunne ikke bekræfte VM’ens tilstand. Kontrollér inventaret.", "The host could not verify the VM state. Check inventory.");
     case "invalid_iso": return t("Kontrollér ISO-filnavn, SHA256 og antallet af filer.", "Check the ISO filename, SHA256 and number of files.");
     case "invalid_iso_source": return t("Angiv en gyldig HTTPS-adresse til installationsmediet.", "Enter a valid HTTPS address for the installation media.");

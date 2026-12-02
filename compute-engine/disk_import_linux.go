@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,16 @@ const (
 // The destination must be new. A caller can retry an interrupted conversion
 // without picking up an unfinished image at the requested destination.
 func ConvertDisk(ctx context.Context, sourcePath, sourceFormat, targetPath string) (DiskConversion, error) {
+	return convertDisk(ctx, diskImportOrigin{Path: sourcePath, Format: sourceFormat}, targetPath)
+}
+
+type diskImportOrigin struct {
+	Path, Format, Revision string
+	VirtualBytes           uint64
+}
+
+func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string) (DiskConversion, error) {
+	sourcePath, sourceFormat := origin.Path, origin.Format
 	driver, err := diskImportDriver(sourceFormat)
 	if err != nil {
 		return DiskConversion{}, err
@@ -32,18 +43,18 @@ func ConvertDisk(ctx context.Context, sourcePath, sourceFormat, targetPath strin
 		return DiskConversion{}, errors.New("use absolute disk paths and a .qcow2 destination")
 	}
 
-	fd, err := unix.Open(sourcePath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	source, before, err := openImportDisk(sourcePath)
 	if err != nil {
-		return DiskConversion{}, fmt.Errorf("open source disk: %w", err)
-	}
-	source := os.NewFile(uintptr(fd), sourcePath)
-	defer source.Close()
-	var before unix.Stat_t
-	if err := unix.Fstat(fd, &before); err != nil {
 		return DiskConversion{}, err
 	}
-	if before.Mode&unix.S_IFMT != unix.S_IFREG || before.Size <= 0 {
-		return DiskConversion{}, errors.New("the source disk must be a non-empty regular file")
+	defer source.Close()
+	if origin.Revision != "" {
+		if importDiskRevision(before) != origin.Revision {
+			return DiskConversion{}, ErrImportChanged
+		}
+		if before.Uid != 0 || before.Mode&0022 != 0 {
+			return DiskConversion{}, ErrImportSource
+		}
 	}
 
 	directory, name := filepath.Split(targetPath)
@@ -61,10 +72,16 @@ func ConvertDisk(ctx context.Context, sourcePath, sourceFormat, targetPath strin
 	files := []*os.File{source}
 	input, err := inspectImportDisk(ctx, files, driver, importSource)
 	if err != nil {
-		return DiskConversion{}, err
+		if ctx.Err() != nil {
+			return DiskConversion{}, ctx.Err()
+		}
+		return DiskConversion{}, fmt.Errorf("%w: %w", ErrImportFormat, err)
 	}
 	if driver == "raw" && input.VirtualSize != uint64(before.Size) {
-		return DiskConversion{}, errors.New("the RAW source size must match its virtual disk capacity")
+		return DiskConversion{}, ErrImportFormat
+	}
+	if origin.VirtualBytes != 0 && origin.VirtualBytes != input.VirtualSize {
+		return DiskConversion{}, ErrImportChanged
 	}
 	measured, err := runDiskImport(ctx, files, "measure", "--output=json", "-f", driver, "-O", "qcow2", importSource)
 	if err != nil {
@@ -105,11 +122,11 @@ func ConvertDisk(ctx context.Context, sourcePath, sourceFormat, targetPath strin
 		return DiskConversion{}, err
 	}
 	var after unix.Stat_t
-	if err := unix.Fstat(fd, &after); err != nil {
+	if err := unix.Fstat(int(source.Fd()), &after); err != nil {
 		return DiskConversion{}, err
 	}
-	if after.Size != before.Size || after.Mtim != before.Mtim || after.Ctim != before.Ctim {
-		return DiskConversion{}, errors.New("the source disk changed during conversion")
+	if importDiskRevision(after) != importDiskRevision(before) {
+		return DiskConversion{}, ErrImportChanged
 	}
 	if err := temp.Sync(); err != nil {
 		return DiskConversion{}, err
@@ -125,6 +142,24 @@ func ConvertDisk(ctx context.Context, sourcePath, sourceFormat, targetPath strin
 		return DiskConversion{}, err
 	}
 	return DiskConversion{SourceFormat: sourceFormat, Format: "qcow2", VirtualBytes: output.VirtualSize}, nil
+}
+
+func openImportDisk(path string) (*os.File, unix.Stat_t, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, unix.Stat_t{}, fmt.Errorf("%w: %w", ErrImportSource, err)
+	}
+	var info unix.Stat_t
+	if err := unix.Fstat(fd, &info); err != nil || info.Mode&unix.S_IFMT != unix.S_IFREG || info.Size <= 0 {
+		unix.Close(fd)
+		return nil, unix.Stat_t{}, ErrImportSource
+	}
+	return os.NewFile(uintptr(fd), path), info, nil
+}
+
+func importDiskRevision(info unix.Stat_t) string {
+	identity := fmt.Sprintf("%d:%d:%d:%d:%d:%d:%d", info.Dev, info.Ino, info.Size, info.Mtim.Sec, info.Mtim.Nsec, info.Ctim.Sec, info.Ctim.Nsec)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
 }
 
 func inspectImportDisk(ctx context.Context, files []*os.File, driver, path string) (diskImage, error) {

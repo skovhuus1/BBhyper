@@ -45,6 +45,17 @@ for ((waited=0; waited<60; waited++)); do
 done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
+unshare --net bash -euc '
+    ip link add lxcbr0 type bridge
+    ip link set lxcbr0 up
+    ip addr add 10.0.3.1/24 dev lxcbr0
+    test -z "$(/usr/lib/bbhyper/bbhyper-init --address)"
+    ip link add managed0 type veth peer name managed1
+    ip link set managed0 up
+    ip link set managed1 up
+    ip addr add 192.0.2.42/24 dev managed0
+    test "$(/usr/lib/bbhyper/bbhyper-init --address)" = 192.0.2.42
+'
 web=/usr/share/bbhyper/web
 test "$(stat -c '%a' /etc/bbhyper/nginx.conf)" = 644
 test "$(stat -c '%a' /etc/systemd/system/bbh-agent.service)" = 644

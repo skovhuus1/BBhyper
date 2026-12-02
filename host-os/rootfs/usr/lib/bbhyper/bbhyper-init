@@ -8,9 +8,14 @@ management_address() {
         return
     fi
 
-    local addresses preferred current
+    local addresses preferred current lxc_bridge
+    lxc_bridge=$(sed -n 's/^LXC_BRIDGE=//p' /etc/default/lxc-net 2>/dev/null | tr -d "\"'" || true)
     addresses=$(ip -o -4 addr show scope global up |
-        awk '$3 == "inet" && $4 !~ /^(127\.|169\.254\.)/ {sub(/\/.*/, "", $4); print $4}' |
+        awk -v lxc="${lxc_bridge:-lxcbr0}" '
+            $2 != lxc && $2 != "bbhyper-sw0" && $3 == "inet" && $4 !~ /^(127\.|169\.254\.)/ {
+                sub(/\/.*/, "", $4)
+                print $4
+            }' |
         sort -u)
     preferred=$(ip -4 route get 192.0.2.1 2>/dev/null |
         awk '{for (i=1; i<NF; i++) if ($i=="src") {print $(i+1); exit}}' || true)

@@ -5,6 +5,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY backend ./backend
 COPY compute-engine ./compute-engine
+COPY backup-engine ./backup-engine
 COPY host-os/assets.go ./host-os/assets.go
 COPY host-os/rootfs/etc ./host-os/rootfs/etc
 COPY container-engine ./container-engine

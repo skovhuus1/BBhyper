@@ -503,6 +503,33 @@ API-klienter med `vms.delete` kan bruge `DELETE /api/v1/vms/{vm}` eller `DELETE 
 
 Hvis **Opgaver** viser, at sletningen kræver genoptagelse, bruges **Genoptag sletning** eller `POST /api/v1/jobs/{id}/resume-deletion`. Jobbet udføres med den oprindelige revision og det oprindelige diskvalg. HTTP-kald med ændringer kræver samme origin og sessionens CSRF-token.
 
+## Lokal VM-backup og gendannelse
+
+Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.
+
+```bash
+repo=/mnt/backupdisk/bbhyper
+compute=/usr/lib/bbhyper/bbhyper-compute
+sudo install -d -m 0700 "$repo"
+sudo "$compute" backup init --repository "$repo"
+sudo "$compute" list
+sudo "$compute" backup create --repository "$repo" --vm-id "$source_vm_id"
+sudo "$compute" backup list --repository "$repo"
+```
+
+Brug `manifest.id` og `sha256` fra den oprettede backup eller fra listen. Gem SHA-256 separat, hvis du vil kontrollere gendannelsespunktet mod en tidligere registreret værdi.
+
+```bash
+sudo "$compute" backup verify --repository "$repo" \
+  --id "$point_id" --expect-manifest "$manifest_sha256"
+sudo "$compute" backup restore --repository "$repo" \
+  --id "$point_id" --expect-manifest "$manifest_sha256" --name "Gendannet VM"
+```
+
+Gendannelsen opretter en stoppet VM med nyt id, selvstændig QCOW2-disk og den oprindelige firmwaretilstand. Brug `--network-vlan` til at vælge en portgruppe på destinationen. Standardindstillingen er frakoblet netværk. Tilslut eventuelt installationsmedie på destinationen. Brug et fast `--id` ved backup og et nyt fast `--vm-id` ved restore, hvis arbejdet skal kunne gentages med samme id.
+
+Destinationen skal understøtte privat filadgang, låsning, synkronisering og atomisk omdøbning. Den skal have plads til en selvstændig kopi af VM-disken. Backup- og gendannelseskommandoerne kører lokalt på værten uden management.
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

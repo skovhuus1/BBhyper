@@ -1,0 +1,461 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	repositoryName = "bbhyper-backup.json"
+	manifestName   = "manifest.json"
+	sealName       = "manifest.sha256"
+	maxManifest    = 64 << 10
+)
+
+var repositoryMarker = []byte("{\"format\":\"bbhyper-backup\",\"version\":1}\n")
+
+type Repository struct {
+	root *os.Root
+	dir  *os.File
+}
+
+func Initialize(path string) error {
+	repository, err := openDirectory(path)
+	if err != nil {
+		return err
+	}
+	defer repository.Close()
+	if err := repository.checkFormat(); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	entries, err := repository.root.Open(".")
+	if err != nil {
+		return err
+	}
+	_, readErr := entries.ReadDir(1)
+	entries.Close()
+	if !errors.Is(readErr, io.EOF) {
+		if readErr == nil && repository.checkFormat() == nil {
+			return nil
+		}
+		return fmt.Errorf("%w: initialize an empty private directory", ErrRepository)
+	}
+	fd, err := unix.Openat(int(repository.dir.Fd()), ".", unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), "backup repository marker")
+	defer file.Close()
+	if _, err := file.Write(repositoryMarker); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	path = fmt.Sprintf("/proc/self/fd/%d", fd)
+	if err := unix.Linkat(unix.AT_FDCWD, path, int(repository.dir.Fd()), repositoryName, unix.AT_SYMLINK_FOLLOW); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return repository.checkFormat()
+		}
+		return err
+	}
+	return repository.dir.Sync()
+}
+
+func OpenRepository(path string) (*Repository, error) {
+	repository, err := openDirectory(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := repository.checkFormat(); err != nil {
+		repository.Close()
+		return nil, fmt.Errorf("%w: %w", ErrRepository, err)
+	}
+	return repository, nil
+}
+
+func openDirectory(path string) (*Repository, error) {
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("%w: use an absolute path", ErrRepository)
+	}
+	entry, err := os.Lstat(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := privateDirectory(root)
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	info, err := dir.Stat()
+	if err != nil || !entry.IsDir() || !os.SameFile(entry, info) {
+		dir.Close()
+		root.Close()
+		return nil, ErrRepository
+	}
+	return &Repository{root: root, dir: dir}, nil
+}
+
+func privateDirectory(root *os.Root) (*os.File, error) {
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := privateStat(dir, unix.S_IFDIR); err != nil {
+		dir.Close()
+		return nil, err
+	}
+	return dir, nil
+}
+
+func (r *Repository) checkFormat() error {
+	data, err := readMetadata(r.root, repositoryName, 1024)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(data, repositoryMarker) {
+		return ErrRepository
+	}
+	return nil
+}
+
+func (r *Repository) Close() {
+	r.dir.Close()
+	r.root.Close()
+}
+
+type Stage struct {
+	repository *Repository
+	root       *os.Root
+	dir        *os.File
+	lock       *os.File
+	id, name   string
+	sealed     bool
+	published  bool
+}
+
+func (r *Repository) Begin(id string) (_ *Stage, err error) {
+	if !ValidID(id) {
+		return nil, ErrRepository
+	}
+	lock, err := r.root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			lock.Close()
+		}
+	}()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	if _, err := r.root.Lstat(id); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			err = os.ErrExist
+		}
+		return nil, err
+	}
+	name := ".partial-" + id
+	var entry unix.Stat_t
+	if err := unix.Fstatat(int(r.dir.Fd()), name, &entry, unix.AT_SYMLINK_NOFOLLOW); err == nil {
+		if entry.Mode&unix.S_IFMT != unix.S_IFDIR || entry.Mode&0077 != 0 || entry.Uid != 0 {
+			return nil, ErrRepository
+		}
+		if err := r.root.RemoveAll(name); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err := r.root.Mkdir(name, 0700); err != nil {
+		return nil, err
+	}
+	root, err := r.root.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := privateDirectory(root)
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	return &Stage{repository: r, root: root, dir: dir, lock: lock, id: id, name: name}, nil
+}
+
+func (s *Stage) Root() *os.Root { return s.root }
+
+func (s *Stage) DiskPath() string { return fmt.Sprintf("/proc/self/fd/%d/%s", s.dir.Fd(), DiskName) }
+
+func (s *Stage) Seal(m Manifest) (RecoveryPoint, error) {
+	if s.sealed || m.ID != s.id || !m.Valid() {
+		return RecoveryPoint{}, ErrIntegrity
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return RecoveryPoint{}, err
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
+	if err := writeMetadata(s.root, manifestName, raw); err != nil {
+		return RecoveryPoint{}, err
+	}
+	if err := writeMetadata(s.root, sealName, []byte(digest)); err != nil {
+		return RecoveryPoint{}, err
+	}
+	if err := s.dir.Sync(); err != nil {
+		return RecoveryPoint{}, err
+	}
+	s.sealed = true
+	return RecoveryPoint{Manifest: m, SHA256: digest}, nil
+}
+
+func (s *Stage) Publish() error {
+	if !s.sealed || s.published {
+		return ErrIntegrity
+	}
+	fd := int(s.repository.dir.Fd())
+	if err := unix.Renameat2(fd, s.name, fd, s.id, unix.RENAME_NOREPLACE); err != nil {
+		return err
+	}
+	s.published = true
+	return s.repository.dir.Sync()
+}
+
+func (s *Stage) Close() {
+	s.dir.Close()
+	s.root.Close()
+	if !s.published {
+		_ = s.repository.root.RemoveAll(s.name)
+	}
+	s.lock.Close()
+}
+
+type Point struct {
+	RecoveryPoint
+	root *os.Root
+}
+
+func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
+	if !ValidID(id) {
+		return nil, ErrRepository
+	}
+	entry, err := r.root.Lstat(id)
+	if err != nil {
+		return nil, err
+	}
+	if !entry.IsDir() {
+		return nil, ErrIntegrity
+	}
+	root, err := r.root.OpenRoot(id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			root.Close()
+		}
+	}()
+	dir, err := privateDirectory(root)
+	if err != nil {
+		return nil, err
+	}
+	current, err := dir.Stat()
+	dir.Close()
+	if err != nil || !os.SameFile(entry, current) {
+		return nil, ErrIntegrity
+	}
+	raw, err := readMetadata(root, manifestName, maxManifest)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrIntegrity, err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
+	seal, err := readMetadata(root, sealName, 64)
+	if err != nil || digest != string(seal) {
+		return nil, fmt.Errorf("%w: manifest checksum for %s", ErrIntegrity, id)
+	}
+	var manifest Manifest
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&manifest) != nil || decoder.Decode(new(any)) != io.EOF || manifest.ID != id || !manifest.Valid() {
+		return nil, ErrIntegrity
+	}
+	return &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root}, nil
+}
+
+func (p *Point) Close() { _ = p.root.Close() }
+
+func (r *Repository) List() ([]RecoveryPoint, error) {
+	dir, err := r.root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	points := make([]RecoveryPoint, 0)
+	for _, entry := range entries {
+		if !ValidID(entry.Name()) {
+			continue
+		}
+		point, err := r.OpenPoint(entry.Name())
+		if err != nil {
+			return nil, fmt.Errorf("recovery point %s: %w", entry.Name(), err)
+		}
+		points = append(points, point.RecoveryPoint)
+		point.Close()
+	}
+	slices.SortFunc(points, func(a, b RecoveryPoint) int {
+		if order := b.Manifest.CreatedAt.Compare(a.Manifest.CreatedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Manifest.ID, b.Manifest.ID)
+	})
+	return points, nil
+}
+
+func (p *Point) Verify(ctx context.Context) error {
+	for _, entry := range p.Manifest.Files {
+		file, err := p.OpenVerified(ctx, entry)
+		if err != nil {
+			return err
+		}
+		file.Close()
+	}
+	return nil
+}
+
+func (p *Point) OpenVerified(ctx context.Context, expected File) (*os.File, error) {
+	if !validFileName(expected.Name) {
+		return nil, ErrIntegrity
+	}
+	file, err := p.root.OpenFile(expected.Name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrIntegrity, expected.Name, err)
+	}
+	actual, err := fingerprint(ctx, file, expected.Name)
+	if err != nil {
+		file.Close()
+		return nil, fmt.Errorf("%w: %s: %w", ErrIntegrity, expected.Name, err)
+	}
+	if actual != expected {
+		file.Close()
+		return nil, fmt.Errorf("%w: checksum or size for %s", ErrIntegrity, expected.Name)
+	}
+	return file, nil
+}
+
+func CheckFile(ctx context.Context, file *os.File, expected File) error {
+	actual, err := fingerprint(ctx, file, expected.Name)
+	if err != nil {
+		return err
+	}
+	if actual != expected {
+		return fmt.Errorf("%w: checksum or size for %s", ErrIntegrity, expected.Name)
+	}
+	return nil
+}
+
+func (s *Stage) Fingerprint(ctx context.Context, name string) (File, error) {
+	if !validFileName(name) {
+		return File{}, ErrIntegrity
+	}
+	file, err := s.root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return File{}, err
+	}
+	defer file.Close()
+	return fingerprint(ctx, file, name)
+}
+
+func privateStat(file *os.File, kind uint32) (unix.Stat_t, error) {
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
+		return stat, err
+	}
+	if stat.Mode&unix.S_IFMT != kind || stat.Uid != 0 || stat.Mode&0077 != 0 {
+		return stat, ErrRepository
+	}
+	return stat, nil
+}
+
+func fingerprint(ctx context.Context, file *os.File, name string) (File, error) {
+	stat, err := privateStat(file, unix.S_IFREG)
+	if err != nil {
+		return File{}, err
+	}
+	digest := sha256.New()
+	n, err := Copy(ctx, digest, io.NewSectionReader(file, 0, stat.Size))
+	if err != nil {
+		return File{}, err
+	}
+	after, err := privateStat(file, unix.S_IFREG)
+	if err != nil || n != stat.Size || after.Size != stat.Size || after.Mtim != stat.Mtim || after.Ctim != stat.Ctim {
+		return File{}, ErrIntegrity
+	}
+	return File{Name: name, Bytes: n, SHA256: fmt.Sprintf("%x", digest.Sum(nil))}, nil
+}
+
+type contextReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r contextReader) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(b)
+}
+
+func Copy(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {
+	return io.Copy(dst, contextReader{ctx, src})
+}
+
+func readMetadata(root *os.Root, name string, limit int64) ([]byte, error) {
+	file, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := privateStat(file, unix.S_IFREG)
+	if err != nil || info.Size > limit {
+		return nil, ErrIntegrity
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(data)) != info.Size {
+		return nil, ErrIntegrity
+	}
+	return data, nil
+}
+
+func writeMetadata(root *os.Root, name string, data []byte) error {
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	return file.Sync()
+}

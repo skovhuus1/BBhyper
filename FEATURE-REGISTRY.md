@@ -1063,12 +1063,13 @@ CBT, deduplikering og komprimering.
 
 Kontrol af backupdata og checksums.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Værtskonsollen kontrollerer manifestets SHA-256 og samtlige deklarerede filers længde og SHA-256 for lokale VM-backupper. Integration med agent og jobkø afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Gyldigt backupmanifest og tilgængelige data samt nøgler
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/64)
+- Verifikationsbevis — TestNativeVMBackup på en disponibel Debian 13-node afviste ændrede disk- og manifestbytes og verificerede en intakt backup. Prøven afviste gendannelse af den beskadigede disk uden at registrere en VM.
 
 **Acceptkriterier**
 
@@ -1078,12 +1079,13 @@ Kontrol af backupdata og checksums.
 
 Gendan VM, virtuel disk eller enkelte filer.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — En lokal backup af en stoppet VM med én administreret disk kan gendannes som en ny VM fra værtskonsollen. Separat disk- og filgendannelse, overskrivningsflow og managementintegration afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/65)
+- Verifikationsbevis — TestNativeVMBackup sammenlignede den gendannede disk med den oprindelige RAW-testdisk via QEMU og læste den gendannede BIOS-gæsts serielle bootmarkør i Debian 13. En separat UEFI-VM med swtpm fik EFI- og TPM-tilstanden tilbage byte for byte.
 
 **Acceptkriterier**
 
@@ -1183,12 +1185,13 @@ Start VM, mens gendannelse fortsætter.
 
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. Fjernmål og protokolafprøvning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/72)
+- Verifikationsbevis — TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.
 
 **Acceptkriterier**
 

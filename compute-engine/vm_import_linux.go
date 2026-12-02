@@ -67,6 +67,23 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 		return Definition{}, err
 	}
 	request := fmt.Sprintf("%x", sha256.Sum256(encoded))
+	return provisionVMWithDisk(ctx, vm, request, definitions, state, groups, func(stage string) (DiskConversion, error) {
+		if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
+			return DiskConversion{}, err
+		}
+		target := filepath.Join(stage, "disk.qcow2")
+		switch source.Format {
+		case "xva":
+			return convertXVA(ctx, source, target)
+		case "ova", "ovf":
+			return convertOVFExport(ctx, source, target)
+		default:
+			return convertDisk(ctx, source, target)
+		}
+	})
+}
+
+func provisionVMWithDisk(ctx context.Context, vm Definition, request, definitions, state, groups string, build func(string) (DiskConversion, error)) (Definition, error) {
 	private := filepath.Join(state, "private")
 	if err := os.Mkdir(private, 0700); err == nil {
 		if err := SyncDefinitions(state); err != nil {
@@ -79,7 +96,7 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 		return Definition{}, err
 	}
 	var result Definition
-	err = WithDefinitionLock(ctx, private, true, func() error {
+	err := WithDefinitionLock(ctx, private, true, func() error {
 		stage := filepath.Join(private, ".bbhyper-import-"+vm.ID)
 		guest := filepath.Join(private, "bbhyper-guest-"+vm.ID)
 		if err := WithDefinitionLock(ctx, definitions, true, func() error {
@@ -96,7 +113,7 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 		prepared := guest
 		if !layout.Directory {
 			prepared = stage
-			if err := stageImportedDisk(ctx, vm, source, request, stage); err != nil {
+			if err := stageImportedDisk(vm, request, stage, build); err != nil {
 				return err
 			}
 			defer os.RemoveAll(stage)
@@ -178,7 +195,7 @@ func existingDiskImport(definitions, state, id, request string) (Definition, err
 	return existing, SyncDefinitions(definitions)
 }
 
-func stageImportedDisk(ctx context.Context, vm Definition, source diskImportOrigin, request, stage string) (err error) {
+func stageImportedDisk(vm Definition, request, stage string, build func(string) (DiskConversion, error)) (err error) {
 	if err := requirePrivateImportDirectory(stage); err == nil {
 		// The import lock excludes any live writer of this operation's staging directory.
 		if err := os.RemoveAll(stage); err != nil {
@@ -195,19 +212,7 @@ func stageImportedDisk(ctx context.Context, vm Definition, source diskImportOrig
 			_ = os.RemoveAll(stage)
 		}
 	}()
-	if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
-		return err
-	}
-	target := filepath.Join(stage, "disk.qcow2")
-	var disk DiskConversion
-	switch source.Format {
-	case "xva":
-		disk, err = convertXVA(ctx, source, target)
-	case "ova", "ovf":
-		disk, err = convertOVFExport(ctx, source, target)
-	default:
-		disk, err = convertDisk(ctx, source, target)
-	}
+	disk, err := build(stage)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Den lokale backupmotor kan sikkerhedskopiere en stoppet VM og gendanne en selvstændig VM fra en verificeret kopi af systemdisk, definition, EFI-variabler og eventuel vTPM-tilstand.
+
 ## 0.1.0-dev.86
 
 - Et færdigt OVA-job kan bruges til at oprette en VM på en anden BBHyper-vært. Overførslen genoptages fra den senest gemte blok, og destinationsværten kontrollerer arkivets SHA-256 før import.

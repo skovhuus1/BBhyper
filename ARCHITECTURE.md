@@ -39,6 +39,8 @@ Når destinationen er en anden vært, kontrollerer management hvert HTTP-byteint
 
 Ved XVA-import læser BBHyper XAPI-posternes VM-, VBD-, VDI- og netværksreferencer fra `ova.xml`. Værten læser diskblokkene sekventielt, kontrollerer deres XXH64- eller SHA-1-værdier og skriver data til en midlertidig, sparsom RAW-fil. QEMU konverterer og sammenligner diskindholdet, før BBHyper publicerer VM’en med den selvstændige QCOW2-disk. [XCP-ngs XVA-diskstream](https://github.com/xcp-ng/xen-api/blob/8.3/ocaml/xapi/stream_vdi.ml)
 
+Den lokale backupmotor bruger repositoryformat version 1. Rodmappen har en `bbhyper-backup.json`, og hvert publiceret gendannelsespunkt ligger i en mappe med sit UUID. Punktet indeholder VM-definition, virtuel kapacitet og en liste over filer med længde og SHA-256 i `manifest.json`. `manifest.sha256` dækker de præcise manifestbytes. Data består af `disk.qcow2` samt EFI- og TPM-filer, når de er i brug. Ved backup opretter QEMU en selvstændig disk og sammenligner dens indhold med kilden. BBHyper synkroniserer data, kontrollerer VM’ens stoptilstand og filrevisioner igen og publicerer mappen atomisk. Ved restore verificerer værten filerne og bruger den samme atomiske registrering som VM-import.
+
 Webeksporten gemmer VM-id og revisionsbinding i PostgreSQL og i agentens private jobjournal. En systemd-tjeneste opretter arkivet, og jobmotoren afgiver sin lease mellem statusopslag. Ved et afbrud mellem arkivets publicering og kvitteringen kan værten genberegne SHA-256 fra det publicerede arkiv. Management afgrænser hentning til den loggede organisations afsluttede opgave. Den videresender det private arkiv fra værten over mTLS med ETag og støtte til byteintervaller.
 
 ### VM-overførsel efter opdatering

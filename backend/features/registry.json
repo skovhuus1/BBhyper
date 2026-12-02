@@ -1892,9 +1892,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Værtskonsollen kontrollerer manifestets SHA-256 og samtlige deklarerede filers længde og SHA-256 for lokale VM-backupper. Integration med agent og jobkø afventer.",
+      "validationEvidence": [
+        "TestNativeVMBackup på en disponibel Debian 13-node afviste ændrede disk- og manifestbytes og verificerede en intakt backup. Prøven afviste gendannelse af den beskadigede disk uden at registrere en VM."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Gyldigt backupmanifest og tilgængelige data samt nøgler",
       "acceptanceCriteria": [
@@ -1919,9 +1921,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "En lokal backup af en stoppet VM med én administreret disk kan gendannes som en ny VM fra værtskonsollen. Separat disk- og filgendannelse, overskrivningsflow og managementintegration afventer.",
+      "validationEvidence": [
+        "TestNativeVMBackup sammenlignede den gendannede disk med den oprindelige RAW-testdisk via QEMU og læste den gendannede BIOS-gæsts serielle bootmarkør i Debian 13. En separat UEFI-VM med swtpm fik EFI- og TPM-tilstanden tilbage byte for byte."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Forstået backupformat, understøttet filsystem og destinationslager",
       "acceptanceCriteria": [
@@ -2111,9 +2115,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. Fjernmål og protokolafprøvning afventer.",
+      "validationEvidence": [
+        "TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendte BBHyper-, fil-, objekt- og bånddestinationer",
       "acceptanceCriteria": [

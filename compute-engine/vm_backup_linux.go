@@ -1,0 +1,380 @@
+package compute
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/backup-engine"
+	"virtualization-platform/network-engine"
+)
+
+type backupSourceFile struct {
+	file *os.File
+	name string
+	info unix.Stat_t
+}
+
+type backupSource struct {
+	vm    Definition
+	files []backupSourceFile
+}
+
+func (s *backupSource) close() {
+	for _, file := range s.files {
+		file.file.Close()
+	}
+}
+
+func (s *backupSource) matches(current *backupSource) bool {
+	if s.vm.Revision() != current.vm.Revision() || len(s.files) != len(current.files) {
+		return false
+	}
+	for i, file := range s.files {
+		actual := current.files[i]
+		if file.name != actual.name || importDiskRevision(file.info) != importDiskRevision(actual.info) {
+			return false
+		}
+	}
+	return true
+}
+
+func BackupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id string) (backup.RecoveryPoint, error) {
+	return backupLocalVM(ctx, repository, vmID, id, DefinitionsDir, "/var/lib")
+}
+
+func backupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id, definitions, state string) (backup.RecoveryPoint, error) {
+	if !ValidID(vmID) || !backup.ValidID(id) {
+		return backup.RecoveryPoint{}, backup.ErrRepository
+	}
+	stage, err := repository.Begin(id)
+	if errors.Is(err, os.ErrExist) {
+		point, err := repository.OpenPoint(id)
+		if err != nil {
+			return backup.RecoveryPoint{}, err
+		}
+		defer point.Close()
+		if point.Manifest.VMID != vmID {
+			return backup.RecoveryPoint{}, os.ErrExist
+		}
+		return point.RecoveryPoint, point.Verify(ctx)
+	}
+	if err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	defer stage.Close()
+	var source *backupSource
+	if err := WithDefinitionLock(ctx, definitions, false, func() error {
+		var err error
+		source, err = captureBackupSource(ctx, definitions, state, vmID)
+		return err
+	}); err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	defer source.close()
+
+	disk := source.files[0]
+	converted, err := convertOpenDisk(ctx, diskConverterInput(disk.file, disk.info), source.vm.SystemDiskBytes(), stage.DiskPath())
+	if err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	if source.vm.GuestFirmware.TPM2 {
+		if err := stage.Root().Mkdir(backup.TPMDirectory, 0700); err != nil {
+			return backup.RecoveryPoint{}, err
+		}
+	}
+	files := make([]backup.File, 0, len(source.files))
+	for _, file := range source.files {
+		if file.name != backup.DiskName {
+			if err := copyBackupFile(ctx, stage.Root(), file.name, file.file, file.info.Size); err != nil {
+				return backup.RecoveryPoint{}, err
+			}
+		}
+		entry, err := stage.Fingerprint(ctx, file.name)
+		if err != nil {
+			return backup.RecoveryPoint{}, err
+		}
+		files = append(files, entry)
+	}
+	if source.vm.GuestFirmware.TPM2 {
+		if err := syncBackupTPMDirectory(stage.Root()); err != nil {
+			return backup.RecoveryPoint{}, err
+		}
+	}
+	metadata, err := json.Marshal(source.vm)
+	if err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	point, err := stage.Seal(backup.Manifest{
+		Version: backup.Version, ID: id, VMID: vmID, CreatedAt: time.Now().UTC(),
+		Definition: metadata, VirtualBytes: converted.VirtualBytes, Files: files,
+	})
+	if err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	err = WithDefinitionLock(ctx, definitions, true, func() error {
+		current, err := captureBackupSource(ctx, definitions, state, vmID)
+		if err != nil {
+			return err
+		}
+		defer current.close()
+		if !source.matches(current) {
+			return errors.New("the VM or its state changed during backup")
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return stage.Publish()
+	})
+	if err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	return point, nil
+}
+
+func captureBackupSource(ctx context.Context, definitions, state, vmID string) (_ *backupSource, err error) {
+	vm, err := Load(definitions, vmID)
+	if err != nil {
+		return nil, err
+	}
+	power, err := PowerState(ctx, vmID)
+	if err != nil {
+		return nil, err
+	}
+	if power != "stopped" {
+		return nil, ErrPowerState
+	}
+	if vm.UbuntuAutoinstall {
+		return nil, errors.New("complete the VM installation before making a cold backup")
+	}
+	layout, err := InspectVMState(state, vmID)
+	if err != nil {
+		return nil, err
+	}
+	if !layout.Disk {
+		return nil, ErrExportSource
+	}
+	path := filepath.Dir(layout.diskPath)
+	if err := validateImportedDisk(path, vm); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	snapshot := &backupSource{vm: vm}
+	defer func() {
+		if err != nil {
+			snapshot.close()
+		}
+	}()
+	names := []string{backup.DiskName}
+	if vm.GuestFirmware.Mode == FirmwareUEFI {
+		names = append(names, backup.EFIName)
+	}
+	if vm.GuestFirmware.TPM2 {
+		tpmFiles, err := listBackupTPMFiles(root)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, tpmFiles...)
+	}
+	for _, name := range names {
+		file, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+		if err != nil {
+			return nil, err
+		}
+		var info unix.Stat_t
+		if err := unix.Fstat(int(file.Fd()), &info); err != nil {
+			file.Close()
+			return nil, err
+		}
+		// swtpm can create group-readable files inside its private state directory.
+		if info.Mode&unix.S_IFMT != unix.S_IFREG || (name == backup.DiskName && info.Size == 0) ||
+			(name != backup.DiskName && (info.Mode&0022 != 0 || info.Size > 16<<20)) {
+			file.Close()
+			return nil, fmt.Errorf("%w: invalid backup source %s (mode %o, size %d)", ErrVMStateLayout, name, info.Mode, info.Size)
+		}
+		if name == backup.EFIName && (info.Mode&0077 != 0 || info.Size == 0) {
+			file.Close()
+			return nil, fmt.Errorf("%w: invalid EFI state", ErrVMStateLayout)
+		}
+		snapshot.files = append(snapshot.files, backupSourceFile{file: file, name: name, info: info})
+	}
+	return snapshot, nil
+}
+
+func listBackupTPMFiles(root *os.Root) ([]string, error) {
+	entry, err := root.Lstat(backup.TPMDirectory)
+	if err != nil {
+		return nil, err
+	}
+	if !entry.IsDir() || entry.Mode().Perm()&0077 != 0 {
+		return nil, fmt.Errorf("%w: invalid TPM state directory", ErrVMStateLayout)
+	}
+	dir, err := root.OpenFile(backup.TPMDirectory, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > 32 {
+		return nil, fmt.Errorf("%w: too many TPM state files", ErrVMStateLayout)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !backup.ValidStateName(entry.Name()) {
+			return nil, fmt.Errorf("%w: unexpected TPM state file %q", ErrVMStateLayout, entry.Name())
+		}
+		names = append(names, backup.TPMDirectory+"/"+entry.Name())
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+func copyBackupFile(ctx context.Context, target *os.Root, name string, source *os.File, size int64) error {
+	file, err := target.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	count, err := backup.Copy(ctx, file, io.NewSectionReader(source, 0, size))
+	if err != nil {
+		return err
+	}
+	if count != size {
+		return io.ErrUnexpectedEOF
+	}
+	return file.Sync()
+}
+
+func syncBackupTPMDirectory(root *os.Root) error {
+	dir, err := root.Open(backup.TPMDirectory)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
+func diskConverterInput(file *os.File, info unix.Stat_t) openDiskImport {
+	return openDiskImport{file: file, info: info, format: "qcow2", driver: "qcow2", argument: importSource, extent: importSource, size: info.Size}
+}
+
+type BackupRestoreOptions struct {
+	VMID        string
+	Name        string
+	NetworkVLAN uint16
+}
+
+func RestoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions) (Definition, error) {
+	return restoreLocalVMBackup(ctx, point, options, DefinitionsDir, "/var/lib", network.GroupsDir)
+}
+
+func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions, definitions, state, groups string) (Definition, error) {
+	var original Definition
+	if err := json.Unmarshal(point.Manifest.Definition, &original); err != nil || original.Validate() != nil ||
+		original.ID != point.Manifest.VMID || original.SystemDiskBytes() != point.Manifest.VirtualBytes {
+		return Definition{}, backup.ErrIntegrity
+	}
+	if options.VMID == original.ID {
+		return Definition{}, errors.New("specify a new VM identifier for this restore")
+	}
+	var efi bool
+	for _, file := range point.Manifest.Files {
+		efi = efi || file.Name == backup.EFIName
+		if strings.HasPrefix(file.Name, backup.TPMDirectory+"/") && !original.GuestFirmware.TPM2 {
+			return Definition{}, backup.ErrIntegrity
+		}
+	}
+	if efi != (original.GuestFirmware.Mode == FirmwareUEFI) {
+		return Definition{}, backup.ErrIntegrity
+	}
+	vm := Definition{Version: Version, ID: options.VMID, Name: original.Name, VCPUs: original.VCPUs,
+		MemoryMiB: original.MemoryMiB, DiskGiB: 1, DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
+		GuestFirmware: original.GuestFirmware, NetworkVLAN: options.NetworkVLAN}
+	if name := strings.TrimSpace(options.Name); name != "" {
+		vm.Name = name
+	}
+	if vm.NetworkVLAN != 0 {
+		group, err := network.Group(groups, vm.NetworkVLAN)
+		if err != nil {
+			return Definition{}, err
+		}
+		vm.NetworkGeneration = group.Generation
+	}
+	if err := vm.Validate(); err != nil {
+		return Definition{}, err
+	}
+	if !AvailableGuestFirmware().Supports(vm.GuestFirmware) {
+		return Definition{}, ErrImportUnavailable
+	}
+	request, err := json.Marshal(struct {
+		VM     Definition
+		Backup string
+	}{vm, point.SHA256})
+	if err != nil {
+		return Definition{}, err
+	}
+	return provisionVMWithDisk(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups,
+		func(stage string) (DiskConversion, error) {
+			return restoreBackupFiles(ctx, point, vm, stage)
+		})
+}
+
+func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string) (DiskConversion, error) {
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return DiskConversion{}, err
+	}
+	defer root.Close()
+	if vm.GuestFirmware.TPM2 {
+		if err := root.Mkdir(backup.TPMDirectory, 0700); err != nil {
+			return DiskConversion{}, err
+		}
+	}
+	var result DiskConversion
+	for _, entry := range point.Manifest.Files {
+		file, err := point.OpenVerified(ctx, entry)
+		if err != nil {
+			return DiskConversion{}, err
+		}
+		if entry.Name == backup.DiskName {
+			var info unix.Stat_t
+			if err = unix.Fstat(int(file.Fd()), &info); err == nil {
+				result, err = convertOpenDisk(ctx, diskConverterInput(file, info), point.Manifest.VirtualBytes, filepath.Join(stage, backup.DiskName))
+			}
+		} else {
+			err = copyBackupFile(ctx, root, entry.Name, file, entry.Bytes)
+		}
+		if err == nil {
+			err = backup.CheckFile(ctx, file, entry)
+		}
+		file.Close()
+		if err != nil {
+			return DiskConversion{}, err
+		}
+	}
+	if vm.GuestFirmware.TPM2 {
+		if err := syncBackupTPMDirectory(root); err != nil {
+			return DiskConversion{}, err
+		}
+	}
+	if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
+		return DiskConversion{}, err
+	}
+	return result, nil
+}

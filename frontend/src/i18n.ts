@@ -197,6 +197,11 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_result_unknown": return t("Værten kunne ikke bekræfte VM’ens tilstand. Kontrollér inventaret.", "The host could not verify the VM state. Check inventory.");
     case "invalid_iso": return t("Kontrollér ISO-filnavn, SHA256 og antallet af filer.", "Check the ISO filename, SHA256 and number of files.");
     case "invalid_iso_source": return t("Angiv en gyldig HTTPS-adresse til installationsmediet.", "Enter a valid HTTPS address for the installation media.");
+    case "invalid_iso_auth": return t("Kontrollér loginoplysningerne til ISO-kilden.", "Check the ISO source credentials.");
+    case "iso_auth_batch_origin": return t("En batch med fælles login skal bruge den samme HTTPS-vært og port.", "A batch with shared credentials must use the same HTTPS host and port.");
+    case "iso_url_unavailable": return t("Den valgte vært understøtter ikke denne URL-import.", "The selected host does not support this URL import.");
+    case "iso_source_unapproved": return t("Godkend HTTPS-kilden på destinationsværten, før den kan bruge loginoplysninger.", "Approve the HTTPS source on the destination host before using credentials.");
+    case "iso_source_redirect": return t("En godkendt ISO-kilde omdirigerede til en anden HTTPS-vært eller port.", "An approved ISO source redirected to a different HTTPS host or port.");
     case "iso_source_blocked": return t("Adressen peger på et netværk uden adgang for offentlige ISO-kilder.", "The address points to a network that is unavailable to public ISO sources.");
     case "iso_storage_unavailable": return t("ISO-lageret er utilgængeligt på værten.", "ISO storage is unavailable on the host.");
     case "iso_disk_space": return t("Værten har for lidt fri plads på ISO-lageret.", "The host has insufficient free space on the ISO storage.");

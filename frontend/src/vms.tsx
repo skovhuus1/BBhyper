@@ -6,6 +6,7 @@ import { DiskLimitValues } from "./vm-disk-limits";
 import { containerActionName } from "./containers";
 import { ISOBrowser } from "./iso-library";
 import { ISOUpload } from "./iso-upload";
+import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 
 export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImport }: {
   hosts: Host[];
@@ -40,6 +41,8 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const portGroups = host?.capabilities.portGroups ?? [];
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
   const catalogAvailable = Boolean(host?.capabilities.catalogVM);
+  const urlAvailable = Boolean(host?.capabilities.isoUrl && onImport);
+  const useURL = iso === "url:";
   const selectedImage = images.find(image => iso === "catalog:" + image.id);
   const ubuntuSupported = Boolean(host?.capabilities.ubuntuAutoinstall && selectedImage?.family === "ubuntu" &&
     selectedImage.series === "24.04" && selectedImage.product === "Ubuntu Server");
@@ -105,6 +108,10 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
       setError(new RequestError(409, "port_group_plan_changed"));
       return;
     }
+    if (!pending.current && useURL && !urlAvailable) {
+      setError(new RequestError(409, "iso_url_unavailable"));
+      return;
+    }
     const form = new FormData(event.currentTarget);
     const profile = automatic && !pending.current ? {
       hostname: String(form.get("hostname") ?? "").trim(),
@@ -126,7 +133,13 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         memoryMiB: Number(form.get("memory")),
         diskGiB: Number(form.get("disk")),
         start: automatic || Boolean(host?.capabilities.kvmDevice && start),
-        iso: selectedImage || externalISO || peerISO ? undefined : iso || undefined,
+        iso: selectedImage || externalISO || peerISO || useURL ? undefined : iso || undefined,
+        isoUrl: useURL ? {
+          url: String(form.get("iso-url") ?? "").trim(),
+          name: String(form.get("iso-url-name") ?? "").trim() || undefined,
+          sha256: String(form.get("iso-url-digest") ?? "").trim() || undefined,
+          auth: readISOURLAuth(form),
+        } : undefined,
         externalISO,
         peerISO,
         catalogImageId: selectedImage?.id,
@@ -189,6 +202,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
           <option value="">{t("Intet ISO", "No ISO")}</option>
+          {(urlAvailable || useURL) && <option value="url:" disabled={!urlAvailable}>{t("Hent fra manuel URL", "Download from custom URL")}</option>}
           {externalISO && <option value="external:">{externalISO.path}</option>}
           {peerISO && <option value="peer:">{peerISO.file.path}</option>}
           {localMedia.length ? <optgroup label={t("Lokale ISO-filer", "Local ISO files")}>
@@ -198,6 +212,16 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
             {images.map(image => <option key={image.id} value={"catalog:" + image.id}>{image.product} {image.version}{image.lts ? " LTS" : ""}</option>)}
           </optgroup>}
         </select></label>
+        {useURL && !browse && !upload && <>
+          <label className="full">{t("ISO’ens HTTPS-adresse", "ISO HTTPS URL")}
+            <input name="iso-url" type="url" required maxLength={4096} autoComplete="off" />
+          </label>
+          <label>{t("Filnavn (valgfrit)", "Filename (optional)")}<input name="iso-url-name" maxLength={128} /></label>
+          <label>{t("SHA-256 (valgfrit)", "SHA-256 (optional)")}<input name="iso-url-digest" pattern="[0-9a-fA-F]{64}" maxLength={64} /></label>
+          <ISOURLAuthFields t={t} />
+          <p className="field-note full">{t("ISO’en gemmes permanent på værten, før VM’en oprettes.",
+            "The host stores the ISO permanently before creating the VM.")}</p>
+        </>}
         {!upload && host?.capabilities.isoLibrary && csrf && (
           browse ? <ISOBrowser key={host.id} host={host} sourceHosts={isoSources.filter(source => source.id !== host.id &&
             (host.capabilities.isoShared && source.capabilities.isoShared || host.capabilities.isoPeer && host.capabilities.isoImport && source.capabilities.isoPeer))}

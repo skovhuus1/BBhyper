@@ -8,19 +8,46 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"virtualization-platform/compute-engine"
 )
 
 type Request struct {
-	URL          string `json:"url"`
-	Name         string `json:"name"`
-	SHA256       string `json:"sha256,omitempty"`
-	MiBPerSecond int64  `json:"mibPerSecond,omitempty"`
-	Temporary    bool   `json:"temporary,omitempty"`
+	URL          string      `json:"url"`
+	Name         string      `json:"name"`
+	SHA256       string      `json:"sha256,omitempty"`
+	MiBPerSecond int64       `json:"mibPerSecond,omitempty"`
+	Temporary    bool        `json:"temporary,omitempty"`
+	Auth         *SourceAuth `json:"auth,omitempty"`
 	requireOwner bool
+}
+
+type SourceAuth struct {
+	Kind     string `json:"kind"`
+	Username string `json:"username,omitempty"`
+	Secret   string `json:"secret"`
+}
+
+var bearerToken = regexp.MustCompile(`^[a-zA-Z0-9._~+/-]+=*$`)
+
+func (a SourceAuth) valid() bool {
+	if a.Secret == "" || len(a.Secret) > 2048 {
+		return false
+	}
+	switch a.Kind {
+	case "bearer":
+		return a.Username == "" && bearerToken.MatchString(a.Secret)
+	case "basic":
+		return a.Username != "" && len(a.Username) <= 256 && !strings.Contains(a.Username, ":") &&
+			strings.IndexFunc(a.Username, unicode.IsControl) < 0 && strings.IndexFunc(a.Secret, unicode.IsControl) < 0
+	default:
+		return false
+	}
 }
 
 type Error struct {
@@ -37,6 +64,9 @@ func (r Request) Normalize() (Request, error) {
 	r.Name = strings.TrimSpace(r.Name)
 	if err != nil {
 		return Request{}, err
+	}
+	if r.Auth != nil && (r.Temporary || !r.Auth.valid()) {
+		return Request{}, Error{Code: "invalid_iso_auth"}
 	}
 	if r.Name == "" {
 		r.Name = path.Base(source.Path)
@@ -55,8 +85,10 @@ func endpoint(raw string) (*url.URL, error) {
 		parsed.Fragment != "" || parsed.Opaque != "" || strings.Contains(parsed.Hostname(), "%") {
 		return nil, Error{Code: "invalid_iso_source"}
 	}
-	if address, err := netip.ParseAddr(parsed.Hostname()); err == nil && !PublicIP(address) {
-		return nil, Error{Code: "iso_source_blocked"}
+	if port := parsed.Port(); port != "" {
+		if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 {
+			return nil, Error{Code: "invalid_iso_source"}
+		}
 	}
 	return parsed, nil
 }
@@ -85,10 +117,16 @@ func PublicIP(addr netip.Addr) bool {
 	return true
 }
 
-func publicClient() *http.Client {
+func sourceClient(approved bool) *http.Client {
+	dial := DialPublic
+	if approved {
+		dial = func(ctx context.Context, network, target string) (net.Conn, error) {
+			return dialAllowed(ctx, network, target, privateSourceIP)
+		}
+	}
 	return &http.Client{
 		Transport: &http.Transport{
-			DialContext: DialPublic, TLSHandshakeTimeout: 10 * time.Second,
+			DialContext: dial, TLSHandshakeTimeout: 10 * time.Second,
 			ResponseHeaderTimeout: 20 * time.Second, IdleConnTimeout: 30 * time.Second,
 			DisableCompression: true, MaxIdleConns: 8,
 		},
@@ -97,14 +135,39 @@ func publicClient() *http.Client {
 				return Error{Code: "invalid_iso_source"}
 			}
 			request.Header.Del("Referer")
-			_, err := endpoint(request.URL.String())
-			return err
+			target, err := endpoint(request.URL.String())
+			if err != nil {
+				return err
+			}
+			if approved && httpsOrigin(target) != httpsOrigin(prior[0].URL) {
+				return Error{Code: "iso_source_redirect"}
+			}
+			return nil
 		},
 	}
 }
 
 // DialPublic resolves a name once and dials only a checked address from that answer.
 func DialPublic(ctx context.Context, network, target string) (net.Conn, error) {
+	return dialAllowed(ctx, network, target, PublicIP)
+}
+
+func privateSourceIP(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return PublicIP(addr) || addr.IsPrivate()
+}
+
+func httpsOrigin(source *url.URL) string {
+	port := source.Port()
+	if port == "" {
+		port = "443"
+	} else {
+		port = strings.TrimLeft(port, "0")
+	}
+	return net.JoinHostPort(strings.ToLower(source.Hostname()), port)
+}
+
+func dialAllowed(ctx context.Context, network, target string, allowed func(netip.Addr) bool) (net.Conn, error) {
 	name, port, err := net.SplitHostPort(target)
 	if err != nil {
 		return nil, err
@@ -117,7 +180,7 @@ func DialPublic(ctx context.Context, network, target string) (net.Conn, error) {
 	}
 	var dialError error
 	for _, ip := range addresses {
-		if !PublicIP(ip) {
+		if !allowed(ip) {
 			continue
 		}
 		conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, net.JoinHostPort(ip.String(), port))

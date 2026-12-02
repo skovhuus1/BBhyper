@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -48,14 +50,50 @@ type Event struct {
 }
 
 type Downloader struct {
-	directory string
-	client    *http.Client
-	download  sync.Mutex
-	upload    sync.Mutex
+	directory       string
+	client          *http.Client
+	approvedClient  *http.Client
+	approvedOrigins map[string]bool
+	download        sync.Mutex
+	upload          sync.Mutex
 }
 
 func NewDownloader(directory string) *Downloader {
-	return &Downloader{directory: directory, client: publicClient()}
+	return &Downloader{directory: directory, client: sourceClient(false)}
+}
+
+func NewDownloaderWithApprovedOrigins(directory, configured string) (*Downloader, error) {
+	d := NewDownloader(directory)
+	d.approvedOrigins = make(map[string]bool)
+	for _, entry := range strings.Fields(configured) {
+		source, err := endpoint(entry)
+		if err != nil || (source.Path != "" && source.Path != "/") || source.RawQuery != "" || source.ForceQuery {
+			return nil, errors.New("invalid BBHYPER_ISO_HTTPS_ORIGINS entry")
+		}
+		if address, err := netip.ParseAddr(source.Hostname()); err == nil && !privateSourceIP(address) {
+			return nil, errors.New("disallowed address in BBHYPER_ISO_HTTPS_ORIGINS")
+		}
+		d.approvedOrigins[httpsOrigin(source)] = true
+	}
+	d.approvedClient = sourceClient(true)
+	return d, nil
+}
+
+func (d *Downloader) clientFor(input Request) (*http.Client, error) {
+	source, err := url.Parse(input.URL)
+	if err != nil {
+		return nil, Error{Code: "invalid_iso_source"}
+	}
+	if !input.Temporary && d.approvedOrigins[httpsOrigin(source)] {
+		return d.approvedClient, nil
+	}
+	if input.Auth != nil {
+		return nil, Error{Code: "iso_source_unapproved"}
+	}
+	if address, err := netip.ParseAddr(source.Hostname()); err == nil && !PublicIP(address) {
+		return nil, Error{Code: "iso_source_blocked"}
+	}
+	return d.client, nil
 }
 
 type receipt struct {
@@ -74,12 +112,16 @@ func (d *Downloader) Download(ctx context.Context, id string, input Request, rep
 	if !compute.ValidID(id) {
 		return Result{}, Error{Code: "invalid_iso"}
 	}
+	client, err := d.clientFor(request)
+	if err != nil {
+		return Result{}, err
+	}
 	if !d.download.TryLock() {
 		return Result{}, Error{Code: "host_busy"}
 	}
 	defer d.download.Unlock()
 	if request.Temporary {
-		return d.downloadTemporary(ctx, id, request, d.client, report)
+		return d.downloadTemporary(ctx, id, request, client, report)
 	}
 	if result, promoted := d.promoteCached(ctx, request); promoted {
 		return result, nil
@@ -87,7 +129,7 @@ func (d *Downloader) Download(ctx context.Context, id string, input Request, rep
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	result, err := d.downloadInto(ctx, id, request, report)
+	result, err := d.downloadInto(ctx, id, request, client, report)
 	if err == nil {
 		result.Policy = Permanent
 	}
@@ -155,17 +197,17 @@ func (d *Downloader) downloadTemporary(ctx context.Context, id string, request R
 	if err != nil || !info.IsDir() {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
 	}
-	cache := Downloader{directory: filepath.Join(d.directory, compute.MediaCacheName), client: client}
+	cache := Downloader{directory: filepath.Join(d.directory, compute.MediaCacheName)}
 	content := request
 	content.Name = request.SHA256 + ".iso"
-	result, err := cache.downloadInto(ctx, id, content, report)
+	result, err := cache.downloadInto(ctx, id, content, client, report)
 	if err == nil {
 		result.Name, result.Policy = request.Name, Temporary
 	}
 	return result, err
 }
 
-func (d *Downloader) downloadInto(ctx context.Context, id string, request Request, report func(Progress) error) (Result, error) {
+func (d *Downloader) downloadInto(ctx context.Context, id string, request Request, client *http.Client, report func(Progress) error) (Result, error) {
 	root, err := os.OpenRoot(d.directory)
 	if err != nil {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
@@ -178,7 +220,9 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 	if err != nil || !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
 	}
-	encoded, err := json.Marshal(request)
+	receiptRequest := request
+	receiptRequest.Auth = nil
+	encoded, err := json.Marshal(receiptRequest)
 	if err != nil {
 		return Result{}, err
 	}
@@ -229,7 +273,7 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 	}
 	defer file.Close()
 	if state.SHA256 == "" {
-		if err := d.transfer(ctx, root, file, recordPath, request, &state, report); err != nil {
+		if err := d.transfer(ctx, root, file, recordPath, request, client, &state, report); err != nil {
 			return Result{}, err
 		}
 	}
@@ -361,7 +405,7 @@ func (r contextReader) Read(buffer []byte) (int, error) {
 	return r.Reader.Read(buffer)
 }
 
-func (d *Downloader) transfer(ctx context.Context, root *os.Root, file *os.File, path string, input Request, state *receipt, report func(Progress) error) error {
+func (d *Downloader) transfer(ctx context.Context, root *os.Root, file *os.File, path string, input Request, client *http.Client, state *receipt, report func(Progress) error) error {
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return Error{Code: "iso_storage_unavailable"}
@@ -375,13 +419,20 @@ func (d *Downloader) transfer(ctx context.Context, root *os.Root, file *os.File,
 		return Error{Code: "invalid_iso_source"}
 	}
 	request.Header.Set("Accept-Encoding", "identity")
+	if input.Auth != nil {
+		if input.Auth.Kind == "basic" {
+			request.SetBasicAuth(input.Auth.Username, input.Auth.Secret)
+		} else {
+			request.Header.Set("Authorization", "Bearer "+input.Auth.Secret)
+		}
+	}
 	if start > 0 {
 		request.Header.Set("Range", "bytes="+strconv.FormatInt(start, 10)+"-")
 		if state.ETag != "" {
 			request.Header.Set("If-Range", state.ETag)
 		}
 	}
-	response, err := d.client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		var policy Error
 		if errors.As(err, &policy) {

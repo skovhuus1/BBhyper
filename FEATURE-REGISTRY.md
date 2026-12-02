@@ -87,7 +87,7 @@ Full clones, linked clones og masseudrulning.
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
 - Implementering — In development
-- Test — Signeret katalog, HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er afprøvet efter offlineinstallation på en KVM-vært. Chrome afprøvede uploadkø og valg fra fælles lager eller direkte kopiering. Linux-prøven afprøvede TLS, genoptagelse og oprydning af destinationens kopi.
+- Test — Signeret katalog, offentlig og godkendt privat HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er afprøvet efter offlineinstallation på en KVM-vært. Chrome afprøvede uploadkø og valg fra fælles lager eller direkte kopiering. Linux-prøven afprøvede TLS, genoptagelse og oprydning af destinationens kopi.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator
@@ -109,6 +109,8 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Verifikationsbevis — Chrome brugte to TLS-testagenter med særskilte lager-ID’er og det samme fælles UUID. VM-jobbet brugte destinationsværtens filrevision. Linux-prøven afviste et link uden for lageret, en udskiftet fil og en fil med samme størrelse og anden SHA-256.
 - Verifikationsbevis — To agenter i en isoleret Linux-prøve genoptog en direkte TLS-overførsel efter 512 KiB. Forbindelsen afviste en anden destinationsidentitet og et forsøg på at bruge destinationscertifikatet til et managementkald. Oprydning ventede på VM’ens reference og fjernede derefter kun den midlertidige kopi.
 - Verifikationsbevis — Chrome gennemførte VM-job med destinationsværtens fælles filrevision og VM-job med midlertidig kopiering fra en kilde uden brugbart fælles lager. Management gemte SHA-256, fremdrift og den registrerede cacheidentitet i jobhistorikken.
+- Verifikationsbevis — En BBHyper-agent på Debian 13 hentede medie over privat HTTPS med HTTP Basic og Bearer-token, verificerede SHA-256 og gemte begge filer permanent. Agenten afviste en anden port som kilde og som omdirigering.
+- Verifikationsbevis — Chrome gennemførte VM-oprettelse med en manuel URL og batchimport af to ISO'er i en isoleret jobdatabase med en TLS-testagent. API'et afviste VM-download uden media.import. Jobhistorikken skjulte den fulde URL og login, og genforsøg med ændret adgangskode gav konflikt.
 
 **Acceptkriterier**
 

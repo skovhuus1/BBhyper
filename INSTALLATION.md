@@ -185,11 +185,26 @@ Under **Manuel URL** kan du angive én HTTPS-adresse pr. linje og tilføje SHA25
 
 Under **Opgaver** vises status, overført størrelse, hastighed og forventet resttid, når downloadkilden oplyser størrelsen. Den færdige fil ligger permanent i værtens ISO-lager og kan vælges under **Opret VM**. Når du angiver en SHA256, kontrollerer værten den før import. Ved URL alene beregner BBHyper filens SHA256 og viser den i opgaven.
 
-Åbn **Opret VM** i driftsoverblikket, vælg vært og skriv VM-navnet. Du kan vælge en udgave fra det signerede OS-katalog, en lokal ISO eller intet installationsmedie. Katalogvalget foreslår vCPU, RAM og QCOW2-disk. Vælg opstart efter oprettelse, når værten har adgang til KVM.
+Åbn **Opret VM** i driftsoverblikket, vælg vært og skriv VM-navnet. Du kan vælge en udgave fra det signerede OS-katalog, hente en ISO fra en manuel URL, vælge en lokal ISO eller oprette VM’en uden installationsmedie. Katalogvalget foreslår vCPU, RAM og QCOW2-disk. Vælg opstart efter oprettelse, når værten har adgang til KVM.
 
 Samme opgave henter eller genbruger den verificerede udgave, tilslutter ISO’en som skrivebeskyttet medie og opretter VM’en. Katalogmediet placeres som udgangspunkt i værtens midlertidige ISO-cache. Vælg **Behold ISO’en permanent på værten**, hvis den også skal kunne vælges som lokal ISO. Opgavehistorikken og VM-inventaret viser mediet og SHA256.
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
+
+### Hent en ISO fra en privat HTTPS-kilde
+
+Vælg **Hent fra manuel URL** under **Installationsmedie** i VM-guiden, eller åbn **Installationsmedier → Manuel URL** for at hente flere filer uden at oprette VM’er. Du skal have `media.import` for at bruge en URL. ISO’en gemmes permanent. I VM-guiden hentes den før oprettelsen. Hvis adressen ender uden et gyldigt ISO-filnavn, udfyld filnavnet med endelsen `.iso`. Du kan angive en forventet SHA-256 fra udgiveren.
+
+Vælg **Brugernavn og adgangskode** til HTTP Basic eller **Bearer-token** til en kilde, der kræver det. En underskrevet URL med en adgangsnøgle i adressen kan bruges med **Ingen**. En batch med fælles login skal bruge den samme HTTPS-vært og port.
+
+En Linux-administrator godkender HTTPS-værten og porten på destinationsnoden. Tilføj en systemd-override med `sudo systemctl edit bbh-agent.service` på appliance eller `sudo systemctl edit bbh-remote-agent.service` på en SSH-tilsluttet node. Adskil de godkendte HTTPS-adresser med mellemrum, og brug adresserne uden filsti, query eller login.
+
+```ini
+[Service]
+Environment="BBHYPER_ISO_HTTPS_ORIGINS=https://images.example.com https://mirror.example.net:8443"
+```
+
+Genstart den valgte systemd-tjeneste, når nodens aktive opgaver er færdige. En privat kilde på RFC 1918- eller ULA-adresse skal også godkendes på denne måde. Ved en intern CA skal kildecertifikatet være betroet af nodens operativsystem. En omdirigering fra en godkendt kilde skal blive på samme HTTPS-vært og port. Jobhistorikken viser kun kildevært og eventuel port. Den fulde URL og loginoplysningerne opbevares krypteret i jobkøen.
 
 ### Upload en ISO fra din computer
 

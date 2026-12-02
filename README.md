@@ -66,6 +66,8 @@ ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-ka
 
 **Gennemse ISO-lager** i VM-guiden åbner den valgte værts registrerede mapper. Operatøren kan søge i en mappe eller angive en absolut sti. Værten kontrollerer filen igen ved oprettelse og opstart og tilslutter kilden skrivebeskyttet. [Vælg en ISO fra værtens lager](INSTALLATION.md#vælg-en-iso-fra-værtens-lager)
 
+VM-guiden og ISO-importen kan hente en permanent ISO fra en manuel HTTPS-adresse. En kilde kan bruge HTTP Basic eller Bearer-token, når destinationsværten har godkendt kildeværten og porten. [Hent en ISO fra en privat HTTPS-kilde](INSTALLATION.md#hent-en-iso-fra-en-privat-https-kilde)
+
 Med **Kildevært** kan VM-guiden vælge medier fra en anden vært. Hvis begge værter registrerer samme fælles lager og læser den samme SHA-256, bruger VM’en filen direkte fra destinationsværtens monteringspunkt. Ellers kan destinationsværten hente en verificeret, midlertidig kopi direkte fra kildeværten som del af VM-jobbet. [Brug en ISO fra en anden vært](INSTALLATION.md#brug-en-iso-fra-en-anden-vært)
 
 Med **Upload ISO** kan operatøren vælge eller trække flere ISO-filer fra egen computer til værtens permanente bibliotek. Værten gemmer hver fils fremdrift, validerer formatet og beregner SHA-256. En afbrudt fil kan genoptages fra samme panel. [Upload en ISO fra din computer](INSTALLATION.md#upload-en-iso-fra-din-computer)

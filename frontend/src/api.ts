@@ -30,6 +30,7 @@ export interface Host {
     vmDelete?: boolean;
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
+    isoUrl?: boolean;
     isoUpload?: boolean;
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
@@ -146,6 +147,15 @@ export interface MetricHistory {
   points: MetricPoint[];
 }
 
+export type ISOURLAuth = { kind: "basic" | "bearer"; username?: string; secret: string };
+
+export interface ISOURLRequest {
+  url: string;
+  name?: string;
+  sha256?: string;
+  auth?: ISOURLAuth;
+}
+
 export interface VMRequest {
   peerISO?: PeerISOSource;
   name: string;
@@ -153,6 +163,7 @@ export interface VMRequest {
   memoryMiB: number;
   diskGiB: number;
   iso?: string;
+  isoUrl?: ISOURLRequest;
   externalISO?: ExternalISO;
   catalogImageId?: string;
   keepISO?: boolean;

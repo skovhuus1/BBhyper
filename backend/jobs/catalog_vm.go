@@ -38,7 +38,9 @@ func (s *Service) SubmitUbuntuVM(ctx context.Context, actor auth.User, host, id 
 func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput, profile *compute.UbuntuProfile) (Job, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
 	if !agent.ValidID(host) || vm.ISO != "" || vm.ExternalISO != (compute.ExternalISO{}) || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
-		vm.UbuntuProfile != nil || vm.Definition(id).Validate() != nil || iso.Catalog == nil || !media.ValidChecksum(iso.SHA256) {
+		vm.UbuntuProfile != nil || vm.Definition(id).Validate() != nil ||
+		(iso.Catalog == nil && (iso.Temporary || profile != nil)) ||
+		(iso.Catalog != nil && (!media.ValidChecksum(iso.SHA256) || iso.Auth != nil)) {
 		return Job{}, ErrInvalid
 	}
 	request, err := iso.Normalize()
@@ -61,6 +63,11 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
 			return err
+		}
+		if iso.Catalog == nil {
+			if err := requireISOURL(ctx, tx, actor.OrganizationID, host, true); err != nil {
+				return err
+			}
 		}
 		if err := lockMediaSubmissions(ctx, tx, host); err != nil {
 			return err
@@ -91,7 +98,7 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 				return err
 			}
 		}
-		return s.saveSource(ctx, tx, job.ID, iso.URL, created)
+		return s.saveSource(ctx, tx, job.ID, iso.Request, created)
 	})
 	return job, err
 }
@@ -121,9 +128,9 @@ func (s *Service) createVMWithMedia(ctx context.Context, job Job, lease string) 
 		}
 		verified = &result
 	}
-	if !verified.Verified || verified.Name != request.Installation.Name ||
-		(request.Peer == nil && verified.SHA256 != request.Installation.SHA256) ||
-		(request.Peer != nil && (!media.ValidChecksum(verified.SHA256) || verified.Policy == media.Temporary && verified.CacheID == "")) ||
+	if verified.Name != request.Installation.Name || !media.ValidChecksum(verified.SHA256) ||
+		(request.Installation.SHA256 != "" && (!verified.Verified || verified.SHA256 != request.Installation.SHA256)) ||
+		(request.Peer != nil && (!verified.Verified || verified.Policy == media.Temporary && verified.CacheID == "")) ||
 		(verified.Policy != media.Permanent && verified.Policy != media.Temporary) ||
 		(!request.Installation.Temporary && verified.Policy != media.Permanent) ||
 		(verified.CacheID != "" && (verified.Policy != media.Temporary || !agent.ValidID(verified.CacheID))) {

@@ -397,7 +397,8 @@ func failure(kind string, err error) (code string, retry bool) {
 	var iso media.Error
 	if errors.As(err, &iso) {
 		switch iso.Code {
-		case "invalid_iso", "invalid_iso_source", "iso_source_blocked", "iso_storage_unavailable",
+		case "invalid_iso", "invalid_iso_auth", "invalid_iso_source", "iso_source_blocked", "iso_storage_unavailable",
+			"iso_source_unapproved", "iso_source_redirect",
 			"iso_cache_unavailable",
 			"iso_disk_space", "iso_format", "iso_checksum", "iso_conflict", "iso_source_denied", "iso_source_missing",
 			"iso_source_response", "host_identity":

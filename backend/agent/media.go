@@ -24,7 +24,7 @@ func isoHandler(agentID string, importer *media.Downloader) http.HandlerFunc {
 			writeVM(w, http.StatusBadRequest, media.Error{Code: "invalid_iso"})
 			return
 		}
-		body := http.MaxBytesReader(w, r.Body, 8192)
+		body := http.MaxBytesReader(w, r.Body, 24*1024)
 		defer body.Close()
 		var input media.Request
 		decoder := json.NewDecoder(body)

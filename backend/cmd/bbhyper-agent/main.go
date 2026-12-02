@@ -67,6 +67,10 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	if err != nil {
 		return err
 	}
+	importer, err := media.NewDownloaderWithApprovedOrigins(compute.MediaDir, os.Getenv("BBHYPER_ISO_HTTPS_ORIGINS"))
+	if err != nil {
+		return err
+	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, ISOPeer: true, Disks: &agent.DiskMonitor{}}
 	if system, err := os.OpenRoot("/"); err == nil {
 		receipt, receiptErr := update.BootedNodeInstall(system, version)
@@ -80,7 +84,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	provider.BootUpdates = receiver.BootUpdatesAvailable()
 	provider.BootReboot = receiver.BootRebootAvailable()
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
-		media.NewDownloader(compute.MediaDir), provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
+		importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare, ISOPeer: peer,

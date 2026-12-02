@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"net/url"
 	"slices"
@@ -18,6 +19,11 @@ type ISOInput struct {
 	ID string `json:"id"`
 	media.Request
 	Catalog *CatalogOrigin `json:"-"`
+}
+
+type isoSource struct {
+	URL  string            `json:"url"`
+	Auth *media.SourceAuth `json:"auth,omitempty"`
 }
 
 type CatalogOrigin struct {
@@ -43,6 +49,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 	items = slices.Clone(items)
 	slices.SortFunc(items, func(a, b ISOInput) int { return strings.Compare(a.ID, b.ID) })
 	names := make(map[string]bool, len(items))
+	authenticated := false
 	for i := range items {
 		item := &items[i]
 		if !agent.ValidID(item.ID) || item.Temporary || (i > 0 && items[i-1].ID == item.ID) {
@@ -56,12 +63,18 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 			return nil, ErrInvalid
 		}
 		names[request.Name] = true
+		authenticated = authenticated || request.Auth != nil
 		item.Request = request
 	}
 	result := make([]Job, 0, len(items))
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
 			return err
+		}
+		if authenticated {
+			if err := requireISOURL(ctx, tx, actor.OrganizationID, host, false); err != nil {
+				return err
+			}
 		}
 		if err := lockMediaSubmissions(ctx, tx, host); err != nil {
 			return err
@@ -87,7 +100,20 @@ func (s *Service) enqueueISO(ctx context.Context, tx pgx.Tx, actor auth.User, ho
 	if err != nil {
 		return Job{}, err
 	}
-	return job, s.saveSource(ctx, tx, job.ID, item.URL, created)
+	return job, s.saveSource(ctx, tx, job.ID, item.Request, created)
+}
+
+func requireISOURL(ctx context.Context, tx pgx.Tx, org, host string, vm bool) error {
+	var supported bool
+	if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"isoUrl":true}' AND
+		(NOT $3::boolean OR capabilities @> '{"vmCreate":true}') FROM host_connections WHERE id=$1 AND organization_id=$2`,
+		host, org, vm).Scan(&supported); err != nil {
+		return err
+	}
+	if !supported {
+		return media.Error{Code: "iso_url_unavailable"}
+	}
+	return nil
 }
 
 func publicISORequest(item ISOInput) (ISOPublicRequest, error) {
@@ -99,15 +125,27 @@ func publicISORequest(item ISOInput) (ISOPublicRequest, error) {
 		Temporary: item.Temporary, Catalog: item.Catalog}, nil
 }
 
-func (s *Service) saveSource(ctx context.Context, tx pgx.Tx, id, url string, created bool) error {
+func (s *Service) saveSource(ctx context.Context, tx pgx.Tx, id string, request media.Request, created bool) error {
+	var value []byte
+	if request.Auth == nil {
+		value = []byte(request.URL)
+	} else {
+		var err error
+		value, err = json.Marshal(isoSource{URL: request.URL, Auth: request.Auth})
+		if err != nil {
+			return err
+		}
+	}
+	defer clear(value)
 	if !created {
 		existing, err := s.source(ctx, tx, id)
-		if err == nil && existing != url {
+		defer clear(existing)
+		if err == nil && subtle.ConstantTimeCompare(existing, value) != 1 {
 			err = ErrConflict
 		}
 		return err
 	}
-	ciphertext, err := s.vault.Seal("iso-job:"+id, []byte(url))
+	ciphertext, err := s.vault.Seal("iso-job:"+id, value)
 	if err != nil {
 		return err
 	}
@@ -119,17 +157,21 @@ type rowQueryer interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func (s *Service) source(ctx context.Context, query rowQueryer, id string) (string, error) {
+func (s *Service) source(ctx context.Context, query rowQueryer, id string) ([]byte, error) {
 	var ciphertext []byte
 	if err := query.QueryRow(ctx, "SELECT ciphertext FROM iso_job_sources WHERE job_id=$1", id).Scan(&ciphertext); err != nil {
-		return "", err
+		return nil, err
 	}
-	value, err := s.vault.Open("iso-job:"+id, ciphertext)
-	if err != nil {
-		return "", err
+	return s.vault.Open("iso-job:"+id, ciphertext)
+}
+
+func decodeISOSource(value []byte) (isoSource, error) {
+	if len(value) != 0 && value[0] == '{' {
+		var source isoSource
+		err := json.Unmarshal(value, &source)
+		return source, err
 	}
-	defer clear(value)
-	return string(value), nil
+	return isoSource{URL: string(value)}, nil
 }
 
 func (s *Service) importISO(ctx context.Context, job Job, lease string) (media.Result, error) {
@@ -142,8 +184,13 @@ func (s *Service) importISO(ctx context.Context, job Job, lease string) (media.R
 
 func (s *Service) transferISO(ctx context.Context, job Job, lease string, request ISOPublicRequest) (media.Result, error) {
 	lookup, stopLookup := context.WithTimeout(ctx, 5*time.Second)
-	source, err := s.source(lookup, s.db, job.ID)
+	value, err := s.source(lookup, s.db, job.ID)
 	stopLookup()
+	if err != nil {
+		return media.Result{}, err
+	}
+	source, err := decodeISOSource(value)
+	clear(value)
 	if err != nil {
 		return media.Result{}, err
 	}
@@ -151,7 +198,8 @@ func (s *Service) transferISO(ctx context.Context, job Job, lease string, reques
 	defer stop()
 	heartbeat := s.maintainLease(work, stop, job.ID, lease)
 	result, err := s.downloadISO(work, job.OrganizationID, job.HostID, job.ID,
-		media.Request{Name: request.Name, URL: source, SHA256: request.SHA256, MiBPerSecond: request.MiBPerSecond, Temporary: request.Temporary},
+		media.Request{Name: request.Name, URL: source.URL, SHA256: request.SHA256, MiBPerSecond: request.MiBPerSecond,
+			Temporary: request.Temporary, Auth: source.Auth},
 		func(progress media.Progress) error { return s.jobProgress(work, job.ID, lease, &progress) })
 	stop()
 	<-heartbeat

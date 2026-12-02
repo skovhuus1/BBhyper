@@ -92,7 +92,7 @@ func (s *Server) submitISOs(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Items []jobs.ISOInput `json:"items"`
 	}
-	if !decodeBody(w, r, &input, 160*1024) {
+	if !decodeBody(w, r, &input, 512*1024) {
 		return
 	}
 	data, err := s.jobs.SubmitISOs(r.Context(), user, r.PathValue("id"), input.Items)
@@ -167,7 +167,7 @@ func (s *Server) replyISOJobs(w http.ResponseWriter, data []jobs.Job, err error)
 	var invalid media.Error
 	switch {
 	case errors.As(err, &invalid):
-		writeError(w, http.StatusBadRequest, invalid.Code, "Check the ISO filename, HTTPS source and SHA256.")
+		replyISOInputError(w, invalid)
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_iso", "Send one to thirty ISO entries with unique IDs and filenames.")
 	case errors.Is(err, jobs.ErrNotFound):
@@ -178,5 +178,16 @@ func (s *Server) replyISOJobs(w http.ResponseWriter, data []jobs.Job, err error)
 		s.internalError(w, "queue ISO downloads", err)
 	default:
 		writeJSON(w, http.StatusAccepted, data)
+	}
+}
+
+func replyISOInputError(w http.ResponseWriter, err media.Error) {
+	switch err.Code {
+	case "iso_url_unavailable":
+		writeError(w, http.StatusConflict, err.Code, "The host does not support this URL import.")
+	case "invalid_iso_auth":
+		writeError(w, http.StatusBadRequest, err.Code, "Check the ISO source credentials.")
+	default:
+		writeError(w, http.StatusBadRequest, err.Code, "Check the ISO filename, HTTPS source and SHA256.")
 	}
 }

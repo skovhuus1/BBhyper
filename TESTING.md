@@ -61,11 +61,14 @@
 | ISO-download | `go test ./backend/media` og Compose-driftsprøven | Genoptagelse af afbrudt HTTPS-transfer, SHA256, genbrug og bevarelse af eksisterende filer. Compose afprøver batch, deduplikering, skjulte kildeparametre og netværksafgrænsning på agenten. |
 | OS-katalog | `go test ./backend/catalog` med `gpgv` | Udgiversignatur, afvisning af ændret liste, annoncerede versioner, bortfaldne filer og godkendte spejlinger |
 | ISO-lagerbrowser og filsti | `TestISOStoreConfinesPathsAndKeepsRevision`, `TestNativeExternalISO` og `tests/installed-appliance.sh` | Mapper, filtrering, sideinddeling, formatkontrol, ændret filrevision og afgrænsning til registrerede mapper. QEMU-prøven starter fra en skrivebeskyttet filbeskrivelse, gentager frakobling og kontrollerer kildefilens bytes. Det installerede API afprøver browser, filsti og VM-oprettelse med det eksterne medie. |
+| ISO på fælles lager | `TestSharedISOChecksBothHostsAndKeepsDestinationRevision`, `TestSharedISOStoreConfigurationRejectsAmbiguousIdentity` og `TestNativeExternalISO` | Afprøver samme lager-ID med forskellige lokale stier, SHA-256, links uden for lageret og en ændret fil med samme størrelse. QEMU-prøven åbner den verificerede fil fra destinationslagerets mappe. |
 | Upload af permanent ISO | `go test ./backend/media -run TestISOUpload` og `tests/installed-appliance.sh` | Afprøver genoptagelse fra en gemt position, gentagelse af en del, rettigheder, format og SHA-256, kolliderende filnavne og publicering som permanent medie. Prøven på den installerede vært genstarter agenten mellem to dele og kontrollerer ISO’ens bytes efter frakobling og VM-sletning. |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- En Chrome-prøve valgte en ISO fra en kildevært med lager og uden VM-oprettelse. De to TLS-testagenter brugte forskellige lokale lager-ID’er og samme fælles UUID. Management afviste et andet filindhold og en kildevært uden for det registrerede inventar. VM-jobbet gemte destinationsværtens filrevision. En separat Debian 13-prøve beregnede den faktiske SHA-256, afviste en anden fil med samme størrelse og kontrollerede, at kilden var uændret.
 
 - En Chrome-prøve trak tre ISO’er ind i VM-guiden og valgte to filer med samme navn via filvælgeren. Køen fortsatte efter et tabt svar og et navn i konflikt. Genoptagelse sendte kun den resterende del af den afbrudte ISO og delene til filen med det ændrede navn. Testagenten bevarede den eksisterende fil, og VM-jobbet modtog den ISO, der blev valgt blandt de færdige filer. Prøven kontrollerede også automatisk valg efter upload af én ISO.
 

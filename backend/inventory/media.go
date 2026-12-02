@@ -17,6 +17,25 @@ func (s *Service) BrowseISO(ctx context.Context, organizationID, hostID string, 
 	return client.BrowseISO(ctx, agentID, request)
 }
 
+func (s *Service) ResolveSharedISO(ctx context.Context, organizationID, destinationID, sourceID string, source compute.ExternalISO) (compute.ExternalISO, error) {
+	destination, destinationAgent, err := s.connectAgent(ctx, s.db, organizationID, destinationID)
+	if err != nil {
+		return compute.ExternalISO{}, err
+	}
+	defer destination.Close()
+	provider, sourceAgent, err := s.connectAgent(ctx, s.db, organizationID, sourceID)
+	if err != nil {
+		return compute.ExternalISO{}, err
+	}
+	defer provider.Close()
+	verified, err := provider.VerifyISOShare(ctx, sourceAgent, compute.ISOShareRequest{Source: source})
+	if err != nil {
+		return compute.ExternalISO{}, err
+	}
+	result, err := destination.VerifyISOShare(ctx, destinationAgent, compute.ISOShareRequest{Match: verified.Fingerprint})
+	return result.File, err
+}
+
 func (s *Service) DownloadISO(ctx context.Context, organizationID, hostID, id string, request media.Request,
 	report func(media.Progress) error) (media.Result, error) {
 	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)

@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/catalog"
@@ -30,6 +32,39 @@ func (s *Server) browseISO(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
+	replyISOLibraryError(w, err)
+}
+
+func (s *Server) resolveSharedISO(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.create")
+	if !ok {
+		return
+	}
+	var input struct {
+		SourceHostID string              `json:"sourceHostId"`
+		Source       compute.ExternalISO `json:"source"`
+	}
+	if !decodeBody(w, r, &input, 24*1024) {
+		return
+	}
+	id := r.PathValue("id")
+	if !agent.ValidID(id) || !agent.ValidID(input.SourceHostID) || id == input.SourceHostID || !input.Source.Valid() {
+		writeError(w, http.StatusBadRequest, "iso_library_invalid", "Choose an ISO from a shared store on another host.")
+		return
+	}
+	deadline := 2*compute.ISOShareTimeout + 35*time.Second
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(deadline + 5*time.Second))
+	ctx, cancel := context.WithTimeout(r.Context(), deadline)
+	defer cancel()
+	result, err := s.inventory.ResolveSharedISO(ctx, user.OrganizationID, id, input.SourceHostID, input.Source)
+	if err != nil {
+		replyISOLibraryError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func replyISOLibraryError(w http.ResponseWriter, err error) {
 	var failure agent.VMError
 	if errors.As(err, &failure) {
 		switch failure.Code {
@@ -39,6 +74,8 @@ func (s *Server) browseISO(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, failure.Code, "Choose an ISO file in an authorized store.")
 		case "iso_store_unavailable", "vm_iso_changed":
 			writeError(w, http.StatusConflict, failure.Code, "The selected ISO or store has changed.")
+		case "iso_share_unavailable", "iso_share_mismatch":
+			writeError(w, http.StatusConflict, failure.Code, "The destination cannot use this ISO from the shared store.")
 		default:
 			writeError(w, http.StatusServiceUnavailable, "host_unavailable", "The host could not read the ISO library.")
 		}

@@ -167,6 +167,17 @@ func requestJSON(client *http.Client, request *http.Request, result any, limit i
 	return nil
 }
 
+func (c *Client) longClient(timeout time.Duration) *http.Client {
+	client := *c.client
+	if base, ok := client.Transport.(*http.Transport); ok {
+		transport := base.Clone()
+		transport.ResponseHeaderTimeout = timeout + 12*time.Second
+		client.Transport = transport
+	}
+	client.Timeout = timeout + 16*time.Second
+	return &client
+}
+
 func (c *Client) operationRequest(ctx context.Context, agentID, path string, input any) (*http.Request, error) {
 	body, err := json.Marshal(input)
 	if err != nil {

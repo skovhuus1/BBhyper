@@ -145,13 +145,32 @@ func TestNativeExternalISO(t *testing.T) {
 		t.Skip("run with BBHYPER_TEST_QEMU=1 on Linux with QEMU and ISO tools")
 	}
 	dir := t.TempDir()
-	iso := filepath.Join(dir, "Guest installer.iso")
+	sourceDir := t.TempDir()
+	iso := filepath.Join(sourceDir, "Guest installer.iso")
 	buildGuestISO(t, iso)
 	initial, err := os.ReadFile(iso)
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, entry, err := openISOFromStore(ISOStore{ID: "test", Name: "Test", Directory: dir}, filepath.Base(iso), "")
+	shared := NewID()
+	source := ISOStore{ID: "source", Name: "Source", Directory: sourceDir, SharedID: shared}
+	target := ISOStore{ID: "target", Name: "Target", Directory: dir, SharedID: shared}
+	if err := os.Link(iso, filepath.Join(dir, filepath.Base(iso))); err != nil {
+		t.Fatal(err)
+	}
+	selected, err := resolveISOEntry(source, filepath.Base(iso), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := verifySharedISO(t.Context(), []ISOStore{source}, ISOShareRequest{Source: selected.File.ISO})
+	if err != nil {
+		t.Fatal(err)
+	}
+	matched, err := verifySharedISO(t.Context(), []ISOStore{target}, ISOShareRequest{Match: verified.Fingerprint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, entry, err := openISOFromStore(target, matched.File.Path, matched.File.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,5 +232,5 @@ func TestNativeExternalISO(t *testing.T) {
 	if err != nil || !bytes.Equal(original, initial) {
 		t.Fatalf("the original external ISO did not survive ejection: %v", err)
 	}
-	t.Log("Booted a Linux-independent BIOS probe from the registered ISO, ejected it twice without restarting and verified that QEMU released its descriptor.")
+	t.Log("Booted a BIOS probe from the verified destination ISO, ejected it twice without restarting and verified that QEMU released its descriptor.")
 }

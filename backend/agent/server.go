@@ -40,6 +40,7 @@ type NativeOperations struct {
 	SetVMDiskLimits func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
 	DeleteVM        func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
 	BrowseISO       func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
+	VerifyISOShare  func(context.Context, string, compute.ISOShareRequest) (compute.ISOShareResult, error)
 	ContainerJob    func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN           VXLANOperations
 	UpdateReceiver  *UpdateReceiver
@@ -96,6 +97,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.BrowseISO != nil {
 		mux.HandleFunc("PUT /v1/iso-library/{id}", operationHandler(agentID, make(chan struct{}, 2), "iso_library_invalid",
 			operations.BrowseISO, func(id string, input compute.ISOLibraryRequest) bool { return id == agentID && input.Valid() }))
+	}
+	if operations.VerifyISOShare != nil {
+		mux.HandleFunc("PUT /v1/iso-shares/{id}", timedOperationHandler(agentID, make(chan struct{}, 1), "iso_library_invalid",
+			operations.VerifyISOShare, func(id string, input compute.ISOShareRequest) bool { return id == agentID && input.Valid() }, compute.ISOShareTimeout))
 	}
 	if createVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}", operationHandler(agentID, vmSlot, "invalid_vm", createVM,
@@ -189,6 +194,12 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 func operationHandler[T, R any](agentID string, slot chan struct{}, invalid string,
 	perform func(context.Context, string, T) (R, error), validate func(string, T) bool,
 ) http.HandlerFunc {
+	return timedOperationHandler(agentID, slot, invalid, perform, validate, 32*time.Second)
+}
+
+func timedOperationHandler[T, R any](agentID string, slot chan struct{}, invalid string,
+	perform func(context.Context, string, T) (R, error), validate func(string, T) bool, timeout time.Duration,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-BBHyper-Agent-ID") != agentID {
 			writeVM(w, http.StatusConflict, VMError{"host_identity"})
@@ -220,7 +231,10 @@ func operationHandler[T, R any](agentID string, slot chan struct{}, invalid stri
 			writeVM(w, http.StatusServiceUnavailable, VMError{"host_busy"})
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 32*time.Second)
+		if timeout > 32*time.Second {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout + 5*time.Second))
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		result, err := perform(ctx, id, request)
 		var failure VMError

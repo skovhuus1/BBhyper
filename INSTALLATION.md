@@ -217,6 +217,23 @@ Det lokale bibliotek på `/var/lib/bbhyper/content/iso` er registreret automatis
 
 Oprettelse og opstart validerer den valgte filrevision. Hvis filen er udskiftet, skal du vælge den nye revision. Et eksternt medie forbindes direkte og skrivebeskyttet fra værtens lager. Frakobling og sletning af VM’en bevarer kildefilen. Med tilladelsen `vms.create` kan API-klienter bruge `POST /api/v1/hosts/{host}/iso-library` og sende den returnerede ISO-reference som `externalISO` ved VM-oprettelsen. [QEMUs filbeskrivelser](https://www.qemu.org/docs/master/system/invocation.html)
 
+### Brug en ISO fra fælles lager
+
+Montér den samme delte mappe på kildeværten og destinationsværten. Tilføj det samme `sharedId` som UUID til lagerets post i `/etc/bbhyper/iso-stores.json` på begge værter. Værterne kan bruge forskellige lokale lagernavne, `id` og monteringspunkter. Hver vært må registrere et givet `sharedId` én gang.
+
+```json
+[
+  {
+    "id": "iso-netlager",
+    "name": "Fælles ISO’er",
+    "directory": "/mnt/iso",
+    "sharedId": "0d253cef-449d-493d-9ab3-f70350a77df2"
+  }
+]
+```
+
+Vælg destinationsværten under **Opret VM**. Åbn **Gennemse ISO-lager**, vælg **Kildevært**, og vælg derefter mediet fra et fælles lager. Begge værter læser filens SHA-256 fra den registrerede mappe. VM-guiden bruger destinationsværtens filrevision, når indhold og størrelse matcher. En fil med samme navn og andet indhold bliver afvist. BBHyper tilslutter mediet skrivebeskyttet direkte fra lageret og bevarer det efter frakobling og VM-sletning.
+
 ### Tilslut et lokalt gæstenetværk
 
 Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er som udgangspunkt **Frakoblet**. Værter med aktiv Open vSwitch tilbyder **Lokalt gæstenet · VLAN 1**. VM’ens detaljer viser portgruppen og VLAN-ID’et.

@@ -25,6 +25,8 @@ var (
 	ErrISOFile       = errors.New("the ISO file is unavailable")
 	ErrISORevision   = errors.New("the selected ISO has changed")
 	ErrISOFileFormat = errors.New("the selected file has no ISO or UDF volume descriptor")
+	ErrISOShare      = errors.New("the shared ISO store is unavailable on this host")
+	ErrISOContent    = errors.New("the shared ISO has different content on the destination")
 	validISOStore    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 )
 
@@ -42,6 +44,7 @@ type ISOStore struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Directory string `json:"directory"`
+	SharedID  string `json:"sharedId,omitempty"`
 }
 
 type ISOStoreStatus struct {
@@ -139,7 +142,8 @@ func (entry ISOEntry) valid() bool {
 }
 
 func (s ISOStore) valid() bool {
-	return validISOStore.MatchString(s.ID) && strings.TrimSpace(s.Name) != "" && isoText(s.Name, 120) && isoAbsolutePath(s.Directory)
+	return validISOStore.MatchString(s.ID) && strings.TrimSpace(s.Name) != "" && isoText(s.Name, 120) &&
+		isoAbsolutePath(s.Directory) && (s.SharedID == "" || ValidID(s.SharedID))
 }
 
 func readISOStores(config io.Reader) ([]ISOStore, error) {
@@ -152,12 +156,16 @@ func readISOStores(config io.Reader) ([]ISOStore, error) {
 	}
 	stores := []ISOStore{{ID: "library", Name: "ISO library", Directory: MediaDir}}
 	seen := map[string]bool{"library": true}
+	shared := make(map[string]bool)
 	for _, store := range configured {
-		if !store.valid() || seen[store.ID] {
+		if !store.valid() || seen[store.ID] || store.SharedID != "" && shared[store.SharedID] {
 			return nil, ErrISOStore
 		}
 		stores = append(stores, store)
 		seen[store.ID] = true
+		if store.SharedID != "" {
+			shared[store.SharedID] = true
+		}
 	}
 	return stores, nil
 }

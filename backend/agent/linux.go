@@ -77,7 +77,8 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		}
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
-	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate
+	result.Capabilities.ISOShared = compute.ConfiguredISOSharing()
+	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate || result.Capabilities.ISOShared
 	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice
 	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMDiskResize = result.Capabilities.VMCreate

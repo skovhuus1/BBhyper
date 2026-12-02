@@ -7,8 +7,9 @@ import { containerActionName } from "./containers";
 import { ISOBrowser } from "./iso-library";
 import { ISOUpload } from "./iso-upload";
 
-export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
+export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImport }: {
   hosts: Host[];
+  isoSources: Host[];
   csrf?: string;
   t: Translate;
   onClose: () => void;
@@ -194,7 +195,8 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
           </optgroup>}
         </select></label>
         {!upload && host?.capabilities.isoLibrary && csrf && (
-          browse ? <ISOBrowser key={host.id} hostID={host.id} csrf={csrf} t={t}
+          browse ? <ISOBrowser key={host.id} hostID={host.id} sourceHosts={host.capabilities.isoShared ? isoSources.filter(source => source.id !== host.id) : []}
+            csrf={csrf} t={t}
             onClose={() => setBrowse(false)} onChoose={reference => {
               chooseISO("");
               setExternalISO(reference);

@@ -40,6 +40,7 @@ export interface Host {
     vxlanMonitoring?: boolean;
     isoMedia?: string[];
     isoLibrary?: boolean;
+    isoShared?: boolean;
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
     containerManagement?: boolean;
@@ -99,6 +100,7 @@ export interface ISOStore {
   id: string;
   name: string;
   directory: string;
+  sharedId?: string;
   available: boolean;
 }
 

@@ -108,12 +108,8 @@ func (c *Client) ManageISOUpload(ctx context.Context, agentID, id string, owner 
 	}
 	client := c.client
 	if input.Action == "finish" {
-		long := *client
-		transport := long.Transport.(*http.Transport).Clone()
-		defer transport.CloseIdleConnections()
-		transport.ResponseHeaderTimeout = media.UploadTimeout + 12*time.Second
-		long.Transport, long.Timeout = transport, media.UploadTimeout+16*time.Second
-		client = &long
+		client = c.longClient(media.UploadTimeout)
+		defer client.CloseIdleConnections()
 	}
 	status, err := requestUpload(client, request)
 	if err == nil && (input.Action == "finish" && status.Result == nil || input.Action == "begin" &&

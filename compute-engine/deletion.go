@@ -33,6 +33,7 @@ type ManagedVMState struct {
 	Directory          bool
 	Disk               bool
 	DiskAllocatedBytes *int64
+	diskPath           string
 }
 
 // InspectVMState recognizes the regular and DynamicUser layouts. It never follows
@@ -85,7 +86,8 @@ func InspectVMState(directory, id string) (ManagedVMState, error) {
 	case !public.IsDir() || privateInfo != nil:
 		return ManagedVMState{}, ErrVMStateLayout
 	}
-	disk, err := statOptional(root, filepath.Join(target, "disk.qcow2"))
+	diskPath := filepath.Join(target, "disk.qcow2")
+	disk, err := statOptional(root, diskPath)
 	if err != nil {
 		return ManagedVMState{}, err
 	}
@@ -95,6 +97,7 @@ func InspectVMState(directory, id string) (ManagedVMState, error) {
 	result := ManagedVMState{Directory: true, Disk: disk != nil}
 	if disk != nil {
 		result.DiskAllocatedBytes = allocatedDiskBytes(disk)
+		result.diskPath = filepath.Join(directory, diskPath)
 	}
 	return result, nil
 }

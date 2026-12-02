@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Værtskonsollen kan eksportere en stoppet VM som OVA med konfiguration, verificeret systemdisk og SHA-256. BBHypers importguide foreslår også den oprindelige SATA- eller VirtIO-controller, når pakken kommer fra BBHyper.
 - VM-guiden kan importere en OVF- eller OVA-eksport med én systemdisk. Guiden foreslår navn, CPU, RAM og gæstefirmware ud fra eksporten. Værten kontrollerer filernes checksums, hvis pakken indeholder et manifest.
 - Den signerede opdateringspakke kan levere importtjenesten og konfigurationen, der klargør værtens importmappe.
 - VM-guiden kan kontrollere en eksisterende virtuel disk på destinationsværten og importere den som systemdisk via jobkøen. Importen gemmer diskrevisionen og værtskvitteringen og kan afstemmes igen efter en afbrydelse.

@@ -32,7 +32,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
 	}
 	switch args[0] {
 	case "vm-import-job":
@@ -51,6 +51,8 @@ func run(ctx context.Context, args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(compute.DiskImportPreview{Source: &source})
 	case "import-vm":
 		return importVM(ctx, args[1:])
+	case "export-vm":
+		return exportVM(ctx, args[1:])
 	case "convert-disk":
 		flags := flag.NewFlagSet("convert-disk", flag.ContinueOnError)
 		source := flags.String("source", "", "Absolute path to the standalone source disk")

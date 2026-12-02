@@ -440,6 +440,20 @@ Ved OVF skal du placere beskrivelsen, de filer den henviser til og et eventuelt 
 
 Fra værtskonsollen kan du også bruge `bbhyper-compute import-vm` med `--format ovf` eller `--format ova` og angive VM-indstillingerne i kommandoen.
 
+### Eksportér en VM som OVA
+
+Luk VM'en ned, og kør eksporten som root på kildens vært. Sæt `vm_id` til VM’ens id fra listen. Vælg et nyt filnavn i en eksisterende mappe på et lokalt filsystem, eksempelvis ext4. BBHyper bruger midlertidigt plads til både den konverterede disk og OVA-arkivet.
+
+```bash
+/usr/lib/bbhyper/bbhyper-compute list
+/usr/lib/bbhyper/bbhyper-compute export-vm --id "$vm_id" --destination /srv/exports/server.ova
+sha256sum /srv/exports/server.ova
+```
+
+Kommandoen udskriver SHA-256 for hele OVA-filen, størrelsen og VM-id’et. Gem hashværdien sammen med filen, så du kan kontrollere kopien. OVA indeholder navn, CPU, RAM, firmware, en streamOptimized VMDK-systemdisk og et manifest med diskens SHA-256. Det oprindelige netværksnavn og BBHypers valgte diskcontroller medfølger til importguiden.
+
+BBHyper understøtter eksport af én selvstændig QCOW2-systemdisk fra en stoppet VM uden virtuel TPM. En ny VM får sine egne EFI-variabler og sin egen netværksidentitet. En anden OVF-importør skal kunne læse streamOptimized VMDK og kan bruge eksportens standardvalg af SATA, som kræver en SATA-driver i gæsten. Hvis VMDK-filen fylder mindst 8 GiB, skal importøren også kunne læse PAX-udvidelsen til TAR. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
+
 ### Udvid en systemdisk
 
 Åbn en kørende VM i **Inventar** som lager- eller superadministrator. Vælg **Udvid systemdisk**, og angiv den nye samlede størrelse i GiB. Handlingen gælder en lokal, skrivbar QCOW2-systemdisk med et selvstændigt diskimage. I **Opgaver** vises den bekræftede størrelse. Udvid partitionen og filsystemet inde i gæsten, når det er nødvendigt.

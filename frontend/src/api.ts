@@ -203,6 +203,7 @@ export interface DiskImportSource {
     memoryMiB?: number;
     guestFirmware?: GuestFirmware;
     sourceNetwork?: string;
+    diskBus?: "sata" | "virtio";
     manifest?: boolean;
   };
 }

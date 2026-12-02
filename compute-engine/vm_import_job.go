@@ -35,12 +35,14 @@ type DiskImportSuggestion struct {
 	MemoryMiB     uint64        `json:"memoryMiB,omitempty"`
 	GuestFirmware GuestFirmware `json:"guestFirmware,omitzero"`
 	SourceNetwork string        `json:"sourceNetwork,omitempty"`
+	DiskBus       string        `json:"diskBus,omitempty"`
 	Manifest      bool          `json:"manifest,omitempty"`
 }
 
 func (input DiskImportSuggestion) valid() bool {
 	return isoText(input.Name, 160) && isoText(input.SourceNetwork, 255) &&
-		input.MemoryMiB <= math.MaxInt64>>20 && input.GuestFirmware.Valid()
+		input.MemoryMiB <= math.MaxInt64>>20 && input.GuestFirmware.Valid() &&
+		(input.DiskBus == "" || input.DiskBus == DiskBusSATA || input.DiskBus == DiskBusVirtIO)
 }
 
 type DiskImportPreview struct {

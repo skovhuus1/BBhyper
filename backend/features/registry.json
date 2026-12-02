@@ -318,9 +318,13 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "OVA-eksport fra værtskonsollen er verificeret for en stoppet VM med én selvstændig lokal QCOW2-disk. Eksport via webpanelet og afprøvning på andre platforme afventer.",
+      "validationEvidence": [
+        "Debian 13 eksporterede én VM til OVA og kontrollerede SHA-256, diskindhold, kildens uændrede disk og bevaret definition. BBHyper importerede pakken og startede en gæst via VirtIO til den forventede serielle markør. En kørende VM og et eksisterende destinationsnavn blev afvist.",
+        "En separat CLI-prøve eksporterede og genimporterede en UEFI-konfiguration med Secure Boot og sammenlignede diskindholdet med QEMU. DMTF DSP8023 1.1.1 validerede den eksporterede beskrivelse.",
+        "Chrome genkendte en eksports VirtIO-controller og bevarede et manuelt SATA-valg ved ny kontrol og afsendelse af importjobbet."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "QEMU-diskformat og kompatibel eksportdestination",
       "acceptanceCriteria": [

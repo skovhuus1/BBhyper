@@ -25,6 +25,7 @@ const (
 	maxOVFManifest   = 64 << 10
 	maxOVFFiles      = 32
 	ovfNamespace     = "http://schemas.dmtf.org/ovf/envelope/"
+	bbhyperOVF       = "https://github.com/skovhuus1/BBhyper/ovf/1"
 )
 
 var errOVFLayout = errors.New("the OVF export must describe one VM with one standalone disk and at most one network adapter")
@@ -64,6 +65,9 @@ type ovfHardware struct {
 	Ethernet     []ovfItem   `xml:"EthernetPortItem"`
 	Storage      []ovfItem   `xml:"StorageItem"`
 	VendorConfig []ovfConfig `xml:"http://www.vmware.com/schema/ovf Config"`
+	BBHyper      *struct {
+		DiskBus string `xml:"diskBus,attr"`
+	} `xml:"https://github.com/skovhuus1/BBhyper/ovf/1 Config"`
 }
 
 type ovfSystem struct {
@@ -172,6 +176,9 @@ func readOVFHardware(system ovfSystem, disk ovfDisk) (DiskImportSuggestion, erro
 	hw := system.Hardware[0]
 	items := append(append(hw.Items, hw.Ethernet...), hw.Storage...)
 	result := DiskImportSuggestion{Name: strings.TrimSpace(system.Name)}
+	if hw.BBHyper != nil {
+		result.DiskBus = hw.BBHyper.DiskBus
+	}
 	var diskDrives, networkAdapters int
 	for _, item := range items {
 		switch item.Type {

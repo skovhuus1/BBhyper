@@ -186,12 +186,15 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 Eksport af VM-diske og konfiguration i transportable formater.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — OVA-eksport fra værtskonsollen er verificeret for en stoppet VM med én selvstændig lokal QCOW2-disk. Eksport via webpanelet og afprøvning på andre platforme afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, export-adapter
 - Kompatibilitet — QEMU-diskformat og kompatibel eksportdestination
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/10)
+- Verifikationsbevis — Debian 13 eksporterede én VM til OVA og kontrollerede SHA-256, diskindhold, kildens uændrede disk og bevaret definition. BBHyper importerede pakken og startede en gæst via VirtIO til den forventede serielle markør. En kørende VM og et eksisterende destinationsnavn blev afvist.
+- Verifikationsbevis — En separat CLI-prøve eksporterede og genimporterede en UEFI-konfiguration med Secure Boot og sammenlignede diskindholdet med QEMU. DMTF DSP8023 1.1.1 validerede den eksporterede beskrivelse.
+- Verifikationsbevis — Chrome genkendte en eksports VirtIO-controller og bevarede et manuelt SATA-valg ved ny kontrol og afsendelse af importjobbet.
 
 **Acceptkriterier**
 

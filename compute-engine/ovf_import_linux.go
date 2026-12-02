@@ -303,7 +303,7 @@ func verifyOVFManifest(ctx context.Context, source *ovfImport) error {
 	for name, expected := range source.manifest {
 		digest := expected.Hash.New()
 		file := source.members[name]
-		written, err := io.Copy(digest, &ovfHashReader{ctx: ctx, reader: file.read()})
+		written, err := io.Copy(digest, &ovfContextReader{ctx: ctx, reader: file.read()})
 		if err != nil {
 			return err
 		}
@@ -314,12 +314,12 @@ func verifyOVFManifest(ctx context.Context, source *ovfImport) error {
 	return nil
 }
 
-type ovfHashReader struct {
+type ovfContextReader struct {
 	ctx    context.Context
 	reader io.Reader
 }
 
-func (r *ovfHashReader) Read(data []byte) (int, error) {
+func (r *ovfContextReader) Read(data []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}

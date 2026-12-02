@@ -42,6 +42,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const overrides = useRef(new Set<keyof typeof resources>());
   const nameEdited = useRef(false);
   const firmwareEdited = useRef(false);
+  const diskBusEdited = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -124,6 +125,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
     try {
       const source = await api<DiskImportSource>("/hosts/" + hostID + "/disk-imports/preview", "POST", {name: diskName.trim()}, csrf);
       const suggested = source.suggested;
+      if (!diskBusEdited.current) setDiskBus(suggested?.diskBus ?? "sata");
       if (suggested) {
         if (suggested.name && !nameEdited.current) setVMName(suggested.name);
         setResources(previous => ({
@@ -245,6 +247,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
           setNetworkGeneration(undefined);
           setGuestFirmware({});
           firmwareEdited.current = false;
+          diskBusEdited.current = false;
           setImporting(false);
           setDiskName("");
           setDiskSource(undefined);
@@ -274,7 +277,10 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         {!importing && <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
         {importing && <>
           <label>{t("Diskcontroller", "Disk controller")}<select name="disk-bus" value={diskBus}
-            onChange={event => setDiskBus(event.target.value === "virtio" ? "virtio" : "sata")}>
+            onChange={event => {
+              diskBusEdited.current = true;
+              setDiskBus(event.target.value === "virtio" ? "virtio" : "sata");
+            }}>
             <option value="sata">SATA</option><option value="virtio">VirtIO</option>
           </select></label>
           <label className="full">{host?.capabilities.vmPackageImport ? t("Diskfil eller VM-eksport", "Disk file or VM export") :

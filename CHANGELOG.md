@@ -5,6 +5,7 @@
 - Den lokale værtskonsol åbner et centreret BBHyper-panel med konfigurationsmenu til venstre og status eller handlinger til højre. Netværk, tjenester, gatewaykontrol og lokalt login kan betjenes med mus og tastatur. Konsollen husker sprogvalget mellem dansk og engelsk. Værter uden understøttet grafik bruger terminalkonsollen.
 - Værtskonsollen viser management-netkortets MAC-adresse ved siden af oplysningerne om management-IP.
 - Den guidede offlineinstallation tilbyder ext4 og, når installerens værktøjer og kernel understøtter det, XFS til systemdisken. Bekræftelsesskærmen viser det valgte filsystem, før installationen ændrer disken.
+- Guiden kan installere system og swap som RAID 1 på to kompatible, tomme diske efter eksplicit bekræftelse af begge diskstier. På UEFI spejler BBHyper opstartsfilerne mellem de to registrerede EFI-partitioner.
 - Første administrator kan oprettes direkte fra en privat IPv4-adresse på et andet subnet, eksempelvis via WireGuard.
 - Kontoen fra den guidede installation kan bruges til første login i webpanelet. Nye konti bruger brugernavn og en adgangskode på mindst otte tegn. Eksisterende konti med e-mail kan fortsat logge ind.
 

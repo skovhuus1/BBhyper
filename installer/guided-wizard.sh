@@ -172,7 +172,7 @@ d-i passwd/user-password-crypted password !
 d-i passwd/root-login boolean false
 d-i clock-setup/utc boolean true
 d-i clock-setup/ntp boolean false
-d-i anna/choose_modules string partman-xfs
+d-i anna/choose_modules string partman-xfs, partman-auto-raid
 d-i partman-auto/method string regular
 d-i partman-auto/disk string
 d-i partman-auto/choose_recipe select atomic

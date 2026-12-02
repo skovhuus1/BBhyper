@@ -58,6 +58,9 @@ install -Dm0644 "$root/installer/storage.templates" config/includes.installer/us
 install -Dm0755 "$root/installer/storage-preflight.sh" config/includes.installer/usr/lib/partman/init.d/15bbh_storage_preflight
 install -Dm0644 "$root/installer/guided-launch.sh" config/includes.installer/usr/lib/debian-installer.d/S68bbhyper-guided
 install -Dm0755 "$root/installer/guided-wizard.sh" config/includes.installer/usr/lib/bbhyper-installer/wizard
+install -Dm0644 "$root/installer/guided-raid.sh" config/includes.installer/usr/lib/bbhyper-installer/guided-raid.sh
+install -Dm0755 "$root/installer/raid-efi.sh" config/includes.installer/usr/lib/bbhyper-installer/raid-efi
+install -Dm0755 "$root/installer/raid-efi-finish.sh" config/includes.installer/usr/lib/finish-install.d/22bbh_raid_efi
 install -Dm0755 "$appliance/bbhyper-account-seed" config/includes.installer/usr/lib/bbhyper-installer/account-seed
 install -Dm0755 "$root/installer/install-web-account.sh" config/includes.installer/usr/lib/finish-install.d/26bbh_installer_account
 install -Dm0644 "$root/installer/guided.templates" config/includes.installer/usr/share/bbhyper-installer/guided.templates
@@ -71,7 +74,8 @@ images=(*.iso)
 boot=$(xorriso -indev "${images[0]}" -report_el_torito plain 2>&1)
 grep -q 'BIOS' <<< "$boot"
 grep -q 'UEFI' <<< "$boot"
-for package in 'partman-xfs_*.udeb' 'xfsprogs-udeb_*.udeb' 'xfs-modules-*.udeb'; do
+for package in 'partman-xfs_*.udeb' 'xfsprogs-udeb_*.udeb' 'xfs-modules-*.udeb' \
+    'partman-auto-raid_*.udeb' 'mdadm-udeb_*.udeb' 'md-modules-*.udeb'; do
     files=$(xorriso -indev "${images[0]}" -find /pool-udeb -name "$package" -type f -exec echo --)
     if [[ -z $files ]]; then
         printf 'The offline installer is missing %s.\n' "$package" >&2
@@ -83,6 +87,9 @@ install -d "$work/installed-initrd-files"
 installer_hook=usr/lib/partman/init.d/15bbh_storage_preflight
 installer_templates=usr/share/bbhyper-installer/storage.templates
 wizard=usr/lib/bbhyper-installer/wizard
+raid_helper=usr/lib/bbhyper-installer/guided-raid.sh
+raid_efi=usr/lib/bbhyper-installer/raid-efi
+raid_finish=usr/lib/finish-install.d/22bbh_raid_efi
 account_seed=usr/lib/bbhyper-installer/account-seed
 account_hook=usr/lib/finish-install.d/26bbh_installer_account
 wizard_launcher=usr/lib/debian-installer.d/S68bbhyper-guided
@@ -93,12 +100,16 @@ wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
     gzip -dc "$work/final-installer-initrd.gz" |
         cpio --extract --make-directories --no-absolute-filenames --quiet \
             "$installer_hook" "./$installer_hook" "$installer_templates" "./$installer_templates" \
-            "$wizard" "./$wizard" "$wizard_launcher" "./$wizard_launcher" \
+            "$wizard" "./$wizard" "$raid_helper" "./$raid_helper" "$wizard_launcher" "./$wizard_launcher" \
+            "$raid_efi" "./$raid_efi" "$raid_finish" "./$raid_finish" \
             "$account_seed" "./$account_seed" "$account_hook" "./$account_hook" \
             "$wizard_templates" "./$wizard_templates" "$wizard_usernames" "./$wizard_usernames"
     if [[ ! -x $installer_hook ]] || ! cmp --silent "$installer_hook" "$root/installer/storage-preflight.sh" ||
         ! cmp --silent "$installer_templates" "$root/installer/storage.templates" || \
         [[ ! -x $wizard ]] || ! cmp --silent "$wizard" "$root/installer/guided-wizard.sh" || \
+        ! cmp --silent "$raid_helper" "$root/installer/guided-raid.sh" || \
+        [[ ! -x $raid_efi ]] || ! cmp --silent "$raid_efi" "$root/installer/raid-efi.sh" || \
+        [[ ! -x $raid_finish ]] || ! cmp --silent "$raid_finish" "$root/installer/raid-efi-finish.sh" || \
         [[ ! -x $account_seed ]] || ! cmp --silent "$account_seed" "$appliance/bbhyper-account-seed" || \
         [[ ! -x $account_hook ]] || ! cmp --silent "$account_hook" "$root/installer/install-web-account.sh" || \
         ! cmp --silent "$wizard_launcher" "$root/installer/guided-launch.sh" || \

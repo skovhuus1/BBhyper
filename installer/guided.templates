@@ -161,6 +161,35 @@ Description-da.UTF-8: Vælg BBHypers systemdisk
  .
  BBHyper beskytter de øvrige diske under installationen.
 
+Template: bbhyper/setup/disk-layout
+Type: select
+Choices-C: single, raid1
+Choices: Single system disk, Mirror two system disks (RAID 1)
+Choices-da.UTF-8: Én systemdisk, Spejl to systemdiske (RAID 1)
+Default: single
+Description: Choose the system disk layout
+ The mirror requires two empty disks with the same capacity and sector size.
+Description-da.UTF-8: Vælg systemdiskens opsætning
+ Spejling kræver to tomme diske med samme kapacitet og sektorstørrelse.
+
+Template: bbhyper/setup/mirror-disk
+Type: select
+Choices-C: ${DEVICES}
+Choices: ${DEVICES}
+Description: Choose the second system disk
+ The first disk is ${PRIMARY}. Both selected disks will be used for RAID 1.
+Description-da.UTF-8: Vælg den anden systemdisk
+ Den første disk er ${PRIMARY}. Begge valgte diske bruges til RAID 1.
+
+Template: bbhyper/setup/confirm-mirror
+Type: string
+Description: Type ${DISKS} to confirm the RAID 1 installation
+ This erases both selected disks. The new system filesystem will be ${FILESYSTEM}.
+ Enter both paths in the shown order with one space between them.
+Description-da.UTF-8: Skriv ${DISKS} for at bekræfte installation med RAID 1
+ Dette sletter begge de valgte diske. Det nye systemfilsystem bliver ${FILESYSTEM}.
+ Skriv begge stier i den viste rækkefølge med ét mellemrum.
+
 Template: bbhyper/setup/filesystem
 Type: select
 Choices-C: ${FILESYSTEMS}
@@ -186,5 +215,5 @@ Description-da.UTF-8: Skriv ${DISK} for at slette disken og installere BBHyper
 
 Template: bbhyper/setup/invalid-disk-confirmation
 Type: error
-Description: The confirmation must match the selected device exactly
-Description-da.UTF-8: Bekræftelsen skal være identisk med den valgte enhed
+Description: The confirmation must match the displayed disk paths exactly
+Description-da.UTF-8: Bekræftelsen skal svare nøjagtigt til de viste diskstier

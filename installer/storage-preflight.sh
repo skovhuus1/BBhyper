@@ -59,12 +59,32 @@ reject_installation() {
     exit 1
 }
 
+media=$(awk '$2 == "/cdrom" { print $1; exit }' /proc/mounts)
+media=$(resolve_disk "$media" || true)
+if [ -n "$media" ] && [ -f "/sys/class/block/${media##*/}/partition" ]; then
+    physical=$(readlink -f "/sys/class/block/${media##*/}")
+    physical=${physical%/*}
+    media=/dev/${physical##*/}
+fi
+
 guided_dir=/run/bbhyper-installer
+raid_plan=$guided_dir/raid-plan
 guided_disk=
-guided_seq=
+guided_mirror=
+guided_targets=
+raid_fresh=false
 if [ -f "$guided_dir/guided" ]; then
     debconf-loadtemplate d-i /usr/share/bbhyper-installer/guided.templates
     db_settitle bbhyper/setup/title
+    . /usr/lib/bbhyper-installer/guided-raid.sh
+fi
+if [ -f "$guided_dir/guided" ] && [ -f "$raid_plan" ]; then
+    read -r guided_disk guided_seq guided_mirror mirror_seq filesystem < "$raid_plan" ||
+        reject_installation 'The confirmed RAID plan could not be read.'
+    guided_targets="$guided_disk $guided_mirror"
+    [ -n "$guided_disk" ] && [ -n "$guided_mirror" ] && [ "$guided_disk" != "$guided_mirror" ] ||
+        reject_installation 'The confirmed RAID plan does not contain two distinct disks.'
+elif [ -f "$guided_dir/guided" ]; then
     firmware=BIOS
     [ ! -d /sys/firmware/efi ] || firmware=UEFI
     memory=$(awk '/^MemTotal:/ { printf "%.0f MiB", $2 / 1024; exit }' /proc/meminfo)
@@ -75,15 +95,9 @@ if [ -f "$guided_dir/guided" ]; then
     db_subst bbhyper/setup/disk MEMORY "${memory:-unknown}"
     db_subst bbhyper/setup/disk VIRTUALIZATION "${virtualization:-not detected}"
 
-    media=$(awk '$2 == "/cdrom" { print $1; exit }' /proc/mounts)
-    media=$(resolve_disk "$media" || true)
-    if [ -n "$media" ] && [ -f "/sys/class/block/${media##*/}/partition" ]; then
-        physical=$(readlink -f "/sys/class/block/${media##*/}")
-        physical=${physical%/*}
-        media=/dev/${physical##*/}
-    fi
     devices=
     labels=
+    touch "$work/guided-disks"
     while IFS= read -r device; do
         [ "$device" != "$media" ] && [ "$(blockdev --getro "$device")" = 0 ] || continue
         seq=$(cat "$work/${device##*/}.seq")
@@ -98,6 +112,7 @@ if [ -f "$guided_dir/guided" ]; then
         esac
         devices="${devices:+$devices, }$device"
         labels="${labels:+$labels, }$device  $size  ($state)"
+        printf '%s\n' "$device" >> "$work/guided-disks"
     done < "$work/disks"
     [ -n "$devices" ] || reject_installation 'No writable system disk was detected apart from the installation media.'
     db_subst bbhyper/setup/disk DEVICES "$devices"
@@ -126,13 +141,50 @@ if [ -f "$guided_dir/guided" ]; then
         db_get bbhyper/setup/disk
         [ "$RET" != abort ] || reject_installation 'Installation cancelled before applying changes to storage.'
         guided_disk=$RET
-        if ! grep -Fxq -- "$guided_disk" "$work/disks" || [ "$guided_disk" = "$media" ]; then
+        if ! grep -Fxq -- "$guided_disk" "$work/guided-disks"; then
             reject_installation 'The selected system disk was not available.'
         fi
         guided_seq=$(cat "$work/${guided_disk##*/}.seq")
         [ -n "$guided_seq" ] || reject_installation 'The selected disk has no stable identity for this boot.'
 
         db_capb backup
+        guided_mirror=
+        mirrors=
+        if command -v auto-raidcfg >/dev/null &&
+            command -v mdadm >/dev/null && raid_geometry "$guided_disk" >/dev/null; then
+            while IFS= read -r device; do
+                if raid_pair_compatible "$guided_disk" "$device"; then
+                    mirrors="${mirrors:+$mirrors, }$device"
+                fi
+            done < "$work/guided-disks"
+        fi
+        if [ -n "$mirrors" ]; then
+            db_set bbhyper/setup/disk-layout single
+            db_fset bbhyper/setup/disk-layout seen false
+            db_input critical bbhyper/setup/disk-layout
+            if ! db_go; then continue; fi
+            db_get bbhyper/setup/disk-layout
+            case "$RET" in
+                single) ;;
+                raid1)
+                    db_subst bbhyper/setup/mirror-disk DEVICES "$mirrors"
+                    db_subst bbhyper/setup/mirror-disk PRIMARY "$guided_disk"
+                    db_set bbhyper/setup/mirror-disk "${mirrors%%,*}"
+                    db_fset bbhyper/setup/mirror-disk seen false
+                    db_input critical bbhyper/setup/mirror-disk
+                    if ! db_go; then continue; fi
+                    db_get bbhyper/setup/mirror-disk
+                    guided_mirror=$RET
+                    if ! grep -Fxq -- "$guided_mirror" "$work/guided-disks" ||
+                        ! raid_pair_compatible "$guided_disk" "$guided_mirror"; then
+                        reject_installation 'The second system disk is no longer available for the mirror.'
+                    fi
+                    mirror_seq=$(cat "$work/${guided_mirror##*/}.seq")
+                    ;;
+                *) reject_installation 'The requested disk layout is not supported.' ;;
+            esac
+        fi
+
         db_fset bbhyper/setup/filesystem seen false
         db_input critical bbhyper/setup/filesystem
         if ! db_go; then continue; fi
@@ -147,24 +199,32 @@ if [ -f "$guided_dir/guided" ]; then
             *) reject_installation 'The requested system filesystem is not supported.' ;;
         esac
 
-        db_subst bbhyper/setup/confirm-disk DISK "$guided_disk"
-        db_subst bbhyper/setup/confirm-disk FILESYSTEM "$filesystem"
-        db_reset bbhyper/setup/confirm-disk
-        db_fset bbhyper/setup/confirm-disk seen false
-        db_input critical bbhyper/setup/confirm-disk
+        guided_targets="$guided_disk${guided_mirror:+ $guided_mirror}"
+        if [ -n "$guided_mirror" ]; then
+            confirmation=bbhyper/setup/confirm-mirror
+            db_subst "$confirmation" DISKS "$guided_targets"
+        else
+            confirmation=bbhyper/setup/confirm-disk
+            db_subst "$confirmation" DISK "$guided_disk"
+        fi
+        db_subst "$confirmation" FILESYSTEM "$filesystem"
+        db_reset "$confirmation"
+        db_fset "$confirmation" seen false
+        db_input critical "$confirmation"
         if ! db_go; then continue; fi
-        db_get bbhyper/setup/confirm-disk
-        if [ "$RET" = "$guided_disk" ]; then break; fi
+        db_get "$confirmation"
+        if [ "$RET" = "$guided_targets" ]; then break; fi
         db_capb
         db_fset bbhyper/setup/invalid-disk-confirmation seen false
         db_input critical bbhyper/setup/invalid-disk-confirmation
         db_go
     done
+    [ -z "$guided_mirror" ] || raid_fresh=true
     db_set partman/default_filesystem "$filesystem"
     db_fset partman/default_filesystem seen true
-    db_set partman-auto/disk "$guided_disk"
+    db_set partman-auto/disk "$guided_targets"
     db_fset partman-auto/disk seen true
-    db_set grub-installer/bootdev "$guided_disk"
+    db_set grub-installer/bootdev "$guided_targets"
     db_fset grub-installer/bootdev seen true
 fi
 
@@ -178,10 +238,19 @@ if [ "$RET" = true ] || [ -n "$guided_disk" ]; then
     admitted=/var/lib/partman/bbh-storage-targets
     touch "$work/approved" "$work/targets" "$work/admitted"
     if [ -n "$guided_disk" ]; then
-        [ "$targets" = "$guided_disk" ] || reject_installation 'The requested system disk changed.'
+        [ "$targets" = "$guided_targets" ] || reject_installation 'The requested system disks changed.'
         [ "$guided_seq" = "$(cat "/sys/class/block/${guided_disk##*/}/diskseq" 2>/dev/null || true)" ] ||
             reject_installation 'The selected system disk was replaced after confirmation.'
         printf '%s\n' "$guided_disk" >> "$work/approved"
+        if [ -n "$guided_mirror" ]; then
+            [ -n "$mirror_seq" ] &&
+                [ "$mirror_seq" = "$(cat "/sys/class/block/${guided_mirror##*/}/diskseq" 2>/dev/null || true)" ] ||
+                reject_installation 'The second system disk was replaced after confirmation.'
+            if [ "$raid_fresh" = true ] && ! raid_pair_compatible "$guided_disk" "$guided_mirror"; then
+                reject_installation 'The confirmed RAID disks changed before partitioning.'
+            fi
+            printf '%s\n' "$guided_mirror" >> "$work/approved"
+        fi
     fi
     selected=
     set -f
@@ -190,12 +259,14 @@ if [ "$RET" = true ] || [ -n "$guided_disk" ]; then
         if ! device=$(resolve_disk "$name") || ! grep -Fxq -- "$device" "$work/disks"; then
             reject_installation "An overwrite identifier did not resolve to a detected disk: $name"
         fi
+        [ "$device" != "$media" ] || reject_installation 'The installation media cannot be a system disk.'
         printf '%s\n' "$device" >> "$work/approved"
     done
     for name in $targets; do
         if ! device=$(resolve_disk "$name") || ! grep -Fxq -- "$device" "$work/disks"; then
             reject_installation "The automatic target is not a detected whole disk: $name"
         fi
+        [ "$device" != "$media" ] || reject_installation 'The installation media cannot be a system disk.'
         seq=$(cat "/sys/class/block/${device##*/}/diskseq" 2>/dev/null || true)
         if [ -z "$seq" ] || [ "$seq" != "$(cat "$work/${device##*/}.seq")" ]; then
             reject_installation "The target identity changed or could not be verified: $name"
@@ -222,12 +293,19 @@ if [ "$RET" = true ] || [ -n "$guided_disk" ]; then
     done < "$work/approved"
     while IFS= read -r device; do
         if ! grep -Fxq -- "$device" "$work/targets"; then
+            if [ -n "$guided_mirror" ] && raid1_member_array "$device" "$guided_disk" "$guided_mirror"; then
+                continue
+            fi
             if ! blockdev --setro "$device" || [ "$(blockdev --getro "$device")" != 1 ]; then
                 reject_installation "The installer could not protect an unselected disk: $device"
             fi
             logger -t bbh-storage-preflight -- "Protected unselected disk $device"
         fi
     done < "$work/disks"
+    if [ "$raid_fresh" = true ]; then
+        configure_raid1 "$guided_disk" "$guided_mirror" "$filesystem"
+        printf '%s %s %s %s %s\n' "$guided_disk" "$guided_seq" "$guided_mirror" "$mirror_seq" "$filesystem" > "$raid_plan"
+    fi
     db_set partman-auto/disk "$selected"
     # A retry may see partitions created earlier in this boot. The kernel's
     # disk sequence prevents treating a replacement disk as the same target.

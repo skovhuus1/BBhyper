@@ -64,6 +64,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## Verificeret på udviklingsgrenen
 
+- Commit `db4a638` afprøvede I/O-grænser på en kørende KVM-gæst med appliance-kernen. Den installerede Debian 13-vært gemte og ændrede grænserne gennem HTTPS-API og opgavekø og anvendte de lagrede grænser ved næste opstart. [KVM- og installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46791730971)
+
 - Installationsguidens hardwareoversigt blev vist med cdebconf fra `dev.81`-installatørens initramfs i et isoleret testmiljø. Prøven brugte simulerede systemoplysninger for UEFI med `svm` og for Legacy-opstart uden registreret virtualiseringsflag. Skærmen viste de tilsvarende RAM-værdier, antal interfaces og beskeden om manglende installationsdiske.
 - Samme installatørmiljø afprøvede styringen af diskvalg med simulerede blokenheder. En gennemført kontrol af en tom måldisk kunne genoptages med samme kernelidentitet efter tilføjelse af en partition. Kontrollen afviste en anden disk med eksisterende lager uden godkendelse og en disk, hvis sekvensnummer ændrede sig under aflæsningen. Et stabilt disk-ID i profilen gav adgang til en eksplicit godkendt geninstallation.
 

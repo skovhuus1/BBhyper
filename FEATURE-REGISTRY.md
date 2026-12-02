@@ -383,11 +383,13 @@ NFS, SMB, iSCSI og Fibre Channel.
 Dynamisk fysisk allokering.
 
 - Implementering — Not implemented
-- Test — Not tested
+- Test — QEMUs bloklag er afprøvet med en lokal QCOW2-disk på Linux og ext4. Produktintegrationen afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Tyndt provisioneret LVM-, QCOW2-, RBD- eller anden valideret backend
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/25)
+- Verifikationsbevis — En disponibel Debian 13-vært med ext4 på en separat testdisk viste 197.632 allokerede byte for et image med 1 GiB logisk kapacitet. Efter 9 MiB testdata brugte imaget 9.700.352 byte. Discard af 8 MiB bragte forbruget ned på 1.311.744 byte, og qemu-io læste den resterende MiB tilbage med samme datamønster.
+- Verifikationsbevis — På samme værts separate tmpfs med 128 KiB ledig kapacitet afviste qemu-img at oprette en disk på 1 GiB, da værten manglede plads til refcount-tabellen.
 
 **Acceptkriterier**
 
@@ -412,13 +414,15 @@ Krav til redundans, ydelse og placering pr. VM.
 
 Begræns IOPS og throughput pr. disk.
 
-- Implementering — In development
-- Test — Ændring og fjernelse af indstillingerne er kontrolleret mod QEMU via QMP. KVM-målinger og installationsprøve afventer.
+- Implementering — Implemented
+- Test — Verificeret for understøttede lokale QCOW2-systemdiske med Linux, KVM, installeret Debian 13-appliance og BBHypers HTTPS-API.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Backend understøtter den valgte QEMU- eller lagerbaserede throttle
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/27)
-- Verifikationsbevis — QEMU accepterede separate læse- og skrivegrænser for byte/s og IOPS på den lokale VirtIO-systemdisk. query-block rapporterede de valgte værdier og derefter nul for alle fire ved fjernelse.
+- Verifikationsbevis — KVM-prøven i GitHub-kørsel 46791730971 med commit db4a638 målte læse- og skrivehastighed samt IOPS fra en kørende Linux-gæst med direkte blok-I/O. Den ændrede grænserne og fjernede dem under drift og målte de gemte grænser efter en ny opstart.
+- Verifikationsbevis — Den samme kørsel installerede appliance offline. HTTPS-API og opgavekø gemte og genbrugte ændringen, bekræftede uændret QEMU-proces ved ændring under drift, konfigurerede nye grænser i stoppet tilstand og startede VM'en med de gemte grænser.
+- Verifikationsbevis — Chrome-prøven med BBHypers webpanel, det migrerede databaseskema og en testagent afprøvede lageradministratorens rettighed, HTTP 403 for læserollen, HTTP 400 for ugyldige værdier, HTTP 409 for en konkurrerende VM-opgave og genoptagelse med samme opgave-id.
 
 **Acceptkriterier**
 

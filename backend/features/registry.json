@@ -698,8 +698,11 @@
       },
       "supportedVersions": [],
       "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "testStatus": "QEMUs bloklag er afprøvet med en lokal QCOW2-disk på Linux og ext4. Produktintegrationen afventer.",
+      "validationEvidence": [
+        "En disponibel Debian 13-vært med ext4 på en separat testdisk viste 197.632 allokerede byte for et image med 1 GiB logisk kapacitet. Efter 9 MiB testdata brugte imaget 9.700.352 byte. Discard af 8 MiB bragte forbruget ned på 1.311.744 byte, og qemu-io læste den resterende MiB tilbage med samme datamønster.",
+        "På samme værts separate tmpfs med 128 KiB ledig kapacitet afviste qemu-img at oprette en disk på 1 GiB, da værten manglede plads til refcount-tabellen."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tyndt provisioneret LVM-, QCOW2-, RBD- eller anden valideret backend",
       "acceptanceCriteria": [
@@ -751,10 +754,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Ændring og fjernelse af indstillingerne er kontrolleret mod QEMU via QMP. KVM-målinger og installationsprøve afventer.",
+      "status": "Implemented",
+      "testStatus": "Verificeret for understøttede lokale QCOW2-systemdiske med Linux, KVM, installeret Debian 13-appliance og BBHypers HTTPS-API.",
       "validationEvidence": [
-        "QEMU accepterede separate læse- og skrivegrænser for byte/s og IOPS på den lokale VirtIO-systemdisk. query-block rapporterede de valgte værdier og derefter nul for alle fire ved fjernelse."
+        "KVM-prøven i GitHub-kørsel 46791730971 med commit db4a638 målte læse- og skrivehastighed samt IOPS fra en kørende Linux-gæst med direkte blok-I/O. Den ændrede grænserne og fjernede dem under drift og målte de gemte grænser efter en ny opstart.",
+        "Den samme kørsel installerede appliance offline. HTTPS-API og opgavekø gemte og genbrugte ændringen, bekræftede uændret QEMU-proces ved ændring under drift, konfigurerede nye grænser i stoppet tilstand og startede VM'en med de gemte grænser.",
+        "Chrome-prøven med BBHypers webpanel, det migrerede databaseskema og en testagent afprøvede lageradministratorens rettighed, HTTP 403 for læserollen, HTTP 400 for ugyldige værdier, HTTP 409 for en konkurrerende VM-opgave og genoptagelse med samme opgave-id."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Backend understøtter den valgte QEMU- eller lagerbaserede throttle",

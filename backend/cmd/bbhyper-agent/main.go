@@ -72,6 +72,9 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		return err
 	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, ISOPeer: true, Disks: &agent.DiskMonitor{}}
+	if err := compute.EnsureVMTransferRuntime(ctx); err != nil {
+		logger.Warn("prepare VM transfer runtime", "error", err.Error())
+	}
 	if system, err := os.OpenRoot("/"); err == nil {
 		receipt, receiptErr := update.BootedNodeInstall(system, version)
 		system.Close()

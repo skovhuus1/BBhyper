@@ -778,6 +778,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — En isoleret Debian 13-vært med en aktiv QEMU-gæst afviste godkendt genstart over mTLS og beholdt opdateringsreservationen og boot-id. Chrome viste den gemte fejl fra PostgreSQL, og API’et afviste genforsøg uden en ny godkendelse.
 - Verifikationsbevis — Chrome godkendte genstart af en enkelt Debian 13-vært. Systemd installerede den signerede testpakke og vendte tilbage til normal drift. Chrome viste den installerede version og kvitteringen for samme vært, job, plan og manifest. Gentagelse af job-id gav samme resultat.
 - Verifikationsbevis — På Debian 13 med PostgreSQL 17 afsluttede et sent inventarsvar et opdateringsjob markeret til gendannelse. Prøven verificerede værts- og planmatch, en aktiv joblås og præcis én afslutningspost ved gentagelse.
+- Verifikationsbevis — Opdateringsmotoren fra den signerede 0.1.0-dev.83 afviste en pakke, der medtog nye VM-overførselsenheder direkte. Den planlagde, klargjorde og installerede en signeret pakke med det eksisterende layout på en disponibel systemrod. Den installerede agent klargjorde import- og eksporttjenesterne fra den tidligere agenttjenestes sandbox.
 
 **Acceptkriterier**
 

@@ -1,0 +1,10 @@
+package hostos
+
+import "embed"
+
+// VMTransfer carries the same service definitions in the ISO and the signed
+// compute binary. Older nodes can receive the binary through their existing
+// update file layout, then provision the additive runtime files on startup.
+//
+//go:embed rootfs/etc/systemd/system/bbhyper-vm-import@.service rootfs/etc/systemd/system/bbhyper-vm-export@.service rootfs/etc/tmpfiles.d/bbhyper-disk-import.conf
+var VMTransfer embed.FS

@@ -1,0 +1,127 @@
+package compute
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/host-os"
+)
+
+const transferRuntimeMarker = "/var/lib/bbhyper/content/.vm-transfer-v1"
+
+var transferRuntimePaths = []string{
+	"/etc/systemd/system/bbhyper-vm-import@.service",
+	"/etc/systemd/system/bbhyper-vm-export@.service",
+	"/etc/tmpfiles.d/bbhyper-disk-import.conf",
+}
+
+// EnsureVMTransferRuntime runs on agent startup after either a fresh
+// installation or an update. PID 1 gives the trusted Compute helper only the
+// write access needed to provision the fixed runtime paths.
+func EnsureVMTransferRuntime(ctx context.Context) error {
+	if runtimeFile(transferRuntimeMarker) == nil && trustedImportDir(DiskImportInbox) {
+		present := true
+		for _, path := range transferRuntimePaths {
+			present = present && runtimeFile(path) == nil
+		}
+		if present {
+			return nil
+		}
+	}
+	for _, path := range []string{imageTool, diskConverter, "/usr/lib/bbhyper/bbhyper-compute", "/run/systemd/system"} {
+		if _, err := os.Stat(path); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+	}
+	prepare, cancel := context.WithTimeout(ctx, 17*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(prepare, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+		"-p", "Type=oneshot", "-p", "TimeoutStartSec=14s", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
+		"-p", "ReadWritePaths=/etc/systemd/system /etc/tmpfiles.d /var/lib/bbhyper/content",
+		"-p", "NoNewPrivileges=yes", "-p", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
+		"--", "/usr/lib/bbhyper/bbhyper-compute", "prepare-vm-transfer-runtime")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("prepare VM transfer runtime: %w: %s", err, output)
+	}
+	return nil
+}
+
+func PrepareVMTransferRuntime(ctx context.Context) error {
+	if os.Geteuid() != 0 {
+		return errors.New("VM transfer runtime preparation requires root")
+	}
+	content := filepath.Dir(DiskImportInbox)
+	return WithDefinitionLock(ctx, content, true, func() error {
+		for _, path := range transferRuntimePaths {
+			data, err := hostos.VMTransfer.ReadFile("rootfs" + path)
+			if err != nil {
+				return err
+			}
+			if err := installRuntimeFile(path, data, 0644); err != nil {
+				return err
+			}
+		}
+		if err := os.Mkdir(DiskImportInbox, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		if !trustedImportDir(DiskImportInbox) {
+			return errors.New("the disk import directory must be private and root-owned")
+		}
+		if output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "daemon-reload").CombinedOutput(); err != nil {
+			return fmt.Errorf("load VM transfer services: %w: %s", err, output)
+		}
+		return installRuntimeFile(transferRuntimeMarker, []byte("BBHyper VM transfer runtime\n"), 0600)
+	})
+}
+
+func runtimeFile(path string) error {
+	var info unix.Stat_t
+	if err := unix.Lstat(path, &info); err != nil {
+		return err
+	}
+	if info.Mode&unix.S_IFMT != unix.S_IFREG || info.Uid != 0 || info.Mode&0022 != 0 {
+		return fmt.Errorf("VM transfer runtime file %s must be a root-owned regular file", path)
+	}
+	return nil
+}
+
+func installRuntimeFile(path string, data []byte, mode os.FileMode) error {
+	if err := runtimeFile(path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	dir := filepath.Dir(path)
+	temp, err := os.CreateTemp(dir, ".bbhyper-vm-transfer-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
+	if err := temp.Chmod(mode); err != nil {
+		return err
+	}
+	if _, err := temp.Write(data); err != nil {
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	if err := os.Link(temp.Name(), path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return runtimeFile(path)
+		}
+		return err
+	}
+	return SyncDefinitions(dir)
+}

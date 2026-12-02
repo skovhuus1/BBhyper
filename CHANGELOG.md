@@ -2,12 +2,12 @@
 
 ## Under udvikling
 
-## 0.1.0-dev.84
+## 0.1.0-dev.85
 
+- Opdateringspakken bruger det filformat, som opdateringsmotoren i `0.1.0-dev.83` kan installere. Ved første opstart opretter værtsagenten de nye tjenester for VM-import og -eksport samt importmappen.
 - Inventaret kan eksportere en stoppet VM til OVA via jobkøen. Opgaven viser arkivets SHA-256 og lader en bruger med eksportrettighed hente filen fra værten.
 - Værtskonsollen kan eksportere en stoppet VM som OVA med konfiguration, verificeret systemdisk og SHA-256. BBHypers importguide foreslår også den oprindelige SATA- eller VirtIO-controller, når pakken kommer fra BBHyper.
 - VM-guiden kan importere en OVF- eller OVA-eksport med én systemdisk. Guiden foreslår navn, CPU, RAM og gæstefirmware ud fra eksporten. Værten kontrollerer filernes checksums, hvis pakken indeholder et manifest.
-- Den signerede opdateringspakke kan levere importtjenesten og konfigurationen, der klargør værtens importmappe.
 - VM-guiden kan kontrollere en eksisterende virtuel disk på destinationsværten og importere den som systemdisk via jobkøen. Importen gemmer diskrevisionen og værtskvitteringen og kan afstemmes igen efter en afbrydelse.
 - `bbhyper-compute import-vm` kan oprette en native VM fra en selvstændig virtuel disk. Importen bevarer kilden, gemmer den verificerede systemdisk i VM’ens private lager og understøtter valg af SATA eller VirtIO, BIOS eller UEFI og en lokal portgruppe.
 - Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-diske til verificeret QCOW2. Kilden åbnes skrivebeskyttet, og en eksisterende måldisk beskyttes mod overskrivning.

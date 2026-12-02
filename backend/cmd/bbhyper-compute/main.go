@@ -35,6 +35,11 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
 	}
 	switch args[0] {
+	case "prepare-vm-transfer-runtime":
+		if len(args) != 1 {
+			return errors.New("VM transfer runtime preparation takes no arguments")
+		}
+		return compute.PrepareVMTransferRuntime(ctx)
 	case "vm-export-job":
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("provide a valid VM export identifier")

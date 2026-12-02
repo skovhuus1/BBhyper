@@ -22,6 +22,12 @@ trap 'rm -rf -- "$work"' EXIT
 stage="$work/rootfs"
 install -d -m 0755 "$stage/usr/share/bbhyper/web" "$stage/usr/lib/bbhyper"
 cp -a -- "$root/host-os/rootfs/." "$stage/"
+# The signed compute binary provisions these additive runtime files. Keep the
+# archive readable by the updater on nodes that predate VM transfer services.
+rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
+    "$stage/etc/systemd/system/bbhyper-vm-export@.service" \
+    "$stage/etc/tmpfiles.d/bbhyper-disk-import.conf"
+rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"
 for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
     install -m 0755 "$appliance/$binary" "$stage/usr/lib/bbhyper/$binary"
 done

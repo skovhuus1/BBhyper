@@ -69,6 +69,11 @@ configure_raid1() {
     db_set partman-auto-raid/recipe "1 2 0 $3 / $members . 1 2 0 swap - $swap_members ."
     db_set partman-md/confirm true
     db_fset partman-md/confirm seen true
+    # The installer normally registers this alias later in md-devices.
+    # The user has already confirmed both disk paths before reaching this step.
+    db_register partman-md/confirm partman-md/confirm_nooverwrite
+    db_set partman-md/confirm_nooverwrite true
+    db_fset partman-md/confirm_nooverwrite seen true
     db_set partman-md/confirm_nochanges true
     db_fset partman-md/confirm_nochanges seen true
 }

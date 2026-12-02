@@ -69,6 +69,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 - En Chrome-prøve brugte webpanelet, management, PGlite og den faktiske uploadkode i en TLS-testagent. Den afbrød svaret efter første gemte del og genoptog med den resterende del. VM-guiden valgte den permanente ISO og gennemførte et VM-job med en testgæst. Filvælgeren gemte en anden ISO fra **Installationsmedier**. En bruger uden `media.import` fik HTTP 403.
 
+- Commit `8355c69` bestod på en offlineinstalleret Debian 13-vært. HTTPS via nginx afviste upload uden CSRF, modtog første del på 4 MiB, genoptog efter agentgenstart og verificerede filens SHA-256. BBHyper startede en KVM-gæst med den permanente ISO og bevarede filens bytes efter frakobling og VM-sletning. [Offline-installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46807972531)
+
 - Chrome valgte samme ISO gennem lagerbrowseren og med en absolut sti. Prøven brugte management, jobkøen, PGlite og en testagent over TLS. API’et afviste en sti uden for lageret og returnerede HTTP 403 for en bruger uden `vms.create`.
 
 - Commit `8ee2c00` blev afprøvet i en isoleret Debian 13-VM med den almindelige systemd-tjeneste og QEMU-softwareacceleration. Den dynamiske VM-bruger åbnede ISO’en gennem lageret. QMP frakoblede ISO’en fra en kørende gæst, og et genforsøg genbrugte bekræftelsen. Kildefilens bytes matchede efter frakobling og VM-sletning. [Systemds regler for dynamiske brugere](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#RestrictSUIDSGID=)

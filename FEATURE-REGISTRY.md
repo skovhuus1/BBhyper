@@ -1064,12 +1064,13 @@ CBT, deduplikering og komprimering.
 Kontrol af backupdata og checksums.
 
 - Implementering — In development
-- Test — Værtskonsollen kontrollerer manifestets SHA-256 og samtlige deklarerede filers længde og SHA-256 for lokale VM-backupper. Integration med agent og jobkø afventer.
+- Test — Værtskonsol og webpanel kan kontrollere manifest og deklarerede filer for lokale VM-backupper. Management bruger en vedvarende jobkø, mTLS og en værtskvittering bundet til manifestets SHA-256. Planlagte kontroller og verifikation på fjernmål afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Gyldigt backupmanifest og tilgængelige data samt nøgler
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/64)
 - Verifikationsbevis — TestNativeVMBackup på en disponibel Debian 13-node afviste ændrede disk- og manifestbytes og verificerede en intakt backup. Prøven afviste gendannelse af den beskadigede disk uden at registrere en VM.
+- Verifikationsbevis — En disponibel Debian 13-node kørte den installerede systemd-tjeneste og gemte en kvittering. Den afviste forkert manifestdigest og ændrede diskbytes og genbrugte kvitteringen for samme opgave-id. Managementprøven med PGlite og mTLS afprøvede køstatus, afvisning efter organisation og rettighed samt både et afsluttet og et fejlet resultat.
 
 **Acceptkriterier**
 

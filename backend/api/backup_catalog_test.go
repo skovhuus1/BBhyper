@@ -17,6 +17,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/inventory"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
@@ -75,6 +78,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	authentication, err := auth.New(db, "", key)
 	must(err)
 	agentID, repositoryID := compute.NewID(), compute.NewID()
+	pointID := compute.NewID()
+	manifestDigest := strings.Repeat("a", 64)
+	var verifyCalls atomic.Int32
 	token := base64.RawURLEncoding.EncodeToString(key)
 	rawClient, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	must(err)
@@ -89,6 +95,17 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		return agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Resources: []agent.Resource{{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"}}}, nil
 	}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
+		VerifyBackup: func(_ context.Context, _ string, query backup.VerificationRequest) (backup.VerificationStatus, error) {
+			if query.RepositoryID != repositoryID || query.PointID != pointID || query.ManifestSHA256 != manifestDigest {
+				return backup.VerificationStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+			}
+			if verifyCalls.Add(1) == 1 {
+				return backup.VerificationStatus{State: "pending"}, nil
+			}
+			return backup.VerificationStatus{State: "completed", Receipt: &backup.VerificationReceipt{
+				VerificationRequest: query, VerifiedAt: time.Now().UTC(), Files: 2,
+			}}, nil
+		},
 		BackupCatalog: func(_ context.Context, _ string, query backup.CatalogQuery) (backup.Catalog, error) {
 			if query.RepositoryID == "" {
 				return backup.Catalog{Repositories: []backup.RepositorySummary{{ID: repositoryID, Name: "Local repository"}}}, nil
@@ -108,7 +125,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	host, err := inventoryService.Register(ctx, owner, inventory.RegisterInput{Name: "Backup host", Datacenter: "Lab",
 		Endpoint: node.URL, Token: token, TLS: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: node.Certificate().Raw}))})
 	must(err)
-	s := &Server{auth: authentication, log: log, inventory: inventoryService}
+	jobService := jobs.New(db, vault, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{VerifyBackup: inventoryService.VerifyBackup})
+	s := &Server{auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
 	handler := s.Handler()
 	read := func(path, token string, status int) []byte {
 		t.Helper()
@@ -143,4 +161,63 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	read(catalogURL+"/"+repositoryID+"/points?offset=25", backupSession, http.StatusOK)
 	read(catalogURL+"/"+repositoryID+"/points?offset=-1", backupSession, http.StatusBadRequest)
+
+	verificationURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/verifications"
+	jobID := compute.NewID()
+	post := func(token, id, digest string, withCSRF bool, status int) {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{"id": id, "manifestSha256": digest})
+		must(err)
+		request := httptest.NewRequest(http.MethodPost, verificationURL, bytes.NewReader(payload))
+		request.AddCookie(&http.Cookie{Name: s.cookieName(), Value: token})
+		request.Header.Set("Origin", s.origin)
+		request.Header.Set("Content-Type", "application/json")
+		if withCSRF {
+			request.Header.Set("X-CSRF-Token", authentication.CSRFToken(token))
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != status {
+			t.Fatalf("queue verification status %d, want %d: %s", response.Code, status, response.Body)
+		}
+	}
+	post(readOnlySession, jobID, manifestDigest, true, http.StatusForbidden)
+	post(backupSession, jobID, manifestDigest, false, http.StatusForbidden)
+	post(otherSession, jobID, manifestDigest, true, http.StatusNotFound)
+	post(backupSession, jobID, manifestDigest, true, http.StatusAccepted)
+	post(backupSession, jobID, manifestDigest, true, http.StatusAccepted)
+	post(backupSession, jobID, strings.Repeat("b", 64), true, http.StatusConflict)
+	failedID := compute.NewID()
+	post(backupSession, failedID, strings.Repeat("b", 64), true, http.StatusAccepted)
+	queued, err := jobService.BackupVerificationHistory(ctx, organization, host, repositoryID, pointID)
+	must(err)
+	if len(queued) != 2 {
+		t.Fatalf("expected two persisted verification jobs after replay: %+v", queued)
+	}
+	worker, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); jobService.Run(worker, log, jobs.VerifyBackup) }()
+	defer func() { stop(); <-done }()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		var history []jobs.Job
+		must(json.Unmarshal(read(verificationURL, backupSession, http.StatusOK), &history))
+		if len(history) == 2 && history[0].ID == failedID && history[0].Status == "failed" && history[1].ID == jobID && history[1].Status == "completed" {
+			var receipt backup.VerificationReceipt
+			must(json.Unmarshal(history[1].Result, &receipt))
+			if receipt.ManifestSHA256 != manifestDigest || receipt.Files != 2 || history[0].ErrorCode != "backup_catalog_integrity" {
+				t.Fatalf("unexpected verification outcomes: %+v, %+v", receipt, history[0])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("verification history did not settle: %+v", history)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	var hidden []jobs.Job
+	must(json.Unmarshal(read(verificationURL, otherSession, http.StatusOK), &hidden))
+	if len(hidden) != 0 {
+		t.Fatal("another organization received verification history")
+	}
 }

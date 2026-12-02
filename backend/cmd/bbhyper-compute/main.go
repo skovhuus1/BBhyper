@@ -36,6 +36,11 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
 	}
 	switch args[0] {
+	case "backup-verify-job":
+		if len(args) != 2 {
+			return errors.New("provide a backup verification job id")
+		}
+		return compute.RunBackupVerification(ctx, args[1])
 	case "prepare-vm-transfer-runtime":
 		if len(args) != 1 {
 			return errors.New("VM transfer runtime preparation takes no arguments")

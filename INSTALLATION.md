@@ -574,7 +574,9 @@ read -r repository_id < /proc/sys/kernel/random/uuid
 sudo "$compute" backup register --repository "$repo" --id "$repository_id" --name "Lokal backup"
 ```
 
-Registreringen gemmer en privat konfiguration på værten og det samme UUID på backupmålet. Management læser kun registrerede mål, hvor identiteten stadig matcher. Åbn **Backup og gendannelse**, vælg værten, og åbn et backupmål eller et punkts rapporter. Oversigten kræver `backups.read`, som tildeles Super Administrator og Backup Administrator. Registrering, backup og gendannelse køres fra værtskonsollen i denne version.
+Registreringen gemmer en privat konfiguration på værten og det samme UUID på backupmålet. Management læser kun registrerede mål, hvor identiteten stadig matcher. Åbn **Backup og gendannelse**, vælg vært og backupmål, og åbn et gendannelsespunkt. Oversigten kræver `backups.read`, som tildeles Super Administrator og Backup Administrator. Registrering, oprettelse af backup og gendannelse køres fra værtskonsollen i denne version.
+
+Vælg **Kontrollér backup** for at sætte en integritetskontrol i kø. Handlingen kræver `backups.verify`. Værten kontrollerer den valgte version af manifestet og alle dets deklarerede filer. Historikken under punktet viser køstatus, eventuel fejl og hvor mange filer der blev verificeret. En bestået integritetskontrol vises særskilt fra gendannelsestestens opstart og applikationskontrol.
 
 ## Styr LXC-containere
 

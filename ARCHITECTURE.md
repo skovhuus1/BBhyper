@@ -49,6 +49,8 @@ Gendannelsestesten skriver en midlertidig disk og firmware til værtslageret und
 
 Værtens lokale administrator registrerer repository-id, navn og sti i `/etc/bbhyper/backup-repositories`. Repositoryet indeholder samme id i `bbhyper-repository-id`. Agenten verificerer begge efter åbning af mappen og sender kun katalogmetadata og statusfelter til management. API’et afgrænser værtsvalget til brugerens organisation, kræver `backups.read` og kalder den registrerede agent via mTLS. Ulæselige gendannelsespunkter kan vises med deres id og status. Komplette VM-definitioner, lokale stier og private fejltekster opbevares på værten.
 
+Jobtypen `backup.verify` gemmer repository-id, punkt-id og manifestets SHA-256 i PostgreSQL. Værtsagenten binder samme opgave-id til inputtet i en privat journal og starter `bbhyper-backup-verify@.service`. Tjenesten læser backupdata og skriver kvitteringen atomisk. Management frigiver sin lease mellem statusopslag. Et gentaget kald med samme opgave-id og input læser den oprindelige kvittering, mens en ny kontrol bruger et nyt id.
+
 Webeksporten gemmer VM-id og revisionsbinding i PostgreSQL og i agentens private jobjournal. En systemd-tjeneste opretter arkivet, og jobmotoren afgiver sin lease mellem statusopslag. Ved et afbrud mellem arkivets publicering og kvitteringen kan værten genberegne SHA-256 fra det publicerede arkiv. Management afgrænser hentning til den loggede organisations afsluttede opgave. Den videresender det private arkiv fra værten over mTLS med ETag og støtte til byteintervaller.
 
 ### VM-overførsel efter opdatering

@@ -456,7 +456,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "media" && (canImport || canDeleteISO) ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable")}
             initialHost={importHostID} canImport={canImport} canDelete={canDeleteISO} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "backups" && canReadBackups ? <Suspense fallback={<p className="empty" role="status">{t("Henter backup…", "Loading backups…")}</p>}>
-            <Backups language={language} t={t} />
+            <Backups language={language} t={t} csrf={csrf} canVerify={user.permissions.includes("backups.verify")} />
           </Suspense> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
             <MetricsExport csrf={csrf} language={language} t={t} />

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 )
@@ -132,7 +133,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 			return err
 		}
 		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
-			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost {
+			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != backupVerifyOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -162,9 +163,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	if errors.As(err, &pendingContainer) {
 		return s.deferContainer(record, job, lease)
 	}
-	var pendingTransfer vmTransferPending
-	if errors.As(err, &pendingTransfer) {
-		return s.deferVMTransfer(record, job, lease, pendingTransfer.phase)
+	var pendingHostJob hostJobPending
+	if errors.As(err, &pendingHostJob) {
+		return s.deferHostJob(record, job, lease, pendingHostJob.phase)
 	}
 	status, reason := "completed", ""
 	if err != nil {
@@ -231,6 +232,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == ExportVM {
 		return s.runVMExport(ctx, job)
+	}
+	if job.Kind == VerifyBackup {
+		return s.runBackupVerification(ctx, job)
 	}
 	if job.Kind == DeleteISO {
 		return s.runDeleteISO(ctx, job)
@@ -355,6 +359,9 @@ func unknownResult(kind string) string {
 	if kind == ExportVM {
 		return "vm_export_unknown"
 	}
+	if kind == VerifyBackup {
+		return "backup_verify_unknown"
+	}
 	if kind == DownloadUpdate {
 		return "update_download_interrupted"
 	}
@@ -430,6 +437,9 @@ func failure(kind string, err error) (code string, retry bool) {
 	}
 	var input agent.VMError
 	if errors.As(err, &input) {
+		if kind == VerifyBackup && backup.VerificationFailure(input.Code) {
+			return input.Code, false
+		}
 		if kind == ImportVM && compute.ValidVMImportError(input.Code) {
 			return input.Code, false
 		}
@@ -440,6 +450,8 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		}
 		switch input.Code {
+		case "invalid_backup_verification", "backup_verify_conflict", "backup_verify_unavailable", "backup_verify_timeout":
+			return input.Code, false
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
 			"vm_firmware_unavailable",
 			"vm_capacity", "vm_disk_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",

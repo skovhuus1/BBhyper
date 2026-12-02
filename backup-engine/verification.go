@@ -1,0 +1,47 @@
+package backup
+
+import "time"
+
+type VerificationRequest struct {
+	RepositoryID   string `json:"repositoryId"`
+	PointID        string `json:"pointId"`
+	ManifestSHA256 string `json:"manifestSha256"`
+}
+
+func (input VerificationRequest) Valid() bool {
+	return ValidID(input.RepositoryID) && ValidID(input.PointID) && digestPattern.MatchString(input.ManifestSHA256)
+}
+
+type VerificationReceipt struct {
+	VerificationRequest
+	VerifiedAt time.Time `json:"verifiedAt"`
+	Files      int       `json:"files"`
+}
+
+type VerificationStatus struct {
+	State     string               `json:"state"`
+	Receipt   *VerificationReceipt `json:"receipt,omitempty"`
+	ErrorCode string               `json:"errorCode,omitempty"`
+}
+
+func (status VerificationStatus) Valid(input VerificationRequest) bool {
+	switch status.State {
+	case "pending":
+		return status.Receipt == nil && status.ErrorCode == ""
+	case "failed":
+		return status.Receipt == nil && VerificationFailure(status.ErrorCode)
+	case "completed":
+		return status.Receipt != nil && status.ErrorCode == "" && input.Valid() &&
+			status.Receipt.VerificationRequest == input && !status.Receipt.VerifiedAt.IsZero() &&
+			status.Receipt.Files >= 1 && status.Receipt.Files <= 34
+	}
+	return false
+}
+
+func VerificationFailure(code string) bool {
+	switch code {
+	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_verify_failed":
+		return true
+	}
+	return false
+}

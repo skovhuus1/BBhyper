@@ -218,6 +218,12 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_catalog_integrity": return t("Gendannelsespunktets metadata kunne ikke verificeres.", "The recovery metadata could not be verified.");
     case "backup_repository_unavailable": return t("Det registrerede backupmål er utilgængeligt.", "The registered backup repository is unavailable.");
     case "backup_catalog_unavailable": return t("Backupkataloget kunne ikke læses på værten.", "The backup catalog could not be read from its host.");
+    case "invalid_backup_verification": return t("Vælg et gyldigt gendannelsespunkt.", "Select a valid recovery point.");
+    case "backup_verify_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
+    case "backup_verify_unavailable": return t("Værten kan ikke starte backupkontrollen.", "The host cannot start backup verification.");
+    case "backup_verify_timeout": return t("Backupkontrollen overskred tidsgrænsen.", "Backup verification timed out.");
+    case "backup_verify_unknown": return t("Værten har endnu ikke bekræftet resultatet.", "The host has not confirmed the result.");
+    case "backup_verify_failed": return t("Værten kunne ikke verificere backupdata.", "The host could not verify the backup data.");
     case "vm_export_failed": return t("Værten kunne ikke oprette OVA-arkivet.", "The host could not create the OVA archive.");
     case "vm_export_unknown": return t("Værten har ikke bekræftet resultatet. Genoptag den samme eksport.", "The host has not confirmed the result. Resume the same export.");
     case "vm_export_resume_unavailable": return t("Eksporten afventer ikke genoptagelse.", "The export is not awaiting recovery.");

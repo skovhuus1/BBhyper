@@ -26,6 +26,7 @@ cp -a -- "$root/host-os/rootfs/." "$stage/"
 # archive readable by the updater on nodes that predate VM transfer services.
 rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-export@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-verify@.service" \
     "$stage/etc/tmpfiles.d/bbhyper-disk-import.conf"
 rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"
 for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do

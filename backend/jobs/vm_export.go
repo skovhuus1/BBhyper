@@ -49,7 +49,7 @@ func (s *Service) runVMExport(ctx context.Context, job Job) (compute.VMExportArt
 		if job.StartedAt != nil && time.Since(*job.StartedAt) > 12*time.Hour+2*time.Minute {
 			return compute.VMExportArtifact{}, agent.VMError{Code: "vm_export_unknown"}
 		}
-		return compute.VMExportArtifact{}, vmTransferPending{vmExportOnHost}
+		return compute.VMExportArtifact{}, hostJobPending{vmExportOnHost}
 	case "failed":
 		return compute.VMExportArtifact{}, agent.VMError{Code: status.ErrorCode}
 	default:

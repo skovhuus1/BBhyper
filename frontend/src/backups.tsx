@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { api } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { api, RequestError, type BackupVerificationJob } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
+import { stateText } from "./vms";
 
 type BackupHost = { id: string; name: string; datacenter: string };
 type Repository = { id: string; name: string; available: boolean; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
-type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; readable: boolean };
+type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; readable: boolean };
 type Report = {
   id: string;
   startedAt: string;
@@ -45,7 +46,7 @@ function Pagination({ offset, next, onOffset, t }: {
   </div>;
 }
 
-export default function Backups({ t, language }: { t: Translate; language: Language }) {
+export default function Backups({ t, language, csrf, canVerify }: { t: Translate; language: Language; csrf?: string; canVerify: boolean }) {
   const [revision, setRevision] = useState(0);
   const [hostId, setHostId] = useState("");
   const [repositoryId, setRepositoryId] = useState("");
@@ -120,7 +121,7 @@ export default function Backups({ t, language }: { t: Translate; language: Langu
             <th scope="row">{item.vmName || item.vmId || item.id}</th>
             <td>{item.createdAt ? time(item.createdAt) : "—"}</td><td>{size(item.virtualBytes)}</td>
             <td>{item.readable ?
-              <button className="secondary" aria-pressed={point?.id === item.id} onClick={() => { setPointId(item.id); setReportOffset(0); }}>{t("Se rapporter", "View reports")}</button> :
+                <button className="secondary" aria-pressed={point?.id === item.id} onClick={() => { setPointId(item.id); setReportOffset(0); }}>{t("Åbn punkt", "Open recovery point")}</button> :
               <span className="status" data-state="unavailable">{t("Manifest ulæseligt", "Unreadable manifest")}</span>}</td>
           </tr>)}</tbody>
         </table>
@@ -128,6 +129,8 @@ export default function Backups({ t, language }: { t: Translate; language: Langu
       {points?.data && <Pagination offset={pointOffset} next={points.data.nextOffset}
         onOffset={value => { setPointOffset(value); setPointId(""); setReportOffset(0); }} t={t} />}
     </section>}
+    {point?.manifestSha256 && <BackupVerification key={pointURL + "/" + point.id + "/" + point.manifestSha256}
+      path={pointURL + "/" + point.id + "/verifications"} digest={point.manifestSha256} date={date} csrf={csrf} canVerify={canVerify} t={t} />}
     {point && <section className="surface" aria-label={t("Gendannelsestest", "Recovery checks")}>
       <header className="section-heading"><h2>{t("Gendannelsestest", "Recovery checks")}</h2><span>{point.vmName || point.vmId || point.id}</span></header>
       {error(reports?.failure)}
@@ -150,4 +153,70 @@ export default function Backups({ t, language }: { t: Translate; language: Langu
       {reports?.data && <Pagination offset={reportOffset} next={reports.data.nextOffset} onOffset={setReportOffset} t={t} />}
     </section>}
   </>;
+}
+
+function BackupVerification({ path, digest, date, csrf, canVerify, t }: {
+  path: string; digest: string; date: Intl.DateTimeFormat; csrf?: string; canVerify: boolean; t: Translate;
+}) {
+  const [jobs, setJobs] = useState<BackupVerificationJob[]>();
+  const [failure, setFailure] = useState<unknown>(null);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const jobID = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let next: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const result = await api<BackupVerificationJob[]>(path);
+        if (active) { setJobs(result); setFailure(null); }
+      } catch (error) {
+        if (active) setFailure(error);
+      } finally {
+        if (active) next = setTimeout(read, 3000);
+      }
+    }
+    void read();
+    return () => { active = false; clearTimeout(next); };
+  }, [path]);
+
+  async function submit() {
+    if (busy) return;
+    setBusy(true);
+    setSubmitError(null);
+    const id = jobID.current ?? crypto.randomUUID();
+    jobID.current = id;
+    try {
+      const created = await api<BackupVerificationJob>(path, "POST", { id, manifestSha256: digest }, csrf);
+      jobID.current = null;
+      setJobs(previous => [created, ...(previous ?? []).filter(job => job.id !== created.id)].slice(0, 20));
+    } catch (error) {
+      if (error instanceof RequestError && error.status < 500) jobID.current = null;
+      setSubmitError(error);
+    } finally { setBusy(false); }
+  }
+
+  const running = jobs?.some(job => job.request.manifestSha256 === digest && ["queued", "running", "retrying"].includes(job.status));
+  return <section className="surface" aria-label={t("Integritetskontrol", "Integrity verification")}>
+    <header className="section-heading"><h2>{t("Integritetskontrol", "Integrity verification")}</h2>
+      {canVerify && <button className="secondary" type="button" disabled={busy || running || !jobs || failure !== null} onClick={submit}>
+        {t("Kontrollér backup", "Verify backup")}
+      </button>}
+    </header>
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {submitError !== null && <p className="error" role="alert">{errorText(submitError, t)}</p>}
+    {!jobs && failure === null && <p className="empty" role="status">{t("Henter kontroller…", "Loading verifications…")}</p>}
+    {jobs?.length === 0 && <p className="empty">{t("Ingen integritetskontroller registreret.", "No verifications recorded.")}</p>}
+    {!!jobs?.length && <div className="table-wrap"><table className="resource-table">
+      <thead><tr><th scope="col">{t("Tidspunkt", "Time")}</th><th scope="col">Status</th><th scope="col">{t("Resultat", "Result")}</th></tr></thead>
+      <tbody>{jobs.map(job => <tr key={job.id}>
+        <th scope="row"><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></th>
+        <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
+        <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
+          job.result ? `${job.result.files} ${t("filer verificeret", "files verified")}` :
+          job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </section>;
 }

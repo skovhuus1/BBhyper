@@ -14,6 +14,7 @@ import (
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/backend/secrets"
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
@@ -59,6 +60,7 @@ type Detail struct {
 }
 
 type Service struct {
+	verifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	copyPeerISO        PeerISOCopy
 	deleteISO          DeleteISOOperation
 	db                 *pgxpool.Pool
@@ -86,6 +88,7 @@ type Service struct {
 }
 
 type NativeWorkerOperations struct {
+	VerifyBackup      func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	ImportVM          func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM          func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
 	CopyPeerISO       PeerISOCopy
@@ -115,6 +118,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	s := &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
 		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, applyPortGroup: applyPortGroup}
 	if len(native) > 0 {
+		s.verifyBackup = native[0].VerifyBackup
 		s.importVM = native[0].ImportVM
 		s.exportVM = native[0].ExportVM
 		s.applyVXLAN, s.inspectVXLAN = native[0].VXLAN.Apply, native[0].VXLAN.Inspect

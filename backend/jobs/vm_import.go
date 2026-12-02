@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	ImportVM       = "vm.import"
-	vmImportOnHost = "vm_import_on_host"
+	ImportVM         = "vm.import"
+	vmImportOnHost   = "vm_import_on_host"
+	vmImportTransfer = "vm_import_transfer"
 )
 
 var ErrVMImportExportPermission = errors.New("managed export import requires export permission")
@@ -32,11 +33,16 @@ func (s *Service) VMImportExport(ctx context.Context, actor auth.User, host, id 
 
 func readVMImportExport(ctx context.Context, query rowQueryer, organization, host, id string) (compute.VMImportExport, error) {
 	var result []byte
+	var sourceHost string
 	var available bool
-	err := query.QueryRow(ctx, `SELECT j.result, h.status='reachable' AND h.capabilities @> '{"vmExportImport":true}'
-		FROM jobs j JOIN host_connections h ON h.id=j.host_id AND h.organization_id=j.organization_id
-		WHERE j.id=$1 AND j.organization_id=$2 AND j.host_id=$3 AND j.kind=$4 AND j.status='completed'`,
-		id, organization, host, ExportVM).Scan(&result, &available)
+	err := query.QueryRow(ctx, `SELECT j.result, j.host_id::text, src.status='reachable' AND dst.status='reachable'
+		AND src.capabilities @> '{"vmExportImport":true}'
+		AND (j.host_id=dst.id OR dst.capabilities @> '{"vmImportTransfer":true}')
+		FROM jobs j
+		JOIN host_connections src ON src.id=j.host_id AND src.organization_id=j.organization_id
+		JOIN host_connections dst ON dst.id=$3 AND dst.organization_id=j.organization_id
+		WHERE j.id=$1 AND j.organization_id=$2 AND j.kind=$4 AND j.status='completed'`,
+		id, organization, host, ExportVM).Scan(&result, &sourceHost, &available)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return compute.VMImportExport{}, agent.VMError{Code: "vm_import_source"}
 	}
@@ -47,6 +53,9 @@ func readVMImportExport(ctx context.Context, query rowQueryer, organization, hos
 		return compute.VMImportExport{}, agent.VMError{Code: "vm_import_unavailable"}
 	}
 	source := compute.VMImportExport{ID: id}
+	if sourceHost != host {
+		source.HostID = sourceHost
+	}
 	if json.Unmarshal(result, &source.Artifact) != nil || !source.Valid() {
 		return compute.VMImportExport{}, agent.VMError{Code: "vm_import_source"}
 	}
@@ -125,9 +134,12 @@ func (s *Service) runVMImport(ctx context.Context, job Job) (compute.VMImportSta
 		return compute.VMImportStatus{}, agent.ErrProtocol
 	}
 	switch status.State {
-	case "pending":
+	case "pending", "transferring":
 		if job.StartedAt != nil && time.Since(*job.StartedAt) > 12*time.Hour+2*time.Minute {
 			return compute.VMImportStatus{}, agent.VMError{Code: "vm_import_unknown"}
+		}
+		if status.State == "transferring" {
+			return compute.VMImportStatus{}, vmTransferPending{vmImportTransfer}
 		}
 		return compute.VMImportStatus{}, vmTransferPending{vmImportOnHost}
 	case "failed":

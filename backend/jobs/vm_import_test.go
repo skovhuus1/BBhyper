@@ -86,7 +86,48 @@ func TestVMImportExportQueue(t *testing.T) {
 		t.Fatalf("import without export permission: %v", err)
 	}
 	_, err = service.SubmitVMImport(ctx, actor, otherHost, id, spec)
-	wantCode(err, "vm_import_source")
+	wantCode(err, "vm_import_unavailable")
+	t.Run("transfer binds the completed export host", func(t *testing.T) {
+		foreignHost := newHost(other)
+		_, err := service.VMImportExport(ctx, actor, foreignHost, export.ID)
+		wantCode(err, "vm_import_source")
+		_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmImportTransfer":true}' WHERE id=$1`, otherHost)
+		must(err)
+		source, err := service.VMImportExport(ctx, actor, otherHost, export.ID)
+		want := export
+		want.HostID = host
+		if err != nil || source != want {
+			t.Fatalf("cross-host preview identified the wrong source: %+v, %v", source, err)
+		}
+		remote := spec
+		remote.Source.Export = source
+		importID := compute.NewID()
+		if _, err := service.SubmitVMImport(ctx, creator, otherHost, importID, remote); !errors.Is(err, ErrVMImportExportPermission) {
+			t.Fatalf("cross-host import without export permission: %v", err)
+		}
+		remote.Source.Export.HostID = otherHost
+		_, err = service.SubmitVMImport(ctx, actor, otherHost, importID, remote)
+		wantCode(err, "vm_import_changed")
+		remote.Source.Export = source
+		if queued, err := service.SubmitVMImport(ctx, actor, otherHost, importID, remote); err != nil ||
+			queued.Status != "queued" || queued.HostID != otherHost {
+			t.Fatalf("cross-host import did not queue: %+v, %v", queued, err)
+		}
+		service.importVM = func(_ context.Context, organization, destination, jobID string, request compute.VMImportSpec) (compute.VMImportStatus, error) {
+			if organization != org || destination != otherHost || jobID != importID || request.Source.Export != source {
+				t.Fatal("management sent the job to a different source or destination")
+			}
+			return compute.VMImportStatus{State: "transferring"}, nil
+		}
+		claimed, lease, err := service.claim(ctx, ImportVM)
+		must(err)
+		must(service.execute(ctx, claimed, lease))
+		detail, err := service.Get(ctx, org, importID)
+		must(err)
+		if detail.Status != "queued" || detail.Phase != vmImportTransfer {
+			t.Fatalf("unexpected archive transfer phase: %+v", detail)
+		}
+	})
 	forged := spec
 	forged.Source.Export.Artifact.Bytes++
 	_, err = service.SubmitVMImport(ctx, actor, host, id, forged)

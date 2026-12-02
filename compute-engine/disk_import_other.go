@@ -7,6 +7,16 @@ import (
 	"errors"
 )
 
+func VMImportTransferReady() bool { return false }
+
+func VMImportArchiveOffset(string) (int64, error) {
+	return 0, ErrImportUnavailable
+}
+
+func AppendVMImportArchive(context.Context, string, int64, []byte) (int64, error) {
+	return 0, ErrImportUnavailable
+}
+
 func ConvertDisk(context.Context, string, string, string) (DiskConversion, error) {
 	return DiskConversion{}, errors.New("virtual disk conversion requires a Linux host")
 }

@@ -25,7 +25,7 @@ func (l Linux) ExportVM(ctx context.Context, id string, input compute.VMExportSp
 func exportArchiveHandler(agentID string, open func(string) (*os.File, compute.VMExportArtifact, error)) http.HandlerFunc {
 	slot := make(chan struct{}, 2)
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+		if !verifiedControllerTLS(r) {
 			writeVM(w, http.StatusForbidden, VMError{"vm_export_unavailable"})
 			return
 		}

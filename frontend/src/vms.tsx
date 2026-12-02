@@ -49,7 +49,11 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ id: string; path: string; request: VMRequest | VMImportRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
-  const diskImportAvailable = exportSource ? host?.capabilities.vmExportImport : host?.capabilities.vmDiskImport;
+  const exportHost = hosts.find(item => item.id === exportSource?.hostID);
+  const destinations = exportSource ? hosts.filter(item => item.id === exportSource.hostID ?
+    item.capabilities.vmExportImport : item.capabilities.vmImportTransfer) : hosts;
+  const diskImportAvailable = exportSource ?
+    exportHost?.capabilities.vmExportImport && destinations.some(item => item.id === hostID) : host?.capabilities.vmDiskImport;
   const canCheckDisk = Boolean(diskImportAvailable && (exportSource || diskName.trim()) && csrf);
   const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...uploaded]));
   const portGroups = host?.capabilities.portGroups ?? [];
@@ -241,11 +245,14 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   return <section className="surface" aria-labelledby="create-vm-heading">
     <header className="section-heading"><h2 id="create-vm-heading">{exportSource ?
       t("Importér OVA som ny VM", "Import OVA as a new VM") : t("Opret virtuel maskine", "Create virtual machine")}</h2></header>
-    {!hosts.length && <p className="empty">{t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
+    {!destinations.length && <p className="empty">{t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
+    {exportSource && !exportHost?.capabilities.vmExportImport && <p className="empty">
+      {t("Eksportværten er utilgængelig.", "The export host is unavailable.")}</p>}
     {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
     <form onSubmit={submit}>
       <fieldset className="fields vm-fields" disabled={saving || checkingDisk || pending.current !== null}>
-        <label>{t("Vært", "Host")}<select name="host" required value={hostID} disabled={upload || Boolean(exportSource)} onChange={event => {
+        <label>{exportSource ? t("Destinationsvært", "Destination host") : t("Vært", "Host")}
+          <select name="host" required value={hostID} disabled={upload} onChange={event => {
           setHostID(event.target.value);
           setBrowse(false);
           setUploaded([]);
@@ -255,13 +262,13 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
           setGuestFirmware({});
           firmwareEdited.current = false;
           diskBusEdited.current = false;
-          setImporting(false);
+          setImporting(Boolean(exportSource));
           setDiskName("");
           setDiskSource(undefined);
           setDiskBus("sata");
         }}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
-          {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
+          {destinations.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
         </select></label>
         <label>{t("VM-navn", "VM name")}<input name="name" required maxLength={160} value={vmName} onChange={event => {
           nameEdited.current = true;
@@ -292,6 +299,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
           </select></label>
           {exportSource ? <p className="field-note full">{t("Kildearkiv", "Source archive")}{" "}
             <code>BBHyper-{exportSource.exportID}.ova</code>
+            {exportHost && <> · {exportHost.name}</>}
           </p> : <>
             <label className="full">{host?.capabilities.vmPackageImport ? t("Diskfil eller VM-eksport", "Disk file or VM export") :
               t("Diskfil på værten", "Disk file on host")}
@@ -532,6 +540,7 @@ const states: Record<string, [string, string]> = {
   vxlan_rollback: ["Tilbagefører første vært", "Rolling back first host"],
   vxlan_verify: ["Kontrollerer begge værter", "Checking both hosts"],
   container_on_host: ["Udføres på værten", "Running on host"],
+  vm_import_transfer: ["Overfører VM-arkiv", "Transferring VM archive"],
   vm_import_on_host: ["Importeres på værten", "Importing on host"],
   vm_export_on_host: ["Eksporteres på værten", "Exporting on host"],
   removed: ["Slettet", "Deleted"],
@@ -721,6 +730,10 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         {detail.kind === "vm.import" && <>
           <dl className="properties">
             <dt>{t("Kildedisk", "Source disk")}</dt><dd className="digest">{detail.request.source.name}</dd>
+            {detail.request.source.export?.hostId && <>
+              <dt>{t("Eksportvært", "Export host")}</dt>
+              <dd>{hosts.find(host => host.id === detail.request.source.export?.hostId)?.name ?? detail.request.source.export.hostId}</dd>
+            </>}
             <dt>{t("Virtuel kapacitet", "Virtual capacity")}</dt>
             <dd>{(detail.result?.virtualBytes ?? detail.request.source.virtualBytes).toLocaleString(language === "da" ? "da-DK" : "en-GB")} {t("byte", "bytes")}</dd>
             <dt>{t("Diskcontroller", "Disk controller")}</dt><dd>{detail.request.diskBus === "sata" ? "SATA" : "VirtIO"}</dd>

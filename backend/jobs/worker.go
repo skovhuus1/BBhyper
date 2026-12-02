@@ -131,7 +131,8 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		if err != nil {
 			return err
 		}
-		if job.InstallationDeadline == nil && job.Phase != containerOnHost && job.Phase != vmImportOnHost && job.Phase != vmExportOnHost {
+		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
+			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -460,6 +461,8 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown":
 			return input.Code, true
+		case "vm_import_origin_unavailable":
+			return input.Code, kind == ImportVM
 		case "vxlan_apply_unconfirmed", "vxlan_rollback_unconfirmed":
 			return input.Code, true
 		case "invalid_vxlan", "vxlan_change_rejected", "vxlan_rolled_back":

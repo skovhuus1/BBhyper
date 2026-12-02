@@ -145,8 +145,16 @@ func (p *ISOPeer) Handler(controller http.Handler) http.Handler {
 			http.Error(w, "Management client certificate required", http.StatusForbidden)
 			return
 		}
-		controller.ServeHTTP(w, r)
+		controller.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), controllerTLSKey{}, true)))
 	})
+}
+
+type controllerTLSKey struct{}
+
+func verifiedControllerTLS(r *http.Request) bool {
+	// Peer TLS uses a custom verifier, so it authenticates the controller
+	// without populating the standard library's VerifiedChains field.
+	return r.TLS != nil && (len(r.TLS.VerifiedChains) > 0 || r.Context().Value(controllerTLSKey{}) == true)
 }
 
 func (p *ISOPeer) prepare(ctx context.Context, id string, input ISOOfferRequest) (ISOOffer, error) {

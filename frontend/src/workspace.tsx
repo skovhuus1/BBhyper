@@ -468,7 +468,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             canSetVMDiskLimits={canSetVMDiskLimits} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
-              chooseScope({kind: "host", id: hostID});
+              chooseScope(all);
               setShowVM({hostID, exportID});
             } : undefined} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}

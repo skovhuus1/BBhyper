@@ -202,6 +202,8 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_import_format": return t("Vælg et understøttet diskimage eller en OVF- eller OVA-eksport.", "Choose a supported disk image or an OVF or OVA export.");
     case "vm_import_package": return t("Kontrollér, at eksporten har én VM, én systemdisk og alle refererede filer.", "Check that the export has one VM, one system disk, and all referenced files.");
     case "vm_import_checksum": return t("Data i eksporten stemmer ikke med den angivne checksum.", "Data in the export does not match its expected checksum.");
+    case "vm_import_origin_unavailable": return t("Eksportarkivet er utilgængeligt på kilden. Importen kan genoptages, når arkivet er tilgængeligt igen.",
+      "The export archive is unavailable at the source. Import can resume when the archive is available again.");
     case "vm_import_conflict": return t("Opgavens id tilhører en anden VM eller import.", "The job identifier belongs to another VM or import.");
     case "vm_import_failed": return t("Værten meldte en fejl under VM-importen.", "The host reported a VM import failure.");
     case "invalid_vm_export": return t("Kontrollér VM’ens konfiguration før eksport.", "Check the VM configuration before exporting.");

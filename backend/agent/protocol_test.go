@@ -154,6 +154,11 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 
 func startTestAgent(t *testing.T, handler http.Handler) (*httptest.Server, string, *tls.Certificate) {
 	t.Helper()
+	return startTestAgentTLS(t, handler, false)
+}
+
+func startTestAgentTLS(t *testing.T, handler http.Handler, peerTLS bool) (*httptest.Server, string, *tls.Certificate) {
+	t.Helper()
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +177,14 @@ func startTestAgent(t *testing.T, handler http.Handler) (*httptest.Server, strin
 	server.TLS, err = ServerTLS(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if peerTLS {
+		peer, err := NewISOPeer(server.TLS.ClientCAs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server.TLS = peer.TLS(server.TLS)
+		server.Config.Handler = peer.Handler(handler)
 	}
 	server.StartTLS()
 	t.Cleanup(server.Close)

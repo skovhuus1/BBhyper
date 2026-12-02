@@ -48,7 +48,7 @@ func NewUpdateReceiver(cache, installed, channel string, keys []ed25519.PublicKe
 
 func authorizeNodeUpdate(w http.ResponseWriter, r *http.Request, agentID string) bool {
 	switch {
-	case r.TLS == nil || len(r.TLS.VerifiedChains) == 0:
+	case !verifiedControllerTLS(r):
 		writeVM(w, http.StatusForbidden, VMError{"update_mtls_required"})
 	case r.Header.Get("X-BBHyper-Agent-ID") != agentID || len(r.Header.Values("X-BBHyper-Agent-ID")) != 1:
 		writeVM(w, http.StatusConflict, VMError{"host_identity"})

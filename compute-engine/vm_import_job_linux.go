@@ -73,7 +73,7 @@ func PreviewDiskImport(ctx context.Context, name string) (DiskImportSource, erro
 }
 
 func PreviewVMImportExport(ctx context.Context, source VMImportExport) (DiskImportSource, error) {
-	if !source.Valid() {
+	if !source.Valid() || source.HostID != "" {
 		return DiskImportSource{}, ErrImportFormat
 	}
 	if !VMImportReady() || !VMExportReady() {
@@ -118,8 +118,13 @@ func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImpo
 		}
 		err = readPrivateJobRecord(importJobs, id+".result", &status)
 		if err == nil {
-			if !status.Valid(id, spec.Source) || status.State == "pending" {
+			if !status.Valid(id, spec.Source) || (status.State != "completed" && status.State != "failed") {
 				return ErrImportConflict
+			}
+			if spec.Source.Export.HostID != "" {
+				if err := removeReceivedVMImport(ctx, id); err != nil {
+					fmt.Fprintln(os.Stderr, "clean up received VM archive:", err)
+				}
 			}
 			return nil
 		}
@@ -128,6 +133,18 @@ func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImpo
 		}
 		if !VMImportReady() {
 			return ErrImportUnavailable
+		}
+		if export := spec.Source.Export; export.HostID != "" {
+			offset, err := archiveOffset(id, export.Artifact.Bytes)
+			if err != nil {
+				return err
+			}
+			if offset != export.Artifact.Bytes {
+				if !VMImportTransferReady() {
+					return ErrImportUnavailable
+				}
+				return ErrImportTransfer
+			}
 		}
 		cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", "--no-block", "start", importJobUnit+id+".service")
 		if output, err := cmd.CombinedOutput(); err != nil {
@@ -152,7 +169,7 @@ func RunVMImportJob(ctx context.Context, id string) error {
 	}
 	var status VMImportStatus
 	if err := readPrivateJobRecord(importJobs, id+".result", &status); err == nil {
-		if !status.Valid(id, spec.Source) || status.State == "pending" {
+		if !status.Valid(id, spec.Source) || (status.State != "completed" && status.State != "failed") {
 			return ErrImportConflict
 		}
 		return nil
@@ -164,11 +181,13 @@ func RunVMImportJob(ctx context.Context, id string) error {
 		status = VMImportStatus{State: "failed", ErrorCode: "vm_firmware_unavailable"}
 		return writePrivateJobRecord(importJobs, id+".result", status)
 	}
-	dir := DiskImportInbox
-	if spec.Source.Export != (VMImportExport{}) {
-		dir = VMExportDirectory
+	path := filepath.Join(DiskImportInbox, spec.Source.Name)
+	if spec.Source.Export.HostID != "" {
+		path = filepath.Join(vmImportArchives, id, "archive.ova")
+	} else if spec.Source.Export != (VMImportExport{}) {
+		path = filepath.Join(VMExportDirectory, spec.Source.Name)
 	}
-	origin := diskImportOrigin{Path: filepath.Join(dir, spec.Source.Name), Format: DiskImportSourceFormat(spec.Source.Name),
+	origin := diskImportOrigin{Path: path, Format: DiskImportSourceFormat(spec.Source.Name),
 		Revision: spec.Source.Revision, VirtualBytes: spec.Source.VirtualBytes, Export: spec.Source.Export}
 	guest, err := importVMFromDisk(ctx, vm, origin, DefinitionsDir, "/var/lib", network.GroupsDir)
 	if ctx.Err() != nil {
@@ -199,6 +218,8 @@ func VMImportErrorCode(err error) string {
 		return "vm_import_package"
 	case errors.Is(err, ErrImportChecksum):
 		return "vm_import_checksum"
+	case errors.Is(err, ErrImportTransfer):
+		return "vm_import_transfer_required"
 	case errors.Is(err, ErrImportConflict), errors.Is(err, ErrVMRetired), errors.Is(err, ErrVMStateLayout):
 		return "vm_import_conflict"
 	case errors.Is(err, ErrDiskCapacity), errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
@@ -232,6 +253,10 @@ func readPrivateJobRecord(dir, name string, value any) error {
 }
 
 func writePrivateJobRecord(dir, name string, value any) error {
+	return savePrivateJobRecord(dir, name, value, false)
+}
+
+func savePrivateJobRecord(dir, name string, value any, replace bool) error {
 	temp, err := os.CreateTemp(dir, ".record-")
 	if err != nil {
 		return err
@@ -247,7 +272,11 @@ func writePrivateJobRecord(dir, name string, value any) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	if err := os.Link(temp.Name(), filepath.Join(dir, name)); err != nil {
+	publish := os.Link
+	if replace {
+		publish = os.Rename
+	}
+	if err := publish(temp.Name(), filepath.Join(dir, name)); err != nil {
 		return err
 	}
 	return SyncDefinitions(dir)

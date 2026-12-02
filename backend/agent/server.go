@@ -103,12 +103,13 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.PreviewDiskImport != nil {
 		mux.HandleFunc("PUT /v1/disk-imports/{id}/preview", operationHandler(agentID, make(chan struct{}, 2), "invalid_vm_import",
 			operations.PreviewDiskImport, func(id string, input DiskImportQuery) bool {
-				return id == agentID && input.Export.MatchesName(input.Name)
+				return id == agentID && input.Export.HostID == "" && input.Export.MatchesName(input.Name)
 			}))
 	}
 	if operations.ImportVM != nil {
 		mux.HandleFunc("PUT /v1/disk-imports/{id}", operationHandler(agentID, make(chan struct{}, 1), "invalid_vm_import",
 			operations.ImportVM, func(id string, input compute.VMImportSpec) bool { return input.Valid(id) }))
+		registerVMImportArchives(mux, agentID)
 	}
 	if operations.ExportVM != nil {
 		mux.HandleFunc("PUT /v1/vm-exports/{id}", operationHandler(agentID, make(chan struct{}, 1), "invalid_vm_export",

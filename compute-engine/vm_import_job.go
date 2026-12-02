@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	DiskImportInbox = "/var/lib/bbhyper/content/disk-import"
-	importJobUnit   = "bbhyper-vm-import@"
+	DiskImportInbox    = "/var/lib/bbhyper/content/disk-import"
+	importJobUnit      = "bbhyper-vm-import@"
+	VMImportChunkBytes = 8 << 20
 )
 
 var (
@@ -20,6 +21,7 @@ var (
 	ErrImportConflict    = errors.New("the import identifier is already in use")
 	ErrImportPackage     = errors.New("the export package is invalid or unsupported")
 	ErrImportChecksum    = errors.New("an export file does not match the manifest")
+	ErrImportTransfer    = errors.New("the VM export archive needs to be transferred")
 )
 
 type DiskImportSource struct {
@@ -33,10 +35,15 @@ type DiskImportSource struct {
 type VMImportExport struct {
 	ID       string           `json:"id"`
 	Artifact VMExportArtifact `json:"artifact"`
+	HostID   string           `json:"hostId,omitempty"`
 }
 
 func (source VMImportExport) Valid() bool {
-	return ValidID(source.ID) && source.Artifact.Valid()
+	return ValidID(source.ID) && source.Artifact.Valid() && (source.HostID == "" || ValidID(source.HostID))
+}
+
+func ValidVMImportOffset(offset, size int64) bool {
+	return offset >= 0 && offset <= size && (offset == size || offset%VMImportChunkBytes == 0)
 }
 
 func (source VMImportExport) MatchesName(name string) bool {
@@ -126,6 +133,8 @@ func (status VMImportStatus) Valid(id string, source DiskImportSource) bool {
 	switch status.State {
 	case "pending":
 		return status.VMID == "" && status.VirtualBytes == 0 && status.ErrorCode == ""
+	case "transferring":
+		return source.Export.HostID != "" && status.VMID == "" && status.VirtualBytes == 0 && status.ErrorCode == ""
 	case "completed":
 		return status.VMID == id && status.VirtualBytes == source.VirtualBytes && status.ErrorCode == ""
 	case "failed":

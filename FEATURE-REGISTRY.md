@@ -166,7 +166,7 @@ UEFI, Secure Boot, EFI-diske og virtuel TPM.
 Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 - Implementering — In development
-- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM, én selvstændig systemdisk og højst ét netværkskort. Færdige BBHyper-eksportjobs kan importeres på samme vært. Flere diske, snapshotkæder og direkte kilde-API’er afventer.
+- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM, én selvstændig systemdisk og højst ét netværkskort. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. Flere diske, snapshotkæder og direkte kilde-API’er afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
 - Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
 - Rolle — Infrastructure Operator
@@ -179,6 +179,7 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 - Verifikationsbevis — Chrome forhåndsviste OVA med foreslået navn, CPU, RAM, UEFI, Secure Boot og kildens netværksnavn. Manuelle ændringer blev bevaret efter ny kontrol, og resultatet blev hentet efter en genstart af jobarbejderen.
 - Verifikationsbevis — En disponibel Debian 13-node importerede et eksisterende eksportjob via mTLS og systemd. QEMU sammenlignede den nye disk med kilden. PGlite-prøven af jobkøen afviste en anden organisation eller vært, manglende eksportrettighed, uoverensstemmende kvittering og en ældre værtskapabilitet.
 - Verifikationsbevis — Debian 13 importerede en Zstandard-komprimeret XVA-testgæst gennem systemd. QEMU matchede hele disken og modtog bootmarkøren via serieporten. En ændret kildefil blev afvist, og den færdige opgave kunne genafsendes. En forhåndsvisning læste desuden metadata fra Vates’ offentlige XOA-arkiv.
+- Verifikationsbevis — To mTLS-agenter på en disponibel Debian 13-node genoptog en OVA-overførsel efter genstart af modtagerserveren. Modtageren afviste den ufuldstændige blok, og SHA-256-kontrollen afviste ændrede arkivdata. Med kildeserveren frakoblet importerede systemd det færdige arkiv, QEMU matchede destinationsdisken, og agenten ryddede den midlertidige kopi. Managements range-test afviste forkert byteinterval.
 
 **Acceptkriterier**
 

@@ -27,6 +27,7 @@ func (s *Server) previewVMImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := agent.DiskImportQuery{Name: input.Name}
+	previewHost := host
 	if input.ExportID != "" {
 		source, err := s.jobs.VMImportExport(r.Context(), user, host, input.ExportID)
 		if err != nil {
@@ -34,14 +35,21 @@ func (s *Server) previewVMImport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		query.Name, query.Export = source.ID+".ova", source
+		if source.HostID != "" {
+			previewHost = source.HostID
+			query.Export.HostID = ""
+		}
 	} else if compute.DiskImportSourceFormat(input.Name) == "" {
 		replyVMImportError(w, jobs.ErrInvalid)
 		return
 	}
-	source, err := s.inventory.PreviewDiskImport(r.Context(), user, host, query)
+	source, err := s.inventory.PreviewDiskImport(r.Context(), user, previewHost, query)
 	if err != nil {
 		replyVMImportError(w, err)
 		return
+	}
+	if previewHost != host {
+		source.Export.HostID = previewHost
 	}
 	writeJSON(w, http.StatusOK, source)
 }

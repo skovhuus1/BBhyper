@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Et færdigt OVA-job kan bruges til at oprette en VM på en anden BBHyper-vært. Overførslen genoptages fra den senest gemte blok, og destinationsværten kontrollerer arkivets SHA-256 før import.
+- Værtsagentens OVA-download og opdateringsmodtagelse accepterer controllerens certifikat gennem samme mTLS-kontrol som de øvrige managementkald.
 - VM-guiden kan importere XVA-eksporter fra XCP-ng med én HVM-gæst, én systemdisk og højst ét virtuelt netkort. Værten læser også gzip- og Zstandard-komprimerede arkiver og kontrollerer diskblokkenes checksums.
 - Et færdigt OVA-eksportjob kan åbne VM-guiden og bruges direkte til at oprette en ny VM på samme vært.
 - Versionsbundne udviklingsbuilds afprøver opdateringspakken med updateren fra `0.1.0-dev.83` og kontrollerer den foreslåede versionsændring.

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,7 +32,8 @@ func TestNativeVMExportJob(t *testing.T) {
 	defer cancel()
 	inputDisk := filepath.Join(t.TempDir(), "first.raw")
 	data := make([]byte, 12<<20)
-	copy(data[512:], "verified web export source")
+	random := rand.NewChaCha8([32]byte{41})
+	_, _ = random.Read(data[512:])
 	if err := os.WriteFile(inputDisk, data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +51,7 @@ func TestNativeVMExportJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, trust, identity := startTestAgent(t, handler)
+	server, trust, identity := startTestAgentTLS(t, handler, true)
 	client, err := NewClient(server.URL, token, trust, identity)
 	if err != nil {
 		t.Fatal(err)
@@ -152,6 +154,112 @@ func TestNativeVMExportJob(t *testing.T) {
 		}
 		if after := read(request, http.StatusPartialContent); !bytes.Equal(after, body[128:256]) {
 			t.Fatal("source export changed after import")
+		}
+	})
+
+	t.Run("resume archive transfer to another agent", func(t *testing.T) {
+		if !compute.VMImportTransferReady() {
+			t.Fatal("requires the VM import unit and writable content storage")
+		}
+		if int64(len(body)) <= compute.VMImportChunkBytes {
+			t.Fatal("the test archive must span several chunks")
+		}
+		destination := Linux{AgentID: compute.NewID()}
+		handler, err := Handler(token, destination.AgentID, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{ImportVM: destination.ImportVM})
+		if err != nil {
+			t.Fatal(err)
+		}
+		connect := func() (*httptest.Server, *Client) {
+			t.Helper()
+			server, trust, identity := startTestAgentTLS(t, handler, true)
+			client, err := NewClient(server.URL, token, trust, identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.Close)
+			return server, client
+		}
+		node, remote := connect()
+		source, err := client.PreviewDiskImport(ctx, provider.AgentID,
+			DiskImportQuery{Name: id + ".ova", Export: compute.VMImportExport{ID: id, Artifact: status.Artifact}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.Export.HostID = provider.AgentID
+		restore := compute.VMImportSpec{Name: "Transferred VM", VCPUs: 1, MemoryMiB: 384, DiskBus: vm.DiskBus, Source: source}
+		restoreID := compute.NewID()
+		if _, err := remote.ImportVM(ctx, destination.AgentID, restoreID, restore); !errors.As(err, &failure) || failure.Code != VMImportTransferRequired {
+			t.Fatalf("remote import did not wait for the transfer: %v", err)
+		}
+		chunk := func(offset, length int64) []byte {
+			t.Helper()
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/export.ova", nil)
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
+			return read(req, http.StatusPartialContent)
+		}
+		const first = compute.VMImportChunkBytes
+		if err := remote.AppendVMImportArchive(ctx, destination.AgentID, restoreID, 0, first, bytes.NewReader(chunk(0, first))); err != nil {
+			t.Fatal(err)
+		}
+		node.Close()
+		_, remote = connect()
+		offset, err := remote.VMImportArchiveOffset(ctx, destination.AgentID, restoreID, status.Artifact.Bytes)
+		if err != nil || offset != first {
+			t.Fatalf("checkpoint after agent restart: %d, %v", offset, err)
+		}
+		left := status.Artifact.Bytes - offset
+		tail := chunk(offset, left)
+		if err := remote.AppendVMImportArchive(ctx, destination.AgentID, restoreID, offset, left, bytes.NewReader(tail[:16])); err == nil {
+			t.Fatal("a truncated upload was accepted")
+		}
+		if saved, err := remote.VMImportArchiveOffset(ctx, destination.AgentID, restoreID, status.Artifact.Bytes); err != nil || saved != offset {
+			t.Fatalf("a truncated upload advanced the checkpoint: %d, %v", saved, err)
+		}
+		if err := remote.AppendVMImportArchive(ctx, destination.AgentID, restoreID, offset, left, bytes.NewReader(tail)); err != nil {
+			t.Fatal(err)
+		}
+		server.Close()
+		result := finishNativeImport(t, ctx, remote, destination.AgentID, restoreID, restore)
+		if result.State != "completed" || result.VMID != restoreID {
+			t.Fatalf("transferred import: %+v", result)
+		}
+		target := filepath.Join("/var/lib/private", "bbhyper-guest-"+restoreID, "disk.qcow2")
+		if output, err := exec.CommandContext(ctx, "/usr/bin/qemu-img", "compare", "-f", "raw", "-F", "qcow2", inputDisk, target).CombinedOutput(); err != nil {
+			t.Fatalf("transferred disk differs from source: %v: %s", err, output)
+		}
+		if again, err := remote.ImportVM(ctx, destination.AgentID, restoreID, restore); err != nil || again != result {
+			t.Fatalf("replayed import: %+v, %v", again, err)
+		}
+		stage := filepath.Join(compute.MediaDir, ".vm-import", restoreID)
+		if _, err := os.Lstat(stage); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("completed import left its staged archive: %v", err)
+		}
+		file, receipt, err := compute.OpenVMExport(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file.Close()
+		if receipt != status.Artifact {
+			t.Fatal("the source archive changed after transfer")
+		}
+
+		corruptID := compute.NewID()
+		if _, err := remote.ImportVM(ctx, destination.AgentID, corruptID, restore); !errors.As(err, &failure) || failure.Code != VMImportTransferRequired {
+			t.Fatalf("the second import did not wait for transfer: %v", err)
+		}
+		altered := bytes.Clone(body[:first])
+		altered[0] ^= 0xff
+		if err := remote.AppendVMImportArchive(ctx, destination.AgentID, corruptID, 0, first, bytes.NewReader(altered)); err != nil {
+			t.Fatal(err)
+		}
+		if err := remote.AppendVMImportArchive(ctx, destination.AgentID, corruptID, first, left, bytes.NewReader(tail)); err != nil {
+			t.Fatal(err)
+		}
+		if failed := finishNativeImport(t, ctx, remote, destination.AgentID, corruptID, restore); failed.ErrorCode != "vm_import_checksum" {
+			t.Fatalf("the changed archive was accepted: %+v", failed)
+		}
+		if _, err := compute.Load(compute.DefinitionsDir, corruptID); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a changed archive published a VM: %v", err)
 		}
 	})
 }

@@ -457,7 +457,9 @@ På værtskonsollen kan du bruge `bbhyper-compute import-vm --format xva` sammen
 
 Webpanelets eksport og hentning kræver `vms.export`. Værten gemmer arkiverne med adgang for root i `/var/lib/bbhyper/vm-exports`, med opgave-id som filnavn. Downloadlinket afhænger af, at arkivet stadig findes hos værten.
 
-Fra et færdigt eksportjob kan du vælge **Importér som ny VM** og derefter **Kontrollér arkiv**. Guiden vælger eksportværten og foreslår VM-indstillingerne fra arkivet. Vælg navn og lokal portgruppe, og klik på **Importér VM**. Værten kontrollerer eksportkvitteringen og opretter en selvstændig systemdisk til den nye VM. Direkte import kræver `vms.create`, `vms.export` og en vært, der viser importhandlingen i jobdetaljen.
+Fra et færdigt eksportjob kan du vælge **Importér som ny VM**. Vælg eksportværten eller en kompatibel destinationsvært, og klik på **Kontrollér arkiv**. Gennemgå de foreslåede VM-indstillinger, vælg en portgruppe på destinationen, og klik på **Importér VM**. Handlingen kræver `vms.create` og `vms.export`.
+
+Ved valg af en anden vært viser jobdetaljen **Overfører VM-arkiv**, inden importen begynder. Management videresender arkivet mellem værterne over mTLS. Destinationen har brug for plads til både den midlertidige OVA og den nye QCOW2-disk. Værten kontrollerer hele arkivets SHA-256 og frigiver den midlertidige kopi, når den har registreret importens resultat. Ved et afbrudt job gemmes fremskridtet, så **Genoptag VM-import** kan fortsætte fra sidste gemte blok, når jobstatus kræver manuel genoptagelse. Den nye VM oprettes stoppet, og eksportarkivet bevares på kilden.
 
 På værtskonsollen kan du køre eksporten som root. Sæt `vm_id` til VM’ens id fra listen, og vælg et nyt filnavn i en eksisterende mappe på et lokalt filsystem, eksempelvis ext4. BBHyper bruger midlertidigt plads til både den konverterede disk og OVA-arkivet.
 

@@ -37,6 +37,7 @@ export interface Host {
     vmDiskResize?: boolean;
     vmExport?: boolean;
     vmExportImport?: boolean;
+    vmImportTransfer?: boolean;
     vmDiskLimits?: boolean;
     vmDelete?: boolean;
     vmFinishInstallation?: boolean;
@@ -200,7 +201,7 @@ export interface DiskImportSource {
   name: string;
   revision: string;
   virtualBytes: number;
-  export?: { id: string; artifact: { bytes: number; sha256: string } };
+  export?: { id: string; hostId?: string; artifact: { bytes: number; sha256: string } };
   suggested?: {
     name?: string;
     vcpus?: number;

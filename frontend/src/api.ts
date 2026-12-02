@@ -693,6 +693,8 @@ export interface BackupCheckJob extends JobBase {
   request: BackupVerificationRequest & { timeoutSeconds: number; application?: string; arguments?: string[] };
   result?: {
     id: string;
+    backupCompleted: boolean;
+    integrityVerified: boolean;
     bootVerified: boolean;
     guestAgentVerified: boolean;
     restoreTested: boolean;

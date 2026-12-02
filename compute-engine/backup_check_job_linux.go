@@ -33,19 +33,27 @@ func DispatchBackupCheck(ctx context.Context, id string, input backup.RestoreChe
 	if len(input.Arguments) == 0 {
 		input.Arguments = nil
 	}
-	return dispatchBackupJob(ctx, backupCheckJobs, backupCheckUnit, id, input, backup.RestoreCheckStatus{State: "pending"},
+	unit := backupCheckUnit
+	if backup.IsManagedSFTPRepository(input.RepositoryID) {
+		unit = backupRemoteCheckUnit
+	}
+	return dispatchBackupJob(ctx, backupCheckJobs, unit, id, input, backup.RestoreCheckStatus{State: "pending"},
 		func(status backup.RestoreCheckStatus) bool {
 			return status.State != "pending" && status.Valid(id, input)
 		})
 }
 
 func RunBackupCheck(ctx context.Context, id string) error {
+	return runManagedBackupCheck(ctx, id, checkRegisteredBackup)
+}
+
+func runManagedBackupCheck(ctx context.Context, id string, check func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)) error {
 	return runBackupJob(ctx, backupCheckJobs, id, backup.RestoreCheckRequest.Valid,
 		func(input backup.RestoreCheckRequest, status backup.RestoreCheckStatus) bool {
 			return status.State != "pending" && status.Valid(id, input)
 		},
 		func(input backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error) {
-			return checkRegisteredBackup(ctx, id, input)
+			return check(ctx, id, input)
 		})
 }
 
@@ -72,9 +80,7 @@ func checkRegisteredBackup(ctx context.Context, id string, input backup.RestoreC
 		if !VMBackupCheckReady() {
 			return unavailable("backup_check_unavailable")
 		}
-		report, _ = executeLocalRestoreCheck(ctx, point, restoreCheckWork, id, RestoreCheckOptions{
-			Timeout: time.Duration(input.TimeoutSeconds) * time.Second, Application: input.Application, Arguments: input.Arguments,
-		})
+		report = executeBackupCheck(ctx, id, input, point)
 		if ctx.Err() != nil {
 			return backup.RestoreCheckStatus{}, ctx.Err()
 		}
@@ -84,9 +90,20 @@ func checkRegisteredBackup(ctx context.Context, id string, input backup.RestoreC
 	} else if err != nil {
 		return backup.RestoreCheckStatus{}, fmt.Errorf("read saved restore check report: %w", err)
 	}
+	return backupCheckStatus(report), nil
+}
+
+func executeBackupCheck(ctx context.Context, id string, input backup.RestoreCheckRequest, point *backup.Point) backup.RestoreReport {
+	report, _ := executeLocalRestoreCheck(ctx, point, restoreCheckWork, id, RestoreCheckOptions{
+		Timeout: time.Duration(input.TimeoutSeconds) * time.Second, Application: input.Application, Arguments: input.Arguments,
+	})
+	return report
+}
+
+func backupCheckStatus(report backup.RestoreReport) backup.RestoreCheckStatus {
 	report.Error = ""
 	if report.ErrorCode != "" {
-		return backup.RestoreCheckStatus{State: "failed", Report: &report, ErrorCode: report.ErrorCode}, nil
+		return backup.RestoreCheckStatus{State: "failed", Report: &report, ErrorCode: report.ErrorCode}
 	}
-	return backup.RestoreCheckStatus{State: "completed", Report: &report}, nil
+	return backup.RestoreCheckStatus{State: "completed", Report: &report}
 }

@@ -15,6 +15,7 @@
 - Backupadministratorer kan planlægge lokale VM-backups med cron i UTC. Kørslen verificerer det nye punkt og kan derefter køre en isoleret gendannelsestest. Webpanelet viser seneste backup, næste kørsel og fejltrin.
 - Et gendannelsespunkt kan kopieres til et andet registreret backupmål på samme vært. Backupplaner kan kopiere et verificeret punkt og køre en efterfølgende gendannelsestest fra kopien.
 - BBHyper kan gemme krypterede backupkopier på et registreret SFTP-mål og hente dem tilbage til lokal gendannelse. Overførslen kontrollerer serverens SSH-fingeraftryk og bruger en separat age-gendannelsesnøgle.
+- Backupplaner og webpanelet kan starte en isoleret gendannelsestest fra en krypteret SFTP-kopi. Værten henter og verificerer punktet, starter testgæsten og fjerner midlertidige data efter testen.
 
 ## 0.1.0-dev.86
 

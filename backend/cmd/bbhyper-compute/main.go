@@ -46,6 +46,21 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a backup check job id")
 		}
 		return compute.RunBackupCheck(ctx, args[1])
+	case "backup-check-fetch":
+		if len(args) != 2 {
+			return errors.New("provide a backup check job id")
+		}
+		return compute.RunBackupCheckFetch(ctx, args[1])
+	case "backup-check-remote-job":
+		if len(args) != 2 {
+			return errors.New("provide a backup check job id")
+		}
+		return compute.RunRemoteBackupCheck(ctx, args[1])
+	case "backup-check-release-download":
+		if len(args) != 2 {
+			return errors.New("provide a backup check job id")
+		}
+		return compute.ReleaseBackupCheckDownload(ctx, args[1])
 	case "backup-restore-job":
 		if len(args) != 2 {
 			return errors.New("provide a backup restore job id")

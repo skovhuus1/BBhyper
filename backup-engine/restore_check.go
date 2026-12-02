@@ -101,7 +101,7 @@ func RestoreCheckFailure(code string) bool {
 	switch code {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "vm_firmware_unavailable",
 		"vm_disk_capacity", "backup_check_failed", "backup_check_timeout", "backup_check_application_failed",
-		"backup_check_cleanup_failed", "backup_check_unavailable":
+		"backup_check_cleanup_failed", "backup_check_unavailable", "backup_sftp_host_key":
 		return true
 	default:
 		return false

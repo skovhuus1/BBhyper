@@ -106,7 +106,7 @@ En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontro
 
 En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk. Planen verificerer punktet, kan kopiere det til et andet lokalt backupmål og kan derefter køre en isoleret gendannelsestest fra kopien. [Konfigurér en backupplan](INSTALLATION.md#planlæg-lokal-vm-backup)
 
-Et registreret SFTP-mål kan bruges til en krypteret ekstern kopi fra webpanelet eller en backupplan. BBHyper kan hente det krypterede punkt til et lokalt repository til gendannelse. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
+Et registreret SFTP-mål kan bruges til en krypteret ekstern kopi fra webpanelet eller en backupplan. En gendannelsestest kan starte fra den hentede og verificerede SFTP-kopi. BBHyper kan også gemme punktet på et lokalt backupmål til gendannelse. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
 
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 

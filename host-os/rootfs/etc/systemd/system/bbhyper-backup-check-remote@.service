@@ -1,0 +1,18 @@
+[Unit]
+Description=BBHyper isolated recovery check of SFTP backup %i
+AssertPathExists=!/run/bbh-update-reboot
+Requires=bbhyper-backup-check-fetch@%i.service
+After=bbhyper-backup-check-fetch@%i.service
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=1h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-check-remote-job %i
+ExecStopPost=/usr/lib/bbhyper/bbhyper-compute backup-check-release-download %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms/.backup-checks
+StateDirectory=bbhyper/restore-work bbhyper/restore-downloads
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateNetwork=yes

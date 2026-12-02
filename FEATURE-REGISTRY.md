@@ -1100,7 +1100,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 Automatisk gendannelse og opstartstest.
 
 - Implementering — In development
-- Test — Værtskonsollen og backupkataloget kan starte en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Management kan desuden planlægge tilbagevendende tests af seneste læsbare punkt pr. VM og backupmål.
+- Test — Værtskonsollen og backupkataloget kan starte en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Management kan planlægge tests af lokale punkter og af en krypteret SFTP-kopi i backupkæden.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
 - Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
 - Rolle — Backup Administrator
@@ -1111,6 +1111,7 @@ Automatisk gendannelse og opstartstest.
 - Verifikationsbevis — TestNativeBackupCheckJournal bestod på en disponibel Debian 13-node med systemd og indlejret KVM. Tjenesten afviste et ændret manifest, startede testgæster med QEMU Guest Agent, skelnede mellem bestået opstart og fejlet applikationskontrol, genbrugte den publicerede rapport og fjernede arbejdsfilerne.
 - Verifikationsbevis — Planlægningsprøven med PGlite afprøvede fast interval, en travl eller utilgængelig vært, udløbet lease, pause under opslag, deduplikering og bortfald af adgang. Managementprøven oprettede et testjob fra en gemt plan gennem katalog og jobkø over mTLS med en testagent.
 - Verifikationsbevis — På Debian 13 valgte det native backupkatalog seneste læsbare punkt for den valgte VM, selv om en anden VM havde en nyere backup. Chrome afprøvede oprettelse og pause af en plan samt visning af jobstatus med testdata.
+- Verifikationsbevis — TestNativeSFTPRestoreCheck bestod på en disponibel Debian 13-node med systemd, OpenSSH og indlejret KVM. Tjenesten startede en isoleret gæst fra SFTP-kopien uden adgang til det oprindelige backupmål, kontrollerede gæsteagent og applikation, fjernede midlertidige filer, afviste beskadiget ciphertext før opstart og genbrugte en gemt rapport efter mistet kvittering.
 
 **Acceptkriterier**
 
@@ -1247,7 +1248,7 @@ Lokal dataoverførsel under central styring.
 Afhængigheder mellem backup, verificering og kopiering.
 
 - Implementering — In development
-- Test — Planer kan køre backup, verifikation, kopi til et lokalt backupmål og en valgfri gendannelsestest fra kopien. SFTP kan vælges som eksternt kopimål. Automatisk gendannelsestest fra SFTP afventer lokal materialisering i kæden.
+- Test — Planer kan køre backup, verifikation, kopiering til et lokalt eller krypteret SFTP-mål og efterfølgende isoleret gendannelsestest fra kopien.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Persistent jobmotor med afhængigheder og idempotency
 - Rolle — Backup Administrator
@@ -1255,7 +1256,7 @@ Afhængigheder mellem backup, verificering og kopiering.
 - Verifikationsbevis — Managementprøven med PGlite og en mTLS-testagent bekræftede backup, verifikation og gendannelsestest i jobkøen samt at en verifikationsfejl afbrød kæden før gendannelsestesten. Prøven afviste et ugyldigt cronudtryk, kontrollerede adgang og sprang en aktiv VM over.
 - Verifikationsbevis — Chrome-prøven oprettede og pauserede en plan med testdata og viste den fejlede verifikation.
 - Verifikationsbevis — To native prøver på Debian 13 afprøvede backupkopi med uændret manifest og checksums, disk- og firmwarefiler, afbrud, beskadiget kilde, konflikt på destinationen og genbrug efter mistet kvittering.
-- Verifikationsbevis — Managementprøven over mTLS afprøvede, at fejl i verifikation stopper kopiering, fejl i kopiering stopper gendannelsestest, og at en gennemført test bruger kopimålet. Chrome afprøvede manuelt og planlagt kopimål samt kvittering med testdata.
+- Verifikationsbevis — Managementprøven over mTLS afprøvede, at fejl i verifikation stopper kopiering, fejl i kopiering stopper gendannelsestest, og at et gennemført job sender destinationens SFTP-id og manifestets SHA-256 til gendannelsestesten. Chrome afprøvede valg af SFTP som planlagt kopimål med gendannelsestest og viste trin i den manuelle rapport med testdata.
 
 **Acceptkriterier**
 

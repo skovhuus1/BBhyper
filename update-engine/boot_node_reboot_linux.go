@@ -21,10 +21,12 @@ const backupVerifyUnit = "bbhyper-backup-verify@"
 const backupCreateUnit = "bbhyper-backup-create@"
 const backupRestoreUnit = "bbhyper-backup-restore@"
 const backupCheckUnit = "bbhyper-backup-check@"
+const backupCheckFetchUnit = "bbhyper-backup-check-fetch@"
+const backupRemoteCheckUnit = "bbhyper-backup-check-remote@"
 const backupCopyUnit = "bbhyper-backup-copy@"
 const backupRemoteCopyUnit = "bbhyper-backup-copy-remote@"
 
-var bootGuestUnits = []string{"bbhyper-vm@", "bbhyper-container@", "bbhyper-container-job@", vmImportUnit, vmExportUnit, backupVerifyUnit, backupCreateUnit, backupRestoreUnit, backupCheckUnit, backupCopyUnit, backupRemoteCopyUnit}
+var bootGuestUnits = []string{"bbhyper-vm@", "bbhyper-container@", "bbhyper-container-job@", vmImportUnit, vmExportUnit, backupVerifyUnit, backupCreateUnit, backupRestoreUnit, backupCheckUnit, backupCheckFetchUnit, backupRemoteCheckUnit, backupCopyUnit, backupRemoteCopyUnit}
 
 // BootNodeRebootSupported is advertised only when the installed guest service
 // templates can prevent new workloads from starting during an update reboot.
@@ -44,7 +46,7 @@ func checkBootGuestGuards(system *os.Root) error {
 			return err
 		}
 		info, err := system.Lstat(unit)
-		if (kind == vmImportUnit || kind == vmExportUnit || kind == backupVerifyUnit || kind == backupCreateUnit || kind == backupRestoreUnit || kind == backupCheckUnit || kind == backupCopyUnit || kind == backupRemoteCopyUnit) && errors.Is(err, os.ErrNotExist) {
+		if (kind == vmImportUnit || kind == vmExportUnit || kind == backupVerifyUnit || kind == backupCreateUnit || kind == backupRestoreUnit || kind == backupCheckUnit || kind == backupCheckFetchUnit || kind == backupRemoteCheckUnit || kind == backupCopyUnit || kind == backupRemoteCopyUnit) && errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {

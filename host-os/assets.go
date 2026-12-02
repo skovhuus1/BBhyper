@@ -7,4 +7,5 @@ import "embed"
 // update file layout, then provision the additive runtime files on startup.
 //
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-import@.service rootfs/etc/systemd/system/bbhyper-vm-export@.service rootfs/etc/systemd/system/bbhyper-backup-verify@.service rootfs/etc/systemd/system/bbhyper-backup-create@.service rootfs/etc/systemd/system/bbhyper-backup-restore@.service rootfs/etc/systemd/system/bbhyper-backup-check@.service rootfs/etc/systemd/system/bbhyper-backup-copy@.service rootfs/etc/systemd/system/bbhyper-backup-copy-remote@.service rootfs/etc/tmpfiles.d/bbhyper-disk-import.conf
+//go:embed rootfs/etc/systemd/system/bbhyper-backup-check-fetch@.service rootfs/etc/systemd/system/bbhyper-backup-check-remote@.service
 var VMTransfer embed.FS

@@ -112,7 +112,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	agentHandler, err := agent.Handler(token, agentID, func(context.Context) (agent.Snapshot, error) {
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				VMBackupCheckSchedule: true, VMBackupCopy: true,
+				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
@@ -203,7 +203,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		},
 		BackupCatalog: func(_ context.Context, _ string, query backup.CatalogQuery) (backup.Catalog, error) {
 			if query.RepositoryID == "" {
-				return backup.Catalog{Repositories: []backup.RepositorySummary{{ID: repositoryID, Name: "Local repository"}}}, nil
+				return backup.Catalog{Repositories: []backup.RepositorySummary{
+					{ID: repositoryID, Name: "Local repository"},
+					{ID: copyRepositoryID, Name: "Remote copy", Kind: "sftp", FormatVersion: backup.Version, Available: true},
+				}}, nil
 			}
 			if query.RepositoryID == repositoryID && query.Offset == 25 && query.Limit == 25 {
 				return backup.Catalog{RepositoryID: repositoryID, Points: []backup.PointSummary{}}, nil
@@ -257,12 +260,14 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		t.Fatalf("another organization saw backup hosts: %+v", hosts)
 	}
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
-	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable || !hosts[0].CopyAvailable {
+	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable ||
+		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
 	must(json.Unmarshal(read(catalogURL, backupSession, http.StatusOK), &catalog))
-	if len(catalog.Repositories) != 1 || catalog.Repositories[0].ID != repositoryID {
+	if len(catalog.Repositories) != 2 || catalog.Repositories[0].ID != repositoryID ||
+		catalog.Repositories[1].ID != copyRepositoryID || catalog.Repositories[1].Kind != "sftp" {
 		t.Fatalf("backup admin could not read the node catalog: %+v", catalog)
 	}
 	read(catalogURL+"/"+repositoryID+"/points?offset=25", backupSession, http.StatusOK)

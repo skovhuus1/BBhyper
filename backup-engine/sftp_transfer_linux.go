@@ -235,23 +235,66 @@ func fetchSFTPPoint(ctx context.Context, config string, input CopyRequest) (Copy
 }
 
 func fetchPointIntoStage(ctx context.Context, profile sftpRepositoryProfile, stage *Stage, input CopyRequest) (CopyReceipt, error) {
-	remote, err := connectSFTPRepository(ctx, profile)
+	manifest, err := publishSFTPPoint(ctx, profile, stage, input.VerificationRequest)
 	if err != nil {
-		return CopyReceipt{}, err
-	}
-	defer remote.close()
-	if err := remote.checkMarker(false); err != nil {
-		return CopyReceipt{}, err
-	}
-	manifest, err := remote.readPoint(offsiteObjectName(input.PointID), input.VerificationRequest, stage)
-	if err != nil {
-		return CopyReceipt{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return CopyReceipt{}, err
-	}
-	if err := stage.Publish(); err != nil {
 		return CopyReceipt{}, err
 	}
 	return pointCopyReceipt(input, manifest, false), nil
+}
+
+// DownloadManagedSFTPPoint stages an authenticated recovery point in a private
+// repository owned by the caller. It does not register that repository.
+func DownloadManagedSFTPPoint(ctx context.Context, input VerificationRequest, destination *Repository) error {
+	if !input.Valid() {
+		return ErrIntegrity
+	}
+	registry, err := openDirectory(ManagedRepositoriesDir)
+	if err != nil {
+		return err
+	}
+	defer registry.Close()
+	profile, err := loadSFTPProfile(registry.root, input.RepositoryID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrManagedRepository, err)
+	}
+	stage, err := destination.Begin(input.PointID)
+	if errors.Is(err, os.ErrExist) {
+		ready, err := destination.OpenPoint(input.PointID)
+		if err != nil {
+			return err
+		}
+		defer ready.Close()
+		if ready.SHA256 != input.ManifestSHA256 {
+			return ErrIntegrity
+		}
+		return ready.Verify(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	defer stage.Close()
+	_, err = publishSFTPPoint(ctx, profile, stage, input)
+	return err
+}
+
+func publishSFTPPoint(ctx context.Context, profile sftpRepositoryProfile, stage *Stage, input VerificationRequest) (Manifest, error) {
+	remote, err := connectSFTPRepository(ctx, profile)
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer remote.close()
+	if err := remote.checkMarker(false); err != nil {
+		return Manifest{}, err
+	}
+	manifest, err := remote.readPoint(offsiteObjectName(input.PointID), input, stage)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Manifest{}, err
+	}
+	if err := stage.Publish(); err != nil {
+		return Manifest{}, err
+	}
+	return manifest, nil
 }

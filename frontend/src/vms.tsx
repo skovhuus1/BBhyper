@@ -105,6 +105,10 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
       setError(new RequestError(404,"catalog_image_missing"));
       return;
     }
+    if (!pending.current && selectedImage?.sha512 && !host?.capabilities.isoSha512) {
+      setError(new RequestError(409,"iso_sha512_unavailable"));
+      return;
+    }
     if (!pending.current && networkVlan !== 0 && !networkChoice) {
       setError(new RequestError(409, "port_group_plan_changed"));
       return;
@@ -210,7 +214,12 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
             {localMedia.map(file => <option key={file} value={file}>{file}</option>)}
           </optgroup> : null}
           {catalogAvailable && images.length > 0 && <optgroup label={t("Verificeret OS-katalog", "Verified OS catalog")}>
-            {images.map(image => <option key={image.id} value={"catalog:" + image.id}>{catalogImageName(image, t)}</option>)}
+            {images.map(image => {
+              const incompatible = Boolean(image.sha512 && !host?.capabilities.isoSha512);
+              return <option key={image.id} value={"catalog:" + image.id} disabled={incompatible}>
+                {catalogImageName(image, t)}{incompatible && t(" · kræver værtsopdatering", " · requires host update")}
+              </option>;
+            })}
           </optgroup>}
         </select></label>
         {useURL && !browse && !upload && <>
@@ -676,7 +685,9 @@ function ISOProgress({ job, t, language }: { job: Pick<ISOJob,"request" | "resul
     <dt>{t("Kilde", "Source")}</dt><dd>{job.request.source}</dd>
     {job.request.catalog && <>
       <dt>{t("Udgave", "Release")}</dt><dd>{job.request.catalog.product} {job.request.catalog.version}</dd>
-      <dt>{t("Kontrol af katalog", "Catalog verification")}</dt><dd>{t("Signeret af udgiveren", "Publisher signature verified")}</dd>
+      <dt>{t("Kontrol af katalog", "Catalog verification")}</dt><dd>{job.request.catalog.signer
+        ? t("Signeret af udgiveren", "Publisher signature verified")
+        : t("Checksum fra den officielle HTTPS-kilde", "Checksum from the official HTTPS source")}</dd>
     </>}
     {progress && !job.result && <>
       <dt>{t("Hentet", "Downloaded")}</dt><dd>
@@ -691,7 +702,10 @@ function ISOProgress({ job, t, language }: { job: Pick<ISOJob,"request" | "resul
     {job.result && <>
       <dt>{t("Størrelse", "Size")}</dt><dd>{units(job.result.bytes)}</dd>
       <dt>SHA256</dt><dd className="mono digest">{job.result.sha256}</dd>
-      <dt>{t("Kontrol", "Verification")}</dt><dd>{job.result.verified ? t("Matcher angivet SHA256", "Matches supplied SHA256") : t("SHA256 beregnet", "SHA256 calculated")}</dd>
+      {job.result.sha512 && <><dt>SHA-512</dt><dd className="mono digest">{job.result.sha512}</dd></>}
+      <dt>{t("Kontrol", "Verification")}</dt><dd>{job.result.verified
+        ? (job.result.sha512 ? t("Matcher SHA-256 og SHA-512", "Matches SHA-256 and SHA-512") : t("Matcher angivet SHA256", "Matches supplied SHA256"))
+        : t("SHA256 beregnet", "SHA256 calculated")}</dd>
       <dt>{t("Opbevaring", "Retention")}</dt><dd>{job.result.policy === "TEMPORARY" ? t("Midlertidig", "Temporary") : t("Permanent", "Permanent")}
         {job.result.reused ? " · " + t("genbrugt", "reused") : ""}</dd>
     </>}

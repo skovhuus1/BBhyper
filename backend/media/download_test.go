@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/sha512"
 	"errors"
 	"fmt"
 	"net/http"
@@ -89,6 +90,14 @@ func TestDownloadRejectsChecksumMismatch(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "test.iso")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unverified ISO was published: %v", err)
 	}
+	request := Request{URL: "https://mirror.example.test/test.iso", SHA256: fmt.Sprintf("%x", sha256.Sum256(image)),
+		SHA512: fmt.Sprintf("%0128d", 0)}
+	if _, err := testDownloader(t, dir, server).Download(t.Context(), compute.NewID(), request, func(Progress) error { return nil }); !errors.Is(err, Error{Code: "iso_checksum"}) {
+		t.Fatalf("the correct SHA-256 bypassed SHA-512 verification: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "test.iso")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ISO with a mismatched SHA-512 was published: %v", err)
+	}
 }
 
 func TestTemporaryDownloadPreservesLibraryAndSharesCache(t *testing.T) {
@@ -109,10 +118,11 @@ func TestTemporaryDownloadPreservesLibraryAndSharesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	pipeline := testDownloader(t, dir, server)
-	request := Request{URL: "https://mirror.example.test/test.iso", SHA256: sum, Temporary: true}
+	sum512 := fmt.Sprintf("%x", sha512.Sum512(image))
+	request := Request{URL: "https://mirror.example.test/test.iso", SHA256: sum, SHA512: sum512, Temporary: true}
 	report := func(Progress) error { return nil }
 	result, err := pipeline.Download(t.Context(), compute.NewID(), request, report)
-	if err != nil || !result.Verified || result.Reused || result.Policy != Temporary || result.Name != "test.iso" {
+	if err != nil || !result.MatchesChecksums(sum, sum512) || result.Reused || result.Policy != Temporary || result.Name != "test.iso" {
 		t.Fatalf("cached download: %v, %v", result, err)
 	}
 	cache := filepath.Join(dir, compute.MediaCacheName, sum+".iso")
@@ -125,13 +135,13 @@ func TestTemporaryDownloadPreservesLibraryAndSharesCache(t *testing.T) {
 		t.Fatalf("previous library file has changed: %v", err)
 	}
 	result, err = pipeline.Download(t.Context(), compute.NewID(), request, report)
-	if err != nil || !result.Reused || result.Policy != Temporary || requests.Load() != 1 {
+	if err != nil || !result.Reused || !result.MatchesChecksums(sum, sum512) || result.Policy != Temporary || requests.Load() != 1 {
 		t.Fatalf("new VM did not share existing cache: %v, %v", result, err)
 	}
 	keep := request
 	keep.Name, keep.Temporary = "kept.iso", false
 	result, err = pipeline.Download(t.Context(), compute.NewID(), keep, report)
-	if err != nil || !result.Reused || result.Policy != Permanent || requests.Load() != 1 {
+	if err != nil || !result.Reused || !result.MatchesChecksums(sum, sum512) || result.Policy != Permanent || requests.Load() != 1 {
 		t.Fatalf("cached image was not kept without a second transfer: %v, %v", result, err)
 	}
 	first, err := os.Stat(cache)
@@ -148,7 +158,7 @@ func TestTemporaryDownloadPreservesLibraryAndSharesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err = pipeline.Download(t.Context(), compute.NewID(), request, report)
-	if err != nil || !result.Reused || result.Policy != Permanent || requests.Load() != 1 {
+	if err != nil || !result.Reused || !result.MatchesChecksums(sum, sum512) || result.Policy != Permanent || requests.Load() != 1 {
 		t.Fatalf("matching library image was not reused: %v, %v", result, err)
 	}
 }

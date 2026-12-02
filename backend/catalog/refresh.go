@@ -147,7 +147,7 @@ func scanImage(row pgx.CollectableRow) (Image, error) {
 }
 
 func (s *Service) trusted(image Image) bool {
-	if !media.ValidChecksum(image.SHA256) || image.ID != imageID(image.SourceID, image.Filename, image.SHA256) {
+	if !media.ValidChecksum(image.SHA256) || image.ID != image.catalogID() {
 		return false
 	}
 	for _, source := range s.definitions {
@@ -157,11 +157,16 @@ func (s *Service) trusted(image Image) bool {
 				generated.Version != image.Version || generated.Product != image.Product {
 				return false
 			}
-			if source.Family != "fedora" && !isEnterpriseLinux(source.Family) {
+			requiresSHA512 := source.Family == "opensuse" && source.Series != suseTumbleweed
+			if (requiresSHA512 && !media.ValidSHA512(image.SHA512)) || (!requiresSHA512 && image.SHA512 != "") {
+				return false
+			}
+			if source.Family == "ubuntu" || source.Family == "debian" {
 				return true
 			}
 			return generated.Family == image.Family && generated.Architecture == image.Architecture &&
 				generated.Series == image.Series && generated.Format == image.Format && generated.CPUProfile == image.CPUProfile &&
+				generated.Rolling == image.Rolling &&
 				generated.StandardUntil == image.StandardUntil && generated.EndOfLife == image.EndOfLife && generated.SupportPage == image.SupportPage
 		}
 	}
@@ -213,20 +218,27 @@ func (s *Service) refresh(ctx context.Context, source definition) error {
 }
 
 func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error) {
-	if source.Family == "fedora" {
-		discovered, err := s.fetchFedora(ctx, source)
-		if err != nil {
-			return nil, err
-		}
-		return s.availableImages(ctx, discovered)
+	var discovered []Image
+	var err error
+	switch {
+	case source.Family == "centos":
+		discovered, err = s.fetchCentOS(ctx, source)
+	case source.Family == "opensuse":
+		discovered, err = s.fetchSUSE(ctx, source)
+	case source.Family == "fedora":
+		discovered, err = s.fetchFedora(ctx, source)
+	case isEnterpriseLinux(source.Family):
+		discovered, err = s.fetchEnterprise(ctx, source)
+	default:
+		discovered, err = s.fetchDebianFamily(ctx, source)
 	}
-	if isEnterpriseLinux(source.Family) {
-		discovered, err := s.fetchEnterprise(ctx, source)
-		if err != nil {
-			return nil, err
-		}
-		return s.availableImages(ctx, discovered)
+	if err != nil {
+		return nil, err
 	}
+	return s.availableImages(ctx, discovered)
+}
+
+func (s *Service) fetchDebianFamily(ctx context.Context, source definition) ([]Image, error) {
 	manifest, err := metadata(ctx, s.client, source.Base+"SHA256SUMS")
 	if err != nil {
 		return nil, err
@@ -238,11 +250,7 @@ func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error)
 	if err := verifyManifest(ctx, s.verifier, source, manifest, signature); err != nil {
 		return nil, err
 	}
-	discovered, err := candidates(source, manifest)
-	if err != nil {
-		return nil, err
-	}
-	return s.availableImages(ctx, discovered)
+	return candidates(source, manifest)
 }
 
 func (s *Service) availableImages(ctx context.Context, discovered []Image) ([]Image, error) {
@@ -262,7 +270,7 @@ func (s *Service) availableImages(ctx context.Context, discovered []Image) ([]Im
 			continue
 		case http.StatusOK:
 			if image.Bytes != 0 && response.ContentLength > 0 && image.Bytes != response.ContentLength {
-				return nil, errors.New("published image size differs from the signed size")
+				return nil, errors.New("published image size differs from the catalog metadata")
 			}
 			if image.Bytes == 0 {
 				image.Bytes = max(0, response.ContentLength)
@@ -273,7 +281,7 @@ func (s *Service) availableImages(ctx context.Context, discovered []Image) ([]Im
 		images = append(images, image)
 	}
 	if len(images) == 0 {
-		return nil, errors.New("no signed installation images are available for this source")
+		return nil, errors.New("no installation images are available for this source")
 	}
 	return images, nil
 }

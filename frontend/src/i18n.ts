@@ -200,6 +200,7 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_iso_auth": return t("Kontrollér loginoplysningerne til ISO-kilden.", "Check the ISO source credentials.");
     case "iso_auth_batch_origin": return t("En batch med fælles login skal bruge den samme HTTPS-vært og port.", "A batch with shared credentials must use the same HTTPS host and port.");
     case "iso_url_unavailable": return t("Den valgte vært understøtter ikke denne URL-import.", "The selected host does not support this URL import.");
+    case "iso_sha512_unavailable": return t("Vælg en vært med SHA-512-verifikation eller opdatér den valgte vært.", "Choose a host with SHA-512 verification or update the selected host.");
     case "iso_delete_confirmation": return t("Bekræft sletningen af de markerede ISO-filer.", "Confirm deletion of the selected ISO files.");
     case "iso_delete_in_use": return t("En VM eller en aktiv opgave bruger ISO’en eller kan referere til den.", "A VM or an active job uses or may reference this ISO.");
     case "iso_delete_reference_unknown": return t("Værten kunne ikke kontrollere alle VM’ernes ISO-referencer. Filen er bevaret.", "The host could not check every VM ISO reference. The file was kept.");
@@ -217,7 +218,7 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_upload_missing": return t("Uploadet er udløbet eller utilgængeligt. Vælg filen igen for at starte forfra.", "The upload has expired or is unavailable. Select the file again to start over.");
     case "iso_upload_offset": return t("Uploadet har ændret sig. Genoptag fra værtens gemte position.", "The upload has changed. Resume from the saved position on the host.");
     case "iso_upload_limit": return t("Værten har nået grænsen for aktive ISO-uploads.", "The host has reached its limit for active ISO uploads.");
-    case "iso_checksum": return t("ISO’en stemmer ikke med den oplyste SHA256.", "The ISO does not match the supplied SHA256.");
+    case "iso_checksum": return t("ISO’ens checksum stemmer ikke med den forventede værdi.", "The ISO checksum does not match the expected value.");
     case "iso_conflict": return t("Filnavnet eller opgave-id’et er allerede i brug. Den eksisterende fil er bevaret.", "The filename or job ID is already in use. The existing file is preserved.");
     case "iso_source_denied": return t("Downloadkilden afviste adgang.", "The download source denied access.");
     case "iso_source_missing": return t("Installationsmediet findes ikke længere på downloadadressen.", "The installation media is no longer available at the download address.");

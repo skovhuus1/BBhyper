@@ -21,6 +21,7 @@ type Request struct {
 	URL          string      `json:"url"`
 	Name         string      `json:"name"`
 	SHA256       string      `json:"sha256,omitempty"`
+	SHA512       string      `json:"sha512,omitempty"`
 	MiBPerSecond int64       `json:"mibPerSecond,omitempty"`
 	Temporary    bool        `json:"temporary,omitempty"`
 	Auth         *SourceAuth `json:"auth,omitempty"`
@@ -58,6 +59,10 @@ func (e Error) Error() string { return e.Code }
 
 func ValidChecksum(value string) bool { return compute.ValidMediaDigest(value) }
 
+func ValidSHA512(value string) bool {
+	return len(value) == 128 && ValidChecksum(value[:64]) && ValidChecksum(value[64:])
+}
+
 func (r Request) Normalize() (Request, error) {
 	r.URL = strings.TrimSpace(r.URL)
 	source, err := endpoint(r.URL)
@@ -72,7 +77,9 @@ func (r Request) Normalize() (Request, error) {
 		r.Name = path.Base(source.Path)
 	}
 	r.SHA256 = strings.ToLower(strings.TrimSpace(r.SHA256))
-	if !compute.ValidMediaName(r.Name) || ((r.SHA256 != "" || r.Temporary) && !ValidChecksum(r.SHA256)) ||
+	r.SHA512 = strings.ToLower(strings.TrimSpace(r.SHA512))
+	if !compute.ValidMediaName(r.Name) || ((r.SHA256 != "" || r.Temporary || r.SHA512 != "") && !ValidChecksum(r.SHA256)) ||
+		(r.SHA512 != "" && !ValidSHA512(r.SHA512)) ||
 		r.MiBPerSecond < 0 || r.MiBPerSecond > 10000 {
 		return Request{}, Error{Code: "invalid_iso"}
 	}

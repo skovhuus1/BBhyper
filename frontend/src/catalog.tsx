@@ -21,6 +21,8 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
   const pending = useRef<{ host: string; items: Selection[]; mibPerSecond?: number } | null>(null);
   const inFlight = useRef(false);
   const hostID = hosts.some(host => host.id === hostChoice) ? hostChoice : hosts[0]?.id ?? "";
+  const canVerifySHA512 = hosts.find(host => host.id === hostID)?.capabilities.isoSha512;
+  const requiresHostUpdate = !canVerifySHA512 && data?.images.some(image => image.sha512 && selected.includes(image.id));
 
   useEffect(() => {
     let active = true;
@@ -47,7 +49,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
     event.preventDefault();
     if (inFlight.current) return;
     if (!pending.current) {
-      if (!hostID || selected.length < 1 || selected.length > 30) return;
+      if (!hostID || selected.length < 1 || selected.length > 30 || requiresHostUpdate) return;
       const inputs = new FormData(event.currentTarget);
       pending.current = {
         host: hostID,
@@ -108,7 +110,8 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
       {!images.length && <p className="empty">{data?.images.length ? t("Ingen udgaver matcher søgningen.", "No releases match the search.") :
         t("Der er ingen tilgængelige katalogmedier lige nu. Du kan bruge Manuel URL.", "No catalog images are available yet. You can use Custom URL.")}</p>}
       <div className="vm-form-actions catalog-actions">
-        <button type="submit" className="primary" disabled={saving || (!pending.current && (!selected.length || !hostID))}>
+        {requiresHostUpdate && <p role="status">{t("Valgte medier kræver en vært med SHA-512-verifikation.", "The selected images require a host with SHA-512 verification.")}</p>}
+        <button type="submit" className="primary" disabled={saving || (!pending.current && (!selected.length || !hostID || requiresHostUpdate))}>
           {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") :
             t(`Hent valgte medier (${selected.length})`, `Download selected images (${selected.length})`)}
         </button>
@@ -119,7 +122,11 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
 }
 
 export function catalogImageName(image: CatalogImage, t: Translate) {
-  const format = { dvd: "DVD", netinst: t("Netinstallation", "Network installer"), live: "Live ISO", minimal: "Minimal" };
+  const format = {
+    dvd: "DVD", netinst: t("Netinstallation", "Network installer"), live: "Live ISO", minimal: "Minimal",
+    offline: t("Offlineinstallation", "Offline installer"), "gnome-live": "GNOME Live", "kde-live": "KDE Live",
+    "xfce-live": "Xfce Live", rescue: t("Redningsmedie", "Rescue media"),
+  };
   const name = image.product + " " + image.version + (image.lts ? " LTS" : "");
   return [name, image.format && format[image.format], image.cpuProfile].filter(Boolean).join(" · ");
 }
@@ -148,17 +155,21 @@ function CatalogRow({ image, checked, disabled, update, t }: {
       <summary><strong>{title}</strong> · {image.architecture}</summary>
       <dl className="catalog-properties">
         <dt>{t("Kilde", "Source")}</dt><dd><a href={image.url} target="_blank" rel="noreferrer">{new URL(image.url).hostname}</a></dd>
-        <dt>SHA256</dt><dd className="mono digest">{image.sha256}</dd>
-        <dt>{t("Kontrol", "Verification")}</dt><dd>{t("Checksum signeret af udgiveren", "Checksum signed by the publisher")}</dd>
-        <dt>{t("Signaturnøgle", "Signing key")}</dt><dd className="mono digest">{image.signer}</dd>
+        <dt>SHA-256</dt><dd className="mono digest">{image.sha256}</dd>
+        {image.sha512 && <><dt>SHA-512</dt><dd className="mono digest">{image.sha512}</dd></>}
+        <dt>{t("Kontrol", "Verification")}</dt><dd>{image.signer ? (image.sha512
+          ? t("SHA-512 signeret af udgiveren", "SHA-512 signed by the publisher")
+          : t("SHA-256 signeret af udgiveren", "SHA-256 signed by the publisher"))
+          : t("Checksum fra den officielle HTTPS-kilde", "Checksum from the official HTTPS source")}</dd>
+        {image.signer && <><dt>{t("Signaturnøgle", "Signing key")}</dt><dd className="mono digest">{image.signer}</dd></>}
         <dt>{t("Forslag til VM", "Suggested VM")}</dt>
         <dd>{image.resources.vcpus} vCPU · {image.resources.memoryMiB} MiB RAM · {image.resources.diskGiB} GiB</dd>
-        {endOfLife && <><dt>{t("Aktiv support til", "Active support until")}</dt><dd>{until}</dd></>}
+        {endOfLife && image.endOfLife !== image.standardUntil && <><dt>{t("Aktiv support til", "Active support until")}</dt><dd>{until}</dd></>}
         {image.unattended && <><dt>{t("Udgiverens installationsmetode", "Publisher installation method")}</dt><dd>{image.unattended}</dd></>}
       </dl>
     </details></td>
     <td>{image.bytes ? amount.format(image.bytes / 2 ** 30) + " GiB" : "—"}</td>
-    <td>{endOfLife ? <>
+    <td>{image.rolling ? <a href={image.supportPage} target="_blank" rel="noreferrer">{t("Rullende udgivelse", "Rolling release")}</a> : endOfLife ? <>
       {standard ? t("Aktiv support", "Active support") : t("Sikkerhedsvedligeholdelse", "Security maintenance")}
       <small><a href={image.supportPage} target="_blank" rel="noreferrer">{t("Support til ", "Support until ")}{endOfLife}</a></small>
     </> : until ? <>{until}<small>{standard ? t("Under standardsupport", "In standard support") : t("Efter standardsupport", "Past standard support")}</small></> :

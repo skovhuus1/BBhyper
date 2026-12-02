@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,10 +33,18 @@ type Result struct {
 	Name     string `json:"name"`
 	Bytes    int64  `json:"bytes"`
 	SHA256   string `json:"sha256"`
+	SHA512   string `json:"sha512,omitempty"`
 	Verified bool   `json:"verified"`
 	Reused   bool   `json:"reused"`
 	Policy   string `json:"policy,omitempty"`
 	CacheID  string `json:"cacheId,omitempty"`
+}
+
+// MatchesChecksums verifies the agent's receipt for the requested image bytes.
+func (r Result) MatchesChecksums(expected256, expected512 string) bool {
+	return ValidChecksum(r.SHA256) &&
+		(expected256 == "" || r.Verified && r.SHA256 == expected256) &&
+		(expected512 == "" || r.Verified && r.SHA512 == expected512)
 }
 
 const (
@@ -154,7 +163,7 @@ func (d *Downloader) promoteCached(ctx context.Context, request Request) (Result
 		return Result{}, false
 	}
 	path := filepath.Join(compute.MediaCacheName, request.SHA256+".iso")
-	result, err := inspect(ctx, root, path, request.SHA256)
+	result, err := inspectChecksums(ctx, root, path, request.SHA256, request.SHA512)
 	if err != nil || ctx.Err() != nil || root.Link(path, request.Name) != nil {
 		return Result{}, false
 	}
@@ -179,7 +188,7 @@ func (d *Downloader) downloadTemporary(ctx context.Context, id string, request R
 		return Result{}, Error{Code: "iso_storage_unavailable"}
 	}
 	defer root.Close()
-	if result, err := inspect(ctx, root, request.Name, request.SHA256); err == nil {
+	if result, err := inspectChecksums(ctx, root, request.Name, request.SHA256, request.SHA512); err == nil {
 		result.Verified, result.Reused, result.Policy = true, true, Permanent
 		return result, nil
 	}
@@ -245,7 +254,7 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 		if !ValidChecksum(expected) {
 			return Result{}, Error{Code: "iso_conflict"}
 		}
-		result, err := inspect(ctx, root, request.Name, expected)
+		result, err := inspectChecksums(ctx, root, request.Name, expected, request.SHA512)
 		if err != nil {
 			if ctx.Err() != nil {
 				return Result{}, ctx.Err()
@@ -278,10 +287,10 @@ func (d *Downloader) downloadInto(ctx context.Context, id string, request Reques
 		}
 	}
 	expected := request.SHA256
-	if state.SHA256 != "" {
+	if expected == "" {
 		expected = state.SHA256
 	}
-	result, err := inspect(ctx, root, temporary, expected)
+	result, err := inspectChecksums(ctx, root, temporary, expected, request.SHA512)
 	if err != nil {
 		var failure Error
 		if errors.As(err, &failure) && (failure.Code == "iso_checksum" || failure.Code == "iso_format") {
@@ -362,6 +371,10 @@ func saveMediaRecord(root *os.Root, directory, name string, value any) error {
 }
 
 func inspect(ctx context.Context, root *os.Root, path, expected string) (Result, error) {
+	return inspectChecksums(ctx, root, path, expected, "")
+}
+
+func inspectChecksums(ctx context.Context, root *os.Root, path, expected256, expected512 string) (Result, error) {
 	info, err := root.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return Result{}, Error{Code: "iso_storage_unavailable"}
@@ -378,19 +391,29 @@ func inspect(ctx context.Context, root *os.Root, path, expected string) (Result,
 	if !compute.ValidISOImage(file, info.Size()) {
 		return Result{}, Error{Code: "iso_format"}
 	}
-	hash := sha256.New()
-	if _, err := io.Copy(hash, contextReader{ctx, file}); err != nil {
+	hash256, hash512 := sha256.New(), sha512.New()
+	var digests io.Writer = hash256
+	if expected512 != "" {
+		digests = io.MultiWriter(hash256, hash512)
+	}
+	if _, err := io.Copy(digests, contextReader{ctx, file}); err != nil {
 		return Result{}, err
 	}
 	after, err := file.Stat()
 	if err != nil || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
 		return Result{}, Error{Code: "iso_conflict"}
 	}
-	sum := hex.EncodeToString(hash.Sum(nil))
-	if expected != "" && expected != sum {
+	result := Result{Name: path, Bytes: info.Size(), SHA256: hex.EncodeToString(hash256.Sum(nil))}
+	if expected256 != "" && expected256 != result.SHA256 {
 		return Result{}, Error{Code: "iso_checksum"}
 	}
-	return Result{Name: path, Bytes: info.Size(), SHA256: sum}, nil
+	if expected512 != "" {
+		result.SHA512 = hex.EncodeToString(hash512.Sum(nil))
+		if result.SHA512 != expected512 {
+			return Result{}, Error{Code: "iso_checksum"}
+		}
+	}
+	return result, nil
 }
 
 type contextReader struct {

@@ -28,3 +28,20 @@ func TestCatalogVMRefusesAnUnverifiedOrDifferentInstallationImage(t *testing.T) 
 		}
 	}
 }
+
+func TestCatalogVMRefusesAnOlderAgentReceiptForSHA512(t *testing.T) {
+	const name = "openSUSE-Leap.iso"
+	digest := strings.Repeat("a", 64)
+	digest512 := strings.Repeat("b", 128)
+	request, err := json.Marshal(CatalogVMRequest{Installation: ISOPublicRequest{Name: name, SHA256: digest, SHA512: digest512}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, missingOrWrong := range []string{"", strings.Repeat("c", 128)} {
+		result := media.Result{Name: name, SHA256: digest, SHA512: missingOrWrong, Policy: media.Permanent, Verified: true}
+		job := Job{Request: request, InstallationMedia: &result}
+		if _, err := (&Service{}).createVMWithMedia(t.Context(), job, ""); !errors.Is(err, agent.ErrProtocol) {
+			t.Fatalf("a receipt without the specified SHA-512 reached provisioning: %v", err)
+		}
+	}
+}

@@ -66,6 +66,7 @@ type Image struct {
 	Filename      string    `json:"filename"`
 	URL           string    `json:"url"`
 	SHA256        string    `json:"sha256"`
+	SHA512        string    `json:"sha512,omitempty"`
 	Signer        string    `json:"signer"`
 	Bytes         int64     `json:"bytes,omitempty"`
 	LTS           bool      `json:"lts"`
@@ -74,6 +75,7 @@ type Image struct {
 	SupportPage   string    `json:"supportPage"`
 	Unattended    string    `json:"unattended,omitempty"`
 	Format        string    `json:"format,omitempty"`
+	Rolling       bool      `json:"rolling,omitempty"`
 	Resources     Resources `json:"resources"`
 }
 
@@ -103,6 +105,18 @@ func sourceDefinitions() ([]definition, error) {
 			return nil, fmt.Errorf("duplicate catalog definition %q", source.ID)
 		}
 		seen[source.ID] = true
+		switch source.Family {
+		case "centos":
+			if err := validateCentOSSource(source); err != nil {
+				return nil, err
+			}
+			continue
+		case "opensuse":
+			if err := validateSUSESource(source); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if source.Family == "fedora" {
 			if err := validateFedoraSource(source); err != nil {
 				return nil, err
@@ -184,6 +198,14 @@ func imageID(sourceID, filename, digest string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(sourceID+"\n"+filename+"\n"+digest)))
 }
 
+func (i Image) catalogID() string {
+	digest := i.SHA256
+	if i.SHA512 != "" {
+		digest += "\n" + i.SHA512
+	}
+	return imageID(i.SourceID, i.Filename, digest)
+}
+
 func signingKey(source definition) string {
 	if source.Family == "debian" {
 		return debianSigner
@@ -192,6 +214,13 @@ func signingKey(source definition) string {
 }
 
 func identify(source definition, filename string) (Image, bool) {
+	switch source.Family {
+	case "centos":
+		return centOSImage(source, filename)
+	case "opensuse":
+		_, image, ok := suseImage(source, filename)
+		return image, ok
+	}
 	if source.Family == "fedora" {
 		image, _, ok := fedoraImage(source, filename)
 		return image, ok

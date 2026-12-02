@@ -69,6 +69,11 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 				return err
 			}
 		}
+		if iso.SHA512 != "" {
+			if err := requireISOSHA512(ctx, tx, actor.OrganizationID, host); err != nil {
+				return err
+			}
+		}
 		if err := LockMediaSubmissions(ctx, tx, host); err != nil {
 			return err
 		}
@@ -128,8 +133,7 @@ func (s *Service) createVMWithMedia(ctx context.Context, job Job, lease string) 
 		}
 		verified = &result
 	}
-	if verified.Name != request.Installation.Name || !media.ValidChecksum(verified.SHA256) ||
-		(request.Installation.SHA256 != "" && (!verified.Verified || verified.SHA256 != request.Installation.SHA256)) ||
+	if verified.Name != request.Installation.Name || !verified.MatchesChecksums(request.Installation.SHA256, request.Installation.SHA512) ||
 		(request.Peer != nil && (!verified.Verified || verified.Policy == media.Temporary && verified.CacheID == "")) ||
 		(verified.Policy != media.Permanent && verified.Policy != media.Temporary) ||
 		(!request.Installation.Temporary && verified.Policy != media.Permanent) ||

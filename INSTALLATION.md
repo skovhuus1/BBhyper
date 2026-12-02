@@ -185,6 +185,10 @@ Fedora-udgaver findes automatisk i Fedoras officielle udgaveregister. Hver stabi
 
 For AlmaLinux og Rocky Linux finder kataloget DVD, Minimal ISO og netinstallation for den seneste stabile udgave i hver af serierne 8, 9 og 10. Kataloget viser aktiv support, sikkerhedsvedligeholdelse og den planlagte slutdato for serien. For AlmaLinux 10 kan du vælge x86-64-v2 eller x86-64-v3. Rocky Linux 10 kræver x86-64-v3. Vælg et medie, der passer til værtsprocessoren. [AlmaLinux-udgivelser](https://wiki.almalinux.org/release-notes/) [Rocky Linux-udgivelser](https://docs.rockylinux.org/releases/)
 
+CentOS Stream 9 og 10 tilbyder DVD og netinstallation fra den aktuelle produktionsbuild. BBHyper henter SHA-256 over HTTPS fra CentOS’ officielle kilde. Kataloget viser buildnummer, CPU-krav og planlagt supportdato. [CentOS Stream-downloads](https://www.centos.org/download/)
+
+openSUSE Tumbleweed tilbyder DVD, netinstallation, GNOME Live, KDE Live, Xfce Live og en rednings-ISO med signeret SHA-256. Kataloget viser datoen for det aktuelle snapshot. openSUSE Leap 16.0 og 16.1 tilbyder offline- og netinstallation med signeret SHA-512. Leap kræver en værtsagent med SHA-512-verifikation. Værten kontrollerer både SHA-512 og SHA-256, før filen bliver gjort tilgængelig. [Tumbleweed](https://get.opensuse.org/tumbleweed/) [Leap](https://get.opensuse.org/leap/) [openSUSEs signeringsnøgle](https://build.opensuse.org/projects/openSUSE%3AFactory/signing_keys)
+
 Under **Manuel URL** kan du angive én HTTPS-adresse pr. linje og tilføje SHA256 og et filnavn adskilt af mellemrum. Som standard bruges navnet fra adressen. Hver bestilling kan indeholde op til 30 ISO-filer.
 
 Under **Opgaver** vises status, overført størrelse, hastighed og forventet resttid, når downloadkilden oplyser størrelsen. Den færdige fil ligger permanent i værtens ISO-lager og kan vælges under **Opret VM**. Når du angiver en SHA256, kontrollerer værten den før import. Ved URL alene beregner BBHyper filens SHA256 og viser den i opgaven.

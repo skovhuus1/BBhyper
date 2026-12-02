@@ -38,6 +38,7 @@ type ISOPublicRequest struct {
 	Name         string         `json:"name"`
 	Source       string         `json:"source"`
 	SHA256       string         `json:"sha256,omitempty"`
+	SHA512       string         `json:"sha512,omitempty"`
 	MiBPerSecond int64          `json:"mibPerSecond,omitempty"`
 	Temporary    bool           `json:"temporary,omitempty"`
 	Catalog      *CatalogOrigin `json:"catalog,omitempty"`
@@ -50,7 +51,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 	items = slices.Clone(items)
 	slices.SortFunc(items, func(a, b ISOInput) int { return strings.Compare(a.ID, b.ID) })
 	names := make(map[string]bool, len(items))
-	authenticated := false
+	authenticated, requiresSHA512 := false, false
 	for i := range items {
 		item := &items[i]
 		if !agent.ValidID(item.ID) || item.Temporary || (i > 0 && items[i-1].ID == item.ID) {
@@ -65,6 +66,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 		}
 		names[request.Name] = true
 		authenticated = authenticated || request.Auth != nil
+		requiresSHA512 = requiresSHA512 || request.SHA512 != ""
 		item.Request = request
 	}
 	result := make([]Job, 0, len(items))
@@ -74,6 +76,11 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 		}
 		if authenticated {
 			if err := requireISOURL(ctx, tx, actor.OrganizationID, host, false); err != nil {
+				return err
+			}
+		}
+		if requiresSHA512 {
+			if err := requireISOSHA512(ctx, tx, actor.OrganizationID, host); err != nil {
 				return err
 			}
 		}
@@ -117,12 +124,24 @@ func requireISOURL(ctx context.Context, tx pgx.Tx, org, host string, vm bool) er
 	return nil
 }
 
+func requireISOSHA512(ctx context.Context, query rowQueryer, org, host string) error {
+	var supported bool
+	if err := query.QueryRow(ctx, `SELECT capabilities @> '{"isoSha512":true}'
+		FROM host_connections WHERE id=$1 AND organization_id=$2`, host, org).Scan(&supported); err != nil {
+		return err
+	}
+	if !supported {
+		return media.Error{Code: "iso_sha512_unavailable"}
+	}
+	return nil
+}
+
 func publicISORequest(item ISOInput) (ISOPublicRequest, error) {
 	source, err := url.Parse(item.URL)
 	if err != nil {
 		return ISOPublicRequest{}, err
 	}
-	return ISOPublicRequest{Name: item.Name, Source: source.Host, SHA256: item.SHA256, MiBPerSecond: item.MiBPerSecond,
+	return ISOPublicRequest{Name: item.Name, Source: source.Host, SHA256: item.SHA256, SHA512: item.SHA512, MiBPerSecond: item.MiBPerSecond,
 		Temporary: item.Temporary, Catalog: item.Catalog}, nil
 }
 
@@ -200,6 +219,12 @@ func (s *Service) importISO(ctx context.Context, job Job, lease string) (media.R
 
 func (s *Service) transferISO(ctx context.Context, job Job, lease string, request ISOPublicRequest) (media.Result, error) {
 	lookup, stopLookup := context.WithTimeout(ctx, 5*time.Second)
+	if request.SHA512 != "" {
+		if err := requireISOSHA512(lookup, s.db, job.OrganizationID, job.HostID); err != nil {
+			stopLookup()
+			return media.Result{}, err
+		}
+	}
 	value, err := s.source(lookup, s.db, job.ID)
 	stopLookup()
 	if err != nil {
@@ -214,7 +239,7 @@ func (s *Service) transferISO(ctx context.Context, job Job, lease string, reques
 	defer stop()
 	heartbeat := s.maintainLease(work, stop, job.ID, lease)
 	result, err := s.downloadISO(work, job.OrganizationID, job.HostID, job.ID,
-		media.Request{Name: request.Name, URL: source.URL, SHA256: request.SHA256, MiBPerSecond: request.MiBPerSecond,
+		media.Request{Name: request.Name, URL: source.URL, SHA256: request.SHA256, SHA512: request.SHA512, MiBPerSecond: request.MiBPerSecond,
 			Temporary: request.Temporary, Auth: source.Auth},
 		func(progress media.Progress) error { return s.jobProgress(work, job.ID, lease, &progress) })
 	stop()

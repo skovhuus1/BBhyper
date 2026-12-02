@@ -132,5 +132,52 @@
     "standardUntil": "2030-05-31",
     "endOfLife": "2035-05-31",
     "supportPage": "https://docs.rockylinux.org/releases/"
+  },
+  {
+    "id": "centos-9",
+    "family": "centos",
+    "series": "9",
+    "base": "https://mirror.stream.centos.org/9-stream/BaseOS/x86_64/iso/",
+    "standardUntil": "2027-05-31",
+    "endOfLife": "2027-05-31",
+    "supportPage": "https://www.centos.org/download/"
+  },
+  {
+    "id": "centos-10",
+    "family": "centos",
+    "series": "10",
+    "base": "https://mirror.stream.centos.org/10-stream/BaseOS/x86_64/iso/",
+    "standardUntil": "2030-05-31",
+    "endOfLife": "2030-05-31",
+    "supportPage": "https://www.centos.org/download/"
+  },
+  {
+    "id": "opensuse-tumbleweed",
+    "family": "opensuse",
+    "series": "tumbleweed",
+    "base": "https://download.opensuse.org/tumbleweed/iso/",
+    "signature": ".asc",
+    "fingerprint": "AD485664E901B867051AB15F35A2F86E29B700A4",
+    "supportPage": "https://get.opensuse.org/tumbleweed/"
+  },
+  {
+    "id": "opensuse-16.0",
+    "family": "opensuse",
+    "series": "16.0",
+    "base": "https://download.opensuse.org/distribution/leap/16.0/offline/",
+    "signature": ".asc",
+    "fingerprint": "AD485664E901B867051AB15F35A2F86E29B700A4",
+    "standardUntil": "2027-10",
+    "supportPage": "https://get.opensuse.org/leap/16.0/"
+  },
+  {
+    "id": "opensuse-16.1",
+    "family": "opensuse",
+    "series": "16.1",
+    "base": "https://download.opensuse.org/distribution/leap/16.1/offline/",
+    "signature": ".asc",
+    "fingerprint": "AD485664E901B867051AB15F35A2F86E29B700A4",
+    "standardUntil": "2028-10",
+    "supportPage": "https://get.opensuse.org/leap/16.1/"
   }
 ]

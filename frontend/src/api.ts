@@ -31,6 +31,7 @@ export interface Host {
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
     isoUrl?: boolean;
+    isoSha512?: boolean;
     isoDelete?: boolean;
     isoUpload?: boolean;
     catalogVM?: boolean;
@@ -257,6 +258,7 @@ export interface ISORequest {
   name: string;
   source: string;
   sha256?: string;
+  sha512?: string;
   temporary?: boolean;
   catalog?: { id: string; product: string; version: string; signer: string };
 }
@@ -265,6 +267,7 @@ export interface ISOResult {
   name: string;
   bytes: number;
   sha256: string;
+  sha512?: string;
   verified: boolean;
   reused: boolean;
   policy?: "TEMPORARY" | "PERMANENT";
@@ -376,13 +379,15 @@ export interface CatalogImage {
   filename: string;
   url: string;
   sha256: string;
+  sha512?: string;
   signer: string;
   bytes?: number;
   lts: boolean;
   standardUntil: string;
   endOfLife?: string;
   cpuProfile?: string;
-  format?: "dvd" | "netinst" | "live" | "minimal";
+  format?: "dvd" | "netinst" | "live" | "minimal" | "offline" | "gnome-live" | "kde-live" | "xfce-live" | "rescue";
+  rolling?: boolean;
   supportPage: string;
   unattended?: string;
   resources: { vcpus: number; memoryMiB: number; diskGiB: number };

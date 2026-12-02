@@ -34,7 +34,7 @@ func PreviewDiskImport(ctx context.Context, name string) (DiskImportSource, erro
 	}
 	format := DiskImportSourceFormat(name)
 	if packagedImport(format) {
-		return previewOVFExport(ctx, filepath.Join(DiskImportInbox, name), format)
+		return previewOVFExport(ctx, diskImportOrigin{Path: filepath.Join(DiskImportInbox, name), Format: format})
 	}
 	driver, err := diskImportDriver(format)
 	if err != nil {
@@ -67,6 +67,16 @@ func PreviewDiskImport(ctx context.Context, name string) (DiskImportSource, erro
 		return DiskImportSource{}, ErrImportChanged
 	}
 	return reference, nil
+}
+
+func PreviewVMImportExport(ctx context.Context, source VMImportExport) (DiskImportSource, error) {
+	if !source.Valid() {
+		return DiskImportSource{}, ErrImportFormat
+	}
+	if !VMImportReady() || !VMExportReady() {
+		return DiskImportSource{}, ErrImportUnavailable
+	}
+	return previewOVFExport(ctx, diskImportOrigin{Path: filepath.Join(VMExportDirectory, source.ID+".ova"), Format: "ova", Export: source})
 }
 
 func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImportStatus, error) {
@@ -151,8 +161,12 @@ func RunVMImportJob(ctx context.Context, id string) error {
 		status = VMImportStatus{State: "failed", ErrorCode: "vm_firmware_unavailable"}
 		return writePrivateJobRecord(importJobs, id+".result", status)
 	}
-	origin := diskImportOrigin{Path: filepath.Join(DiskImportInbox, spec.Source.Name), Format: DiskImportSourceFormat(spec.Source.Name),
-		Revision: spec.Source.Revision, VirtualBytes: spec.Source.VirtualBytes}
+	dir := DiskImportInbox
+	if spec.Source.Export != (VMImportExport{}) {
+		dir = VMExportDirectory
+	}
+	origin := diskImportOrigin{Path: filepath.Join(dir, spec.Source.Name), Format: DiskImportSourceFormat(spec.Source.Name),
+		Revision: spec.Source.Revision, VirtualBytes: spec.Source.VirtualBytes, Export: spec.Source.Export}
 	guest, err := importVMFromDisk(ctx, vm, origin, DefinitionsDir, "/var/lib", network.GroupsDir)
 	if ctx.Err() != nil {
 		return ctx.Err()

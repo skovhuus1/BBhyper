@@ -80,7 +80,7 @@ func TestNativeVMExport(t *testing.T) {
 		t.Fatalf("repeated export did not protect the archive: %v", err)
 	}
 
-	preview, err := previewOVFExport(t.Context(), archive, "ova")
+	preview, err := previewOVFExport(t.Context(), diskImportOrigin{Path: archive, Format: "ova"})
 	if err != nil {
 		t.Fatal(err)
 	}

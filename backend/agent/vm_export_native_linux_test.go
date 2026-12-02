@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,6 +44,7 @@ func TestNativeVMExportJob(t *testing.T) {
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{41}, 32))
 	handler, err := Handler(token, provider.AgentID, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{
 		ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport,
+		PreviewDiskImport: provider.PreviewDiskImport, ImportVM: provider.ImportVM,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -119,4 +121,37 @@ func TestNativeVMExportJob(t *testing.T) {
 	if stale := wait(compute.NewID(), bad); stale.State != "failed" || stale.ErrorCode != "vm_revision_changed" {
 		t.Fatalf("a stale source revision was accepted: %+v", stale)
 	}
+	t.Run("restore directly from export", func(t *testing.T) {
+		if !compute.VMImportReady() {
+			t.Skip("requires the VM import unit and its inbox")
+		}
+		query := DiskImportQuery{Name: id + ".ova", Export: compute.VMImportExport{ID: id, Artifact: status.Artifact}}
+		inbox := filepath.Join(compute.DiskImportInbox, query.Name)
+		if err := os.WriteFile(inbox, []byte("unrelated inbox file"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(inbox) })
+		wrong := query
+		wrong.Export.Artifact.Bytes++
+		if _, err := client.PreviewDiskImport(ctx, provider.AgentID, wrong); !errors.As(err, &failure) || failure.Code != "vm_import_changed" {
+			t.Fatalf("a mismatched export receipt was accepted: %v", err)
+		}
+		source, err := client.PreviewDiskImport(ctx, provider.AgentID, query)
+		if err != nil || source.Export != query.Export || source.Suggested.Name != vm.Name || source.Suggested.DiskBus != vm.DiskBus {
+			t.Fatalf("managed export preview: %+v, %v", source, err)
+		}
+		restore := compute.VMImportSpec{Name: "Restored VM", VCPUs: 1, MemoryMiB: 384, DiskBus: vm.DiskBus, Source: source}
+		restoreID := compute.NewID()
+		result := finishNativeImport(t, ctx, client, provider.AgentID, restoreID, restore)
+		if result.State != "completed" || result.VMID != restoreID {
+			t.Fatalf("managed export import: %+v", result)
+		}
+		target := filepath.Join("/var/lib/private", "bbhyper-guest-"+restoreID, "disk.qcow2")
+		if output, err := exec.CommandContext(ctx, "/usr/bin/qemu-img", "compare", "-f", "raw", "-F", "qcow2", inputDisk, target).CombinedOutput(); err != nil {
+			t.Fatalf("imported disk differs from source: %v: %s", err, output)
+		}
+		if after := read(request, http.StatusPartialContent); !bytes.Equal(after, body[128:256]) {
+			t.Fatal("source export changed after import")
+		}
+	})
 }

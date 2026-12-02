@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Et færdigt OVA-eksportjob kan åbne VM-guiden og bruges direkte til at oprette en ny VM på samme vært.
 - Versionsbundne udviklingsbuilds afprøver opdateringspakken med updateren fra `0.1.0-dev.83` og kontrollerer den foreslåede versionsændring.
 
 ## 0.1.0-dev.85

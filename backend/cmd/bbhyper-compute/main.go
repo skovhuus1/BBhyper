@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"syscall"
 
 	"virtualization-platform/compute-engine"
@@ -51,10 +52,25 @@ func run(ctx context.Context, args []string) error {
 		}
 		return compute.RunVMImportJob(ctx, args[1])
 	case "vm-import-preview":
-		if len(args) != 2 || compute.DiskImportSourceFormat(args[1]) == "" {
-			return errors.New("provide a valid disk filename")
+		var source compute.DiskImportSource
+		var err error
+		switch len(args) {
+		case 2:
+			if compute.DiskImportSourceFormat(args[1]) == "" {
+				return errors.New("provide a valid disk filename")
+			}
+			source, err = compute.PreviewDiskImport(ctx, args[1])
+		case 4:
+			size, parseErr := strconv.ParseInt(args[2], 10, 64)
+			if parseErr != nil {
+				return errors.New("provide a valid archive size")
+			}
+			source, err = compute.PreviewVMImportExport(ctx, compute.VMImportExport{
+				ID: args[1], Artifact: compute.VMExportArtifact{Bytes: size, SHA256: args[3]},
+			})
+		default:
+			return errors.New("provide a disk filename or an export identifier, size and digest")
 		}
-		source, err := compute.PreviewDiskImport(ctx, args[1])
 		if err != nil {
 			return json.NewEncoder(os.Stdout).Encode(compute.DiskImportPreview{ErrorCode: compute.VMImportErrorCode(err)})
 		}

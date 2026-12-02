@@ -27,6 +27,23 @@ type DiskImportSource struct {
 	Revision     string               `json:"revision"`
 	VirtualBytes uint64               `json:"virtualBytes"`
 	Suggested    DiskImportSuggestion `json:"suggested,omitzero"`
+	Export       VMImportExport       `json:"export,omitzero"`
+}
+
+type VMImportExport struct {
+	ID       string           `json:"id"`
+	Artifact VMExportArtifact `json:"artifact"`
+}
+
+func (source VMImportExport) Valid() bool {
+	return ValidID(source.ID) && source.Artifact.Valid()
+}
+
+func (source VMImportExport) MatchesName(name string) bool {
+	if source == (VMImportExport{}) {
+		return DiskImportSourceFormat(name) != ""
+	}
+	return source.Valid() && name == source.ID+".ova"
 }
 
 type DiskImportSuggestion struct {
@@ -64,7 +81,7 @@ func DiskImportSourceFormat(name string) string {
 func (disk DiskImportSource) Valid() bool {
 	format := DiskImportSourceFormat(disk.Name)
 	image := ImportedDisk{VirtualBytes: disk.VirtualBytes}
-	return format != "" && ValidMediaDigest(disk.Revision) && image.validBytes() && disk.Suggested.valid() &&
+	return disk.Export.MatchesName(disk.Name) && ValidMediaDigest(disk.Revision) && image.validBytes() && disk.Suggested.valid() &&
 		(packagedImport(format) || disk.Suggested == (DiskImportSuggestion{}))
 }
 

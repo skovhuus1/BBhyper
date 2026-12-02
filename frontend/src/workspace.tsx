@@ -137,7 +137,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [query, setQuery] = useState("");
   const [selectedID, setSelectedID] = useState("");
   const [showForm, setShowForm] = useState(false);
-  const [showVM, setShowVM] = useState(false);
+  const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string }>(false);
+  const vmExportSource = typeof showVM === "object" ? showVM : undefined;
   const [showContainer, setShowContainer] = useState(false);
   const [jobID, setJobID] = useState("");
   const [importHostID, setImportHostID] = useState("");
@@ -367,12 +368,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               {canManage && <button type="button" className={canCreateVM ? "secondary" : "primary"} onClick={connect}>{t("Tilslut vært", "Connect host")}</button>}
               {canManageContainers && <button type="button" className="secondary" aria-expanded={showContainer}
                 onClick={() => { setShowContainer(!showContainer); setShowVM(false); }}>{t("Opret container", "Create container")}</button>}
-              {canCreateVM && <button type="button" className="primary" aria-expanded={showVM} onClick={() => { setShowVM(!showVM); setShowContainer(false); }}>
+              {canCreateVM && <button type="button" className="primary" aria-expanded={Boolean(showVM)} onClick={() => { setShowVM(!showVM); setShowContainer(false); }}>
                 <span aria-hidden="true">+</span> {t("Opret VM", "Create VM")}
               </button>}
             </div>}
           </header>
           {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
+            exportSource={vmExportSource}
             isoSources={inventory.hosts.filter(host => host.status === "reachable" && (host.capabilities.isoShared || host.capabilities.isoPeer))}
             csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob}
             onImport={canImport ? id => { navigate("media"); setImportHostID(id); } : undefined} />}
@@ -464,7 +466,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canManageContainers={canManageContainers}
-            canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf} /> :
+            canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf}
+            onImportExport={canRead ? (hostID, exportID) => {
+              chooseScope({kind: "host", id: hostID});
+              setShowVM({hostID, exportID});
+            } : undefined} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>

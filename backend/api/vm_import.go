@@ -14,16 +14,31 @@ func (s *Server) previewVMImport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var input agent.DiskImportQuery
+	var input struct {
+		Name     string `json:"name"`
+		ExportID string `json:"exportId"`
+	}
 	if !decodeBody(w, r, &input, 4096) {
 		return
 	}
 	host := r.PathValue("id")
-	if !agent.ValidID(host) || compute.DiskImportSourceFormat(input.Name) == "" {
+	if !agent.ValidID(host) || (input.Name == "") == (input.ExportID == "") {
 		replyVMImportError(w, jobs.ErrInvalid)
 		return
 	}
-	source, err := s.inventory.PreviewDiskImport(r.Context(), user, host, input)
+	query := agent.DiskImportQuery{Name: input.Name}
+	if input.ExportID != "" {
+		source, err := s.jobs.VMImportExport(r.Context(), user, host, input.ExportID)
+		if err != nil {
+			replyVMImportError(w, err)
+			return
+		}
+		query.Name, query.Export = source.ID+".ova", source
+	} else if compute.DiskImportSourceFormat(input.Name) == "" {
+		replyVMImportError(w, jobs.ErrInvalid)
+		return
+	}
+	source, err := s.inventory.PreviewDiskImport(r.Context(), user, host, query)
 	if err != nil {
 		replyVMImportError(w, err)
 		return
@@ -59,6 +74,8 @@ func (s *Server) resumeVMImport(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.jobs.ResumeVMImport(r.Context(), user, r.PathValue("id"))
 	switch {
+	case errors.Is(err, jobs.ErrVMImportExportPermission):
+		replyVMImportError(w, err)
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "job_not_found", "The VM import job was not found.")
 	case errors.Is(err, jobs.ErrDiskChangeResume):
@@ -73,6 +90,8 @@ func (s *Server) resumeVMImport(w http.ResponseWriter, r *http.Request) {
 func replyVMImportError(w http.ResponseWriter, err error) {
 	var failure agent.VMError
 	switch {
+	case errors.Is(err, jobs.ErrVMImportExportPermission):
+		writeError(w, http.StatusForbidden, "permission_denied", "The required permission is missing.")
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_vm_import", "Check the selected disk and VM settings.")
 	case errors.Is(err, jobs.ErrNotFound):

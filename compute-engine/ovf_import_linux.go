@@ -81,8 +81,8 @@ func (source *ovfImport) unchanged() error {
 	return nil
 }
 
-func previewOVFExport(ctx context.Context, path, format string) (DiskImportSource, error) {
-	source, err := openOVFExport(path, format, true)
+func previewOVFExport(ctx context.Context, origin diskImportOrigin) (DiskImportSource, error) {
+	source, err := openOVFExport(origin, true)
 	if err != nil {
 		return DiskImportSource{}, err
 	}
@@ -101,7 +101,8 @@ func previewOVFExport(ctx context.Context, path, format string) (DiskImportSourc
 	if err := source.unchanged(); err != nil {
 		return DiskImportSource{}, err
 	}
-	result := DiskImportSource{Name: filepath.Base(path), Revision: source.revision(), VirtualBytes: source.plan.Capacity, Suggested: source.plan.Suggested}
+	result := DiskImportSource{Name: filepath.Base(origin.Path), Revision: source.revision(), VirtualBytes: source.plan.Capacity,
+		Suggested: source.plan.Suggested, Export: origin.Export}
 	if !result.Valid() {
 		return DiskImportSource{}, ErrImportPackage
 	}
@@ -109,7 +110,7 @@ func previewOVFExport(ctx context.Context, path, format string) (DiskImportSourc
 }
 
 func convertOVFExport(ctx context.Context, origin diskImportOrigin, target string) (DiskConversion, error) {
-	source, err := openOVFExport(origin.Path, origin.Format, origin.Revision != "")
+	source, err := openOVFExport(origin, origin.Revision != "")
 	if err != nil {
 		return DiskConversion{}, err
 	}
@@ -139,7 +140,8 @@ func (source *ovfImport) systemDisk() openDiskImport {
 		argument: argument, extent: extent, size: disk.size}
 }
 
-func openOVFExport(path, format string, trusted bool) (_ *ovfImport, err error) {
+func openOVFExport(origin diskImportOrigin, trusted bool) (_ *ovfImport, err error) {
+	path, format := origin.Path, origin.Format
 	name := filepath.Base(path)
 	source := &ovfImport{files: make(map[string]ovfMember), members: make(map[string]ovfMember), descriptor: name}
 	defer func() {
@@ -147,7 +149,7 @@ func openOVFExport(path, format string, trusted bool) (_ *ovfImport, err error) 
 			source.close()
 		}
 	}()
-	main, err := source.openFile(path, name, trusted)
+	main, err := source.openPackage(origin, name, trusted)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +216,25 @@ func openOVFExport(path, format string, trusted bool) (_ *ovfImport, err error) 
 		source.plan.Suggested.Manifest = true
 	}
 	return source, nil
+}
+
+func (source *ovfImport) openPackage(origin diskImportOrigin, name string, trusted bool) (ovfMember, error) {
+	if origin.Export == (VMImportExport{}) {
+		return source.openFile(origin.Path, name, trusted)
+	}
+	file, info, artifact, err := openVMExport(origin.Export.ID)
+	switch {
+	case errors.Is(err, ErrExportConflict):
+		return ovfMember{}, ErrImportChanged
+	case err != nil:
+		return ovfMember{}, fmt.Errorf("%w: %w", ErrImportSource, err)
+	case artifact != origin.Export.Artifact:
+		file.Close()
+		return ovfMember{}, ErrImportChanged
+	}
+	member := ovfMember{file: file, info: info, size: info.Size}
+	source.files[name] = member
+	return member, nil
 }
 
 func (source *ovfImport) openFile(path, name string, trusted bool) (ovfMember, error) {

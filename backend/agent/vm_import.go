@@ -5,13 +5,19 @@ import (
 	"encoding/json"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"time"
 
 	"virtualization-platform/compute-engine"
 )
 
 type DiskImportQuery struct {
-	Name string `json:"name"`
+	Name   string                 `json:"name"`
+	Export compute.VMImportExport `json:"export,omitzero"`
+}
+
+func (query DiskImportQuery) matches(source compute.DiskImportSource) bool {
+	return source.Valid() && source.Name == query.Name && source.Export == query.Export
 }
 
 func (l Linux) PreviewDiskImport(ctx context.Context, _ string, query DiskImportQuery) (compute.DiskImportSource, error) {
@@ -22,10 +28,16 @@ func (l Linux) PreviewDiskImport(ctx context.Context, _ string, query DiskImport
 	// read-only service so Bubblewrap can establish its own isolated procfs.
 	probe, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probe, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+	args := []string{"--quiet", "--wait", "--pipe", "--collect",
 		"-p", "Type=oneshot", "-p", "TimeoutStartSec=18s", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
 		"-p", "NoNewPrivileges=yes", "-p", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
-		"--", "/usr/lib/bbhyper/bbhyper-compute", "vm-import-preview", query.Name)
+		"--", "/usr/lib/bbhyper/bbhyper-compute", "vm-import-preview"}
+	if query.Export == (compute.VMImportExport{}) {
+		args = append(args, query.Name)
+	} else {
+		args = append(args, query.Export.ID, strconv.FormatInt(query.Export.Artifact.Bytes, 10), query.Export.Artifact.SHA256)
+	}
+	cmd := exec.CommandContext(probe, "/usr/bin/systemd-run", args...)
 	data, err := cmd.Output()
 	if err != nil {
 		return compute.DiskImportSource{}, err
@@ -37,7 +49,7 @@ func (l Linux) PreviewDiskImport(ctx context.Context, _ string, query DiskImport
 	if result.ErrorCode != "" && result.Source == nil && compute.ValidVMImportError(result.ErrorCode) {
 		return compute.DiskImportSource{}, VMError{result.ErrorCode}
 	}
-	if result.Source == nil || result.ErrorCode != "" || !result.Source.Valid() || result.Source.Name != query.Name {
+	if result.Source == nil || result.ErrorCode != "" || !query.matches(*result.Source) {
 		return compute.DiskImportSource{}, ErrProtocol
 	}
 	return *result.Source, nil
@@ -62,7 +74,7 @@ func (c *Client) PreviewDiskImport(ctx context.Context, agentID string, query Di
 	if err := c.jsonOperation(ctx, agentID, "/v1/disk-imports/"+agentID+"/preview", query, &result); err != nil {
 		return result, err
 	}
-	if !result.Valid() || result.Name != query.Name {
+	if !query.matches(result) {
 		return compute.DiskImportSource{}, ErrProtocol
 	}
 	return result, nil

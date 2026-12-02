@@ -33,6 +33,8 @@ Ved OVF- og OVA-import binder BBHyper forhåndsvisningen til revisionerne af pak
 
 Ved OVA-eksport læser QEMU den stoppede VM’s administrerede QCOW2-disk via en skrivebeskyttet filbeskrivelse, konverterer til streamOptimized VMDK og sammenligner det læsbare blokindhold. BBHyper skriver OVF, disk og SHA-256-manifest til en unavngiven fil. Før filen får destinationsnavnet, kontrollerer værtskonsollen den samme VM-definition, diskrevision og stoptilstand. [QEMU-diskkonvertering](https://www.qemu.org/docs/master/tools/qemu-img.html)
 
+Ved import fra et færdigt BBHyper-eksportjob binder management arkivets størrelse og SHA-256 fra jobkvitteringen til importen. Jobkøen kontrollerer organisation, vært og eksportrettighed. Værten sammenholder kvitteringen med den gemte eksport og lader OVF-læseren bruge samme åbne filbeskrivelse. Den færdige VM får sin egen disk i det private gæstelager.
+
 Webeksporten gemmer VM-id og revisionsbinding i PostgreSQL og i agentens private jobjournal. En systemd-tjeneste opretter arkivet, og jobmotoren afgiver sin lease mellem statusopslag. Ved et afbrud mellem arkivets publicering og kvitteringen kan værten genberegne SHA-256 fra det publicerede arkiv. Management afgrænser hentning til den loggede organisations afsluttede opgave. Den videresender det private arkiv fra værten over mTLS med ETag og støtte til byteintervaller.
 
 ### VM-overførsel efter opdatering

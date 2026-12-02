@@ -9,16 +9,17 @@ import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { catalogHostError, catalogImageName } from "./catalog";
 
-export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImport }: {
+export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, onCreated, onImport }: {
   hosts: Host[];
   isoSources: Host[];
+  exportSource?: { hostID: string; exportID: string };
   csrf?: string;
   t: Translate;
   onClose: () => void;
   onCreated: (id: string) => void;
   onImport?: (id: string) => void;
 }) {
-  const [hostID, setHostID] = useState(hosts[0]?.id ?? "");
+  const [hostID, setHostID] = useState(exportSource?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
   const [iso, setISO] = useState("");
   const [externalISO, setExternalISO] = useState<ExternalISO>();
@@ -33,7 +34,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const [start, setStart] = useState(false);
   const [autoinstall, setAutoinstall] = useState(false);
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState(Boolean(exportSource));
   const [diskName, setDiskName] = useState("");
   const [diskSource, setDiskSource] = useState<DiskImportSource>();
   const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
@@ -48,6 +49,8 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ id: string; path: string; request: VMRequest | VMImportRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
+  const diskImportAvailable = exportSource ? host?.capabilities.vmExportImport : host?.capabilities.vmDiskImport;
+  const canCheckDisk = Boolean(diskImportAvailable && (exportSource || diskName.trim()) && csrf);
   const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...uploaded]));
   const portGroups = host?.capabilities.portGroups ?? [];
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
@@ -113,8 +116,8 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   }
 
   async function checkDisk() {
-    if (!host?.capabilities.vmDiskImport || !diskName.trim() || !csrf || busy.current) return;
-    if (/\.(ovf|ova)$/i.test(diskName.trim()) && !host.capabilities.vmPackageImport) {
+    if (!canCheckDisk || busy.current) return;
+    if (!exportSource && /\.(ovf|ova)$/i.test(diskName.trim()) && !host?.capabilities.vmPackageImport) {
       setError(new RequestError(409, "vm_import_unavailable"));
       return;
     }
@@ -123,7 +126,8 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
     setDiskSource(undefined);
     setError(null);
     try {
-      const source = await api<DiskImportSource>("/hosts/" + hostID + "/disk-imports/preview", "POST", {name: diskName.trim()}, csrf);
+      const request = exportSource ? {exportId: exportSource.exportID} : {name: diskName.trim()};
+      const source = await api<DiskImportSource>("/hosts/" + hostID + "/disk-imports/preview", "POST", request, csrf);
       const suggested = source.suggested;
       if (!diskBusEdited.current) setDiskBus(suggested?.diskBus ?? "sata");
       if (suggested) {
@@ -147,8 +151,8 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if ((!host && !pending.current) || browse || upload || busy.current) return;
-    if (!pending.current && importing && (!host?.capabilities.vmDiskImport || !diskSource)) {
-      setError(new RequestError(409, host?.capabilities.vmDiskImport ? "vm_import_changed" : "vm_import_unavailable"));
+    if (!pending.current && importing && (!diskImportAvailable || !diskSource)) {
+      setError(new RequestError(409, diskImportAvailable ? "vm_import_changed" : "vm_import_unavailable"));
       return;
     }
     if (!pending.current && iso.startsWith("catalog:") && (!catalogAvailable || !selectedImage)) {
@@ -233,12 +237,13 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   }
 
   return <section className="surface" aria-labelledby="create-vm-heading">
-    <header className="section-heading"><h2 id="create-vm-heading">{t("Opret virtuel maskine", "Create virtual machine")}</h2></header>
+    <header className="section-heading"><h2 id="create-vm-heading">{exportSource ?
+      t("Importér OVA som ny VM", "Import OVA as a new VM") : t("Opret virtuel maskine", "Create virtual machine")}</h2></header>
     {!hosts.length && <p className="empty">{t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
     {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
     <form onSubmit={submit}>
       <fieldset className="fields vm-fields" disabled={saving || checkingDisk || pending.current !== null}>
-        <label>{t("Vært", "Host")}<select name="host" required value={hostID} disabled={upload} onChange={event => {
+        <label>{t("Vært", "Host")}<select name="host" required value={hostID} disabled={upload || Boolean(exportSource)} onChange={event => {
           setHostID(event.target.value);
           setBrowse(false);
           setUploaded([]);
@@ -262,7 +267,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         }} /></label>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
-        {(host?.capabilities.vmDiskImport || importing) && <label>{t("Systemdisk", "System disk")}
+        {!exportSource && (host?.capabilities.vmDiskImport || importing) && <label>{t("Systemdisk", "System disk")}
           <select name="disk-mode" value={importing ? "import" : "new"} disabled={browse || upload} onChange={event => {
             setImporting(event.target.value === "import");
             setDiskSource(undefined);
@@ -283,17 +288,22 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
             }}>
             <option value="sata">SATA</option><option value="virtio">VirtIO</option>
           </select></label>
-          <label className="full">{host?.capabilities.vmPackageImport ? t("Diskfil eller VM-eksport", "Disk file or VM export") :
-            t("Diskfil på værten", "Disk file on host")}
-            <input name="disk-file" required maxLength={255} value={diskName} onChange={event => {
-              setDiskName(event.target.value);
-              setDiskSource(undefined);
-            }} />
-          </label>
-          <p className="field-note full">{t("Angiv filnavnet i værtens importmappe", "Enter the filename in the host import directory")}
-            {" "}<code>/var/lib/bbhyper/content/disk-import</code>.</p>
-          <div className="full"><button type="button" className="secondary" disabled={!csrf || !diskName.trim() || !host?.capabilities.vmDiskImport}
-            onClick={() => void checkDisk()}>{checkingDisk ? t("Kontrollerer…", "Checking…") : t("Kontrollér disk", "Check disk")}</button></div>
+          {exportSource ? <p className="field-note full">{t("Kildearkiv", "Source archive")}{" "}
+            <code>BBHyper-{exportSource.exportID}.ova</code>
+          </p> : <>
+            <label className="full">{host?.capabilities.vmPackageImport ? t("Diskfil eller VM-eksport", "Disk file or VM export") :
+              t("Diskfil på værten", "Disk file on host")}
+              <input name="disk-file" required maxLength={255} value={diskName} onChange={event => {
+                setDiskName(event.target.value);
+                setDiskSource(undefined);
+              }} />
+            </label>
+            <p className="field-note full">{t("Angiv filnavnet i værtens importmappe", "Enter the filename in the host import directory")}
+              {" "}<code>/var/lib/bbhyper/content/disk-import</code>.</p>
+          </>}
+          <div className="full"><button type="button" className="secondary" disabled={!canCheckDisk}
+            onClick={() => void checkDisk()}>{checkingDisk ? t("Kontrollerer…", "Checking…") :
+              exportSource ? t("Kontrollér arkiv", "Check archive") : t("Kontrollér disk", "Check disk")}</button></div>
           {diskSource && <p className="field-note full" role="status">{t("Virtuel kapacitet", "Virtual capacity")}{" "}
             {diskSource.virtualBytes.toLocaleString(t("da-DK", "en-GB"))} {t("byte", "bytes")}</p>}
           {diskSource?.suggested?.sourceNetwork && <p className="field-note full">
@@ -420,7 +430,8 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
       <div className="vm-form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>{t("Luk", "Close")}</button>
         {!importing && host?.capabilities.isoImport && onImport && <button type="button" className="secondary" disabled={saving || upload} onClick={() => onImport(host.id)}>{t("Hent ISO’er", "Download ISOs")}</button>}
-        <button type="submit" className="primary" disabled={saving || checkingDisk || browse || upload || (!pending.current && (!host || (importing && !diskSource)))}>
+        <button type="submit" className="primary" disabled={saving || checkingDisk || browse || upload ||
+          (!pending.current && (!host || (importing && (!diskSource || !diskImportAvailable))))}>
           {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") :
             importing ? t("Importér VM", "Import VM") : t("Opret VM", "Create VM")}
         </button>
@@ -576,7 +587,7 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
@@ -593,6 +604,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   canManageContainers: boolean;
   canUsePrivilegedContainers: boolean;
   csrf?: string;
+  onImportExport?: (hostID: string, exportID: string) => void;
 }) {
   const [rows, setRows] = useState<Job[] | null>(null);
   const [id, setID] = useState(initialID);
@@ -690,8 +702,14 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               <dt>SHA-256</dt><dd className="mono digest">{detail.result.sha256}</dd>
             </>}
           </dl>
-          {canExportVM && detail.status === "completed" && detail.result &&
-            <a href={"/api/v1/jobs/" + detail.id + "/export.ova"} download>{t("Hent OVA", "Download OVA")}</a>}
+          {canExportVM && detail.status === "completed" && detail.result && <div className="vm-form-actions">
+            <a href={"/api/v1/jobs/" + detail.id + "/export.ova"} download>{t("Hent OVA", "Download OVA")}</a>
+            {canCreateVM && onImportExport && hosts.some(host =>
+              host.id === detail.hostId && host.status === "reachable" && host.capabilities.vmExportImport) &&
+              <button type="button" className="secondary" onClick={() => onImportExport(detail.hostId, detail.id)}>
+                {t("Importér som ny VM", "Import as a new VM")}
+              </button>}
+          </div>}
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
           {canExportVM && detail.status === "recovery_required" &&
             <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>

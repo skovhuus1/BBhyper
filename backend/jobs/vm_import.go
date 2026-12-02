@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -17,10 +18,49 @@ const (
 	vmImportOnHost = "vm_import_on_host"
 )
 
+var ErrVMImportExportPermission = errors.New("managed export import requires export permission")
+
+func (s *Service) VMImportExport(ctx context.Context, actor auth.User, host, id string) (compute.VMImportExport, error) {
+	if !actor.Can(ExportVMPermission) {
+		return compute.VMImportExport{}, ErrVMImportExportPermission
+	}
+	if !agent.ValidID(host) || !agent.ValidID(id) {
+		return compute.VMImportExport{}, ErrInvalid
+	}
+	return readVMImportExport(ctx, s.db, actor.OrganizationID, host, id)
+}
+
+func readVMImportExport(ctx context.Context, query rowQueryer, organization, host, id string) (compute.VMImportExport, error) {
+	var result []byte
+	var available bool
+	err := query.QueryRow(ctx, `SELECT j.result, h.status='reachable' AND h.capabilities @> '{"vmExportImport":true}'
+		FROM jobs j JOIN host_connections h ON h.id=j.host_id AND h.organization_id=j.organization_id
+		WHERE j.id=$1 AND j.organization_id=$2 AND j.host_id=$3 AND j.kind=$4 AND j.status='completed'`,
+		id, organization, host, ExportVM).Scan(&result, &available)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return compute.VMImportExport{}, agent.VMError{Code: "vm_import_source"}
+	}
+	if err != nil {
+		return compute.VMImportExport{}, err
+	}
+	if !available {
+		return compute.VMImportExport{}, agent.VMError{Code: "vm_import_unavailable"}
+	}
+	source := compute.VMImportExport{ID: id}
+	if json.Unmarshal(result, &source.Artifact) != nil || !source.Valid() {
+		return compute.VMImportExport{}, agent.VMError{Code: "vm_import_source"}
+	}
+	return source, nil
+}
+
 func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id string, spec compute.VMImportSpec) (Job, error) {
 	spec.Name = strings.TrimSpace(spec.Name)
 	if !agent.ValidID(host) || !spec.Valid(id) {
 		return Job{}, ErrInvalid
+	}
+	fromExport := spec.Source.Export != (compute.VMImportExport{})
+	if fromExport && !actor.Can(ExportVMPermission) {
+		return Job{}, ErrVMImportExportPermission
 	}
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -46,6 +86,15 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 		}
 		if !available {
 			return agent.VMError{Code: "vm_import_unavailable"}
+		}
+		if fromExport {
+			source, err := readVMImportExport(ctx, tx, actor.OrganizationID, host, spec.Source.Export.ID)
+			if err != nil {
+				return err
+			}
+			if source != spec.Source.Export {
+				return agent.VMError{Code: "vm_import_changed"}
+			}
 		}
 		return requireGuestFirmware(ctx, tx, host, spec.GuestFirmware)
 	})

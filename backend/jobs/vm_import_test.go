@@ -1,0 +1,110 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/compute-engine"
+	"virtualization-platform/migrations"
+)
+
+func TestVMImportExportQueue(t *testing.T) {
+	dsn := os.Getenv("BBHYPER_TEST_VM_POWER_DB")
+	if dsn == "" {
+		t.Skip("requires a disposable PostgreSQL database")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := pgxpool.New(ctx, dsn)
+	must(err)
+	defer db.Close()
+	must(migrations.Apply(ctx, db, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	insert := func(query string, args ...any) string {
+		t.Helper()
+		var id string
+		must(db.QueryRow(ctx, query, args...).Scan(&id))
+		return id
+	}
+	newHost := func(org string) string {
+		t.Helper()
+		site := insert(`INSERT INTO datacenters (organization_id,name) VALUES ($1,$2) RETURNING id::text`, org, compute.NewID())
+		return insert(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,
+			hostname,version,kernel,capabilities,status,last_attempt,last_contact)
+			VALUES ($1,$2,gen_random_uuid(),'Import host',$3,'fixture','1','6.12',
+			'{"vmDiskImport":true,"vmPackageImport":true,"vmExportImport":true}','reachable',now(),now()) RETURNING id::text`,
+			org, site, "https://"+compute.NewID()+".invalid")
+	}
+	org := insert(`INSERT INTO organizations (name) VALUES ('managed export lab') RETURNING id::text`)
+	other := insert(`INSERT INTO organizations (name) VALUES ('another export lab') RETURNING id::text`)
+	host, otherHost := newHost(org), newHost(org)
+	actor := auth.User{OrganizationID: org, Permissions: []string{"vms.create", ExportVMPermission}}
+	actor.ID = insert(`INSERT INTO users (organization_id,email,password_hash) VALUES ($1,$2,'test') RETURNING id::text`,
+		org, compute.NewID()+"@example.org")
+	creator := actor
+	creator.Permissions = []string{"vms.create"}
+	foreign := auth.User{OrganizationID: other, Permissions: actor.Permissions}
+	export := compute.VMImportExport{ID: compute.NewID(),
+		Artifact: compute.VMExportArtifact{Bytes: 12000, SHA256: strings.Repeat("a", 64)}}
+	_, err = db.Exec(ctx, `INSERT INTO jobs (id,organization_id,actor_id,host_id,kind,request,status,result)
+		VALUES ($1,$2,$3,$4,$5,'{}','completed',$6)`, export.ID, org, actor.ID, host, ExportVM, export.Artifact)
+	must(err)
+	service := &Service{db: db}
+	if _, err := service.VMImportExport(ctx, creator, host, export.ID); !errors.Is(err, ErrVMImportExportPermission) {
+		t.Fatalf("preview without export permission: %v", err)
+	}
+	wantCode := func(err error, code string) {
+		t.Helper()
+		var failure agent.VMError
+		if !errors.As(err, &failure) || failure.Code != code {
+			t.Fatalf("expected %s, got %v", code, err)
+		}
+	}
+	_, err = service.VMImportExport(ctx, foreign, host, export.ID)
+	wantCode(err, "vm_import_source")
+	if source, err := service.VMImportExport(ctx, actor, host, export.ID); err != nil || source != export {
+		t.Fatalf("preview of owned export: %+v, %v", source, err)
+	}
+	spec := compute.VMImportSpec{Name: "Restored VM", VCPUs: 1, MemoryMiB: 384, DiskBus: compute.DiskBusVirtIO,
+		Source: compute.DiskImportSource{Name: export.ID + ".ova", VirtualBytes: 12 << 20, Revision: strings.Repeat("b", 64), Export: export}}
+	id := compute.NewID()
+	if _, err := service.SubmitVMImport(ctx, creator, host, id, spec); !errors.Is(err, ErrVMImportExportPermission) {
+		t.Fatalf("import without export permission: %v", err)
+	}
+	_, err = service.SubmitVMImport(ctx, actor, otherHost, id, spec)
+	wantCode(err, "vm_import_source")
+	forged := spec
+	forged.Source.Export.Artifact.Bytes++
+	_, err = service.SubmitVMImport(ctx, actor, host, id, forged)
+	wantCode(err, "vm_import_changed")
+	if queued, err := service.SubmitVMImport(ctx, actor, host, id, spec); err != nil || queued.ID != id || queued.Status != "queued" {
+		t.Fatalf("import did not queue after rejected submissions: %+v, %v", queued, err)
+	}
+	_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities-'vmExportImport' WHERE id=$1`, host)
+	must(err)
+	_, err = service.SubmitVMImport(ctx, actor, host, compute.NewID(), spec)
+	wantCode(err, "vm_import_unavailable")
+	if replay, err := service.SubmitVMImport(ctx, actor, host, id, spec); err != nil || replay.ID != id {
+		t.Fatalf("retry of accepted import: %+v, %v", replay, err)
+	}
+	_, err = db.Exec(ctx, `UPDATE jobs SET status='recovery_required' WHERE id=$1`, id)
+	must(err)
+	if err := service.ResumeVMImport(ctx, creator, id); !errors.Is(err, ErrVMImportExportPermission) {
+		t.Fatalf("resume without export permission: %v", err)
+	}
+	must(service.ResumeVMImport(ctx, actor, id))
+}

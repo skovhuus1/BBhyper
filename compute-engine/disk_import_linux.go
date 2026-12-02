@@ -33,6 +33,7 @@ func ConvertDisk(ctx context.Context, sourcePath, sourceFormat, targetPath strin
 type diskImportOrigin struct {
 	Path, Format, Revision string
 	VirtualBytes           uint64
+	Export                 VMImportExport `json:",omitzero"`
 }
 
 type openDiskImport struct {

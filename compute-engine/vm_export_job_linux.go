@@ -191,26 +191,31 @@ func runVMExport(ctx context.Context, target string, input VMExportSpec) (export
 }
 
 func OpenVMExport(id string) (*os.File, VMExportArtifact, error) {
+	file, _, artifact, err := openVMExport(id)
+	return file, artifact, err
+}
+
+func openVMExport(id string) (*os.File, unix.Stat_t, VMExportArtifact, error) {
 	var record exportRecord
 	dir := filepath.Join(exportJobs, id)
 	if !ValidID(id) || !trustedImportDir(exportJobs) || !trustedImportDir(dir) || !trustedImportDir(VMExportDirectory) {
-		return nil, VMExportArtifact{}, os.ErrNotExist
+		return nil, unix.Stat_t{}, VMExportArtifact{}, os.ErrNotExist
 	}
 	if err := readPrivateJobRecord(dir, "result.json", &record); err != nil {
-		return nil, VMExportArtifact{}, err
+		return nil, unix.Stat_t{}, VMExportArtifact{}, err
 	}
 	if !record.valid() || record.State != "completed" {
-		return nil, VMExportArtifact{}, os.ErrNotExist
+		return nil, unix.Stat_t{}, VMExportArtifact{}, os.ErrNotExist
 	}
 	file, info, err := openManagedVMExport(filepath.Join(VMExportDirectory, id+".ova"))
 	if err != nil {
-		return nil, VMExportArtifact{}, err
+		return nil, unix.Stat_t{}, VMExportArtifact{}, err
 	}
 	if info.Size != record.Artifact.Bytes || importDiskRevision(info) != record.FileRevision {
 		file.Close()
-		return nil, VMExportArtifact{}, ErrExportConflict
+		return nil, unix.Stat_t{}, VMExportArtifact{}, ErrExportConflict
 	}
-	return file, record.Artifact, nil
+	return file, info, record.Artifact, nil
 }
 
 func openManagedVMExport(path string) (*os.File, unix.Stat_t, error) {

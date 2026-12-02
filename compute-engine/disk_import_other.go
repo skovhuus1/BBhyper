@@ -21,6 +21,10 @@ func PreviewDiskImport(context.Context, string) (DiskImportSource, error) {
 	return DiskImportSource{}, ErrImportUnavailable
 }
 
+func PreviewVMImportExport(context.Context, VMImportExport) (DiskImportSource, error) {
+	return DiskImportSource{}, ErrImportUnavailable
+}
+
 func DispatchVMImport(context.Context, string, VMImportSpec) (VMImportStatus, error) {
 	return VMImportStatus{}, ErrImportUnavailable
 }

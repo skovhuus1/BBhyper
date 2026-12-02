@@ -166,7 +166,7 @@ UEFI, Secure Boot, EFI-diske og virtuel TPM.
 Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 - Implementering — In development
-- Test — VM-guiden og jobkøen importerer selvstændige diskimages og OVF- og OVA-eksporter med én VM, én selvstændig systemdisk og højst ét netværkskort. XVA, flere diske, snapshotkæder og direkte kilde-API’er afventer.
+- Test — VM-guiden og jobkøen importerer selvstændige diskimages og OVF- og OVA-eksporter med én VM, én selvstændig systemdisk og højst ét netværkskort. Færdige BBHyper-eksportjobs kan importeres på samme vært. XVA, flere diske, snapshotkæder og direkte kilde-API’er afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
 - Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
 - Rolle — Infrastructure Operator
@@ -177,6 +177,7 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 - Verifikationsbevis — Chrome sendte den kontrollerede diskrevision og de valgte CPU-, RAM-, firmware- og netværksindstillinger til en simuleret node. En ny jobarbejder fortsatte den samme opgave fra databasen, og kvitteringen blev vist i jobdetaljen.
 - Verifikationsbevis — En disponibel Debian 13-node importerede en genereret VMDK fra OVF og OVA via agentens TLS-API og systemd. QEMU sammenlignede destinationsdiskens indhold med kilden. En ændret OVF-disk og en OVA med forkert manifest-checksum blev afvist.
 - Verifikationsbevis — Chrome forhåndsviste OVA med foreslået navn, CPU, RAM, UEFI, Secure Boot og kildens netværksnavn. Manuelle ændringer blev bevaret efter ny kontrol, og resultatet blev hentet efter en genstart af jobarbejderen.
+- Verifikationsbevis — En disponibel Debian 13-node importerede et eksisterende eksportjob via mTLS og systemd. QEMU sammenlignede den nye disk med kilden. PGlite-prøven af jobkøen afviste en anden organisation eller vært, manglende eksportrettighed, uoverensstemmende kvittering og en ældre værtskapabilitet.
 
 **Acceptkriterier**
 

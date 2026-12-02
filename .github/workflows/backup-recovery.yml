@@ -35,9 +35,12 @@ jobs:
         run: |
           sudo test -c /dev/kvm
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-recovery.test" ./compute-engine
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
           docker run --rm --privileged \
             --mount "type=bind,src=$RUNNER_TEMP/backup-recovery.test,dst=/backup-recovery.test,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/bbhyper-compute,dst=/bbhyper-compute,readonly" \
             --env DEBIAN_FRONTEND=noninteractive --env BBHYPER_TEST_BACKUP_FILES=1 \
+            --env BBHYPER_TEST_BACKUP_COMPUTE=/bbhyper-compute \
             debian:13-slim bash -euc '
               apt-get update -qq
               apt-get install -y --no-install-recommends \
@@ -45,5 +48,5 @@ jobs:
                   tail -80 /tmp/apt.log
                   exit 1
                 }
-              /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery$" -test.timeout 4m
+              /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
             '

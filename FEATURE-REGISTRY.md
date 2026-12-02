@@ -1087,6 +1087,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/65)
 - Verifikationsbevis — TestNativeVMBackup sammenlignede den gendannede disk med den oprindelige RAW-testdisk via QEMU og læste den gendannede BIOS-gæsts serielle bootmarkør i Debian 13. En separat UEFI-VM med swtpm fik EFI- og TPM-tilstanden tilbage byte for byte.
 - Verifikationsbevis — Den lokale restore-disk-kommando skrev en selvstændig QCOW2 til en separat mappe. QEMU sammenlignede diskindholdet med den oprindelige disk. CLI-prøven afviste forkert manifestdigest samt optaget fil eller link og bekræftede, at backupen og VM-inventaret var uændrede.
+- Verifikationsbevis — GitHub Actions 46888149324 kørte TestNativeBackupFileRecovery på Debian 13 med KVM på commit 09f70ce. Prøven fandt ext4, listede et navn med linjeskift og Unicode, sammenlignede filens bytes og SHA-256, afviste et symbolsk link og en optaget destination og verificerede backupen igen.
 
 **Acceptkriterier**
 

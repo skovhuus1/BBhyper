@@ -30,6 +30,7 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-create@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-restore@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-check@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-copy@.service" \
     "$stage/etc/tmpfiles.d/bbhyper-disk-import.conf"
 rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"
 for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do

@@ -13,19 +13,21 @@ type BackupHost struct {
 	Datacenter                    string `json:"datacenter"`
 	RestoreCheckAvailable         bool   `json:"restoreCheckAvailable"`
 	RestoreCheckScheduleAvailable bool   `json:"restoreCheckScheduleAvailable"`
+	CopyAvailable                 bool   `json:"copyAvailable"`
 }
 
 func (s *Service) BackupHosts(ctx context.Context, organization string) ([]BackupHost, error) {
 	rows, err := s.db.Query(ctx, `SELECT h.id::text,h.name,d.name,
 		h.status='reachable' AND h.capabilities @> '{"vmBackupCheck":true}',
-		h.status='reachable' AND h.capabilities @> '{"vmBackupCheckSchedule":true}' FROM host_connections h
+		h.status='reachable' AND h.capabilities @> '{"vmBackupCheckSchedule":true}',
+		h.status='reachable' AND h.capabilities @> '{"vmBackupCopy":true}' FROM host_connections h
 		JOIN datacenters d ON d.id=h.datacenter_id WHERE h.organization_id=$1 ORDER BY d.name,h.name,h.id`, organization)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BackupHost, error) {
 		var host BackupHost
-		err := row.Scan(&host.ID, &host.Name, &host.Datacenter, &host.RestoreCheckAvailable, &host.RestoreCheckScheduleAvailable)
+		err := row.Scan(&host.ID, &host.Name, &host.Datacenter, &host.RestoreCheckAvailable, &host.RestoreCheckScheduleAvailable, &host.CopyAvailable)
 		return host, err
 	})
 }
@@ -55,4 +57,13 @@ func (s *Service) CheckBackup(ctx context.Context, organization, host, job strin
 	}
 	defer client.Close()
 	return client.CheckBackup(ctx, expected, job, input)
+}
+
+func (s *Service) CopyBackup(ctx context.Context, organization, host, job string, input backup.CopyRequest) (backup.CopyStatus, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.CopyStatus{}, err
+	}
+	defer client.Close()
+	return client.CopyBackup(ctx, expected, job, input)
 }

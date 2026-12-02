@@ -78,6 +78,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.UpdateBoot = &observation
 		}
 	}
+	result.Capabilities.VMBackupCopy = compute.VMBackupCopyReady()
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	if result.Capabilities.VMCreate {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()

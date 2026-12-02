@@ -701,7 +701,14 @@ export interface BackupCheckJob extends JobBase {
   };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob;
+export interface BackupCopyJob extends JobBase {
+  kind: "backup.copy";
+  phase?: "backup_copy_on_host";
+  request: BackupVerificationRequest & { destinationRepositoryId: string };
+  result?: { storedBytes: number; copiedAt: string; files: number; reused?: boolean };
+}
+
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

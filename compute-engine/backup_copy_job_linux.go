@@ -1,0 +1,61 @@
+package compute
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/backup-engine"
+)
+
+const backupCopyUnit = "bbhyper-backup-copy@"
+const backupCopyJobs = DefinitionsDir + "/.backup-copies"
+
+func VMBackupCopyReady() bool {
+	return runtimeFile("/etc/systemd/system/"+backupCopyUnit+".service") == nil
+}
+
+func DispatchBackupCopy(ctx context.Context, id string, input backup.CopyRequest) (backup.CopyStatus, error) {
+	if !input.Valid() {
+		return backup.CopyStatus{}, ErrBackupJobConflict
+	}
+	return dispatchBackupJob(ctx, backupCopyJobs, backupCopyUnit, id, input, backup.CopyStatus{State: "pending"},
+		func(status backup.CopyStatus) bool { return status.State != "pending" && status.Valid(input) })
+}
+
+func RunBackupCopy(ctx context.Context, id string) error {
+	return runBackupJob(ctx, backupCopyJobs, id, backup.CopyRequest.Valid,
+		func(input backup.CopyRequest, status backup.CopyStatus) bool {
+			return status.State != "pending" && status.Valid(input)
+		},
+		func(input backup.CopyRequest) (backup.CopyStatus, error) {
+			receipt, err := backup.CopyManagedPoint(ctx, input)
+			if err == nil {
+				return backup.CopyStatus{State: "completed", Receipt: &receipt}, nil
+			}
+			if errors.Is(err, backup.ErrBusy) {
+				return backup.CopyStatus{}, err
+			}
+			return backup.CopyStatus{State: "failed", ErrorCode: backupCopyError(err)}, nil
+		})
+}
+
+func backupCopyError(err error) string {
+	switch {
+	case errors.Is(err, backup.ErrIntegrity):
+		return "backup_catalog_integrity"
+	case errors.Is(err, backup.ErrManagedRepository):
+		return "backup_repository_unavailable"
+	case errors.Is(err, os.ErrExist):
+		return "backup_copy_conflict"
+	case errors.Is(err, os.ErrNotExist):
+		return "backup_catalog_missing"
+	case errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
+		return "vm_disk_capacity"
+	default:
+		fmt.Fprintln(os.Stderr, err)
+		return "backup_copy_failed"
+	}
+}

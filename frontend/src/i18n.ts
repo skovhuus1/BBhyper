@@ -247,6 +247,11 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_check_application_failed": return t("Applikationskontrollen i testgæsten fejlede.", "The application check in the test guest failed.");
     case "backup_check_cleanup_failed": return t("Værten kunne ikke fjerne alle testfiler.", "The host could not remove all test files.");
     case "backup_check_failed": return t("Værten kunne ikke bekræfte gendannelsen.", "The host could not verify the restore.");
+    case "invalid_backup_copy": return t("Vælg et gendannelsespunkt og et andet backupmål.", "Choose a recovery point and a different backup repository.");
+    case "backup_copy_unavailable": return t("Værten kan ikke kopiere backuppen.", "The host cannot copy the backup.");
+    case "backup_copy_conflict": return t("Kopien eller opgave-id’et er allerede i brug.", "The copy or job identifier is already in use.");
+    case "backup_copy_failed": return t("Backupkopien kunne ikke gemmes.", "The backup copy could not be saved.");
+    case "backup_copy_unknown": return t("Værten har endnu ikke bekræftet backupkopien.", "The host has not confirmed the backup copy.");
     case "invalid_backup_check_schedule": return t("Kontrollér testplanens tidspunkt, interval og testindstillinger.", "Check the schedule time, interval and test settings.");
     case "backup_check_schedule_changed": return t("Testplanen er ændret. Luk formularen, og åbn planen igen.", "The schedule has changed. Close the form and open it again.");
     case "invalid_backup_plan": return t("Angiv en gyldig tidsplan med fem cron-felter i UTC.", "Provide a valid five-field UTC cron schedule.");

@@ -218,18 +218,28 @@ func (s *Stage) Seal(m Manifest) (RecoveryPoint, error) {
 	if err != nil {
 		return RecoveryPoint{}, err
 	}
+	digest, err := s.sealManifest(raw)
+	if err != nil {
+		return RecoveryPoint{}, err
+	}
+	return RecoveryPoint{Manifest: m, SHA256: digest}, nil
+}
+
+// sealManifest writes either a newly encoded manifest or the exact bytes
+// already validated by OpenPoint for a repository-to-repository copy.
+func (s *Stage) sealManifest(raw []byte) (string, error) {
 	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
 	if err := writeMetadata(s.root, manifestName, raw); err != nil {
-		return RecoveryPoint{}, err
+		return "", err
 	}
 	if err := writeMetadata(s.root, sealName, []byte(digest)); err != nil {
-		return RecoveryPoint{}, err
+		return "", err
 	}
 	if err := s.dir.Sync(); err != nil {
-		return RecoveryPoint{}, err
+		return "", err
 	}
 	s.sealed = true
-	return RecoveryPoint{Manifest: m, SHA256: digest}, nil
+	return digest, nil
 }
 
 func (s *Stage) Publish() error {
@@ -255,7 +265,8 @@ func (s *Stage) Close() {
 
 type Point struct {
 	RecoveryPoint
-	root *os.Root
+	root        *os.Root
+	rawManifest []byte
 }
 
 func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
@@ -302,7 +313,7 @@ func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
 	if decoder.Decode(&manifest) != nil || decoder.Decode(new(any)) != io.EOF || manifest.ID != id || !manifest.Valid() {
 		return nil, ErrIntegrity
 	}
-	return &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root}, nil
+	return &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root, rawManifest: raw}, nil
 }
 
 func (p *Point) Close() { _ = p.root.Close() }

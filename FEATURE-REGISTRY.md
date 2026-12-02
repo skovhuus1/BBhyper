@@ -1244,13 +1244,15 @@ Lokal dataoverførsel under central styring.
 Afhængigheder mellem backup, verificering og kopiering.
 
 - Implementering — In development
-- Test — Cron-planer kan køre lokal backup af en stoppet VM, binde verifikation til den nye backup og starte en valgfri gendannelsestest efter bestået verifikation. Kopitrinnet til ekstern destination afventer.
+- Test — Planer kan køre backup, verifikation, kopi til et andet registreret backupmål på samme vært og en valgfri gendannelsestest fra kopimålet. Fjerntransport afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Persistent jobmotor med afhængigheder og idempotency
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/75)
 - Verifikationsbevis — Managementprøven med PGlite og en mTLS-testagent bekræftede backup, verifikation og gendannelsestest i jobkøen samt at en verifikationsfejl afbrød kæden før gendannelsestesten. Prøven afviste et ugyldigt cronudtryk, kontrollerede adgang og sprang en aktiv VM over.
 - Verifikationsbevis — Chrome-prøven oprettede og pauserede en plan med testdata og viste den fejlede verifikation.
+- Verifikationsbevis — To native prøver på Debian 13 afprøvede backupkopi med uændret manifest og checksums, disk- og firmwarefiler, afbrud, beskadiget kilde, konflikt på destinationen og genbrug efter mistet kvittering.
+- Verifikationsbevis — Managementprøven over mTLS afprøvede, at fejl i verifikation stopper kopiering, fejl i kopiering stopper gendannelsestest, og at en gennemført test bruger kopimålet. Chrome afprøvede manuelt og planlagt kopimål samt kvittering med testdata.
 
 **Acceptkriterier**
 

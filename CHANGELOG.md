@@ -13,6 +13,7 @@
 - Backupadministratorer kan starte en isoleret gendannelsestest fra webpanelet. Jobbet registrerer opstart, gæsteagent, valgfri applikationskontrol og oprydning særskilt og genbruger en allerede gemt rapport ved gentagelse.
 - Backupadministratorer kan planlægge tilbagevendende gendannelsestests pr. VM og backupmål, vælge starttidspunkt og interval og se seneste jobstatus. Planlæggeren bruger det seneste læsbare gendannelsespunkt og venter, hvis værten allerede har en aktiv gendannelsestest.
 - Backupadministratorer kan planlægge lokale VM-backups med cron i UTC. Kørslen verificerer det nye punkt og kan derefter køre en isoleret gendannelsestest. Webpanelet viser seneste backup, næste kørsel og fejltrin.
+- Et gendannelsespunkt kan kopieres til et andet registreret backupmål på samme vært. Backupplaner kan kopiere et verificeret punkt og køre en efterfølgende gendannelsestest fra kopien.
 
 ## 0.1.0-dev.86
 

@@ -80,6 +80,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	authentication, err := auth.New(db, "", key)
 	must(err)
 	agentID, repositoryID := compute.NewID(), compute.NewID()
+	copyRepositoryID := compute.NewID()
 	vmID, runningVMID := compute.NewID(), compute.NewID()
 	vmRevision := strings.Repeat("d", 64)
 	pointID := compute.NewID()
@@ -88,8 +89,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var createCalls atomic.Int32
 	var restoreCalls atomic.Int32
 	var checkCalls atomic.Int32
+	var copyCalls atomic.Int32
 	var latestCreatedPoint atomic.Pointer[string]
 	var failPlanVerification atomic.Bool
+	var failPlanCopy atomic.Bool
 	isCreatedPoint := func(id string) bool {
 		point := latestCreatedPoint.Load()
 		return point != nil && id == *point
@@ -109,8 +112,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	agentHandler, err := agent.Handler(token, agentID, func(context.Context) (agent.Snapshot, error) {
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				VMBackupCheckSchedule: true,
-				PortGroups:            []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
+				VMBackupCheckSchedule: true, VMBackupCopy: true,
+				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
 				{Kind: "vm", ExternalID: vmID, Name: "Stopped backup source", Node: "backup-fixture", Status: "stopped", ConfigurationRevision: vmRevision},
@@ -122,7 +125,11 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		return result, nil
 	}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
 		CheckBackup: func(_ context.Context, id string, input backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error) {
-			if input.RepositoryID != repositoryID || (input.PointID != pointID && !isCreatedPoint(input.PointID)) || input.ManifestSHA256 != manifestDigest ||
+			repository := repositoryID
+			if isCreatedPoint(input.PointID) {
+				repository = copyRepositoryID
+			}
+			if input.RepositoryID != repository || (input.PointID != pointID && !isCreatedPoint(input.PointID)) || input.ManifestSHA256 != manifestDigest ||
 				input.TimeoutSeconds != 30 || input.Application != "/bin/check-app" || len(input.Arguments) != 1 {
 				return backup.RestoreCheckStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
 			}
@@ -138,6 +145,22 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				return backup.RestoreCheckStatus{State: "failed", Report: report, ErrorCode: report.ErrorCode}, nil
 			}
 			return backup.RestoreCheckStatus{State: "completed", Report: report}, nil
+		},
+		CopyBackup: func(_ context.Context, _ string, input backup.CopyRequest) (backup.CopyStatus, error) {
+			created := isCreatedPoint(input.PointID)
+			if input.RepositoryID != repositoryID || input.DestinationRepositoryID != copyRepositoryID ||
+				(input.PointID != pointID && !created) || input.ManifestSHA256 != manifestDigest {
+				return backup.CopyStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+			}
+			if copyCalls.Add(1) == 1 {
+				return backup.CopyStatus{State: "pending"}, nil
+			}
+			if created && failPlanCopy.Load() {
+				return backup.CopyStatus{State: "failed", ErrorCode: "backup_copy_failed"}, nil
+			}
+			return backup.CopyStatus{State: "completed", Receipt: &backup.CopyReceipt{
+				CopyRequest: input, Files: 2, StoredBytes: 512, CopiedAt: time.Now().UTC(),
+			}}, nil
 		},
 		RestoreBackup: func(_ context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
 			if input.RepositoryID != repositoryID || input.PointID != pointID || input.ManifestSHA256 != manifestDigest {
@@ -207,6 +230,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	jobService := jobs.New(db, vault, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
 		VerifyBackup: inventoryService.VerifyBackup, CreateBackup: inventoryService.CreateBackup, RestoreBackup: inventoryService.RestoreBackup,
 		CheckBackup: inventoryService.CheckBackup,
+		CopyBackup:  inventoryService.CopyBackup,
 	})
 	s := &Server{auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
 	handler := s.Handler()
@@ -233,7 +257,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		t.Fatalf("another organization saw backup hosts: %+v", hosts)
 	}
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
-	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable {
+	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable || !hosts[0].CopyAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
@@ -363,11 +387,21 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	postPath(checkURL, backupSession, check(checkID, "pass", 30), true, http.StatusAccepted)
 	postPath(checkURL, backupSession, check(checkID, "fail", 30), true, http.StatusConflict)
 	postPath(checkURL, backupSession, check(appFailureID, "fail", 30), true, http.StatusConflict)
+	copyURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/copies"
+	copyID := compute.NewID()
+	copyBody := map[string]string{"id": copyID, "manifestSha256": manifestDigest, "destinationRepositoryId": repositoryID}
+	postPath(copyURL, backupSession, copyBody, true, http.StatusBadRequest)
+	copyBody["destinationRepositoryId"] = copyRepositoryID
+	postPath(copyURL, readOnlySession, copyBody, true, http.StatusForbidden)
+	postPath(copyURL, backupSession, copyBody, false, http.StatusForbidden)
+	postPath(copyURL, otherSession, copyBody, true, http.StatusNotFound)
+	postPath(copyURL, backupSession, copyBody, true, http.StatusAccepted)
+	postPath(copyURL, backupSession, copyBody, true, http.StatusAccepted)
 	worker, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup)
+		jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup)
 	}()
 	defer func() { stop(); <-done }()
 	deadline := time.Now().Add(15 * time.Second)
@@ -464,6 +498,20 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	if len(hidden) != 0 {
 		t.Fatal("another organization received recovery check history")
 	}
+	must(json.Unmarshal(read(copyURL, otherSession, http.StatusOK), &hidden))
+	if len(hidden) != 0 {
+		t.Fatal("another organization received backup copy history")
+	}
+	var copies []jobs.Job
+	must(json.Unmarshal(read(copyURL, backupSession, http.StatusOK), &copies))
+	if len(copies) != 1 || copies[0].ID != copyID || copies[0].Status != "completed" {
+		t.Fatalf("manual copy did not complete once: %+v", copies)
+	}
+	var copied backup.CopyReceipt
+	must(json.Unmarshal(copies[0].Result, &copied))
+	if copied.DestinationRepositoryID != copyRepositoryID || copied.StoredBytes != 512 {
+		t.Fatalf("manual copy receipt did not bind the destination: %+v", copied)
+	}
 
 	scheduleInput.Revision, scheduleInput.Enabled = schedules[0].Revision, true
 	mutate(http.MethodPut, scheduleURL, backupSession, scheduleInput, true, http.StatusOK)
@@ -491,7 +539,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 
 	plansURL := "/api/v1/hosts/" + host + "/backup-plans"
 	planURL := catalogURL + "/" + repositoryID + "/backup-plans/"
-	planInput := jobs.BackupPlanInput{Enabled: true, Cron: "0 * * * *", RestoreCheck: &scheduleInput.RestoreCheckSettings}
+	planInput := jobs.BackupPlanInput{Enabled: true, Cron: "0 * * * *", CopyRepositoryID: copyRepositoryID,
+		RestoreCheck: &scheduleInput.RestoreCheckSettings}
 	read(plansURL, otherSession, http.StatusNotFound)
 	mutate(http.MethodPut, planURL+vmID, readOnlySession, planInput, true, http.StatusForbidden)
 	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, false, http.StatusForbidden)
@@ -519,7 +568,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	defer func() { stopPlans(); <-planDone }()
 	awaitPlan := func(id, status, step, failure string) jobs.BackupPlan {
 		t.Helper()
-		deadline := time.Now().Add(25 * time.Second)
+		deadline := time.Now().Add(35 * time.Second)
 		for {
 			var plans []jobs.BackupPlan
 			must(json.Unmarshal(read(plansURL, backupSession, http.StatusOK), &plans))
@@ -537,20 +586,29 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	awaitPlan(activeVMPlan.ID, "", "", "backup_plan_vm_active")
 	completed := awaitPlan(plan.ID, "completed", "check", "")
-	if completed.LastBackupAt == nil || !completed.NextRunAt.After(*completed.LastBackupAt) {
+	if completed.LastBackupAt == nil || !completed.NextRunAt.After(*completed.LastBackupAt) || completed.CopyRepositoryID != copyRepositoryID {
 		t.Fatalf("backup plan did not report its last backup and next run: %+v", completed)
 	}
 	beforeFailure := checkCalls.Load()
+	beforeCopy := copyCalls.Load()
 	failPlanVerification.Store(true)
 	forceDue(plan.ID)
 	failed := awaitPlan(plan.ID, "failed", "verify", "backup_catalog_integrity")
-	if failed.LastBackupAt == nil || checkCalls.Load() != beforeFailure {
-		t.Fatalf("a failed verification started a recovery check: %+v", failed)
+	if failed.LastBackupAt == nil || checkCalls.Load() != beforeFailure || copyCalls.Load() != beforeCopy {
+		t.Fatalf("a failed verification started a copy or recovery check: %+v", failed)
 	}
-	var runs, restoreChecks int
-	must(db.QueryRow(ctx, "SELECT count(*),count(check_job_id) FROM backup_plan_runs WHERE plan_id=$1", plan.ID).Scan(&runs, &restoreChecks))
-	if runs != 2 || restoreChecks != 1 {
-		t.Fatalf("unexpected number of backup runs or checks: %d %d", runs, restoreChecks)
+	failPlanVerification.Store(false)
+	failPlanCopy.Store(true)
+	forceDue(plan.ID)
+	failed = awaitPlan(plan.ID, "failed", "copy", "backup_copy_failed")
+	if checkCalls.Load() != beforeFailure {
+		t.Fatalf("a failed copy started a recovery check: %+v", failed)
+	}
+	var runs, copiesCreated, restoreChecks int
+	must(db.QueryRow(ctx, "SELECT count(*),count(copy_job_id),count(check_job_id) FROM backup_plan_runs WHERE plan_id=$1", plan.ID).
+		Scan(&runs, &copiesCreated, &restoreChecks))
+	if runs != 3 || copiesCreated != 2 || restoreChecks != 1 {
+		t.Fatalf("unexpected number of backup runs, copies or checks: %d %d %d", runs, copiesCreated, restoreChecks)
 	}
 	planInput.Enabled, planInput.Revision = false, failed.Revision
 	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusOK)

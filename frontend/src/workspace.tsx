@@ -458,7 +458,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "backups" && canReadBackups ? <Suspense fallback={<p className="empty" role="status">{t("Henter backup…", "Loading backups…")}</p>}>
             <Backups language={language} t={t} csrf={csrf} canVerify={user.permissions.includes("backups.verify")}
               canCreate={user.permissions.includes("backups.create")} canRestore={user.permissions.includes("backups.restore")}
-              canCheck={user.permissions.includes("backups.test")} />
+              canCheck={user.permissions.includes("backups.test")} canCopy={user.permissions.includes("backups.copy")} />
           </Suspense> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
             <MetricsExport csrf={csrf} language={language} t={t} />

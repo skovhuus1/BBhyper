@@ -16,12 +16,33 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> --repository <path> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|copy|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
 	}
 	command := args[0]
+	if command == "copy" {
+		flags := flag.NewFlagSet("backup copy", flag.ContinueOnError)
+		source := flags.String("source-id", "", "Registered source repository UUID")
+		destination := flags.String("destination-id", "", "Registered destination repository UUID")
+		point := flags.String("id", "", "Recovery point UUID")
+		digest := flags.String("expect-manifest", "", "Recorded recovery point SHA-256")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		input := backup.CopyRequest{VerificationRequest: backup.VerificationRequest{
+			RepositoryID: *source, PointID: *point, ManifestSHA256: *digest,
+		}, DestinationRepositoryID: *destination}
+		if flags.NArg() != 0 || !input.Valid() {
+			return errors.New("provide different registered repositories, a point UUID and a manifest SHA-256")
+		}
+		receipt, err := backup.CopyManagedPoint(ctx, input)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(receipt)
+	}
 	flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 	path := flags.String("repository", "", "Absolute path to the private backup repository")
 	var id, vmID, name, expected, target, device, guestPath string

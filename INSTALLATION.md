@@ -592,7 +592,18 @@ Under **Planlagte gendannelsestests** kan du redigere eller pausere værtsplaner
 
 Vælg en vært, et backupmål og en kilde-VM under **Planlagte VM-backups**. Vælg en standardplan for hver time, dag, uge eller måned, eller indtast de fem cron-felter. Udtrykket evalueres i UTC. Tabellen viser næste kørsel, tidspunkt for seneste backup og seneste trin eller fejl.
 
-Ved kørselstidspunktet kontrollerer BBHyper, at VM’en er stoppet. En aktiv VM bliver sprunget over for den pågældende kørsel. En utilgængelig vært eller en VM med en igangværende opgave udskyder kørslen. Backupplanen verificerer det nye punkt og kan derefter starte en isoleret gendannelsestest. Verifikationsfejl afslutter kørslen. Pausering gælder nye kørsler, mens den igangværende kæde følger de indstillinger, den startede med.
+Ved kørselstidspunktet kontrollerer BBHyper, at VM’en er stoppet. En aktiv VM bliver sprunget over for den pågældende kørsel. En utilgængelig vært eller en VM med en igangværende opgave udskyder kørslen. Backupplanen verificerer det nye punkt, kopierer det ved et valgt kopimål og kan derefter starte en isoleret gendannelsestest fra kopien. Verifikations- og kopifejl afslutter kørslen. Pausering gælder nye kørsler, mens den igangværende kæde følger de indstillinger, den startede med.
+
+### Kopiér et gendannelsespunkt
+
+Initialisér og registrér et separat backupmål på samme vært. Målfilssystemet skal understøtte privat root-ejerskab og atomisk publicering af backupmetadata og punktmapper. Vælg derefter målet i **Kopiér gendannelsespunkt** til manuel kopiering eller i **Kopimål efter verifikation** i en backupplan. Handlingen kræver `backups.copy`. Kopien beholder punktets id og SHA-256, og den kan åbnes og gendannes fra destinationens katalog.
+
+Brug de registrerede UUID’er til at køre den samme kopiering fra værtskonsollen.
+
+```bash
+sudo "$compute" backup copy --source-id "$source_repo_id" --destination-id "$copy_repo_id" \
+  --id "$point_id" --expect-manifest "$manifest_sha256"
+```
 
 ## Styr LXC-containere
 

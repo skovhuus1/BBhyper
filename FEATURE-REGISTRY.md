@@ -382,14 +382,16 @@ NFS, SMB, iSCSI og Fibre Channel.
 
 Dynamisk fysisk allokering.
 
-- Implementering — In development
-- Test — Lokal QCOW2-provisionering, inventarmåling og discard er koblet til BBHypers VM-motor. Den native gæste- og installationsprøve afventer.
+- Implementering — Implemented
+- Test — Verificeret for lokal QCOW2 med KVM, Linux-gæst, ext4 og det offlineinstallerede Debian 13-appliance. Fysisk pladsfrigivelse afhænger af filsystemets målte understøttelse.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Tyndt provisioneret LVM-, QCOW2-, RBD- eller anden valideret backend
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/25)
-- Verifikationsbevis — En disponibel Debian 13-vært med ext4 på en separat testdisk viste 197.632 allokerede byte for et image med 1 GiB logisk kapacitet. Efter 9 MiB testdata brugte imaget 9.700.352 byte. Discard af 8 MiB bragte forbruget ned på 1.311.744 byte, og qemu-io læste den resterende MiB tilbage med samme datamønster.
-- Verifikationsbevis — På samme værts separate tmpfs med 128 KiB ledig kapacitet afviste qemu-img at oprette en disk på 1 GiB, da værten manglede plads til refcount-tabellen.
+- Verifikationsbevis — KVM-prøven i GitHub-kørsel 46795303541 for commit 68eb712 startede en Linux-gæst på en tynd systemdisk. Efter 9 MiB skrivning og 8 MiB discard faldt filsystemets fysiske allokering. Gæsten læste det bevarede datamønster tilbage.
+- Verifikationsbevis — Samme kørsel bootede det offlineinstallerede appliance. En tmpfs på 128 KiB gav vm_disk_capacity gennem det installerede HTTPS-API. Samme VM startede efter genopretning af lageret, og inventaret rapporterede 1 GiB logisk kapacitet, fysisk allokering og aktiv discard.
+- Verifikationsbevis — På en isoleret Debian 13-vært oprettede diskprovisioneringen et image på 1 GiB med 8 MiB ledig plads. Imaget optog 200.704 byte. Prøven med 128 KiB ledig plads afviste oprettelsen og bevarede en eksisterende fil.
+- Verifikationsbevis — En Chrome-prøve med BBHypers webpanel, det migrerede databaseskema og en testagent viste kapacitet, fysisk lagerforbrug og TRIM-status fra HTTPS-inventaret.
 
 **Acceptkriterier**
 

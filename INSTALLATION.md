@@ -303,7 +303,7 @@ Vælg en VM i **Inventar**. **Systemdiskens kapacitet** viser den logiske størr
 
 Før første opstart måler BBHyper, hvor meget plads det tomme image kræver, og sammenligner med pladsen til den almindelige bruger på det valgte filsystem. Hvis pladsen er for lille, afviser værten handlingen, og **Opgaver** viser årsagen. Efter frigivelse af plads kan du starte den gemte VM igen.
 
-Ved opstart prøver BBHyper filsystemets evne til at frigive allokerede blokke i en midlertidig fil. Når lageret består prøven, kan gæsten sende TRIM eller discard gennem den virtuelle disk. Gæsten skal selv sende anmodningen, eksempelvis via `fstrim` på et Linux-filsystem. Inventarets `diskAllocatedBytes` viser det målte forbrug for den lokale fil, og `systemDiskDiscard` viser, om den kørende VM rapporterer funktionen aktiveret. [QEMUs diskindstillinger](https://www.qemu.org/docs/master/system/invocation.html)
+Når værten starter VM-processen, prøver BBHyper filsystemets evne til at frigive allokerede blokke i en midlertidig fil. Når lageret består prøven, kan gæsten sende TRIM eller discard gennem den virtuelle disk. Gæsten skal selv sende anmodningen, eksempelvis via `fstrim` på et Linux-filsystem. Inventarets `diskAllocatedBytes` viser det målte forbrug for den lokale fil, og `systemDiskDiscard` viser, om den kørende VM rapporterer funktionen aktiveret. [QEMUs diskindstillinger](https://www.qemu.org/docs/master/system/invocation.html)
 
 ### Slet en virtuel maskine
 

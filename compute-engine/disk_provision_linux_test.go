@@ -67,16 +67,28 @@ func TestNativeThinSystemDisk(t *testing.T) {
 			t.Fatal("physical allocation did not reflect the guest writes and discard")
 		}
 	})
-	t.Run("capacity refusal", func(t *testing.T) {
-		directory := t.TempDir()
-		if err := unix.Mount("tmpfs", directory, "tmpfs", 0, "size=128k,mode=0700"); err != nil {
+	t.Run("virtual capacity can exceed physical space", func(t *testing.T) {
+		directory := mountThinTestFilesystem(t, "8m")
+		available, err := diskAvailableBytes(directory)
+		if err != nil || available >= 1<<30 {
+			t.Fatalf("invalid fixture capacity %d: %v", available, err)
+		}
+		disk := filepath.Join(directory, "disk.qcow2")
+		if err := provisionDisk(t.Context(), disk, 1); err != nil {
+			t.Fatalf("a sparse disk did not fit despite space for its metadata: %v", err)
+		}
+		info, err := os.Stat(disk)
+		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() {
-			if err := unix.Unmount(directory, 0); err != nil {
-				t.Error(err)
-			}
-		})
+		allocated := allocatedDiskBytes(info)
+		if allocated == nil || *allocated <= 0 || uint64(*allocated) > available {
+			t.Fatalf("invalid metadata allocation: %v", allocated)
+		}
+		t.Logf("Created a 1 GiB thin disk on a filesystem with %d bytes available. It occupied %d bytes.", available, *allocated)
+	})
+	t.Run("capacity refusal", func(t *testing.T) {
+		directory := mountThinTestFilesystem(t, "128k")
 		protected := filepath.Join(directory, "existing.txt")
 		if err := os.WriteFile(protected, []byte("existing data"), 0600); err != nil {
 			t.Fatal(err)
@@ -94,4 +106,18 @@ func TestNativeThinSystemDisk(t *testing.T) {
 			t.Fatalf("the refused allocation changed existing data: %q %v", data, err)
 		}
 	})
+}
+
+func mountThinTestFilesystem(t *testing.T, size string) string {
+	t.Helper()
+	directory := t.TempDir()
+	if err := unix.Mount("tmpfs", directory, "tmpfs", 0, "size="+size+",mode=0700"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := unix.Unmount(directory, 0); err != nil {
+			t.Error(err)
+		}
+	})
+	return directory
 }

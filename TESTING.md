@@ -12,7 +12,7 @@
 | VM-redigering | `TestEditVMRetainsDiskAndRejectsStaleRevision`, `TestDefinitionWriterBlocksServiceStartupRead` og `TestVMPowerQueue` | Kontrollerer konflikt mellem VM-redigering og strømstyring, genafsendelse, revisionsafvisning, planlagt opstartsventetid og bevarelse af disk- og ISO-metadata. |
 | VM-redigering på installeret KVM-vært | `tests/installed-appliance.sh` | Afviser redigering af en kørende gæst, gemmer en ny revision for den stoppede gæst, afviser en gammel revision og kontrollerer QEMU’s vCPU, RAM og OVS-portens VLAN efter opstart. |
 | I/O-grænser for en systemdisk | `TestDiskLimitsReplayAfterLostAcknowledgment`, `TestNativeDiskLimits` og `tests/installed-appliance.sh` | Måler byte/s og IOPS med direkte blok-I/O fra en KVM-gæst før, under og efter uafhængige læse- og skrivegrænser. Kontrollerer lagrede grænser ved opstart, ændringer gennem det installerede HTTPS-API og genoptagelse efter et mistet svar. |
-| Tynd allokering og discard | `TestNativeThinSystemDisk` i `native-iso` og `tests/installed-appliance.sh` | Sammenligner QCOW2-diskens logiske kapacitet og fysisk plads ved opstart, efter gæsteskrivning og efter discard. Læser data uden for det frigivne område tilbage. En separat begrænset tmpfs afprøver kapacitetsafslag i motoren og gennem det installerede API. |
+| Tynd allokering og discard | `TestNativeThinSystemDisk` i `native-iso` og `tests/installed-appliance.sh` | Sammenligner QCOW2-diskens logiske kapacitet og fysisk plads ved opstart, efter gæsteskrivning og efter discard. Læser data uden for det frigivne område tilbage. Begrænsede tmpfs-mounts afprøver oprettelse ud over fysisk kapacitet og kapacitetsafslag, når metadata ikke kan være der. |
 | VM-sletning | `TestDeleteVMResumesWithTheOriginalDiskPolicy` og `TestVMPowerQueue` | Kontrollerer diskvalg, revisions- og tilstandskrav, genoptagelse efter afbrud, genbrug af opgaven, diskrettighed og fjernelse fra inventaret. |
 | VM-sletning på installeret KVM-vært | `tests/installed-appliance.sh` | Afviser sletning af en kørende gæst, sammenligner den bevarede QCOW2-disk før og efter sletning og genafsendelse og kontrollerer fjernelse af en anden gæsts disk efter en simuleret tjenestefejl. Prøven sammenligner også det permanente ISO-medie før og efter. |
 | VM-styring på installeret KVM-vært | `tests/installed-appliance.sh` | Bruger det autoriserede HTTPS-API til start, pause, fortsættelse, hård genstart og tvunget stop af en disponibel gæst. En separat Linux-gæst modtager ACPI-signalet, og prøven afventer observeret nedlukning. |
@@ -64,6 +64,8 @@
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- Commit `68eb712` målte lokal diskallokering gennem en kørende Linux-gæst i KVM. Gæsten skrev 9 MiB, frigav 8 MiB med discard og læste data uden for det frigivne område tilbage. Det offlineinstallerede appliance viste kapacitetsafslaget, startede den samme VM efter genopretning af plads og rapporterede lagerforbrug og TRIM i HTTPS-inventaret. [KVM- og installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46795303541)
 
 - Commit `db4a638` afprøvede I/O-grænser på en kørende KVM-gæst med appliance-kernen. Den installerede Debian 13-vært gemte og ændrede grænserne gennem HTTPS-API og opgavekø og anvendte de lagrede grænser ved næste opstart. [KVM- og installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46791730971)
 

@@ -10,6 +10,8 @@ openvswitch-switch
 openssl
 postgresql-17
 qemu-system-x86
+ovmf
+swtpm
 qemu-utils
 redis-server
 smartmontools

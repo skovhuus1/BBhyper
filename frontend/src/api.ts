@@ -9,6 +9,12 @@ export interface RuntimeCapability {
   version?: string;
 }
 
+export interface GuestFirmware {
+  mode?: "bios" | "uefi";
+  secureBoot?: boolean;
+  tpm2?: boolean;
+}
+
 export interface Host {
   id: string;
   name: string;
@@ -38,6 +44,7 @@ export interface Host {
     isoUpload?: boolean;
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
+    guestFirmware?: { uefi?: boolean; secureBoot?: boolean; tpm2?: boolean };
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
@@ -89,6 +96,7 @@ export interface Resource {
   containerPrivileged?: boolean;
   networkGeneration?: string;
   installationFinished?: boolean;
+  guestFirmware?: GuestFirmware;
 }
 
 export interface Inventory {
@@ -179,6 +187,7 @@ export interface VMRequest {
   networkVlan?: number;
   autoinstall?: { hostname: string; username: string; timezone?: string; password?: string; sshKeys?: string[] };
   networkGeneration?: string;
+  guestFirmware?: GuestFirmware;
   start: boolean;
 }
 

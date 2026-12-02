@@ -571,6 +571,9 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       {resource.containerManaged && <><dt>{t("Rettigheder i gæsten", "Guest privileges")}</dt>
         <dd>{resource.containerPrivileged ? t("Privilegeret", "Privileged") : t("Uprivilegeret", "Unprivileged")}</dd></>}
       {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}
+      {resource.kind === "vm" && <><dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd></>}
+      {resource.guestFirmware?.secureBoot && <><dt>Secure Boot</dt><dd>{t("Aktiveret", "Enabled")}</dd></>}
+      {resource.guestFirmware?.tpm2 && <><dt>{t("Virtuel TPM", "Virtual TPM")}</dt><dd>2.0</dd></>}
       {resource.installationFinished && !resource.ubuntuInstallPhase && <><dt>{t("Installation", "Installation")}</dt>
         <dd>{t("Bekræftet af administrator", "Confirmed by administrator")}</dd></>}
       {resource.ubuntuInstallPhase && <><dt>Ubuntu Autoinstall</dt>

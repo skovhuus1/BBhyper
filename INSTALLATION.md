@@ -201,7 +201,7 @@ Arch Linux vises med den aktuelle, daterede Live ISO og rullende support. En væ
 2. Vælg Windows-udgave og destinationsvært. Åbn downloadforløbet hos Microsoft. Vælg samme sprog hos Microsoft og i BBHyper, kopiér linket til 64-bit-ISO’en, og indsæt det i kataloget.
 3. Vælg **Hent ISO til værten**. Når opgaven er gennemført, ligger ISO’en i værtens bibliotek. Brug **Upload en ISO-fil**, hvis du allerede har mediet, har hentet det via en licensportal eller har et link, som kun virker i din browser.
 
-Windows 10- og 11-links fra Microsoft gælder i 24 timer. BBHyper kontrollerer de downloadede bytes mod Microsofts SHA-256 for det valgte sprog. Standardopdateringer til Windows 10 22H2 sluttede den 14. oktober 2025. Installation af Windows 11 i en BBHyper-VM afventer gæste-UEFI med Secure Boot-understøttelse og TPM 2.0. [Windows 10-download](https://www.microsoft.com/en-us/software-download/windows10ISO) [Windows 11-download](https://www.microsoft.com/en-us/software-download/windows11) [Windows 11-krav](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements)
+Windows 10- og 11-links fra Microsoft gælder i 24 timer. BBHyper kontrollerer de downloadede bytes mod Microsofts SHA-256 for det valgte sprog. Standardopdateringer til Windows 10 22H2 sluttede den 14. oktober 2025. Ved en Windows 11-prøve skal du vælge UEFI, Secure Boot og virtuel TPM 2.0 og gøre Windows-driveren til VirtIO-systemdisken tilgængelig for installatøren. Et komplet Windows 11-installationsforløb afventer verifikation. [Windows 10-download](https://www.microsoft.com/en-us/software-download/windows10ISO) [Windows 11-download](https://www.microsoft.com/en-us/software-download/windows11) [Windows 11-krav](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements)
 
 Windows Server 2022 og 2025 vises som 180-dages evalueringer. Registrér evalueringen hos Microsoft, og kopiér ISO-linket fra downloadsiden. BBHyper kontrollerer linket mod Microsofts officielle link til det valgte sprog og beregner filens SHA-256 efter hentning. [Windows Server 2022-evaluering](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-server-2022) [Windows Server 2025-evaluering](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-server-2025)
 
@@ -214,6 +214,14 @@ Under **Opgaver** vises status, overført størrelse, hastighed og forventet res
 Samme opgave henter eller genbruger den verificerede udgave, tilslutter ISO’en som skrivebeskyttet medie og opretter VM’en. Katalogmediet placeres som udgangspunkt i værtens midlertidige ISO-cache. Vælg **Behold ISO’en permanent på værten**, hvis den også skal kunne vælges som lokal ISO. Opgavehistorikken og VM-inventaret viser mediet og SHA256.
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
+
+### Vælg gæstefirmware
+
+Vælg **Firmware** under **Opret VM**. BIOS er standard. Med **UEFI** kan du vælge **Secure Boot** med forudinstallerede standardnøgler. **Virtuel TPM 2.0** kan vælges separat. De relevante valg bliver tilgængelige, når destinationsværten har de nødvendige OVMF- og swtpm-filer. **Inventar** viser VM’ens valgte firmware.
+
+En ny BBHyper-installation får pakkerne `ovmf` og `swtpm` fra ISO’en. På en eksisterende Debian 13-vært kan du installere dem fra Debians pakkearkiv eller med BBHypers signerede offline-pakkeprofil. Firmwarevalgene vises ved næste opdatering af inventaret.
+
+EFI-variabler og TPM-tilstand følger den lokale systemdisk, når en VM stoppes eller startes igen. VM-sletning med bevaring af lokal tilstand beholder også disse filer. Ubuntu Server Autoinstall bruger BIOS. Vælg almindelig installation fra ISO’en, hvis Ubuntu-gæsten skal bruge UEFI eller virtuel TPM. [QEMUs TPM-enheder](https://www.qemu.org/docs/master/specs/tpm.html) [Debians OVMF-pakke](https://packages.debian.org/trixie/all/ovmf/filelist)
 
 ### Hent en ISO fra en privat HTTPS-kilde
 

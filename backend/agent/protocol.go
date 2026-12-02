@@ -55,6 +55,8 @@ type Capabilities struct {
 	ContainerManagement   bool                `json:"containerManagement,omitempty"`
 	ContainerTemplates    []string            `json:"containerTemplates,omitempty"`
 	Storage               Runtime             `json:"storage"`
+
+	GuestFirmware compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
 }
 
 type Resource struct {
@@ -86,6 +88,8 @@ type Resource struct {
 	ContainerManaged      bool                `json:"containerManaged,omitempty"`
 	ContainerPrivileged   bool                `json:"containerPrivileged,omitempty"`
 	Metrics               *MetricCounters     `json:"metrics,omitempty"`
+
+	GuestFirmware compute.GuestFirmware `json:"guestFirmware,omitzero"`
 }
 
 type Snapshot struct {
@@ -140,6 +144,10 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	if (s.Capabilities.GuestFirmware != (compute.GuestFirmwareSupport{}) && !s.Capabilities.VMCreate) ||
+		(s.Capabilities.GuestFirmware.SecureBoot && !s.Capabilities.GuestFirmware.UEFI) {
 		return ErrProtocol
 	}
 	if (s.Capabilities.ContainerManagement && !s.Capabilities.LXC.Available) ||
@@ -226,6 +234,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.ConfigurationRevision != "" && (r.Kind != "vm" || !compute.ValidMediaDigest(r.ConfigurationRevision)) {
+			return ErrProtocol
+		}
+		if !r.GuestFirmware.Valid() || !r.GuestFirmware.IsZero() && r.Kind != "vm" {
 			return ErrProtocol
 		}
 		if (r.DiskAllocatedBytes != nil && (r.Kind != "vm" || r.TotalDisk == nil || *r.DiskAllocatedBytes < 0)) ||

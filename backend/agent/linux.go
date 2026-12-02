@@ -79,6 +79,9 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		}
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
+	if result.Capabilities.VMCreate {
+		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
+	}
 	result.Capabilities.ISOShared = compute.ConfiguredISOSharing()
 	result.Capabilities.ISOPeer = l.ISOPeer
 	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate || result.Capabilities.ISOShared || l.ISOPeer
@@ -244,6 +247,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			NetworkGeneration:     machine.NetworkGeneration,
 			Paused:                state.State == "paused",
 			ConfigurationRevision: machine.Revision(),
+			GuestFirmware:         machine.GuestFirmware,
 			DiskLimits:            machine.DiskLimits,
 			Metrics:               metrics,
 		})

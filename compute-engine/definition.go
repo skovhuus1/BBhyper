@@ -46,6 +46,7 @@ type Definition struct {
 	LastDiskResizeID     string        `json:"lastDiskResizeId,omitempty"`
 	DiskLimits           DiskLimits    `json:"diskLimits,omitzero"`
 	LastDiskLimitsID     string        `json:"lastDiskLimitsId,omitempty"`
+	GuestFirmware        GuestFirmware `json:"guestFirmware,omitzero"`
 }
 
 type ISOAttachment struct {
@@ -99,6 +100,9 @@ func (d Definition) Validate() error {
 	if d.VCPUs == 0 || d.MemoryMiB == 0 || d.MemoryMiB > math.MaxInt64>>20 ||
 		!ValidDiskGiB(d.DiskGiB) {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
+	}
+	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
+		return errors.New("invalid VM firmware configuration")
 	}
 	if d.NetworkVLAN > network.MaxVLAN ||
 		(d.NetworkGeneration != "" && (d.NetworkVLAN == 0 || !network.ValidRevision(d.NetworkGeneration))) {

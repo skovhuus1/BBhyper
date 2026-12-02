@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type CatalogImage, type CatalogSnapshot, type ExternalISO, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMRequest } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
@@ -31,6 +31,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const [keepISO, setKeepISO] = useState(false);
   const [start, setStart] = useState(false);
   const [autoinstall, setAutoinstall] = useState(false);
+  const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
   const [resources, setResources] = useState({vcpus: "2", memoryMiB: "2048", diskGiB: "20"});
   const overrides = useRef(new Set<keyof typeof resources>());
   const [error, setError] = useState<unknown>(null);
@@ -45,8 +46,12 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const urlAvailable = Boolean(host?.capabilities.isoUrl && onImport);
   const useURL = iso === "url:";
   const selectedImage = images.find(image => iso === "catalog:" + image.id);
-  const ubuntuSupported = Boolean(host?.capabilities.ubuntuAutoinstall && selectedImage?.family === "ubuntu" &&
+  const availableFirmware = host?.capabilities.guestFirmware;
+  const uefi = guestFirmware.mode === "uefi";
+  const customFirmware = uefi || guestFirmware.tpm2;
+  const ubuntuInstaller = Boolean(host?.capabilities.ubuntuAutoinstall && selectedImage?.family === "ubuntu" &&
     selectedImage.series === "24.04" && selectedImage.product === "Ubuntu Server");
+  const ubuntuSupported = ubuntuInstaller && !customFirmware;
   const automatic = ubuntuSupported && autoinstall;
 
   useEffect(() => {
@@ -118,6 +123,11 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
       setError(new RequestError(409, "iso_url_unavailable"));
       return;
     }
+    if (!pending.current && ((uefi && !availableFirmware?.uefi) ||
+      (guestFirmware.secureBoot && !availableFirmware?.secureBoot) || (guestFirmware.tpm2 && !availableFirmware?.tpm2))) {
+      setError(new RequestError(409, "vm_firmware_unavailable"));
+      return;
+    }
     const form = new FormData(event.currentTarget);
     const profile = automatic && !pending.current ? {
       hostname: String(form.get("hostname") ?? "").trim(),
@@ -138,6 +148,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         vcpus: Number(form.get("vcpus")),
         memoryMiB: Number(form.get("memory")),
         diskGiB: Number(form.get("disk")),
+        guestFirmware: customFirmware ? guestFirmware : undefined,
         start: automatic || Boolean(host?.capabilities.kvmDevice && start),
         iso: selectedImage || externalISO || peerISO || useURL ? undefined : iso || undefined,
         isoUrl: useURL ? {
@@ -185,6 +196,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
           chooseISO("");
           setNetworkVlan(0);
           setNetworkGeneration(undefined);
+          setGuestFirmware({});
         }}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
@@ -193,6 +205,29 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
         <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>
+        <label>Firmware<select name="firmware" value={uefi ? "uefi" : "bios"} onChange={event => {
+          const mode = event.target.value === "uefi" ? "uefi" : "bios";
+          setGuestFirmware(previous => ({ ...previous, mode, secureBoot: mode === "uefi" && previous.secureBoot }));
+          if (mode === "uefi") setAutoinstall(false);
+        }}>
+          <option value="bios">BIOS</option>
+          <option value="uefi" disabled={!availableFirmware?.uefi}>UEFI</option>
+        </select></label>
+        {uefi && <label className="vm-start"><input type="checkbox" checked={Boolean(guestFirmware.secureBoot)}
+          disabled={!availableFirmware?.secureBoot} onChange={event => {
+            const secureBoot = event.target.checked;
+            setGuestFirmware(previous => ({ ...previous, secureBoot }));
+          }} />Secure Boot</label>}
+        <label className="vm-start"><input type="checkbox" checked={Boolean(guestFirmware.tpm2)}
+          disabled={!availableFirmware?.tpm2} onChange={event => {
+            const tpm2 = event.target.checked;
+            setGuestFirmware(previous => ({ ...previous, tpm2 }));
+            if (tpm2) setAutoinstall(false);
+          }} />{t("Virtuel TPM 2.0", "Virtual TPM 2.0")}</label>
+        {ubuntuInstaller && customFirmware && <p className="note full">{t(
+          "Ubuntu Autoinstall bruger BIOS. Med den valgte firmware kan du installere Ubuntu fra ISO’en.",
+          "Ubuntu Autoinstall uses BIOS. With the selected firmware, you can install Ubuntu from the ISO.",
+        )}</p>}
         {(portGroups.length > 0 || networkVlan !== 0) && <label>{t("Lokalt gæstenetværk", "Local guest network")}
           <select name="network-vlan" value={networkVlan !== 0 && !networkChoice ? "stale" : networkVlan} onChange={event => {
             const vlan = Number(event.target.value);

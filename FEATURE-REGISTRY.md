@@ -148,12 +148,14 @@ Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.
 
 UEFI, Secure Boot, EFI-diske og virtuel TPM.
 
-- Implementering — Not implemented
-- Test — Not tested
-- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, OVMF
+- Implementering — In development
+- Test — Firmwarevalgene er afprøvet i Chrome gennem management og en simuleret node. QEMU på Debian 13 startede BIOS og UEFI og genbrugte EFI-filen og den permanente TPM-tilstand ved genstart. Gæstens egen læsning af dataene efter genstart afventer.
+- Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, OVMF, swtpm
 - Kompatibilitet — OVMF, kompatibel virtuel disk og vTPM-backend
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/8)
+- Verifikationsbevis — Chrome sendte UEFI, Secure Boot og virtuel TPM 2.0 fra VM-guiden. Management gemte indstillingerne i opgaven, afviste samme indstillinger på en ældre værtsprofil og afleverede den gyldige opgave til en simuleret agent.
+- Verifikationsbevis — På Debian 13 med QEMU og TCG startede en separat BIOS-VM, og OVMF nåede Debian-bootloaderen med Secure Boot aktiv. En separat genstartsprøve så tpm-tis ved begge opstarter og bekræftede genbrug af EFI-filen og swtpm-processens permanente tilstand.
 
 **Acceptkriterier**
 

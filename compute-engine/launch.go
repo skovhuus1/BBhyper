@@ -124,6 +124,9 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 		}
 	}
 	disk := filepath.Join(state, "disk.qcow2")
+	if err := prepareGuestFirmware(state, d.GuestFirmware); err != nil {
+		return err
+	}
 	if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
 		return err
 	}
@@ -131,6 +134,11 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	args, err := qemuArguments(d, disk, socket, iso, acceleration)
 	if err != nil {
 		return err
+	}
+	if d.GuestFirmware.TPM2 {
+		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {
+			return runWithDiskLimits(ctx, args, socket, disk, d.DiskLimits, external)
+		})
 	}
 	return runWithDiskLimits(ctx, args, socket, disk, d.DiskLimits, external)
 }
@@ -169,9 +177,16 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	if iso != "" {
 		diskIndex = "2"
 	}
+	machine := "q35"
+	if d.GuestFirmware.SecureBoot {
+		machine += ",smm=on"
+	}
+	if d.GuestFirmware.Mode == FirmwareUEFI {
+		machine += ",pflash0=bbh-ovmf-code,pflash1=bbh-ovmf-vars"
+	}
 	args := []string{
 		"-name", "guest=" + d.ID, "-uuid", d.ID, "-no-user-config",
-		"-machine", "q35", "-accel", acceleration,
+		"-machine", machine, "-accel", acceleration,
 		"-smp", strconv.FormatUint(uint64(d.VCPUs), 10), "-m", strconv.FormatUint(d.MemoryMiB, 10) + "M",
 		"-nodefaults", "-display", "none", "-monitor", "none",
 		"-qmp", "unix:" + socket + ",server=on,wait=off",
@@ -182,6 +197,26 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-device", "usb-kbd,bus=consoleusb.0",
 		"-device", "usb-tablet,bus=consoleusb.0",
 		"-blockdev", diskJSON, "-device", "virtio-blk-pci,id=" + systemDiskDevice + ",drive=" + systemDiskNode + ",discard=" + discard + ",bootindex=" + diskIndex,
+	}
+	if d.GuestFirmware.Mode == FirmwareUEFI {
+		code, _ := d.GuestFirmware.ovmf()
+		codeJSON, err := fileBlock("bbh-ovmf-code", "raw", code, true, false)
+		if err != nil {
+			return nil, err
+		}
+		varsJSON, err := fileBlock("bbh-ovmf-vars", "raw", filepath.Join(filepath.Dir(disk), efiState), false, false)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "-blockdev", codeJSON, "-blockdev", varsJSON)
+		if d.GuestFirmware.SecureBoot {
+			args = append(args, "-global", "driver=cfi.pflash01,property=secure,value=on")
+		}
+	}
+	if d.GuestFirmware.TPM2 {
+		tpm := filepath.Join(filepath.Dir(socket), tpmSocket)
+		args = append(args, "-chardev", "socket,id=bbh-tpm,path="+tpm,
+			"-tpmdev", "emulator,id=tpm0,chardev=bbh-tpm", "-device", "tpm-tis,tpmdev=tpm0")
 	}
 	if d.NetworkVLAN == 0 {
 		args = append(args, "-nic", "none")

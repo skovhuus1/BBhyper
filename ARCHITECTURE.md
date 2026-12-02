@@ -17,6 +17,8 @@ BBHyper kører som en Debian Stable-baseret appliance. Samme image installeres p
 
 QEMU-processer har en systemd-enhed pr. VM samt individuelle data- og runtime-mapper. En genstart af management ændrer dermed ikke QEMUs proceslivscyklus. Nodeagenten læser VM’ens aktuelle tilstand fra dens lokale QMP-socket. En VM-definition er forankret i nodekonfigurationen, og management gemmer sin observation med tidspunktet for kontakt.
 
+Værtsagenten annoncerer hvilke gæstefirmwarekomponenter den kan køre. Management afviser nye VM-jobs, når de valgte komponenter mangler, og agenten kontrollerer dem igen før oprettelse. Ved UEFI læser QEMU OVMF-koden fra Debian-pakken og gemmer variablerne i VM’ens private systemd-datamappe. Secure Boot bruger OVMF med SMM og den forudindlæste nøglesamling. Virtuel TPM 2.0 bruger en separat swtpm-proces i samme systemd-enhed og en privat UNIX-socket. TPM-tilstanden ligger ved siden af EFI-variablerne. [QEMUs TPM-enheder](https://www.qemu.org/docs/master/specs/tpm.html) [Debians OVMF-pakke](https://packages.debian.org/trixie/all/ovmf/filelist)
+
 Gæstens serielle konsol bruger en særskilt UNIX-socket i samme private runtime-mappe. QEMU åbner konsollen lokalt, og gæsten kan starte, før nogen forbinder sig.
 
 VM-oprettelse bruger samme UUID for operation og VM. Management gemmer job, aktør, vært, input og statusovergange i PostgreSQL. Arbejdere anvender tidsbegrænsede leases, og agenten accepterer gentagelser med samme definition via mTLS. Den afviser genbrug af UUID’et med en anden definition. Ved udløbne forsøg med uafklaret resultat markeres jobbet til manuel kontrol.

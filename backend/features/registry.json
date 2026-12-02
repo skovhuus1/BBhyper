@@ -240,7 +240,8 @@
         "inventory",
         "authorization",
         "jobs",
-        "OVMF"
+        "OVMF",
+        "swtpm"
       ],
       "requiredPermissions": {
         "platformRole": "Infrastructure Operator",
@@ -248,9 +249,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Firmwarevalgene er afprøvet i Chrome gennem management og en simuleret node. QEMU på Debian 13 startede BIOS og UEFI og genbrugte EFI-filen og den permanente TPM-tilstand ved genstart. Gæstens egen læsning af dataene efter genstart afventer.",
+      "validationEvidence": [
+        "Chrome sendte UEFI, Secure Boot og virtuel TPM 2.0 fra VM-guiden. Management gemte indstillingerne i opgaven, afviste samme indstillinger på en ældre værtsprofil og afleverede den gyldige opgave til en simuleret agent.",
+        "På Debian 13 med QEMU og TCG startede en separat BIOS-VM, og OVMF nåede Debian-bootloaderen med Secure Boot aktiv. En separat genstartsprøve så tpm-tis ved begge opstarter og bekræftede genbrug af EFI-filen og swtpm-processens permanente tilstand."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "OVMF, kompatibel virtuel disk og vTPM-backend",
       "acceptanceCriteria": [

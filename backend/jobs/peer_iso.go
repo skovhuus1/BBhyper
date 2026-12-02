@@ -48,6 +48,9 @@ func (s *Service) SubmitVMWithPeerISO(ctx context.Context, actor auth.User, host
 		if err != nil || !created {
 			return err
 		}
+		if err := requireGuestFirmware(ctx, tx, host, vm.GuestFirmware); err != nil {
+			return err
+		}
 		if err := CheckExternalISOVisible(ctx, tx, actor.OrganizationID, source.HostID, source.File); err != nil {
 			return err
 		}

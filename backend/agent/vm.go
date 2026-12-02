@@ -26,14 +26,19 @@ type VMRequest struct {
 	UbuntuProfile     *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
 	NetworkVLAN       uint16                 `json:"networkVlan,omitempty"`
 	NetworkGeneration string                 `json:"networkGeneration,omitempty"`
+	GuestFirmware     compute.GuestFirmware  `json:"guestFirmware,omitzero"`
 }
 
 func (request VMRequest) Definition(id string) compute.Definition {
+	if request.GuestFirmware.Mode == compute.FirmwareBIOS {
+		request.GuestFirmware.Mode = ""
+	}
 	return compute.Definition{
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO, ExternalISO: request.ExternalISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
 		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN, NetworkGeneration: request.NetworkGeneration,
+		GuestFirmware: request.GuestFirmware,
 	}
 }
 
@@ -61,6 +66,9 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	}
 	if _, err := os.Stat(compute.QEMU); err != nil {
 		return VMResult{}, VMError{"compute_unavailable"}
+	}
+	if machine.GuestFirmware.NeedsHostSupport() && !compute.AvailableGuestFirmware().Supports(machine.GuestFirmware) {
+		return VMResult{}, VMError{"vm_firmware_unavailable"}
 	}
 	if machine.NetworkVLAN != 0 {
 		if _, err := network.Group(network.GroupsDir, machine.NetworkVLAN); err != nil {

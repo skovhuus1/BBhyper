@@ -194,6 +194,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_autoinstall_timeout": return t("Tidsgrænsen udløb, før den installerede gæst sendte sin kvittering.", "The deadline expired before the installed guest sent its receipt.");
     case "kvm_unavailable": return t("KVM er ikke tilgængelig på den valgte vært.", "KVM is unavailable on the selected host.");
     case "vm_start_failed": return t("VM’en blev oprettet, men værten kunne ikke starte den.", "The VM was created, but the host could not start it.");
+    case "vm_firmware_unavailable": return t("Værten understøtter ikke de valgte firmwareindstillinger.", "The host does not support the selected firmware settings.");
     case "vm_result_unknown": return t("Værten kunne ikke bekræfte VM’ens tilstand. Kontrollér inventaret.", "The host could not verify the VM state. Check inventory.");
     case "invalid_iso": return t("Kontrollér ISO-filnavn, SHA256 og antallet af filer.", "Check the ISO filename, SHA256 and number of files.");
     case "invalid_iso_source": return t("Angiv en gyldig HTTPS-adresse til installationsmediet.", "Enter a valid HTTPS address for the installation media.");

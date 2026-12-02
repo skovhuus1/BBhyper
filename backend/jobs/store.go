@@ -14,6 +14,7 @@ import (
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/backend/secrets"
+	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
 	"virtualization-platform/update-engine"
@@ -170,9 +171,27 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 		if err != nil || !created {
 			return err
 		}
+		if err := requireGuestFirmware(ctx, tx, hostID, request.GuestFirmware); err != nil {
+			return err
+		}
 		return CheckExternalISOVisible(ctx, tx, actor.OrganizationID, hostID, request.ExternalISO)
 	})
 	return job, err
+}
+
+func requireGuestFirmware(ctx context.Context, tx pgx.Tx, host string, firmware compute.GuestFirmware) error {
+	if !firmware.NeedsHostSupport() {
+		return nil
+	}
+	var available compute.GuestFirmwareSupport
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities->'guestFirmware', '{}'::jsonb)
+		FROM host_connections WHERE id=$1`, host).Scan(&available); err != nil {
+		return err
+	}
+	if !available.Supports(firmware) {
+		return agent.VMError{Code: "vm_firmware_unavailable"}
+	}
+	return nil
 }
 
 func requireHost(ctx context.Context, tx pgx.Tx, org, host string) error {

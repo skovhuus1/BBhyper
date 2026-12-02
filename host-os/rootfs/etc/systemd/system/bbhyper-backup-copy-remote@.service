@@ -1,0 +1,14 @@
+[Unit]
+Description=BBHyper encrypted SFTP backup copy %i
+AssertPathExists=!/run/bbh-update-reboot
+After=network.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-copy-job %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms/.backup-copies
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

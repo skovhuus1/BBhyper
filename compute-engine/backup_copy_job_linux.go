@@ -11,6 +11,7 @@ import (
 )
 
 const backupCopyUnit = "bbhyper-backup-copy@"
+const backupRemoteCopyUnit = "bbhyper-backup-copy-remote@"
 const backupCopyJobs = DefinitionsDir + "/.backup-copies"
 
 func VMBackupCopyReady() bool {
@@ -21,7 +22,11 @@ func DispatchBackupCopy(ctx context.Context, id string, input backup.CopyRequest
 	if !input.Valid() {
 		return backup.CopyStatus{}, ErrBackupJobConflict
 	}
-	return dispatchBackupJob(ctx, backupCopyJobs, backupCopyUnit, id, input, backup.CopyStatus{State: "pending"},
+	unit := backupCopyUnit
+	if backup.IsManagedSFTPRepository(input.RepositoryID) || backup.IsManagedSFTPRepository(input.DestinationRepositoryID) {
+		unit = backupRemoteCopyUnit
+	}
+	return dispatchBackupJob(ctx, backupCopyJobs, unit, id, input, backup.CopyStatus{State: "pending"},
 		func(status backup.CopyStatus) bool { return status.State != "pending" && status.Valid(input) })
 }
 
@@ -44,6 +49,12 @@ func RunBackupCopy(ctx context.Context, id string) error {
 
 func backupCopyError(err error) string {
 	switch {
+	case errors.Is(err, backup.ErrSFTPHostKey):
+		return "backup_sftp_host_key"
+	case errors.Is(err, backup.ErrSFTPStorage):
+		return "backup_sftp_capabilities"
+	case errors.Is(err, backup.ErrSFTPRepository):
+		return "backup_repository_unavailable"
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"
 	case errors.Is(err, backup.ErrManagedRepository):

@@ -6,7 +6,7 @@ import { stateText } from "./vms";
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean; copyAvailable: boolean;
 };
-type Repository = { id: string; name: string; available: boolean; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
+type Repository = { id: string; name: string; available: boolean; kind?: "sftp"; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; readable: boolean };
 type Report = {
   id: string;
@@ -65,7 +65,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   const repoURL = host ? "/hosts/" + host.id + "/backup-repositories" : "";
   const repositories = useBackupRead<Catalog>(repoURL, revision);
   const repo = repositories?.data?.repositories?.find(item => item.id === repositoryId && item.available);
-  const pointURL = repo ? repoURL + "/" + repo.id + "/points" : "";
+  const pointURL = repo && repo.kind !== "sftp" ? repoURL + "/" + repo.id + "/points" : "";
   const points = useBackupRead<Catalog>(pointURL ? pointURL + "?offset=" + pointOffset : "", revision + pointsRevision);
   const point = points?.data?.points?.find(item => item.id === pointId && item.readable);
   const reportURL = point ? pointURL + "/" + point.id + "/test-results?offset=" + reportOffset : "";
@@ -108,21 +108,25 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
                 <button className="secondary" aria-pressed={repo?.id === item.id} onClick={() => { setRepositoryId(item.id); resetPoint(); }}>{item.name}</button> :
                 item.name}</th>
               <td><span className="status" data-state={item.available ? "available" : "unavailable"}>
-                {item.available ? t("Tilgængeligt", "Available") : t("Utilgængeligt", "Unavailable")}</span></td>
-              <td>{size(item.capacityBytes !== undefined ? item.freeBytes ?? 0 : undefined)}</td><td>{size(item.capacityBytes)}</td>
+                {item.kind === "sftp" ? t("Registreret SFTP", "Registered SFTP") : item.available ? t("Tilgængeligt", "Available") : t("Utilgængeligt", "Unavailable")}</span></td>
+              <td>{size(item.kind !== "sftp" && item.capacityBytes !== undefined ? item.freeBytes ?? 0 : undefined)}</td>
+              <td>{size(item.kind === "sftp" ? undefined : item.capacityBytes)}</td>
             </tr>)}</tbody>
           </table>
         </div>}
       </section>
     </>}
-    {repo && host && <BackupCreation key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id + "/creations"}
+    {repo && host && repo.kind !== "sftp" && <BackupCreation key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id + "/creations"}
       sourcePath={"/hosts/" + host.id + "/backup-source-vms"} revision={revision} canCreate={canCreate} csrf={csrf}
       onPoint={id => { setPointOffset(0); setPointId(id); setReportOffset(0); setPointsRevision(value => value + 1); }}
       date={date} size={size} t={t} />}
     {host && <BackupPlans key={"plans:" + host.id} host={host} repositories={repositories?.data?.repositories ?? []}
-      repository={repo} canManage={canCreate && canVerify} canCheck={canCheck} canCopy={canCopy}
+      repository={repo?.kind === "sftp" ? undefined : repo} canManage={canCreate && canVerify} canCheck={canCheck} canCopy={canCopy}
       csrf={csrf} revision={revision} date={date} t={t} />}
-    {repo && <section className="surface" aria-label={t("Gendannelsespunkter", "Recovery points")}>
+    {host && repo?.kind === "sftp" && canCopy && <BackupSFTPFetch key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
+      available={host.copyAvailable} repositories={(repositories?.data?.repositories ?? []).filter(item => item.kind !== "sftp")}
+      csrf={csrf} date={date} size={size} t={t} />}
+    {repo && repo.kind !== "sftp" && <section className="surface" aria-label={t("Gendannelsespunkter", "Recovery points")}>
       <header className="section-heading"><h2>{t("Gendannelsespunkter", "Recovery points")}</h2><span>{repo.name}</span></header>
       {error(points?.failure)}
       {!points && <p className="empty" role="status">{t("Henter gendannelsespunkter…", "Loading recovery points…")}</p>}
@@ -254,6 +258,32 @@ function useBackupHistory<T>(path: string) {
 }
 
 type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };
+
+function BackupSFTPFetch({ path, available, repositories, csrf, date, size, t }: {
+  path: string; available: boolean; repositories: Repository[]; csrf?: string; date: Intl.DateTimeFormat;
+  size: (bytes: number | undefined) => string; t: Translate;
+}) {
+  const [point, setPoint] = useState("");
+  const [digest, setDigest] = useState("");
+  const pointID = point.trim().toLowerCase();
+  const sha256 = digest.trim().toLowerCase();
+  const valid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pointID) && /^[0-9a-f]{64}$/.test(sha256);
+  return <>
+    <section className="surface" aria-label={t("Hent gendannelsespunkt fra SFTP", "Retrieve recovery point from SFTP")}>
+      <header className="section-heading"><h2>{t("Hent gendannelsespunkt fra SFTP", "Retrieve recovery point from SFTP")}</h2></header>
+      <div className="filters">
+        <label>{t("Gendannelsespunktets id", "Recovery point ID")}
+          <input value={point} maxLength={36} onChange={event => setPoint(event.target.value)} />
+        </label>
+        <label>{t("Manifestets SHA-256", "Manifest SHA-256")}
+          <input value={digest} maxLength={64} onChange={event => setDigest(event.target.value)} />
+        </label>
+      </div>
+    </section>
+    {valid && <BackupCopy key={pointID + "/" + sha256} path={path + "/points/" + pointID + "/copies"} digest={sha256}
+      available={available} repositories={repositories} csrf={csrf} date={date} size={size} t={t} />}
+  </>;
+}
 
 function BackupCopy({ path, digest, csrf, available, repositories, date, size, t }: {
   path: string; digest: string; csrf?: string; available: boolean; repositories: Repository[];
@@ -522,7 +552,8 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, destinations, t
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const check = checkSettings(timeout, application, argumentsText);
-  const valid = cron.trim().split(/\s+/).length === 5 && (!restore || (check && (canCheck || !enabled))) &&
+  const remote = destinations.some(item => item.id === copyRepositoryId && item.kind === "sftp");
+  const valid = cron.trim().split(/\s+/).length === 5 && (!restore || (check && (!enabled || (canCheck && !remote)))) &&
     (!copyRepositoryId || canCopy || !enabled);
 
   async function submit(event: FormEvent) {
@@ -566,8 +597,10 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, destinations, t
       </select>
     </label>}
     {(canCheck || restore) && <label>{t("Gendannelsestest efter verifikation", "Recovery check after verification")}
-      <input type="checkbox" checked={restore} disabled={busy} onChange={event => setRestore(event.target.checked)} />
+      <input type="checkbox" checked={restore} disabled={busy || (remote && !restore)} onChange={event => setRestore(event.target.checked)} />
     </label>}
+    {remote && <p>{t("Hent først SFTP-kopien til et lokalt backupmål for at teste gendannelse.",
+      "Retrieve the SFTP copy to a local repository before running a recovery check.")}</p>}
     {restore && <CheckSettingsFields timeout={timeout} application={application} argumentsText={argumentsText} busy={busy} t={t}
       onTimeout={setTimeoutValue} onApplication={setApplication} onArguments={setArgumentsText} />}
     <button className="primary" type="submit" disabled={!valid || busy}>{t("Gem backupplan", "Save backup plan")}</button>

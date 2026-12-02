@@ -307,13 +307,21 @@ func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
 	if err != nil || digest != string(seal) {
 		return nil, fmt.Errorf("%w: manifest checksum for %s", ErrIntegrity, id)
 	}
+	manifest, err := decodePointManifest(id, raw)
+	if err != nil {
+		return nil, err
+	}
+	return &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root, rawManifest: raw}, nil
+}
+
+func decodePointManifest(id string, raw []byte) (Manifest, error) {
 	var manifest Manifest
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&manifest) != nil || decoder.Decode(new(any)) != io.EOF || manifest.ID != id || !manifest.Valid() {
-		return nil, ErrIntegrity
+		return Manifest{}, ErrIntegrity
 	}
-	return &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root, rawManifest: raw}, nil
+	return manifest, nil
 }
 
 func (p *Point) Close() { _ = p.root.Close() }

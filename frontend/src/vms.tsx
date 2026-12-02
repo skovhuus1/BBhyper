@@ -870,6 +870,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         </dl>}
         {detail.kind === "backup.copy" && <dl className="properties">
           <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>
+          <dt>{t("Manifestets SHA-256", "Manifest SHA-256")}</dt><dd className="mono digest">{detail.request.manifestSha256}</dd>
           <dt>{t("Kopimål", "Copy destination")}</dt><dd className="mono">{detail.request.destinationRepositoryId}</dd>
           {detail.result && <><dt>{t("Verificerede filer", "Verified files")}</dt><dd>{detail.result.files}</dd></>}
         </dl>}

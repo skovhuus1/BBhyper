@@ -26,6 +26,13 @@ func copyManagedPoint(ctx context.Context, config string, input CopyRequest) (Co
 	}
 	defer registry.Close()
 	destination, err := openManagedRepository(registry.root, input.DestinationRepositoryID)
+	if errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrManagedRepository) {
+		profile, err := loadSFTPProfile(registry.root, input.DestinationRepositoryID)
+		if err != nil {
+			return CopyReceipt{}, fmt.Errorf("%w: %w", ErrManagedRepository, err)
+		}
+		return copyPointToSFTP(ctx, registry, profile, input)
+	}
 	if err != nil {
 		return CopyReceipt{}, err
 	}
@@ -39,6 +46,13 @@ func copyManagedPoint(ctx context.Context, config string, input CopyRequest) (Co
 	}
 	defer stage.Close()
 	source, err := openManagedRepository(registry.root, input.RepositoryID)
+	if errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrManagedRepository) {
+		profile, err := loadSFTPProfile(registry.root, input.RepositoryID)
+		if err != nil {
+			return CopyReceipt{}, fmt.Errorf("%w: %w", ErrManagedRepository, err)
+		}
+		return fetchPointIntoStage(ctx, profile, stage, input)
+	}
 	if err != nil {
 		return CopyReceipt{}, err
 	}

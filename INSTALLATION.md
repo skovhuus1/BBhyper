@@ -605,6 +605,45 @@ sudo "$compute" backup copy --source-id "$source_repo_id" --destination-id "$cop
   --id "$point_id" --expect-manifest "$manifest_sha256"
 ```
 
+### Registrér SFTP som backupmål
+
+Brug en dedikeret mappe på en SFTP-server med OpenSSH-udvidelserne til hardlink og fsync. Find serverens godkendte SSH-fingeraftryk, og opret en separat gendannelsesidentitet på BBHyper-noden. Kommandoen viser den offentlige modtager, mens den private identitet gemmes i filen.
+
+```bash
+sudo install -d -m 0700 /etc/bbhyper/sftp
+sudo "$compute" backup sftp-keygen --file /etc/bbhyper/sftp/recovery.age-key
+```
+
+Gem en privat JSON-profil, hvor id, serveradresse, mappe og fingeraftryk passer til målet. `sshKeyFile` peger på en privat SSH-nøgle til uovervåget login. Du kan vælge `passwordFile` i stedet. Loginhemmeligheden og age-identiteten ligger i root-ejede filer med adgang kun for root. `bandwidthKiBps` begrænser den krypterede datastrøm pr. opgave. Brug nul for ubegrænset båndbredde.
+
+```json
+{
+  "id": "fd2bb802-dfd0-43f9-8ee8-d6aba0552af8",
+  "name": "Ekstern backup",
+  "host": "backup.example.net",
+  "port": 22,
+  "user": "bbhyper-backup",
+  "remotePath": "/srv/backup/bbhyper",
+  "hostFingerprint": "SHA256:ERSTAT_MED_SERVERENS_GODKENDTE_FINGERAFTRYK",
+  "sshKeyFile": "/etc/bbhyper/sftp/ssh-key",
+  "identityFile": "/etc/bbhyper/sftp/recovery.age-key",
+  "bandwidthKiBps": 8192
+}
+```
+
+```bash
+sudo "$compute" backup sftp-register --file /etc/bbhyper/sftp/repository.json
+```
+
+Vælg det registrerede SFTP-mål under **Kopiér gendannelsespunkt** eller som backupplanens kopimål. Gem punkt-id og manifestets SHA-256 fra kopijobbets detaljer. Opbevar gendannelsesidentiteten separat fra SFTP-serveren.
+
+Registrér den samme målidentitet på en eventuel recovery-node. Den kan bruge sin egen SSH-loginfil og skal bruge den gendannelsesnøgle, der svarer til kopien. Vælg SFTP-målet i webpanelet, indtast id og SHA-256 og kopiér punktet til et lokalt backupmål. Derefter kan du åbne punktet i det lokale katalog til gendannelse eller gendannelsestest. Brug denne kommandolinje, hvis management er utilgængeligt.
+
+```bash
+sudo "$compute" backup sftp-fetch --source-id "$sftp_repo_id" --destination-id "$local_repo_id" \
+  --id "$point_id" --expect-manifest "$manifest_sha256"
+```
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

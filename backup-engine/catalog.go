@@ -21,6 +21,7 @@ type ManagedRepository struct {
 type RepositorySummary struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
+	Kind          string `json:"kind,omitempty"`
 	Available     bool   `json:"available"`
 	FormatVersion int    `json:"formatVersion,omitempty"`
 	CapacityBytes uint64 `json:"capacityBytes,omitempty"`
@@ -86,8 +87,10 @@ func (c Catalog) Valid(q CatalogQuery) bool {
 	case q.RepositoryID == "":
 		return c.Repositories != nil && len(c.Points) == 0 && len(c.Reports) == 0 &&
 			validCatalogIDs(c.Repositories, func(item RepositorySummary) (string, bool) {
-				return item.ID, validRepositoryName(item.Name) && ((item.Available && item.FormatVersion == Version) ||
-					(!item.Available && item.FormatVersion == 0 && item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
+				return item.ID, validRepositoryName(item.Name) && (item.Kind == "" || item.Kind == "sftp") &&
+					(item.Kind != "sftp" || (item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
+					((item.Available && item.FormatVersion == Version) ||
+						(!item.Available && item.FormatVersion == 0 && item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
 					item.FreeBytes <= item.CapacityBytes
 			})
 	case q.PointID == "":

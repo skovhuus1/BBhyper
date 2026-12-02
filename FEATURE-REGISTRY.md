@@ -1135,12 +1135,14 @@ Tidslåste backups på understøttet storage.
 
 Krypteret backup til anden lokation.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Krypteret off-site kopi og lokal hentning via SFTP med verificeret SSH-fingeraftryk, separat age-nøgle og forventet manifestdigest. HTTPS/TLS-transport og gendannelse på fysisk separat lokation afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Krypteringsnøgle og separat godkendt fjernplacering
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/68)
+- Verifikationsbevis — Debian 13-prøven brugte OpenSSH SFTP-subsystemet og en anden gendannelseskonfiguration med egen loginfil. Den afviste forkert serverfingeraftryk, forkert age-nøgle og ændret ciphertext før publicering.
+- Verifikationsbevis — Værtsprøven registrerede målet med CLI, verificerede en eksisterende SFTP-kopi gennem den installerede systemd-tjeneste og hentede punktet til et særskilt lokalt repository med recovery-CLI’en.
 
 **Acceptkriterier**
 
@@ -1196,7 +1198,7 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. En vært kan registrere målet med et fast id, og management kan oprette backup af en stoppet VM til målet. Fjernmål og protokolafprøvning afventer.
+- Test — Private lokale repositories understøtter lokal VM-backup. Registrerede SFTP-mål understøtter krypteret kopiering og hentning til lokal gendannelse. Øvrige fjernprotokoller og webwizard til registrering afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
@@ -1204,6 +1206,7 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 - Verifikationsbevis — TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.
 - Verifikationsbevis — GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.
 - Verifikationsbevis — En disponibel Debian 13-node oprettede backup via systemd, sammenlignede disken med QEMU og afviste en forældet revision. Genstart af opgaven efter fjernet kvittering genskabte samme resultat. Managementprøven med PGlite og mTLS afprøvede reservation mod VM-start samt genbrug af opgave-id.
+- Verifikationsbevis — TestNativeManagedSFTPBackup gemte og hentede et krypteret punkt via OpenSSH. Chrome-prøven viste registreret SFTP, valg af kopimål og hentning via punkt-id og SHA-256 med testdata.
 
 **Acceptkriterier**
 
@@ -1244,7 +1247,7 @@ Lokal dataoverførsel under central styring.
 Afhængigheder mellem backup, verificering og kopiering.
 
 - Implementering — In development
-- Test — Planer kan køre backup, verifikation, kopi til et andet registreret backupmål på samme vært og en valgfri gendannelsestest fra kopimålet. Fjerntransport afventer.
+- Test — Planer kan køre backup, verifikation, kopi til et lokalt backupmål og en valgfri gendannelsestest fra kopien. SFTP kan vælges som eksternt kopimål. Automatisk gendannelsestest fra SFTP afventer lokal materialisering i kæden.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Persistent jobmotor med afhængigheder og idempotency
 - Rolle — Backup Administrator

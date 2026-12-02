@@ -40,6 +40,12 @@ func registerManagedRepository(config string, input ManagedRepository) error {
 	if err := unix.Flock(int(registry.dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return err
 	}
+	if _, err := registry.root.Lstat(input.ID + sftpProfileSuffix); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			return ErrManagedRepository
+		}
+		return err
+	}
 	if existing, err := readManagedRepository(registry.root, input.ID); err == nil {
 		if existing != input {
 			return ErrManagedRepository
@@ -190,6 +196,14 @@ func listManagedRepositories(ctx context.Context, registry *Repository) ([]Repos
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if id, ok := strings.CutSuffix(entry.Name(), sftpProfileSuffix); ok && ValidID(id) {
+			profile, err := loadSFTPProfile(registry.root, id)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "sftp", Available: true, FormatVersion: Version})
+			continue
 		}
 		id, ok := strings.CutSuffix(entry.Name(), ".json")
 		if !ok || !ValidID(id) {

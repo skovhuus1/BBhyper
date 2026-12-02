@@ -50,7 +50,7 @@ jobs:
               apt-get update -qq
               apt-get install -y --no-install-recommends \
                 bubblewrap guestfish libguestfs-xfs linux-image-amd64 \
-                busybox-static cpio grub-pc-bin qemu-guest-agent xorriso zstd > /tmp/apt.log 2>&1 || {
+                busybox-static cpio grub-pc-bin openssh-sftp-server qemu-guest-agent xorriso zstd > /tmp/apt.log 2>&1 || {
                   tail -80 /tmp/apt.log
                   exit 1
                 }
@@ -59,4 +59,6 @@ jobs:
                 /backup-recovery.test -test.v -test.run "^TestNativeRestoreHealthCheck$" -test.timeout 4m
               /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
               BBHYPER_TEST_MANAGED_BACKUP=1 /backup-catalog.test -test.v -test.run "^TestNativeManagedBackup(Catalog|Copy)$"
+              BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server \
+                /backup-catalog.test -test.v -test.run "^TestNativeManagedSFTPBackup$" -test.timeout 1m
             '

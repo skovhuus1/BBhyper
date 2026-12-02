@@ -1,0 +1,24 @@
+Window.SetBackgroundTopColor(0.067, 0.098, 0.153);
+Window.SetBackgroundBottomColor(0.047, 0.071, 0.114);
+
+logo_image = Image("wordmark.png");
+logo = Sprite(logo_image);
+logo.SetX(Window.GetX() + (Window.GetWidth() - logo_image.GetWidth()) / 2);
+logo.SetY(Window.GetY() + Window.GetHeight() / 2 - 68);
+
+status_image = Image.Text("Starting BBHyper", 0.66, 0.72, 0.80);
+status = Sprite(status_image);
+status.SetX(Window.GetX() + (Window.GetWidth() - status_image.GetWidth()) / 2);
+status.SetY(Window.GetY() + Window.GetHeight() / 2 + 25);
+
+indicator = Sprite(Image.Text("━━━━", 1.0, 0.60, 0.40));
+indicator.SetY(Window.GetY() + Window.GetHeight() / 2 + 64);
+position = 0;
+fun refresh() {
+    position = position + 1;
+    if (position >= 100) position = 0;
+    travel = position;
+    if (travel > 50) travel = 100 - travel;
+    indicator.SetX(Window.GetX() + Window.GetWidth() / 2 - 70 + travel * 2);
+}
+Plymouth.SetRefreshFunction(refresh);

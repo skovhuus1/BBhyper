@@ -59,8 +59,86 @@ reject_installation() {
     exit 1
 }
 
+guided_dir=/run/bbhyper-installer
+guided_disk=
+guided_seq=
+if [ -f "$guided_dir/guided" ]; then
+    debconf-loadtemplate d-i /usr/share/bbhyper-installer/guided.templates
+    db_settitle bbhyper/setup/title
+    firmware=BIOS
+    [ ! -d /sys/firmware/efi ] || firmware=UEFI
+    memory=$(awk '/^MemTotal:/ { printf "%.0f MiB", $2 / 1024; exit }' /proc/meminfo)
+    virtualization=$(awk '/^flags[[:space:]]*:/ {
+        for (i = 2; i <= NF; i++) if ($i == "vmx" || $i == "svm") { print $i; exit }
+    }' /proc/cpuinfo)
+    db_subst bbhyper/setup/disk FIRMWARE "$firmware"
+    db_subst bbhyper/setup/disk MEMORY "${memory:-unknown}"
+    db_subst bbhyper/setup/disk VIRTUALIZATION "${virtualization:-not detected}"
+
+    media=$(awk '$2 == "/cdrom" { print $1; exit }' /proc/mounts)
+    media=$(resolve_disk "$media" || true)
+    if [ -n "$media" ] && [ -f "/sys/class/block/${media##*/}/partition" ]; then
+        physical=$(readlink -f "/sys/class/block/${media##*/}")
+        physical=${physical%/*}
+        media=/dev/${physical##*/}
+    fi
+    devices=
+    labels=
+    while IFS= read -r device; do
+        [ "$device" != "$media" ] && [ "$(blockdev --getro "$device")" = 0 ] || continue
+        seq=$(cat "$work/${device##*/}.seq")
+        [ -n "$seq" ] || continue
+        case "$device" in *[!a-zA-Z0-9_./-]*) continue ;; esac
+        bytes=$(blockdev --getsize64 "$device")
+        size=$(awk -v bytes="$bytes" 'BEGIN { printf "%.1f GiB", bytes / 1073741824 }')
+        case "$(cat "$work/${device##*/}.state")" in
+            no-signature) state='empty' ;;
+            signature|partitions) state='existing data' ;;
+            *) state='unknown storage' ;;
+        esac
+        devices="${devices:+$devices, }$device"
+        labels="${labels:+$labels, }$device  $size  ($state)"
+    done < "$work/disks"
+    [ -n "$devices" ] || reject_installation 'No writable system disk was detected apart from the installation media.'
+    db_subst bbhyper/setup/disk DEVICES "$devices"
+    db_subst bbhyper/setup/disk DISKS "$labels"
+
+    while :; do
+        db_capb
+        db_set bbhyper/setup/disk abort
+        db_fset bbhyper/setup/disk seen false
+        db_input critical bbhyper/setup/disk
+        db_go
+        db_get bbhyper/setup/disk
+        [ "$RET" != abort ] || reject_installation 'Installation cancelled before applying changes to storage.'
+        guided_disk=$RET
+        if ! grep -Fxq -- "$guided_disk" "$work/disks" || [ "$guided_disk" = "$media" ]; then
+            reject_installation 'The selected system disk was not available.'
+        fi
+        guided_seq=$(cat "$work/${guided_disk##*/}.seq")
+        [ -n "$guided_seq" ] || reject_installation 'The selected disk has no stable identity for this boot.'
+
+        db_capb backup
+        db_subst bbhyper/setup/confirm-disk DISK "$guided_disk"
+        db_reset bbhyper/setup/confirm-disk
+        db_fset bbhyper/setup/confirm-disk seen false
+        db_input critical bbhyper/setup/confirm-disk
+        if ! db_go; then continue; fi
+        db_get bbhyper/setup/confirm-disk
+        if [ "$RET" = "$guided_disk" ]; then break; fi
+        db_capb
+        db_fset bbhyper/setup/invalid-disk-confirmation seen false
+        db_input critical bbhyper/setup/invalid-disk-confirmation
+        db_go
+    done
+    db_set partman-auto/disk "$guided_disk"
+    db_fset partman-auto/disk seen true
+    db_set grub-installer/bootdev "$guided_disk"
+    db_fset grub-installer/bootdev seen true
+fi
+
 db_get auto-install/enable || RET=false
-if [ "$RET" = true ]; then
+if [ "$RET" = true ] || [ -n "$guided_disk" ]; then
     db_get partman-auto/disk || RET=
     targets=$RET
     db_get bbhyper-installer/overwrite-disks || RET=
@@ -68,6 +146,12 @@ if [ "$RET" = true ]; then
     [ -n "$targets" ] || reject_installation 'The automatic profile did not specify a target disk.'
     admitted=/var/lib/partman/bbh-storage-targets
     touch "$work/approved" "$work/targets" "$work/admitted"
+    if [ -n "$guided_disk" ]; then
+        [ "$targets" = "$guided_disk" ] || reject_installation 'The requested system disk changed.'
+        [ "$guided_seq" = "$(cat "/sys/class/block/${guided_disk##*/}/diskseq" 2>/dev/null || true)" ] ||
+            reject_installation 'The selected system disk was replaced after confirmation.'
+        printf '%s\n' "$guided_disk" >> "$work/approved"
+    fi
     selected=
     set -f
     for name in $overwrites; do

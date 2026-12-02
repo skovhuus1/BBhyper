@@ -12,6 +12,7 @@ import { VMDiskResize } from "./vm-disk-resize";
 import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
 import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
+import { HostSSHAccess } from "./host-ssh-access";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
@@ -105,6 +106,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 }) {
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
+  const canManageSSH = user.permissions.includes("hosts.ssh.manage");
   const canInspectNodes = user.permissions.includes("nodes.preflight");
   const canReadDisks = user.permissions.includes("hardware.disks.read");
   const canEnrollNodes = user.permissions.includes("nodes.enroll");
@@ -447,7 +449,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             }} />
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
-          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
+          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
@@ -660,9 +662,9 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   </aside>;
 }
 
-function HostConnections({ hosts, loaded, canRead, canManage, canInspectNodes, canEnrollNodes, csrf, showForm, setShowForm, busy, change, clearScope, t, language }: {
+function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, csrf, showForm, setShowForm, busy, change, clearScope, t, language }: {
   hosts: Host[]; loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
-  canInspectNodes: boolean; canEnrollNodes: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
+  canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
 }) {
   const [showPreflight, setShowPreflight] = useState(!canRead);
   async function addHost(event: FormEvent<HTMLFormElement>) {
@@ -706,12 +708,13 @@ function HostConnections({ hosts, loaded, canRead, canManage, canInspectNodes, c
         {clearScope && <button className="secondary trailing" type="button" onClick={clearScope}>{t("Vis alle værter", "Show all hosts")}</button>}
       </header>
       <div className="table-wrap"><table>
-        <thead><tr>{[t("Vært", "Host"), t("Placering", "Location"), t("Motorer", "Runtimes"), t("Agent", "Agent"), "Status", t("Seneste kontakt", "Last contact"), ...(canManage ? [t("Handling", "Action")] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <thead><tr>{[t("Vært", "Host"), t("Placering", "Location"), t("Motorer", "Runtimes"), t("Agent", "Agent"), "Status", t("Seneste kontakt", "Last contact"), ...(canManageSSH ? ["SSH"] : []), ...(canManage ? [t("Handling", "Action")] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{hosts.map(host => <tr key={host.id}>
           <td><strong>{host.name}</strong><small>{host.endpoint}</small></td>
           <td>{host.datacenter}{host.cluster && <small>{host.cluster}</small>}</td>
           <td>{host.status === "reachable" ? [host.capabilities.qemu.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"), host.capabilities.lxc.available && "LXC"].filter(Boolean).join(" · ") || "—" : "—"}</td><td>{host.version}</td>
           <td><Status value={host.status} t={t} /></td><td>{formatTime(host.lastContact,language)}</td>
+          {canManageSSH && <td><HostSSHAccess host={host.id} csrf={csrf} t={t} /></td>}
           {canManage && <td><button className="secondary" disabled={Boolean(busy)} onClick={() => change("/hosts/" + host.id + "/refresh")}>{busy.endsWith(host.id + "/refresh") ? t("Opdaterer…", "Refreshing…") : t("Opdatér", "Refresh")}</button></td>}
         </tr>)}</tbody>
       </table></div>

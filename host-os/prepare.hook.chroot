@@ -14,5 +14,12 @@ if [ -d /etc/postgresql/17/main ]; then
     pg_dropcluster --stop 17 main
 fi
 systemctl disable nginx.service redis-server.service postgresql.service
-systemctl enable bbh-console.service bbh-agent.service bbh-web.service
+plymouth-set-default-theme bbhyper
+update-initramfs -u -k all
+
+systemctl enable bbh-console.service bbh-local-console.service bbh-refresh-management.timer bbh-agent.service bbh-web.service
 systemctl enable openvswitch-switch.service
+systemctl disable ssh.socket
+systemctl enable ssh.service
+# Generate a distinct server identity on each installed machine.
+rm -f -- /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub

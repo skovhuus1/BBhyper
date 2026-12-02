@@ -1,13 +1,36 @@
 #!/bin/sh
 set -eu
 
+if [ "${1:-}" = --boot ]; then
+    if grep -qE '(^| )console=ttyS0([, ]|$)' /proc/cmdline && [ -c /dev/ttyS0 ]; then
+        exec >/dev/ttyS0
+    elif [ -x /usr/lib/bbhyper/bbhyper-console-ui ]; then
+        exec >/dev/null
+    fi
+fi
+
 version=$(cat /etc/bbhyper/version)
 printf '\n%s Console\n\n' "$version"
 printf 'Host  %s\n' "$(hostname)"
-if [ -r /etc/bbhyper/manager.env ]; then
-    sed -n 's/^BBHYPER_PUBLIC_ORIGIN=/Web   /p' /etc/bbhyper/manager.env
-else
+if grep -qw 'boot=live' /proc/cmdline; then
     printf 'Mode  Boot media\n'
+else
+    bound=$(sed -n 's|^BBHYPER_PUBLIC_ORIGIN=https://||p' /etc/bbhyper/manager.env 2>/dev/null || true)
+    if [ -n "$bound" ] && ip -o -4 addr show scope global up |
+        awk -v address="$bound" '$3 == "inet" {sub(/\/.*/, "", $4); if ($4 == address) found=1} END {exit !found}'; then
+        printf 'IP    %s\n' "$bound"
+        if systemctl is-active --quiet bbh-web.service; then
+            printf 'Web   https://%s\n' "$bound"
+        else
+            printf 'Web   Management is starting or unavailable\n'
+        fi
+    else
+        address=$(/usr/lib/bbhyper/bbhyper-init --address)
+        case "$address" in
+            ''|127.*) printf 'IP    Waiting for a management IPv4 address\n' ;;
+            *) printf 'IP    %s (web interface pending)\n' "$address" ;;
+        esac
+    fi
 fi
 printf 'CPU   %s logical CPUs\n' "$(getconf _NPROCESSORS_ONLN)"
 awk '/^MemTotal:/ {printf "RAM   %d MiB\n", $2 / 1024}' /proc/meminfo
@@ -17,4 +40,6 @@ else
     printf 'KVM   Device unavailable\n'
 fi
 df -h /var/lib/bbhyper/content/iso | awk 'NR==2 {printf "Disk  %s free / %s total\n", $4, $2}'
+systemctl list-units --plain --no-legend --state=running 'bbhyper-vm@*.service' |
+    awk 'NF {count++} END {printf "VMs   %d running\n", count}'
 printf '\n'

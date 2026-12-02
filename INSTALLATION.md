@@ -23,18 +23,24 @@ De lokale kommandoer bruger version `0.1.0`. Ved et versionsbundet build sætter
 
 ## Afprøv et udviklingsimage
 
-Boot først i en disponibel test-VM med en tom systemdisk. Vælg **Start installer** i bootmenuen. Den tekstbaserede guide spørger om netværk, lokal konto og installationsdisk. Kontrollér diskvalget og partitionerne, før du bekræfter ændringerne. Se testresultaterne for udviklingsgrenen i [TESTING.md](TESTING.md).
+Boot først i en disponibel test-VM med en tom systemdisk. **Install BBHyper** er standardvalget i både BIOS- og UEFI-menuen. BBHypers tekstbaserede guide spørger om sprog, tastatur, tidszone, værtsnavn, managementnetværk og den lokale konto. Vælg DHCP eller fast IPv4 for adgang fra lokalnettet. Du kan også vælge at klargøre netværket senere.
 
-Udviklingsbyg med BBHypers disktjek viser en oversigt før partitioneringen. Den viser arkitektur, firmwaretilstand, RAM, antal netværksgrænseflader og det CPU-flag for hardwarevirtualisering, som Linux rapporterer. Diskoversigten viser tilgængelige diskidentiteter, kapacitet og registreret partitions- eller filsystemsignatur. En disk kan indeholde data i et format, som installatøren ikke kan genkende. [Linux CPU-flag](https://docs.kernel.org/6.8/arch/x86/cpuinfo.html)
+Diskvalget viser firmwaretilstand, RAM, CPU-virtualisering, størrelse og registreret lagersignatur. Guiden installerer på én ext4-systemdisk og kræver, at du skriver det nøjagtige enhedsnavn, før den ændrer disken. Guiden gør de øvrige fundne diske skrivebeskyttede under installationen. **Advanced install options** har tekstinstallation, eksperttilstand, automatisk profil og recovery. **BBHyper media status** åbner konsollen på selve mediet.
 
-Ved første opstart på det installerede system vises management-adressen på den lokale konsol. Brug den lokale konto i installationsforløbet til at hente følgende filer med `sudo`.
+Ved første opstart åbner BBHypers lokale konsol på den primære skærm. Brug piletasterne og Enter til at vise netkort, ruter, DNS og tjenestestatus eller sende en ping til standardgatewayen. **Local administrator login** eller **Alt+F2** åbner login på terminal 2. Tryk **Alt+F1** for at vende tilbage. Brug den lokale konto fra installationsforløbet til at hente følgende filer med `sudo`.
 
 - `/var/lib/bbhyper/credentials/tls.crt` bruges til at verificere webpanelets forbindelse.
 - `/var/lib/bbhyper/credentials/bootstrap-token` bruges én gang til at oprette den første webadministrator.
 
 Den lokale vært registreres sammen med den første administrator. Management og agent identificerer hinanden med hver sit TLS-certifikat. Agentens lokale token overføres gennem systemd credentials.
 
-Management vælger IPv4-adressen på sin default route. En lokal administrator kan angive en fast adresse i `/etc/bbhyper/management-address` før opstart. Ændringer af management-adressen skal verificeres efter genstart.
+Management foretrækker den lokale IPv4-adresse på standardruten. Med én brugbar IPv4-adresse kan konsollen og webpanelet bruge den uden en standardrute. Ved en senere DHCP-tildeling eller ændring af adressen genstarter BBHyper sine managementtjenester på den nye adresse. Konsollen viser HTTPS-linket, når webtjenesten lytter på en aktiv lokal adresse. En lokal administrator kan fastlægge adressen i `/etc/bbhyper/management-address`. Et eksisterende system kan indlæse den valgte adresse med `sudo systemctl restart bbh-init bbh-agent bbh-manager bbh-web`.
+
+### SSH i webpanelet
+
+OpenSSH starter på port 22 på en ny installation. Log ind med den lokale sudo-konto fra installationsguiden og kontrollér værtsnøglens fingeraftryk med `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` via den lokale konsol. Hver installation genererer sine egne værtsnøgler ved opstart. [Debians OpenSSH-manual](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html)
+
+Åbn **Værtstilslutning → SSH** ved den valgte vært som superadministrator. Panelet viser både den aktuelle SSH-status og indstillingen for næste opstart. **Aktivér SSH** starter tjenesten og aktiverer den ved opstart. **Deaktivér SSH** lukker for nye forbindelser og fjerner automatisk opstart. Valget registreres i revisionsloggen. På en ældre installation skal OpenSSH være installeret, før den opdaterede agent kan styre det.
 
 ### Valg af diske ved automatisk installation
 

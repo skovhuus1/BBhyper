@@ -69,6 +69,55 @@ host=$(sed -n 's/^{"hosts":\[{"id":"\([0-9a-f-]*\)".*/\1/p' "$temp/inventory")
 test "${#host}" -eq 36
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
+
+ssh_url="$origin/api/v1/hosts/$host/ssh-access"
+ssh_request() {
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' "$@"
+}
+ssh_banner() {
+    timeout 3 bash -c 'IFS= read -r banner </dev/tcp/127.0.0.1/22 && [[ $banner == SSH-2.0-OpenSSH_* ]]'
+}
+ssh_change() {
+    local desired=$1 revision=$2
+    ssh_request -X PUT --data-binary "$(printf '{"enabled":%s,"revision":"%s"}' "$desired" "$revision")" "$ssh_url"
+}
+ssh_revision() {
+    sed -n 's/.*"revision":"\([0-9a-f]\{64\}\)".*/\1/p'
+}
+systemctl is-active --quiet ssh.service
+systemctl is-enabled --quiet ssh.service
+test "$(stat -c '%u:%a' /etc/ssh/ssh_host_ed25519_key)" = 0:600
+/usr/sbin/sshd -T > "$temp/sshd-settings"
+grep -Fxq 'permitrootlogin no' "$temp/sshd-settings"
+grep -Fxq 'allowgroups sudo' "$temp/sshd-settings"
+ssh_banner
+ssh_request "$ssh_url" > "$temp/ssh-on"
+grep -q '"running":true,"onBoot":true' "$temp/ssh-on"
+enabled_revision=$(ssh_revision < "$temp/ssh-on")
+test -n "$enabled_revision"
+test "$(request --no-fail -o "$temp/ssh-csrf" -w '%{http_code}' -b "$cookiejar" -H "Origin: $origin" \
+    -H 'Content-Type: application/json' -X PUT \
+    --data-binary "$(printf '{"enabled":false,"revision":"%s"}' "$enabled_revision")" "$ssh_url")" = 403
+grep -q '"code":"csrf_rejected"' "$temp/ssh-csrf"
+ssh_banner
+ssh_change false "$enabled_revision" > "$temp/ssh-off"
+grep -q '"running":false,"onBoot":false' "$temp/ssh-off"
+if ssh_banner 2>/dev/null; then
+    echo 'OpenSSH accepted a new connection after being disabled.' >&2
+    exit 1
+fi
+disabled_revision=$(ssh_revision < "$temp/ssh-off")
+test -n "$disabled_revision"
+test "$(ssh_request --no-fail -o "$temp/ssh-stale" -w '%{http_code}' -X PUT \
+    --data-binary "$(printf '{"enabled":true,"revision":"%s"}' "$enabled_revision")" "$ssh_url")" = 409
+grep -q '"code":"ssh_access_changed"' "$temp/ssh-stale"
+ssh_change true "$disabled_revision" > "$temp/ssh-on-again"
+grep -q '"running":true,"onBoot":true' "$temp/ssh-on-again"
+ssh_banner
+test "$(runuser -u postgres -- psql --no-password --dbname=bbhyper -Atc \
+    "SELECT count(*) FROM audit_logs WHERE subject_id='$host' AND action IN ('host.ssh.enable','host.ssh.disable') AND result='confirmed'")" = 2
+echo BBHYPER_HOST_SSH_ACCESS_OK
+
 vm=1710f370-d185-4d7e-84db-ec4565b14c62
 start=false
 expected=stopped

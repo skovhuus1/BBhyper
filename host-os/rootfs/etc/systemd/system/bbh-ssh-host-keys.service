@@ -1,0 +1,9 @@
+[Unit]
+Description=Generate OpenSSH host keys for this BBHyper host
+Before=ssh.service
+ConditionKernelCommandLine=!boot=live
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+RemainAfterExit=yes

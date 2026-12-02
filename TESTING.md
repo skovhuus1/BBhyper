@@ -7,6 +7,7 @@
 | Web | `npm run build` i `frontend` | TypeScript og versionsbuild |
 | Kode og afhængigheder | GitHub Actions `go-quality` og `web-quality` | Go-formatering, modulintegritet, tests, statisk analyse og sårbarhedsscanning af Go- og npm-afhængigheder |
 | Management | `tests/deployment_smoke.py` efter Compose-opstart | HTTPS, adminopsætning, lokal værtsregistrering via mTLS, session, CSRF, adgangskontrol og persistens efter genstart. CI kontrollerer også deduplikering af VM-job, journal og en afvisning fra værten uden QEMU. |
+| SSH på installeret vært | `tests/installed-appliance.sh` | Kontrollerer værtsnøglens filrettigheder og SSH-konfigurationen. Verificerer OpenSSH-svar på port 22, afslag med gammel revision, til- og frakobling gennem HTTPS-API’et og revisionsspor i databasen. |
 | QEMU | `BBHYPER_TEST_QEMU=1 go test -v ./compute-engine -run TestNativeQEMU` på Linux med QEMU, binutils og xorriso | QCOW2-oprettelse, boot fra skrivebeskyttet test-ISO i bibliotek og katalogcache, serielt output, QMP-pause og genoptagelse. CI kræver både TCG og KVM |
 | VM-styring og job | `TestPowerReceiptSurvivesLostReply` samt `BBHYPER_TEST_VM_POWER_DB=<disponibel DSN> go test ./backend/jobs -run TestVMPowerQueue` | Kontrollerer genbrug af opgave-id, samtidige handlinger, bekræftelse, organisationstilhørsforhold og en gemt værtskvittering ved mistet svar. |
 | VM-redigering | `TestEditVMRetainsDiskAndRejectsStaleRevision`, `TestDefinitionWriterBlocksServiceStartupRead` og `TestVMPowerQueue` | Kontrollerer konflikt mellem VM-redigering og strømstyring, genafsendelse, revisionsafvisning, planlagt opstartsventetid og bevarelse af disk- og ISO-metadata. |
@@ -105,6 +106,10 @@
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
 ## Verificeret på udviklingsgrenen
+
+- En installerprøve i QEMU med dev.86-mediet og et separat installer-initramfs viste BBHyper-guidens egne konto- og netværksskærme og gik videre til partitioneringen efter skift til et ledigt kontonavn. En separat Debian 13-VM viste BBHyper-menuen på tty1 med sin lokale IPv4-adresse. En afprøvning i et netværksnavnerum fandt en lokal IPv4-adresse på et aktivt interface uden standardrute.
+
+- På en disponibel Debian 13-VM kunne en proces under `ProtectSystem=strict` aktivere, starte, stoppe og deaktivere en særskilt testenhed gennem systemd. ISO-installationsprøven indeholder en særskilt kontrol af OpenSSH gennem den installerede management-API og værtsagent.
 
 - Chrome skjulte og gendannede to henvisninger med et management-API, en isoleret PGlite-database og to TLS-testagenter. En operatør uden `media.delete` fik HTTP 403. Filsti, direkte reference, fælles lager og nye VM-opgaver respekterede skjulningen. Et allerede ventende VM-job blev gennemført, og en ny revision samt den anden værts katalog forblev tilgængelige.
 

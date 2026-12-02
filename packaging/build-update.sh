@@ -36,6 +36,29 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-copy-remote@.service" \
     "$stage/etc/tmpfiles.d/bbhyper-disk-import.conf"
 rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"
+# The installer, local menu and OpenSSH setup depend on packages delivered by the full ISO.
+# Keep the update readable by previously shipped updaters.
+rm -- "$stage/etc/default/grub.d/60-bbhyper.cfg" \
+    "$stage/etc/issue" \
+    "$stage/etc/live/config.conf.d/60-bbhyper.conf" \
+    "$stage/etc/ssh/sshd_config.d/60-bbhyper.conf" \
+    "$stage/etc/bbhyper/console.dialogrc" \
+    "$stage/etc/systemd/system/getty@tty1.service.d/60-bbhyper-console.conf" \
+    "$stage/etc/systemd/system/bbh-local-console.service" \
+    "$stage/etc/systemd/system/bbh-refresh-management.service" \
+    "$stage/etc/systemd/system/bbh-refresh-management.timer" \
+    "$stage/etc/systemd/system/bbh-ssh-host-keys.service" \
+    "$stage/etc/systemd/system/ssh.service.d/60-bbhyper.conf" \
+    "$stage/etc/systemd/system/ssh.socket.d/60-bbhyper.conf" \
+    "$stage/usr/lib/bbhyper/bbhyper-console-ui" \
+    "$stage/usr/lib/bbhyper/bbhyper-refresh-management" \
+    "$stage/usr/share/plymouth/themes/bbhyper/bbhyper.plymouth" \
+    "$stage/usr/share/plymouth/themes/bbhyper/bbhyper.script"
+rmdir --ignore-fail-on-non-empty -- "$stage/etc/default/grub.d" "$stage/etc/default" \
+    "$stage/etc/live/config.conf.d" "$stage/etc/live" "$stage/etc/systemd/system/getty@tty1.service.d" \
+    "$stage/etc/ssh/sshd_config.d" "$stage/etc/ssh" "$stage/etc/systemd/system/ssh.service.d" \
+    "$stage/etc/systemd/system/ssh.socket.d" \
+    "$stage/usr/share/plymouth/themes/bbhyper" "$stage/usr/share/plymouth/themes" "$stage/usr/share/plymouth"
 for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
     install -m 0755 "$appliance/$binary" "$stage/usr/lib/bbhyper/$binary"
 done

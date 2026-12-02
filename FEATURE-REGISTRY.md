@@ -844,6 +844,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Verifikationsbevis — Chrome-prøven afviste genstart før særskilt godkendelse og genstart ved afvist databasekvittering. En QEMU-VM skiftede derefter fra cloud- til standardkernel og ryddede GRUBs engangsvalg. En ny inventarservice genoptog registreringen fra databasen, bekræftede identitet og kernel over mTLS og ryddede de midlertidige, krypterede oplysninger.
 - Verifikationsbevis — En isoleret Debian 13-VM aktiverede en signeret pakke med watchdog. Efter SIGSTOP registrerede systemd timeout og genstartede agenten. Den præsenterede samme nodeidentitet over mTLS, og værten beholdt sit boot-id.
 - Verifikationsbevis — Installationsprøven af dev.82 fandt 0700 på rodmappen, /etc, /usr og /usr/lib. Systemds journal på installationsdisken viste, at Redis og PostgreSQL manglede adgang til deres systemstier.
+- Verifikationsbevis — QEMU med dev.86 og et separat installer-initramfs viste BBHypers spørgsmål om netværk og konto samt diskvalget med den tomme systemdisks enhedsnavn og størrelse. En separat Debian 13-VM viste BBHyper-menuen med sin lokale IPv4-adresse.
 
 **Acceptkriterier**
 

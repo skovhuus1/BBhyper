@@ -1,6 +1,10 @@
 # Versionshistorik
 
-## Under udvikling
+## 0.1.0-dev.87
+
+- ISO’en starter BBHypers egen installationsguide fra de nye BIOS- og UEFI-menuer. Guiden indsamler netværks- og kontooplysninger og kræver den valgte systemdisks enhedsnavn, før den formateres.
+- Den lokale BBHyper-konsol giver adgang til netværksoplysninger, tjenestestatus, ping af standardgatewayen og administratorlogin. Konsollen viser værtens lokale IP og webadresse, og management kan skifte til en IP, som bliver tildelt efter opstart.
+- Nye installationer starter OpenSSH med individuelle værtsnøgler og adgang for lokale sudo-brugere. Superadministratorer kan se den aktuelle status og aktivere eller deaktivere SSH under **Værtstilslutning**. Valget gemmes til næste opstart, og ændringen registreres i revisionsloggen.
 
 - Den lokale backupmotor kan sikkerhedskopiere en stoppet VM og gendanne en selvstændig VM fra en verificeret kopi af systemdisk, definition, EFI-variabler og eventuel vTPM-tilstand.
 - Værtskonsollen kan gendanne systemdisken fra et lokalt gendannelsespunkt til en selvstændig QCOW2-fil og bevare en eksisterende destinationsfil.

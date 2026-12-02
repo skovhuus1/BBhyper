@@ -93,6 +93,7 @@ for ((waited=0; waited<240; waited+=2)); do
         grep -F 'BBHYPER_PORT_GROUP_LIFECYCLE_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_VXLAN_AGENT_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
+        grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
         if [[ -n $console_probe ]]; then
             grep -F 'BBHYPER_METRIC_HISTORY_OK' "$work/installed.log"
         fi

@@ -30,11 +30,15 @@ lb config \
     --archive-areas "main non-free-firmware" --firmware-binary true --firmware-chroot true \
     --apt-recommends false --apt-source-archives false --memtest none \
     --iso-volume BBHYPER --iso-application BBHyper --iso-publisher BBHyper \
-    --bootappend-live "boot=live console=tty0 console=ttyS0,115200" \
+    --bootappend-live "boot=live console=ttyS0,115200 console=tty0 quiet splash" \
     --bootappend-install "apt-setup/use_mirror=false"
 
 install -d config/includes.chroot/usr/lib/bbhyper config/includes.chroot/usr/share/bbhyper/web config/hooks/normal
 cp -a -- "$root/host-os/rootfs/." config/includes.chroot/
+python3 "$root/iso-builder/render-brand.py" config/bbh-brand "$version"
+install -Dm0644 config/bbh-brand/uefi.png config/includes.chroot/usr/share/bbhyper/boot/uefi.png
+install -m 0644 config/bbh-brand/wordmark.png config/includes.chroot/usr/share/plymouth/themes/bbhyper/wordmark.png
+install -m 0755 "$root/iso-builder/brand-boot-menu.sh" config/hooks/normal/0950-bbhyper-brand.hook.binary
 cp -a -- "$appliance/web/." config/includes.chroot/usr/share/bbhyper/web/
 for file in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
     install -m 0755 "$appliance/$file" "config/includes.chroot/usr/lib/bbhyper/$file"
@@ -48,6 +52,10 @@ install -Dm0644 "$root/host-os/packages.list.chroot" config/package-lists/bbhype
 install -Dm0644 "$root/installer/preseed.cfg" config/includes.installer/preseed.cfg
 install -Dm0644 "$root/installer/storage.templates" config/includes.installer/usr/share/bbhyper-installer/storage.templates
 install -Dm0755 "$root/installer/storage-preflight.sh" config/includes.installer/usr/lib/partman/init.d/15bbh_storage_preflight
+install -Dm0644 "$root/installer/guided-launch.sh" config/includes.installer/usr/lib/debian-installer.d/S68bbhyper-guided
+install -Dm0755 "$root/installer/guided-wizard.sh" config/includes.installer/usr/lib/bbhyper-installer/wizard
+install -Dm0644 "$root/installer/guided.templates" config/includes.installer/usr/share/bbhyper-installer/guided.templates
+install -Dm0644 /usr/lib/user-setup/reserved-usernames config/includes.installer/usr/share/bbhyper-installer/reserved-usernames
 
 lb build
 
@@ -61,14 +69,24 @@ xorriso -osirrox on -indev "${images[0]}" -extract /install/initrd.gz "$work/fin
 install -d "$work/installed-initrd-files"
 installer_hook=usr/lib/partman/init.d/15bbh_storage_preflight
 installer_templates=usr/share/bbhyper-installer/storage.templates
+wizard=usr/lib/bbhyper-installer/wizard
+wizard_launcher=usr/lib/debian-installer.d/S68bbhyper-guided
+wizard_templates=usr/share/bbhyper-installer/guided.templates
+wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
 (
     cd -- "$work/installed-initrd-files"
     gzip -dc "$work/final-installer-initrd.gz" |
         cpio --extract --make-directories --no-absolute-filenames --quiet \
-            "$installer_hook" "./$installer_hook" "$installer_templates" "./$installer_templates"
+            "$installer_hook" "./$installer_hook" "$installer_templates" "./$installer_templates" \
+            "$wizard" "./$wizard" "$wizard_launcher" "./$wizard_launcher" \
+            "$wizard_templates" "./$wizard_templates" "$wizard_usernames" "./$wizard_usernames"
     if [[ ! -x $installer_hook ]] || ! cmp --silent "$installer_hook" "$root/installer/storage-preflight.sh" ||
-        ! cmp --silent "$installer_templates" "$root/installer/storage.templates"; then
-        printf 'The ISO installer initramfs does not contain the expected executable storage check and templates.\n' >&2
+        ! cmp --silent "$installer_templates" "$root/installer/storage.templates" || \
+        [[ ! -x $wizard ]] || ! cmp --silent "$wizard" "$root/installer/guided-wizard.sh" || \
+        ! cmp --silent "$wizard_launcher" "$root/installer/guided-launch.sh" || \
+        ! cmp --silent "$wizard_templates" "$root/installer/guided.templates" || \
+        ! cmp --silent "$wizard_usernames" /usr/lib/user-setup/reserved-usernames; then
+        printf 'The ISO installer initramfs does not contain the BBHyper guide and storage protection.\n' >&2
         exit 1
     fi
 )

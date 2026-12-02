@@ -1,0 +1,8 @@
+[Unit]
+Description=BBHyper management address update
+ConditionKernelCommandLine=!boot=live
+After=bbh-init.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbhyper-refresh-management

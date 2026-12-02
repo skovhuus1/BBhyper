@@ -1,10 +1,10 @@
 [Unit]
 Description=BBHyper local console summary
-After=network.target bbh-init.service
+After=network.target bbh-init.service plymouth-quit.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/lib/bbhyper/bbhyper-console
+ExecStart=/usr/lib/bbhyper/bbhyper-console --boot
 StandardOutput=journal+console
 
 [Install]

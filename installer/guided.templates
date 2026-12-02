@@ -1,0 +1,180 @@
+Template: bbhyper/setup/title
+Type: title
+Description: BBHyper Installer
+Description-da.UTF-8: BBHyper Installation
+
+Template: bbhyper/setup/welcome
+Type: note
+Description: Welcome to BBHyper
+ Set up this server for BBHyper management and virtualization. This guide
+ installs from the current media and can run offline.
+ .
+ You will review the selected system disk before any changes are made.
+Description-da.UTF-8: Velkommen til BBHyper
+ Klargør denne server til BBHyper-administration og virtualisering. Guiden
+ installerer fra det aktuelle medie og kan køre uden netværk.
+ .
+ Du gennemgår den valgte systemdisk, før installationen ændrer noget.
+
+Template: bbhyper/setup/locale
+Type: select
+Choices-C: en_US.UTF-8, da_DK.UTF-8
+Choices: English, Dansk
+Default: en_US.UTF-8
+Description: Installation language
+Description-da.UTF-8: Installationssprog
+
+Template: bbhyper/setup/keyboard
+Type: select
+Choices-C: us, dk, gb, de, se, no
+Choices: US English, Danish, British English, German, Swedish, Norwegian
+Choices-da.UTF-8: Amerikansk engelsk, Dansk, Britisk engelsk, Tysk, Svensk, Norsk
+Default: us
+Description: Keyboard layout
+Description-da.UTF-8: Tastaturlayout
+
+Template: bbhyper/setup/timezone
+Type: select
+Choices-C: Etc/UTC, Europe/Copenhagen, Europe/London, Europe/Berlin, Europe/Stockholm, Europe/Oslo, America/New_York, America/Chicago, America/Denver, America/Los_Angeles
+Choices: UTC, Copenhagen, London, Berlin, Stockholm, Oslo, New York, Chicago, Denver, Los Angeles
+Default: Etc/UTC
+Description: Server time zone
+Description-da.UTF-8: Serverens tidszone
+
+Template: bbhyper/setup/hostname
+Type: string
+Default: bbhyper
+Description: BBHyper server name
+ Enter the hostname for this server. Use letters, numbers and hyphens.
+Description-da.UTF-8: BBHyper-servernavn
+ Angiv serverens værtsnavn med bogstaver, tal og bindestreger.
+
+Template: bbhyper/setup/network
+Type: select
+Choices-C: dhcp, static, offline
+Choices: DHCP, Static IPv4, Set up later
+Choices-da.UTF-8: DHCP, Fast IPv4, Konfigurér senere
+Default: dhcp
+Description: Management network
+Description-da.UTF-8: Managementnetværk
+
+Template: bbhyper/setup/interface
+Type: select
+Choices: ${INTERFACES}
+Default: auto
+Description: Management network adapter
+ Choose auto to let BBHyper select a connected adapter.
+Description-da.UTF-8: Netkort til management
+ Vælg auto for at lade BBHyper vælge et tilsluttet netkort.
+
+Template: bbhyper/setup/address
+Type: string
+Description: Management IPv4 address and prefix
+ Enter an IPv4 address in CIDR notation, for example 192.168.10.25/24.
+Description-da.UTF-8: Management-IP og netpræfiks
+ Angiv en IPv4-adresse i CIDR-format, for eksempel 192.168.10.25/24.
+
+Template: bbhyper/setup/gateway
+Type: string
+Description: IPv4 default gateway
+ Leave blank to omit the default route.
+Description-da.UTF-8: IPv4-standardgateway
+ Lad feltet stå tomt for at undlade en standardrute.
+
+Template: bbhyper/setup/dns
+Type: string
+Description: IPv4 DNS server
+ Leave blank to configure DNS later.
+Description-da.UTF-8: IPv4 DNS-server
+ Lad feltet stå tomt, hvis DNS skal konfigureres senere.
+
+Template: bbhyper/setup/account
+Type: string
+Default: localadmin
+Description: Local administrator username
+ This account is for the host console. The web panel creates its own
+ administrator when you access it for the first time.
+Description-da.UTF-8: Brugernavn til lokal administrator
+ Kontoen bruges til værtskonsollen. Webpanelet opretter sin egen
+ administrator, første gang du åbner det.
+
+Template: bbhyper/setup/password
+Type: password
+Description: Local administrator password
+ Use at least 12 characters.
+Description-da.UTF-8: Adgangskode til lokal administrator
+ Brug mindst 12 tegn.
+
+Template: bbhyper/setup/repeat
+Type: password
+Description: Repeat the administrator password
+Description-da.UTF-8: Gentag administratorens adgangskode
+
+Template: bbhyper/setup/invalid-hostname
+Type: error
+Description: Enter a valid hostname
+ Use up to 63 letters, digits and hyphens. The first and last characters
+ must be letters or digits.
+Description-da.UTF-8: Angiv et gyldigt værtsnavn
+ Brug op til 63 bogstaver, cifre og bindestreger. Begynd og afslut med et
+ bogstav eller ciffer.
+
+Template: bbhyper/setup/invalid-address
+Type: error
+Description: Enter an IPv4 address followed by /1 through /32
+Description-da.UTF-8: Angiv en IPv4-adresse efterfulgt af /1 til /32
+
+Template: bbhyper/setup/invalid-ip
+Type: error
+Description: Enter a valid IPv4 address
+Description-da.UTF-8: Angiv en gyldig IPv4-adresse
+
+Template: bbhyper/setup/invalid-account
+Type: error
+Description: Choose a valid and unreserved username
+ Begin with a lowercase letter. Use at most 32 lowercase letters, digits,
+ hyphens or underscores.
+Description-da.UTF-8: Vælg et gyldigt og ledigt brugernavn
+ Begynd med et lille bogstav. Brug højst 32 små bogstaver, cifre,
+ bindestreger eller understregninger.
+
+Template: bbhyper/setup/invalid-password
+Type: error
+Description: Use between 12 and 128 characters
+Description-da.UTF-8: Brug mellem 12 og 128 tegn
+
+Template: bbhyper/setup/password-mismatch
+Type: error
+Description: The passwords differ
+Description-da.UTF-8: Adgangskoderne er forskellige
+
+Template: bbhyper/setup/disk
+Type: select
+Choices-C: abort, ${DEVICES}
+Choices: Cancel installation, ${DISKS}
+Choices-da.UTF-8: Annullér installationen, ${DISKS}
+Default: abort
+Description: Choose the BBHyper system disk
+ Boot mode ${FIRMWARE}, memory ${MEMORY} and CPU virtualization ${VIRTUALIZATION}.
+ .
+ BBHyper installs to the selected disk as ext4. Unselected disks are protected
+ during installation.
+Description-da.UTF-8: Vælg BBHypers systemdisk
+ Opstart ${FIRMWARE}, hukommelse ${MEMORY} og CPU-virtualisering ${VIRTUALIZATION}.
+ .
+ BBHyper installerer på den valgte disk med ext4. De øvrige diske beskyttes
+ under installationen.
+
+Template: bbhyper/setup/confirm-disk
+Type: string
+Description: Type ${DISK} to erase it and install BBHyper
+ This erases the entire selected disk, including all partitions and data.
+ Go back to select a different disk.
+Description-da.UTF-8: Skriv ${DISK} for at slette disken og installere BBHyper
+ Dette sletter hele den valgte disk inklusive partitioner og data.
+ Gå tilbage for at vælge en anden disk.
+
+Template: bbhyper/setup/invalid-disk-confirmation
+Type: error
+Description: The confirmation must match the selected device exactly
+Description-da.UTF-8: Bekræftelsen skal være identisk med den valgte enhed

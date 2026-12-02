@@ -2,6 +2,37 @@
 set -euo pipefail
 umask 077
 
+management_address() {
+    if [[ -s /etc/bbhyper/management-address ]]; then
+        cat /etc/bbhyper/management-address
+        return
+    fi
+
+    local addresses preferred current
+    addresses=$(ip -o -4 addr show scope global up |
+        awk '$3 == "inet" && $4 !~ /^(127\.|169\.254\.)/ {sub(/\/.*/, "", $4); print $4}' |
+        sort -u)
+    preferred=$(ip -4 route get 192.0.2.1 2>/dev/null |
+        awk '{for (i=1; i<NF; i++) if ($i=="src") {print $(i+1); exit}}' || true)
+    if [[ -n $preferred ]] && grep -Fxq -- "$preferred" <<< "$addresses"; then
+        printf '%s\n' "$preferred"
+        return
+    fi
+
+    # Keep a working management address if the default route is temporarily absent.
+    current=$(sed -n 's|^BBHYPER_PUBLIC_ORIGIN=https://||p' /etc/bbhyper/manager.env 2>/dev/null || true)
+    if [[ -n $current ]] && grep -Fxq -- "$current" <<< "$addresses"; then
+        printf '%s\n' "$current"
+    else
+        awk 'NF {address=$0; count++} END {if (count == 1) print address}' <<< "$addresses"
+    fi
+}
+
+if [[ ${1:-} == --address ]]; then
+    management_address
+    exit
+fi
+
 settings=/etc/bbhyper
 credentials=/var/lib/bbhyper/credentials
 agent=/etc/bbhyper-agent
@@ -12,12 +43,8 @@ if ! /usr/lib/bbhyper/bbhyper-compute container prepare; then
     echo "BBHyper could not prepare its isolated LXC storage and identity ranges." >&2
 fi
 
-if [[ -s $settings/management-address ]]; then
-    address=$(<"$settings/management-address")
-else
-    address=$(ip -4 route get 192.0.2.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}' || true)
-    address=${address:-127.0.0.1}
-fi
+address=$(management_address)
+address=${address:-127.0.0.1}
 if ! awk -v ip="$address" 'BEGIN {
     if (split(ip, octets, /[.]/) != 4) exit 1
     for (i=1; i<=4; i++) if (octets[i] !~ /^[0-9]+$/ || length(octets[i]) > 3 || octets[i] > 255) exit 1

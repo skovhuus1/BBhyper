@@ -90,7 +90,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
-			RestoreBackup: provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup,
+			RestoreBackup: provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
 			PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 			PreviewDiskImport: provider.PreviewDiskImport, ImportVM: provider.ImportVM,
 			ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport,

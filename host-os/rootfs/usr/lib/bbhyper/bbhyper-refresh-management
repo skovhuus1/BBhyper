@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+address=$(/usr/lib/bbhyper/bbhyper-init --address)
+case "$address" in ''|127.*) exit 0 ;; esac
+ip -o -4 addr show scope global up |
+    awk -v address="$address" '$3 == "inet" {sub(/\/.*/, "", $4); if ($4 == address) found=1} END {exit !found}' || exit 0
+if grep -Fxq -- "BBHYPER_PUBLIC_ORIGIN=https://$address" /etc/bbhyper/manager.env; then
+    exit 0
+fi
+systemctl is-active --quiet bbh-init.service || exit 0
+systemctl restart bbh-init.service bbh-agent.service bbh-manager.service bbh-web.service

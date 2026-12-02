@@ -1,0 +1,11 @@
+[Unit]
+Description=Check BBHyper management IPv4 after network changes
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=15s
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target

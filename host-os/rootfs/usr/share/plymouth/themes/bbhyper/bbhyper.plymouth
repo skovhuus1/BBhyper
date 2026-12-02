@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=BBHyper
+Description=BBHyper startup
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/bbhyper
+ScriptFile=/usr/share/plymouth/themes/bbhyper/bbhyper.script

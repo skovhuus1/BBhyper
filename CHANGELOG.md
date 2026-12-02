@@ -2,6 +2,7 @@
 
 ## 0.1.0-dev.92
 
+- Den lokale værtskonsol har fået fuldskærmsvisning med managementadresse, webstatus, ressourcer og tydelige tastaturgenveje til netværk, tjenester, gatewaykontrol og lokalt login.
 - Den guidede offlineinstallation tilbyder ext4 og, når installerens værktøjer og kernel understøtter det, XFS til systemdisken. Bekræftelsesskærmen viser det valgte filsystem, før installationen ændrer disken.
 
 ## 0.1.0-dev.91

@@ -1,81 +1,9 @@
 #!/bin/sh
 set -eu
 
-unavailable() {
+if [ ! -t 0 ] || [ ! -t 1 ]; then
     printf 'BBHyper Console requires a local display with keyboard input.\n'
     exec sleep infinity
-}
-[ -t 0 ] && [ -t 1 ] || unavailable
-exec 4>&1
+fi
 
-export DIALOGRC=/etc/bbhyper/console.dialogrc
-live=false
-if grep -qw 'boot=live' /proc/cmdline; then live=true; fi
-version=$(cat /etc/bbhyper/version)
-
-panel() {
-    dialog --clear --backtitle "$version  |  $(hostname)" --title "$1" --msgbox "$2" 0 0
-}
-
-network() {
-    panel "Management network" "$(ip -br -4 addr show scope global)
-
-Default routes
-$(ip -4 route show default)
-
-DNS
-$(awk '/^nameserver / {print $2}' /etc/resolv.conf)
-
-Log in on VT 2 to change the host network configuration."
-}
-
-services() {
-    text=
-    for service in bbh-manager bbh-web bbh-agent bbh-state openvswitch-switch ssh; do
-        status=$(systemctl is-active "$service" || true)
-        text="$text$service  $status
-"
-    done
-    panel "System and services" "$text"
-}
-
-diagnostic() {
-    gateway=$(ip -4 route show default | awk '$2 == "via" {print $3; exit}')
-    if [ -z "$gateway" ]; then
-        panel "Network diagnostic" "The host has no IPv4 default gateway."
-        return
-    fi
-    result=$(ping -n -c 1 -W 2 -- "$gateway" 2>&1 || true)
-    panel "Network diagnostic" "$result"
-}
-
-selected=network
-while :; do
-    summary=$(/usr/lib/bbhyper/bbhyper-console)
-    if "$live"; then
-        set -- install "Restart into the installation menu"
-    else
-        set -- login "Local administrator login (VT 2)"
-    fi
-    if choice=$(dialog --output-fd 3 --clear --backtitle "$version  |  Local console" --title "BBHyper" \
-        --default-item "$selected" --cancel-label "Refresh" --timeout 20 --menu "$summary" 0 0 6 \
-        network "Management network" services "System and services" check "Ping default gateway" "$@" \
-        3>&1 1>&4); then
-        selected=$choice
-        case "$choice" in
-            network) network || true ;;
-            services) services || true ;;
-            check) diagnostic || true ;;
-            login)
-                systemctl start getty@tty2.service
-                chvt 2
-                ;;
-            install)
-                if dialog --clear --title "Install BBHyper" --defaultno --yesno \
-                    "Restart this live system and choose Install BBHyper from the boot menu?" 9 62; then
-                    systemctl reboot
-                fi
-                ;;
-        esac
-    fi
-done
+exec /usr/lib/bbhyper/bbhyper-compute local-console

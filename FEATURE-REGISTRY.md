@@ -1080,12 +1080,13 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — En lokal backup af en stoppet VM med én administreret disk kan gendannes som en ny VM fra værtskonsollen. Separat disk- og filgendannelse, overskrivningsflow og managementintegration afventer.
+- Test — En lokal backup af en stoppet VM med én administreret disk kan gendannes som en ny VM eller en selvstændig QCOW2-fil fra værtskonsollen. Filgendannelse, overskrivningsflow og managementintegration afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/65)
 - Verifikationsbevis — TestNativeVMBackup sammenlignede den gendannede disk med den oprindelige RAW-testdisk via QEMU og læste den gendannede BIOS-gæsts serielle bootmarkør i Debian 13. En separat UEFI-VM med swtpm fik EFI- og TPM-tilstanden tilbage byte for byte.
+- Verifikationsbevis — Den lokale restore-disk-kommando skrev en selvstændig QCOW2 til en separat mappe. QEMU sammenlignede diskindholdet med den oprindelige disk. CLI-prøven afviste forkert manifestdigest samt optaget fil eller link og bekræftede, at backupen og VM-inventaret var uændrede.
 
 **Acceptkriterier**
 

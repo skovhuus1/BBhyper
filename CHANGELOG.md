@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - Den lokale backupmotor kan sikkerhedskopiere en stoppet VM og gendanne en selvstændig VM fra en verificeret kopi af systemdisk, definition, EFI-variabler og eventuel vTPM-tilstand.
+- Værtskonsollen kan gendanne systemdisken fra et lokalt gendannelsespunkt til en selvstændig QCOW2-fil og bevare en eksisterende destinationsfil.
 
 ## 0.1.0-dev.86
 

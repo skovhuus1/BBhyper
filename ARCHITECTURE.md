@@ -41,6 +41,8 @@ Ved XVA-import læser BBHyper XAPI-posternes VM-, VBD-, VDI- og netværksreferen
 
 Den lokale backupmotor bruger repositoryformat version 1. Rodmappen har en `bbhyper-backup.json`, og hvert publiceret gendannelsespunkt ligger i en mappe med sit UUID. Punktet indeholder VM-definition, virtuel kapacitet og en liste over filer med længde og SHA-256 i `manifest.json`. `manifest.sha256` dækker de præcise manifestbytes. Data består af `disk.qcow2` samt EFI- og TPM-filer, når de er i brug. Ved backup opretter QEMU en selvstændig disk og sammenligner dens indhold med kilden. BBHyper synkroniserer data, kontrollerer VM’ens stoptilstand og filrevisioner igen og publicerer mappen atomisk. Ved restore verificerer værten filerne og bruger den samme atomiske registrering som VM-import.
 
+Diskgendannelse bruger den samme verificering og QEMU-sammenligning som VM-gendannelse. Den skriver på destinationsfilsystemet til en navnløs fil, genverificerer den åbne kildedisk og publicerer derefter den selvstændige QCOW2-fil uden overskrivning.
+
 Webeksporten gemmer VM-id og revisionsbinding i PostgreSQL og i agentens private jobjournal. En systemd-tjeneste opretter arkivet, og jobmotoren afgiver sin lease mellem statusopslag. Ved et afbrud mellem arkivets publicering og kvitteringen kan værten genberegne SHA-256 fra det publicerede arkiv. Management afgrænser hentning til den loggede organisations afsluttede opgave. Den videresender det private arkiv fra værten over mTLS med ETag og støtte til byteintervaller.
 
 ### VM-overførsel efter opdatering

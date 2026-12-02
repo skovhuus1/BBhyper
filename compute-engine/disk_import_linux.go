@@ -37,11 +37,12 @@ type diskImportOrigin struct {
 }
 
 type openDiskImport struct {
-	file             *os.File
-	info             unix.Stat_t
-	format, driver   string
-	argument, extent string
-	size             int64
+	file               *os.File
+	info               unix.Stat_t
+	format, driver     string
+	argument, extent   string
+	size               int64
+	checkBeforePublish func() error
 }
 
 func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string) (DiskConversion, error) {
@@ -149,6 +150,11 @@ func convertOpenDisk(ctx context.Context, source openDiskImport, capacity uint64
 	}
 	if err := temp.Sync(); err != nil {
 		return DiskConversion{}, err
+	}
+	if source.checkBeforePublish != nil {
+		if err := source.checkBeforePublish(); err != nil {
+			return DiskConversion{}, err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return DiskConversion{}, err

@@ -92,6 +92,40 @@ func TestNativeVMBackup(t *testing.T) {
 	if err := expected.Verify(ctx); err != nil {
 		t.Fatal(err)
 	}
+	diskDestination := t.TempDir()
+	standalone := filepath.Join(diskDestination, "recovered.qcow2")
+	disk, err := RestoreLocalBackupDisk(ctx, expected, standalone)
+	if err != nil || disk.Format != "qcow2" || disk.VirtualBytes != original.SystemDiskBytes() {
+		t.Fatalf("standalone disk restore: %+v, %v", disk, err)
+	}
+	if _, err := RestoreLocalBackupDisk(ctx, expected, standalone); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("standalone disk restore should preserve an occupied destination: %v", err)
+	}
+	if output, err := exec.CommandContext(ctx, imageTool, "compare", "-f", "raw", "-F", "qcow2", raw, standalone).CombinedOutput(); err != nil {
+		t.Fatalf("standalone restored disk differs from the original: %v: %s", err, output)
+	}
+	cancelledDisk := filepath.Join(diskDestination, "cancelled.qcow2")
+	if _, err := RestoreLocalBackupDisk(interrupted, expected, cancelledDisk); !errors.Is(err, context.Canceled) {
+		t.Fatalf("standalone disk restore accepted a cancelled context: %v", err)
+	}
+	if _, err := os.Lstat(cancelledDisk); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("standalone disk restore left an incomplete file: %v", err)
+	}
+	// An integrity failure detected after conversion must still prevent publication.
+	source, sourceInfo, err := openImportDisk(filepath.Join(archive, pointID, backup.DiskName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	input := diskConverterInput(source, sourceInfo)
+	input.checkBeforePublish = func() error { return backup.ErrIntegrity }
+	rejectedDisk := filepath.Join(diskDestination, "rejected.qcow2")
+	if _, err := convertOpenDisk(ctx, input, disk.VirtualBytes, rejectedDisk); !errors.Is(err, backup.ErrIntegrity) {
+		t.Fatalf("disk conversion ignored the final verification error: %v", err)
+	}
+	if _, err := os.Lstat(rejectedDisk); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("disk conversion published a rejected output: %v", err)
+	}
 	if _, err := restoreLocalVMBackup(ctx, expected, BackupRestoreOptions{VMID: original.ID}, definitions, storage, ""); err == nil {
 		t.Fatal("restore accepted the source VM identifier")
 	}
@@ -127,6 +161,13 @@ func TestNativeVMBackup(t *testing.T) {
 		if name == backup.DiskName {
 			if err := expected.Verify(ctx); !errors.Is(err, backup.ErrIntegrity) {
 				t.Fatalf("a damaged backup disk passed verification: %v", err)
+			}
+			damagedDisk := filepath.Join(diskDestination, "damaged.qcow2")
+			if _, err := RestoreLocalBackupDisk(ctx, expected, damagedDisk); !errors.Is(err, backup.ErrIntegrity) {
+				t.Fatalf("standalone disk restore accepted a damaged disk: %v", err)
+			}
+			if _, err := os.Lstat(damagedDisk); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("standalone disk restore published a damaged disk: %v", err)
 			}
 			badVM := NewID()
 			if _, err := restoreLocalVMBackup(ctx, expected, BackupRestoreOptions{VMID: badVM}, definitions, storage, ""); !errors.Is(err, backup.ErrIntegrity) {

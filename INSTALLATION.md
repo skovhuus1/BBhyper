@@ -530,6 +530,16 @@ Gendannelsen opretter en stoppet VM med nyt id, selvstændig QCOW2-disk og den o
 
 Destinationen skal understøtte privat filadgang, låsning, synkronisering og atomisk omdøbning. Den skal have plads til en selvstændig kopi af VM-disken. Backup- og gendannelseskommandoerne kører lokalt på værten uden management.
 
+Brug `restore-disk`, når du kun skal bruge systemdisken. Angiv en ny `.qcow2`-fil i en eksisterende mappe på destinationslageret.
+
+```bash
+sudo "$compute" backup restore-disk --repository "$repo" \
+  --id "$point_id" --expect-manifest "$manifest_sha256" \
+  --target /mnt/restore/gendannet-systemdisk.qcow2
+```
+
+Kommandoen kontrollerer manifestet og diskens checksum. Den gemmer en selvstændig QCOW2-fil uden at registrere en VM. En eksisterende destinationsfil bevares, og resultatet kan senere bruges som kilde til `import-vm`. Ved fuld kontrol af alle filer i gendannelsespunktet bruges `backup verify`.
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

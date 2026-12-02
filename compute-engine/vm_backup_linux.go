@@ -284,6 +284,35 @@ func RestoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	return restoreLocalVMBackup(ctx, point, options, DefinitionsDir, "/var/lib", network.GroupsDir)
 }
 
+// RestoreLocalBackupDisk writes the verified system disk as a standalone QCOW2.
+// The destination must be a new file and the backup is opened read-only.
+func RestoreLocalBackupDisk(ctx context.Context, point *backup.Point, target string) (DiskConversion, error) {
+	if !filepath.IsAbs(target) || filepath.Ext(target) != ".qcow2" {
+		return DiskConversion{}, errors.New("use an absolute .qcow2 destination path")
+	}
+	for _, entry := range point.Manifest.Files {
+		if entry.Name == backup.DiskName {
+			return restoreBackupDisk(ctx, point, entry, target)
+		}
+	}
+	return DiskConversion{}, backup.ErrIntegrity
+}
+
+func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, target string) (DiskConversion, error) {
+	file, err := point.OpenVerified(ctx, entry)
+	if err != nil {
+		return DiskConversion{}, err
+	}
+	defer file.Close()
+	var info unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &info); err != nil {
+		return DiskConversion{}, err
+	}
+	source := diskConverterInput(file, info)
+	source.checkBeforePublish = func() error { return backup.CheckFile(ctx, file, entry) }
+	return convertOpenDisk(ctx, source, point.Manifest.VirtualBytes, target)
+}
+
 func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions, definitions, state, groups string) (Definition, error) {
 	var original Definition
 	if err := json.Unmarshal(point.Manifest.Definition, &original); err != nil || original.Validate() != nil ||
@@ -348,18 +377,18 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 	}
 	var result DiskConversion
 	for _, entry := range point.Manifest.Files {
+		if entry.Name == backup.DiskName {
+			result, err = restoreBackupDisk(ctx, point, entry, filepath.Join(stage, backup.DiskName))
+			if err != nil {
+				return DiskConversion{}, err
+			}
+			continue
+		}
 		file, err := point.OpenVerified(ctx, entry)
 		if err != nil {
 			return DiskConversion{}, err
 		}
-		if entry.Name == backup.DiskName {
-			var info unix.Stat_t
-			if err = unix.Fstat(int(file.Fd()), &info); err == nil {
-				result, err = convertOpenDisk(ctx, diskConverterInput(file, info), point.Manifest.VirtualBytes, filepath.Join(stage, backup.DiskName))
-			}
-		} else {
-			err = copyBackupFile(ctx, root, entry.Name, file, entry.Bytes)
-		}
+		err = copyBackupFile(ctx, root, entry.Name, file, entry.Bytes)
 		if err == nil {
 			err = backup.CheckFile(ctx, file, entry)
 		}

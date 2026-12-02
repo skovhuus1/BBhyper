@@ -129,6 +129,14 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_edit_conflict": return t("Opgavens id er allerede knyttet til en anden VM-redigering.", "The operation ID is already bound to another VM edit.");
     case "vm_revision_changed": return t("VM-konfigurationen er ændret. Åbn redigeringen igen.", "The VM configuration changed. Open the editor again.");
     case "vm_edit_unknown": return t("Ændringen kunne ikke bekræftes. Kontrollér konfigurationen på værten.", "The change could not be confirmed. Check the configuration on the host.");
+    case "invalid_vm_disk_resize": return t("Kontrollér VM-revisionen og den ønskede størrelse i GiB.", "Check the VM revision and the requested capacity in GiB.");
+    case "vm_disk_resize_size": return t("Den nye størrelse skal udvide systemdisken.", "The new capacity must extend the system disk.");
+    case "vm_disk_resize_running": return t("Start VM’en, før du udvider systemdisken.", "Start the VM before extending its system disk.");
+    case "vm_disk_resize_unsupported": return t("Værten eller diskens opsætning understøtter ikke udvidelse under drift.", "The host or disk layout does not support online growth.");
+    case "vm_disk_resize_conflict": return t("Opgave-id’et er allerede knyttet til en anden størrelse.", "The job ID is already bound to another capacity.");
+    case "vm_disk_resize_unknown": return t("Størrelsen kunne ikke bekræftes. Genoptag den samme opgave.", "The capacity could not be verified. Resume the same job.");
+    case "vm_disk_resize_not_found": return t("Diskudvidelsen blev ikke fundet.", "The disk resize job was not found.");
+    case "vm_disk_resize_resume_unavailable": return t("Diskudvidelsen afventer ikke genoptagelse.", "The disk resize job is not awaiting recovery.");
     case "invalid_vm_delete": return t("Kontrollér VM-navnet, konfigurationsrevisionen og valget for systemdisken.", "Check the VM name, configuration revision and disk choice.");
     case "vm_delete_unavailable": return t("Værten kan ikke slette VM’en.", "The host cannot delete the VM.");
     case "vm_delete_disk_forbidden": return t("Din rolle har ikke ret til at slette systemdisken.", "Your role cannot delete the system disk.");

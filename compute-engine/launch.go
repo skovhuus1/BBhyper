@@ -16,6 +16,7 @@ import (
 
 const QEMU = "/usr/bin/qemu-system-x86_64"
 const imageTool = "/usr/bin/qemu-img"
+const systemDiskNode = "disk0"
 
 // Start runs the definition in its own systemd service and waits for QMP.
 func Start(ctx context.Context, id string) error {
@@ -133,7 +134,7 @@ func provisionDisk(ctx context.Context, disk string, size uint64) error {
 }
 
 func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]string, error) {
-	diskJSON, err := fileBlock("disk0", "qcow2", disk, false)
+	diskJSON, err := fileBlock(systemDiskNode, "qcow2", disk, false)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +154,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-device", "qemu-xhci,id=consoleusb",
 		"-device", "usb-kbd,bus=consoleusb.0",
 		"-device", "usb-tablet,bus=consoleusb.0",
-		"-blockdev", diskJSON, "-device", "virtio-blk-pci,drive=disk0,bootindex=" + diskIndex,
+		"-blockdev", diskJSON, "-device", "virtio-blk-pci,drive=" + systemDiskNode + ",bootindex=" + diskIndex,
 	}
 	if d.NetworkVLAN == 0 {
 		args = append(args, "-nic", "none")

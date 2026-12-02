@@ -625,6 +625,33 @@ if [[ $start == true ]]; then
     test "$(ovs-vsctl get Port "$edited_tap" tag)" = 203
     echo BBHYPER_VM_EDIT_OK
 
+    queue_resize() {
+        local operation=$1 size=$2
+        request -X POST -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            --data-binary "$(printf '{"id":"%s","revision":"%s","diskGiB":%s}' "$operation" "$revision" "$size")" \
+            "$origin/api/v1/hosts/$host/vms/$vm/disk-resize" > "$temp/resize-accepted"
+    }
+    equal_size=$(< /proc/sys/kernel/random/uuid)
+    queue_resize "$equal_size" 1
+    if wait_job "$equal_size" "$temp/resize-equal-job" 2>/dev/null; then
+        echo 'A resize to the current capacity was accepted' >&2
+        exit 1
+    fi
+    grep -Fq '"errorCode":"vm_disk_resize_size"' "$temp/resize-equal-job"
+    grow=$(< /proc/sys/kernel/random/uuid)
+    queue_resize "$grow" 2
+    wait_job "$grow" "$temp/resize-job"
+    grep -Fq '"diskGiB":2' "/etc/bbhyper/vms/$vm.json"
+    new_revision=$(read_vm_revision)
+    test "${#new_revision}" -eq 64
+    test "$revision" != "$new_revision"
+    grep -Fq "\"revision\":\"$new_revision\",\"diskGiB\":2" "$temp/resize-job"
+    queue_resize "$grow" 2
+    wait_job "$grow" "$temp/resize-replayed"
+    test "$(read_vm_revision)" = "$new_revision"
+    revision=$new_revision
+    echo BBHYPER_VM_DISK_RESIZE_OK
+
     queue_delete() {
         local guest=$1 operation=$2 expected_revision=$3 display_name=$4 disk_policy=$5
         request -X DELETE -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \

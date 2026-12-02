@@ -25,7 +25,7 @@ if [[ $# == 2 ]]; then
     ln -s usr/lib "$module_root/lib"
     release=$(basename -- "$(dirname -- "${module_indexes[0]}")")
     modules=(--dirname "$module_root" --set-version "$release")
-    input_modules+=(button)
+    input_modules+=(button virtio_pci virtio_blk)
     printf 'Preparing graphical guest with appliance kernel %s.\n' "$release"
 fi
 
@@ -63,6 +63,25 @@ set -eu
 exec > /dev/ttyS0 2>&1
 printf 'BBHYPER_GRAPHICAL_VM_BOOT\n'
 . /etc/load-input
+if [ -b /dev/vda ]; then
+    (
+        marker=bbhyper-guest-data-before-resize
+        printf '%s' "$marker" | /bin/busybox dd of=/dev/vda bs=512 seek=2048 conv=notrunc 2>/dev/null
+        /bin/busybox sync
+        while [ "$(/bin/busybox cat /sys/class/block/vda/size)" -eq 2097152 ]; do
+            printf 'BBHYPER_GUEST_DISK_READY\n'
+            /bin/busybox sleep 1
+        done
+        [ "$(/bin/busybox cat /sys/class/block/vda/size)" -eq 4194304 ]
+        saved=$(/bin/busybox dd if=/dev/vda bs=512 skip=2048 count=1 2>/dev/null | /bin/busybox head -c "${#marker}")
+        [ "$saved" = "$marker" ]
+        printf '%s' "$marker" | /bin/busybox dd of=/dev/vda bs=512 seek=3145728 conv=notrunc 2>/dev/null
+        /bin/busybox sync
+        grown=$(/bin/busybox dd if=/dev/vda bs=512 skip=3145728 count=1 2>/dev/null | /bin/busybox head -c "${#marker}")
+        [ "$grown" = "$marker" ]
+        printf 'BBHYPER_GUEST_DISK_GROWTH_VERIFIED\n'
+    ) &
+fi
 if [ -c /dev/tty0 ]; then
     printf '\nBBHyper graphical console test guest\n' > /dev/tty0
 fi

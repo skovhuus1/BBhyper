@@ -865,9 +865,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Udvidelse af en kørende VM's lokale, selvstændige QCOW2-systemdisk er implementeret i webpanelet og værtsagenten. Den native Linux-gæsteprøve og offlineinstallationsprøven afventer CI.",
+      "validationEvidence": [
+        "Agentens Go-prøve efterligner en mistet kvittering fra QEMU. Samme opgave genoptages med den allerede observerede kapacitet, og genbrug af opgave-id med en anden størrelse afvises."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Gæstedisk, diskformat, hypervisor og lager understøtter udvidelse",
       "acceptanceCriteria": [

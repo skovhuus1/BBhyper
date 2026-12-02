@@ -326,6 +326,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
+  if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
   if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
   if (job.kind === "container.change") return containerActionName(job.request.action,t);
   if (job.kind === "update.download") return t("Hent opdatering", "Download update");
@@ -348,7 +349,7 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canDeleteVM, canDeleteDisk, canManageContainers, canUsePrivilegedContainers, csrf }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canDeleteVM, canDeleteDisk, canResizeVMDisk, canManageContainers, canUsePrivilegedContainers, csrf }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
@@ -357,6 +358,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   canManageVXLAN: boolean;
   canDeleteVM: boolean;
   canDeleteDisk: boolean;
+  canResizeVMDisk: boolean;
   canManageContainers: boolean;
   canUsePrivilegedContainers: boolean;
   csrf?: string;
@@ -400,7 +402,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
     if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
     if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
-    if (job.kind === "vm.power") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
+    if (job.kind === "vm.power" || job.kind === "vm.disk.resize") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
     return job.request.name;
@@ -410,6 +412,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     setResumeFailure(null);
     try {
       const path = detail?.kind === "vm.delete" ? "/jobs/" + id + "/resume-deletion" :
+        detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", undefined, csrf);
       setDetail(await api<JobDetail>("/jobs/" + id));
@@ -469,6 +472,20 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag sletningen", "Resume deletion")}
             </button>}
         </>}
+        {detail.kind === "vm.disk.resize" && <>
+          <dl className="properties">
+            <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
+            <dt>{t("Ønsket størrelse", "Requested size")}</dt><dd>{detail.request.diskGiB} GiB</dd>
+            {detail.status === "completed" && detail.result && <>
+              <dt>{t("Bekræftet størrelse", "Verified size")}</dt><dd>{detail.result.diskGiB} GiB</dd>
+            </>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canResizeVMDisk && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" onClick={resume} disabled={!csrf || resuming}>
+              {t("Genoptag diskudvidelse", "Resume disk expansion")}
+            </button>}
+        </>}
         {detail.kind === "container.change" && <>
           <dl className="properties">
             <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
@@ -505,7 +522,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           <dt>{t("Plan-id", "Plan ID")}</dt><dd className="mono digest">{detail.request.planId}</dd>
           {detail.status === "completed" && detail.result?.version && <><dt>{t("Version", "Version")}</dt><dd>{detail.result.version}</dd></>}
         </dl>}
-        {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
+        {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
           detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>

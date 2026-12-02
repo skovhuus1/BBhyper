@@ -70,6 +70,7 @@ type Service struct {
 	inspectVXLAN       func(context.Context, string, string, string, uint16) (network.VXLANObservation, error)
 	powerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 	editVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
+	resizeVMDisk       func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
 	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
@@ -82,6 +83,7 @@ type NativeWorkerOperations struct {
 	VXLAN             VXLANWorkerOperations
 	PowerVM           func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 	EditVM            func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
+	ResizeVMDisk      func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
 	DeleteVM          func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	ContainerJob      func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	DownloadUpdate    func(context.Context, string, string) (*update.StagedUpdate, error)
@@ -105,6 +107,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.applyVXLAN, s.inspectVXLAN = native[0].VXLAN.Apply, native[0].VXLAN.Inspect
 		s.powerVM = native[0].PowerVM
 		s.editVM = native[0].EditVM
+		s.resizeVMDisk = native[0].ResizeVMDisk
 		s.deleteVM = native[0].DeleteVM
 		s.containerJob = native[0].ContainerJob
 		s.downloadUpdate = native[0].DownloadUpdate

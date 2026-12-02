@@ -68,7 +68,7 @@ func TestNativeGraphicalGuest(t *testing.T) {
 	}
 	dir := t.TempDir()
 	machine := Definition{Version: Version, ID: NewID(), Name: "Graphics probe", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, ISO: filepath.Base(image)}
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
 	stopped := make(chan error, 1)
 	go func() { stopped <- launch(ctx, machine, dir, dir, filepath.Dir(image), "kvm") }()
 	defer func() {
@@ -97,14 +97,39 @@ func TestNativeGraphicalGuest(t *testing.T) {
 	stop := context.AfterFunc(ctx, func() { _ = serial.Close() })
 	defer stop()
 	var recent []string
+	verifyAppliance := os.Getenv("BBHYPER_TEST_GUEST_ACPI") == "1"
+	graphicsReady, diskVerified := false, !verifyAppliance
+	resizeRequested := false
+	socket := filepath.Join(dir, "qmp.sock")
+	disk := filepath.Join(dir, "disk.qcow2")
 	scanner := bufio.NewScanner(io.LimitReader(serial, 4*1024*1024))
 	for scanner.Scan() {
 		line := scanner.Text()
-		if strings.Contains(line, "BBHYPER_GRAPHICAL_VM_READY") {
-			verifyPrivateVNC(t, ctx, graphicalSocketForMonitor(filepath.Join(dir, "qmp.sock")))
+		switch {
+		case !graphicsReady && strings.Contains(line, "BBHYPER_GRAPHICAL_VM_READY"):
+			verifyPrivateVNC(t, ctx, graphicalSocketForMonitor(socket))
 			t.Log("The Linux graphical probe booted with a keyboard and mouse.")
-			if os.Getenv("BBHYPER_TEST_GUEST_ACPI") == "1" {
-				if err := Apply(ctx, filepath.Join(dir, "qmp.sock"), "shutdown"); err != nil {
+			graphicsReady = true
+		case verifyAppliance && !resizeRequested && strings.Contains(line, "BBHYPER_GUEST_DISK_READY"):
+			if err := resizeLiveDisk(ctx, socket, disk+".unmanaged", 1<<30, 2<<30); !errors.Is(err, ErrDiskResizeUnsupported) {
+				t.Fatalf("QEMU accepted a disk that does not match the managed path: %v", err)
+			}
+			for range 2 {
+				if err := resizeLiveDisk(ctx, socket, disk, 1<<30, 2<<30); err != nil {
+					t.Fatalf("online disk resize or replay failed: %v", err)
+				}
+			}
+			if err := resizeLiveDisk(ctx, socket, disk, 1<<30, 1<<30); !errors.Is(err, ErrDiskResizeSize) {
+				t.Fatalf("QEMU allowed shrinking the grown disk: %v", err)
+			}
+			resizeRequested = true
+		case resizeRequested && strings.Contains(line, "BBHYPER_GUEST_DISK_GROWTH_VERIFIED"):
+			t.Log("The running Linux guest reported 2 GiB and read back data in both the original and new disk extents.")
+			diskVerified = true
+		}
+		if graphicsReady && diskVerified {
+			if verifyAppliance {
+				if err := Apply(ctx, socket, "shutdown"); err != nil {
 					t.Fatal(err)
 				}
 				select {
@@ -125,7 +150,7 @@ func TestNativeGraphicalGuest(t *testing.T) {
 		}
 		recent = append(recent, line)
 	}
-	t.Fatalf("graphical guest did not report both input devices: %v\n%s", scanner.Err(), strings.Join(recent, "\n"))
+	t.Fatalf("Linux probe did not observe the expected input devices or disk growth: %v\n%s", scanner.Err(), strings.Join(recent, "\n"))
 }
 
 func testQEMUMedia(t *testing.T, acceleration string) {

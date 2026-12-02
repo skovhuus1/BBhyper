@@ -25,6 +25,7 @@ export interface Host {
     vmCreate?: boolean;
     vmPower?: boolean;
     vmEdit?: boolean;
+    vmDiskResize?: boolean;
     vmDelete?: boolean;
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
@@ -142,6 +143,11 @@ export interface VMEditJob extends JobBase {
   kind: "vm.edit";
   request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string };
   result?: { id: string; revision: string };
+}
+export interface VMDiskResizeJob extends JobBase {
+  kind: "vm.disk.resize";
+  request: { vmId: string; revision: string; diskGiB: number };
+  result?: { id: string; revision: string; diskGiB: number };
 }
 export interface VMDeleteJob extends JobBase {
   kind: "vm.delete";
@@ -493,7 +499,7 @@ export interface NodeDependencyInstallation {
   kernel?: { running: string; installed: string; rebootRequired: boolean };
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

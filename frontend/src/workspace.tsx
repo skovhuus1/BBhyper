@@ -7,6 +7,7 @@ import { GuestNetworks } from "./network";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 import { VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
+import { VMDiskResize } from "./vm-disk-resize";
 import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
 
@@ -107,6 +108,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canCreateVM = user.permissions.includes("vms.create");
   const canPowerVM = user.permissions.includes("vms.power");
   const canEditVM = user.permissions.includes("vms.edit");
+  const canResizeVMDisk = user.permissions.includes("vms.disk.resize");
   const canDeleteVM = user.permissions.includes("vms.delete");
   const canDeleteDisk = user.permissions.includes("vms.delete.disk");
   const canManageContainers = user.permissions.includes("containers.manage");
@@ -415,6 +417,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
+                <VMDiskResize vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
                 <VMDelete vm={selected} csrf={csrf} t={t} canDeleteDisk={canDeleteDisk} onQueued={showJob} /> : null}
               installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
@@ -448,7 +452,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} />
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
-            canManageVXLAN={canManagePortGroups} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canManageContainers={canManageContainers}
+            canManageVXLAN={canManagePortGroups} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canResizeVMDisk={canResizeVMDisk} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
@@ -497,12 +501,13 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, deleteAction, canOpenConsole, canReadMetrics }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, resizeDiskAction, deleteAction, canOpenConsole, canReadMetrics }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
   containerActions?: ReactNode;
   editAction?: ReactNode;
+  resizeDiskAction?: ReactNode;
   deleteAction?: ReactNode;
   canOpenConsole: boolean;
   canReadMetrics: boolean;
@@ -542,6 +547,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     {powerAction}
     {containerActions}
     {editAction}
+    {resizeDiskAction}
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}
       {resource.kind === "container" && <><dt>{t("Administration", "Management")}</dt>

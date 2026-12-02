@@ -117,12 +117,12 @@ func (m *qmp) call(command string, result any) error {
 	return m.callWith(command, nil, result)
 }
 
-func (m *qmp) callWith(command string, arguments map[string]string, result any) error {
+func (m *qmp) callWith(command string, arguments any, result any) error {
 	m.nextID++
 	if err := m.request.Encode(struct {
-		Command   string            `json:"execute"`
-		Arguments map[string]string `json:"arguments,omitempty"`
-		ID        int               `json:"id"`
+		Command   string `json:"execute"`
+		Arguments any    `json:"arguments,omitempty"`
+		ID        int    `json:"id"`
 	}{command, arguments, m.nextID}); err != nil {
 		return err
 	}

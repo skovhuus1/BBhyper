@@ -42,6 +42,7 @@ type Definition struct {
 	NetworkVLAN          uint16        `json:"networkVlan,omitempty"`
 	NetworkGeneration    string        `json:"networkGeneration,omitempty"`
 	LastEditID           string        `json:"lastEditId,omitempty"`
+	LastDiskResizeID     string        `json:"lastDiskResizeId,omitempty"`
 }
 
 type ISOAttachment struct {
@@ -80,14 +81,15 @@ func NewID() string {
 }
 
 func (d Definition) Validate() error {
-	if d.Version != Version || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) {
+	if d.Version != Version || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
+		(d.LastDiskResizeID != "" && !ValidID(d.LastDiskResizeID)) {
 		return errors.New("invalid VM identifier or definition version")
 	}
 	if strings.TrimSpace(d.Name) == "" || len(d.Name) > 160 || strings.IndexFunc(d.Name, unicode.IsControl) != -1 {
 		return errors.New("invalid VM name")
 	}
 	if d.VCPUs == 0 || d.MemoryMiB == 0 || d.MemoryMiB > math.MaxInt64>>20 ||
-		d.DiskGiB == 0 || d.DiskGiB > math.MaxInt64>>30 {
+		!ValidDiskGiB(d.DiskGiB) {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
 	}
 	if d.NetworkVLAN > network.MaxVLAN ||

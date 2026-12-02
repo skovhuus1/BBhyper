@@ -475,12 +475,13 @@ Automatisk placering og flytning efter politikker og kapacitet.
 
 Udvidelse af virtuelle diske under drift, hvor understøttet.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Udvidelse af en kørende VM's lokale, selvstændige QCOW2-systemdisk er implementeret i webpanelet og værtsagenten. Den native Linux-gæsteprøve og offlineinstallationsprøven afventer CI.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Gæstedisk, diskformat, hypervisor og lager understøtter udvidelse
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/31)
+- Verifikationsbevis — Agentens Go-prøve efterligner en mistet kvittering fra QEMU. Samme opgave genoptages med den allerede observerede kapacitet, og genbrug af opgave-id med en anden størrelse afvises.
 
 **Acceptkriterier**
 

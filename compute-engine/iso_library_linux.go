@@ -22,14 +22,17 @@ func configuredISOStores(filename string) ([]ISOStore, error) {
 		return readISOStores(strings.NewReader("[]"))
 	}
 	if err != nil {
-		return nil, ErrISOStore
+		return nil, fmt.Errorf("%w: open storage configuration: %v", ErrISOStore, err)
 	}
 	file := os.NewFile(uintptr(fd), filename)
 	defer file.Close()
 	var info unix.Stat_t
-	if unix.Fstat(fd, &info) != nil || info.Mode&unix.S_IFMT != unix.S_IFREG || info.Uid != 0 ||
+	if err := unix.Fstat(fd, &info); err != nil {
+		return nil, fmt.Errorf("%w: inspect storage configuration: %v", ErrISOStore, err)
+	}
+	if info.Mode&unix.S_IFMT != unix.S_IFREG || info.Uid != 0 ||
 		info.Mode&0022 != 0 || info.Mode&0004 == 0 || info.Size <= 0 || info.Size > 64*1024 {
-		return nil, ErrISOStore
+		return nil, fmt.Errorf("%w: invalid storage configuration ownership, mode or size", ErrISOStore)
 	}
 	return readISOStores(file)
 }
@@ -148,30 +151,74 @@ func findISOStore(stores []ISOStore, id string) (ISOStore, error) {
 }
 
 func openISODirectory(store ISOStore, folder string) (*os.File, error) {
-	fd, err := unix.Openat2(unix.AT_FDCWD, store.Directory, &unix.OpenHow{
-		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
-	})
+	filesystem, err := unix.Open("/", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, ErrISOStore
+		return nil, fmt.Errorf("%w: open filesystem root: %v", ErrISOStore, err)
+	}
+	defer unix.Close(filesystem)
+	fd, err := openISOPath(filesystem, strings.TrimPrefix(store.Directory, "/"), unix.O_RDONLY|unix.O_DIRECTORY)
+	if err != nil {
+		return nil, fmt.Errorf("%w: open directory for storage %q: %v", ErrISOStore, store.ID, err)
 	}
 	root := os.NewFile(uintptr(fd), store.Directory)
 	if folder == "" {
 		return root, nil
 	}
 	defer root.Close()
-	fd, err = openISOPath(root, folder, unix.O_RDONLY|unix.O_DIRECTORY)
+	fd, err = openISOPath(int(root.Fd()), folder, unix.O_RDONLY|unix.O_DIRECTORY)
 	if err != nil {
 		return nil, ErrISOFile
 	}
 	return os.NewFile(uintptr(fd), folder), nil
 }
 
-func openISOPath(directory *os.File, relative string, flags uint64) (int, error) {
-	return unix.Openat2(int(directory.Fd()), relative, &unix.OpenHow{
-		Flags:   flags | unix.O_CLOEXEC,
+func openISOPath(directory int, relative string, flags int) (int, error) {
+	fd, err := unix.Openat2(directory, relative, &unix.OpenHow{
+		Flags:   uint64(flags | unix.O_CLOEXEC),
 		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
 	})
+	if !errors.Is(err, unix.ENOSYS) {
+		return fd, err
+	}
+	// systemd's DynamicUser enables RestrictSUIDSGID, which blocks openat2.
+	return openISOComponents(directory, relative, flags)
+}
+
+func openISOComponents(directory int, relative string, flags int) (int, error) {
+	if !validISORelativePath(relative) {
+		return -1, unix.EINVAL
+	}
+	parent := directory
+	for {
+		component, remaining, more := strings.Cut(relative, "/")
+		openFlags := flags
+		if more {
+			openFlags = unix.O_PATH | unix.O_DIRECTORY
+		}
+		fd, err := unix.Openat(parent, component, openFlags|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if parent != directory {
+			unix.Close(parent)
+		}
+		if err != nil {
+			return -1, err
+		}
+		if !more {
+			if flags&unix.O_PATH != 0 {
+				// With O_PATH, O_NOFOLLOW can return a descriptor to a symlink.
+				var info unix.Stat_t
+				if err := unix.Fstat(fd, &info); err != nil {
+					unix.Close(fd)
+					return -1, err
+				}
+				if info.Mode&unix.S_IFMT == unix.S_IFLNK {
+					unix.Close(fd)
+					return -1, unix.ELOOP
+				}
+			}
+			return fd, nil
+		}
+		parent, relative = fd, remaining
+	}
 }
 
 func OpenExternalISO(reference ExternalISO) (*os.File, error) {
@@ -199,7 +246,7 @@ func openISOFromStore(store ISOStore, relative, revision string) (*os.File, ISOE
 		return nil, ISOEntry{}, err
 	}
 	defer directory.Close()
-	fd, err := openISOPath(directory, relative, unix.O_PATH)
+	fd, err := openISOPath(int(directory.Fd()), relative, unix.O_PATH)
 	if err != nil {
 		return nil, ISOEntry{}, ErrISOFile
 	}

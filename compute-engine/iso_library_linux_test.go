@@ -51,6 +51,22 @@ func TestISOStoreConfinesPathsAndKeepsRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeISO(filepath.Join(root, ".catalog", "private.iso"), 'x')
+	directory, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer directory.Close()
+	fd, err := openISOComponents(int(directory.Fd()), folder+"/"+name, unix.O_PATH)
+	if err != nil {
+		t.Fatalf("open with the systemd-compatible traversal: %v", err)
+	}
+	unix.Close(fd)
+	for _, candidate := range []string{"../outside.iso", "shortcut/outside.iso", folder + "/link.iso"} {
+		if fd, err := openISOComponents(int(directory.Fd()), candidate, unix.O_PATH); err == nil {
+			unix.Close(fd)
+			t.Fatalf("the systemd-compatible traversal opened %q", candidate)
+		}
+	}
 	browse := func(input ISOLibraryRequest) (ISOLibraryResult, error) {
 		t.Helper()
 		if !input.Valid() {

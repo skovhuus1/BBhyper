@@ -94,6 +94,8 @@ I **Opret VM** kan operatøren vælge **Importér eksisterende disk**, få kontr
 
 På værter med pakkeimport kan VM-guiden også læse en OVF- eller OVA-eksport med én selvstændig systemdisk. Guiden foreslår de tilgængelige VM-indstillinger, og du vælger destinationens portgruppe. [Importér en OVF- eller OVA-eksport](INSTALLATION.md#importér-en-ovf--eller-ova-eksport)
 
+VM-guiden kan importere en XVA-fil fra XCP-ng med én HVM-gæst, én systemdisk og højst ét virtuelt netkort. BBHyper læser metadata og kontrollerer diskblokkene på destinationsværten. [Importér en XVA-eksport fra XCP-ng](INSTALLATION.md#importér-en-xva-eksport-fra-xcp-ng)
+
 Du kan eksportere en stoppet VM til OVA fra webpanelet eller værtskonsollen. Webpanelet følger opgaven og giver adgang til det færdige arkiv og dets SHA-256. Brug **Importér som ny VM** på det færdige job for at oprette en ny VM direkte fra arkivet på samme vært. [Eksportér en VM som OVA](INSTALLATION.md#eksportér-en-vm-som-ova)
 
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)

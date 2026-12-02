@@ -31,6 +31,7 @@ export interface Host {
     vmCreate?: boolean;
     vmDiskImport?: boolean;
     vmPackageImport?: boolean;
+    vmXvaImport?: boolean;
     vmPower?: boolean;
     vmEdit?: boolean;
     vmDiskResize?: boolean;

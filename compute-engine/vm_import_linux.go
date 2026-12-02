@@ -200,9 +200,12 @@ func stageImportedDisk(ctx context.Context, vm Definition, source diskImportOrig
 	}
 	target := filepath.Join(stage, "disk.qcow2")
 	var disk DiskConversion
-	if packagedImport(source.Format) {
+	switch source.Format {
+	case "xva":
+		disk, err = convertXVA(ctx, source, target)
+	case "ova", "ovf":
 		disk, err = convertOVFExport(ctx, source, target)
-	} else {
+	default:
 		disk, err = convertDisk(ctx, source, target)
 	}
 	if err != nil {

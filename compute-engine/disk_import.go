@@ -1,8 +1,10 @@
 package compute
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -42,7 +44,19 @@ func (d ImportedDisk) valid() bool {
 
 func (d ImportedDisk) validBytes() bool { return ValidDiskGiB(d.sizeGiB()) && d.VirtualBytes%512 == 0 }
 
-func packagedImport(format string) bool { return format == "ovf" || format == "ova" }
+func packagedImport(format string) bool { return format == "ovf" || format == "ova" || format == "xva" }
+
+type importContextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r *importContextReader) Read(data []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(data)
+}
 
 func validImportSourceFormat(format string) bool {
 	_, err := diskImportDriver(format)

@@ -440,6 +440,15 @@ Ved OVF skal du placere beskrivelsen, de filer den henviser til og et eventuelt 
 
 Fra værtskonsollen kan du også bruge `bbhyper-compute import-vm` med `--format ovf` eller `--format ova` og angive VM-indstillingerne i kommandoen.
 
+### Importér en XVA-eksport fra XCP-ng
+
+1. Sluk kilde-VM’en, og eksportér hele VM’en som XVA med Xen Orchestra eller `xe vm-export`. BBHyper understøtter XVA-eksportversion 2 med én HVM-gæst, én systemdisk og højst ét virtuelt netkort. Brug et almindeligt VM-arkiv uden snapshot-, suspend-, vTPM- eller vGPU-tilstand. [XCP-ngs eksportkommando](https://docs.xcp-ng.org/appendix/cli_reference/#vm-export)
+2. Placér arkivet som en root-ejet fil i `/var/lib/bbhyper/content/disk-import` på BBHyper-værten. Eksempelvis kan det hedde `server.xva`, `server.xva.gz` eller `server.xva.zst`. BBHyper genkender gzip og Zstandard ud fra arkivets indhold.
+3. Åbn **Opret VM → Importér eksisterende disk**. Angiv filnavnet, og vælg **Kontrollér disk**. Gennemgå forslag til navn, CPU, RAM og firmware. Vælg den lokale portgruppe ud fra kildens netværksnavn, eller lad netkortet være frakoblet.
+4. Vælg **Importér VM**, og følg opgaven. BBHyper kontrollerer checksums for de lagrede blokke og opretter en selvstændig QCOW2-disk. Arkivet bevares. Importen opretter friske firmwarevariabler til UEFI og bruger destinations-VM’ens egen MAC-adresse.
+
+På værtskonsollen kan du bruge `bbhyper-compute import-vm --format xva` sammen med kildefilens absolutte sti og de ønskede VM-indstillinger.
+
 ### Eksportér en VM som OVA
 
 1. Luk VM’en ned. Vælg den i **Inventar**, og klik på **Eksportér OVA**.

@@ -117,7 +117,9 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
 
   async function checkDisk() {
     if (!canCheckDisk || busy.current) return;
-    if (!exportSource && /\.(ovf|ova)$/i.test(diskName.trim()) && !host?.capabilities.vmPackageImport) {
+    const name = diskName.trim();
+    if (!exportSource && ((/\.(ovf|ova)$/i.test(name) && !host?.capabilities.vmPackageImport) ||
+      (/\.xva(?:\.(?:gz|zst))?$/i.test(name) && !host?.capabilities.vmXvaImport))) {
       setError(new RequestError(409, "vm_import_unavailable"));
       return;
     }
@@ -126,7 +128,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
     setDiskSource(undefined);
     setError(null);
     try {
-      const request = exportSource ? {exportId: exportSource.exportID} : {name: diskName.trim()};
+      const request = exportSource ? {exportId: exportSource.exportID} : {name};
       const source = await api<DiskImportSource>("/hosts/" + hostID + "/disk-imports/preview", "POST", request, csrf);
       const suggested = source.suggested;
       if (!diskBusEdited.current) setDiskBus(suggested?.diskBus ?? "sata");
@@ -310,7 +312,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
             {t("Netværk i eksporten", "Network in the export")}{" "}<strong>{diskSource.suggested.sourceNetwork}</strong>
           </p>}
           {diskSource?.suggested?.manifest && <p className="field-note full">
-            {t("Værten kontrollerer manifestets checksums under importen.", "The host checks the manifest checksums during import.")}
+            {t("Værten kontrollerer eksportens checksums under importen.", "The host verifies the export checksums during import.")}
           </p>}
         </>}
         <label>Firmware<select name="firmware" value={uefi ? "uefi" : "bios"} onChange={event => {

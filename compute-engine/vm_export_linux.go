@@ -219,7 +219,7 @@ func writeOVA(ctx context.Context, output io.Writer, descriptor []byte, disk *os
 		if err := archive.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: count, Format: format}); err != nil {
 			return err
 		}
-		reader := &ovfContextReader{ctx: ctx, reader: source}
+		reader := &importContextReader{ctx: ctx, reader: source}
 		_, err := io.CopyN(archive, reader, count)
 		return err
 	}

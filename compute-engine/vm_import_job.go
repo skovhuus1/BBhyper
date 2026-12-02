@@ -71,7 +71,11 @@ func DiskImportSourceFormat(name string) string {
 	if !validISOComponent(name) || strings.TrimSpace(name) != name {
 		return ""
 	}
-	format := strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
+	lowerName := strings.ToLower(name)
+	if strings.HasSuffix(lowerName, ".xva.gz") || strings.HasSuffix(lowerName, ".xva.zst") {
+		return "xva"
+	}
+	format := strings.TrimPrefix(path.Ext(lowerName), ".")
 	if !validImportSourceFormat(format) {
 		return ""
 	}

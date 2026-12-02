@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- VM-guiden kan importere XVA-eksporter fra XCP-ng med én HVM-gæst, én systemdisk og højst ét virtuelt netkort. Værten læser også gzip- og Zstandard-komprimerede arkiver og kontrollerer diskblokkenes checksums.
 - Et færdigt OVA-eksportjob kan åbne VM-guiden og bruges direkte til at oprette en ny VM på samme vært.
 - Versionsbundne udviklingsbuilds afprøver opdateringspakken med updateren fra `0.1.0-dev.83` og kontrollerer den foreslåede versionsændring.
 

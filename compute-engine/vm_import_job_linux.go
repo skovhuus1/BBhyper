@@ -33,6 +33,9 @@ func PreviewDiskImport(ctx context.Context, name string) (DiskImportSource, erro
 		return DiskImportSource{}, ErrImportUnavailable
 	}
 	format := DiskImportSourceFormat(name)
+	if format == "xva" {
+		return previewXVA(ctx, filepath.Join(DiskImportInbox, name))
+	}
 	if packagedImport(format) {
 		return previewOVFExport(ctx, diskImportOrigin{Path: filepath.Join(DiskImportInbox, name), Format: format})
 	}

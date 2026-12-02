@@ -107,4 +107,18 @@ func TestVMImportExportQueue(t *testing.T) {
 		t.Fatalf("resume without export permission: %v", err)
 	}
 	must(service.ResumeVMImport(ctx, actor, id))
+
+	t.Run("XVA requires a compatible agent", func(t *testing.T) {
+		xva := spec
+		xva.Source.Export = compute.VMImportExport{}
+		xva.Source.Name = "guest.xva.zst"
+		importID := compute.NewID()
+		_, err := service.SubmitVMImport(ctx, actor, host, importID, xva)
+		wantCode(err, "vm_import_unavailable")
+		_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmXvaImport":true}' WHERE id=$1`, host)
+		must(err)
+		if queued, err := service.SubmitVMImport(ctx, actor, host, importID, xva); err != nil || queued.Status != "queued" {
+			t.Fatalf("XVA did not queue on a compatible agent: %+v, %v", queued, err)
+		}
+	})
 }

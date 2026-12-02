@@ -169,7 +169,7 @@ func runVMExport(ctx context.Context, target string, input VMExportSpec) (export
 		// A restart after the atomic link can recover a completed export without
 		// reopening its source or replacing the committed archive.
 		hash := sha256.New()
-		read, err := io.Copy(hash, &ovfContextReader{ctx: ctx, reader: file})
+		read, err := io.Copy(hash, &importContextReader{ctx: ctx, reader: file})
 		if err != nil {
 			return exportRecord{}, err
 		}

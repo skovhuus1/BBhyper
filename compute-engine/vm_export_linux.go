@@ -27,6 +27,11 @@ func ExportLocalVM(ctx context.Context, id, target string) (VMExport, error) {
 }
 
 func exportLocalVM(ctx context.Context, id, target, definitions, state, groups string) (VMExport, error) {
+	return exportVMRevision(ctx, VMExportSpec{VMID: id}, target, definitions, state, groups)
+}
+
+func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definitions, state, groups string) (VMExport, error) {
+	id := spec.VMID
 	name := filepath.Base(target)
 	if !ValidID(id) || !filepath.IsAbs(target) || !validISOComponent(name) || !strings.EqualFold(filepath.Ext(name), ".ova") {
 		return VMExport{}, errors.New("provide a VM identifier and an absolute .ova destination path")
@@ -57,12 +62,15 @@ func exportLocalVM(ctx context.Context, id, target, definitions, state, groups s
 		if err != nil {
 			return err
 		}
+		if spec.Revision != "" && vm.Revision() != spec.Revision {
+			return ErrExportChanged
+		}
 		layout, err := InspectVMState(state, id)
 		if err != nil {
 			return err
 		}
 		if !layout.Disk {
-			return errors.New("the VM has no provisioned system disk")
+			return ErrExportSource
 		}
 		if err := validateImportedDisk(filepath.Dir(layout.diskPath), vm); err != nil {
 			return err
@@ -121,7 +129,7 @@ func exportLocalVM(ctx context.Context, id, target, definitions, state, groups s
 			return err
 		}
 		if current.Revision() != vm.Revision() || importDiskRevision(after) != importDiskRevision(before) {
-			return errors.New("the VM definition or disk changed during export")
+			return ErrExportChanged
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -144,7 +152,7 @@ func stoppedExportVM(ctx context.Context, directory, id string) (Definition, err
 		return Definition{}, err
 	}
 	if vm.GuestFirmware.TPM2 {
-		return Definition{}, errors.New("portable OVA export of a VM with TPM state is unavailable")
+		return Definition{}, ErrExportTPM
 	}
 	power, err := PowerState(ctx, id)
 	if err != nil {

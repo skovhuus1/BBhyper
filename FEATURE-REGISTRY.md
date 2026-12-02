@@ -187,7 +187,7 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 Eksport af VM-diske og konfiguration i transportable formater.
 
 - Implementering — In development
-- Test — OVA-eksport fra værtskonsollen er verificeret for en stoppet VM med én selvstændig lokal QCOW2-disk. Eksport via webpanelet og afprøvning på andre platforme afventer.
+- Test — OVA-eksport fra værtskonsollen og webpanelet med genoptagelig hentning dækker en stoppet VM med én selvstændig lokal QCOW2-disk. Flere diske, virtuel TPM og afprøvning på andre platforme afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, export-adapter
 - Kompatibilitet — QEMU-diskformat og kompatibel eksportdestination
 - Rolle — Infrastructure Operator
@@ -195,6 +195,8 @@ Eksport af VM-diske og konfiguration i transportable formater.
 - Verifikationsbevis — Debian 13 eksporterede én VM til OVA og kontrollerede SHA-256, diskindhold, kildens uændrede disk og bevaret definition. BBHyper importerede pakken og startede en gæst via VirtIO til den forventede serielle markør. En kørende VM og et eksisterende destinationsnavn blev afvist.
 - Verifikationsbevis — En separat CLI-prøve eksporterede og genimporterede en UEFI-konfiguration med Secure Boot og sammenlignede diskindholdet med QEMU. DMTF DSP8023 1.1.1 validerede den eksporterede beskrivelse.
 - Verifikationsbevis — Chrome genkendte en eksports VirtIO-controller og bevarede et manuelt SATA-valg ved ny kontrol og afsendelse af importjobbet.
+- Verifikationsbevis — Agenten kørte eksporten i en rigtig systemd-tjeneste på Debian 13, hentede det verificerede arkiv over mTLS og læste et byteinterval. En mistet kvittering blev genskabt fra samme arkiv, og en forældet VM-revision blev afvist.
+- Verifikationsbevis — Chrome køsatte eksport i inventaret, blokerede en samtidig VM-start, genoptog status efter genstart af jobarbejderen og hentede den færdige fil fra en testagent over mTLS. SHA-256, byteinterval og HEAD blev verificeret, og en læser uden eksportrettighed fik afslag.
 
 **Acceptkriterier**
 

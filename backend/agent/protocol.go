@@ -59,6 +59,7 @@ type Capabilities struct {
 	GuestFirmware   compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
 	VMDiskImport    bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport bool                         `json:"vmPackageImport,omitempty"`
+	VMExport        bool                         `json:"vmExport,omitempty"`
 }
 
 type Resource struct {
@@ -148,7 +149,7 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMDiskImport && !s.Capabilities.VMCreate {
+	if (s.Capabilities.VMDiskImport || s.Capabilities.VMExport) && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMPackageImport && !s.Capabilities.VMDiskImport {

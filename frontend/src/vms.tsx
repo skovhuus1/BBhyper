@@ -520,6 +520,7 @@ const states: Record<string, [string, string]> = {
   vxlan_verify: ["Kontrollerer begge værter", "Checking both hosts"],
   container_on_host: ["Udføres på værten", "Running on host"],
   vm_import_on_host: ["Importeres på værten", "Importing on host"],
+  vm_export_on_host: ["Eksporteres på værten", "Exporting on host"],
   removed: ["Slettet", "Deleted"],
 };
 
@@ -528,7 +529,7 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
-  if ((job.kind === "container.change" || job.kind === "vm.import") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
@@ -546,6 +547,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
   if (job.kind === "iso.delete") return t("Slet ISO", "Delete ISO");
   if (job.kind === "vm.import") return t("VM-import", "VM import");
+  if (job.kind === "vm.export") return t("OVA-eksport", "OVA export");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
@@ -574,7 +576,7 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
@@ -582,6 +584,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   t: Translate;
   canManageVXLAN: boolean;
   canCreateVM: boolean;
+  canExportVM: boolean;
   canDeleteVM: boolean;
   canDeleteDisk: boolean;
   canDeleteISO: boolean;
@@ -631,7 +634,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
     if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
     if (job.kind === "iso.delete") return job.request.path;
-    if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits")
+    if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
@@ -646,6 +649,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
         detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
+        detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", undefined, csrf);
       setDetail(await api<JobDetail>("/jobs/" + id));
@@ -677,6 +681,23 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {detail.kind === "vm.export" && <>
+          <dl className="properties">
+            <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
+            {detail.result && <>
+              <dt>{t("Arkivstørrelse", "Archive size")}</dt>
+              <dd>{detail.result.bytes.toLocaleString(language === "da" ? "da-DK" : "en-GB")} {t("byte", "bytes")}</dd>
+              <dt>SHA-256</dt><dd className="mono digest">{detail.result.sha256}</dd>
+            </>}
+          </dl>
+          {canExportVM && detail.status === "completed" && detail.result &&
+            <a href={"/api/v1/jobs/" + detail.id + "/export.ova"} download>{t("Hent OVA", "Download OVA")}</a>}
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canExportVM && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
+              {t("Genoptag VM-eksport", "Resume VM export")}
+            </button>}
+        </>}
         {detail.kind === "vm.import" && <>
           <dl className="properties">
             <dt>{t("Kildedisk", "Source disk")}</dt><dd className="digest">{detail.request.source.name}</dd>
@@ -782,7 +803,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           {detail.status === "completed" && detail.result?.version && <><dt>{t("Version", "Version")}</dt><dd>{detail.result.version}</dd></>}
         </dl>}
         {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
-          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
+          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

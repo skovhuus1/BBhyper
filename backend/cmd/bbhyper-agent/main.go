@@ -88,6 +88,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		provider.OpenConsole,
 		agent.NativeOperations{PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 			PreviewDiskImport: provider.PreviewDiskImport, ImportVM: provider.ImportVM,
+			ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport,
 			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare, ISOPeer: peer,
 			UpdateReceiver: receiver,
 			VXLAN:          agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}})

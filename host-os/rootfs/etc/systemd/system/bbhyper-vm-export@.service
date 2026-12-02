@@ -1,0 +1,18 @@
+[Unit]
+Description=BBHyper virtual machine export %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute vm-export-job %i
+StateDirectory=bbhyper/vm-exports
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/etc/bbhyper/vms
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

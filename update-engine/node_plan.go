@@ -319,6 +319,7 @@ func nodeFileType(name string) (mode int64, localConfig bool, allowed bool) {
 		"etc/systemd/system/bbh-state.service", "etc/systemd/system/bbh-init.service", "etc/systemd/system/bbh-db-init.service",
 		"etc/systemd/system/bbh-console.service", "etc/systemd/system/bbhyper-vm@.service", "etc/systemd/system/bbhyper-container@.service",
 		"etc/systemd/system/bbhyper-container-job@.service", "etc/systemd/system/bbhyper-vm-import@.service",
+		"etc/systemd/system/bbhyper-vm-export@.service",
 		"etc/tmpfiles.d/bbhyper-disk-import.conf", "etc/bbhyper/nginx.conf", "etc/bbhyper/proxy.conf", "etc/bbhyper/redis.conf":
 		return 0644, true, true
 	case "usr/lib/bbhyper/bbhyper", "usr/lib/bbhyper/bbhyper-agent", "usr/lib/bbhyper/bbhyper-compute",

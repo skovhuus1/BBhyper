@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -36,6 +37,8 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 type NativeOperations struct {
 	PreviewDiskImport func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
 	ImportVM          func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
+	ExportVM          func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
+	OpenVMExport      func(string) (*os.File, compute.VMExportArtifact, error)
 	PowerVM           func(context.Context, string, PowerInput) (VMResult, error)
 	EditVM            func(context.Context, string, VMEditInput) (VMEditResult, error)
 	ResizeVMDisk      func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
@@ -106,6 +109,13 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.ImportVM != nil {
 		mux.HandleFunc("PUT /v1/disk-imports/{id}", operationHandler(agentID, make(chan struct{}, 1), "invalid_vm_import",
 			operations.ImportVM, func(id string, input compute.VMImportSpec) bool { return input.Valid(id) }))
+	}
+	if operations.ExportVM != nil {
+		mux.HandleFunc("PUT /v1/vm-exports/{id}", operationHandler(agentID, make(chan struct{}, 1), "invalid_vm_export",
+			operations.ExportVM, func(_ string, input compute.VMExportSpec) bool { return input.Valid() }))
+	}
+	if operations.OpenVMExport != nil {
+		mux.HandleFunc("GET /v1/vm-exports/{id}", exportArchiveHandler(agentID, operations.OpenVMExport))
 	}
 	if operations.BrowseISO != nil {
 		mux.HandleFunc("PUT /v1/iso-library/{id}", operationHandler(agentID, make(chan struct{}, 2), "iso_library_invalid",

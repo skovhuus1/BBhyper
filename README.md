@@ -90,7 +90,7 @@ I **Opret VM** kan operatøren vælge **Importér eksisterende disk**, få kontr
 
 På værter med pakkeimport kan VM-guiden også læse en OVF- eller OVA-eksport med én selvstændig systemdisk. Guiden foreslår de tilgængelige VM-indstillinger, og du vælger destinationens portgruppe. [Importér en OVF- eller OVA-eksport](INSTALLATION.md#importér-en-ovf--eller-ova-eksport)
 
-Værtskonsollen kan eksportere en stoppet VM til OVA med en verificeret systemdisk og de indstillinger, importguiden kan læse igen. [Eksportér en VM som OVA](INSTALLATION.md#eksportér-en-vm-som-ova)
+Du kan eksportere en stoppet VM til OVA fra webpanelet eller værtskonsollen. Webpanelet følger opgaven og giver adgang til det færdige arkiv og dets SHA-256. [Eksportér en VM som OVA](INSTALLATION.md#eksportér-en-vm-som-ova)
 
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 

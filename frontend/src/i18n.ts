@@ -204,6 +204,15 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_import_checksum": return t("En fil i eksporten stemmer ikke med checksum i manifestet.", "A file in the export does not match the manifest checksum.");
     case "vm_import_conflict": return t("Opgavens id tilhører en anden VM eller import.", "The job identifier belongs to another VM or import.");
     case "vm_import_failed": return t("Værten meldte en fejl under VM-importen.", "The host reported a VM import failure.");
+    case "invalid_vm_export": return t("Kontrollér VM’ens konfiguration før eksport.", "Check the VM configuration before exporting.");
+    case "vm_export_active": return t("Luk VM’en ned før eksport.", "Shut down the VM before exporting.");
+    case "vm_export_tpm": return t("OVA-eksport kan ikke overføre virtuel TPM.", "OVA export cannot transfer a virtual TPM.");
+    case "vm_export_no_disk": return t("VM’en har ingen tilgængelig systemdisk til eksport.", "The VM has no system disk available for export.");
+    case "vm_export_conflict": return t("Eksportens job-id eller arkiv er ændret.", "The export job ID or archive has changed.");
+    case "vm_export_unavailable": return t("VM-eksport er utilgængelig på værten.", "VM export is unavailable on the host.");
+    case "vm_export_failed": return t("Værten kunne ikke oprette OVA-arkivet.", "The host could not create the OVA archive.");
+    case "vm_export_unknown": return t("Værten har ikke bekræftet resultatet. Genoptag den samme eksport.", "The host has not confirmed the result. Resume the same export.");
+    case "vm_export_resume_unavailable": return t("Eksporten afventer ikke genoptagelse.", "The export is not awaiting recovery.");
     case "vm_import_unknown": return t("Værten har endnu ikke bekræftet resultatet af importen.", "The host has not confirmed the import outcome.");
     case "vm_import_resume_unavailable": return t("Opgaven kan kun genoptages, når den afventer bekræftelse fra værten.", "You can resume the job when it is awaiting host confirmation.");
     case "vm_result_unknown": return t("Værten kunne ikke bekræfte VM’ens tilstand. Kontrollér inventaret.", "The host could not verify the VM state. Check inventory.");

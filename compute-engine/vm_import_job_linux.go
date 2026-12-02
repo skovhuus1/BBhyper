@@ -89,13 +89,13 @@ func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImpo
 	var status VMImportStatus
 	err := WithDefinitionLock(ctx, importJobs, true, func() error {
 		var saved VMImportSpec
-		err := readImportJobRecord(id+".json", &saved)
+		err := readPrivateJobRecord(importJobs, id+".json", &saved)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			if !VMImportReady() {
 				return ErrImportUnavailable
 			}
-			if err := writeImportJobRecord(id+".json", spec); err != nil {
+			if err := writePrivateJobRecord(importJobs, id+".json", spec); err != nil {
 				return err
 			}
 		case err != nil:
@@ -103,7 +103,7 @@ func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImpo
 		case saved != spec:
 			return ErrImportConflict
 		}
-		err = readImportJobRecord(id+".result", &status)
+		err = readPrivateJobRecord(importJobs, id+".result", &status)
 		if err == nil {
 			if !status.Valid(id, spec.Source) || status.State == "pending" {
 				return ErrImportConflict
@@ -131,14 +131,14 @@ func RunVMImportJob(ctx context.Context, id string) error {
 		return ErrImportUnavailable
 	}
 	var spec VMImportSpec
-	if err := readImportJobRecord(id+".json", &spec); err != nil {
+	if err := readPrivateJobRecord(importJobs, id+".json", &spec); err != nil {
 		return err
 	}
 	if !spec.Valid(id) {
 		return ErrImportFormat
 	}
 	var status VMImportStatus
-	if err := readImportJobRecord(id+".result", &status); err == nil {
+	if err := readPrivateJobRecord(importJobs, id+".result", &status); err == nil {
 		if !status.Valid(id, spec.Source) || status.State == "pending" {
 			return ErrImportConflict
 		}
@@ -149,7 +149,7 @@ func RunVMImportJob(ctx context.Context, id string) error {
 	vm := spec.Definition(id)
 	if !AvailableGuestFirmware().Supports(vm.GuestFirmware) {
 		status = VMImportStatus{State: "failed", ErrorCode: "vm_firmware_unavailable"}
-		return writeImportJobRecord(id+".result", status)
+		return writePrivateJobRecord(importJobs, id+".result", status)
 	}
 	origin := diskImportOrigin{Path: filepath.Join(DiskImportInbox, spec.Source.Name), Format: DiskImportSourceFormat(spec.Source.Name),
 		Revision: spec.Source.Revision, VirtualBytes: spec.Source.VirtualBytes}
@@ -165,7 +165,7 @@ func RunVMImportJob(ctx context.Context, id string) error {
 	} else {
 		status = VMImportStatus{State: "completed", VMID: guest.ID, VirtualBytes: guest.ImportedDisk.VirtualBytes}
 	}
-	return writeImportJobRecord(id+".result", status)
+	return writePrivateJobRecord(importJobs, id+".result", status)
 }
 
 func VMImportErrorCode(err error) string {
@@ -198,8 +198,8 @@ func trustedImportDir(path string) bool {
 	return unix.Lstat(path, &info) == nil && info.Mode&unix.S_IFMT == unix.S_IFDIR && info.Uid == 0 && info.Mode&0077 == 0
 }
 
-func readImportJobRecord(name string, value any) error {
-	path := filepath.Join(importJobs, name)
+func readPrivateJobRecord(dir, name string, value any) error {
+	path := filepath.Join(dir, name)
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -214,8 +214,8 @@ func readImportJobRecord(name string, value any) error {
 	return json.Unmarshal(data, value)
 }
 
-func writeImportJobRecord(name string, value any) error {
-	temp, err := os.CreateTemp(importJobs, ".record-")
+func writePrivateJobRecord(dir, name string, value any) error {
+	temp, err := os.CreateTemp(dir, ".record-")
 	if err != nil {
 		return err
 	}
@@ -230,8 +230,8 @@ func writeImportJobRecord(name string, value any) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	if err := os.Link(temp.Name(), filepath.Join(importJobs, name)); err != nil {
+	if err := os.Link(temp.Name(), filepath.Join(dir, name)); err != nil {
 		return err
 	}
-	return SyncDefinitions(importJobs)
+	return SyncDefinitions(dir)
 }

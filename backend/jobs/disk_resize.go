@@ -50,7 +50,7 @@ func (s *Service) resumeDiskChange(ctx context.Context, actor auth.User, id, kin
 			return ErrDiskChangeResume
 		}
 		_, err = tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,available_at=now(),
-			started_at=CASE WHEN kind='vm.import' THEN NULL ELSE started_at END WHERE id=$1`, id)
+			started_at=CASE WHEN kind IN ('vm.import','vm.export') THEN NULL ELSE started_at END WHERE id=$1`, id)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.ConstraintName == "jobs_active_vm_change" {
 			return ErrPowerBusy

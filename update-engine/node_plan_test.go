@@ -114,15 +114,17 @@ func TestPlanNodeUpdateRejectsIneligiblePayload(t *testing.T) {
 	}
 }
 
-func TestPlanNodeUpdateIncludesVMImportSetup(t *testing.T) {
+func TestPlanNodeUpdateIncludesVMTransferSetup(t *testing.T) {
 	if runtime.GOARCH != "amd64" {
 		t.Skip("node release packages currently target amd64")
 	}
 	const tmpfiles = "etc/tmpfiles.d/bbhyper-disk-import.conf"
-	const unit = "etc/systemd/system/bbhyper-vm-import@.service"
+	const importUnit = "etc/systemd/system/bbhyper-vm-import@.service"
+	const exportUnit = "etc/systemd/system/bbhyper-vm-export@.service"
 	entries := append(validNodeEntries(),
 		nodeFixtureEntry{name: tmpfiles, data: "d /var/lib/bbhyper/content/disk-import 0700 root root -\n", mode: 0644},
-		nodeFixtureEntry{name: unit, data: "[Service]\nType=oneshot\n", mode: 0644})
+		nodeFixtureEntry{name: importUnit, data: "[Service]\nType=oneshot\n", mode: 0644},
+		nodeFixtureEntry{name: exportUnit, data: "[Service]\nType=oneshot\nStateDirectory=bbhyper/vm-exports\n", mode: 0644})
 	source, key, _ := signedFixtureWithPackage(t, "1.2.0", "stable", testNodeArchive(t, entries, nil))
 	plan, err := PlanNodeUpdate(t.Context(), source, testNodeRoot(t), "stable", []ed25519.PublicKey{key})
 	if err != nil {
@@ -132,8 +134,8 @@ func TestPlanNodeUpdateIncludesVMImportSetup(t *testing.T) {
 	for _, entry := range plan.Files {
 		found[entry.Path] = entry.Action
 	}
-	if found[tmpfiles] != "add" || found[unit] != "add" {
-		t.Fatalf("the plan did not include both import files: %v", found)
+	if found[tmpfiles] != "add" || found[importUnit] != "add" || found[exportUnit] != "add" {
+		t.Fatalf("the plan did not include the VM transfer setup: %v", found)
 	}
 }
 

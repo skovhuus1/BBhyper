@@ -52,9 +52,9 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 	return job, err
 }
 
-type vmImportPending struct{}
+type vmTransferPending struct{ phase string }
 
-func (vmImportPending) Error() string { return "VM import is running on its destination host" }
+func (vmTransferPending) Error() string { return "VM transfer is running on its host" }
 
 func (s *Service) runVMImport(ctx context.Context, job Job) (compute.VMImportStatus, error) {
 	var spec compute.VMImportSpec
@@ -78,7 +78,7 @@ func (s *Service) runVMImport(ctx context.Context, job Job) (compute.VMImportSta
 		if job.StartedAt != nil && time.Since(*job.StartedAt) > 12*time.Hour+2*time.Minute {
 			return compute.VMImportStatus{}, agent.VMError{Code: "vm_import_unknown"}
 		}
-		return compute.VMImportStatus{}, vmImportPending{}
+		return compute.VMImportStatus{}, vmTransferPending{vmImportOnHost}
 	case "failed":
 		return compute.VMImportStatus{}, agent.VMError{Code: status.ErrorCode}
 	default:
@@ -86,15 +86,15 @@ func (s *Service) runVMImport(ctx context.Context, job Job) (compute.VMImportSta
 	}
 }
 
-func (s *Service) deferVMImport(ctx context.Context, job Job, lease string) error {
+func (s *Service) deferVMTransfer(ctx context.Context, job Job, lease, phase string) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		row, err := tx.Exec(ctx, `UPDATE jobs SET status='queued',phase=$3,error_code='',attempts=0,
 			available_at=now()+interval '3 seconds',lease_token=NULL,lease_until=NULL
-			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, vmImportOnHost)
-		if err != nil || row.RowsAffected() == 0 || job.Phase == vmImportOnHost {
+			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, phase)
+		if err != nil || row.RowsAffected() == 0 || job.Phase == phase {
 			return err
 		}
-		return event(ctx, tx, job.ID, vmImportOnHost, "")
+		return event(ctx, tx, job.ID, phase, "")
 	})
 }
 

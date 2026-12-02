@@ -34,6 +34,7 @@ export interface Host {
     vmPower?: boolean;
     vmEdit?: boolean;
     vmDiskResize?: boolean;
+    vmExport?: boolean;
     vmDiskLimits?: boolean;
     vmDelete?: boolean;
     vmFinishInstallation?: boolean;
@@ -245,6 +246,13 @@ export interface VMImportJob extends JobBase {
   request: VMImportRequest;
   phase?: string;
   result?: { state: "completed"; vmId: string; virtualBytes: number };
+}
+
+export interface VMExportJob extends JobBase {
+  kind: "vm.export";
+  request: { vmId: string; revision: string };
+  phase?: "vm_export_on_host";
+  result?: { bytes: number; sha256: string };
 }
 
 export type VMPowerAction = "start" | "shutdown" | "reboot" | "force-stop" | "pause" | "resume";
@@ -652,7 +660,7 @@ export interface NodeDependencyInstallation {
   kernel?: { running: string; installed: string; rebootRequired: boolean };
 }
 
-export type Job = VMJob | VMImportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

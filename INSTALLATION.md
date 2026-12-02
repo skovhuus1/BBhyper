@@ -442,7 +442,13 @@ Fra værtskonsollen kan du også bruge `bbhyper-compute import-vm` med `--format
 
 ### Eksportér en VM som OVA
 
-Luk VM'en ned, og kør eksporten som root på kildens vært. Sæt `vm_id` til VM’ens id fra listen. Vælg et nyt filnavn i en eksisterende mappe på et lokalt filsystem, eksempelvis ext4. BBHyper bruger midlertidigt plads til både den konverterede disk og OVA-arkivet.
+1. Luk VM’en ned. Vælg den i **Inventar**, og klik på **Eksportér OVA**.
+2. Følg eksporten under **Opgaver**. Værten gemmer det færdige arkiv, dets størrelse og SHA-256. Hvis status afventer gendannelse, kan du fortsætte den samme opgave med **Genoptag VM-eksport**.
+3. Vælg **Hent OVA** i jobdetaljen, og sammenlign den hentede fils SHA-256 med jobkvitteringen. Klienter kan bruge HTTP-byteintervaller og ETag til at fortsætte en afbrudt hentning.
+
+Webpanelets eksport og hentning kræver `vms.export`. Værten gemmer arkiverne med adgang for root i `/var/lib/bbhyper/vm-exports`, med opgave-id som filnavn. Downloadlinket afhænger af, at arkivet stadig findes hos værten.
+
+På værtskonsollen kan du køre eksporten som root. Sæt `vm_id` til VM’ens id fra listen, og vælg et nyt filnavn i en eksisterende mappe på et lokalt filsystem, eksempelvis ext4. BBHyper bruger midlertidigt plads til både den konverterede disk og OVA-arkivet.
 
 ```bash
 /usr/lib/bbhyper/bbhyper-compute list

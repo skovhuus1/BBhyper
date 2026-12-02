@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Lageradministratorer kan skjule og gendanne eksterne ISO-henvisninger i biblioteket. BBHyper bevarer kildefilerne og registrerer ændringen pr. vært og filrevision.
 - **ISO-bibliotek** samler valg af datacenter, klynge, vært og lager med multivalg. Lageradministratorer kan bekræfte permanent sletning af udvalgte biblioteksfiler. Opgaverne genoptages med den valgte filrevision og beskytter VM’er og aktive opgaver.
 - VM-guiden kan hente installationsmediet fra en manuelt angivet HTTPS-adresse og gemme det permanent. VM-guiden og batchimporten understøtter HTTP Basic og Bearer-token for HTTPS-kilder, der er godkendt på destinationsværten.
 - VM-guiden kan kopiere et ISO-medie direkte fra en anden vært, når mediet ikke er tilgængeligt via fælles lager. VM-jobbet verificerer kopien og gemmer den midlertidigt på destinationsværten.

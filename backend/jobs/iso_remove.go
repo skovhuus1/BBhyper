@@ -100,7 +100,7 @@ func (s *Service) runDeleteISO(ctx context.Context, job Job) (agent.ISODeleteRes
 	defer cancel()
 	var result agent.ISODeleteResult
 	err := pgx.BeginFunc(work, s.db, func(tx pgx.Tx) error {
-		if err := lockMediaSubmissions(work, tx, job.HostID); err != nil {
+		if err := LockMediaSubmissions(work, tx, job.HostID); err != nil {
 			return err
 		}
 		inUse, err := jobsUsingLibraryISO(work, tx, job.HostID, ref.Path)

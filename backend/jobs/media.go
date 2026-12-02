@@ -13,6 +13,7 @@ import (
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/compute-engine"
 )
 
 type ISOInput struct {
@@ -76,7 +77,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 				return err
 			}
 		}
-		if err := lockMediaSubmissions(ctx, tx, host); err != nil {
+		if err := LockMediaSubmissions(ctx, tx, host); err != nil {
 			return err
 		}
 		for _, item := range items {
@@ -155,6 +156,21 @@ func (s *Service) saveSource(ctx context.Context, tx pgx.Tx, id string, request 
 
 type rowQueryer interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// CheckExternalISOVisible guards catalog lookups and new jobs without invalidating existing attachments.
+func CheckExternalISOVisible(ctx context.Context, query rowQueryer, org, host string, ref compute.ExternalISO) error {
+	if !ref.Valid() || ref.Removable() {
+		return nil
+	}
+	var hidden bool
+	err := query.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hidden_external_isos
+		WHERE organization_id=$1 AND host_id=$2 AND revision=$3 AND store_id=$4 AND relative_path=$5)`,
+		org, host, ref.Revision, ref.Store, ref.Path).Scan(&hidden)
+	if err == nil && hidden {
+		return agent.VMError{Code: "iso_library_hidden"}
+	}
+	return err
 }
 
 func (s *Service) source(ctx context.Context, query rowQueryer, id string) ([]byte, error) {

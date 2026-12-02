@@ -73,7 +73,7 @@ function LibraryMedia({ hosts, initialHost, csrf, t, canDelete, onQueued }: Medi
         {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
       {csrf && <ISOBrowser key={host.id} host={host} csrf={csrf} t={t}
-        library={{ canDelete: canDelete && !!host.capabilities.isoDelete, onQueued }} />}
+        library={{ canHide: canDelete, canDelete: canDelete && !!host.capabilities.isoDelete, onQueued }} />}
     </div>
   </section>;
 }

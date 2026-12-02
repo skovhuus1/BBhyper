@@ -240,6 +240,10 @@ Storage Administrator og Super Administrator kan med `media.delete` vælge **Sle
 
 Følg de enkelte filer under **Opgaver**. Hvis forbindelsen blev afbrudt, og opgaven afventer genoptagelse, fortsætter **Genoptag ISO-sletning** med samme filrevision.
 
+For eksterne ISO’er kan du med samme rettighed vælge **Skjul valgte i biblioteket**. BBHyper gemmer valget pr. vært og filrevision og bevarer kildefilen. Skjulningen gælder lagerbrowseren, manuelle filstier og nye VM-opgaver. En tidligere opgave kan fortsætte med sit valgte medie. En erstatningsfil med en ny revision vises, og samme fil kan stadig være synlig på andre værter.
+
+Åbn **Skjulte ISO-henvisninger** og vælg **Vis i biblioteket** for at fjerne skjulningen for den viste revision. Både skjulning og gendannelse registreres i revisionsloggen.
+
 ### Brug en ISO fra fælles lager
 
 Montér den samme delte mappe på kildeværten og destinationsværten. Tilføj det samme `sharedId` som UUID til lagerets post i `/etc/bbhyper/iso-stores.json` på begge værter. Værterne kan bruge forskellige lokale lagernavne, `id` og monteringspunkter. Hver vært må registrere et givet `sharedId` én gang.

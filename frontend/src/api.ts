@@ -128,6 +128,11 @@ export interface ISOLibrary {
   file?: ISOEntry;
 }
 
+export interface HiddenISOPage {
+  files: { file: ExternalISO; hiddenAt: string }[];
+  next?: string;
+}
+
 export interface MetricPoint {
   at: string;
   cpuPercent: number | null;

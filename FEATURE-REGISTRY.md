@@ -113,6 +113,8 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Verifikationsbevis — Chrome gennemførte VM-oprettelse med en manuel URL og batchimport af to ISO'er i en isoleret jobdatabase med en TLS-testagent. API'et afviste VM-download uden media.import. Jobhistorikken skjulte den fulde URL og login, og genforsøg med ændret adgangskode gav konflikt.
 - Verifikationsbevis — Chrome afprøvede datacenter, klynge, vært, lager, multivalg og bekræftet sletning med en TLS-testagent. Et ventende VM-job beskyttede den ene fil. Brugeren uden media.delete fik afslag, og genoptagelse beholdt opgave-ID'et.
 - Verifikationsbevis — En isoleret Debian 13-vært kørte den almindelige agent over mTLS. Sletning bevarede et ISO tilkoblet en VM, en udskiftet fil og en ekstern fil. Den valgte ledige ISO-revision blev fjernet, og gentagelsen bekræftede, at filen allerede var væk.
+- Verifikationsbevis — Chrome skjulte og gendannede to eksterne henvisninger gennem management, en isoleret PGlite-database og to TLS-testagenter. Nye VM-opgaver, direkte stier og fælles lager respekterede skjulningen. Et allerede ventende VM-job blev gennemført, og en ny filrevision samt den anden værts katalog var tilgængelige.
+- Verifikationsbevis — Databaseprøven bekræftede, at en ny managementinstans læste den lagrede skjulning, og kunne gendanne henvisningen med frakoblet TLS-testagent.
 
 **Acceptkriterier**
 

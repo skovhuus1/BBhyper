@@ -157,16 +157,20 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 			return err
 		}
 		if request.ISO != "" || request.ExternalISO.Valid() {
-			if err := lockMediaSubmissions(ctx, tx, hostID); err != nil {
+			if err := LockMediaSubmissions(ctx, tx, hostID); err != nil {
 				return err
 			}
 		}
 		if err := bindVMPortGroup(ctx, tx, hostID, id, CreateVM, &request); err != nil {
 			return err
 		}
+		var created bool
 		var err error
-		job, _, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
-		return err
+		job, created, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
+		if err != nil || !created {
+			return err
+		}
+		return CheckExternalISOVisible(ctx, tx, actor.OrganizationID, hostID, request.ExternalISO)
 	})
 	return job, err
 }

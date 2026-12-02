@@ -86,6 +86,8 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, vmError.Code, "The selected guest network is unavailable on the host.")
 	case errors.As(err, &vmError) && vmError.Code == "iso_peer_unavailable":
 		writeError(w, http.StatusConflict, vmError.Code, "Both hosts must support a direct ISO transfer to the destination.")
+	case errors.As(err, &vmError) && vmError.Code == "iso_library_hidden":
+		replyISOLibraryError(w, vmError)
 	case errors.Is(err, jobs.ErrUbuntuProfile):
 		writeError(w, http.StatusBadRequest, "vm_autoinstall_profile", "Check the Ubuntu Server profile and minimum hardware requirements.")
 	case errors.Is(err, jobs.ErrUbuntuUnavailable):

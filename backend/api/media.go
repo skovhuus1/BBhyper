@@ -39,6 +39,47 @@ func (s *Server) browseISO(w http.ResponseWriter, r *http.Request) {
 	replyISOLibraryError(w, err)
 }
 
+func (s *Server) listHiddenISOs(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "media.delete")
+	if !ok {
+		return
+	}
+	page, err := s.inventory.ListHiddenISOs(r.Context(), user.OrganizationID, r.PathValue("id"), r.URL.Query().Get("after"))
+	if err != nil {
+		replyISOLibraryError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+func (s *Server) setExternalISOHidden(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "media.delete")
+	if !ok {
+		return
+	}
+	var input struct {
+		Hidden *bool                 `json:"hidden"`
+		Files  []compute.ExternalISO `json:"files"`
+	}
+	if !decodeBody(w, r, &input, 256*1024) {
+		return
+	}
+	if input.Hidden == nil {
+		replyISOLibraryError(w, agent.VMError{Code: "iso_external_selection"})
+		return
+	}
+	const timeout = 30 * time.Second
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout + 5*time.Second))
+	changed, err := s.inventory.SetExternalISOHidden(ctx, user, r.PathValue("id"), input.Files, *input.Hidden)
+	if err != nil {
+		replyISOLibraryError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"changed": changed})
+}
+
 func (s *Server) submitDeleteISOs(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, "media.delete")
 	if !ok {
@@ -128,8 +169,12 @@ func replyISOLibraryError(w http.ResponseWriter, err error) {
 			writeError(w, http.StatusNotFound, failure.Code, "The host or ISO entry is unavailable.")
 		case "iso_library_invalid", "vm_iso_format":
 			writeError(w, http.StatusBadRequest, failure.Code, "Choose an ISO file in an authorized store.")
+		case "iso_external_selection":
+			writeError(w, http.StatusBadRequest, failure.Code, "Select distinct external ISO revisions.")
 		case "iso_store_unavailable", "vm_iso_changed":
 			writeError(w, http.StatusConflict, failure.Code, "The selected ISO or store has changed.")
+		case "iso_library_hidden":
+			writeError(w, http.StatusConflict, failure.Code, "The selected ISO is hidden from the library.")
 		case "iso_share_unavailable", "iso_share_mismatch":
 			writeError(w, http.StatusConflict, failure.Code, "The destination cannot use this ISO from the shared store.")
 		default:

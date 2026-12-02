@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { api, RequestError, type ExternalISO, type Host, type ISODeleteJob, type ISOEntry, type ISOLibrary, type ISOStore, type PeerISOSource } from "./api";
+import { api, RequestError, type ExternalISO, type HiddenISOPage, type Host, type ISODeleteJob, type ISOEntry, type ISOLibrary, type ISOStore, type PeerISOSource } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type Selection = { filePath: string } | { reference: ExternalISO };
 type LibraryFile = { file: ExternalISO; absolute: string };
 const maxSelection = 30;
+
+function managedFile(file: ExternalISO) {
+  return file.store === "library" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,250}\.[iI][sS][oO]$/.test(file.path);
+}
 
 export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, onClose, library }: {
   host: Host;
@@ -14,7 +18,7 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
   onChoose?: (reference: ExternalISO) => void;
   onCopy?: (source: PeerISOSource) => void;
   onClose?: () => void;
-  library?: { canDelete: boolean; onQueued: (jobID: string) => void };
+  library?: { canHide: boolean; canDelete: boolean; onQueued: (jobID: string) => void };
 }) {
   const [sourceID, setSourceID] = useState(host.id);
   const [stores, setStores] = useState<ISOStore[]>();
@@ -33,6 +37,10 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
   const [marked, setMarked] = useState(new Map<string, LibraryFile>());
   const [confirmation, setConfirmation] = useState<LibraryFile[]>();
   const [copied, setCopied] = useState(false);
+  const [listVersion, setListVersion] = useState(0);
+  const [showHidden, setShowHidden] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [notice, setNotice] = useState("");
   const selection = useRef(0);
   const verification = useRef<AbortController | undefined>(undefined);
   const endpoint = "/hosts/" + sourceID + "/iso-library";
@@ -76,7 +84,7 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
         .finally(() => { if (active) setLoading(false); });
     }, filter ? 200 : 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [endpoint, csrf, storeID, folder, filter, after]);
+  }, [endpoint, csrf, storeID, folder, filter, after, listVersion]);
 
   useEffect(() => () => { selection.current++; verification.current?.abort(); }, []);
 
@@ -97,7 +105,7 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
 
   function toggle(file: ExternalISO) {
     const directory = stores?.find(store => store.id === file.store)?.directory;
-    if (!directory || confirmation) return;
+    if (!directory || confirmation || updating) return;
     setCopied(false);
     setMarked(previous => {
       const key = fileKey(file);
@@ -154,8 +162,28 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
   const date = new Intl.DateTimeFormat(t("da-DK", "en-GB"), { dateStyle: "medium", timeStyle: "short" });
   const parts = folder ? folder.split("/") : [];
   const selected = [...marked.values()];
-  const deletable = selected.length > 0 && selected.every(({ file }) =>
-    file.store === "library" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,250}\.[iI][sS][oO]$/.test(file.path));
+  const deletable = selected.length > 0 && selected.every(({ file }) => managedFile(file));
+  const hideable = selected.length > 0 && selected.every(({ file }) => !managedFile(file));
+  async function changeVisibility(files: ExternalISO[], hidden: boolean) {
+    if (updating) return;
+    setUpdating(true);
+    setNotice("");
+    setError(null);
+    try {
+      await api<{ changed: number }>(endpoint + "/hidden", "POST", { files, hidden }, csrf);
+      if (hidden) setMarked(new Map());
+      setAfter("");
+      setEntries([]);
+      setNext(undefined);
+      setListVersion(version => version + 1);
+      setNotice(hidden ? t("ISO-henvisningerne er skjult i biblioteket.", "The ISO references were hidden from the library.") :
+        t("ISO-henvisningen er vist i biblioteket igen.", "The ISO reference is visible in the library again."));
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setUpdating(false);
+    }
+  }
   async function copyPaths() {
     try {
       await navigator.clipboard.writeText(selected.map(item => item.absolute).join("\n"));
@@ -200,7 +228,7 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
         <th scope="col">{t("Størrelse", "Size")}</th><th scope="col">{t("Ændret", "Modified")}</th></tr></thead>
       <tbody>{entries.map(entry => <tr key={entry.path}>
         {library && <td className="iso-selection">{entry.iso && <input type="checkbox" aria-label={t("Markér ", "Select ") + entry.name}
-          checked={marked.has(fileKey(entry.iso))} disabled={!!confirmation || (marked.size >= maxSelection && !marked.has(fileKey(entry.iso)))}
+          checked={marked.has(fileKey(entry.iso))} disabled={updating || !!confirmation || (marked.size >= maxSelection && !marked.has(fileKey(entry.iso)))}
           onChange={() => { if (entry.iso) toggle(entry.iso); }} />}</td>}
         <td><button className="resource-link" type="button" disabled={choosing} onClick={() => {
           if (entry.directory) navigate(storeID, entry.path);
@@ -217,7 +245,7 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
     {loading && <p className="field-note" role="status">{t("Indlæser mappe…", "Loading folder…")}</p>}
     {remote && stores?.length === 0 && error === null && <p className="field-note">{t("Værterne har ingen registrerede fælles ISO-lagre.", "The hosts have no registered shared ISO stores.")}</p>}
     {remote && choosing && <p className="field-note" role="status">{t("Kontrollerer adgang til ISO’en…", "Checking access to the ISO…")}</p>}
-    {store && !loading && entries.length === 0 && error === null && <p className="field-note">{t("Ingen mapper eller ISO-filer matcher.", "No matching folders or ISO files.")}</p>}
+    {store && !loading && entries.length === 0 && !next && error === null && <p className="field-note">{t("Ingen mapper eller ISO-filer matcher.", "No matching folders or ISO files.")}</p>}
     {next && <button type="button" className="secondary" disabled={loading || choosing} onClick={() => setAfter(next)}>{t("Vis flere", "Show more")}</button>}
     <div className="iso-browser-fields">
       <label>{t("Absolut ISO-sti på værten", "Absolute ISO path on the host")}
@@ -241,16 +269,73 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
       <button type="button" className="secondary" disabled={!!confirmation} onClick={() => { setMarked(new Map()); setCopied(false); }}>
         {t("Ryd valg", "Clear selection")}
       </button>
-      {library.canDelete && <button type="button" className="secondary" disabled={!deletable || !!confirmation} onClick={() => setConfirmation(selected)}>
+      {library.canDelete && <button type="button" className="secondary" disabled={updating || !deletable || !!confirmation} onClick={() => setConfirmation(selected)}>
         {t("Slet valgte ISO-filer", "Delete selected ISO files")}
       </button>}
-      {library.canDelete && !deletable && <p className="field-note">{t("Vælg kun filer i roden af det lokale ISO-bibliotek for at slette dem.",
+      {library.canHide && hideable && <button type="button" className="secondary" disabled={updating || !!confirmation}
+        onClick={() => void changeVisibility(selected.map(item => item.file), true)}>
+        {t("Skjul valgte i biblioteket", "Hide selected from the library")}
+      </button>}
+      {library.canDelete && !deletable && !hideable && <p className="field-note">{t("Vælg kun filer i roden af det lokale ISO-bibliotek for at slette dem.",
         "Select only files at the root of the local ISO library to delete them.")}</p>}
     </div>}
+    {library?.canHide && <div>
+      <button type="button" className="secondary" aria-expanded={showHidden} onClick={() => setShowHidden(value => !value)}>
+        {t("Skjulte ISO-henvisninger", "Hidden ISO references")}
+      </button>
+    </div>}
+    {library?.canHide && showHidden && <HiddenISOs key={listVersion} endpoint={endpoint + "/hidden"} t={t} busy={updating || !!confirmation}
+      onRestore={file => void changeVisibility([file], false)} />}
+    {notice && <p className="field-note" role="status">{notice}</p>}
     {library && confirmation && <ISODeleteConfirmation files={confirmation} host={host} csrf={csrf} t={t}
       onCancel={() => setConfirmation(undefined)} onQueued={library.onQueued} />}
     {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
     {!stores && error !== null && <button type="button" className="secondary" onClick={() => setRetry(value => value + 1)}>{t("Genindlæs lagre", "Reload stores")}</button>}
+  </section>;
+}
+
+function HiddenISOs({ endpoint, t, busy, onRestore }: {
+  endpoint: string;
+  t: Translate;
+  busy: boolean;
+  onRestore: (file: ExternalISO) => void;
+}) {
+  const [files, setFiles] = useState<HiddenISOPage["files"]>([]);
+  const [after, setAfter] = useState("");
+  const [next, setNext] = useState<string>();
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const request = new AbortController();
+    setLoading(true);
+    setError(null);
+    api<HiddenISOPage>(endpoint + (after ? "?after=" + after : ""), "GET", undefined, undefined, { signal: request.signal })
+      .then(page => {
+        if (request.signal.aborted) return;
+        setFiles(current => after ? [...current, ...page.files] : page.files);
+        setNext(page.next);
+      }).catch(failure => { if (!request.signal.aborted) setError(failure); })
+      .finally(() => { if (!request.signal.aborted) setLoading(false); });
+    return () => request.abort();
+  }, [endpoint, after]);
+  return <section className="installation-confirmation" aria-label={t("Skjulte ISO-henvisninger", "Hidden ISO references")}>
+    {loading && <p className="field-note" role="status">{t("Henter skjulte ISO-henvisninger…", "Loading hidden ISO references…")}</p>}
+    {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
+    {!loading && error === null && files.length === 0 && <p className="field-note">{t("Der er ingen skjulte ISO-henvisninger.", "There are no hidden ISO references.")}</p>}
+    {files.length > 0 && <div className="table-wrap iso-browser-table"><table>
+      <thead><tr><th scope="col">{t("Lager", "Storage")}</th><th scope="col">{t("Filsti", "File path")}</th>
+        <th scope="col">{t("Skjult siden", "Hidden since")}</th><th scope="col">{t("Handling", "Action")}</th></tr></thead>
+      <tbody>{files.map(({ file, hiddenAt }) => <tr key={file.revision}>
+        <td>{file.store}</td><td className="iso-confirmation-list">{file.path}</td>
+        <td>{new Date(hiddenAt).toLocaleString(t("da-DK", "en-GB"))}</td>
+        <td><button type="button" className="secondary" disabled={busy} onClick={() => onRestore(file)}>
+          {t("Vis i biblioteket", "Show in library")}
+        </button></td>
+      </tr>)}</tbody>
+    </table></div>}
+    {next && <button type="button" className="secondary" disabled={loading || busy} onClick={() => setAfter(next)}>
+      {t("Vis flere", "Show more")}
+    </button>}
   </section>;
 }
 

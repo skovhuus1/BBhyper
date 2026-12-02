@@ -68,6 +68,8 @@ ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-ka
 
 Under **Installationsmedier → ISO-bibliotek** kan du vælge op til 30 filer ad gangen. Lageradministratorer kan bekræfte manuel sletning i det indbyggede bibliotek. BBHyper beskytter medier, der kan være i brug, og sletter kun den bekræftede filrevision. [Administrér ISO-biblioteket](INSTALLATION.md#administrér-iso-biblioteket)
 
+Lageradministratorer kan skjule og gendanne eksterne ISO-henvisninger i biblioteket. BBHyper gemmer valget for den pågældende vært og filrevision og bevarer kildefilen. [Administrér ISO-biblioteket](INSTALLATION.md#administrér-iso-biblioteket)
+
 VM-guiden og ISO-importen kan hente en permanent ISO fra en manuel HTTPS-adresse. En kilde kan bruge HTTP Basic eller Bearer-token, når destinationsværten har godkendt kildeværten og porten. [Hent en ISO fra en privat HTTPS-kilde](INSTALLATION.md#hent-en-iso-fra-en-privat-https-kilde)
 
 Med **Kildevært** kan VM-guiden vælge medier fra en anden vært. Hvis begge værter registrerer samme fælles lager og læser den samme SHA-256, bruger VM’en filen direkte fra destinationsværtens monteringspunkt. Ellers kan destinationsværten hente en verificeret, midlertidig kopi direkte fra kildeværten som del af VM-jobbet. [Brug en ISO fra en anden vært](INSTALLATION.md#brug-en-iso-fra-en-anden-vært)

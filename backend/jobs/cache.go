@@ -11,7 +11,8 @@ import (
 	"virtualization-platform/backend/media"
 )
 
-func lockMediaSubmissions(ctx context.Context, tx pgx.Tx, hostIDs ...string) error {
+// LockMediaSubmissions serializes ISO catalog changes, cleanup and job submissions on a node.
+func LockMediaSubmissions(ctx context.Context, tx pgx.Tx, hostIDs ...string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('bbhyper-media:' || agent_id::text,0))
 		FROM (SELECT DISTINCT agent_id FROM host_connections WHERE id=ANY($1::uuid[]) ORDER BY agent_id) AS agents`, hostIDs)
 	return err
@@ -102,7 +103,7 @@ func (s *Service) cleanupNextISO(ctx context.Context) (bool, error) {
 			return err
 		}
 		processed = true
-		if err := lockMediaSubmissions(ctx, tx, hostID); err != nil {
+		if err := LockMediaSubmissions(ctx, tx, hostID); err != nil {
 			return err
 		}
 		inUse, err := jobsUsingISO(ctx, tx, hostID, ref.SHA256)

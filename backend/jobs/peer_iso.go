@@ -33,7 +33,7 @@ func (s *Service) SubmitVMWithPeerISO(ctx context.Context, actor auth.User, host
 		if err := requireHost(ctx, tx, actor.OrganizationID, source.HostID); err != nil {
 			return err
 		}
-		if err := lockMediaSubmissions(ctx, tx, host, source.HostID); err != nil {
+		if err := LockMediaSubmissions(ctx, tx, host, source.HostID); err != nil {
 			return err
 		}
 		if err := bindVMPortGroup(ctx, tx, host, id, CreateVMWithMedia, &vm); err != nil {
@@ -46,6 +46,9 @@ func (s *Service) SubmitVMWithPeerISO(ctx context.Context, actor auth.User, host
 			Installation: ISOPublicRequest{Name: name, Source: source.HostID, Temporary: true},
 		})
 		if err != nil || !created {
+			return err
+		}
+		if err := CheckExternalISOVisible(ctx, tx, actor.OrganizationID, source.HostID, source.File); err != nil {
 			return err
 		}
 		var supported bool
@@ -92,7 +95,7 @@ func (s *Service) reservePeerISO(ctx context.Context, job Job, lease string, res
 	record, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
-		if err := lockMediaSubmissions(record, tx, job.HostID); err != nil {
+		if err := LockMediaSubmissions(record, tx, job.HostID); err != nil {
 			return err
 		}
 		change, err := tx.Exec(record, `UPDATE jobs SET installation_media=$3,lease_until=now()+interval '60 seconds'

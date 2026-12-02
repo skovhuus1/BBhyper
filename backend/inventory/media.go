@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 )
@@ -17,7 +18,11 @@ func (s *Service) BrowseISO(ctx context.Context, organizationID, hostID string, 
 		return compute.ISOLibraryResult{}, err
 	}
 	defer client.Close()
-	return client.BrowseISO(ctx, agentID, request)
+	result, err := client.BrowseISO(ctx, agentID, request)
+	if err != nil {
+		return compute.ISOLibraryResult{}, err
+	}
+	return s.visibleISOs(ctx, organizationID, hostID, result)
 }
 
 func (s *Service) ResolveSharedISO(ctx context.Context, organizationID, destinationID, sourceID string, source compute.ExternalISO) (compute.ExternalISO, error) {
@@ -31,6 +36,9 @@ func (s *Service) ResolveSharedISO(ctx context.Context, organizationID, destinat
 		return compute.ExternalISO{}, err
 	}
 	defer provider.Close()
+	if err := jobs.CheckExternalISOVisible(ctx, s.db, organizationID, sourceID, source); err != nil {
+		return compute.ExternalISO{}, err
+	}
 	verified, err := provider.VerifyISOShare(ctx, sourceAgent, compute.ISOShareRequest{Source: source})
 	if err != nil {
 		return compute.ExternalISO{}, err
@@ -40,7 +48,13 @@ func (s *Service) ResolveSharedISO(ctx context.Context, organizationID, destinat
 	if errors.As(err, &failure) && (failure.Code == "vm_iso_missing" || failure.Code == "iso_store_unavailable" || failure.Code == "vm_iso_format") {
 		return compute.ExternalISO{}, agent.VMError{Code: "iso_share_unavailable"}
 	}
-	return result.File, err
+	if err != nil {
+		return compute.ExternalISO{}, err
+	}
+	if err := jobs.CheckExternalISOVisible(ctx, s.db, organizationID, destinationID, result.File); err != nil {
+		return compute.ExternalISO{}, err
+	}
+	return result.File, nil
 }
 
 func (s *Service) CopyPeerISO(ctx context.Context, organizationID, destinationID, id, name string, source agent.PeerISOSource,

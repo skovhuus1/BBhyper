@@ -31,7 +31,7 @@ Ved første opstart åbner BBHypers grafiske værtskonsol på den primære skær
 
 Brug den lokale konto fra installationsforløbet og `sudo` til at hente det offentlige certifikat i `/var/lib/bbhyper/credentials/tls.crt`, når du skal verificere forbindelsen.
 
-Åbn webpanelet fra samme private IPv4-subnet som managementadressen, og opret den første administrator med e-mail og adgangskode. BBHyper godkender opsætningen internt og registrerer den lokale vært i samme databasetransaktion. Derefter viser panelet almindeligt login. Management og agent identificerer hinanden med hver sit TLS-certifikat. Agentens lokale token overføres gennem systemd credentials.
+Åbn webpanelet direkte fra værten eller en privat IPv4-adresse, også over et routet privat net eller WireGuard. Log ind med administratorens brugernavn og adgangskode fra installationsguiden. Adgangskoden skal have mindst otte tegn. BBHyper opretter den første webadministrator og registrerer værten ved det første vellykkede login. På en automatisk eller avanceret installation uden en forberedt webkonto opretter du den første administrator i panelet. Eksisterende webkonti med e-mail kan fortsat logge ind med e-mail.
 
 Management foretrækker den lokale IPv4-adresse på standardruten. Med én brugbar IPv4-adresse kan konsollen og webpanelet bruge den uden en standardrute. Ved en senere DHCP-tildeling eller ændring af adressen genstarter BBHyper sine managementtjenester på den nye adresse. Konsollen viser HTTPS-linket, når webtjenesten lytter på en aktiv lokal adresse. En lokal administrator kan fastlægge adressen i `/etc/bbhyper/management-address`. Et eksisterende system kan indlæse den valgte adresse med `sudo systemctl restart bbh-init bbh-agent bbh-manager bbh-web`.
 

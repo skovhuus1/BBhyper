@@ -3,6 +3,18 @@ set -eu
 
 test "$(blockdev --getro /dev/disk/by-id/virtio-bbh-ci-existing)" = 1
 
+# Reproduce the account data from the guided screen in this unattended test.
+setup=/run/bbhyper-installer
+install -d -m 0700 "$setup"
+umask 077
+IFS= read -r password < /bbh-ci-login
+printf 'bbhyper-ci\n%s' "$password" | /usr/lib/bbhyper-installer/account-seed > "$setup/web-account"
+printf 'bbhyper-ci:%s\n' "$password" > "$setup/local-account"
+unset password
+touch "$setup/guided"
+install -m 0600 /bbh-ci-login /target/usr/lib/bbhyper/bbh-ci-login
+umask 022
+
 cp /bbh-ci-test /target/usr/lib/bbhyper/bbh-ci-test
 chmod 0755 /target/usr/lib/bbhyper/bbh-ci-test
 cp /bbh-ci-guest.iso /target/usr/lib/bbhyper/bbh-ci-guest.iso

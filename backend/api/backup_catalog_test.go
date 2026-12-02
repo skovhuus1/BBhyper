@@ -77,7 +77,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	key := bytes.Repeat([]byte{27}, 32)
 	vault, err := secrets.New(key)
 	must(err)
-	authentication, err := auth.New(db, "", key)
+	authentication, err := auth.New(db, "", key, nil)
 	must(err)
 	agentID, repositoryID := compute.NewID(), compute.NewID()
 	copyRepositoryID, sftpRepositoryID, nfsRepositoryID := compute.NewID(), compute.NewID(), compute.NewID()

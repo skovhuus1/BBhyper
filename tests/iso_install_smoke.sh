@@ -28,7 +28,7 @@ mkdir "$work/overlay"
 install -m 0755 "$tests/installer-late-check.sh" "$work/overlay/bbh-ci-install-check"
 install -m 0755 "$tests/installed-appliance.sh" "$work/overlay/bbh-ci-test"
 install -m 0600 "$tests/installer-preseed.cfg" "$work/overlay/preseed.cfg"
-overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-guest.iso)
+overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-guest.iso bbh-ci-login)
 if [[ -n $cache_probe ]]; then
     install -m 0755 -- "$cache_probe" "$work/overlay/bbh-ci-media"
     overlay+=(bbh-ci-media)
@@ -45,11 +45,8 @@ mkdir "$work/guest-probe"
 as --32 -o "$work/serial-boot.o" "$tests/../compute-engine/testdata/serial-boot.S"
 objcopy -O binary -j .text "$work/serial-boot.o" "$work/guest-probe/boot.img"
 xorriso -as mkisofs -quiet -o "$work/overlay/bbh-ci-guest.iso" -b boot.img -no-emul-boot -boot-load-size 4 "$work/guest-probe"
-password=$(openssl rand -hex 32)
-hash=$(openssl passwd -6 -stdin <<< "$password")
-unset password
-printf 'd-i passwd/user-password-crypted password %s\n' "$hash" >> "$work/overlay/preseed.cfg"
-unset hash
+# Use exactly eight characters, including values which need care in preseed and JSON.
+(umask 077; printf ' %s:x\\\n' "$(openssl rand -hex 2)" > "$work/overlay/bbh-ci-login")
 (cd -- "$work/overlay" && printf '%s\n' "${overlay[@]}" | cpio --quiet -o -H newc | gzip -n) >> "$work/initrd"
 qemu-img create -f qcow2 "$work/empty-system.qcow2" 14G >/dev/null
 mkdir "$work/existing-storage-files"

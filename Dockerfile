@@ -19,6 +19,7 @@ RUN go test ./... \
     && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$BBHYPER_VERSION" -o /build/bbhyper-agent ./backend/cmd/bbhyper-agent \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-compute ./backend/cmd/bbhyper-compute \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper-release ./backend/cmd/bbhyper-release \
+    && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /build/bbhyper-account-seed ./backend/cmd/bbhyper-account-seed \
     && CGO_ENABLED=0 go test -c -o /build/bbhyper-qemu.test ./compute-engine \
     && CGO_ENABLED=0 go test -c -o /build/bbhyper-media.test ./backend/media \
     && CGO_ENABLED=0 go test -c -o /build/bbhyper-console.test ./backend/api \

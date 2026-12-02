@@ -21,6 +21,7 @@ type Settings struct {
 	RedisURL         string
 	MasterKey        []byte
 	BootstrapToken   string
+	InstallerAccount string
 	AgentIdentity    *tls.Certificate
 	LocalAgent       *LocalAgent
 	MetricsRetention time.Duration
@@ -63,6 +64,10 @@ func Load() (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	installerAccount, err := readSecret("BBHYPER_INSTALLER_ACCOUNT", false)
+	if err != nil {
+		return Settings{}, err
+	}
 	identity, localAgent, err := agentSettings()
 	if err != nil {
 		return Settings{}, err
@@ -74,7 +79,7 @@ func Load() (Settings, error) {
 	return Settings{
 		Bind: bind, PublicOrigin: origin, SecureCookies: secure, PostgresDSN: dsn,
 		RedisURL: redisURL, MasterKey: masterKey, BootstrapToken: bootstrapToken, AgentIdentity: identity, LocalAgent: localAgent,
-		MetricsRetention: retention,
+		InstallerAccount: installerAccount, MetricsRetention: retention,
 	}, nil
 }
 

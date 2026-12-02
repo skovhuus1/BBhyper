@@ -15,6 +15,8 @@ Environment=BBHYPER_POSTGRES_DSN=postgresql:///bbhyper?host=/var/run/postgresql&
 Environment=BBHYPER_REDIS_URL=unix:///run/bbhyper-state/redis.sock
 LoadCredential=master-key:/var/lib/bbhyper/credentials/master-key
 LoadCredential=bootstrap-token:/var/lib/bbhyper/credentials/bootstrap-token
+LoadCredential=initial-account:/var/lib/bbhyper/credentials/initial-account
+Environment=BBHYPER_INSTALLER_ACCOUNT_FILE=%d/initial-account
 LoadCredential=agent-client-cert:/var/lib/bbhyper/credentials/controller/tls.crt
 LoadCredential=agent-client-key:/var/lib/bbhyper/credentials/controller/tls.key
 LoadCredential=local-agent-token:/etc/bbhyper-agent/token

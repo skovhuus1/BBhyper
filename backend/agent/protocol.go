@@ -56,8 +56,9 @@ type Capabilities struct {
 	ContainerTemplates    []string            `json:"containerTemplates,omitempty"`
 	Storage               Runtime             `json:"storage"`
 
-	GuestFirmware compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
-	VMDiskImport  bool                         `json:"vmDiskImport,omitempty"`
+	GuestFirmware   compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
+	VMDiskImport    bool                         `json:"vmDiskImport,omitempty"`
+	VMPackageImport bool                         `json:"vmPackageImport,omitempty"`
 }
 
 type Resource struct {
@@ -148,6 +149,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMDiskImport && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMPackageImport && !s.Capabilities.VMDiskImport {
 		return ErrProtocol
 	}
 	if (s.Capabilities.GuestFirmware != (compute.GuestFirmwareSupport{}) && !s.Capabilities.VMCreate) ||

@@ -430,6 +430,16 @@ Placér en selvstændig RAW-, QCOW2-, VHD-, VHDX- eller VMDK-eksport i `/var/lib
 
 Hvis forbindelsen til værten afbrydes, gemmer BBHyper opgaven og kan aflæse den samme værtskvittering igen. Knappen **Genoptag VM-import** er tilgængelig, når en opgave afventer afstemning. Hvis diskfilens revision er ændret, skal du kontrollere den aktuelle fil og oprette en ny import. Kildeeksporten bevares.
 
+### Importér en OVF- eller OVA-eksport
+
+Ved OVF skal du placere beskrivelsen, de filer den henviser til og et eventuelt `.mf`-manifest som root-ejede filer i `/var/lib/bbhyper/content/disk-import`. Ved OVA placerer du hele arkivet samme sted. BBHyper understøtter en ukomprimeret OVA med almindelige filer og en eksport med én VM, én selvstændig systemdisk og højst ét virtuelt netværkskort. En selvstændig streamOptimized VMDK kan bruges som systemdisk. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
+
+1. Åbn **Opret VM**, vælg **Importér eksisterende disk**, og kontrollér navnet på `.ovf`- eller `.ova`-filen.
+2. Gennemgå forslagene til navn, CPU, RAM og firmware. Du kan ændre felterne. Guiden viser kildens netværksnavn, når eksporten indeholder det. Vælg den lokale portgruppe, eller lad netværket være frakoblet.
+3. Vælg **Importér VM**, og følg opgaven. Når pakken har et manifest, kontrollerer værten de angivne SHA-1-, SHA-256- eller SHA-512-værdier, før den publicerer VM’en. Kildeeksporten bevares, og importen opretter sin egen EFI- og TPM-tilstand, når den valgte firmware kræver det.
+
+Fra værtskonsollen kan du også bruge `bbhyper-compute import-vm` med `--format ovf` eller `--format ova` og angive VM-indstillingerne i kommandoen.
+
 ### Udvid en systemdisk
 
 Åbn en kørende VM i **Inventar** som lager- eller superadministrator. Vælg **Udvid systemdisk**, og angiv den nye samlede størrelse i GiB. Handlingen gælder en lokal, skrivbar QCOW2-systemdisk med et selvstændigt diskimage. I **Opgaver** vises den bekræftede størrelse. Udvid partitionen og filsystemet inde i gæsten, når det er nødvendigt.

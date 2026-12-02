@@ -15,30 +15,7 @@ import (
 )
 
 func TestNativeVMImportJob(t *testing.T) {
-	if os.Getenv("BBHYPER_TEST_VM_IMPORT_DISPOSABLE") != "1" || os.Geteuid() != 0 {
-		t.Skip("requires root on a disposable Debian node with the BBHyper VM import unit installed")
-	}
-	if !compute.VMImportReady() {
-		t.Fatal("VM import unit, import directory and disk tools are required")
-	}
-	provider := Linux{AgentID: compute.NewID()}
-	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
-	handler, err := Handler(token, provider.AgentID, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{
-		PreviewDiskImport: provider.PreviewDiskImport,
-		ImportVM:          provider.ImportVM,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewTLSServer(handler)
-	defer server.Close()
-	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	client, err := NewClient(server.URL, token, string(certificate), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-
+	client, agentID := nativeImportClient(t)
 	for _, changed := range []bool{false, true} {
 		id := compute.NewID()
 		source := id + " test disk.raw"
@@ -51,7 +28,7 @@ func TestNativeVMImportJob(t *testing.T) {
 		t.Cleanup(func() { _ = os.Remove(path) })
 		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 		defer cancel()
-		preview, err := client.PreviewDiskImport(ctx, provider.AgentID, DiskImportQuery{Name: source})
+		preview, err := client.PreviewDiskImport(ctx, agentID, DiskImportQuery{Name: source})
 		if err != nil || preview.VirtualBytes != uint64(len(content)) {
 			t.Fatalf("disk preview: %+v, %v", preview, err)
 		}
@@ -62,17 +39,7 @@ func TestNativeVMImportJob(t *testing.T) {
 			}
 		}
 		spec := compute.VMImportSpec{Name: "Disposable import", VCPUs: 1, MemoryMiB: 384, DiskBus: compute.DiskBusSATA, Source: preview}
-		result, err := client.ImportVM(ctx, provider.AgentID, id, spec)
-		if err != nil || result.State != "pending" {
-			t.Fatalf("initial dispatch: %+v, %v", result, err)
-		}
-		for result.State == "pending" && ctx.Err() == nil {
-			time.Sleep(500 * time.Millisecond)
-			result, err = client.ImportVM(ctx, provider.AgentID, id, spec)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
+		result := finishNativeImport(t, ctx, client, agentID, id, spec)
 		if changed {
 			if result.State != "failed" || result.ErrorCode != "vm_import_changed" {
 				t.Fatalf("changed source: %+v", result)
@@ -96,9 +63,53 @@ func TestNativeVMImportJob(t *testing.T) {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
-		repeated, err := client.ImportVM(ctx, provider.AgentID, id, spec)
+		repeated, err := client.ImportVM(ctx, agentID, id, spec)
 		if err != nil || repeated != result {
 			t.Fatalf("durable result replay: %+v, %v", repeated, err)
 		}
 	}
+}
+
+func nativeImportClient(t *testing.T) (*Client, string) {
+	t.Helper()
+	if os.Getenv("BBHYPER_TEST_VM_IMPORT_DISPOSABLE") != "1" || os.Geteuid() != 0 {
+		t.Skip("requires root on a disposable Debian node with the BBHyper VM import unit installed")
+	}
+	if !compute.VMImportReady() {
+		t.Fatal("VM import unit, import directory and disk tools are required")
+	}
+	provider := Linux{AgentID: compute.NewID()}
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
+	handler, err := Handler(token, provider.AgentID, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{
+		PreviewDiskImport: provider.PreviewDiskImport,
+		ImportVM:          provider.ImportVM,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(handler)
+	t.Cleanup(server.Close)
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	client, err := NewClient(server.URL, token, string(certificate), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	return client, provider.AgentID
+}
+
+func finishNativeImport(t *testing.T, ctx context.Context, client *Client, agentID, id string, spec compute.VMImportSpec) compute.VMImportStatus {
+	t.Helper()
+	result, err := client.ImportVM(ctx, agentID, id, spec)
+	if err != nil || result.State != "pending" {
+		t.Fatalf("initial dispatch: %+v, %v", result, err)
+	}
+	for result.State == "pending" && ctx.Err() == nil {
+		time.Sleep(500 * time.Millisecond)
+		result, err = client.ImportVM(ctx, agentID, id, spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return result
 }

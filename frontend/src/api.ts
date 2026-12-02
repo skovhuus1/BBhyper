@@ -30,6 +30,7 @@ export interface Host {
     kvmDevice: boolean;
     vmCreate?: boolean;
     vmDiskImport?: boolean;
+    vmPackageImport?: boolean;
     vmPower?: boolean;
     vmEdit?: boolean;
     vmDiskResize?: boolean;
@@ -196,6 +197,14 @@ export interface DiskImportSource {
   name: string;
   revision: string;
   virtualBytes: number;
+  suggested?: {
+    name?: string;
+    vcpus?: number;
+    memoryMiB?: number;
+    guestFirmware?: GuestFirmware;
+    sourceNetwork?: string;
+    manifest?: boolean;
+  };
 }
 
 export interface VMImportRequest {

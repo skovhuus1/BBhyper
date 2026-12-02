@@ -40,7 +40,8 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 		}
 		var available bool
 		if err := tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmDiskImport":true}'
-			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID).Scan(&available); err != nil {
+			AND (NOT $3::boolean OR capabilities @> '{"vmPackageImport":true}')
+			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID, spec.Source.Packaged()).Scan(&available); err != nil {
 			return err
 		}
 		if !available {

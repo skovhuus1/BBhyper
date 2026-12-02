@@ -82,6 +82,7 @@ func TestPlanNodeUpdateRejectsIneligiblePayload(t *testing.T) {
 		{name: "incompatible Debian", mutate: "OS", want: "Debian release"},
 		{name: "downgrade", mutate: "version", want: "newer"},
 		{name: "unexpected system file", entry: nodeFixtureEntry{name: "etc/bbhyper/manager.env", data: "unmanaged", mode: 0644}, want: "unsupported update entry"},
+		{name: "unexpected tmpfiles configuration", entry: nodeFixtureEntry{name: "etc/tmpfiles.d/unmanaged.conf", data: "unmanaged", mode: 0644}, want: "unsupported update entry"},
 		{name: "duplicate", entry: nodeFixtureEntry{name: webPath + "/index.html", data: "duplicate", mode: 0644}, want: "duplicate update path"},
 		{name: "wrong version record", mutate: "package version", want: "version record differs"},
 		{name: "symbolic link", entry: nodeFixtureEntry{name: webPath + "/link", link: "index.html", mode: 0644}, want: "unsupported update entry"},
@@ -110,6 +111,29 @@ func TestPlanNodeUpdateRejectsIneligiblePayload(t *testing.T) {
 				t.Fatalf("want %q error, got %v", test.want, err)
 			}
 		})
+	}
+}
+
+func TestPlanNodeUpdateIncludesVMImportSetup(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("node release packages currently target amd64")
+	}
+	const tmpfiles = "etc/tmpfiles.d/bbhyper-disk-import.conf"
+	const unit = "etc/systemd/system/bbhyper-vm-import@.service"
+	entries := append(validNodeEntries(),
+		nodeFixtureEntry{name: tmpfiles, data: "d /var/lib/bbhyper/content/disk-import 0700 root root -\n", mode: 0644},
+		nodeFixtureEntry{name: unit, data: "[Service]\nType=oneshot\n", mode: 0644})
+	source, key, _ := signedFixtureWithPackage(t, "1.2.0", "stable", testNodeArchive(t, entries, nil))
+	plan, err := PlanNodeUpdate(t.Context(), source, testNodeRoot(t), "stable", []ed25519.PublicKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]string{}
+	for _, entry := range plan.Files {
+		found[entry.Path] = entry.Action
+	}
+	if found[tmpfiles] != "add" || found[unit] != "add" {
+		t.Fatalf("the plan did not include both import files: %v", found)
 	}
 }
 

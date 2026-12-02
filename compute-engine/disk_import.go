@@ -8,9 +8,10 @@ import (
 )
 
 type DiskConversion struct {
-	SourceFormat string `json:"sourceFormat"`
-	Format       string `json:"format"`
-	VirtualBytes uint64 `json:"virtualBytes"`
+	SourceFormat  string `json:"sourceFormat"`
+	Format        string `json:"format"`
+	VirtualBytes  uint64 `json:"virtualBytes"`
+	PackageFormat string `json:"packageFormat,omitempty"`
 }
 
 const (
@@ -20,9 +21,10 @@ const (
 )
 
 type ImportedDisk struct {
-	Request      string `json:"request"`
-	SourceFormat string `json:"sourceFormat"`
-	VirtualBytes uint64 `json:"virtualBytes"`
+	Request       string `json:"request"`
+	SourceFormat  string `json:"sourceFormat"`
+	VirtualBytes  uint64 `json:"virtualBytes"`
+	PackageFormat string `json:"packageFormat,omitempty"`
 }
 
 func (d ImportedDisk) sizeGiB() uint64 {
@@ -34,7 +36,17 @@ func (d ImportedDisk) sizeGiB() uint64 {
 
 func (d ImportedDisk) valid() bool {
 	_, err := diskImportDriver(d.SourceFormat)
-	return ValidMediaDigest(d.Request) && ValidDiskGiB(d.sizeGiB()) && d.VirtualBytes%512 == 0 && err == nil
+	return ValidMediaDigest(d.Request) && d.validBytes() && err == nil &&
+		(d.PackageFormat == "" || packagedImport(d.PackageFormat))
+}
+
+func (d ImportedDisk) validBytes() bool { return ValidDiskGiB(d.sizeGiB()) && d.VirtualBytes%512 == 0 }
+
+func packagedImport(format string) bool { return format == "ovf" || format == "ova" }
+
+func validImportSourceFormat(format string) bool {
+	_, err := diskImportDriver(format)
+	return packagedImport(format) || err == nil
 }
 
 func diskImportDriver(format string) (string, error) {

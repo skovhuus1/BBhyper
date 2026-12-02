@@ -84,7 +84,9 @@ func replyVMImportError(w http.ResponseWriter, err error) {
 		case "host_not_found", "vm_import_source":
 			writeError(w, http.StatusNotFound, failure.Code, "The selected host or disk was not found.")
 		case "invalid_vm_import", "vm_import_format":
-			writeError(w, http.StatusBadRequest, failure.Code, "Use a supported standalone disk on the selected host.")
+			writeError(w, http.StatusBadRequest, failure.Code, "Use a supported disk image or VM export on the selected host.")
+		case "vm_import_package", "vm_import_checksum":
+			writeError(w, http.StatusUnprocessableEntity, failure.Code, "Check the export descriptor, disk and manifest.")
 		case "vm_import_unavailable", "vm_import_changed", "vm_import_conflict", "vm_firmware_unavailable",
 			"port_group_plan_changed", "vm_network_missing", "vm_network_unavailable":
 			writeError(w, http.StatusConflict, failure.Code, "The host cannot use the selected import configuration.")

@@ -33,6 +33,9 @@ func PreviewDiskImport(ctx context.Context, name string) (DiskImportSource, erro
 		return DiskImportSource{}, ErrImportUnavailable
 	}
 	format := DiskImportSourceFormat(name)
+	if packagedImport(format) {
+		return previewOVFExport(ctx, filepath.Join(DiskImportInbox, name), format)
+	}
 	driver, err := diskImportDriver(format)
 	if err != nil {
 		return DiskImportSource{}, ErrImportFormat
@@ -45,7 +48,7 @@ func PreviewDiskImport(ctx context.Context, name string) (DiskImportSource, erro
 	if before.Uid != 0 || before.Mode&0022 != 0 {
 		return DiskImportSource{}, ErrImportSource
 	}
-	image, err := inspectImportDisk(ctx, []*os.File{file}, driver, importSource)
+	image, err := inspectImportDisk(ctx, []*os.File{file}, driver, importSource, importSource)
 	if err != nil {
 		if ctx.Err() != nil {
 			return DiskImportSource{}, ctx.Err()
@@ -175,6 +178,10 @@ func VMImportErrorCode(err error) string {
 		return "vm_import_source"
 	case errors.Is(err, ErrImportFormat):
 		return "vm_import_format"
+	case errors.Is(err, ErrImportPackage):
+		return "vm_import_package"
+	case errors.Is(err, ErrImportChecksum):
+		return "vm_import_checksum"
 	case errors.Is(err, ErrImportConflict), errors.Is(err, ErrVMRetired), errors.Is(err, ErrVMStateLayout):
 		return "vm_import_conflict"
 	case errors.Is(err, ErrDiskCapacity), errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):

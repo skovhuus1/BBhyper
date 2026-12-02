@@ -19,6 +19,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   onImport?: (id: string) => void;
 }) {
   const [hostID, setHostID] = useState(hosts[0]?.id ?? "");
+  const [vmName, setVMName] = useState("");
   const [iso, setISO] = useState("");
   const [externalISO, setExternalISO] = useState<ExternalISO>();
   const [peerISO, setPeerISO] = useState<PeerISOSource>();
@@ -39,6 +40,8 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
   const [checkingDisk, setCheckingDisk] = useState(false);
   const [resources, setResources] = useState({vcpus: "2", memoryMiB: "2048", diskGiB: "20"});
   const overrides = useRef(new Set<keyof typeof resources>());
+  const nameEdited = useRef(false);
+  const firmwareEdited = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -110,12 +113,26 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
 
   async function checkDisk() {
     if (!host?.capabilities.vmDiskImport || !diskName.trim() || !csrf || busy.current) return;
+    if (/\.(ovf|ova)$/i.test(diskName.trim()) && !host.capabilities.vmPackageImport) {
+      setError(new RequestError(409, "vm_import_unavailable"));
+      return;
+    }
     busy.current = true;
     setCheckingDisk(true);
     setDiskSource(undefined);
     setError(null);
     try {
       const source = await api<DiskImportSource>("/hosts/" + hostID + "/disk-imports/preview", "POST", {name: diskName.trim()}, csrf);
+      const suggested = source.suggested;
+      if (suggested) {
+        if (suggested.name && !nameEdited.current) setVMName(suggested.name);
+        setResources(previous => ({
+          ...previous,
+          vcpus: suggested.vcpus && !overrides.current.has("vcpus") ? String(suggested.vcpus) : previous.vcpus,
+          memoryMiB: suggested.memoryMiB && !overrides.current.has("memoryMiB") ? String(suggested.memoryMiB) : previous.memoryMiB,
+        }));
+        if (suggested.guestFirmware && !firmwareEdited.current) setGuestFirmware(suggested.guestFirmware);
+      }
       setDiskSource(source);
     } catch (failure) {
       setError(failure);
@@ -227,6 +244,7 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
           setNetworkVlan(0);
           setNetworkGeneration(undefined);
           setGuestFirmware({});
+          firmwareEdited.current = false;
           setImporting(false);
           setDiskName("");
           setDiskSource(undefined);
@@ -235,7 +253,10 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
         </select></label>
-        <label>{t("VM-navn", "VM name")}<input name="name" required maxLength={160} /></label>
+        <label>{t("VM-navn", "VM name")}<input name="name" required maxLength={160} value={vmName} onChange={event => {
+          nameEdited.current = true;
+          setVMName(event.target.value);
+        }} /></label>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
         {(host?.capabilities.vmDiskImport || importing) && <label>{t("Systemdisk", "System disk")}
@@ -256,7 +277,8 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
             onChange={event => setDiskBus(event.target.value === "virtio" ? "virtio" : "sata")}>
             <option value="sata">SATA</option><option value="virtio">VirtIO</option>
           </select></label>
-          <label className="full">{t("Diskfil på værten", "Disk file on host")}
+          <label className="full">{host?.capabilities.vmPackageImport ? t("Diskfil eller VM-eksport", "Disk file or VM export") :
+            t("Diskfil på værten", "Disk file on host")}
             <input name="disk-file" required maxLength={255} value={diskName} onChange={event => {
               setDiskName(event.target.value);
               setDiskSource(undefined);
@@ -268,8 +290,15 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
             onClick={() => void checkDisk()}>{checkingDisk ? t("Kontrollerer…", "Checking…") : t("Kontrollér disk", "Check disk")}</button></div>
           {diskSource && <p className="field-note full" role="status">{t("Virtuel kapacitet", "Virtual capacity")}{" "}
             {diskSource.virtualBytes.toLocaleString(t("da-DK", "en-GB"))} {t("byte", "bytes")}</p>}
+          {diskSource?.suggested?.sourceNetwork && <p className="field-note full">
+            {t("Netværk i eksporten", "Network in the export")}{" "}<strong>{diskSource.suggested.sourceNetwork}</strong>
+          </p>}
+          {diskSource?.suggested?.manifest && <p className="field-note full">
+            {t("Værten kontrollerer manifestets checksums under importen.", "The host checks the manifest checksums during import.")}
+          </p>}
         </>}
         <label>Firmware<select name="firmware" value={uefi ? "uefi" : "bios"} onChange={event => {
+          firmwareEdited.current = true;
           const mode = event.target.value === "uefi" ? "uefi" : "bios";
           setGuestFirmware(previous => ({ ...previous, mode, secureBoot: mode === "uefi" && previous.secureBoot }));
           if (mode === "uefi") setAutoinstall(false);
@@ -278,12 +307,14 @@ export function CreateVM({ hosts, isoSources, csrf, t, onClose, onCreated, onImp
           <option value="uefi" disabled={!availableFirmware?.uefi}>UEFI</option>
         </select></label>
         {uefi && <label className="vm-start"><input type="checkbox" checked={Boolean(guestFirmware.secureBoot)}
-          disabled={!availableFirmware?.secureBoot} onChange={event => {
+          disabled={!availableFirmware?.secureBoot && !guestFirmware.secureBoot} onChange={event => {
+            firmwareEdited.current = true;
             const secureBoot = event.target.checked;
             setGuestFirmware(previous => ({ ...previous, secureBoot }));
           }} />Secure Boot</label>}
         <label className="vm-start"><input type="checkbox" checked={Boolean(guestFirmware.tpm2)}
           disabled={!availableFirmware?.tpm2} onChange={event => {
+            firmwareEdited.current = true;
             const tpm2 = event.target.checked;
             setGuestFirmware(previous => ({ ...previous, tpm2 }));
             if (tpm2) setAutoinstall(false);

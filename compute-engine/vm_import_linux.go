@@ -45,8 +45,8 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 	if err := vm.Validate(); err != nil {
 		return Definition{}, err
 	}
-	if _, err := diskImportDriver(source.Format); err != nil {
-		return Definition{}, err
+	if !validImportSourceFormat(source.Format) {
+		return Definition{}, ErrImportFormat
 	}
 	source.Path = filepath.Clean(source.Path)
 	var encoded []byte
@@ -198,11 +198,17 @@ func stageImportedDisk(ctx context.Context, vm Definition, source diskImportOrig
 	if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
 		return err
 	}
-	disk, err := convertDisk(ctx, source, filepath.Join(stage, "disk.qcow2"))
+	target := filepath.Join(stage, "disk.qcow2")
+	var disk DiskConversion
+	if packagedImport(source.Format) {
+		disk, err = convertOVFExport(ctx, source, target)
+	} else {
+		disk, err = convertDisk(ctx, source, target)
+	}
 	if err != nil {
 		return err
 	}
-	vm.ImportedDisk = ImportedDisk{Request: request, SourceFormat: disk.SourceFormat, VirtualBytes: disk.VirtualBytes}
+	vm.ImportedDisk = ImportedDisk{Request: request, SourceFormat: disk.SourceFormat, VirtualBytes: disk.VirtualBytes, PackageFormat: disk.PackageFormat}
 	vm.DiskGiB = vm.ImportedDisk.sizeGiB()
 	if err := vm.Validate(); err != nil {
 		return err

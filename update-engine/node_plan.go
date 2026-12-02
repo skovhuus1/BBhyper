@@ -302,7 +302,7 @@ func nodeEntry(header *tar.Header) (string, bool, error) {
 
 func nodeDirectory(name string) bool {
 	switch name {
-	case ".", "etc", "etc/bbhyper", "etc/modules-load.d", "etc/systemd", "etc/systemd/system",
+	case ".", "etc", "etc/bbhyper", "etc/modules-load.d", "etc/systemd", "etc/systemd/system", "etc/tmpfiles.d",
 		"etc/systemd/system/postgresql@17-main.service.d", "usr", "usr/lib", "usr/lib/bbhyper",
 		"usr/share", "usr/share/bbhyper", webPath:
 		return true

@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- VM-guiden kan importere en OVF- eller OVA-eksport med én systemdisk. Guiden foreslår navn, CPU, RAM og gæstefirmware ud fra eksporten. Værten kontrollerer filernes checksums, hvis pakken indeholder et manifest.
+- Den signerede opdateringspakke kan levere importtjenesten og konfigurationen, der klargør værtens importmappe.
 - VM-guiden kan kontrollere en eksisterende virtuel disk på destinationsværten og importere den som systemdisk via jobkøen. Importen gemmer diskrevisionen og værtskvitteringen og kan afstemmes igen efter en afbrydelse.
 - `bbhyper-compute import-vm` kan oprette en native VM fra en selvstændig virtuel disk. Importen bevarer kilden, gemmer den verificerede systemdisk i VM’ens private lager og understøtter valg af SATA eller VirtIO, BIOS eller UEFI og en lokal portgruppe.
 - Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-diske til verificeret QCOW2. Kilden åbnes skrivebeskyttet, og en eksisterende måldisk beskyttes mod overskrivning.

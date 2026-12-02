@@ -199,7 +199,9 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_import_unavailable": return t("VM-import er utilgængelig på den valgte vært.", "VM import is unavailable on the selected host.");
     case "vm_import_source": return t("Værten kunne ikke åbne diskfilen i importmappen.", "The host could not open the disk in the import directory.");
     case "vm_import_changed": return t("Kontrollér diskfilen igen for at bekræfte dens aktuelle revision.", "Check the disk file again to confirm its current revision.");
-    case "vm_import_format": return t("Vælg en selvstændig RAW-, QCOW2-, VHD-, VHDX- eller VMDK-disk.", "Choose a standalone RAW, QCOW2, VHD, VHDX, or VMDK disk.");
+    case "vm_import_format": return t("Vælg et understøttet diskimage eller en OVF- eller OVA-eksport.", "Choose a supported disk image or an OVF or OVA export.");
+    case "vm_import_package": return t("Kontrollér, at eksporten har én VM, én systemdisk og alle refererede filer.", "Check that the export has one VM, one system disk, and all referenced files.");
+    case "vm_import_checksum": return t("En fil i eksporten stemmer ikke med checksum i manifestet.", "A file in the export does not match the manifest checksum.");
     case "vm_import_conflict": return t("Opgavens id tilhører en anden VM eller import.", "The job identifier belongs to another VM or import.");
     case "vm_import_failed": return t("Værten meldte en fejl under VM-importen.", "The host reported a VM import failure.");
     case "vm_import_unknown": return t("Værten har endnu ikke bekræftet resultatet af importen.", "The host has not confirmed the import outcome.");

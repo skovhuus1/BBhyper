@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -33,14 +35,22 @@ type diskImportOrigin struct {
 	VirtualBytes           uint64
 }
 
+type openDiskImport struct {
+	file             *os.File
+	info             unix.Stat_t
+	format, driver   string
+	argument, extent string
+	size             int64
+}
+
 func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string) (DiskConversion, error) {
 	sourcePath, sourceFormat := origin.Path, origin.Format
 	driver, err := diskImportDriver(sourceFormat)
 	if err != nil {
 		return DiskConversion{}, err
 	}
-	if !filepath.IsAbs(sourcePath) || !filepath.IsAbs(targetPath) || filepath.Ext(targetPath) != ".qcow2" {
-		return DiskConversion{}, errors.New("use absolute disk paths and a .qcow2 destination")
+	if !filepath.IsAbs(sourcePath) {
+		return DiskConversion{}, errors.New("use an absolute source disk path")
 	}
 
 	source, before, err := openImportDisk(sourcePath)
@@ -56,7 +66,15 @@ func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string
 			return DiskConversion{}, ErrImportSource
 		}
 	}
+	input := openDiskImport{file: source, info: before, format: sourceFormat, driver: driver,
+		argument: importSource, extent: importSource, size: before.Size}
+	return convertOpenDisk(ctx, input, origin.VirtualBytes, targetPath)
+}
 
+func convertOpenDisk(ctx context.Context, source openDiskImport, capacity uint64, targetPath string) (DiskConversion, error) {
+	if !filepath.IsAbs(targetPath) || filepath.Ext(targetPath) != ".qcow2" {
+		return DiskConversion{}, errors.New("use an absolute .qcow2 destination path")
+	}
 	directory, name := filepath.Split(targetPath)
 	root, err := os.OpenRoot(directory)
 	if err != nil {
@@ -69,21 +87,21 @@ func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string
 		}
 		return DiskConversion{}, fmt.Errorf("destination disk: %w", err)
 	}
-	files := []*os.File{source}
-	input, err := inspectImportDisk(ctx, files, driver, importSource)
+	files := []*os.File{source.file}
+	input, err := inspectImportDisk(ctx, files, source.driver, source.argument, source.extent)
 	if err != nil {
 		if ctx.Err() != nil {
 			return DiskConversion{}, ctx.Err()
 		}
 		return DiskConversion{}, fmt.Errorf("%w: %w", ErrImportFormat, err)
 	}
-	if driver == "raw" && input.VirtualSize != uint64(before.Size) {
+	if source.driver == "raw" && input.VirtualSize != uint64(source.size) {
 		return DiskConversion{}, ErrImportFormat
 	}
-	if origin.VirtualBytes != 0 && origin.VirtualBytes != input.VirtualSize {
+	if capacity != 0 && capacity != input.VirtualSize {
 		return DiskConversion{}, ErrImportChanged
 	}
-	measured, err := runDiskImport(ctx, files, "measure", "--output=json", "-f", driver, "-O", "qcow2", importSource)
+	measured, err := runDiskImport(ctx, files, "measure", "--output=json", "-f", source.driver, "-O", "qcow2", source.argument)
 	if err != nil {
 		return DiskConversion{}, err
 	}
@@ -108,24 +126,24 @@ func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string
 	temp := os.NewFile(uintptr(tempFD), "unpublished conversion")
 	defer temp.Close()
 	files = append(files, temp)
-	if _, err := runDiskImport(ctx, files, "convert", "-f", driver, "-O", "qcow2", importSource, importTarget); err != nil {
+	if _, err := runDiskImport(ctx, files, "convert", "-f", source.driver, "-O", "qcow2", source.argument, importTarget); err != nil {
 		return DiskConversion{}, err
 	}
-	output, err := inspectImportDisk(ctx, files, "qcow2", importTarget)
+	output, err := inspectImportDisk(ctx, files, "qcow2", importTarget, importTarget)
 	if err != nil {
 		return DiskConversion{}, err
 	}
 	if output.VirtualSize != input.VirtualSize {
 		return DiskConversion{}, errors.New("converted disk capacity does not match the source")
 	}
-	if _, err := runDiskImport(ctx, files, "compare", "-f", driver, "-F", "qcow2", importSource, importTarget); err != nil {
+	if _, err := runDiskImport(ctx, files, "compare", "-f", source.driver, "-F", "qcow2", source.argument, importTarget); err != nil {
 		return DiskConversion{}, err
 	}
 	var after unix.Stat_t
-	if err := unix.Fstat(int(source.Fd()), &after); err != nil {
+	if err := unix.Fstat(int(source.file.Fd()), &after); err != nil {
 		return DiskConversion{}, err
 	}
-	if importDiskRevision(after) != importDiskRevision(before) {
+	if importDiskRevision(after) != importDiskRevision(source.info) {
 		return DiskConversion{}, ErrImportChanged
 	}
 	if err := temp.Sync(); err != nil {
@@ -141,7 +159,7 @@ func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string
 	if err := dir.Sync(); err != nil {
 		return DiskConversion{}, err
 	}
-	return DiskConversion{SourceFormat: sourceFormat, Format: "qcow2", VirtualBytes: output.VirtualSize}, nil
+	return DiskConversion{SourceFormat: source.format, Format: "qcow2", VirtualBytes: output.VirtualSize}, nil
 }
 
 func openImportDisk(path string) (*os.File, unix.Stat_t, error) {
@@ -162,8 +180,8 @@ func importDiskRevision(info unix.Stat_t) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
 }
 
-func inspectImportDisk(ctx context.Context, files []*os.File, driver, path string) (diskImage, error) {
-	data, err := runDiskImport(ctx, files, "info", "--output=json", "-f", driver, path)
+func inspectImportDisk(ctx context.Context, files []*os.File, driver, source, extent string) (diskImage, error) {
+	data, err := runDiskImport(ctx, files, "info", "--output=json", "-f", driver, source)
 	if err != nil {
 		return diskImage{}, err
 	}
@@ -176,10 +194,39 @@ func inspectImportDisk(ctx context.Context, files []*os.File, driver, path strin
 		image.BackingFilename != "" || image.Encrypted || len(image.Snapshots) != 0 || details.DataFile != "" || details.Corrupt {
 		return diskImage{}, errors.New("disk must be standalone, unencrypted, and free of snapshot dependencies")
 	}
-	if driver == "vmdk" && (len(details.Extents) != 1 || details.Extents[0].Filename != path) {
+	if driver == "vmdk" && (len(details.Extents) != 1 || !sameDiskImportExtent(details.Extents[0].Filename, extent)) {
 		return diskImage{}, errors.New("VMDK must contain a single extent in the source file")
 	}
 	return image, nil
+}
+
+type diskImportExtent struct {
+	Driver string `json:"driver"`
+	Offset int64  `json:"offset"`
+	Size   int64  `json:"size"`
+	File   struct {
+		Driver   string `json:"driver"`
+		Filename string `json:"filename"`
+	} `json:"file"`
+}
+
+func sameDiskImportExtent(actual, expected string) bool {
+	if actual == expected {
+		return true
+	}
+	var extents [2]diskImportExtent
+	for index, value := range []string{actual, expected} {
+		options, ok := strings.CutPrefix(value, "json:")
+		if !ok {
+			return false
+		}
+		decoder := json.NewDecoder(strings.NewReader(options))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&extents[index]) != nil || decoder.Decode(new(any)) != io.EOF {
+			return false
+		}
+	}
+	return extents[0] == extents[1]
 }
 
 func runDiskImport(ctx context.Context, files []*os.File, arguments ...string) ([]byte, error) {

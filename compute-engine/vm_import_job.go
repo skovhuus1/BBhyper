@@ -2,6 +2,7 @@ package compute
 
 import (
 	"errors"
+	"math"
 	"path"
 	"strings"
 )
@@ -17,12 +18,29 @@ var (
 	ErrImportSource      = errors.New("the disk source is unavailable")
 	ErrImportFormat      = errors.New("the disk source does not have a supported standalone format")
 	ErrImportConflict    = errors.New("the import identifier is already in use")
+	ErrImportPackage     = errors.New("the export package is invalid or unsupported")
+	ErrImportChecksum    = errors.New("an export file does not match the manifest")
 )
 
 type DiskImportSource struct {
-	Name         string `json:"name"`
-	Revision     string `json:"revision"`
-	VirtualBytes uint64 `json:"virtualBytes"`
+	Name         string               `json:"name"`
+	Revision     string               `json:"revision"`
+	VirtualBytes uint64               `json:"virtualBytes"`
+	Suggested    DiskImportSuggestion `json:"suggested,omitzero"`
+}
+
+type DiskImportSuggestion struct {
+	Name          string        `json:"name,omitempty"`
+	VCPUs         uint          `json:"vcpus,omitempty"`
+	MemoryMiB     uint64        `json:"memoryMiB,omitempty"`
+	GuestFirmware GuestFirmware `json:"guestFirmware,omitzero"`
+	SourceNetwork string        `json:"sourceNetwork,omitempty"`
+	Manifest      bool          `json:"manifest,omitempty"`
+}
+
+func (input DiskImportSuggestion) valid() bool {
+	return isoText(input.Name, 160) && isoText(input.SourceNetwork, 255) &&
+		input.MemoryMiB <= math.MaxInt64>>20 && input.GuestFirmware.Valid()
 }
 
 type DiskImportPreview struct {
@@ -35,15 +53,21 @@ func DiskImportSourceFormat(name string) string {
 		return ""
 	}
 	format := strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
-	if _, err := diskImportDriver(format); err != nil {
+	if !validImportSourceFormat(format) {
 		return ""
 	}
 	return format
 }
 
 func (disk DiskImportSource) Valid() bool {
-	image := ImportedDisk{Request: disk.Revision, SourceFormat: DiskImportSourceFormat(disk.Name), VirtualBytes: disk.VirtualBytes}
-	return image.valid()
+	format := DiskImportSourceFormat(disk.Name)
+	image := ImportedDisk{VirtualBytes: disk.VirtualBytes}
+	return format != "" && ValidMediaDigest(disk.Revision) && image.validBytes() && disk.Suggested.valid() &&
+		(packagedImport(format) || disk.Suggested == (DiskImportSuggestion{}))
+}
+
+func (disk DiskImportSource) Packaged() bool {
+	return packagedImport(DiskImportSourceFormat(disk.Name))
 }
 
 type VMImportSpec struct {
@@ -91,7 +115,8 @@ func (status VMImportStatus) Valid(id string, source DiskImportSource) bool {
 func ValidVMImportError(code string) bool {
 	switch code {
 	case "invalid_vm_import", "vm_import_unavailable", "vm_import_source", "vm_import_changed", "vm_import_format",
-		"vm_import_conflict", "vm_import_failed", "vm_firmware_unavailable", "vm_capacity", "vm_disk_capacity", "port_group_plan_changed":
+		"vm_import_conflict", "vm_import_failed", "vm_import_package", "vm_import_checksum",
+		"vm_firmware_unavailable", "vm_capacity", "vm_disk_capacity", "port_group_plan_changed":
 		return true
 	default:
 		return false

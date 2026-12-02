@@ -82,6 +82,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	if result.Capabilities.VMCreate {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
+		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 	}
 	result.Capabilities.ISOShared = compute.ConfiguredISOSharing()
 	result.Capabilities.ISOPeer = l.ISOPeer

@@ -40,10 +40,7 @@ func registerManagedRepository(config string, input ManagedRepository) error {
 	if err := unix.Flock(int(registry.dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return err
 	}
-	if _, err := registry.root.Lstat(input.ID + sftpProfileSuffix); !errors.Is(err, os.ErrNotExist) {
-		if err == nil {
-			return ErrManagedRepository
-		}
+	if err := checkRepositoryIDAvailable(registry.root, input.ID, ".json"); err != nil {
 		return err
 	}
 	if existing, err := readManagedRepository(registry.root, input.ID); err == nil {
@@ -203,6 +200,18 @@ func listManagedRepositories(ctx context.Context, registry *Repository) ([]Repos
 				return nil, err
 			}
 			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "sftp", Available: true, FormatVersion: Version})
+			continue
+		}
+		if id, ok := strings.CutSuffix(entry.Name(), nfsProfileSuffix); ok && ValidID(id) {
+			profile, err := loadNFSProfile(registry.root, id)
+			if err != nil {
+				return nil, err
+			}
+			item := RepositorySummary{ID: id, Name: profile.Name, Kind: "nfs"}
+			if profile.checkMount(0) == nil {
+				item.Available, item.FormatVersion = true, Version
+			}
+			result = append(result, item)
 			continue
 		}
 		id, ok := strings.CutSuffix(entry.Name(), ".json")

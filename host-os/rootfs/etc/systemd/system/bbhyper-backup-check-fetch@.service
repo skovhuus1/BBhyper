@@ -1,5 +1,5 @@
 [Unit]
-Description=BBHyper verified SFTP recovery download %i
+Description=BBHyper verified off-site recovery download %i
 AssertPathExists=!/run/bbh-update-reboot
 After=network.target
 

@@ -39,9 +39,9 @@ func TestNativeManagedSFTPBackup(t *testing.T) {
 	sshKey := filepath.Join(work, "ssh-key")
 	must(os.WriteFile(sshKey, credentials, 0600))
 	identity := filepath.Join(work, "recovery.age-key")
-	_, err := GenerateSFTPRecoveryKey(identity)
+	_, err := GenerateOffsiteRecoveryKey(identity)
 	must(err)
-	_, err = GenerateSFTPRecoveryKey(identity)
+	_, err = GenerateOffsiteRecoveryKey(identity)
 	if !errors.Is(err, os.ErrExist) {
 		t.Fatalf("the key generator overwrote a recovery identity: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestNativeManagedSFTPBackup(t *testing.T) {
 	wrongIdentityRegistry := filepath.Join(work, "wrong-identity")
 	wrongIdentity := profile
 	wrongIdentity.IdentityFile = filepath.Join(work, "other.age-key")
-	_, err = GenerateSFTPRecoveryKey(wrongIdentity.IdentityFile)
+	_, err = GenerateOffsiteRecoveryKey(wrongIdentity.IdentityFile)
 	must(err)
 	must(registerSFTPRepository(ctx, wrongIdentityRegistry, wrongIdentity))
 	must(registerManagedRepository(wrongIdentityRegistry, failedTarget))

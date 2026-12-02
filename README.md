@@ -108,6 +108,8 @@ En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk.
 
 Et registreret SFTP-mål kan bruges til en krypteret ekstern kopi fra webpanelet eller en backupplan. En gendannelsestest kan starte fra den hentede og verificerede SFTP-kopi. BBHyper kan også gemme punktet på et lokalt backupmål til gendannelse. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
 
+Et registreret NFSv4.1- eller NFSv4.2-mål kan bruges til krypterede kopier, lokal hentning og isoleret gendannelsestest. Registreringen sker fra værtskonsollen. Webpanelet viser det monterede mål, og backupplaner kan kopiere et verificeret punkt til det. [Registrér NFS som backupmål](INSTALLATION.md#registrér-nfs-som-backupmål)
+
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)

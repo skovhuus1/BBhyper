@@ -87,8 +87,8 @@ func (c Catalog) Valid(q CatalogQuery) bool {
 	case q.RepositoryID == "":
 		return c.Repositories != nil && len(c.Points) == 0 && len(c.Reports) == 0 &&
 			validCatalogIDs(c.Repositories, func(item RepositorySummary) (string, bool) {
-				return item.ID, validRepositoryName(item.Name) && (item.Kind == "" || item.Kind == "sftp") &&
-					(item.Kind != "sftp" || (item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
+				return item.ID, validRepositoryName(item.Name) && (item.Kind == "" || item.Kind == "sftp" || item.Kind == "nfs") &&
+					(item.Kind == "" || (item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
 					((item.Available && item.FormatVersion == Version) ||
 						(!item.Available && item.FormatVersion == 0 && item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
 					item.FreeBytes <= item.CapacityBytes

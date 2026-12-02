@@ -23,7 +23,7 @@ func DispatchBackupCopy(ctx context.Context, id string, input backup.CopyRequest
 		return backup.CopyStatus{}, ErrBackupJobConflict
 	}
 	unit := backupCopyUnit
-	if backup.IsManagedSFTPRepository(input.RepositoryID) || backup.IsManagedSFTPRepository(input.DestinationRepositoryID) {
+	if backup.IsManagedOffsiteRepository(input.RepositoryID) || backup.IsManagedOffsiteRepository(input.DestinationRepositoryID) {
 		unit = backupRemoteCopyUnit
 	}
 	return dispatchBackupJob(ctx, backupCopyJobs, unit, id, input, backup.CopyStatus{State: "pending"},
@@ -53,7 +53,7 @@ func backupCopyError(err error) string {
 		return "backup_sftp_host_key"
 	case errors.Is(err, backup.ErrSFTPStorage):
 		return "backup_sftp_capabilities"
-	case errors.Is(err, backup.ErrSFTPRepository):
+	case errors.Is(err, backup.ErrSFTPRepository), errors.Is(err, backup.ErrNFSMount):
 		return "backup_repository_unavailable"
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"

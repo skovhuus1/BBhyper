@@ -34,7 +34,7 @@ func DispatchBackupCheck(ctx context.Context, id string, input backup.RestoreChe
 		input.Arguments = nil
 	}
 	unit := backupCheckUnit
-	if backup.IsManagedSFTPRepository(input.RepositoryID) {
+	if backup.IsManagedOffsiteRepository(input.RepositoryID) {
 		unit = backupRemoteCheckUnit
 	}
 	return dispatchBackupJob(ctx, backupCheckJobs, unit, id, input, backup.RestoreCheckStatus{State: "pending"},

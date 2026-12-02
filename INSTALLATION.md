@@ -646,6 +646,46 @@ sudo "$compute" backup sftp-fetch --source-id "$sftp_repo_id" --destination-id "
 
 Du kan også vælge **Start gendannelsestest** direkte på SFTP-målet med samme punkt-id og SHA-256. En backupplan med SFTP som kopimål kan køre testen automatisk efter en gennemført kopi. Værten skal have KVM og ledig plads til både den dekrypterede kopi og testgæstens disk. Resultatet viser integritet, opstart, gæsteagent, eventuel applikationskontrol og oprydning. Testen fjerner de midlertidige arbejdsfiler ved afslutning.
 
+### Registrér NFS som backupmål
+
+Brug en dedikeret, skrivbar NFSv4.1- eller NFSv4.2-eksport med synkron lagring og mulighed for hardlinks. Giv værtens NFS-identitet læse- og skriveadgang til mappen. Med `root_squash` skal den tilknyttede serverbruger have adgang. Eksemplet bruger `sec=sys` på et betroet lagernet og lægger profilen og den separate gendannelsesnøgle under `/root`. Med Kerberos angiver du det samme sikkerhedsvalg i monteringen og profilen.
+
+```bash
+compute=/usr/lib/bbhyper/bbhyper-compute
+sudo install -d -m 0700 /mnt/bbhyper-nfs
+sudo mount -t nfs4 -o vers=4.2,hard,sec=sys,nodev,nosuid,noexec \
+  nas.example.net:/bbhyper /mnt/bbhyper-nfs
+sudo "$compute" backup offsite-keygen --file /root/bbhyper-nfs.age-key
+```
+
+Brug de samme indstillinger i værtens monteringskonfiguration, hvis monteringen skal genoprettes efter en genstart. Opret den følgende profil som en root-ejet fil med rettighed `0600` i `/root/bbhyper-nfs.json`. Vælg et nyt UUID ved første registrering, og genbrug UUID’et ved registrering af den samme eksport på en recovery-node.
+
+```json
+{
+  "id": "8072afa9-11ec-4857-b73b-5db132deeee1",
+  "name": "Ekstern NFS-backup",
+  "mountPath": "/mnt/bbhyper-nfs",
+  "source": "nas.example.net:/bbhyper",
+  "version": "4.2",
+  "security": "sys",
+  "identityFile": "/root/bbhyper-nfs.age-key"
+}
+```
+
+```bash
+sudo "$compute" backup nfs-test --file /root/bbhyper-nfs.json
+sudo "$compute" backup nfs-register --file /root/bbhyper-nfs.json
+```
+
+Begge kommandoer viser samlet og ledig kapacitet efter en vellykket skrive-, læse- og publiceringsprøve. Registreringen tilføjer målet i **Backup og gendannelse**. Vælg det som manuelt kopimål eller som kopimål i en backupplan. Gem punkt-id og manifestets SHA-256 fra kopijobbets detaljer. Med de to værdier kan du starte en isoleret VM-test fra NFS eller hente punktet til en registreret lokal mappe. Behold gendannelsesnøglen separat fra eksporten. Behandl kopier på en almindelig NFS-eksport som sletbare.
+
+```bash
+sudo "$compute" backup copy --source-id "$nfs_repo_id" --destination-id "$local_repo_id" \
+  --id "$point_id" --expect-manifest "$manifest_sha256"
+```
+
+En monteret NFS-eksport kan stå som klar i kataloget, selv om serveren efterfølgende mister forbindelsen. En aktiv operation på en `hard`-montering kan afvente serveren. Hvis selve monteringen mangler eller er ændret, afviser BBHyper operationen. [Linux NFS-montering](https://man7.org/linux/man-pages/man5/nfs.5.html)
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

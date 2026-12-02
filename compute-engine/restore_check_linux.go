@@ -98,7 +98,7 @@ func restoreCheckFailure(err error, applicationStatus string) string {
 		return "backup_catalog_integrity"
 	case errors.Is(err, backup.ErrSFTPHostKey):
 		return "backup_sftp_host_key"
-	case errors.Is(err, backup.ErrManagedRepository), errors.Is(err, backup.ErrSFTPRepository):
+	case errors.Is(err, backup.ErrManagedRepository), errors.Is(err, backup.ErrSFTPRepository), errors.Is(err, backup.ErrNFSMount):
 		return "backup_repository_unavailable"
 	case errors.Is(err, ErrImportUnavailable):
 		return "vm_firmware_unavailable"

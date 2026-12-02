@@ -87,54 +87,6 @@ func loadSFTPProfile(root *os.Root, id string) (sftpRepositoryProfile, error) {
 	return profile, nil
 }
 
-func IsManagedSFTPRepository(id string) bool {
-	root, err := os.OpenRoot(ManagedRepositoriesDir)
-	if err != nil {
-		return false
-	}
-	defer root.Close()
-	_, err = loadSFTPProfile(root, id)
-	return err == nil
-}
-
-func readSFTPSecret(filename string, maxSize int64) ([]byte, error) {
-	if !filepath.IsAbs(filename) || filepath.Clean(filename) != filename {
-		return nil, ErrSFTPRepository
-	}
-	root, err := os.OpenRoot(filepath.Dir(filename))
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	return readMetadata(root, filepath.Base(filename), maxSize)
-}
-
-func GenerateSFTPRecoveryKey(filename string) (string, error) {
-	if !filepath.IsAbs(filename) || filepath.Clean(filename) != filename {
-		return "", ErrSFTPRepository
-	}
-	identity, err := age.GenerateX25519Identity()
-	if err != nil {
-		return "", err
-	}
-	root, err := os.OpenRoot(filepath.Dir(filename))
-	if err != nil {
-		return "", err
-	}
-	defer root.Close()
-	if err := writeMetadata(root, filepath.Base(filename), []byte(identity.String()+"\n")); err != nil {
-		return "", err
-	}
-	dir, err := root.Open(".")
-	if err != nil {
-		return "", err
-	}
-	if err := errors.Join(dir.Sync(), dir.Close()); err != nil {
-		return "", err
-	}
-	return identity.Recipient().String(), nil
-}
-
 type sftpRepository struct {
 	client   *sftp.Client
 	ssh      *ssh.Client
@@ -146,21 +98,13 @@ type sftpRepository struct {
 }
 
 func connectSFTPRepository(ctx context.Context, profile sftpRepositoryProfile) (*sftpRepository, error) {
-	secret, err := readSFTPSecret(profile.IdentityFile, 24<<10)
+	identity, err := readOffsiteIdentity(profile.IdentityFile)
 	if err != nil {
-		return nil, fmt.Errorf("read backup recovery identity: %w", err)
-	}
-	identities, err := age.ParseIdentities(bytes.NewReader(secret))
-	if err != nil || len(identities) != 1 {
-		return nil, errors.New("provide a private file with one age X25519 recovery identity")
-	}
-	identity, ok := identities[0].(*age.X25519Identity)
-	if !ok {
-		return nil, errors.New("provide an age X25519 recovery identity")
+		return nil, err
 	}
 	var auth ssh.AuthMethod
 	if profile.SSHKeyFile != "" {
-		raw, err := readSFTPSecret(profile.SSHKeyFile, 64<<10)
+		raw, err := readPrivateConfig(profile.SSHKeyFile, 64<<10)
 		if err != nil {
 			return nil, fmt.Errorf("read SFTP authentication key: %w", err)
 		}
@@ -170,7 +114,7 @@ func connectSFTPRepository(ctx context.Context, profile sftpRepositoryProfile) (
 		}
 		auth = ssh.PublicKeys(signer)
 	} else {
-		raw, err := readSFTPSecret(profile.PasswordFile, 4096)
+		raw, err := readPrivateConfig(profile.PasswordFile, 4096)
 		if err != nil {
 			return nil, fmt.Errorf("read SFTP password: %w", err)
 		}
@@ -242,7 +186,7 @@ func (r *sftpRepository) checkDestination() error {
 }
 
 func RegisterManagedSFTPRepository(ctx context.Context, filename string) error {
-	raw, err := readSFTPSecret(filename, 24<<10)
+	raw, err := readPrivateConfig(filename, 24<<10)
 	if err != nil {
 		return err
 	}
@@ -268,10 +212,7 @@ func registerSFTPRepository(ctx context.Context, config string, profile sftpRepo
 	if err := unix.Flock(int(registry.dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return err
 	}
-	if _, err := registry.root.Lstat(profile.ID + ".json"); !errors.Is(err, os.ErrNotExist) {
-		if err == nil {
-			return ErrManagedRepository
-		}
+	if err := checkRepositoryIDAvailable(registry.root, profile.ID, sftpProfileSuffix); err != nil {
 		return err
 	}
 	original, err := loadSFTPProfile(registry.root, profile.ID)

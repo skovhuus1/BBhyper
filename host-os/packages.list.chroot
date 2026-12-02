@@ -6,6 +6,7 @@ iproute2
 iputils-ping
 lxc
 nginx
+nfs-common
 openvswitch-switch
 openssl
 postgresql-17

@@ -82,7 +82,7 @@ func fetchRemoteBackupCheck(ctx context.Context, work string, source backup.Veri
 		return err
 	}
 	defer destination.Close()
-	return backup.DownloadManagedSFTPPoint(ctx, source, destination)
+	return backup.DownloadManagedOffsitePoint(ctx, source, destination)
 }
 
 func RunRemoteBackupCheck(ctx context.Context, id string) error {

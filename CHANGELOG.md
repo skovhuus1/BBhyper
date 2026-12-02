@@ -16,6 +16,7 @@
 - Et gendannelsespunkt kan kopieres til et andet registreret backupmål på samme vært. Backupplaner kan kopiere et verificeret punkt og køre en efterfølgende gendannelsestest fra kopien.
 - BBHyper kan gemme krypterede backupkopier på et registreret SFTP-mål og hente dem tilbage til lokal gendannelse. Overførslen kontrollerer serverens SSH-fingeraftryk og bruger en separat age-gendannelsesnøgle.
 - Backupplaner og webpanelet kan starte en isoleret gendannelsestest fra en krypteret SFTP-kopi. Værten henter og verificerer punktet, starter testgæsten og fjerner midlertidige data efter testen.
+- Krypterede backupkopier kan gemmes på registrerede NFSv4.1- og NFSv4.2-eksporter fra webpanelet eller en backupplan. Værtskonsollen tester eksporten før registrering. Et punkt kan hentes til lokal gendannelse eller bruges til en isoleret gendannelsestest.
 
 ## 0.1.0-dev.86
 

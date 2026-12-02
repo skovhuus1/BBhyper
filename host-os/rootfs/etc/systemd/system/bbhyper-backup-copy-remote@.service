@@ -1,5 +1,5 @@
 [Unit]
-Description=BBHyper encrypted SFTP backup copy %i
+Description=BBHyper encrypted off-site backup copy %i
 AssertPathExists=!/run/bbh-update-reboot
 After=network.target
 

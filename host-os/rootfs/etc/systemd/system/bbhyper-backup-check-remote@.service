@@ -1,5 +1,5 @@
 [Unit]
-Description=BBHyper isolated recovery check of SFTP backup %i
+Description=BBHyper isolated recovery check of off-site backup %i
 AssertPathExists=!/run/bbh-update-reboot
 Requires=bbhyper-backup-check-fetch@%i.service
 After=bbhyper-backup-check-fetch@%i.service

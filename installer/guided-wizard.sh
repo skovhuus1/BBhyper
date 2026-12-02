@@ -126,7 +126,7 @@ while :; do
         password)
             if ! ask password; then step=account; continue; fi
             password=$(get password)
-            if [ "${#password}" -lt 12 ] || [ "${#password}" -gt 128 ] ||
+            if [ "${#password}" -lt 8 ] || [ "${#password}" -gt 128 ] ||
                 printf '%s' "$password" | LC_ALL=C grep -q '[[:cntrl:]]'; then
                 try_again invalid-password
                 continue
@@ -135,6 +135,12 @@ while :; do
         repeat)
             if ! ask repeat; then step=password; continue; fi
             if [ "$(get repeat)" != "$password" ]; then try_again password-mismatch; step=password; continue; fi
+            if ! printf '%s\n%s' "$username" "$password" |
+                /usr/lib/bbhyper-installer/account-seed > "$BBHYPER_SETUP_DIR/web-account"; then
+                try_again invalid-password
+                step=password
+                continue
+            fi
             break ;;
     esac
 done
@@ -161,9 +167,8 @@ done
     fi
     printf 'd-i passwd/user-fullname string %s\n' "$username"
     printf 'd-i passwd/username string %s\n' "$username"
-    printf 'd-i passwd/user-password password %s\n' "$password"
-    printf 'd-i passwd/user-password-again password %s\n' "$password"
     cat <<'EOF'
+d-i passwd/user-password-crypted password !
 d-i passwd/root-login boolean false
 d-i clock-setup/utc boolean true
 d-i clock-setup/ntp boolean false
@@ -183,6 +188,7 @@ d-i popularity-contest/participate boolean false
 d-i finish-install/reboot_in_progress note
 EOF
 } > "$BBHYPER_SETUP_DIR/answers"
+printf '%s:%s\n' "$username" "$password" > "$BBHYPER_SETUP_DIR/local-account"
 unset password
 db_reset bbhyper/setup/password
 db_reset bbhyper/setup/repeat

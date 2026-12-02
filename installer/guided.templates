@@ -92,18 +92,16 @@ Template: bbhyper/setup/account
 Type: string
 Default: localadmin
 Description: Local administrator username
- This account is for the host console. The web panel creates its own
- administrator when you access it for the first time.
+ Use this account to sign in on the host console and in the web panel.
 Description-da.UTF-8: Brugernavn til lokal administrator
- Kontoen bruges til værtskonsollen. Webpanelet opretter sin egen
- administrator, første gang du åbner det.
+ Brug kontoen til at logge ind på værtskonsollen og i webpanelet.
 
 Template: bbhyper/setup/password
 Type: password
 Description: Local administrator password
- Use at least 12 characters.
+ Use at least eight characters.
 Description-da.UTF-8: Adgangskode til lokal administrator
- Brug mindst 12 tegn.
+ Brug mindst otte tegn.
 
 Template: bbhyper/setup/repeat
 Type: password
@@ -140,8 +138,8 @@ Description-da.UTF-8: Vælg et gyldigt og ledigt brugernavn
 
 Template: bbhyper/setup/invalid-password
 Type: error
-Description: Use between 12 and 128 characters
-Description-da.UTF-8: Brug mellem 12 og 128 tegn
+Description: Use between 8 and 128 characters
+Description-da.UTF-8: Brug mellem 8 og 128 tegn
 
 Template: bbhyper/setup/password-mismatch
 Type: error

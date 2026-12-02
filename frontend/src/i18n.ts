@@ -7,7 +7,7 @@ export function errorText(error: unknown, t: Translate) {
   const code = error instanceof RequestError ? error.code : "";
   switch (code) {
     case "invalid_credentials": return t("Adgangen blev afvist. Kontrollér oplysningerne.", "Access was rejected. Check your credentials.");
-    case "invalid_account": return t("Angiv en gyldig e-mail og en adgangskode på mindst 12 tegn.", "Enter a valid email address and a password of at least 12 characters.");
+    case "invalid_account": return t("Angiv et gyldigt brugernavn og en adgangskode på mindst otte tegn.", "Enter a valid username and a password of at least eight characters.");
     case "host_tls": return t("Værtens TLS-certifikat kunne ikke valideres mod HTTPS-adressen.", "The host TLS certificate did not verify for this HTTPS address.");
     case "host_token": return t("Værtsagenten afviste tokenet. Kontrollér forbindelsesoplysningerne.", "The host agent rejected the token. Check the connection details.");
     case "invalid_host": return t("Kontrollér værtsnavn, HTTPS-adresse, token og TLS-certifikat.", "Check the host name, HTTPS address, token and TLS certificate.");
@@ -92,7 +92,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_job_conflict":
     case "vm_definition_conflict": return t("Dette VM-id bruges allerede af en anden definition.", "This VM ID already belongs to a different definition.");
     case "host_not_found": return t("Den valgte vært blev ikke fundet.", "The selected host was not found.");
-    case "setup_local_network_required": return t("Åbn panelet fra værten eller det lokale managementnet for at oprette den første administrator.", "Open the panel from the host or its local management network to create the first administrator.");
+    case "setup_local_network_required": return t("Åbn BBHyper direkte over en privat forbindelse for at oprette den første administrator.", "Open BBHyper directly over a private connection to create the first administrator.");
     case "ssh_access_unsupported": return t("Værten understøtter endnu ikke SSH-styring fra panelet.", "This host does not yet support SSH management from the panel.");
     case "ssh_access_changed": return t("SSH-status blev ændret på værten. Kontrollér den aktuelle status, og prøv igen.", "SSH access changed on the host. Check the current state and retry.");
     case "ssh_access_unavailable": return t("Værten kunne ikke bekræfte SSH-status.", "The host could not confirm the SSH state.");

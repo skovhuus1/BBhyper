@@ -11,7 +11,7 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 appliance=$(realpath -- "$1")
 output=$(realpath -m -- "$2")
 version=${BBHYPER_VERSION:-0.1.0}
-for file in bbhyper bbhyper-agent bbhyper-compute bbhyper-release web/index.html; do
+for file in bbhyper bbhyper-agent bbhyper-compute bbhyper-release bbhyper-account-seed web/index.html; do
     test -s "$appliance/$file"
 done
 
@@ -61,6 +61,8 @@ install -Dm0755 "$root/installer/guided-wizard.sh" config/includes.installer/usr
 install -Dm0644 "$root/installer/guided-raid.sh" config/includes.installer/usr/lib/bbhyper-installer/guided-raid.sh
 install -Dm0755 "$root/installer/raid-efi.sh" config/includes.installer/usr/lib/bbhyper-installer/raid-efi
 install -Dm0755 "$root/installer/raid-efi-finish.sh" config/includes.installer/usr/lib/finish-install.d/22bbh_raid_efi
+install -Dm0755 "$appliance/bbhyper-account-seed" config/includes.installer/usr/lib/bbhyper-installer/account-seed
+install -Dm0755 "$root/installer/install-web-account.sh" config/includes.installer/usr/lib/finish-install.d/26bbh_installer_account
 install -Dm0644 "$root/installer/guided.templates" config/includes.installer/usr/share/bbhyper-installer/guided.templates
 install -Dm0644 /usr/lib/user-setup/reserved-usernames config/includes.installer/usr/share/bbhyper-installer/reserved-usernames
 
@@ -88,6 +90,8 @@ wizard=usr/lib/bbhyper-installer/wizard
 raid_helper=usr/lib/bbhyper-installer/guided-raid.sh
 raid_efi=usr/lib/bbhyper-installer/raid-efi
 raid_finish=usr/lib/finish-install.d/22bbh_raid_efi
+account_seed=usr/lib/bbhyper-installer/account-seed
+account_hook=usr/lib/finish-install.d/26bbh_installer_account
 wizard_launcher=usr/lib/debian-installer.d/S68bbhyper-guided
 wizard_templates=usr/share/bbhyper-installer/guided.templates
 wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
@@ -98,6 +102,7 @@ wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
             "$installer_hook" "./$installer_hook" "$installer_templates" "./$installer_templates" \
             "$wizard" "./$wizard" "$raid_helper" "./$raid_helper" "$wizard_launcher" "./$wizard_launcher" \
             "$raid_efi" "./$raid_efi" "$raid_finish" "./$raid_finish" \
+            "$account_seed" "./$account_seed" "$account_hook" "./$account_hook" \
             "$wizard_templates" "./$wizard_templates" "$wizard_usernames" "./$wizard_usernames"
     if [[ ! -x $installer_hook ]] || ! cmp --silent "$installer_hook" "$root/installer/storage-preflight.sh" ||
         ! cmp --silent "$installer_templates" "$root/installer/storage.templates" || \
@@ -105,6 +110,8 @@ wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
         ! cmp --silent "$raid_helper" "$root/installer/guided-raid.sh" || \
         [[ ! -x $raid_efi ]] || ! cmp --silent "$raid_efi" "$root/installer/raid-efi.sh" || \
         [[ ! -x $raid_finish ]] || ! cmp --silent "$raid_finish" "$root/installer/raid-efi-finish.sh" || \
+        [[ ! -x $account_seed ]] || ! cmp --silent "$account_seed" "$appliance/bbhyper-account-seed" || \
+        [[ ! -x $account_hook ]] || ! cmp --silent "$account_hook" "$root/installer/install-web-account.sh" || \
         ! cmp --silent "$wizard_launcher" "$root/installer/guided-launch.sh" || \
         ! cmp --silent "$wizard_templates" "$root/installer/guided.templates" || \
         ! cmp --silent "$wizard_usernames" /usr/lib/user-setup/reserved-usernames; then

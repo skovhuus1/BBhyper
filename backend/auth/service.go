@@ -30,6 +30,7 @@ type User struct {
 	ID             string   `json:"id"`
 	OrganizationID string   `json:"organizationId"`
 	Email          string   `json:"email"`
+	Username       string   `json:"username,omitempty"`
 	Permissions    []string `json:"permissions"`
 }
 
@@ -48,9 +49,10 @@ type Service struct {
 	bootstrapEnabled  bool
 	csrfKey           [32]byte
 	missingUserDigest string
+	installerAccount  *InstallerAccount
 }
 
-func New(db *pgxpool.Pool, bootstrapToken string, masterKey []byte) (*Service, error) {
+func New(db *pgxpool.Pool, bootstrapToken string, masterKey []byte, installerAccount *InstallerAccount) (*Service, error) {
 	dummyHash, err := hashPassword("internal-placeholder-account")
 	if err != nil {
 		return nil, err
@@ -62,10 +64,13 @@ func New(db *pgxpool.Pool, bootstrapToken string, masterKey []byte) (*Service, e
 		bootstrapDigest:   sha256.Sum256([]byte(bootstrapToken)),
 		bootstrapEnabled:  len(bootstrapToken) >= 32,
 		missingUserDigest: dummyHash,
+		installerAccount:  installerAccount,
 	}
 	copy(service.csrfKey[:], mac.Sum(nil))
 	return service, nil
 }
+
+func (s *Service) UsesInstallerAccount() bool { return s.installerAccount != nil }
 
 func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 	var required bool
@@ -73,19 +78,28 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 	return required, err
 }
 
-func (s *Service) Bootstrap(ctx context.Context, email, password, token string,
+func (s *Service) Bootstrap(ctx context.Context, identifier, password, token string,
 	initialize func(context.Context, pgx.Tx, User) error) (string, error) {
 	tokenDigest := sha256.Sum256([]byte(token))
 	if !s.bootstrapEnabled || subtle.ConstantTimeCompare(tokenDigest[:], s.bootstrapDigest[:]) != 1 {
 		return "", ErrCredentials
 	}
-	email, err := normalizedEmail(email)
+	email, username, err := loginIdentity(identifier)
 	if err != nil {
 		return "", err
 	}
-	hash, err := hashPassword(password)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrInput, err)
+	var hash string
+	if account := s.installerAccount; account != nil {
+		valid := verifyPassword(password, account.PasswordHash)
+		if username != account.Username || !valid {
+			return "", ErrCredentials
+		}
+		hash = account.PasswordHash
+	} else {
+		hash, err = hashPassword(password)
+		if err != nil {
+			return "", fmt.Errorf("%w: %w", ErrInput, err)
+		}
 	}
 
 	var sessionToken string
@@ -106,8 +120,8 @@ func (s *Service) Bootstrap(ctx context.Context, email, password, token string,
 			"BBHyper").Scan(&orgID); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO users (organization_id, email, password_hash)
-			VALUES ($1, $2, $3) RETURNING id::text`, orgID, email, hash).Scan(&userID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO users (organization_id, email, username, password_hash)
+			VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4) RETURNING id::text`, orgID, email, username, hash).Scan(&userID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO role_assignments (user_id, role_id, scope_kind, scope_id)
@@ -119,7 +133,7 @@ func (s *Service) Bootstrap(ctx context.Context, email, password, token string,
 			return err
 		}
 		if initialize != nil {
-			if err := initialize(ctx, tx, User{ID: userID, OrganizationID: orgID, Email: email}); err != nil {
+			if err := initialize(ctx, tx, User{ID: userID, OrganizationID: orgID, Email: email, Username: username}); err != nil {
 				return err
 			}
 		}
@@ -129,14 +143,24 @@ func (s *Service) Bootstrap(ctx context.Context, email, password, token string,
 	return sessionToken, err
 }
 
-func (s *Service) Login(ctx context.Context, email, password string) (string, error) {
-	email, err := normalizedEmail(email)
+func loginIdentity(identifier string) (email, username string, err error) {
+	identifier = strings.ToLower(strings.TrimSpace(identifier))
+	if usernamePattern.MatchString(identifier) {
+		return "", identifier, nil
+	}
+	email, err = normalizedEmail(identifier)
+	return email, "", err
+}
+
+func (s *Service) Login(ctx context.Context, identifier, password string) (string, error) {
+	email, username, err := loginIdentity(identifier)
 	if err != nil || len(password) > 512 {
 		return "", ErrCredentials
 	}
 	var userID, orgID, hash string
 	err = s.db.QueryRow(ctx, `SELECT id::text, organization_id::text, password_hash
-		FROM users WHERE email = $1 AND disabled_at IS NULL`, email).Scan(&userID, &orgID, &hash)
+		FROM users WHERE (email = NULLIF($1, '') OR username = NULLIF($2, ''))
+		AND disabled_at IS NULL`, email, username).Scan(&userID, &orgID, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		verifyPassword(password, s.missingUserDigest)
 		return "", ErrCredentials
@@ -174,14 +198,14 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (User, error) {
 		return User{}, err
 	}
 	var user User
-	err = s.db.QueryRow(ctx, `SELECT u.id::text, u.organization_id::text, u.email,
+	err = s.db.QueryRow(ctx, `SELECT u.id::text, u.organization_id::text, COALESCE(u.email, ''), COALESCE(u.username, ''),
 		ARRAY(SELECT DISTINCT rp.permission_id
 			FROM role_assignments ra JOIN role_permissions rp ON rp.role_id = ra.role_id
 			WHERE ra.user_id = u.id AND ra.scope_kind = 'organization' AND ra.scope_id = u.organization_id
 			ORDER BY rp.permission_id)
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_digest = $1 AND s.expires_at > now() AND u.disabled_at IS NULL`,
-		digest[:]).Scan(&user.ID, &user.OrganizationID, &user.Email, &user.Permissions)
+		digest[:]).Scan(&user.ID, &user.OrganizationID, &user.Email, &user.Username, &user.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrSession
 	}

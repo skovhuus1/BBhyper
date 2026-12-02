@@ -69,6 +69,6 @@ configure_raid1() {
     db_set partman-auto-raid/recipe "1 2 0 $3 / $members . 1 2 0 swap - $swap_members ."
     db_set partman-md/confirm true
     db_fset partman-md/confirm seen true
-    db_set partman-md/confirm_nooverwrite true
-    db_fset partman-md/confirm_nooverwrite seen true
+    db_set partman-md/confirm_nochanges true
+    db_fset partman-md/confirm_nochanges seen true
 }

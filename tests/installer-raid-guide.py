@@ -11,7 +11,7 @@ escape = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|[()][A-Za-z0-9]|[A-Za-z])")
 cursor = 0
 
 
-def expect(prompt: bytes, timeout: int = 100) -> None:
+def expect(prompt: bytes, timeout: int = 100, stop_on_menu: bool = False) -> None:
     global cursor
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -22,6 +22,8 @@ def expect(prompt: bytes, timeout: int = 100) -> None:
             print(prompt.decode(), flush=True)
             time.sleep(0.55)
             return
+        if stop_on_menu and b"Debian installer main menu" in screen[cursor:]:
+            raise SystemExit("The installer returned to its main menu before partitioning completed.")
         time.sleep(0.25)
     raise SystemExit(f"Installer did not show {prompt!r}")
 
@@ -74,4 +76,4 @@ expect(b"The confirmation must match the displayed disk paths exactly")
 send(enter)
 pick_mirror()
 send(b"/dev/vda /dev/vdb", enter)
-expect(b"BBHYPER_RAID_INSTALL_OK", timeout=960)
+expect(b"BBHYPER_RAID_INSTALL_OK", timeout=960, stop_on_menu=True)

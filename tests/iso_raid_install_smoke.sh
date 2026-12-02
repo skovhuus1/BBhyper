@@ -23,6 +23,15 @@ initrd=$(boot_file "$work/media/install/initrd.gz")
 cp -- "$initrd" "$work/initrd"
 mkdir "$work/overlay"
 install -m 0755 "$tests/installer-raid-late-check.sh" "$work/overlay/bbh-ci-raid"
+logging_hook=usr/lib/debian-installer.d/S69bbhyper-ci-storage-log
+mkdir -p "$work/overlay/$(dirname "$logging_hook")"
+cat > "$work/overlay/$logging_hook" <<'HOOK'
+# Sourced inside the isolated installer only. Keep the system log off the UI serial port.
+(
+    while [ ! -f /var/log/syslog ]; do sleep 1; done
+    tail -n +1 -f /var/log/syslog
+) < /dev/null > /dev/ttyS1 2> /dev/null &
+HOOK
 cat "$tests/../installer/preseed.cfg" > "$work/overlay/preseed.cfg"
 cat >> "$work/overlay/preseed.cfg" <<'PRESEED'
 d-i hw-detect/load_firmware boolean false
@@ -31,7 +40,8 @@ d-i cdrom-detect/eject boolean false
 d-i debian-installer/exit/poweroff boolean true
 d-i preseed/late_command string /bin/sh /bbh-ci-raid
 PRESEED
-(cd "$work/overlay" && printf '%s\n' preseed.cfg bbh-ci-raid | cpio --quiet -o -H newc | gzip -n) >> "$work/initrd"
+(cd "$work/overlay" && printf '%s\n' preseed.cfg bbh-ci-raid "$logging_hook" |
+    cpio --quiet -o -H newc | gzip -n) >> "$work/initrd"
 qemu-img create -f qcow2 "$work/first.qcow2" 14G >/dev/null
 qemu-img create -f qcow2 "$work/second.qcow2" 14G >/dev/null
 truncate -s 64M "$work/existing.raw"
@@ -51,6 +61,7 @@ common=(-machine q35 -accel kvm -cpu host -smp 2 -m 2560 -nic none -display none
 configure_firmware installer
 qemu-system-x86_64 "${common[@]}" "${firmware[@]}" \
     -chardev "socket,id=console,path=$work/console.sock,server=on,wait=off,logfile=$work/installer.log" -serial chardev:console \
+    -serial "file:$work/storage.log" \
     -drive "file=$work/first.qcow2,if=none,format=qcow2,id=first" -device virtio-blk-pci,drive=first,serial=bbh-raid-first \
     -drive "file=$work/second.qcow2,if=none,format=qcow2,id=second" -device virtio-blk-pci,drive=second,serial=bbh-raid-second \
     -drive "file=$work/existing.raw,if=none,format=raw,id=existing" -device virtio-blk-pci,drive=existing,serial=bbh-raid-existing \
@@ -58,6 +69,7 @@ qemu-system-x86_64 "${common[@]}" "${firmware[@]}" \
     -append 'bbhyper.guided=1 priority=critical console=ttyS0,115200 TERM=vt102' &
 pid=$!
 if ! python3 "$tests/installer-raid-guide.py" "$work"; then
+    awk '/partman|mdadm|grub-installer|bbh-storage/ {print}' "$work/storage.log" | tail -80 >&2
     tail -c 10000 "$work/installer.log" >&2
     exit 1
 fi

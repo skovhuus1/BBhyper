@@ -637,16 +637,26 @@ if [[ $start == true ]]; then
         echo 'A resize to the current capacity was accepted' >&2
         exit 1
     fi
-    grep -Fq '"errorCode":"vm_disk_resize_size"' "$temp/resize-equal-job"
+    if ! grep -Fq '"errorCode":"vm_disk_resize_size"' "$temp/resize-equal-job"; then
+        cat "$temp/resize-equal-job" >&2
+        exit 1
+    fi
     grow=$(< /proc/sys/kernel/random/uuid)
     queue_resize "$grow" 2
     wait_job "$grow" "$temp/resize-job"
-    grep -Fq '"diskGiB":2' "/etc/bbhyper/vms/$vm.json"
+    if ! grep -Eq '^[[:space:]]*"diskGiB"[[:space:]]*:[[:space:]]*2[,]?[[:space:]]*$' "/etc/bbhyper/vms/$vm.json"; then
+        echo 'The VM definition did not contain the expanded capacity.' >&2
+        grep '"diskGiB"' "/etc/bbhyper/vms/$vm.json" >&2 || true
+        exit 1
+    fi
     new_revision=$(read_vm_revision)
     test "${#new_revision}" -eq 64
     test "$revision" != "$new_revision"
-    grep -Eq '"result":\{[^}]*"diskGiB":2([,}])' "$temp/resize-job"
-    grep -Eq "\"result\":\\{[^}]*\"revision\":\"$new_revision\"" "$temp/resize-job"
+    if ! grep -Eq '"result":\{[^}]*"diskGiB":2([,}])' "$temp/resize-job" ||
+        ! grep -Eq "\"result\":\\{[^}]*\"revision\":\"$new_revision\"" "$temp/resize-job"; then
+        cat "$temp/resize-job" >&2
+        exit 1
+    fi
     queue_resize "$grow" 2
     wait_job "$grow" "$temp/resize-replayed"
     test "$(read_vm_revision)" = "$new_revision"

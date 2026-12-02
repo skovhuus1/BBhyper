@@ -1,0 +1,78 @@
+name: BBHyper på BB
+
+on:
+  push:
+    branches: [ci/bb-native-iso]
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Testpakke
+        type: choice
+        default: all
+        options: [all, quality, compose, backup, native]
+      version:
+        description: Valgfri udviklingsversion til ISO-prøven
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bbhyper-bb-validation
+  cancel-in-progress: false
+
+jobs:
+  bb-tests:
+    if: >-
+      github.repository == 'skovhuus1/BBhyper' &&
+      github.actor == github.repository_owner &&
+      (github.ref == 'refs/heads/ci/bb-native-iso' ||
+       github.ref == 'refs/heads/development' ||
+       github.ref == 'refs/heads/main')
+    name: ${{ matrix.suite }} på BB
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON((inputs.suite == '' || inputs.suite == 'all') && '["quality","compose","backup","native"]' || format('["{0}"]', inputs.suite)) }}
+    runs-on: [self-hosted, Windows, X64, bbhyper-wsl]
+    timeout-minutes: 90
+    env:
+      BBHYPER_TEST_SUITE: ${{ matrix.suite }}
+      BBHYPER_TEST_VERSION: ${{ inputs.version || 'auto' }}
+    steps:
+      - name: Kontrollér Debian og KVM på BB
+        shell: powershell
+        run: |
+          wsl.exe --distribution Debian --user root --exec bash -ec 'test -c /dev/kvm; docker info --format "{{.ServerVersion}}"'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Afprøv den præcise commit i Debian
+        shell: powershell
+        run: |
+          $sha = $env:GITHUB_SHA
+          $suite = $env:BBHYPER_TEST_SUITE
+          $version = $env:BBHYPER_TEST_VERSION
+          if ($sha -cnotmatch '^[0-9a-f]{40}$' -or
+              $suite -cnotmatch '^(quality|compose|backup|native)$' -or
+              ($version -cne 'auto' -and $version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$')) {
+            throw 'Testkørslen modtog ugyldige parametre.'
+          }
+          $bootstrap = @'
+          set -euo pipefail
+          workspace=$(mktemp -d /var/tmp/bbhyper-actions.XXXXXX)
+          trap 'rm -rf -- "$workspace"' EXIT
+          git init --quiet "$workspace/source"
+          git -C "$workspace/source" fetch --quiet --depth=1 --no-tags https://github.com/skovhuus1/BBhyper.git "$1"
+          git -C "$workspace/source" checkout --quiet --detach FETCH_HEAD
+          cd "$workspace/source"
+          test "$(git rev-parse HEAD)" = "$1"
+          version=$3
+          if [[ $version == auto ]]; then
+            version=$(awk '$1 == "##" && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$/ { print $2; exit }' CHANGELOG.md)
+          fi
+          bash tests/bb-runner.sh "$2" "$version"
+          '@
+          $bytes = [Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n"))
+          $encoded = [Convert]::ToBase64String($bytes)
+          wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash -s -- $sha $suite $version"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

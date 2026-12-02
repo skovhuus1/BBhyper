@@ -1098,11 +1098,13 @@ Gendan VM, virtuel disk eller enkelte filer.
 Automatisk gendannelse og opstartstest.
 
 - Implementering — In development
-- Test — Værtskonsollen kan gendanne en midlertidig VM, afvente QEMU Guest Agent, køre en valgfri applikationskontrol og gemme særskilte resultater. KVM-driftsprøve samt integration med agent, jobkø og webpanel afventer.
+- Test — Værtskonsollen kører en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Agentens API, planlægning, jobkø og webpanel afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
 - Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/66)
+- Verifikationsbevis — GitHub Actions 46891222618 afprøvede commit ad62c6e på Debian 13 med KVM og en BIOS-gæst med QEMU Guest Agent. Testgæsten havde ny MAC og kunne ikke nå en lyttende tjeneste på værten. En applikationsfejl bevarede den selvstændige status for bestået VM-gendannelse.
+- Verifikationsbevis — Samme kørsel afviste en beskadiget backup og afprøvede en intakt disk, hvor opstart og gæsteagent aldrig blev bekræftet. Arbejdsområdet blev tømt, og test-results læste gemte rapporter via den byggede CLI.
 
 **Acceptkriterier**
 

@@ -184,9 +184,10 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 }
 
 type sessionResponse struct {
-	SetupRequired bool       `json:"setupRequired"`
-	User          *auth.User `json:"user"`
-	CSRFToken     string     `json:"csrfToken,omitempty"`
+	InstallerAccount bool       `json:"installerAccount,omitempty"`
+	SetupRequired    bool       `json:"setupRequired"`
+	User             *auth.User `json:"user"`
+	CSRFToken        string     `json:"csrfToken,omitempty"`
 }
 
 func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
@@ -206,18 +207,35 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "check first-run setup", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sessionResponse{SetupRequired: setupRequired})
+	writeJSON(w, http.StatusOK, sessionResponse{SetupRequired: setupRequired, InstallerAccount: setupRequired && s.auth.UsesInstallerAccount()})
 }
 
 type authenticationInput struct {
 	Email          string `json:"email"`
+	Username       string `json:"username"`
 	Password       string `json:"password"`
 	BootstrapToken string `json:"bootstrapToken,omitempty"`
 }
 
-func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
+func (s *Server) readAuthentication(w http.ResponseWriter, r *http.Request) (authenticationInput, string, bool) {
 	var input authenticationInput
-	if !decodeBody(w, r, &input, 8192) || !s.allowAuthentication(w, r, input.Email) {
+	if !decodeBody(w, r, &input, 8192) {
+		return input, "", false
+	}
+	if input.Email != "" && input.Username != "" {
+		writeError(w, http.StatusBadRequest, "invalid_account", "Supply one login identifier.")
+		return input, "", false
+	}
+	identifier := input.Username
+	if identifier == "" {
+		identifier = input.Email
+	}
+	return input, identifier, s.allowAuthentication(w, r, identifier)
+}
+
+func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
+	input, identifier, ok := s.readAuthentication(w, r)
+	if !ok {
 		return
 	}
 	required, err := s.auth.SetupRequired(r.Context())
@@ -232,7 +250,7 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	if input.BootstrapToken == "" {
 		input.BootstrapToken = r.Header.Get("X-BBHyper-Setup-Token")
 		if input.BootstrapToken == "" {
-			writeError(w, http.StatusForbidden, "setup_local_network_required", "Create the first administrator from the local management network.")
+			writeError(w, http.StatusForbidden, "setup_local_network_required", "Open BBHyper directly over a private connection to create the first administrator.")
 			return
 		}
 	}
@@ -242,7 +260,7 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 			return s.inventory.RegisterLocal(ctx, tx, user, local.Token, local.Certificate)
 		}
 	}
-	token, err := s.auth.Bootstrap(r.Context(), input.Email, input.Password, input.BootstrapToken, initialize)
+	token, err := s.auth.Bootstrap(r.Context(), identifier, input.Password, input.BootstrapToken, initialize)
 	if errors.Is(err, inventory.ErrLocalAgent) {
 		s.log.Warn("first-run setup could not reach its node agent", "error", err.Error())
 		writeError(w, http.StatusServiceUnavailable, "local_agent_unavailable", "The local BBHyper agent is not ready. Retry setup after the agent starts.")
@@ -252,11 +270,11 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var input authenticationInput
-	if !decodeBody(w, r, &input, 8192) || !s.allowAuthentication(w, r, input.Email) {
+	input, identifier, ok := s.readAuthentication(w, r)
+	if !ok {
 		return
 	}
-	token, err := s.auth.Login(r.Context(), input.Email, input.Password)
+	token, err := s.auth.Login(r.Context(), identifier, input.Password)
 	s.finishAuthentication(w, err, token)
 }
 
@@ -265,7 +283,7 @@ func (s *Server) finishAuthentication(w http.ResponseWriter, err error, token st
 	case errors.Is(err, auth.ErrCredentials):
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "The credentials were rejected.")
 	case errors.Is(err, auth.ErrInput):
-		writeError(w, http.StatusBadRequest, "invalid_account", "Use a valid email address and a password of at least 12 characters.")
+		writeError(w, http.StatusBadRequest, "invalid_account", "Use a valid username and a password of at least eight characters.")
 	case errors.Is(err, auth.ErrSetupComplete):
 		writeError(w, http.StatusConflict, "setup_complete", "An administrator has already been created.")
 	case err != nil:
@@ -337,7 +355,7 @@ end
 return count
 `)
 
-func (s *Server) allowAuthentication(w http.ResponseWriter, r *http.Request, email string) bool {
+func (s *Server) allowAuthentication(w http.ResponseWriter, r *http.Request, identifier string) bool {
 	address, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		address = r.RemoteAddr
@@ -348,7 +366,7 @@ func (s *Server) allowAuthentication(w http.ResponseWriter, r *http.Request, ema
 		max    int
 	}{
 		{"source", address, 60},
-		{"account", strings.TrimSpace(strings.ToLower(email)), 10},
+		{"account", strings.TrimSpace(strings.ToLower(identifier)), 10},
 	}
 	for _, source := range sources {
 		key := fmt.Sprintf("bbhyper:auth:%s:%x", source.prefix, sha256.Sum256([]byte(source.key)))

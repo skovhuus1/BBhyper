@@ -151,7 +151,9 @@ bash scripts/install.sh
 python3 tests/deployment_smoke.py
 ```
 
-Installeren viser adressen til webpanelet. Kopiér den offentlige TLS-certifikatfil fra `.bbhyper/tls.crt` til den klient, der skal verificere forbindelsen. Ved standardopsætning på loopback opretter du den første administrator med e-mail og adgangskode. Skripter og Compose-installationer med en ekstern lytteadresse kan fortsat indsende det eksisterende installationstoken direkte til setup-API’et.
+Installeren viser adressen til webpanelet. Kopiér den offentlige TLS-certifikatfil fra `.bbhyper/tls.crt` til den klient, der skal verificere forbindelsen. Ved standardopsætning på loopback opretter du den første administrator med brugernavn og en adgangskode på mindst otte tegn. Skripter og Compose-installationer med en ekstern lytteadresse kan fortsat indsende det eksisterende installationstoken direkte til setup-API’et.
+
+På en vært installeret med den guidede ISO logger du ind i panelet med det brugernavn og den adgangskode, du valgte under installationen. Første login opretter webadministratoren og registrerer værten. Eksisterende webkonti med e-mail kan fortsat logge ind med e-mail.
 
 Udvikling og test af appliance-imaget kræver en amd64 Linux-vært. Se [ISO-build, boot og første login](INSTALLATION.md). Passwords, private nøgler og lokale buildresultater holdes uden for Git.
 

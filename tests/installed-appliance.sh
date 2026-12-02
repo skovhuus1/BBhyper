@@ -65,19 +65,51 @@ for binary in bbhyper bbhyper-agent bbhyper-compute bbhyper-release; do
 done
 test -z "$(find "$web" \( -type f ! -perm 0644 -o -type d ! -perm 0755 \) -print -quit)"
 request "$origin/" | grep -q '<title>BBhyper</title>'
-test "$(request "$origin/api/v1/session" | grep -c '"setupRequired":true')" = 1
+request "$origin/api/v1/session" > "$temp/first-session"
+grep -q '"setupRequired":true' "$temp/first-session"
+grep -q '"installerAccount":true' "$temp/first-session"
 
-password=$(openssl rand -base64 32)
-printf '{"email":"ci@example.test","password":"%s"}' "$password" > "$temp/setup"
+install -m 0600 /usr/lib/bbhyper/bbh-ci-login "$temp/installer-password"
+rm -- /usr/lib/bbhyper/bbh-ci-login
+IFS= read -r password < "$temp/installer-password"
+test "${#password}" = 8
+encoded_password=$(printf '%s' "$password" | sed 's/\\/\\\\/g')
+printf '{"username":"bbhyper-ci","password":"%s"}' "$encoded_password" > "$temp/setup"
+printf '{"username":"other-admin","password":"%s"}' "$encoded_password" > "$temp/other-account"
+printf '{"username":"bbhyper-ci","password":"%s?"}' "$encoded_password" > "$temp/wrong-password"
+unset encoded_password
 unset password
-test "$(request --no-fail --interface 127.0.0.2 -o "$temp/setup-blocked" -w '%{http_code}' \
+for bad in other-account wrong-password; do
+    test "$(request --no-fail -o "$temp/setup-denied" -w '%{http_code}' \
+        -H "Origin: $origin" -H 'Content-Type: application/json' \
+        --data-binary "@$temp/$bad" "$origin/api/v1/setup")" = 401
+    grep -q '"code":"invalid_credentials"' "$temp/setup-denied"
+done
+ip addr add 192.168.4.4/32 dev lo
+ip addr add 203.0.113.21/32 dev lo
+test "$(request --no-fail --interface 203.0.113.21 -o "$temp/setup-blocked" -w '%{http_code}' \
     -H "Origin: $origin" -H 'Content-Type: application/json' -H 'X-Forwarded-For: 127.0.0.1' \
     -H 'X-BBHyper-Setup-Token: untrusted' --data-binary "@$temp/setup" "$origin/api/v1/setup")" = 403
 grep -q '"code":"setup_local_network_required"' "$temp/setup-blocked"
-request -c "$cookiejar" -H "Origin: $origin" -H 'Content-Type: application/json' --data-binary "@$temp/setup" "$origin/api/v1/setup"
+test "$(request --no-fail --interface 192.168.4.4 -o "$temp/setup-forwarded" -w '%{http_code}' \
+    -H "Origin: $origin" -H 'Content-Type: application/json' -H 'Forwarded: for=203.0.113.21' \
+    --data-binary "@$temp/setup" "$origin/api/v1/setup")" = 403
+grep -q '"code":"setup_local_network_required"' "$temp/setup-forwarded"
+request --interface 192.168.4.4 -c "$cookiejar" -H "Origin: $origin" -H 'Content-Type: application/json' \
+    --data-binary "@$temp/setup" "$origin/api/v1/setup"
+ip addr del 192.168.4.4/32 dev lo
+ip addr del 203.0.113.21/32 dev lo
 test "$(request --no-fail -o "$temp/setup-used" -w '%{http_code}' -H "Origin: $origin" \
     -H 'Content-Type: application/json' --data-binary "@$temp/setup" "$origin/api/v1/setup")" = 409
 grep -q '"code":"setup_complete"' "$temp/setup-used"
+request -b "$cookiejar" "$origin/api/v1/session" > "$temp/first-admin"
+grep -q '"username":"bbhyper-ci"' "$temp/first-admin"
+first_csrf=$(sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p' "$temp/first-admin")
+test -n "$first_csrf"
+request -b "$cookiejar" -c "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $first_csrf" \
+    -X POST "$origin/api/v1/logout"
+request -c "$cookiejar" -H "Origin: $origin" -H 'Content-Type: application/json' \
+    --data-binary "@$temp/setup" "$origin/api/v1/login"
 rm -- "$temp/setup"
 echo BBHYPER_FIRST_ADMIN_OK
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/inventory"
@@ -117,6 +149,21 @@ test "$(stat -c '%u:%a' /etc/ssh/ssh_host_ed25519_key)" = 0:600
 grep -Fxq 'permitrootlogin no' "$temp/sshd-settings"
 grep -Fxq 'allowgroups sudo' "$temp/sshd-settings"
 ssh_banner
+{
+    printf '127.0.0.1 '
+    cat /etc/ssh/ssh_host_ed25519_key.pub
+} > "$temp/known-hosts"
+cat > "$temp/askpass" <<'ASKPASS'
+#!/bin/sh
+exec cat "$BBH_CI_PASSWORD"
+ASKPASS
+chmod 0700 "$temp/askpass"
+test "$(SSH_ASKPASS="$temp/askpass" SSH_ASKPASS_REQUIRE=force BBH_CI_PASSWORD="$temp/installer-password" \
+    timeout 10 ssh -T -o ConnectTimeout=3 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$temp/known-hosts" \
+    -o HostKeyAlgorithms=ssh-ed25519 -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 \
+    bbhyper-ci@127.0.0.1 'id -un' < /dev/null)" = bbhyper-ci
+rm -- "$temp/installer-password" "$temp/askpass"
+echo BBHYPER_SHARED_INSTALLER_LOGIN_OK
 ssh_request "$ssh_url" > "$temp/ssh-on"
 grep -q '"running":true,"onBoot":true' "$temp/ssh-on"
 enabled_revision=$(ssh_revision < "$temp/ssh-on")
@@ -371,7 +418,7 @@ if [[ -x $console_probe && $start == true ]]; then
             --set=role="$role" --set=digest="$session_digest" <<'SQL'
 WITH created AS (
     INSERT INTO users (organization_id, email, password_hash)
-    SELECT organization_id, :'role' || '@example.test', password_hash FROM users WHERE email='ci@example.test'
+    SELECT organization_id, :'role' || '@example.test', password_hash FROM users WHERE username='bbhyper-ci'
     RETURNING id, organization_id
 ), assigned AS (
     INSERT INTO role_assignments (user_id, role_id, scope_kind, scope_id)

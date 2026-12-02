@@ -3,6 +3,8 @@
 ## 0.1.0-dev.92
 
 - Den guidede offlineinstallation tilbyder ext4 og, når installerens værktøjer og kernel understøtter det, XFS til systemdisken. Bekræftelsesskærmen viser det valgte filsystem, før installationen ændrer disken.
+- Første administrator kan oprettes direkte fra en privat IPv4-adresse på et andet subnet, eksempelvis via WireGuard.
+- Kontoen fra den guidede installation kan bruges til første login i webpanelet. Nye konti bruger brugernavn og en adgangskode på mindst otte tegn. Eksisterende konti med e-mail kan fortsat logge ind.
 
 ## 0.1.0-dev.91
 

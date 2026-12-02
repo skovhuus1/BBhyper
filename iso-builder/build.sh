@@ -11,7 +11,7 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 appliance=$(realpath -- "$1")
 output=$(realpath -m -- "$2")
 version=${BBHYPER_VERSION:-0.1.0}
-for file in bbhyper bbhyper-agent bbhyper-compute bbhyper-release web/index.html; do
+for file in bbhyper bbhyper-agent bbhyper-compute bbhyper-release bbhyper-account-seed web/index.html; do
     test -s "$appliance/$file"
 done
 
@@ -58,6 +58,8 @@ install -Dm0644 "$root/installer/storage.templates" config/includes.installer/us
 install -Dm0755 "$root/installer/storage-preflight.sh" config/includes.installer/usr/lib/partman/init.d/15bbh_storage_preflight
 install -Dm0644 "$root/installer/guided-launch.sh" config/includes.installer/usr/lib/debian-installer.d/S68bbhyper-guided
 install -Dm0755 "$root/installer/guided-wizard.sh" config/includes.installer/usr/lib/bbhyper-installer/wizard
+install -Dm0755 "$appliance/bbhyper-account-seed" config/includes.installer/usr/lib/bbhyper-installer/account-seed
+install -Dm0755 "$root/installer/install-web-account.sh" config/includes.installer/usr/lib/finish-install.d/26bbh_installer_account
 install -Dm0644 "$root/installer/guided.templates" config/includes.installer/usr/share/bbhyper-installer/guided.templates
 install -Dm0644 /usr/lib/user-setup/reserved-usernames config/includes.installer/usr/share/bbhyper-installer/reserved-usernames
 
@@ -81,6 +83,8 @@ install -d "$work/installed-initrd-files"
 installer_hook=usr/lib/partman/init.d/15bbh_storage_preflight
 installer_templates=usr/share/bbhyper-installer/storage.templates
 wizard=usr/lib/bbhyper-installer/wizard
+account_seed=usr/lib/bbhyper-installer/account-seed
+account_hook=usr/lib/finish-install.d/26bbh_installer_account
 wizard_launcher=usr/lib/debian-installer.d/S68bbhyper-guided
 wizard_templates=usr/share/bbhyper-installer/guided.templates
 wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
@@ -90,10 +94,13 @@ wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
         cpio --extract --make-directories --no-absolute-filenames --quiet \
             "$installer_hook" "./$installer_hook" "$installer_templates" "./$installer_templates" \
             "$wizard" "./$wizard" "$wizard_launcher" "./$wizard_launcher" \
+            "$account_seed" "./$account_seed" "$account_hook" "./$account_hook" \
             "$wizard_templates" "./$wizard_templates" "$wizard_usernames" "./$wizard_usernames"
     if [[ ! -x $installer_hook ]] || ! cmp --silent "$installer_hook" "$root/installer/storage-preflight.sh" ||
         ! cmp --silent "$installer_templates" "$root/installer/storage.templates" || \
         [[ ! -x $wizard ]] || ! cmp --silent "$wizard" "$root/installer/guided-wizard.sh" || \
+        [[ ! -x $account_seed ]] || ! cmp --silent "$account_seed" "$appliance/bbhyper-account-seed" || \
+        [[ ! -x $account_hook ]] || ! cmp --silent "$account_hook" "$root/installer/install-web-account.sh" || \
         ! cmp --silent "$wizard_launcher" "$root/installer/guided-launch.sh" || \
         ! cmp --silent "$wizard_templates" "$root/installer/guided.templates" || \
         ! cmp --silent "$wizard_usernames" /usr/lib/user-setup/reserved-usernames; then

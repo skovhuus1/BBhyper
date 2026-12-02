@@ -866,9 +866,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Udvidelse af en kørende VM's lokale, selvstændige QCOW2-systemdisk er implementeret i webpanelet og værtsagenten. Den native Linux-gæsteprøve og offlineinstallationsprøven afventer CI.",
+      "testStatus": "Gæstens kapacitet og data er afprøvet i QEMU med en Linux-gæst. Offlineprøven af hele forløbet gennem opgavekø og værtsagent afventer CI.",
       "validationEvidence": [
-        "Agentens Go-prøve efterligner en mistet kvittering fra QEMU. Samme opgave genoptages med den allerede observerede kapacitet, og genbrug af opgave-id med en anden størrelse afvises."
+        "Agentens Go-prøve efterligner en mistet kvittering fra QEMU. Samme opgave genoptages med den allerede observerede kapacitet, og genbrug af opgave-id med en anden størrelse afvises.",
+        "En Linux-gæst i QEMU med TCG observerede en udvidelse fra 1 til 2 GiB via QMP uden genstart. Gæsten læste sine data tilbage fra den oprindelige disk og læste også en ny skrivning tilbage fra det udvidede område."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Gæstedisk, diskformat, hypervisor og lager understøtter udvidelse",

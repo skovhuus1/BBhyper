@@ -645,7 +645,8 @@ if [[ $start == true ]]; then
     new_revision=$(read_vm_revision)
     test "${#new_revision}" -eq 64
     test "$revision" != "$new_revision"
-    grep -Fq "\"revision\":\"$new_revision\",\"diskGiB\":2" "$temp/resize-job"
+    grep -Eq '"result":\{[^}]*"diskGiB":2([,}])' "$temp/resize-job"
+    grep -Eq "\"result\":\\{[^}]*\"revision\":\"$new_revision\"" "$temp/resize-job"
     queue_resize "$grow" 2
     wait_job "$grow" "$temp/resize-replayed"
     test "$(read_vm_revision)" = "$new_revision"

@@ -97,8 +97,9 @@ func TestNativeGraphicalGuest(t *testing.T) {
 	stop := context.AfterFunc(ctx, func() { _ = serial.Close() })
 	defer stop()
 	var recent []string
-	verifyAppliance := os.Getenv("BBHYPER_TEST_GUEST_ACPI") == "1"
-	graphicsReady, diskVerified := false, !verifyAppliance
+	verifyACPI := os.Getenv("BBHYPER_TEST_GUEST_ACPI") == "1"
+	verifyDisk := os.Getenv("BBHYPER_TEST_DISK_RESIZE") == "1"
+	graphicsReady, diskVerified := false, !verifyDisk
 	resizeRequested := false
 	socket := filepath.Join(dir, "qmp.sock")
 	disk := filepath.Join(dir, "disk.qcow2")
@@ -110,7 +111,7 @@ func TestNativeGraphicalGuest(t *testing.T) {
 			verifyPrivateVNC(t, ctx, graphicalSocketForMonitor(socket))
 			t.Log("The Linux graphical probe booted with a keyboard and mouse.")
 			graphicsReady = true
-		case verifyAppliance && !resizeRequested && strings.Contains(line, "BBHYPER_GUEST_DISK_READY"):
+		case verifyDisk && !resizeRequested && strings.Contains(line, "BBHYPER_GUEST_DISK_READY"):
 			if err := resizeLiveDisk(ctx, socket, disk+".unmanaged", 1<<30, 2<<30); !errors.Is(err, ErrDiskResizeUnsupported) {
 				t.Fatalf("QEMU accepted a disk that does not match the managed path: %v", err)
 			}
@@ -128,7 +129,7 @@ func TestNativeGraphicalGuest(t *testing.T) {
 			diskVerified = true
 		}
 		if graphicsReady && diskVerified {
-			if verifyAppliance {
+			if verifyACPI {
 				if err := Apply(ctx, socket, "shutdown"); err != nil {
 					t.Fatal(err)
 				}

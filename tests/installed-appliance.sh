@@ -10,7 +10,8 @@ finish() {
     if ((status != 0)); then
         systemctl --no-pager --plain --failed || true
         systemctl show -p Id -p ActiveState -p Result -p ExecMainStatus \
-            bbh-state.service bbh-init.service bbh-manager.service bbh-web.service || true
+            bbh-state.service bbh-init.service bbh-manager.service bbh-web.service bbh-local-console.service || true
+        journalctl --boot --unit bbh-local-console.service --no-pager --lines 24 || true
         while read -r unit _; do
             systemctl show -p Id -p Result -p ExecStartPre -p ExecMainStatus "$unit" || true
             journalctl --boot --unit "$unit" --no-pager --lines 16 || true

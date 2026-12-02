@@ -109,6 +109,14 @@
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
+## Test på BB
+
+Workflowet **BBHyper på BB** kører udvalgte testpakker i Debian under WSL på Windows-runnere med mærket `bbhyper-wsl`. Vælg testpakke under **Run workflow**. Pakkerne dækker Go og web, Compose, gendannelse fra backup og den native ISO-prøve. Testgrenen `ci/bb-native-iso` kører de fire pakker ved push fra repoets ejer. Pakkerne er separate jobs og fordeles mellem ledige runnere med samme mærke.
+
+Den native prøve bruger Debian-kernen fra BBHyper-ISO'en som testgæst ved KVM-test. Når værten har tilstrækkelig ledig hukommelse og diskplads, kører den den almindelige offlineinstallation og BIOS-prøven for RAID 1 samtidig. Den afprøver også UEFI og separat start fra begge RAID-diske.
+
+Kørslen kræver Debian under WSL med Docker, Compose, Python 3 og værktøjerne fra det almindelige `native-iso`-job. Attestation, publicering og `main` følger releaseworkflowet.
+
 ## Verificeret på udviklingsgrenen
 
 - To isolerede QEMU/KVM-testværter, én med BIOS og én med OVMF UEFI, kørte den opdaterede BBHyper-guide fra et installer-initramfs oven på dev.91-mediet. Begge valgte XFS, installerede uden netværkskort og startede fra systemdisken med `findmnt -no FSTYPE /` lig med `xfs`. BIOS-prøven afviste først bekræftelse med den forkerte disk. På begge værter var den ekstra datadisk skrivebeskyttet under installationen og havde samme SHA-256 før og efter.

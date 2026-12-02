@@ -45,16 +45,17 @@ function App() {
     : <main className="access">
         <header className="global-bar"><Brand />{preferences}</header>
         <section className="surface access-panel">
-          {session ? <Login setup={session.setupRequired} t={t} onDone={loadSession} /> : failure
+          {session ? <Login setup={session.setupRequired} installerAccount={session.installerAccount === true} t={t} onDone={loadSession} /> : failure
             ? <div className="stack"><p className="error" role="alert">{errorText(failure, t)}</p><button className="secondary" onClick={loadSession}>{t("Prøv igen", "Retry")}</button></div>
             : <p>{t("Henter session…", "Loading session…")}</p>}
         </section>
       </main>;
 }
 
-function Login({ setup, t, onDone }: { setup: boolean; t: Translate; onDone: () => Promise<void> }) {
+function Login({ setup, installerAccount, t, onDone }: { setup: boolean; installerAccount: boolean; t: Translate; onDone: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
+  const createAccount = setup && !installerAccount;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -69,11 +70,12 @@ function Login({ setup, t, onDone }: { setup: boolean; t: Translate; onDone: () 
     finally { setBusy(false); }
   }
   return <form className="stack" onSubmit={submit}>
-    <h1>{setup ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</h1>
-    <label>{t("E-mail", "Email")}<input type="email" name="email" required autoComplete="username" /></label>
-    <label>{t("Adgangskode", "Password")}<input type="password" name="password" required minLength={setup ? 12 : undefined} autoComplete={setup ? "new-password" : "current-password"} /></label>
+    <h1>{createAccount ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</h1>
+    {installerAccount && <p>{t("Brug kontoen fra installationsguiden.", "Use the account from the installation guide.")}</p>}
+    <label>{setup ? t("Brugernavn", "Username") : t("Brugernavn eller e-mail", "Username or email")}<input name="username" required autoComplete="username" autoCapitalize="none" spellCheck={false} /></label>
+    <label>{t("Adgangskode", "Password")}<input type="password" name="password" required minLength={createAccount ? 8 : undefined} autoComplete={createAccount ? "new-password" : "current-password"} /></label>
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
-    <button className="primary" disabled={busy}>{busy ? t("Arbejder…", "Working…") : setup ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</button>
+    <button className="primary" disabled={busy}>{busy ? t("Arbejder…", "Working…") : createAccount ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</button>
   </form>;
 }
 

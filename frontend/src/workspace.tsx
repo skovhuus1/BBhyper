@@ -106,6 +106,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   onLogout: () => Promise<void>;
   sessionError: unknown;
 }) {
+  const accountName = user.username || user.email;
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canManageSSH = user.permissions.includes("hosts.ssh.manage");
@@ -400,11 +401,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         {canReadAlerts && <button className="platform-icon" type="button" aria-label={t("Alarmer", "Alerts")} onClick={() => navigate("alerts")}>{glyph("alert")}</button>}
         {canSeeRequirements && <button className="platform-icon" type="button" aria-label={t("Kravregister", "Requirements")} onClick={() => navigate("requirements")}><span aria-hidden="true">?</span></button>}
         <details className="account">
-          <summary aria-label={t("Konto", "Account")} title={user.email}>
-            <span className="avatar" aria-hidden="true">{user.email.slice(0, 2).toUpperCase()}</span>
-            <span className="account-name">{user.email.split("@")[0]}</span><span className="caret" aria-hidden="true">⌄</span>
+          <summary aria-label={t("Konto", "Account")} title={accountName}>
+            <span className="avatar" aria-hidden="true">{accountName.slice(0, 2).toUpperCase()}</span>
+            <span className="account-name">{accountName.split("@")[0]}</span><span className="caret" aria-hidden="true">⌄</span>
           </summary>
-          <div className="account-menu"><span>{user.email}</span>{preferences}<button type="button" className="secondary" onClick={onLogout}>{t("Log ud", "Sign out")}</button></div>
+          <div className="account-menu"><span>{accountName}</span>{preferences}<button type="button" className="secondary" onClick={onLogout}>{t("Log ud", "Sign out")}</button></div>
         </details>
       </div>
     </header>

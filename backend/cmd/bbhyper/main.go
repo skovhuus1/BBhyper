@@ -72,7 +72,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err := migrations.Apply(startup, db, logger); err != nil {
 		return err
 	}
-	authentication, err := auth.New(db, settings.BootstrapToken, settings.MasterKey)
+	installerAccount, err := auth.ParseInstallerAccount(settings.InstallerAccount)
+	if err != nil {
+		return err
+	}
+	authentication, err := auth.New(db, settings.BootstrapToken, settings.MasterKey, installerAccount)
 	if err != nil {
 		return err
 	}

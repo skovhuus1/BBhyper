@@ -53,7 +53,8 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 	items = slices.Clone(items)
 	slices.SortFunc(items, func(a, b ISOInput) int { return strings.Compare(a.ID, b.ID) })
 	names := make(map[string]bool, len(items))
-	authenticated, requiresSHA512, requiresSignature := false, false, false
+	authenticated, requiresSHA512 := false, false
+	var signers []string
 	for i := range items {
 		item := &items[i]
 		if !agent.ValidID(item.ID) || item.Temporary || (i > 0 && items[i-1].ID == item.ID) {
@@ -72,7 +73,9 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 		names[request.Name] = true
 		authenticated = authenticated || request.Auth != nil
 		requiresSHA512 = requiresSHA512 || request.SHA512 != ""
-		requiresSignature = requiresSignature || request.Signature != nil
+		if signer := request.Signature.ExpectedSigner(); signer != "" && !slices.Contains(signers, signer) {
+			signers = append(signers, signer)
+		}
 		item.Request = request
 	}
 	result := make([]Job, 0, len(items))
@@ -85,7 +88,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 				return err
 			}
 		}
-		if err := requireISOVerification(ctx, tx, actor.OrganizationID, host, requiresSHA512, requiresSignature); err != nil {
+		if err := requireISOVerification(ctx, tx, actor.OrganizationID, host, requiresSHA512, signers...); err != nil {
 			return err
 		}
 		if err := LockMediaSubmissions(ctx, tx, host); err != nil {
@@ -128,20 +131,28 @@ func requireISOURL(ctx context.Context, tx pgx.Tx, org, host string, vm bool) er
 	return nil
 }
 
-func requireISOVerification(ctx context.Context, query rowQueryer, org, host string, sha512, signature bool) error {
-	if !sha512 && !signature {
+func requireISOVerification(ctx context.Context, query rowQueryer, org, host string, sha512 bool, signers ...string) error {
+	if !sha512 && !slices.ContainsFunc(signers, func(signer string) bool { return signer != "" }) {
 		return nil
 	}
 	var hasSHA512, hasSignature bool
-	if err := query.QueryRow(ctx, `SELECT capabilities @> '{"isoSha512":true}', capabilities @> '{"isoPublisherSignature":true}'
-		FROM host_connections WHERE id=$1 AND organization_id=$2`, host, org).Scan(&hasSHA512, &hasSignature); err != nil {
+	var supported []string
+	if err := query.QueryRow(ctx, `SELECT capabilities @> '{"isoSha512":true}', capabilities @> '{"isoPublisherSignature":true}',
+		COALESCE(capabilities->'isoPublisherSigners', '[]'::jsonb)
+		FROM host_connections WHERE id=$1 AND organization_id=$2`, host, org).Scan(&hasSHA512, &hasSignature, &supported); err != nil {
 		return err
 	}
 	if sha512 && !hasSHA512 {
 		return media.Error{Code: "iso_sha512_unavailable"}
 	}
-	if signature && !hasSignature {
-		return media.Error{Code: "iso_signature_unavailable"}
+	if hasSignature && len(supported) == 0 {
+		// The first signature-capable agents verified Alpine media.
+		supported = []string{media.AlpineISOSigner}
+	}
+	for _, signer := range signers {
+		if signer != "" && (!hasSignature || !slices.Contains(supported, signer)) {
+			return media.Error{Code: "iso_signature_unavailable"}
+		}
 	}
 	return nil
 }
@@ -229,7 +240,7 @@ func (s *Service) importISO(ctx context.Context, job Job, lease string) (media.R
 
 func (s *Service) transferISO(ctx context.Context, job Job, lease string, request ISOPublicRequest) (media.Result, error) {
 	lookup, stopLookup := context.WithTimeout(ctx, 5*time.Second)
-	if err := requireISOVerification(lookup, s.db, job.OrganizationID, job.HostID, request.SHA512 != "", request.Signature != nil); err != nil {
+	if err := requireISOVerification(lookup, s.db, job.OrganizationID, job.HostID, request.SHA512 != "", request.Signature.ExpectedSigner()); err != nil {
 		stopLookup()
 		return media.Result{}, err
 	}

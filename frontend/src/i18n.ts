@@ -201,7 +201,7 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_auth_batch_origin": return t("En batch med fælles login skal bruge den samme HTTPS-vært og port.", "A batch with shared credentials must use the same HTTPS host and port.");
     case "iso_url_unavailable": return t("Den valgte vært understøtter ikke denne URL-import.", "The selected host does not support this URL import.");
     case "iso_sha512_unavailable": return t("Vælg en vært med SHA-512-verifikation eller opdatér den valgte vært.", "Choose a host with SHA-512 verification or update the selected host.");
-    case "iso_signature_unavailable": return t("Vælg en vært, der kan verificere ISO-signaturer, eller opdatér den valgte vært.", "Choose a host that can verify ISO signatures or update the selected host.");
+    case "iso_signature_unavailable": return t("Vælg en vært, der kan verificere denne udgivers ISO-signatur, eller opdatér den valgte vært.", "Choose a host that can verify this publisher’s ISO signature or update the selected host.");
     case "iso_delete_confirmation": return t("Bekræft sletningen af de markerede ISO-filer.", "Confirm deletion of the selected ISO files.");
     case "iso_delete_in_use": return t("En VM eller en aktiv opgave bruger ISO’en eller kan referere til den.", "A VM or an active job uses or may reference this ISO.");
     case "iso_delete_reference_unknown": return t("Værten kunne ikke kontrollere alle VM’ernes ISO-referencer. Filen er bevaret.", "The host could not check every VM ISO reference. The file was kept.");

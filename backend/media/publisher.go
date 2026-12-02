@@ -12,10 +12,20 @@ import (
 	"strings"
 )
 
-const AlpineISOSigner = "0482D84022F52DF1C4E7CD43293ACD0907D9495A"
+const (
+	AlpineISOSigner = "0482D84022F52DF1C4E7CD43293ACD0907D9495A"
+	ArchISOSigner   = "3E80CA1A8B89F69CBA57D98A76A5EF9054449A5C"
+)
 
 //go:embed trust/alpine.gpg
 var alpineISOKeyring []byte
+
+//go:embed trust/archlinux.gpg
+var archISOKeyring []byte
+
+func ISOPublisherSigners() []string {
+	return []string{AlpineISOSigner, ArchISOSigner}
+}
 
 // PublisherSignature carries the detached signature of an ISO that must be verified by the host.
 type PublisherSignature struct {
@@ -24,12 +34,28 @@ type PublisherSignature struct {
 }
 
 func (s PublisherSignature) Valid() bool {
-	if s.Fingerprint != AlpineISOSigner || len(s.OpenPGP) > 4096 {
+	if len(s.OpenPGP) < 2 || len(s.OpenPGP) > 4096 {
 		return false
 	}
-	armor := bytes.TrimSpace(s.OpenPGP)
-	return bytes.HasPrefix(armor, []byte("-----BEGIN PGP SIGNATURE-----")) &&
-		bytes.HasSuffix(armor, []byte("-----END PGP SIGNATURE-----"))
+	switch s.Fingerprint {
+	case AlpineISOSigner:
+		armor := bytes.TrimSpace(s.OpenPGP)
+		return bytes.HasPrefix(armor, []byte("-----BEGIN PGP SIGNATURE-----")) &&
+			bytes.HasSuffix(armor, []byte("-----END PGP SIGNATURE-----"))
+	case ArchISOSigner:
+		// The first packet must have the OpenPGP Signature tag in either framing.
+		header := s.OpenPGP[0]
+		return header&0xfc == 0x88 || header == 0xc2
+	default:
+		return false
+	}
+}
+
+func (s *PublisherSignature) ExpectedSigner() string {
+	if s == nil {
+		return ""
+	}
+	return s.Fingerprint
 }
 
 func (s PublisherSignature) verify(ctx context.Context, image *os.File) error {
@@ -45,7 +71,11 @@ func (s PublisherSignature) verify(ctx context.Context, image *os.File) error {
 		return Error{Code: "iso_storage_unavailable"}
 	}
 	defer os.RemoveAll(dir)
-	if err := os.WriteFile(filepath.Join(dir, "publisher.gpg"), alpineISOKeyring, 0600); err != nil {
+	keyring := alpineISOKeyring
+	if s.Fingerprint == ArchISOSigner {
+		keyring = archISOKeyring
+	}
+	if err := os.WriteFile(filepath.Join(dir, "publisher.gpg"), keyring, 0600); err != nil {
 		return Error{Code: "iso_storage_unavailable"}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "media.sig"), s.OpenPGP, 0600); err != nil {

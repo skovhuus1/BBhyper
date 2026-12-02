@@ -69,7 +69,7 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 				return err
 			}
 		}
-		if err := requireISOVerification(ctx, tx, actor.OrganizationID, host, iso.SHA512 != "", iso.Signature != nil); err != nil {
+		if err := requireISOVerification(ctx, tx, actor.OrganizationID, host, iso.SHA512 != "", iso.Signature.ExpectedSigner()); err != nil {
 			return err
 		}
 		if err := LockMediaSubmissions(ctx, tx, host); err != nil {

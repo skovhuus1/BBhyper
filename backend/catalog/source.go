@@ -109,6 +109,16 @@ func sourceDefinitions() ([]definition, error) {
 		}
 		seen[source.ID] = true
 		switch source.Family {
+		case "archlinux":
+			if err := validateArchSource(source); err != nil {
+				return nil, err
+			}
+			continue
+		case "freebsd":
+			if err := validateFreeBSDSource(source); err != nil {
+				return nil, err
+			}
+			continue
 		case "linuxmint":
 			if err := validateMintSource(source); err != nil {
 				return nil, err
@@ -231,6 +241,10 @@ func signingKey(source definition) string {
 
 func identify(source definition, filename string) (Image, bool) {
 	switch source.Family {
+	case "archlinux":
+		return archImage(source, filename)
+	case "freebsd":
+		return freeBSDImage(source, filename)
 	case "linuxmint":
 		return mintImage(source, filename)
 	case "alpine":

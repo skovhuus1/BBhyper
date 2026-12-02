@@ -124,7 +124,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
 
 export function catalogImageName(image: CatalogImage, t: Translate) {
   const format = {
-    dvd: "DVD", netinst: t("Netinstallation", "Network installer"), live: "Live ISO", minimal: "Minimal",
+    dvd: "DVD", disc: "Disc 1", netinst: t("Netinstallation", "Network installer"), live: "Live ISO", minimal: "Minimal",
     offline: t("Offlineinstallation", "Offline installer"), "gnome-live": "GNOME Live", "kde-live": "KDE Live",
     "xfce-live": "Xfce Live", rescue: t("Redningsmedie", "Rescue media"),
     cinnamon: "Cinnamon", "cinnamon-edge": "Cinnamon Edge", mate: "MATE", xfce: "Xfce",
@@ -136,7 +136,11 @@ export function catalogImageName(image: CatalogImage, t: Translate) {
 
 export function catalogHostError(image: CatalogImage, host?: Host) {
   if (image.sha512 && !host?.capabilities.isoSha512) return "iso_sha512_unavailable";
-  if (image.signatureOnHost && !host?.capabilities.isoPublisherSignature) return "iso_signature_unavailable";
+  if (image.signatureOnHost) {
+    const signers = host?.capabilities.isoPublisherSigners;
+    const supportsSigner = signers?.length ? signers.includes(image.signer) : image.family === "alpine";
+    if (!host?.capabilities.isoPublisherSignature || !supportsSigner) return "iso_signature_unavailable";
+  }
 }
 
 function CatalogRow({ image, checked, disabled, update, t }: {

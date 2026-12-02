@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
@@ -100,6 +101,9 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	if result.Capabilities.ISOImport {
 		_, verifierErr := exec.LookPath("gpgv")
 		result.Capabilities.ISOPublisherSignature = verifierErr == nil
+		if result.Capabilities.ISOPublisherSignature {
+			result.Capabilities.ISOPublisherSigners = media.ISOPublisherSigners()
+		}
 	}
 	result.Capabilities.ISODelete = result.Capabilities.ISOImport && result.Capabilities.ISOLibrary
 	result.Capabilities.CatalogVM = result.Capabilities.VMCreate && result.Capabilities.ISOImport

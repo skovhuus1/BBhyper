@@ -193,6 +193,8 @@ Linux Mint tilbyder Cinnamon, MATE, Xfce og Cinnamon Edge, hvor udgiveren tilbyd
 
 Alpine Linux tilbyder Standard, Extended, Virtual og Xen for de stabile serier med aktiv vedligeholdelse. Kataloget viser, hvilke pakkesamlinger der er understøttet, og hvornår hovedpakkernes support slutter. Destinationsværten kontrollerer både SHA-256 og den separate signatur for ISO-filen. Værtsagenten skal kunne køre `gpgv`, som følger med BBHyper-installationen og det normale Debian-pakkesæt. [Alpine-udgivelser](https://www.alpinelinux.org/releases/) [Alpine-verifikation](https://docs.alpinelinux.org/user-handbook/0.1a/Installing/medium.html)
 
+Arch Linux vises med den aktuelle, daterede Live ISO og rullende support. En værtsagent med Arch-nøglen verificerer SHA-256 og den separate ISO-signatur, før mediet bruges. FreeBSD viser netinstallation, Disc 1 og DVD til hver understøttet udgave samt udgavens planlagte slutdato. Management verificerer FreeBSDs signerede SHA-256-manifest. [Arch Linux-udgivelser](https://archlinux.org/download/) [FreeBSD-udgivelser](https://www.freebsd.org/releases/) [FreeBSD-support](https://www.freebsd.org/security/#sup)
+
 Under **Manuel URL** kan du angive én HTTPS-adresse pr. linje og tilføje SHA256 og et filnavn adskilt af mellemrum. Som standard bruges navnet fra adressen. Hver bestilling kan indeholde op til 30 ISO-filer.
 
 Under **Opgaver** vises status, overført størrelse, hastighed og forventet resttid, når downloadkilden oplyser størrelsen. Den færdige fil ligger permanent i værtens ISO-lager og kan vælges under **Opret VM**. Når du angiver en SHA256, kontrollerer værten den før import. Ved URL alene beregner BBHyper filens SHA256 og viser den i opgaven.

@@ -192,6 +192,9 @@ func validImageLifecycle(source definition, expected, image Image) bool {
 		_, err := time.Parse(time.DateOnly, image.EndOfLife)
 		return !image.LTS && err == nil && image.StandardUntil == image.EndOfLife &&
 			(image.SupportScope == "main" || image.SupportScope == "main and community")
+	case "freebsd":
+		_, err := time.Parse(time.DateOnly, image.EndOfLife)
+		return !image.LTS && err == nil && image.StandardUntil == image.EndOfLife && image.SupportScope == ""
 	default:
 		return expected.StandardUntil == image.StandardUntil && expected.EndOfLife == image.EndOfLife
 	}
@@ -245,6 +248,10 @@ func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error)
 	var discovered []Image
 	var err error
 	switch {
+	case source.Family == "archlinux":
+		discovered, err = s.fetchArch(ctx, source)
+	case source.Family == "freebsd":
+		discovered, err = s.fetchFreeBSD(ctx, source)
 	case source.Family == "linuxmint":
 		discovered, err = s.fetchMint(ctx, source)
 	case source.Family == "alpine":

@@ -32,6 +32,7 @@ type Capabilities struct {
 	ISOURL                bool                `json:"isoUrl,omitempty"`
 	ISOSHA512             bool                `json:"isoSha512,omitempty"`
 	ISOPublisherSignature bool                `json:"isoPublisherSignature,omitempty"`
+	ISOPublisherSigners   []string            `json:"isoPublisherSigners,omitempty"`
 	ISODelete             bool                `json:"isoDelete,omitempty"`
 	ISOLibrary            bool                `json:"isoLibrary,omitempty"`
 	ISOShared             bool                `json:"isoShared,omitempty"`
@@ -101,8 +102,9 @@ type Snapshot struct {
 }
 
 var (
-	ErrProtocol = errors.New("invalid BBhyper host inventory")
-	identifier  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	ErrProtocol          = errors.New("invalid BBhyper host inventory")
+	identifier           = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	publisherFingerprint = regexp.MustCompile(`^[0-9A-F]{40}$`)
 )
 
 func ValidID(value string) bool { return identifier.MatchString(value) }
@@ -160,6 +162,16 @@ func (s Snapshot) Validate() error {
 	}
 	if (s.Capabilities.ISOUpload || s.Capabilities.ISOURL || s.Capabilities.ISOSHA512 || s.Capabilities.ISOPublisherSignature) && !s.Capabilities.ISOImport {
 		return ErrProtocol
+	}
+	if len(s.Capabilities.ISOPublisherSigners) > 16 || len(s.Capabilities.ISOPublisherSigners) > 0 && !s.Capabilities.ISOPublisherSignature {
+		return ErrProtocol
+	}
+	signers := make(map[string]bool, len(s.Capabilities.ISOPublisherSigners))
+	for _, signer := range s.Capabilities.ISOPublisherSigners {
+		if !publisherFingerprint.MatchString(signer) || signers[signer] {
+			return ErrProtocol
+		}
+		signers[signer] = true
 	}
 	if s.Capabilities.ISODelete && (!s.Capabilities.ISOLibrary || !s.Capabilities.ISOImport) {
 		return ErrProtocol

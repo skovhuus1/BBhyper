@@ -33,6 +33,7 @@ export interface Host {
     isoUrl?: boolean;
     isoSha512?: boolean;
     isoPublisherSignature?: boolean;
+    isoPublisherSigners?: string[];
     isoDelete?: boolean;
     isoUpload?: boolean;
     catalogVM?: boolean;
@@ -389,7 +390,7 @@ export interface CatalogImage {
   standardUntil: string;
   endOfLife?: string;
   cpuProfile?: string;
-  format?: "dvd" | "netinst" | "live" | "minimal" | "offline" | "gnome-live" | "kde-live" | "xfce-live" | "rescue" |
+  format?: "dvd" | "disc" | "netinst" | "live" | "minimal" | "offline" | "gnome-live" | "kde-live" | "xfce-live" | "rescue" |
     "cinnamon" | "cinnamon-edge" | "mate" | "xfce" | "standard" | "extended" | "virt" | "xen";
   rolling?: boolean;
   supportPage: string;

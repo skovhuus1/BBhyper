@@ -107,25 +107,32 @@ func TestDownloadDoesNotPublishAFileWithoutItsRequiredSignature(t *testing.T) {
 	}
 	image := make([]byte, 20*2048)
 	copy(image[16*2048+1:], "CD001")
-	signedForDifferentISO, err := os.ReadFile("testdata/alpine-virt-3.24.4.sig")
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(image)
 	}))
 	defer server.Close()
-	dir := t.TempDir()
-	request := Request{
-		URL: "https://mirror.example.test/test.iso", SHA256: fmt.Sprintf("%x", sha256.Sum256(image)),
-		Signature: &PublisherSignature{Fingerprint: AlpineISOSigner, OpenPGP: signedForDifferentISO},
-	}
-	_, err = testDownloader(t, dir, server).Download(t.Context(), compute.NewID(), request, func(Progress) error { return nil })
-	if !errors.Is(err, Error{Code: "iso_signature"}) {
-		t.Fatalf("a correct checksum bypassed publisher signature verification: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "test.iso")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("ISO with a mismatched publisher signature was published: %v", err)
+	for _, publisher := range []struct{ file, signer string }{
+		{"alpine-virt-3.24.4.sig", AlpineISOSigner},
+		{"archlinux-2026.12.01.sig", ArchISOSigner},
+	} {
+		t.Run(publisher.file, func(t *testing.T) {
+			signature, err := os.ReadFile(filepath.Join("testdata", publisher.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			request := Request{
+				URL: "https://mirror.example.test/test.iso", SHA256: fmt.Sprintf("%x", sha256.Sum256(image)),
+				Signature: &PublisherSignature{Fingerprint: publisher.signer, OpenPGP: signature},
+			}
+			_, err = testDownloader(t, dir, server).Download(t.Context(), compute.NewID(), request, func(Progress) error { return nil })
+			if !errors.Is(err, Error{Code: "iso_signature"}) {
+				t.Fatalf("a correct checksum bypassed publisher signature verification: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "test.iso")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("ISO with a mismatched publisher signature was published: %v", err)
+			}
+		})
 	}
 }
 

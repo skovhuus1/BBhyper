@@ -52,8 +52,8 @@ jobs:
                   tail -80 /tmp/apt.log
                   exit 1
                 }
-              /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
               bash /build-restore-check-guest.sh /tmp/restore-guest.iso
               BBHYPER_TEST_RESTORE_GUEST=/tmp/restore-guest.iso \
                 /backup-recovery.test -test.v -test.run "^TestNativeRestoreHealthCheck$" -test.timeout 4m
+              /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
             '

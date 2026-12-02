@@ -1,9 +1,12 @@
 package compute
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,7 +71,7 @@ func TestNativeRestoreHealthCheck(t *testing.T) {
 	fail, err := testLocalBackupRestore(ctx, repository, point, workspace, RestoreCheckOptions{
 		Timeout: time.Minute, Application: "/bin/check-app", Arguments: []string{"fail"},
 	})
-	if err == nil || !strings.Contains(err.Error(), "exit status 7") ||
+	if err == nil || !strings.Contains(err.Error(), "exited with status 7") ||
 		!fail.IntegrityVerified || !fail.RestoreTested || fail.ApplicationHealthStatus != "failed" || !fail.CleanupCompleted {
 		t.Fatalf("restore and application outcomes should be independent: %+v, %v", fail, err)
 	}
@@ -96,5 +99,36 @@ func TestNativeRestoreHealthCheck(t *testing.T) {
 	reports, err := repository.RestoreReports(point)
 	if err != nil || len(reports) != 3 || reports[0].ID != corrupt.ID || reports[1].ID != fail.ID || reports[2].ID != pass.ID {
 		t.Fatalf("persisted restore reports: %+v, %v", reports, err)
+	}
+	if compute := os.Getenv("BBHYPER_TEST_BACKUP_COMPUTE"); compute != "" {
+		command := exec.CommandContext(ctx, compute, "backup", "test-results", "--repository", filepath.Join(work, "repository"),
+			"--id", point.Manifest.ID, "--expect-manifest", point.SHA256)
+		data, err := command.CombinedOutput()
+		var listed []backup.RestoreReport
+		if err != nil || json.Unmarshal(data, &listed) != nil || len(listed) != len(reports) || listed[2].ID != pass.ID {
+			t.Fatalf("list restore reports with the CLI: %v: %s", err, data)
+		}
+	}
+
+	empty := t.TempDir()
+	raw := filepath.Join(empty, "empty.raw")
+	if err := os.WriteFile(raw, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(raw, 12<<20); err != nil {
+		t.Fatal(err)
+	}
+	unbootable := recoveryTestPoint(t, empty, raw)
+	other, err := backup.OpenRepository(filepath.Join(empty, "repository"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	checked, err := testLocalBackupRestore(ctx, other, unbootable, workspace, RestoreCheckOptions{Timeout: 3 * time.Second})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("unbootable recovery point did not hit the guest-agent timeout: %+v, %v", checked, err)
+	}
+	if !checked.IntegrityVerified || checked.BootVerified || checked.GuestAgentVerified || checked.RestoreTested || !checked.CleanupCompleted {
+		t.Fatalf("integrity alone was reported as a successful restore: %+v", checked)
 	}
 }

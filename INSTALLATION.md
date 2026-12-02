@@ -563,7 +563,7 @@ sudo "$compute" backup restore-test --repository "$repo" --id "$point_id" \
 sudo "$compute" backup test-results --repository "$repo" --id "$point_id"
 ```
 
-Testgæsten får nyt VM-id, ny MAC-adresse og et privat netværk uden forbindelse til værten eller produktionsnettet. En levende QEMU-proces og et svar fra gæsteagenten bekræfter opstart. `--check-program` er valgfrit. Programmet kører i testgæsten og rapporterer succes med exitkode 0. Resultatet viser backup, integritet, opstart, gæsteagent, applikationskontrol og oprydning særskilt. En mislykket prøve gemmer også sin rapport og returnerer en exitkode forskellig fra 0. Tegn på fejlet applikationskontrol ændrer kun den kontrol, hvis VM-gendannelsen bestod.
+Testgæsten får nyt VM-id, ny MAC-adresse og et privat netværk uden forbindelse til værten eller produktionsnettet. En kørende QEMU-proces og et svar fra gæsteagenten bekræfter opstart. `--check-program` er valgfrit. Programmet kører i testgæsten og rapporterer succes med exitkode 0. Resultatet viser backup, integritet, opstart, gæsteagent, applikationskontrol og oprydning særskilt. En mislykket prøve gemmer også sin rapport og returnerer en exitkode forskellig fra 0. En fejlet applikationskontrol vises særskilt fra en bestået VM-gendannelse.
 
 ## Styr LXC-containere
 

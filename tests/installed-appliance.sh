@@ -666,7 +666,14 @@ if [[ $start == true ]]; then
 
     queue_disk_limits() {
         local operation=$1 expected_revision=$2 read_iops=$3 write_rate=$4
-        request -X POST -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' +            --data-binary "$(printf '{"id":"%s","revision":"%s","diskLimits":{"readIops":%s,"writeBytesPerSecond":%s}}' +                "$operation" "$expected_revision" "$read_iops" "$write_rate")" +            "$origin/api/v1/hosts/$host/vms/$vm/disk-limits" > "$temp/limits-accepted"
+        local payload
+        payload=$(printf '{"id":"%s","revision":"%s","diskLimits":{"readIops":%s,"writeBytesPerSecond":%s}}' "$operation" "$expected_revision" "$read_iops" "$write_rate")
+        local -a arguments=(
+            -X POST -b "$cookiejar"
+            -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json'
+            --data-binary "$payload" "$origin/api/v1/hosts/$host/vms/$vm/disk-limits"
+        )
+        request "${arguments[@]}" > "$temp/limits-accepted"
     }
     limit=$(< /proc/sys/kernel/random/uuid)
     queue_disk_limits "$limit" "$revision" 100 10485760

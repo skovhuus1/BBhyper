@@ -92,6 +92,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_job_conflict":
     case "vm_definition_conflict": return t("Dette VM-id bruges allerede af en anden definition.", "This VM ID already belongs to a different definition.");
     case "host_not_found": return t("Den valgte vært blev ikke fundet.", "The selected host was not found.");
+    case "setup_local_network_required": return t("Åbn panelet fra værten eller det lokale managementnet for at oprette den første administrator.", "Open the panel from the host or its local management network to create the first administrator.");
     case "ssh_access_unsupported": return t("Værten understøtter endnu ikke SSH-styring fra panelet.", "This host does not yet support SSH management from the panel.");
     case "ssh_access_changed": return t("SSH-status blev ændret på værten. Kontrollér den aktuelle status, og prøv igen.", "SSH access changed on the host. Check the current state and retry.");
     case "ssh_access_unavailable": return t("Værten kunne ikke bekræfte SSH-status.", "The host could not confirm the SSH state.");

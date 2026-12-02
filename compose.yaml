@@ -64,12 +64,14 @@ services:
     build:
       context: .
       target: web
+    environment:
+      BBHYPER_LISTEN_ADDRESS: "${BBHYPER_LISTEN_ADDRESS:-127.0.0.1}"
     ports:
       - target: 8443
         published: "${BBHYPER_PORT:-8443}"
         host_ip: "${BBHYPER_LISTEN_ADDRESS:-127.0.0.1}"
         protocol: tcp
-    secrets: [tls_cert, tls_key]
+    secrets: [tls_cert, tls_key, bootstrap_token]
     networks: [control]
     restart: unless-stopped
     depends_on:

@@ -229,6 +229,13 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "setup_complete", "An administrator has already been created.")
 		return
 	}
+	if input.BootstrapToken == "" {
+		input.BootstrapToken = r.Header.Get("X-BBHyper-Setup-Token")
+		if input.BootstrapToken == "" {
+			writeError(w, http.StatusForbidden, "setup_local_network_required", "Create the first administrator from the local management network.")
+			return
+		}
+	}
 	var initialize func(context.Context, pgx.Tx, auth.User) error
 	if local := s.localAgent; local != nil {
 		initialize = func(ctx context.Context, tx pgx.Tx, user auth.User) error {

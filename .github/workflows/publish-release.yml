@@ -63,6 +63,12 @@ jobs:
               -f head_sha="$commit" -f branch="$branch" -f event=push -f status=success -f per_page=1 \
               --jq '.workflow_runs[0].html_url // empty')
             if [[ -z "$url" ]]; then
+              # Recent runs can appear in the workflow list before the SHA filter finds them.
+              url=$(gh run list --workflow "$check.yml" --limit 40 \
+                --json headSha,headBranch,event,conclusion,url | jq -r --arg sha "$commit" --arg branch "$branch" \
+                '[.[] | select(.headSha == $sha and .headBranch == $branch and .event == "push" and .conclusion == "success")][0].url // empty')
+            fi
+            if [[ -z "$url" ]]; then
               echo "Missing a successful $check run for $commit on $branch." >&2
               exit 1
             fi

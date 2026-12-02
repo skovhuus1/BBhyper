@@ -27,12 +27,9 @@ Boot først i en disponibel test-VM med en tom systemdisk. **Install BBHyper** e
 
 Diskvalget viser firmwaretilstand, RAM, CPU-virtualisering, størrelse og registreret lagersignatur. Guiden installerer på én ext4-systemdisk og kræver, at du skriver det nøjagtige enhedsnavn, før den ændrer disken. Guiden gør de øvrige fundne diske skrivebeskyttede under installationen. **Advanced install options** har tekstinstallation, eksperttilstand, automatisk profil og recovery. **BBHyper media status** åbner konsollen på selve mediet.
 
-Ved første opstart åbner BBHypers lokale konsol på den primære skærm. Brug piletasterne og Enter til at vise netkort, ruter, DNS og tjenestestatus eller sende en ping til standardgatewayen. **Local administrator login** eller **Alt+F2** åbner login på terminal 2. Tryk **Alt+F1** for at vende tilbage. Brug den lokale konto fra installationsforløbet til at hente følgende filer med `sudo`.
+Ved første opstart åbner BBHypers lokale konsol på den primære skærm. Brug piletasterne og Enter til at vise netkort, ruter, DNS og tjenestestatus eller sende en ping til standardgatewayen. **Local administrator login** eller **Alt+F2** åbner login på terminal 2. Tryk **Alt+F1** for at vende tilbage. Brug den lokale konto fra installationsforløbet og `sudo` til at hente det offentlige certifikat i `/var/lib/bbhyper/credentials/tls.crt`, når du skal verificere forbindelsen.
 
-- `/var/lib/bbhyper/credentials/tls.crt` bruges til at verificere webpanelets forbindelse.
-- `/var/lib/bbhyper/credentials/bootstrap-token` bruges én gang til at oprette den første webadministrator.
-
-Den lokale vært registreres sammen med den første administrator. Management og agent identificerer hinanden med hver sit TLS-certifikat. Agentens lokale token overføres gennem systemd credentials.
+Åbn webpanelet fra samme private IPv4-subnet som managementadressen, og opret den første administrator med e-mail og adgangskode. BBHyper godkender opsætningen internt og registrerer den lokale vært i samme databasetransaktion. Derefter viser panelet almindeligt login. Management og agent identificerer hinanden med hver sit TLS-certifikat. Agentens lokale token overføres gennem systemd credentials.
 
 Management foretrækker den lokale IPv4-adresse på standardruten. Med én brugbar IPv4-adresse kan konsollen og webpanelet bruge den uden en standardrute. Ved en senere DHCP-tildeling eller ændring af adressen genstarter BBHyper sine managementtjenester på den nye adresse. Konsollen viser HTTPS-linket, når webtjenesten lytter på en aktiv lokal adresse. En lokal administrator kan fastlægge adressen i `/etc/bbhyper/management-address`. Et eksisterende system kan indlæse den valgte adresse med `sudo systemctl restart bbh-init bbh-agent bbh-manager bbh-web`.
 

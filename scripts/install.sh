@@ -126,4 +126,3 @@ if ! $prepare_only; then
 fi
 origin=$(sed -n 's/^BBHYPER_PUBLIC_ORIGIN=//p' "$state/compose.env")
 printf 'BBhyper %s\n' "$origin"
-printf 'Installationstokenet findes i %s\n' "$state/bootstrap-token"

@@ -95,7 +95,7 @@ session, _ = request("/api/v1/session", 200)
 assert session["setupRequired"] and session["user"] is None
 
 account = {"email": "smoke@example.test", "password": secrets.token_urlsafe(27)}
-setup = {**account, "bootstrapToken": (state / "bootstrap-token").read_text(encoding="utf-8").strip()}
+setup = account
 if args.expect_local_node_unavailable:
     rejection, _ = request("/api/v1/setup", 503, body={**setup, "email": "smoke-failure@example.test"})
     assert rejection["code"] == "local_agent_unavailable"

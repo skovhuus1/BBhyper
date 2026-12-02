@@ -71,7 +71,6 @@ function Login({ setup, t, onDone }: { setup: boolean; t: Translate; onDone: () 
     <h1>{setup ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</h1>
     <label>{t("E-mail", "Email")}<input type="email" name="email" required autoComplete="username" /></label>
     <label>{t("Adgangskode", "Password")}<input type="password" name="password" required minLength={setup ? 12 : undefined} autoComplete={setup ? "new-password" : "current-password"} /></label>
-    {setup && <label>{t("Installationstoken", "Setup token")}<input type="password" name="bootstrapToken" required autoComplete="off" /></label>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     <button className="primary" disabled={busy}>{busy ? t("Arbejder…", "Working…") : setup ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</button>
   </form>;

@@ -55,4 +55,5 @@ FROM nginx:1.28-alpine AS web
 COPY --from=frontend-build /src/dist/ /usr/share/nginx/html/
 COPY deployment/nginx/web.conf /etc/nginx/conf.d/default.conf
 COPY deployment/nginx/routes.conf /etc/nginx/bbhyper/routes.conf
+COPY --chmod=0755 deployment/nginx/25-bbh-bootstrap.sh /docker-entrypoint.d/
 EXPOSE 8443

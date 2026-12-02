@@ -28,6 +28,27 @@ management_address() {
     fi
 }
 
+setup_network() {
+    ip -o -4 addr show scope global up | awk -v address="$1" '
+        $3 == "inet" && split($4, cidr, "/") == 2 && cidr[1] == address {
+            split(address, octet, ".")
+            if (octet[1] == 10) minimum = 8
+            else if (octet[1] == 172 && octet[2] >= 16 && octet[2] <= 31) minimum = 12
+            else if (octet[1] == 192 && octet[2] == 168) minimum = 16
+            else exit
+            prefix = cidr[2] < minimum ? minimum : cidr[2]
+            remaining = prefix
+            for (i = 1; i <= 4; i++) {
+                bits = remaining > 8 ? 8 : remaining
+                block = 2^(8-bits)
+                printf "%s%d", i == 1 ? "" : ".", int(octet[i] / block) * block
+                remaining -= bits
+            }
+            printf "/%d 1;\n", prefix
+            exit
+        }'
+}
+
 if [[ ${1:-} == --address ]]; then
     management_address
     exit
@@ -88,6 +109,14 @@ ensure_tls() {
 
 write_once "$credentials/master-key" openssl rand -base64 32
 write_once "$credentials/bootstrap-token" openssl rand -base64 32
+bootstrap_token=$(cat "$credentials/bootstrap-token")
+if [[ ! $bootstrap_token =~ ^[A-Za-z0-9+/=]{32,128}$ ]]; then
+    echo "The installation token in the credential directory is invalid." >&2
+    exit 1
+fi
+printf '1 "%s";\n' "$bootstrap_token" > "$settings/setup-token.conf"
+unset bootstrap_token
+setup_network "$address" > "$settings/setup-network.conf"
 write_once "$agent/agent-id" cat /proc/sys/kernel/random/uuid
 write_once "$agent/token" agent_token
 install -d -m 0700 "$credentials/controller"

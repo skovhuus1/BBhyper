@@ -56,11 +56,18 @@ request "$origin/" | grep -q '<title>BBhyper</title>'
 test "$(request "$origin/api/v1/session" | grep -c '"setupRequired":true')" = 1
 
 password=$(openssl rand -base64 32)
-bootstrap=$(<"$credentials/bootstrap-token")
-printf '{"email":"ci@example.test","password":"%s","bootstrapToken":"%s"}' "$password" "$bootstrap" > "$temp/setup"
-unset password bootstrap
+printf '{"email":"ci@example.test","password":"%s"}' "$password" > "$temp/setup"
+unset password
+test "$(request --no-fail --interface 127.0.0.2 -o "$temp/setup-blocked" -w '%{http_code}' \
+    -H "Origin: $origin" -H 'Content-Type: application/json' -H 'X-Forwarded-For: 127.0.0.1' \
+    -H 'X-BBHyper-Setup-Token: untrusted' --data-binary "@$temp/setup" "$origin/api/v1/setup")" = 403
+grep -q '"code":"setup_local_network_required"' "$temp/setup-blocked"
 request -c "$cookiejar" -H "Origin: $origin" -H 'Content-Type: application/json' --data-binary "@$temp/setup" "$origin/api/v1/setup"
+test "$(request --no-fail -o "$temp/setup-used" -w '%{http_code}' -H "Origin: $origin" \
+    -H 'Content-Type: application/json' --data-binary "@$temp/setup" "$origin/api/v1/setup")" = 409
+grep -q '"code":"setup_complete"' "$temp/setup-used"
 rm -- "$temp/setup"
+echo BBHYPER_FIRST_ADMIN_OK
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/inventory"
 grep -q '"endpoint":"https://127.0.0.1:9450"' "$temp/inventory"
 grep -q '"kind":"host"' "$temp/inventory"

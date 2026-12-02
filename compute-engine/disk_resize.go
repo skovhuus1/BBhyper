@@ -46,7 +46,7 @@ func ResizeSystemDisk(ctx context.Context, d Definition, targetGiB uint64) error
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	if !ValidDiskGiB(targetGiB) || targetGiB <= d.DiskGiB {
+	if !ValidDiskGiB(targetGiB) || targetGiB<<30 <= d.SystemDiskBytes() {
 		return ErrDiskResizeSize
 	}
 	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
@@ -69,7 +69,7 @@ func ResizeSystemDisk(ctx context.Context, d Definition, targetGiB uint64) error
 	path := SystemDiskPath(d.ID)
 	switch state {
 	case "running":
-		err = resizeLiveDisk(ctx, SocketPath(d.ID), path, d.DiskGiB<<30, targetGiB<<30)
+		err = resizeLiveDisk(ctx, SocketPath(d.ID), path, d.SystemDiskBytes(), targetGiB<<30)
 	case "stopped", "failed":
 		// A retry can verify an already completed growth after the guest stops.
 		err = verifyStoppedDiskCapacity(ctx, path, targetGiB<<30)

@@ -275,6 +275,17 @@ func buildGuestISO(t *testing.T, iso string) {
 	if err := os.Mkdir(tree, 0755); err != nil {
 		t.Fatal(err)
 	}
+	buildGuestBoot(t, filepath.Join(tree, "boot.img"))
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	if output, err := exec.CommandContext(ctx, "xorriso", "-as", "mkisofs", "-quiet", "-o", iso, "-b", "boot.img", "-no-emul-boot", "-boot-load-size", "4", tree).CombinedOutput(); err != nil {
+		t.Fatalf("xorriso: %v\n%s", err, output)
+	}
+}
+
+func buildGuestBoot(t *testing.T, image string) {
+	t.Helper()
+	work := t.TempDir()
 	source := filepath.Join(work, "serial-boot.S")
 	if err := os.WriteFile(source, guestBootSource, 0600); err != nil {
 		t.Fatal(err)
@@ -289,8 +300,7 @@ func buildGuestISO(t *testing.T, iso string) {
 		}
 	}
 	run("as", "--32", "-o", object, source)
-	run("objcopy", "-O", "binary", "-j", ".text", object, filepath.Join(tree, "boot.img"))
-	run("xorriso", "-as", "mkisofs", "-quiet", "-o", iso, "-b", "boot.img", "-no-emul-boot", "-boot-load-size", "4", tree)
+	run("objcopy", "-O", "binary", "-j", ".text", object, image)
 }
 
 func awaitGuestSerial(t *testing.T, ctx context.Context, socket string) {

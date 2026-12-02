@@ -166,12 +166,13 @@ UEFI, Secure Boot, EFI-diske og virtuel TPM.
 Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 - Implementering — In development
-- Test — Det lokale diskværktøj konverterer selvstændige diskimages på Debian 13. Importguide, snapshotkæder, VM-konfiguration og kildeplatformenes samlede importforløb afventer.
+- Test — Lokal VM-import fra et selvstændigt diskimage opretter en native VM med valgte CPU-, RAM-, firmware- og netværksindstillinger. En VMDK-testgæst startede via SATA og disken blev udvidet mens den kørte. Webguide, jobkø, snapshotkæder og samlede kildeplatformsforløb afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
 - Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/9)
 - Verifikationsbevis — Værtskonsollen konverterede RAW, QCOW2, VHD, VHDX, VMDK monolithicSparse og VMDK streamOptimized til QCOW2 på Debian 13. QEMU sammenlignede diskindholdet, og kildefilernes SHA-256 var uændret. Disk med backing-fil, snapshot eller forkert format samt et eksisterende destinationsnavn blev afvist.
+- Verifikationsbevis — QEMU med TCG startede en VMDK-import via SATA og modtog bootmarkøren. Gæsten kørte videre mens systemdisken blev udvidet fra 12 MiB til 1 GiB. Efter en simuleret afbrydelse blev den samme disk registreret uden adgang til kilden. En separat prøve med systemd DynamicUser læste det importerede image fra VM’ens private StateDirectory.
 
 **Acceptkriterier**
 

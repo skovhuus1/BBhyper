@@ -89,6 +89,9 @@ func Run(ctx context.Context, d Definition) error {
 		if err := d.Validate(); err != nil {
 			return err
 		}
+		if err := validateImportedDisk(state, d); err != nil {
+			return err
+		}
 		credentials := os.Getenv("CREDENTIALS_DIRECTORY")
 		if credentials == "" {
 			return errors.New("systemd did not supply the Ubuntu installation credential")
@@ -123,12 +126,17 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 			return err
 		}
 	}
+	if err := validateImportedDisk(state, d); err != nil {
+		return err
+	}
 	disk := filepath.Join(state, "disk.qcow2")
 	if err := prepareGuestFirmware(state, d.GuestFirmware); err != nil {
 		return err
 	}
-	if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
-		return err
+	if d.ImportedDisk == (ImportedDisk{}) {
+		if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
+			return err
+		}
 	}
 	socket := filepath.Join(runtime, "qmp.sock")
 	args, err := qemuArguments(d, disk, socket, iso, acceleration)
@@ -184,6 +192,10 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	if d.GuestFirmware.Mode == FirmwareUEFI {
 		machine += ",pflash0=bbh-ovmf-code,pflash1=bbh-ovmf-vars"
 	}
+	diskDevice := "virtio-blk-pci,id=" + systemDiskDevice + ",drive=" + systemDiskNode + ",discard=" + discard
+	if d.DiskBus == DiskBusSATA {
+		diskDevice = "ide-hd,bus=ide.0,id=" + systemDiskDevice + ",drive=" + systemDiskNode
+	}
 	args := []string{
 		"-name", "guest=" + d.ID, "-uuid", d.ID, "-no-user-config",
 		"-machine", machine, "-accel", acceleration,
@@ -196,7 +208,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-device", "qemu-xhci,id=consoleusb",
 		"-device", "usb-kbd,bus=consoleusb.0",
 		"-device", "usb-tablet,bus=consoleusb.0",
-		"-blockdev", diskJSON, "-device", "virtio-blk-pci,id=" + systemDiskDevice + ",drive=" + systemDiskNode + ",discard=" + discard + ",bootindex=" + diskIndex,
+		"-blockdev", diskJSON, "-device", diskDevice + ",bootindex=" + diskIndex,
 	}
 	if d.GuestFirmware.Mode == FirmwareUEFI {
 		code, _ := d.GuestFirmware.ovmf()

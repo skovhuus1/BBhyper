@@ -127,17 +127,6 @@ func ConvertDisk(ctx context.Context, sourcePath, sourceFormat, targetPath strin
 	return DiskConversion{SourceFormat: sourceFormat, Format: "qcow2", VirtualBytes: output.VirtualSize}, nil
 }
 
-func diskImportDriver(format string) (string, error) {
-	switch format {
-	case "raw", "qcow2", "vhdx", "vmdk":
-		return format, nil
-	case "vhd":
-		return "vpc", nil
-	default:
-		return "", errors.New("choose raw, qcow2, vhd, vhdx or vmdk")
-	}
-}
-
 func inspectImportDisk(ctx context.Context, files []*os.File, driver, path string) (diskImage, error) {
 	data, err := runDiskImport(ctx, files, "info", "--output=json", "-f", driver, path)
 	if err != nil {

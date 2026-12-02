@@ -47,6 +47,8 @@ type Definition struct {
 	DiskLimits           DiskLimits    `json:"diskLimits,omitzero"`
 	LastDiskLimitsID     string        `json:"lastDiskLimitsId,omitempty"`
 	GuestFirmware        GuestFirmware `json:"guestFirmware,omitzero"`
+	DiskBus              string        `json:"diskBus,omitempty"`
+	ImportedDisk         ImportedDisk  `json:"importedDisk,omitzero"`
 }
 
 type ISOAttachment struct {
@@ -104,6 +106,16 @@ func (d Definition) Validate() error {
 	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
 		return errors.New("invalid VM firmware configuration")
 	}
+	if d.DiskBus != "" && d.DiskBus != DiskBusVirtIO && d.DiskBus != DiskBusSATA {
+		return errors.New("invalid VM disk controller")
+	}
+	if d.ImportedDisk != (ImportedDisk{}) {
+		minimum := d.ImportedDisk.sizeGiB()
+		if !d.ImportedDisk.valid() || d.UbuntuAutoinstall || d.DiskGiB < minimum ||
+			(d.LastDiskResizeID == "" && d.DiskGiB != minimum) {
+			return errors.New("invalid imported system disk")
+		}
+	}
 	if d.NetworkVLAN > network.MaxVLAN ||
 		(d.NetworkGeneration != "" && (d.NetworkVLAN == 0 || !network.ValidRevision(d.NetworkGeneration))) {
 		return errors.New("invalid VM network VLAN")
@@ -128,6 +140,13 @@ func (d Definition) Validate() error {
 		return errors.New("invalid VM disk I/O limits")
 	}
 	return nil
+}
+
+func (d Definition) SystemDiskBytes() uint64 {
+	if d.ImportedDisk.VirtualBytes != 0 && d.LastDiskResizeID == "" {
+		return d.ImportedDisk.VirtualBytes
+	}
+	return d.DiskGiB << 30
 }
 
 // Revision identifies the full definition, including mutations by older paths such as ISO ejection.

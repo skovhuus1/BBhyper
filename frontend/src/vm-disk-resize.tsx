@@ -55,8 +55,8 @@ export function VMDiskResize({ vm, csrf, t, onQueued }: {
 
   return <form className="installation-confirmation" onSubmit={submit}>
     <label>{t("Ny størrelse (GiB)", "New size (GiB)")}<input name="diskGiB" type="number" step={1} required
-      min={base.diskGiB + 1} max={2 ** 33 - 1} disabled={busy || Boolean(repeat)} /></label>
-    <p>{t("Nuværende størrelse", "Current size")} {base.diskGiB} GiB. {t("Udvid derefter partitionen og filsystemet i gæsten, når det er nødvendigt.",
+      min={Math.floor(base.diskGiB) + 1} max={2 ** 33 - 1} disabled={busy || Boolean(repeat)} /></label>
+    <p>{t("Nuværende størrelse", "Current size")} {base.diskGiB.toLocaleString(t("da-DK", "en-GB"), {maximumFractionDigits: 3})} GiB. {t("Udvid derefter partitionen og filsystemet i gæsten, når det er nødvendigt.",
       "Extend the partition and file system inside the guest afterward when needed.")}</p>
     {(obsolete || !available) && !repeat && <p className="error" role="alert">{t("Genåbn handlingen fra en aktuel, kørende VM.", "Reopen the action from a current, running VM.")}</p>}
     {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}

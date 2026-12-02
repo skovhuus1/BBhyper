@@ -1,0 +1,218 @@
+package compute
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/network-engine"
+)
+
+func ImportLocalVM(ctx context.Context, vm Definition, source, format string) (Definition, error) {
+	if os.Geteuid() != 0 {
+		return Definition{}, errors.New("import a VM from the root console on the destination host")
+	}
+	if vm.NetworkVLAN != 0 {
+		group, err := network.Group(network.GroupsDir, vm.NetworkVLAN)
+		if err != nil {
+			return Definition{}, err
+		}
+		vm.NetworkGeneration = group.Generation
+	}
+	return importLocalVM(ctx, vm, source, format, DefinitionsDir, "/var/lib", network.GroupsDir)
+}
+
+func importLocalVM(ctx context.Context, vm Definition, source, format, definitions, state, groups string) (Definition, error) {
+	vm.Name = strings.TrimSpace(vm.Name)
+	if vm.GuestFirmware.Mode == FirmwareBIOS {
+		vm.GuestFirmware.Mode = ""
+	}
+	vm.DiskGiB = 1 // The final size is set after inspecting the converted image.
+	if !filepath.IsAbs(source) || vm.AttachedISO() != (ISOAttachment{}) ||
+		vm.ImportedDisk != (ImportedDisk{}) || vm.UbuntuAutoinstall {
+		return Definition{}, errors.New("provide a standalone disk and a new VM definition")
+	}
+	if err := vm.Validate(); err != nil {
+		return Definition{}, err
+	}
+	if _, err := diskImportDriver(format); err != nil {
+		return Definition{}, err
+	}
+	encoded, err := json.Marshal(struct {
+		VM             Definition
+		Source, Format string
+	}{vm, filepath.Clean(source), format})
+	if err != nil {
+		return Definition{}, err
+	}
+	request := fmt.Sprintf("%x", sha256.Sum256(encoded))
+	private := filepath.Join(state, "private")
+	if err := os.Mkdir(private, 0700); err == nil {
+		if err := SyncDefinitions(state); err != nil {
+			return Definition{}, err
+		}
+	} else if !errors.Is(err, os.ErrExist) {
+		return Definition{}, err
+	}
+	if err := requirePrivateImportDirectory(private); err != nil {
+		return Definition{}, err
+	}
+	var result Definition
+	err = WithDefinitionLock(ctx, private, true, func() error {
+		stage := filepath.Join(private, ".bbhyper-import-"+vm.ID)
+		guest := filepath.Join(private, "bbhyper-guest-"+vm.ID)
+		if err := WithDefinitionLock(ctx, definitions, true, func() error {
+			var err error
+			result, err = existingDiskImport(definitions, state, vm.ID, request)
+			return err
+		}); err != nil || result.ID != "" {
+			return err
+		}
+		layout, err := InspectVMState(state, vm.ID)
+		if err != nil {
+			return err
+		}
+		prepared := guest
+		if !layout.Directory {
+			prepared = stage
+			if err := stageImportedDisk(ctx, vm, source, format, request, stage); err != nil {
+				return err
+			}
+			defer os.RemoveAll(stage)
+		}
+		publish := func() error {
+			return WithDefinitionLock(ctx, definitions, true, func() error {
+				current, err := existingDiskImport(definitions, state, vm.ID, request)
+				if err != nil || current.ID != "" {
+					result = current
+					return err
+				}
+				machine, err := readImportedDiskReceipt(prepared, vm.ID, request)
+				if err != nil {
+					return err
+				}
+				if prepared == stage {
+					currentState, err := InspectVMState(state, vm.ID)
+					if err != nil {
+						return err
+					}
+					if currentState.Directory {
+						return ErrVMStateLayout
+					}
+					if err := unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, guest, unix.RENAME_NOREPLACE); err != nil {
+						return err
+					}
+				}
+				if err := SyncDefinitions(private); err != nil {
+					return err
+				}
+				if err := Save(definitions, machine); err != nil {
+					return err
+				}
+				result = machine
+				return nil
+			})
+		}
+		if vm.NetworkVLAN == 0 {
+			return publish()
+		}
+		return network.WithGroupLock(ctx, groups, func() error {
+			if err := network.CheckVMGroup(groups, vm.NetworkVLAN, vm.NetworkGeneration); err != nil {
+				return err
+			}
+			return publish()
+		})
+	})
+	return result, err
+}
+
+func existingDiskImport(definitions, state, id, request string) (Definition, error) {
+	retired, err := DefinitionRetired(definitions, id)
+	if err != nil {
+		return Definition{}, err
+	}
+	if retired {
+		return Definition{}, ErrVMRetired
+	}
+	existing, err := Load(definitions, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return Definition{}, nil
+	}
+	if err != nil {
+		return Definition{}, err
+	}
+	if existing.ImportedDisk.Request != request {
+		return Definition{}, errors.New("the VM identifier belongs to another operation")
+	}
+	layout, err := InspectVMState(state, id)
+	if err != nil {
+		return Definition{}, err
+	}
+	if !layout.Disk {
+		return Definition{}, errors.New("the imported system disk is missing")
+	}
+	if err := validateImportedDisk(filepath.Join(state, "private", "bbhyper-guest-"+id), existing); err != nil {
+		return Definition{}, err
+	}
+	return existing, SyncDefinitions(definitions)
+}
+
+func stageImportedDisk(ctx context.Context, vm Definition, source, format, request, stage string) (err error) {
+	if err := requirePrivateImportDirectory(stage); err == nil {
+		// The import lock excludes any live writer of this operation's staging directory.
+		if err := os.RemoveAll(stage); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Mkdir(stage, 0700); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(stage)
+		}
+	}()
+	if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
+		return err
+	}
+	disk, err := ConvertDisk(ctx, source, format, filepath.Join(stage, "disk.qcow2"))
+	if err != nil {
+		return err
+	}
+	vm.ImportedDisk = ImportedDisk{Request: request, SourceFormat: disk.SourceFormat, VirtualBytes: disk.VirtualBytes}
+	vm.DiskGiB = vm.ImportedDisk.sizeGiB()
+	if err := vm.Validate(); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(filepath.Join(stage, importReceipt), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if err := json.NewEncoder(file).Encode(vm); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	return SyncDefinitions(stage)
+}
+
+func requirePrivateImportDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return ErrVMStateLayout
+	}
+	return nil
+}

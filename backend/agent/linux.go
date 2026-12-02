@@ -237,7 +237,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		}
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
-			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
+			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
 			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard,
 			ISO: machine.ISO, ExternalISO: machine.ExternalISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
 			InstallationFinished:  machine.FinishedInstallation != (compute.ISOAttachment{}),

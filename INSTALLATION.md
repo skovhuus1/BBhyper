@@ -407,6 +407,19 @@ Eksportér en disk fra den stoppede kildemaskine. På BBHyper-værten skal der v
 
 Debian 13-værten skal have `qemu-utils` og `bubblewrap`. Den lokale destinationsmappe skal ligge på et filsystem med understøttelse af unavngivne midlertidige filer (`O_TMPFILE`), eksempelvis ext4. Konvertering understøtter selvstændige diske. Eksportér snapshotkæder eller opdelte VMDK-diske som ét uafhængigt diskimage på kildesiden. Kommandoen udfører diskforberedelse og efterlader den eksporterede kildefil uændret. [QEMU-diskkonvertering](https://www.qemu.org/docs/master/tools/qemu-img.html) [Debians Bubblewrap-manual](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html)
 
+### Opret en VM fra en eksisterende virtuel disk
+
+Kør importen som root på destinationsværten med et selvstændigt, læsbart RAW-, QCOW2-, VHD-, VHDX- eller VMDK-image. BBHyper konverterer disken, registrerer dens præcise størrelse og opretter VM’en i stoppet tilstand. Importen bruger som standard SATA. Vælg `--disk-bus virtio`, når gæsten allerede har den driver den skal bruge til opstart.
+
+```bash
+vm_id=$(cat /proc/sys/kernel/random/uuid)
+/usr/lib/bbhyper/bbhyper-compute import-vm --id "$vm_id" \
+  --name "Importeret server" --source /srv/exports/server.vmdk --format vmdk \
+  --vcpus 4 --ram 8192 --firmware uefi
+```
+
+Gem VM-id’et. Ved en afbrudt import skal du gentage samme kommando med samme id og indstillinger. Når VM’en vises i **Inventar**, kan du starte den og åbne dens konsol. Brug `--network-vlan` til at vælge en eksisterende lokal portgruppe. Standardvalget er frakoblet netværk. Vælg `--secure-boot` med UEFI eller `--tpm2`, hvis gæsten kræver det. Importen opretter ny EFI- og TPM-tilstand til destinationen.
+
 ### Udvid en systemdisk
 
 Åbn en kørende VM i **Inventar** som lager- eller superadministrator. Vælg **Udvid systemdisk**, og angiv den nye samlede størrelse i GiB. Handlingen gælder en lokal, skrivbar QCOW2-systemdisk med et selvstændigt diskimage. I **Opgaver** vises den bekræftede størrelse. Udvid partitionen og filsystemet inde i gæsten, når det er nødvendigt.

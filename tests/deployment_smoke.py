@@ -127,6 +127,15 @@ if args.expect_local_node:
     configured_sources = {source["id"]: source for source in
                           json.loads(Path("backend/catalog/sources.json").read_text(encoding="utf-8"))}
     assert sorted(source["id"] for source in os_catalog["sources"]) == sorted(configured_sources)
+    assert {offer["product"] for offer in os_catalog["windows"]} == {
+        "Windows 10", "Windows 11", "Windows Server 2022", "Windows Server 2025"
+    }
+    for offer in os_catalog["windows"]:
+        assert offer["downloadPage"].startswith("https://www.microsoft.com/")
+        if offer["id"]:
+            assert re.fullmatch(r"[a-f0-9]{64}", offer["id"]) and offer["languages"]
+            if not offer.get("evaluation"):
+                assert all(re.fullmatch(r"[a-f0-9]{64}", language["sha256"]) for language in offer["languages"])
     for image in os_catalog["images"]:
         assert image["architecture"] == "amd64" and re.fullmatch(r"[a-f0-9]{64}", image["sha256"])
         configured = configured_sources[image["sourceId"]]

@@ -34,7 +34,7 @@ export function MediaImports(props: MediaProps) {
         <button type="button" className="filter" aria-pressed={view === "library"} onClick={() => setView("library")}>{t("ISO-bibliotek", "ISO library")}</button>
       </div>
     </header>
-    {canImport && view === "catalog" && <CatalogImports {...imports} />}
+    {canImport && view === "catalog" && <CatalogImports {...imports} onUpload={() => setView("upload")} />}
     {canImport && view === "url" && <URLImports {...imports} />}
     {canImport && view === "upload" && <UploadImports {...imports} />}
     {(!canImport || view === "library") && <LibraryMedia {...props} hosts={props.hosts.filter(host => host.capabilities.isoLibrary)} />}

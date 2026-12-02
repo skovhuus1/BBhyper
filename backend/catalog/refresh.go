@@ -61,10 +61,11 @@ type SourceStatus struct {
 type Snapshot struct {
 	Sources []SourceStatus `json:"sources"`
 	Images  []Image        `json:"images"`
+	Windows []WindowsOffer `json:"windows"`
 }
 
 func (s *Service) List(ctx context.Context) (Snapshot, error) {
-	result := Snapshot{Sources: []SourceStatus{}, Images: []Image{}}
+	result := Snapshot{Sources: []SourceStatus{}, Images: []Image{}, Windows: []WindowsOffer{}}
 	rows, err := s.db.Query(ctx, "SELECT id,verified_at FROM os_catalog_sources")
 	if err != nil {
 		return Snapshot{}, err
@@ -97,12 +98,26 @@ func (s *Service) List(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	windows := make(map[string]WindowsOffer)
 	for _, image := range images {
+		if offer, ok := s.trustedWindows(image); ok {
+			windows[image.SourceID] = offer
+			continue
+		}
 		if s.trusted(image) && !catalogDateReached(image.EndOfLife, now) &&
 			(image.Family != "fedora" || !catalogDateReached(image.StandardUntil, now)) &&
 			(image.Family != "linuxmint" || image.StandardUntil == "" || now.UTC().Format("2006-01") <= image.StandardUntil) {
 			image.Signature = nil
 			result.Images = append(result.Images, image)
+		}
+	}
+	for _, source := range s.definitions {
+		if source.Family == "windows" {
+			offer, found := windows[source.ID]
+			if !found {
+				offer = windowsOffer(source)
+			}
+			result.Windows = append(result.Windows, offer)
 		}
 	}
 	slices.SortFunc(result.Images, func(a, b Image) int {
@@ -149,7 +164,7 @@ func scanImage(row pgx.CollectableRow) (Image, error) {
 }
 
 func (s *Service) trusted(image Image) bool {
-	if !media.ValidChecksum(image.SHA256) || image.ID != image.catalogID() {
+	if image.Windows != nil || image.Family == "windows" || !media.ValidChecksum(image.SHA256) || image.ID != image.catalogID() {
 		return false
 	}
 	for _, source := range s.definitions {
@@ -245,6 +260,9 @@ func (s *Service) refresh(ctx context.Context, source definition) error {
 }
 
 func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error) {
+	if source.Family == "windows" {
+		return s.fetchWindows(ctx, source)
+	}
 	var discovered []Image
 	var err error
 	switch {

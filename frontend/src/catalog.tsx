@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { WindowsMedia } from "./windows-media";
 
 type Selection = { id: string; imageId: string };
 
-export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
+export function CatalogImports({ hosts, initialHost, csrf, t, onQueued, onUpload }: {
   hosts: Host[];
   initialHost: string;
   csrf?: string;
   t: Translate;
   onQueued: (id: string) => void;
+  onUpload: () => void;
 }) {
   const [data, setData] = useState<CatalogSnapshot | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -18,6 +20,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [windows, setWindows] = useState(false);
   const pending = useRef<{ host: string; items: Selection[]; mibPerSecond?: number } | null>(null);
   const inFlight = useRef(false);
   const hostID = hosts.some(host => host.id === hostChoice) ? hostChoice : hosts[0]?.id ?? "";
@@ -81,12 +84,19 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
   const disabled = saving || pending.current !== null;
   const lastGood = data?.sources.filter(source => source.verifiedAt).length ?? 0;
   return <section className="surface" aria-labelledby="os-catalog-title">
-    <header className="section-heading"><h2 id="os-catalog-title">{t("Vælg installationsmedier", "Choose installation media")}</h2></header>
+    <header className="section-heading">
+      <h2 id="os-catalog-title">{t("Vælg installationsmedier", "Choose installation media")}</h2>
+      {data?.windows?.length ? <div className="vm-heading-actions" aria-label={t("Katalogkilde", "Catalog source")}>
+        <button type="button" className="filter" disabled={saving} aria-pressed={!windows} onClick={() => setWindows(false)}>{t("Direkte download", "Direct download")}</button>
+        <button type="button" className="filter" disabled={saving} aria-pressed={windows} onClick={() => setWindows(true)}>Microsoft Windows</button>
+      </div> : null}
+    </header>
     {sourceError !== null && <p className="error" role="alert">{errorText(sourceError,t)}</p>}
     {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
     {data && lastGood > 0 && data.sources.some(source => source.stale) &&
       <p className="empty">{t("Nogle kilder afventer en opdatering. Tidligere fundne udgaver kan stadig vælges.", "Some sources are awaiting refresh. Previously listed releases can still be selected.")}</p>}
-    <form onSubmit={submit}>
+    {windows ? <WindowsMedia offers={data?.windows ?? []} hosts={hosts} initialHost={hostID} csrf={csrf} t={t}
+      onQueued={onQueued} onUpload={onUpload} /> : <form onSubmit={submit}>
       <fieldset className="fields vm-fields" disabled={disabled}>
         <label>{t("Destinationsvært", "Destination host")}<select name="host" required value={hostID} onChange={event => setHostChoice(event.target.value)}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
@@ -118,7 +128,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
         </button>
         <small>{t("Gemmes permanent på den valgte vært.", "Saved permanently on the selected host.")}</small>
       </div>
-    </form>
+    </form>}
   </section>;
 }
 

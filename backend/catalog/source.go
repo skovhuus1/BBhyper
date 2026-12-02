@@ -80,6 +80,7 @@ type Image struct {
 	Format          string                    `json:"format,omitempty"`
 	Rolling         bool                      `json:"rolling,omitempty"`
 	Resources       Resources                 `json:"resources"`
+	Windows         *WindowsOffer             `json:"windows,omitempty"`
 }
 
 const (
@@ -109,6 +110,11 @@ func sourceDefinitions() ([]definition, error) {
 		}
 		seen[source.ID] = true
 		switch source.Family {
+		case "windows":
+			if err := validateWindowsSource(source); err != nil {
+				return nil, err
+			}
+			continue
 		case "archlinux":
 			if err := validateArchSource(source); err != nil {
 				return nil, err

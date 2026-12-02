@@ -265,6 +265,35 @@ func catalogISO(id string, image catalog.Image, rate int64, temporary bool) jobs
 	}
 }
 
+func (s *Server) submitWindowsISO(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "media.import")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID string `json:"id"`
+		catalog.WindowsSelection
+	}
+	if !decodeBody(w, r, &input, 8192) {
+		return
+	}
+	offer, request, err := s.osCatalog.PrepareWindows(r.Context(), input.WindowsSelection)
+	if errors.Is(err, catalog.ErrImageNotFound) {
+		writeError(w, http.StatusNotFound, "windows_offer_missing", "The Microsoft media selection was not found.")
+		return
+	}
+	if err != nil {
+		s.replyISOJobs(w, nil, err)
+		return
+	}
+	item := jobs.ISOInput{
+		ID: input.ID, Request: request,
+		Catalog: &jobs.CatalogOrigin{ID: offer.ID, Product: offer.Product, Version: offer.Version, Microsoft: true},
+	}
+	response, err := s.jobs.SubmitISOs(r.Context(), user, r.PathValue("id"), []jobs.ISOInput{item})
+	s.replyISOJobs(w, response, err)
+}
+
 func (s *Server) replyISOJobs(w http.ResponseWriter, data []jobs.Job, err error) {
 	var invalid media.Error
 	switch {
@@ -291,6 +320,10 @@ func replyISOInputError(w http.ResponseWriter, err media.Error) {
 		writeError(w, http.StatusConflict, err.Code, "The host does not support SHA-512 ISO verification.")
 	case "iso_signature_unavailable":
 		writeError(w, http.StatusConflict, err.Code, "The host does not support publisher signature verification.")
+	case "windows_download_link", "windows_download_language":
+		writeError(w, http.StatusBadRequest, err.Code, "Check the selected edition, language and official Microsoft ISO link.")
+	case "windows_download_unavailable":
+		writeError(w, http.StatusBadGateway, err.Code, "The official Microsoft ISO link is temporarily unavailable.")
 	case "invalid_iso_auth":
 		writeError(w, http.StatusBadRequest, err.Code, "Check the ISO source credentials.")
 	default:

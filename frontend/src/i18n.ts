@@ -202,6 +202,10 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_url_unavailable": return t("Den valgte vært understøtter ikke denne URL-import.", "The selected host does not support this URL import.");
     case "iso_sha512_unavailable": return t("Vælg en vært med SHA-512-verifikation eller opdatér den valgte vært.", "Choose a host with SHA-512 verification or update the selected host.");
     case "iso_signature_unavailable": return t("Vælg en vært, der kan verificere denne udgivers ISO-signatur, eller opdatér den valgte vært.", "Choose a host that can verify this publisher’s ISO signature or update the selected host.");
+    case "windows_offer_missing": return t("Microsoft-udgaven er skiftet. Vælg den igen i kataloget.", "The Microsoft release changed. Select it again in the catalog.");
+    case "windows_download_link": return t("Indsæt ISO-linket fra Microsoft for den valgte version og det valgte sprog.", "Paste the Microsoft ISO link for the selected release and language.");
+    case "windows_download_language": return t("Vælg et sprog, som Microsoft tilbyder for denne udgave.", "Choose a language Microsoft offers for this release.");
+    case "windows_download_unavailable": return t("Microsofts ISO-link er midlertidigt utilgængeligt.", "The Microsoft ISO link is temporarily unavailable.");
     case "iso_delete_confirmation": return t("Bekræft sletningen af de markerede ISO-filer.", "Confirm deletion of the selected ISO files.");
     case "iso_delete_in_use": return t("En VM eller en aktiv opgave bruger ISO’en eller kan referere til den.", "A VM or an active job uses or may reference this ISO.");
     case "iso_delete_reference_unknown": return t("Værten kunne ikke kontrollere alle VM’ernes ISO-referencer. Filen er bevaret.", "The host could not check every VM ISO reference. The file was kept.");

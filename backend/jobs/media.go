@@ -33,6 +33,7 @@ type CatalogOrigin struct {
 	Version         string `json:"version"`
 	Signer          string `json:"signer"`
 	SignatureOnHost bool   `json:"signatureOnHost,omitempty"`
+	Microsoft       bool   `json:"microsoft,omitempty"`
 }
 
 type ISOPublicRequest struct {
@@ -53,7 +54,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 	items = slices.Clone(items)
 	slices.SortFunc(items, func(a, b ISOInput) int { return strings.Compare(a.ID, b.ID) })
 	names := make(map[string]bool, len(items))
-	authenticated, requiresSHA512 := false, false
+	requiresURLImport, requiresSHA512 := false, false
 	var signers []string
 	for i := range items {
 		item := &items[i]
@@ -71,7 +72,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 			return nil, ErrInvalid
 		}
 		names[request.Name] = true
-		authenticated = authenticated || request.Auth != nil
+		requiresURLImport = requiresURLImport || request.Auth != nil || item.Catalog != nil && item.Catalog.Microsoft
 		requiresSHA512 = requiresSHA512 || request.SHA512 != ""
 		if signer := request.Signature.ExpectedSigner(); signer != "" && !slices.Contains(signers, signer) {
 			signers = append(signers, signer)
@@ -83,7 +84,7 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
 			return err
 		}
-		if authenticated {
+		if requiresURLImport {
 			if err := requireISOURL(ctx, tx, actor.OrganizationID, host, false); err != nil {
 				return err
 			}

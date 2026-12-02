@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- OS-kataloget tilbyder Microsofts Windows 10-, Windows 11- og Windows Server 2022/2025-medier med direkte hentning på destinationsværten, når brugeren har valgt udgave og fået ISO-linket hos Microsoft. Kataloget henter sprog og offentliggjorte SHA-256-værdier, og lokale ISO-filer kan uploades fra samme arbejdsgang.
 - OS-kataloget finder den aktuelle Arch Linux Live ISO og understøttede FreeBSD-udgaver med netinstallation, Disc 1 og DVD. Management verificerer FreeBSDs checksum-manifester, og værtsagenten verificerer Arch-signaturen på selve ISO-filen.
 - OS-kataloget finder de aktuelle, understøttede serier af Linux Mint, Linux Mint Debian Edition og Alpine Linux. Værten verificerer Alpines separate OpenPGP-signatur på selve ISO-filen før import, genbrug og VM-oprettelse.
 - OS-kataloget finder CentOS Stream 9 og 10, openSUSE Leap 16.0 og 16.1 samt Tumbleweed med live- og redningsmedier. Værtsagenten verificerer den signerede SHA-512 og filens SHA-256, før et Leap-medie kan genbruges eller tilsluttes en VM.

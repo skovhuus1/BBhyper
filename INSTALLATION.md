@@ -195,6 +195,16 @@ Alpine Linux tilbyder Standard, Extended, Virtual og Xen for de stabile serier m
 
 Arch Linux vises med den aktuelle, daterede Live ISO og rullende support. En værtsagent med Arch-nøglen verificerer SHA-256 og den separate ISO-signatur, før mediet bruges. FreeBSD viser netinstallation, Disc 1 og DVD til hver understøttet udgave samt udgavens planlagte slutdato. Management verificerer FreeBSDs signerede SHA-256-manifest. [Arch Linux-udgivelser](https://archlinux.org/download/) [FreeBSD-udgivelser](https://www.freebsd.org/releases/) [FreeBSD-support](https://www.freebsd.org/security/#sup)
 
+#### Windows-installationsmedier
+
+1. Åbn **Installationsmedier**, vælg **OS-katalog** og derefter **Microsoft Windows**.
+2. Vælg Windows-udgave og destinationsvært. Åbn downloadforløbet hos Microsoft. Vælg samme sprog hos Microsoft og i BBHyper, kopiér linket til 64-bit-ISO’en, og indsæt det i kataloget.
+3. Vælg **Hent ISO til værten**. Når opgaven er gennemført, ligger ISO’en i værtens bibliotek. Brug **Upload en ISO-fil**, hvis du allerede har mediet, har hentet det via en licensportal eller har et link, som kun virker i din browser.
+
+Windows 10- og 11-links fra Microsoft gælder i 24 timer. BBHyper kontrollerer de downloadede bytes mod Microsofts SHA-256 for det valgte sprog. Standardopdateringer til Windows 10 22H2 sluttede den 14. oktober 2025. Installation af Windows 11 i en BBHyper-VM afventer gæste-UEFI med Secure Boot-understøttelse og TPM 2.0. [Windows 10-download](https://www.microsoft.com/en-us/software-download/windows10ISO) [Windows 11-download](https://www.microsoft.com/en-us/software-download/windows11) [Windows 11-krav](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements)
+
+Windows Server 2022 og 2025 vises som 180-dages evalueringer. Registrér evalueringen hos Microsoft, og kopiér ISO-linket fra downloadsiden. BBHyper kontrollerer linket mod Microsofts officielle link til det valgte sprog og beregner filens SHA-256 efter hentning. [Windows Server 2022-evaluering](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-server-2022) [Windows Server 2025-evaluering](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-server-2025)
+
 Under **Manuel URL** kan du angive én HTTPS-adresse pr. linje og tilføje SHA256 og et filnavn adskilt af mellemrum. Som standard bruges navnet fra adressen. Hver bestilling kan indeholde op til 30 ISO-filer.
 
 Under **Opgaver** vises status, overført størrelse, hastighed og forventet resttid, når downloadkilden oplyser størrelsen. Den færdige fil ligger permanent i værtens ISO-lager og kan vælges under **Opret VM**. Når du angiver en SHA256, kontrollerer værten den før import. Ved URL alene beregner BBHyper filens SHA256 og viser den i opgaven.

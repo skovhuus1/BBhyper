@@ -151,8 +151,21 @@ func sourceClient(approved bool) *http.Client {
 			if approved && httpsOrigin(target) != httpsOrigin(prior[0].URL) {
 				return Error{Code: "iso_source_redirect"}
 			}
+			if IsMicrosoftDownloadHost(prior[0].URL.Host) && !IsMicrosoftDownloadHost(target.Host) {
+				return Error{Code: "iso_source_redirect"}
+			}
 			return nil
 		},
+	}
+}
+
+func IsMicrosoftDownloadHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "software.download.prss.microsoft.com", "software-static.download.prss.microsoft.com", "software-download.microsoft.com",
+		"software.download.microsoft.com", "download.microsoft.com":
+		return true
+	default:
+		return false
 	}
 }
 

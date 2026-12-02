@@ -230,5 +230,38 @@
     "base": "https://download.freebsd.org/releases/amd64/amd64/ISO-IMAGES/",
     "fingerprint": "82563B84D0620EDC0DFB86413897F2E22E65AD3F",
     "supportPage": "https://www.freebsd.org/security/#sup"
+  },
+  {
+    "id": "windows-10",
+    "family": "windows",
+    "series": "10",
+    "index": "https://www.microsoft.com/en-us/software-download/windows10ISO",
+    "endOfLife": "2025-10-14",
+    "supportPage": "https://learn.microsoft.com/en-us/lifecycle/products/windows-10-home-and-pro"
+  },
+  {
+    "id": "windows-11",
+    "family": "windows",
+    "series": "11",
+    "index": "https://www.microsoft.com/en-us/software-download/windows11",
+    "supportPage": "https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information"
+  },
+  {
+    "id": "windows-server-2022",
+    "family": "windows",
+    "series": "server-2022",
+    "index": "https://www.microsoft.com/en-us/evalcenter/download-windows-server-2022",
+    "standardUntil": "2026-10-13",
+    "endOfLife": "2031-10-14",
+    "supportPage": "https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2022"
+  },
+  {
+    "id": "windows-server-2025",
+    "family": "windows",
+    "series": "server-2025",
+    "index": "https://www.microsoft.com/en-us/evalcenter/download-windows-server-2025",
+    "standardUntil": "2029-11-13",
+    "endOfLife": "2034-11-14",
+    "supportPage": "https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2025"
   }
 ]

@@ -64,6 +64,8 @@ Det manuelle workflow **Udgiv signeret BBHyper** forbinder SemVer-tagget med den
 
 ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-kataloget eller indsætte offentlige HTTPS-adresser. Kataloget kontrollerer signerede checksums fra Ubuntu, Debian, Fedora, AlmaLinux, Rocky Linux, openSUSE, Linux Mint og FreeBSD. For CentOS Stream henter kataloget SHA-256 fra CentOS’ officielle HTTPS-kilde og viser kontrolmetoden. Alpine Linux og Arch Linux leverer separate signaturer, som destinationsværten verificerer på selve ISO-filen. Ved katalogvalg i VM-guiden henter eller genbruger værten den verificerede fil og tilslutter den skrivebeskyttet i samme opgave. [Installationsmedier](INSTALLATION.md#første-vm-gennem-webpanelet)
 
+For Windows 10, Windows 11 og Windows Server 2022/2025 kan du hente et ISO-link gennem Microsofts downloadforløb og sætte det ind i OS-kataloget. Destinationsværten henter filen til ISO-biblioteket. BBHyper bruger Microsofts sprogafhængige SHA-256 for Windows 10 og 11. [Windows-medier](INSTALLATION.md#windows-installationsmedier)
+
 **Gennemse ISO-lager** i VM-guiden åbner den valgte værts registrerede mapper. Operatøren kan søge i en mappe eller angive en absolut sti. Værten kontrollerer filen igen ved oprettelse og opstart og tilslutter kilden skrivebeskyttet. [Vælg en ISO fra værtens lager](INSTALLATION.md#vælg-en-iso-fra-værtens-lager)
 
 Under **Installationsmedier → ISO-bibliotek** kan du vælge op til 30 filer ad gangen. Lageradministratorer kan bekræfte manuel sletning i det indbyggede bibliotek. BBHyper beskytter medier, der kan være i brug, og sletter kun den bekræftede filrevision. [Administrér ISO-biblioteket](INSTALLATION.md#administrér-iso-biblioteket)

@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/isos", s.submitISOs)
 	mux.HandleFunc("GET /api/v1/media/catalog", s.listOSCatalog)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/isos/catalog", s.submitCatalogISOs)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/isos/windows", s.submitWindowsISO)
 	mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
 	if s.notifications != nil {

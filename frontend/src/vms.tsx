@@ -686,7 +686,9 @@ function ISOProgress({ job, t, language }: { job: Pick<ISOJob,"request" | "resul
     <dt>{t("Kilde", "Source")}</dt><dd>{job.request.source}</dd>
     {job.request.catalog && <>
       <dt>{t("Udgave", "Release")}</dt><dd>{job.request.catalog.product} {job.request.catalog.version}</dd>
-      <dt>{t("Kontrol af katalog", "Catalog verification")}</dt><dd>{job.request.catalog.signatureOnHost
+      <dt>{t("Kontrol af katalog", "Catalog verification")}</dt><dd>{job.request.catalog.microsoft
+        ? (job.request.sha256 ? t("SHA-256 fra Microsoft", "SHA-256 from Microsoft") : t("Officielt HTTPS-link fra Microsoft", "Official Microsoft HTTPS link"))
+        : job.request.catalog.signatureOnHost
         ? (job.result?.signer === job.request.catalog.signer
           ? t("Udgiverens ISO-signatur verificeret af værten", "Publisher ISO signature verified by the host")
           : t("Værten skal verificere ISO-signaturen", "The host must verify the ISO signature"))

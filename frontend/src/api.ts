@@ -262,7 +262,7 @@ export interface ISORequest {
   sha256?: string;
   sha512?: string;
   temporary?: boolean;
-  catalog?: { id: string; product: string; version: string; signer: string; signatureOnHost?: boolean };
+  catalog?: { id: string; product: string; version: string; signer: string; signatureOnHost?: boolean; microsoft?: boolean };
 }
 
 export interface ISOResult {
@@ -402,6 +402,21 @@ export interface CatalogImage {
 export interface CatalogSnapshot {
   images: CatalogImage[];
   sources: { id: string; verifiedAt?: string; stale: boolean }[];
+  windows?: WindowsOffer[];
+}
+
+export interface WindowsOffer {
+  id: string;
+  product: string;
+  version?: string;
+  downloadPage: string;
+  supportPage: string;
+  supportUntil?: string;
+  endOfLife?: string;
+  evaluation?: boolean;
+  requiresTpm?: boolean;
+  resources: { vcpus: number; memoryMiB: number; diskGiB: number };
+  languages: { name: string; sha256?: string }[];
 }
 
 export type UpdateChannel = "stable" | "beta" | "development";

@@ -86,6 +86,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport
 		result.Capabilities.VMExport = compute.VMExportReady()
 		result.Capabilities.VMBackup = compute.VMBackupReady()
+		result.Capabilities.VMRestore = compute.VMRestoreReady()
 		result.Capabilities.VMExportImport = result.Capabilities.VMPackageImport && result.Capabilities.VMExport
 		result.Capabilities.VMImportTransfer = result.Capabilities.VMPackageImport && compute.VMImportTransferReady()
 	}

@@ -1081,7 +1081,7 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — Værtskonsollen kan gendanne en stoppet VM med én administreret disk som ny VM, skrive systemdisken som QCOW2 eller gendanne en valgt fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Management viser lokale gendannelsespunkter og rapporter. Start af gendannelse fra management og overskrivningsflow afventer.
+- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært, med valg af portgruppe. Værtskonsollen kan også gendanne disk eller fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Gendannelse til anden vært, overskrivningsflow og disk- og filvalg i webpanelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
@@ -1089,6 +1089,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 - Verifikationsbevis — TestNativeVMBackup sammenlignede den gendannede disk med den oprindelige RAW-testdisk via QEMU og læste den gendannede BIOS-gæsts serielle bootmarkør i Debian 13. En separat UEFI-VM med swtpm fik EFI- og TPM-tilstanden tilbage byte for byte.
 - Verifikationsbevis — Den lokale restore-disk-kommando skrev en selvstændig QCOW2 til en separat mappe. QEMU sammenlignede diskindholdet med den oprindelige disk. CLI-prøven afviste forkert manifestdigest samt optaget fil eller link og bekræftede, at backupen og VM-inventaret var uændrede.
 - Verifikationsbevis — GitHub Actions 46888814138 afprøvede commit 9cc4172 på Debian 13 med KVM. Prøven listede mapper og sammenlignede filbytes og SHA-256 fra NTFS, FAT, exFAT, XFS, Btrfs og ext4 på LVM. Den særskilte ext4-prøve uden LVM afprøvede et navn med Unicode og linjeskift, en optaget destination, et symbolsk link og en tom fil via den byggede restore-file-kommando. Begge prøver verificerede backupen igen.
+- Verifikationsbevis — En disponibel Debian 13-node gendannede via systemd, sammenlignede den nye disk med QEMU og læste BIOS-gæstens serielle bootmarkør. Prøven afviste forkert digest og portgrupperevision og genbrugte disken efter en fjernet kvittering. Managementprøven med PGlite og mTLS afprøvede tilladelser, omvalg af portgruppe og opdatering af inventaret.
 
 **Acceptkriterier**
 

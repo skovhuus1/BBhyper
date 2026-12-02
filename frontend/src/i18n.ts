@@ -232,6 +232,12 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_create_failed": return t("Værten kunne ikke oprette backup.", "The host could not create the backup.");
     case "backup_vm_active": return t("Stop kilde-VM’en, før du opretter backup.", "Stop the source VM before creating a backup.");
     case "backup_vm_no_disk": return t("Kilde-VM’en har ingen tilgængelig systemdisk.", "The source VM has no available system disk.");
+    case "invalid_backup_restore": return t("Vælg et gendannelsespunkt og en gyldig destinationskonfiguration.", "Select a recovery point and valid destination configuration.");
+    case "backup_restore_unavailable": return t("Værten kan ikke gendanne VM-backupper.", "The host cannot restore VM backups.");
+    case "backup_restore_conflict": return t("VM-id’et eller gendannelsesopgaven er allerede i brug.", "The VM or restore job identifier is already in use.");
+    case "backup_restore_timeout": return t("Gendannelsen overskred tidsgrænsen.", "The restore exceeded its time limit.");
+    case "backup_restore_unknown": return t("Værten har endnu ikke bekræftet gendannelsen.", "The host has not confirmed the restore.");
+    case "backup_restore_failed": return t("Værten kunne ikke gendanne VM’en.", "The host could not restore the VM.");
     case "vm_export_failed": return t("Værten kunne ikke oprette OVA-arkivet.", "The host could not create the OVA archive.");
     case "vm_export_unknown": return t("Værten har ikke bekræftet resultatet. Genoptag den samme eksport.", "The host has not confirmed the result. Resume the same export.");
     case "vm_export_resume_unavailable": return t("Eksporten afventer ikke genoptagelse.", "The export is not awaiting recovery.");

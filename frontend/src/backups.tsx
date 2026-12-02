@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { api, RequestError, type BackupCreationJob, type BackupVerificationJob } from "./api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { api, RequestError, type BackupCreationJob, type BackupRestoreJob, type BackupVerificationJob } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
@@ -46,7 +46,9 @@ function Pagination({ offset, next, onOffset, t }: {
   </div>;
 }
 
-export default function Backups({ t, language, csrf, canVerify, canCreate }: { t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean }) {
+export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore }: {
+  t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean; canRestore: boolean;
+}) {
   const [revision, setRevision] = useState(0);
   const [hostId, setHostId] = useState("");
   const [repositoryId, setRepositoryId] = useState("");
@@ -134,6 +136,9 @@ export default function Backups({ t, language, csrf, canVerify, canCreate }: { t
       {points?.data && <Pagination offset={pointOffset} next={points.data.nextOffset}
         onOffset={value => { setPointOffset(value); setPointId(""); setReportOffset(0); }} t={t} />}
     </section>}
+    {host && point?.manifestSha256 && <BackupRestore key={"restore:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
+      path={pointURL + "/" + point.id + "/restores"} digest={point.manifestSha256} host={host}
+      originalName={point.vmName} revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
     {point?.manifestSha256 && <BackupVerification key={pointURL + "/" + point.id + "/" + point.manifestSha256}
       path={pointURL + "/" + point.id + "/verifications"} digest={point.manifestSha256} date={date} csrf={csrf} canVerify={canVerify} t={t} />}
     {point && <section className="surface" aria-label={t("Gendannelsestest", "Recovery checks")}>
@@ -228,6 +233,83 @@ function useBackupHistory<T>(path: string) {
     return () => { active = false; clearTimeout(next); };
   }, [path]);
   return { jobs, setJobs, failure };
+}
+
+type RestoreTarget = { available: boolean; portGroups: { vlan: number; name: string; generation: string }[] };
+type RestoreSubmission = { id: string; manifestSha256: string; name: string; networkVlan?: number; networkGeneration?: string };
+
+function BackupRestore({ path, digest, host, originalName, revision, date, csrf, canRestore, t }: {
+  path: string; digest: string; host: BackupHost; originalName?: string; revision: number;
+  date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; t: Translate;
+}) {
+  const target = useBackupRead<RestoreTarget>(canRestore ? "/hosts/" + host.id + "/backup-restore-target" : "", revision);
+  const { jobs, setJobs, failure } = useBackupHistory<BackupRestoreJob>(path);
+  const [name, setName] = useState("");
+  const [vlan, setVlan] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const request = useRef<RestoreSubmission | null>(null);
+  const network = target?.data?.portGroups?.find(group => group.vlan === vlan);
+  const valid = target?.data?.available && (vlan === 0 || network !== undefined) && new TextEncoder().encode(name.trim()).length <= 160;
+  const running = jobs?.some(job => job.request.manifestSha256 === digest && ["queued", "running", "retrying"].includes(job.status));
+
+  function change() {
+    request.current = null;
+    setSubmitError(null);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !valid) return;
+    const input = request.current ?? {id: crypto.randomUUID(), manifestSha256: digest, name: name.trim(),
+      networkVlan: network?.vlan, networkGeneration: network?.generation};
+    request.current = input;
+    setBusy(true);
+    setSubmitError(null);
+    try {
+      const restored = await api<BackupRestoreJob>(path, "POST", input, csrf);
+      request.current = null;
+      setJobs(previous => [restored, ...(previous ?? []).filter(job => job.id !== restored.id)].slice(0, 20));
+    } catch (error) {
+      if (error instanceof RequestError && error.status < 500) request.current = null;
+      setSubmitError(error);
+    } finally { setBusy(false); }
+  }
+
+  return <section className="surface" aria-label={t("Gendan som ny VM", "Restore as new VM")}>
+    <header className="section-heading"><h2>{t("Gendan som ny VM", "Restore as new VM")}</h2><span>{host.name}</span></header>
+    {canRestore && target?.data?.available && <form className="filters" onSubmit={submit}>
+      <label>{t("VM-navn", "VM name")}
+        <input aria-label={t("VM-navn", "VM name")} value={name} placeholder={originalName} maxLength={160} disabled={busy}
+          onChange={event => { setName(event.target.value); change(); }} />
+      </label>
+      <label>{t("Destinationsnetværk", "Destination network")}
+        <select aria-label={t("Destinationsnetværk", "Destination network")} value={vlan} disabled={busy}
+          onChange={event => { setVlan(Number(event.target.value)); change(); }}>
+          <option value={0}>{t("Frakoblet", "Disconnected")}</option>
+          {target.data.portGroups?.map(group => <option key={group.vlan} value={group.vlan}>{group.name} · VLAN {group.vlan}</option>)}
+        </select>
+      </label>
+      <button type="submit" className="primary" disabled={!valid || busy || running || !jobs || failure !== null}>{t("Gendan VM", "Restore VM")}</button>
+    </form>}
+    {canRestore && !target && <p className="empty" role="status">{t("Henter destinationsnetværk…", "Loading destination networks…")}</p>}
+    {target?.data?.available === false && <p className="empty">{t("Værten er ikke klar til gendannelse.", "The host is not ready to restore backups.")}</p>}
+    {target?.failure !== undefined && <p className="error" role="alert">{errorText(target.failure, t)}</p>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {submitError !== null && <p className="error" role="alert">{errorText(submitError, t)}</p>}
+    {!jobs && failure === null && <p className="empty" role="status">{t("Henter gendannelser…", "Loading restore jobs…")}</p>}
+    {jobs?.length === 0 && <p className="empty">{t("Ingen gendannelser registreret.", "No restores recorded.")}</p>}
+    {!!jobs?.length && <div className="table-wrap"><table className="resource-table">
+      <thead><tr><th scope="col">{t("Tidspunkt", "Time")}</th><th scope="col">Status</th><th scope="col">{t("Resultat", "Result")}</th></tr></thead>
+      <tbody>{jobs.map(job => <tr key={job.id}>
+        <th scope="row"><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></th>
+        <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
+        <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
+          job.result ? <>{job.result.vmName} · <code>{job.result.vmId}</code></> :
+          job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </section>;
 }
 
 function BackupCreation({ path, sourcePath, revision, date, csrf, canCreate, onPoint, size, t }: {

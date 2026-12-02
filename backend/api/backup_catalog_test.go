@@ -32,6 +32,7 @@ import (
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
+	"virtualization-platform/network-engine"
 )
 
 func TestBackupCatalogOrganizationAccess(t *testing.T) {
@@ -85,6 +86,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	manifestDigest := strings.Repeat("a", 64)
 	var verifyCalls atomic.Int32
 	var createCalls atomic.Int32
+	var restoreCalls atomic.Int32
+	var restoredVM atomic.Pointer[agent.Resource]
+	destinationGeneration := network.GroupRevision("builtin:1")
 	token := base64.RawURLEncoding.EncodeToString(key)
 	rawClient, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	must(err)
@@ -96,14 +100,32 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	controller, err := agent.ServerTLS(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: rawCertificate}))
 	must(err)
 	agentHandler, err := agent.Handler(token, agentID, func(context.Context) (agent.Snapshot, error) {
-		return agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
-			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMPower: true},
+		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
+			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMPower: true,
+				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
 				{Kind: "vm", ExternalID: vmID, Name: "Stopped backup source", Node: "backup-fixture", Status: "stopped", ConfigurationRevision: vmRevision},
 				{Kind: "vm", ExternalID: runningVMID, Name: "Running VM", Node: "backup-fixture", Status: "running", ConfigurationRevision: vmRevision},
-			}}, nil
+			}}
+		if restored := restoredVM.Load(); restored != nil {
+			result.Resources = append(result.Resources, *restored)
+		}
+		return result, nil
 	}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
+		RestoreBackup: func(_ context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
+			if input.RepositoryID != repositoryID || input.PointID != pointID || input.ManifestSHA256 != manifestDigest {
+				return backup.RestoreStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+			}
+			if restoreCalls.Add(1) == 1 {
+				return backup.RestoreStatus{State: "pending"}, nil
+			}
+			restoredVM.Store(&agent.Resource{Kind: "vm", ExternalID: id, Name: input.Name, Node: "backup-fixture", Status: "stopped",
+				NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, ConfigurationRevision: vmRevision})
+			return backup.RestoreStatus{State: "completed", Receipt: &backup.RestoreReceipt{
+				RestoreRequest: input, VMID: id, VMName: input.Name, RestoredAt: time.Now().UTC(), VirtualBytes: 512,
+			}}, nil
+		},
 		CreateBackup: func(_ context.Context, id string, input backup.CreationRequest) (backup.CreationStatus, error) {
 			if input.RepositoryID != repositoryID || input.VMID != vmID || input.Revision != vmRevision {
 				return backup.CreationStatus{State: "failed", ErrorCode: "vm_revision_changed"}, nil
@@ -147,7 +169,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		Endpoint: node.URL, Token: token, TLS: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: node.Certificate().Raw}))})
 	must(err)
 	jobService := jobs.New(db, vault, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
-		VerifyBackup: inventoryService.VerifyBackup, CreateBackup: inventoryService.CreateBackup,
+		VerifyBackup: inventoryService.VerifyBackup, CreateBackup: inventoryService.CreateBackup, RestoreBackup: inventoryService.RestoreBackup,
 	})
 	s := &Server{auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
 	handler := s.Handler()
@@ -187,7 +209,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 
 	verificationURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/verifications"
 	jobID := compute.NewID()
-	postPath := func(path, token string, input map[string]string, withCSRF bool, status int) {
+	postPath := func(path, token string, input any, withCSRF bool, status int) {
 		t.Helper()
 		payload, err := json.Marshal(input)
 		must(err)
@@ -238,9 +260,31 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	if _, err := jobService.SubmitPower(ctx, owner, host, compute.NewID(), jobs.PowerRequest{VMID: vmID, Action: compute.PowerStart}, true); !errors.Is(err, jobs.ErrPowerBusy) {
 		t.Fatalf("a pending backup did not reserve the source VM: %v", err)
 	}
+	var target inventory.BackupRestoreTarget
+	targetURL := "/api/v1/hosts/" + host + "/backup-restore-target"
+	must(json.Unmarshal(read(targetURL, backupSession, http.StatusOK), &target))
+	if !target.Available || len(target.PortGroups) != 1 || target.PortGroups[0].Generation != destinationGeneration {
+		t.Fatalf("incorrect available restore target: %+v", target)
+	}
+	read(targetURL, otherSession, http.StatusNotFound)
+	restoreURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/restores"
+	restoreID := compute.NewID()
+	restore := func(id, generation string) map[string]any {
+		return map[string]any{"id": id, "manifestSha256": manifestDigest, "name": "Restored VM", "networkVlan": 1, "networkGeneration": generation}
+	}
+	postPath(restoreURL, backupSession, restore(vmID, destinationGeneration), true, http.StatusConflict)
+	postPath(restoreURL, backupSession, restore(restoreID, strings.Repeat("1", 64)), true, http.StatusConflict)
+	postPath(restoreURL, readOnlySession, restore(restoreID, destinationGeneration), true, http.StatusForbidden)
+	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), false, http.StatusForbidden)
+	postPath(restoreURL, otherSession, restore(restoreID, destinationGeneration), true, http.StatusNotFound)
+	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), true, http.StatusAccepted)
+	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), true, http.StatusAccepted)
 	worker, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { defer close(done); jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup) }()
+	go func() {
+		defer close(done)
+		jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup)
+	}()
 	defer func() { stop(); <-done }()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
@@ -280,4 +324,28 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+	for {
+		var history []jobs.Job
+		must(json.Unmarshal(read(restoreURL, backupSession, http.StatusOK), &history))
+		if len(history) == 1 && history[0].ID == restoreID && history[0].Status == "completed" {
+			var receipt backup.RestoreReceipt
+			must(json.Unmarshal(history[0].Result, &receipt))
+			if receipt.VMID != restoreID || receipt.VMName != "Restored VM" || receipt.NetworkGeneration != destinationGeneration {
+				t.Fatalf("unexpected restore receipt: %+v", receipt)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("backup restoration history did not settle: %+v", history)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	observed, err := inventoryService.List(ctx, organization)
+	must(err)
+	for _, resource := range observed.Resources {
+		if resource.ExternalID == restoreID && resource.Kind == "vm" && resource.Status == "stopped" {
+			return
+		}
+	}
+	t.Fatal("the restored VM was not refreshed into the host inventory")
 }

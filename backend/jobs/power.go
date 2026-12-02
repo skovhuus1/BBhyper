@@ -56,7 +56,7 @@ func (s *Service) submitVMChange(ctx context.Context, actor auth.User, hostID, i
 		var installing bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE host_id=$1
 			AND status IN ('queued','running','retrying') AND (
-				(kind IN ('vm.create','vm.create-with-media') AND id=$2::uuid) OR
+				(kind IN ('vm.create','vm.create-with-media','backup.restore') AND id=$2::uuid) OR
 				(kind='vm.finish-installation' AND request->>'vmId'=$2::text)))`,
 			target, vmID).Scan(&installing)
 		if err != nil {

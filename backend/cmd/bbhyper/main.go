@@ -98,6 +98,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			ExportVM:        inventoryService.ExportVM,
 			VerifyBackup:    inventoryService.VerifyBackup,
 			CreateBackup:    inventoryService.CreateBackup,
+			RestoreBackup:   inventoryService.RestoreBackup,
 			SetVMDiskLimits: inventoryService.SetVMDiskLimits, DeleteVM: inventoryService.DeleteVM,
 			ContainerJob: inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
 			PlanUpdate: inventoryService.PlanUpdate, ControlBootUpdate: inventoryService.ControlBootUpdate, CopyPeerISO: inventoryService.CopyPeerISO,
@@ -125,7 +126,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		jobService.Run(pollContext, logger,
 			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.DeleteVM, jobs.ChangeContainer,
 			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
-			jobs.BootUpdate, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.CreateBackup,
+			jobs.BootUpdate, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup,
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN)
 	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })

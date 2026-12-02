@@ -1,0 +1,49 @@
+package inventory
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+	"virtualization-platform/backup-engine"
+	"virtualization-platform/network-engine"
+)
+
+type BackupRestoreTarget struct {
+	Available  bool                `json:"available"`
+	PortGroups []network.PortGroup `json:"portGroups"`
+}
+
+func (s *Service) BackupRestoreTarget(ctx context.Context, org, host string) (BackupRestoreTarget, error) {
+	var result BackupRestoreTarget
+	err := s.db.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmRestore":true}',
+		COALESCE(capabilities->'portGroups','[]'::jsonb) FROM host_connections WHERE organization_id=$1 AND id=$2`,
+		org, host).Scan(&result.Available, &result.PortGroups)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return result, ErrNotFound
+	}
+	if err != nil {
+		return result, err
+	}
+	result.PortGroups = slices.DeleteFunc(result.PortGroups, func(group network.PortGroup) bool {
+		return !group.Valid() || !network.ValidRevision(group.Generation)
+	})
+	if result.PortGroups == nil {
+		result.PortGroups = []network.PortGroup{}
+	}
+	return result, nil
+}
+
+func (s *Service) RestoreBackup(ctx context.Context, organization, host, job string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.RestoreStatus{}, err
+	}
+	defer client.Close()
+	result, err := client.RestoreBackup(ctx, expected, job, input)
+	if err == nil && result.State == "completed" {
+		s.refreshAfterOperation(ctx, organization, host)
+	}
+	return result, err
+}

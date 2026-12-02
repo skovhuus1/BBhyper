@@ -680,7 +680,14 @@ export interface BackupCreationJob extends JobBase {
   result?: { pointId: string; manifestSha256: string; storedBytes: number; virtualBytes: number };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob;
+export interface BackupRestoreJob extends JobBase {
+  kind: "backup.restore";
+  phase?: "backup_restore_on_host";
+  request: BackupVerificationRequest & { name?: string; networkVlan?: number; networkGeneration?: string };
+  result?: { vmId: string; vmName: string; restoredAt: string; virtualBytes: number; networkVlan?: number };
+}
+
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

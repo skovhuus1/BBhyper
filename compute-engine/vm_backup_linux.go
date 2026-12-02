@@ -290,10 +290,13 @@ func diskConverterInput(file *os.File, info unix.Stat_t) openDiskImport {
 }
 
 type BackupRestoreOptions struct {
-	VMID        string
-	Name        string
-	NetworkVLAN uint16
+	VMID              string
+	Name              string
+	NetworkVLAN       uint16
+	NetworkGeneration string
 }
+
+var errRestoreNetworkMissing = errors.New("the selected restore network no longer exists")
 
 func RestoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions) (Definition, error) {
 	return restoreLocalVMBackup(ctx, point, options, DefinitionsDir, "/var/lib", network.GroupsDir)
@@ -342,6 +345,13 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	}
 	return provisionVMWithDisk(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups,
 		func(stage string) (DiskConversion, error) {
+			if vm.NetworkVLAN != 0 {
+				if err := network.CheckVMGroup(groups, vm.NetworkVLAN, vm.NetworkGeneration); errors.Is(err, os.ErrNotExist) {
+					return DiskConversion{}, errRestoreNetworkMissing
+				} else if err != nil {
+					return DiskConversion{}, err
+				}
+			}
 			return restoreBackupFiles(ctx, point, vm, stage)
 		})
 }
@@ -371,7 +381,8 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 	if name := strings.TrimSpace(options.Name); name != "" {
 		vm.Name = name
 	}
-	if vm.NetworkVLAN != 0 {
+	vm.NetworkGeneration = options.NetworkGeneration
+	if vm.NetworkVLAN != 0 && vm.NetworkGeneration == "" {
 		group, err := network.Group(groups, vm.NetworkVLAN)
 		if err != nil {
 			return Definition{}, err

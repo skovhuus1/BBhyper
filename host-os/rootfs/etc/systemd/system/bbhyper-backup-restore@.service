@@ -1,0 +1,17 @@
+[Unit]
+Description=BBHyper VM backup restore %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-restore-job %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms
+ConfigurationDirectory=bbhyper/networks
+ConfigurationDirectoryMode=0755
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

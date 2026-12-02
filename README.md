@@ -104,6 +104,8 @@ En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontro
 
 **Backup og gendannelse** viser værtens registrerede backupmål, fri plads, gendannelsespunkter og gemte testrapporter. En backupadministrator kan sætte lokal backup, integritetskontrol, gendannelse som ny VM og en isoleret opstartstest i kø på samme vært. En testplan kan løbende vælge det seneste læsbare gendannelsespunkt for en VM på et bestemt backupmål. [Registrér og vis et backupmål](INSTALLATION.md#vis-lokale-backupmål-i-management)
 
+En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk. Planen verificerer det oprettede punkt og kan derefter køre en isoleret gendannelsestest på samme punkt. [Konfigurér en backupplan](INSTALLATION.md#planlæg-lokal-vm-backup)
+
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)

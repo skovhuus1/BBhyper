@@ -132,6 +132,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.RunBackupCheckSchedules(pollContext, logger, inventoryService.BackupCatalog) })
+	workers.Go(func() { jobService.RunBackupPlans(pollContext, logger) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {
 		stopPolling()

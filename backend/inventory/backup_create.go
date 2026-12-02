@@ -13,13 +13,13 @@ type BackupVM struct {
 	Revision string `json:"revision"`
 }
 
-func (s *Service) BackupSourceVMs(ctx context.Context, org, host string) ([]BackupVM, error) {
+func (s *Service) BackupSourceVMs(ctx context.Context, org, host string, includeActive bool) ([]BackupVM, error) {
 	rows, err := s.db.Query(ctx, `SELECT r.external_id,r.observed_state->>'name',r.observed_state->>'configurationRevision'
 		FROM host_resources r JOIN host_connections h ON h.id=r.host_id
 		WHERE h.organization_id=$1 AND h.id=$2 AND h.status='reachable' AND h.capabilities @> '{"vmBackup":true}'
-			AND r.kind='vm' AND r.present AND r.observation_valid AND r.observed_state->>'status'='stopped'
+			AND r.kind='vm' AND r.present AND r.observation_valid AND ($3 OR r.observed_state->>'status'='stopped')
 			AND r.observed_state->>'configurationRevision' ~ '^[0-9a-f]{64}$'
-		ORDER BY r.observed_state->>'name',r.external_id`, org, host)
+		ORDER BY r.observed_state->>'name',r.external_id`, org, host, includeActive)
 	if err != nil {
 		return nil, err
 	}

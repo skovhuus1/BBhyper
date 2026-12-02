@@ -12,6 +12,7 @@
 - Webpanelet kan gendanne et lokalt gendannelsespunkt som en ny stoppet VM på samme vært. Netværket er frakoblet som standard, og en valgt portgruppe bindes til sin revision.
 - Backupadministratorer kan starte en isoleret gendannelsestest fra webpanelet. Jobbet registrerer opstart, gæsteagent, valgfri applikationskontrol og oprydning særskilt og genbruger en allerede gemt rapport ved gentagelse.
 - Backupadministratorer kan planlægge tilbagevendende gendannelsestests pr. VM og backupmål, vælge starttidspunkt og interval og se seneste jobstatus. Planlæggeren bruger det seneste læsbare gendannelsespunkt og venter, hvis værten allerede har en aktiv gendannelsestest.
+- Backupadministratorer kan planlægge lokale VM-backups med cron i UTC. Kørslen verificerer det nye punkt og kan derefter køre en isoleret gendannelsestest. Webpanelet viser seneste backup, næste kørsel og fejltrin.
 
 ## 0.1.0-dev.86
 

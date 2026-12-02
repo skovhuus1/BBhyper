@@ -53,25 +53,29 @@ func (s *Service) submitVMChange(ctx context.Context, actor auth.User, hostID, i
 		if err != nil {
 			return err
 		}
-		var installing bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE host_id=$1
-			AND status IN ('queued','running','retrying') AND (
-				(kind IN ('vm.create','vm.create-with-media','backup.restore') AND id=$2::uuid) OR
-				(kind='vm.finish-installation' AND request->>'vmId'=$2::text)))`,
-			target, vmID).Scan(&installing)
-		if err != nil {
-			return err
-		}
-		if installing {
-			return ErrPowerBusy
-		}
-		job, _, err = enqueue(ctx, tx, actor, target, id, kind, input)
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.ConstraintName == "jobs_active_vm_change" {
-			return ErrPowerBusy
-		}
+		job, err = enqueueVMChange(ctx, tx, actor, target, id, vmID, kind, input)
 		return err
 	})
+	return job, err
+}
+
+func enqueueVMChange(ctx context.Context, tx pgx.Tx, actor auth.User, host, id, vm, kind string, input any) (Job, error) {
+	var installing bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE host_id=$1
+		AND status IN ('queued','running','retrying') AND (
+			(kind IN ('vm.create','vm.create-with-media','backup.restore') AND id=$2::uuid) OR
+			(kind='vm.finish-installation' AND request->>'vmId'=$2::text)))`, host, vm).Scan(&installing)
+	if err != nil {
+		return Job{}, err
+	}
+	if installing {
+		return Job{}, ErrPowerBusy
+	}
+	job, _, err := enqueue(ctx, tx, actor, host, id, kind, input)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "jobs_active_vm_change" {
+		return Job{}, ErrPowerBusy
+	}
 	return job, err
 }
 

@@ -119,6 +119,9 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       sourcePath={"/hosts/" + host.id + "/backup-source-vms"} revision={revision} canCreate={canCreate} csrf={csrf}
       onPoint={id => { setPointOffset(0); setPointId(id); setReportOffset(0); setPointsRevision(value => value + 1); }}
       date={date} size={size} t={t} />}
+    {host && <BackupPlans key={"plans:" + host.id} host={host} repositories={repositories?.data?.repositories ?? []}
+      repository={repo} canManage={canCreate && canVerify} canCheck={canCheck}
+      csrf={csrf} revision={revision} date={date} t={t} />}
     {repo && <section className="surface" aria-label={t("Gendannelsespunkter", "Recovery points")}>
       <header className="section-heading"><h2>{t("Gendannelsespunkter", "Recovery points")}</h2><span>{repo.name}</span></header>
       {error(points?.failure)}
@@ -355,6 +358,131 @@ type CheckSchedule = {
   timeoutSeconds: number; application?: string; arguments?: string[];
   lastOutcome?: string; lastJobStatus?: string; lastJobError?: string;
 };
+
+type PlanVM = { id: string; name: string };
+type BackupPlan = {
+  id: string; vmId: string; repositoryId: string; revision: string; enabled: boolean; cron: string; nextRunAt: string;
+  lastOutcome?: string; lastRunStatus?: string; lastRunStep?: string; lastRunError?: string; lastBackupAt?: string;
+  restoreCheck?: { timeoutSeconds: number; application?: string; arguments?: string[] };
+};
+type PlanTarget = { vmId: string; name: string; repositoryId: string; existing?: BackupPlan };
+
+function BackupPlans({ host, repositories, repository, canManage, canCheck, csrf, revision, date, t }: {
+  host: BackupHost; repositories: Repository[]; repository?: Repository; canManage: boolean; canCheck: boolean;
+  csrf?: string; revision: number; date: Intl.DateTimeFormat; t: Translate;
+}) {
+  const path = "/hosts/" + host.id;
+  const { jobs: plans, setJobs: setPlans, failure } = useBackupHistory<BackupPlan>(path + "/backup-plans");
+  const sources = useBackupRead<PlanVM[]>(canManage && repository ? path + "/backup-source-vms?forPlan=1" : "", revision);
+  const [vmId, setVM] = useState("");
+  const [editor, setEditor] = useState<PlanTarget>();
+  const available = sources?.data?.filter(vm => !plans?.some(plan => plan.vmId === vm.id && plan.repositoryId === repository?.id));
+  const selected = available?.find(vm => vm.id === vmId);
+  const vmName = (id: string) => sources?.data?.find(vm => vm.id === id)?.name || id;
+  const time = (value: string) => <time dateTime={value}>{date.format(new Date(value))}</time>;
+  const stage = (value?: string) => ({
+    backup: t("Backup", "Backup"), verify: t("Integritetskontrol", "Integrity verification"), check: t("Gendannelsestest", "Recovery check"),
+  })[value ?? ""] ?? "";
+  return <section className="surface" aria-label={t("Planlagte VM-backups", "Scheduled VM backups")}>
+    <header className="section-heading"><h2>{t("Planlagte VM-backups", "Scheduled VM backups")}</h2></header>
+    {canManage && repository && <div className="filters">
+      <label>{t("Kilde-VM til backupplan", "Source VM for backup plan")}
+        <select value={selected?.id ?? ""} onChange={event => setVM(event.target.value)}>
+          <option value="">{t("Vælg en VM", "Select a VM")}</option>
+          {available?.map(vm => <option key={vm.id} value={vm.id}>{vm.name}</option>)}
+        </select>
+      </label>
+      <button className="secondary" type="button" disabled={!selected || !plans || failure !== null}
+        onClick={() => selected && setEditor({ vmId: selected.id, name: selected.name, repositoryId: repository.id })}>
+        {t("Opret backupplan", "Create backup plan")}
+      </button>
+    </div>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {sources?.failure !== undefined && <p className="error" role="alert">{errorText(sources.failure, t)}</p>}
+    {plans?.length === 0 && <p className="empty">{t("Ingen registrerede backupplaner.", "No backup plans registered.")}</p>}
+    {!!plans?.length && <div className="table-wrap"><table className="resource-table">
+      <thead><tr><th scope="col">VM</th><th scope="col">{t("Backupmål", "Repository")}</th><th scope="col">Status</th>
+        <th scope="col">{t("Næste kørsel", "Next run")}</th><th scope="col">{t("Seneste backup", "Last backup")}</th>
+        <th scope="col">{t("Seneste kørsel", "Last run")}</th>{canManage && <th scope="col">{t("Handling", "Action")}</th>}</tr></thead>
+      <tbody>{plans.map(plan => <tr key={plan.id}>
+        <th scope="row">{vmName(plan.vmId)}</th><td>{repositories.find(repo => repo.id === plan.repositoryId)?.name || plan.repositoryId}</td>
+        <td>{plan.enabled ? t("Aktiv", "Active") : t("Pauseret", "Paused")}
+          {plan.lastOutcome && plan.lastOutcome !== "queued" && <><br />{errorText(new RequestError(409, plan.lastOutcome), t)}</>}</td>
+        <td>{plan.enabled ? time(plan.nextRunAt) : "—"}</td><td>{plan.lastBackupAt ? time(plan.lastBackupAt) : "—"}</td>
+        <td>{plan.lastRunStatus ? <>{stage(plan.lastRunStep)} · {stateText(plan.lastRunStatus, t)}</> : "—"}
+          {plan.lastRunError && <><br />{errorText(new RequestError(409, plan.lastRunError), t)}</>}</td>
+        {canManage && <td><button className="secondary" type="button"
+          onClick={() => setEditor({ vmId: plan.vmId, repositoryId: plan.repositoryId, existing: plan, name: vmName(plan.vmId) })}>
+          {t("Rediger backupplan", "Edit backup plan")}
+        </button></td>}
+      </tr>)}</tbody>
+    </table></div>}
+    {editor && <BackupPlanForm key={editor.repositoryId + "/" + editor.vmId + "/" + (editor.existing?.revision ?? "new")}
+      target={editor} path={path + "/backup-repositories/" + editor.repositoryId + "/backup-plans/" + editor.vmId}
+      csrf={csrf} canCheck={canCheck} t={t} onCancel={() => setEditor(undefined)} onSave={plan => {
+        setPlans(previous => [...(previous ?? []).filter(item => item.id !== plan.id), plan]);
+        setEditor(undefined);
+      }} />}
+  </section>;
+}
+
+function BackupPlanForm({ target, path, csrf, canCheck, t, onCancel, onSave }: {
+  target: PlanTarget; path: string; csrf?: string; canCheck: boolean; t: Translate;
+  onCancel: () => void; onSave: (plan: BackupPlan) => void;
+}) {
+  const current = target.existing;
+  const [enabled, setEnabled] = useState(current?.enabled ?? true);
+  const [cron, setCron] = useState(current?.cron ?? "0 2 * * *");
+  const [restore, setRestore] = useState(!!current?.restoreCheck);
+  const [timeout, setTimeoutValue] = useState(String(current?.restoreCheck?.timeoutSeconds ?? 300));
+  const [application, setApplication] = useState(current?.restoreCheck?.application ?? "");
+  const [argumentsText, setArgumentsText] = useState(current?.restoreCheck?.arguments?.join("\n") ?? "");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const check = checkSettings(timeout, application, argumentsText);
+  const valid = cron.trim().split(/\s+/).length === 5 && (!restore || (check && (canCheck || !enabled)));
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      onSave(await api<BackupPlan>(path, "PUT", {
+        revision: current?.revision, enabled, cron, restoreCheck: restore ? check : undefined,
+      }, csrf));
+    } catch (error) {
+      setFailure(error);
+    } finally { setBusy(false); }
+  }
+
+  return <form className="filters" aria-label={t("Rediger planlagt backup", "Edit scheduled backup")} onSubmit={submit}>
+    <strong>{target.name}</strong>
+    <label>{t("Aktiv backupplan", "Enable backup plan")}
+      <input type="checkbox" checked={enabled} disabled={busy} onChange={event => setEnabled(event.target.checked)} />
+    </label>
+    <label>{t("Indsæt tidsplan", "Insert schedule preset")}
+      <select value="" disabled={busy} onChange={event => event.target.value && setCron(event.target.value)}>
+        <option value="">{t("Vælg en standard", "Choose a preset")}</option>
+        <option value="0 * * * *">{t("Hver time", "Hourly")}</option>
+        <option value="0 2 * * *">{t("Dagligt kl. 02 UTC", "Daily at 02:00 UTC")}</option>
+        <option value="0 2 * * MON">{t("Mandag kl. 02 UTC", "Monday at 02:00 UTC")}</option>
+        <option value="0 2 1 * *">{t("Første dag i måneden kl. 02 UTC", "First of the month at 02:00 UTC")}</option>
+      </select>
+    </label>
+    <label>{t("Cron i UTC", "Cron in UTC")}
+      <input value={cron} maxLength={128} disabled={busy} onChange={event => setCron(event.target.value)} />
+    </label>
+    {(canCheck || restore) && <label>{t("Gendannelsestest efter verifikation", "Recovery check after verification")}
+      <input type="checkbox" checked={restore} disabled={busy} onChange={event => setRestore(event.target.checked)} />
+    </label>}
+    {restore && <CheckSettingsFields timeout={timeout} application={application} argumentsText={argumentsText} busy={busy} t={t}
+      onTimeout={setTimeoutValue} onApplication={setApplication} onArguments={setArgumentsText} />}
+    <button className="primary" type="submit" disabled={!valid || busy}>{t("Gem backupplan", "Save backup plan")}</button>
+    <button className="secondary" type="button" disabled={busy} onClick={onCancel}>{t("Annuller", "Cancel")}</button>
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+  </form>;
+}
 
 function scheduleOutcome(outcome: string | undefined, t: Translate) {
   switch (outcome) {

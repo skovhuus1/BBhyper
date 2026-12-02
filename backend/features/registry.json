@@ -2212,9 +2212,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Cron-planer kan køre lokal backup af en stoppet VM, binde verifikation til den nye backup og starte en valgfri gendannelsestest efter bestået verifikation. Kopitrinnet til ekstern destination afventer.",
+      "validationEvidence": [
+        "Managementprøven med PGlite og en mTLS-testagent bekræftede backup, verifikation og gendannelsestest i jobkøen samt at en verifikationsfejl afbrød kæden før gendannelsestesten. Prøven afviste et ugyldigt cronudtryk, kontrollerede adgang og sprang en aktiv VM over.",
+        "Chrome-prøven oprettede og pauserede en plan med testdata og viste den fejlede verifikation."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Persistent jobmotor med afhængigheder og idempotency",
       "acceptanceCriteria": [

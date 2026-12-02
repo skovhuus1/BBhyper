@@ -588,6 +588,12 @@ Vælg et gendannelsespunkt og derefter **Planlæg test for valgt VM** for at opr
 
 Under **Planlagte gendannelsestests** kan du redigere eller pausere værtsplaner og se næste kørsel og seneste jobstatus. Pause gælder kommende kørsler. Et job, der allerede er sat i kø, fortsætter i jobkøen. Efter nedetid behandler planlæggeren én forfalden kørsel og fortsætter derefter med det valgte interval.
 
+### Planlæg lokal VM-backup
+
+Vælg en vært, et backupmål og en kilde-VM under **Planlagte VM-backups**. Vælg en standardplan for hver time, dag, uge eller måned, eller indtast de fem cron-felter. Udtrykket evalueres i UTC. Tabellen viser næste kørsel, tidspunkt for seneste backup og seneste trin eller fejl.
+
+Ved kørselstidspunktet kontrollerer BBHyper, at VM’en er stoppet. En aktiv VM bliver sprunget over for den pågældende kørsel. En utilgængelig vært eller en VM med en igangværende opgave udskyder kørslen. Backupplanen verificerer det nye punkt og kan derefter starte en isoleret gendannelsestest. Verifikationsfejl afslutter kørslen. Pausering gælder nye kørsler, mens den igangværende kæde følger de indstillinger, den startede med.
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

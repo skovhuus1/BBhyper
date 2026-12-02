@@ -1,0 +1,165 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/robfig/cron/v3"
+	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/backup-engine"
+)
+
+var ErrBackupPlanPermission = errors.New("backup plan privileges are required")
+var backupCronFields = regexp.MustCompile(`^[a-zA-Z0-9*?/,-]+(?: [a-zA-Z0-9*?/,-]+){4}$`)
+
+type BackupPlanInput struct {
+	Revision     string                       `json:"revision,omitempty"`
+	Enabled      bool                         `json:"enabled"`
+	Cron         string                       `json:"cron"`
+	RestoreCheck *backup.RestoreCheckSettings `json:"restoreCheck,omitempty"`
+}
+
+type BackupPlan struct {
+	ID            string     `json:"id"`
+	RepositoryID  string     `json:"repositoryId"`
+	VMID          string     `json:"vmId"`
+	NextRunAt     time.Time  `json:"nextRunAt"`
+	LastOutcome   string     `json:"lastOutcome,omitempty"`
+	LastRunStatus string     `json:"lastRunStatus,omitempty"`
+	LastRunStep   string     `json:"lastRunStep,omitempty"`
+	LastRunError  string     `json:"lastRunError,omitempty"`
+	LastBackupAt  *time.Time `json:"lastBackupAt,omitempty"`
+	BackupPlanInput
+}
+
+func parseBackupCron(value string) (cron.Schedule, error) {
+	if len(value) > 128 || !backupCronFields.MatchString(value) {
+		return nil, ErrInvalid
+	}
+	schedule, err := cron.ParseStandard(value)
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	return schedule, nil
+}
+
+const backupPlanSelect = `SELECT p.id::text,p.repository_id::text,p.vm_id::text,p.revision::text,p.enabled,p.cron,p.restore_check,
+	p.next_run_at,p.last_outcome,COALESCE(r.status,''),CASE WHEN r.check_job_id IS NOT NULL THEN 'check'
+		WHEN r.verify_job_id IS NOT NULL THEN 'verify' WHEN r.backup_job_id IS NOT NULL THEN 'backup' ELSE '' END,
+	COALESCE(NULLIF(r.failure,''),j.error_code,''),(
+		SELECT max(b.finished_at) FROM backup_plan_runs previous JOIN jobs b ON b.id=previous.backup_job_id
+		WHERE previous.plan_id=p.id AND b.status='completed')
+	FROM backup_plans p
+	LEFT JOIN LATERAL (SELECT * FROM backup_plan_runs WHERE plan_id=p.id ORDER BY created_at DESC,backup_job_id DESC LIMIT 1) r ON true
+	LEFT JOIN jobs j ON j.id=COALESCE(r.check_job_id,r.verify_job_id,r.backup_job_id)`
+
+func scanBackupPlan(row pgx.CollectableRow) (BackupPlan, error) {
+	var plan BackupPlan
+	err := row.Scan(&plan.ID, &plan.RepositoryID, &plan.VMID, &plan.Revision, &plan.Enabled, &plan.Cron, &plan.RestoreCheck,
+		&plan.NextRunAt, &plan.LastOutcome, &plan.LastRunStatus, &plan.LastRunStep, &plan.LastRunError, &plan.LastBackupAt)
+	return plan, err
+}
+
+func (s *Service) BackupPlans(ctx context.Context, org, host string) ([]BackupPlan, error) {
+	if !agent.ValidID(host) {
+		return nil, ErrInvalid
+	}
+	var plans []BackupPlan
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := requireHost(ctx, tx, org, host); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, backupPlanSelect+
+			" WHERE p.organization_id=$1 AND p.host_id=$2 ORDER BY p.repository_id,p.vm_id", org, host)
+		if err != nil {
+			return err
+		}
+		plans, err = pgx.AppendRows(make([]BackupPlan, 0), rows, scanBackupPlan)
+		return err
+	})
+	return plans, err
+}
+
+func (s *Service) SaveBackupPlan(ctx context.Context, actor auth.User, host, repository, vm string, input BackupPlanInput) (BackupPlan, error) {
+	if !agent.ValidID(host) || !backup.ValidID(repository) || !agent.ValidID(vm) ||
+		(input.Revision != "" && !agent.ValidID(input.Revision)) || (input.RestoreCheck != nil && !input.RestoreCheck.Valid()) {
+		return BackupPlan{}, ErrInvalid
+	}
+	input.Cron = strings.Join(strings.Fields(input.Cron), " ")
+	schedule, err := parseBackupCron(input.Cron)
+	if err != nil {
+		return BackupPlan{}, err
+	}
+	var plan BackupPlan
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
+			return err
+		}
+		authorized, err := backupPlanAuthorized(ctx, tx, actor, input.Enabled && input.RestoreCheck != nil)
+		if err != nil {
+			return err
+		}
+		if !authorized {
+			return ErrBackupPlanPermission
+		}
+		var now time.Time
+		if err := tx.QueryRow(ctx, "SELECT now()").Scan(&now); err != nil {
+			return err
+		}
+		next := schedule.Next(now.UTC())
+		if next.IsZero() {
+			return ErrInvalid
+		}
+		var id string
+		if input.Revision == "" {
+			err = tx.QueryRow(ctx, `INSERT INTO backup_plans
+				(organization_id,host_id,repository_id,vm_id,actor_id,enabled,cron,restore_check,next_run_at)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+				ON CONFLICT (organization_id,host_id,repository_id,vm_id) DO NOTHING RETURNING id::text`,
+				actor.OrganizationID, host, repository, vm, actor.ID, input.Enabled, input.Cron, input.RestoreCheck, next).Scan(&id)
+		} else {
+			err = tx.QueryRow(ctx, `UPDATE backup_plans SET actor_id=$5,enabled=$6,cron=$7,restore_check=$8,
+				next_run_at=CASE WHEN cron<>$7 OR (NOT enabled AND $6) THEN $9 ELSE next_run_at END,
+				available_at=now(),revision=gen_random_uuid()
+				WHERE organization_id=$1 AND host_id=$2 AND repository_id=$3 AND vm_id=$4 AND revision=$10 RETURNING id::text`,
+				actor.OrganizationID, host, repository, vm, actor.ID, input.Enabled, input.Cron, input.RestoreCheck, next, input.Revision).Scan(&id)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		action := "paused"
+		if input.Enabled {
+			action = "enabled"
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO audit_logs (organization_id,actor_id,subject_id,action,result)
+			VALUES ($1,$2,$3,'backup.plan',$4)`, actor.OrganizationID, actor.ID, id, action); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, backupPlanSelect+" WHERE p.id=$1", id)
+		if err != nil {
+			return err
+		}
+		plan, err = pgx.CollectExactlyOneRow(rows, scanBackupPlan)
+		return err
+	})
+	return plan, err
+}
+
+func backupPlanAuthorized(ctx context.Context, tx pgx.Tx, actor auth.User, check bool) (bool, error) {
+	var permissions []string
+	err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT rp.permission_id FROM users u
+		JOIN role_assignments ra ON ra.user_id=u.id AND ra.scope_kind='organization' AND ra.scope_id=u.organization_id
+		JOIN role_permissions rp ON rp.role_id=ra.role_id
+		WHERE u.id=$1 AND u.organization_id=$2 AND u.disabled_at IS NULL)`, actor.ID, actor.OrganizationID).Scan(&permissions)
+	return slices.Contains(permissions, CreateBackupPermission) && slices.Contains(permissions, VerifyBackupPermission) &&
+		(!check || slices.Contains(permissions, CheckBackupPermission)), err
+}

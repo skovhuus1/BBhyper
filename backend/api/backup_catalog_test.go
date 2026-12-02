@@ -88,6 +88,12 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var createCalls atomic.Int32
 	var restoreCalls atomic.Int32
 	var checkCalls atomic.Int32
+	var latestCreatedPoint atomic.Pointer[string]
+	var failPlanVerification atomic.Bool
+	isCreatedPoint := func(id string) bool {
+		point := latestCreatedPoint.Load()
+		return point != nil && id == *point
+	}
 	var restoredVM atomic.Pointer[agent.Resource]
 	destinationGeneration := network.GroupRevision("builtin:1")
 	token := base64.RawURLEncoding.EncodeToString(key)
@@ -116,7 +122,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		return result, nil
 	}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
 		CheckBackup: func(_ context.Context, id string, input backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error) {
-			if input.RepositoryID != repositoryID || input.PointID != pointID || input.ManifestSHA256 != manifestDigest ||
+			if input.RepositoryID != repositoryID || (input.PointID != pointID && !isCreatedPoint(input.PointID)) || input.ManifestSHA256 != manifestDigest ||
 				input.TimeoutSeconds != 30 || input.Application != "/bin/check-app" || len(input.Arguments) != 1 {
 				return backup.RestoreCheckStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
 			}
@@ -124,7 +130,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				return backup.RestoreCheckStatus{State: "pending"}, nil
 			}
 			now := time.Now().UTC()
-			report := &backup.RestoreReport{ID: id, TestVMID: compute.NewID(), RecoveryPointID: pointID, ManifestSHA256: manifestDigest,
+			report := &backup.RestoreReport{ID: id, TestVMID: compute.NewID(), RecoveryPointID: input.PointID, ManifestSHA256: manifestDigest,
 				StartedAt: now, FinishedAt: now, BackupCompleted: true, IntegrityVerified: true, BootVerified: true,
 				GuestAgentVerified: true, RestoreTested: true, CleanupCompleted: true, ApplicationHealthStatus: "passed"}
 			if input.Arguments[0] == "fail" {
@@ -153,13 +159,16 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			if createCalls.Add(1) == 1 {
 				return backup.CreationStatus{State: "pending"}, nil
 			}
+			latestCreatedPoint.Store(&id)
 			return backup.CreationStatus{State: "completed", Receipt: &backup.CreationReceipt{
 				CreationRequest: input, PointID: id, CreatedAt: time.Now().UTC(), ManifestSHA256: manifestDigest,
 				VirtualBytes: 512, StoredBytes: 4096,
 			}}, nil
 		},
 		VerifyBackup: func(_ context.Context, _ string, query backup.VerificationRequest) (backup.VerificationStatus, error) {
-			if query.RepositoryID != repositoryID || query.PointID != pointID || query.ManifestSHA256 != manifestDigest {
+			created := isCreatedPoint(query.PointID)
+			if query.RepositoryID != repositoryID || (query.PointID != pointID && !created) || query.ManifestSHA256 != manifestDigest ||
+				(created && failPlanVerification.Load()) {
 				return backup.VerificationStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
 			}
 			if verifyCalls.Add(1) == 1 {
@@ -306,6 +315,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(json.Unmarshal(read(sourcesURL, backupSession, http.StatusOK), &sources))
 	if len(sources) != 1 || sources[0].ID != vmID || sources[0].Revision != vmRevision {
 		t.Fatalf("creation source list included an ineligible VM or omitted a revision: %+v", sources)
+	}
+	must(json.Unmarshal(read(sourcesURL+"?forPlan=1", backupSession, http.StatusOK), &sources))
+	if len(sources) != 2 {
+		t.Fatalf("the plan picker omitted an eligible source: %+v", sources)
 	}
 	creationURL := catalogURL + "/" + repositoryID + "/creations"
 	createID := compute.NewID()
@@ -475,4 +488,71 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+
+	plansURL := "/api/v1/hosts/" + host + "/backup-plans"
+	planURL := catalogURL + "/" + repositoryID + "/backup-plans/"
+	planInput := jobs.BackupPlanInput{Enabled: true, Cron: "0 * * * *", RestoreCheck: &scheduleInput.RestoreCheckSettings}
+	read(plansURL, otherSession, http.StatusNotFound)
+	mutate(http.MethodPut, planURL+vmID, readOnlySession, planInput, true, http.StatusForbidden)
+	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, false, http.StatusForbidden)
+	mutate(http.MethodPut, planURL+vmID, otherSession, planInput, true, http.StatusNotFound)
+	bad := planInput
+	bad.Cron = "0 0 30 FEB *"
+	mutate(http.MethodPut, planURL+vmID, backupSession, bad, true, http.StatusBadRequest)
+	var plan jobs.BackupPlan
+	must(json.Unmarshal(mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusOK), &plan))
+	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusConflict)
+	activeVMPlan := plan
+	must(json.Unmarshal(mutate(http.MethodPut, planURL+runningVMID, backupSession, planInput, true, http.StatusOK), &activeVMPlan))
+	forceDue := func(id string) {
+		_, err := db.Exec(ctx, "UPDATE backup_plans SET next_run_at=now()-interval '1 minute' WHERE id=$1", id)
+		must(err)
+	}
+	forceDue(plan.ID)
+	forceDue(activeVMPlan.ID)
+	planWorker, stopPlans := context.WithCancel(worker)
+	planDone := make(chan struct{})
+	go func() {
+		defer close(planDone)
+		jobService.RunBackupPlans(planWorker, log)
+	}()
+	defer func() { stopPlans(); <-planDone }()
+	awaitPlan := func(id, status, step, failure string) jobs.BackupPlan {
+		t.Helper()
+		deadline := time.Now().Add(25 * time.Second)
+		for {
+			var plans []jobs.BackupPlan
+			must(json.Unmarshal(read(plansURL, backupSession, http.StatusOK), &plans))
+			for _, candidate := range plans {
+				if candidate.ID == id && candidate.LastRunStatus == status && candidate.LastRunStep == step &&
+					(candidate.LastRunError == failure || (status == "" && candidate.LastOutcome == failure)) {
+					return candidate
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("expected backup plan %s/%s/%s: %+v", status, step, failure, plans)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	awaitPlan(activeVMPlan.ID, "", "", "backup_plan_vm_active")
+	completed := awaitPlan(plan.ID, "completed", "check", "")
+	if completed.LastBackupAt == nil || !completed.NextRunAt.After(*completed.LastBackupAt) {
+		t.Fatalf("backup plan did not report its last backup and next run: %+v", completed)
+	}
+	beforeFailure := checkCalls.Load()
+	failPlanVerification.Store(true)
+	forceDue(plan.ID)
+	failed := awaitPlan(plan.ID, "failed", "verify", "backup_catalog_integrity")
+	if failed.LastBackupAt == nil || checkCalls.Load() != beforeFailure {
+		t.Fatalf("a failed verification started a recovery check: %+v", failed)
+	}
+	var runs, restoreChecks int
+	must(db.QueryRow(ctx, "SELECT count(*),count(check_job_id) FROM backup_plan_runs WHERE plan_id=$1", plan.ID).Scan(&runs, &restoreChecks))
+	if runs != 2 || restoreChecks != 1 {
+		t.Fatalf("unexpected number of backup runs or checks: %d %d", runs, restoreChecks)
+	}
+	planInput.Enabled, planInput.Revision = false, failed.Revision
+	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusOK)
+	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusConflict)
 }

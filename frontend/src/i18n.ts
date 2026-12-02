@@ -249,6 +249,12 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_check_failed": return t("Værten kunne ikke bekræfte gendannelsen.", "The host could not verify the restore.");
     case "invalid_backup_check_schedule": return t("Kontrollér testplanens tidspunkt, interval og testindstillinger.", "Check the schedule time, interval and test settings.");
     case "backup_check_schedule_changed": return t("Testplanen er ændret. Luk formularen, og åbn planen igen.", "The schedule has changed. Close the form and open it again.");
+    case "invalid_backup_plan": return t("Angiv en gyldig tidsplan med fem cron-felter i UTC.", "Provide a valid five-field UTC cron schedule.");
+    case "backup_plan_changed": return t("Backupplanen er ændret. Åbn planen igen.", "The backup plan has changed. Open the plan again.");
+    case "backup_plan_permission": return t("De nødvendige backuprettigheder mangler.", "The required backup permissions are missing.");
+    case "backup_plan_vm_active": return t("VM’en var aktiv ved den planlagte kørsel.", "The VM was active at the scheduled time.");
+    case "backup_plan_step_failed": return t("Et trin i backupforløbet kunne ikke gennemføres.", "A step in the backup sequence could not finish.");
+    case "authorization_revoked": return t("Planens ejer har mistet rettigheden.", "The plan owner lost the permission.");
     case "vm_export_failed": return t("Værten kunne ikke oprette OVA-arkivet.", "The host could not create the OVA archive.");
     case "vm_export_unknown": return t("Værten har ikke bekræftet resultatet. Genoptag den samme eksport.", "The host has not confirmed the result. Resume the same export.");
     case "vm_export_resume_unavailable": return t("Eksporten afventer ikke genoptagelse.", "The export is not awaiting recovery.");

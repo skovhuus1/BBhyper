@@ -19,7 +19,7 @@ func (s *Server) getBackupSourceVMs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_backup_creation", "Provide a valid backup host.")
 		return
 	}
-	vms, err := s.inventory.BackupSourceVMs(r.Context(), user.OrganizationID, host)
+	vms, err := s.inventory.BackupSourceVMs(r.Context(), user.OrganizationID, host, r.URL.Query().Get("forPlan") == "1")
 	if err != nil {
 		s.internalError(w, "read backup source VMs", err)
 		return

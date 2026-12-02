@@ -1,0 +1,202 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/backup-engine"
+	"virtualization-platform/compute-engine"
+)
+
+func (s *Service) RunBackupPlans(ctx context.Context, log *slog.Logger) {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		work, cancel := context.WithTimeout(ctx, 10*time.Second)
+		continued, advanceErr := s.advanceBackupPlanRun(work)
+		started, startErr := s.startBackupPlanRun(work)
+		cancel()
+		if err := errors.Join(advanceErr, startErr); err != nil && ctx.Err() == nil {
+			log.Error("process backup plans", "error", err.Error())
+		}
+		if (continued || started) && advanceErr == nil && startErr == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Service) startBackupPlanRun(ctx context.Context) (bool, error) {
+	processed := false
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var id, host, repository, vm, expression string
+		var actor auth.User
+		var check *backup.RestoreCheckSettings
+		var now time.Time
+		err := tx.QueryRow(ctx, `SELECT p.id::text,p.host_id::text,p.repository_id::text,p.vm_id::text,p.cron,
+			p.actor_id::text,p.organization_id::text,p.restore_check,now()
+			FROM backup_plans p WHERE p.enabled AND p.next_run_at<=now() AND p.available_at<=now()
+			AND NOT EXISTS(SELECT 1 FROM backup_plan_runs r WHERE r.plan_id=p.id AND r.status='running')
+			ORDER BY p.next_run_at,p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED`).
+			Scan(&id, &host, &repository, &vm, &expression, &actor.ID, &actor.OrganizationID, &check, &now)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		processed = true
+		authorized, err := backupPlanAuthorized(ctx, tx, actor, check != nil)
+		if err != nil {
+			return err
+		}
+		if !authorized {
+			_, err := tx.Exec(ctx, `UPDATE backup_plans SET enabled=false,revision=gen_random_uuid(),
+				last_outcome='authorization_revoked' WHERE id=$1`, id)
+			return err
+		}
+		schedule, err := parseBackupCron(expression)
+		if err != nil {
+			return err
+		}
+		next := schedule.Next(now.UTC())
+		if next.IsZero() {
+			_, err := tx.Exec(ctx, `UPDATE backup_plans SET enabled=false,revision=gen_random_uuid(),
+				last_outcome='invalid_backup_plan' WHERE id=$1`, id)
+			return err
+		}
+		jobID, outcome, err := queuePlanBackup(ctx, tx, actor, host, repository, vm)
+		if err != nil {
+			return err
+		}
+		switch outcome {
+		case "host_unavailable", "vm_power_busy":
+			_, err := tx.Exec(ctx, `UPDATE backup_plans SET available_at=now()+interval '1 minute',last_outcome=$2 WHERE id=$1`, id, outcome)
+			return err
+		case "queued":
+			if _, err := tx.Exec(ctx, `INSERT INTO backup_plan_runs (backup_job_id,plan_id,restore_check)
+				VALUES ($1,$2,$3)`, jobID, id, check); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, "UPDATE backup_plans SET next_run_at=$2,available_at=now(),last_outcome=$3 WHERE id=$1", id, next, outcome)
+		return err
+	})
+	return processed, err
+}
+
+func queuePlanBackup(ctx context.Context, tx pgx.Tx, actor auth.User, host, repository, vm string) (string, string, error) {
+	var available, observed bool
+	var state, revision string
+	err := tx.QueryRow(ctx, `SELECT h.status='reachable' AND h.capabilities @> '{"vmBackup":true}',
+		r.observation_valid,COALESCE(r.observed_state->>'status',''),COALESCE(r.observed_state->>'configurationRevision','')
+		FROM host_connections h JOIN host_resources r ON r.host_id=h.id
+		WHERE h.id=$1 AND h.organization_id=$2 AND r.kind='vm' AND r.external_id=$3 AND r.present FOR UPDATE OF r`,
+		host, actor.OrganizationID, vm).Scan(&available, &observed, &state, &revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "vm_not_found", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	input := backup.CreationRequest{RepositoryID: repository, VMID: vm, Revision: revision}
+	if !available || !observed || !input.Valid() {
+		return "", "host_unavailable", nil
+	}
+	if state != "stopped" {
+		return "", "backup_plan_vm_active", nil
+	}
+	id := compute.NewID()
+	err = pgx.BeginFunc(ctx, tx, func(savepoint pgx.Tx) error {
+		_, err := enqueueVMChange(ctx, savepoint, actor, host, id, vm, CreateBackup, input)
+		return err
+	})
+	if errors.Is(err, ErrPowerBusy) {
+		return "", "vm_power_busy", nil
+	}
+	return id, "queued", err
+}
+
+func (s *Service) advanceBackupPlanRun(ctx context.Context) (bool, error) {
+	processed := false
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var id, host, kind, state, failure string
+		var actor auth.User
+		var check *backup.RestoreCheckSettings
+		var backupResult json.RawMessage
+		err := tx.QueryRow(ctx, `SELECT r.backup_job_id::text,b.organization_id::text,b.host_id::text,b.actor_id::text,
+			r.restore_check,j.kind,j.status,j.error_code,b.result
+			FROM backup_plan_runs r JOIN jobs b ON b.id=r.backup_job_id
+			JOIN jobs j ON j.id=COALESCE(r.check_job_id,r.verify_job_id,r.backup_job_id)
+			WHERE r.status='running' AND r.available_at<=now()
+			AND j.status IN ('completed','failed','recovery_required','canceled')
+			ORDER BY r.available_at,r.backup_job_id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).
+			Scan(&id, &actor.OrganizationID, &host, &actor.ID, &check, &kind, &state, &failure, &backupResult)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		processed = true
+		if state != "completed" {
+			if failure == "" {
+				failure = "backup_plan_step_failed"
+			}
+			return finishBackupPlanRun(ctx, tx, id, "failed", failure)
+		}
+		if kind == CheckBackup || (kind == VerifyBackup && check == nil) {
+			return finishBackupPlanRun(ctx, tx, id, "completed", "")
+		}
+		authorized, err := backupPlanAuthorized(ctx, tx, actor, check != nil)
+		if err != nil {
+			return err
+		}
+		if !authorized {
+			return finishBackupPlanRun(ctx, tx, id, "failed", "authorization_revoked")
+		}
+		var receipt backup.CreationReceipt
+		if err := json.Unmarshal(backupResult, &receipt); err != nil ||
+			!(backup.CreationStatus{State: "completed", Receipt: &receipt}).Valid(id, receipt.CreationRequest) {
+			return finishBackupPlanRun(ctx, tx, id, "failed", "backup_plan_step_failed")
+		}
+		source := backup.VerificationRequest{RepositoryID: receipt.RepositoryID, PointID: receipt.PointID, ManifestSHA256: receipt.ManifestSHA256}
+		newJob := compute.NewID()
+		if kind == CreateBackup {
+			if _, _, err := enqueue(ctx, tx, actor, host, newJob, VerifyBackup, source); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "UPDATE backup_plan_runs SET verify_job_id=$2 WHERE backup_job_id=$1", id, newJob)
+			return err
+		}
+		err = pgx.BeginFunc(ctx, tx, func(savepoint pgx.Tx) error {
+			input := backup.RestoreCheckRequest{VerificationRequest: source, RestoreCheckSettings: *check}
+			_, _, err := enqueue(ctx, savepoint, actor, host, newJob, CheckBackup, input)
+			return err
+		})
+		if backupCheckHostBusy(err) {
+			_, err := tx.Exec(ctx, `UPDATE backup_plan_runs SET available_at=now()+interval '1 minute' WHERE backup_job_id=$1`, id)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE backup_plan_runs SET check_job_id=$2 WHERE backup_job_id=$1", id, newJob)
+		return err
+	})
+	return processed, err
+}
+
+func finishBackupPlanRun(ctx context.Context, tx pgx.Tx, id, status, failure string) error {
+	_, err := tx.Exec(ctx, "UPDATE backup_plan_runs SET status=$2,failure=$3 WHERE backup_job_id=$1", id, status, failure)
+	return err
+}

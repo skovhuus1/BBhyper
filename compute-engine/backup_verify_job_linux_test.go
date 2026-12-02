@@ -68,7 +68,7 @@ func TestNativeBackupVerificationJournal(t *testing.T) {
 	}
 	badInput := input
 	badInput.ManifestSHA256 = strings.Repeat("0", 64)
-	if _, err := DispatchBackupVerification(ctx, id, badInput); !errors.Is(err, ErrBackupVerifyConflict) {
+	if _, err := DispatchBackupVerification(ctx, id, badInput); !errors.Is(err, ErrBackupJobConflict) {
 		t.Fatalf("a reused job identifier accepted another manifest: %v", err)
 	}
 	if status := await(NewID(), badInput); status.State != "failed" || status.ErrorCode != "backup_catalog_integrity" {

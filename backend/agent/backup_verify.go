@@ -12,20 +12,24 @@ import (
 func (l Linux) VerifyBackup(ctx context.Context, id string, input backup.VerificationRequest) (backup.VerificationStatus, error) {
 	status, err := compute.DispatchBackupVerification(ctx, id, input)
 	switch {
-	case errors.Is(err, compute.ErrBackupVerifyConflict):
+	case errors.Is(err, compute.ErrBackupJobConflict):
 		err = VMError{Code: "backup_verify_conflict"}
-	case errors.Is(err, compute.ErrBackupVerifyUnavailable):
+	case errors.Is(err, compute.ErrBackupJobUnavailable):
 		err = VMError{Code: "backup_verify_unavailable"}
 	}
 	return status, err
 }
 
 func backupVerificationHandler(agentID string, verify func(context.Context, string, backup.VerificationRequest) (backup.VerificationStatus, error)) http.HandlerFunc {
-	handler := operationHandler(agentID, make(chan struct{}, 2), "invalid_backup_verification", verify,
-		func(_ string, input backup.VerificationRequest) bool { return input.Valid() })
+	return backupOperationHandler(agentID, "invalid_backup_verification", "backup_verify_unavailable", verify, backup.VerificationRequest.Valid)
+}
+
+func backupOperationHandler[T, R any](agentID, invalid, unavailable string, perform func(context.Context, string, T) (R, error), validate func(T) bool) http.HandlerFunc {
+	handler := operationHandler(agentID, make(chan struct{}, 2), invalid, perform,
+		func(_ string, input T) bool { return validate(input) })
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !verifiedControllerTLS(r) {
-			writeVM(w, http.StatusForbidden, VMError{Code: "backup_verify_unavailable"})
+			writeVM(w, http.StatusForbidden, VMError{Code: unavailable})
 			return
 		}
 		handler(w, r)

@@ -60,6 +60,7 @@ type Detail struct {
 }
 
 type Service struct {
+	createBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
 	verifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	copyPeerISO        PeerISOCopy
 	deleteISO          DeleteISOOperation
@@ -88,6 +89,7 @@ type Service struct {
 }
 
 type NativeWorkerOperations struct {
+	CreateBackup      func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
 	VerifyBackup      func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	ImportVM          func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM          func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
@@ -118,6 +120,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 	s := &Service{db: db, vault: vault, createVM: createVM, downloadISO: downloadISO,
 		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, applyPortGroup: applyPortGroup}
 	if len(native) > 0 {
+		s.createBackup = native[0].CreateBackup
 		s.verifyBackup = native[0].VerifyBackup
 		s.importVM = native[0].ImportVM
 		s.exportVM = native[0].ExportVM

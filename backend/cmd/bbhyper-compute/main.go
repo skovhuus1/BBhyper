@@ -36,6 +36,11 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
 	}
 	switch args[0] {
+	case "backup-create-job":
+		if len(args) != 2 {
+			return errors.New("provide a backup creation job id")
+		}
+		return compute.RunBackupCreation(ctx, args[1])
 	case "backup-verify-job":
 		if len(args) != 2 {
 			return errors.New("provide a backup verification job id")

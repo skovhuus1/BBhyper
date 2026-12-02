@@ -133,7 +133,8 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 			return err
 		}
 		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
-			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != backupVerifyOnHost {
+			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost &&
+			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -235,6 +236,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == VerifyBackup {
 		return s.runBackupVerification(ctx, job)
+	}
+	if job.Kind == CreateBackup {
+		return s.runBackupCreation(ctx, job)
 	}
 	if job.Kind == DeleteISO {
 		return s.runDeleteISO(ctx, job)
@@ -362,6 +366,9 @@ func unknownResult(kind string) string {
 	if kind == VerifyBackup {
 		return "backup_verify_unknown"
 	}
+	if kind == CreateBackup {
+		return "backup_create_unknown"
+	}
 	if kind == DownloadUpdate {
 		return "update_download_interrupted"
 	}
@@ -440,6 +447,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == VerifyBackup && backup.VerificationFailure(input.Code) {
 			return input.Code, false
 		}
+		if kind == CreateBackup && backup.CreationFailure(input.Code) {
+			return input.Code, false
+		}
 		if kind == ImportVM && compute.ValidVMImportError(input.Code) {
 			return input.Code, false
 		}
@@ -451,6 +461,8 @@ func failure(kind string, err error) (code string, retry bool) {
 		}
 		switch input.Code {
 		case "invalid_backup_verification", "backup_verify_conflict", "backup_verify_unavailable", "backup_verify_timeout":
+			return input.Code, false
+		case "invalid_backup_creation", "backup_create_unavailable", "backup_create_timeout":
 			return input.Code, false
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
 			"vm_firmware_unavailable",

@@ -51,6 +51,8 @@ Værtens lokale administrator registrerer repository-id, navn og sti i `/etc/bbh
 
 Jobtypen `backup.verify` gemmer repository-id, punkt-id og manifestets SHA-256 i PostgreSQL. Værtsagenten binder samme opgave-id til inputtet i en privat journal og starter `bbhyper-backup-verify@.service`. Tjenesten læser backupdata og skriver kvitteringen atomisk. Management frigiver sin lease mellem statusopslag. Et gentaget kald med samme opgave-id og input læser den oprindelige kvittering, mens en ny kontrol bruger et nyt id.
 
+Jobtypen `backup.create` gemmer repository-id, VM-id og den valgte konfigurationsrevision i PostgreSQL. Den deler VM-reservation med strømstyring og konfigurationsændringer. `bbhyper-backup-create@.service` åbner det registrerede mål, kontrollerer den stoppede VM og bruger opgave-id’et som punkt-id. Hvis værten afbrydes efter publiceringen, kan den verificere det allerede gemte punkt og genskabe kvitteringen. Et nyt punkt vises først efter atomisk publicering.
+
 Webeksporten gemmer VM-id og revisionsbinding i PostgreSQL og i agentens private jobjournal. En systemd-tjeneste opretter arkivet, og jobmotoren afgiver sin lease mellem statusopslag. Ved et afbrud mellem arkivets publicering og kvitteringen kan værten genberegne SHA-256 fra det publicerede arkiv. Management afgrænser hentning til den loggede organisations afsluttede opgave. Den videresender det private arkiv fra værten over mTLS med ETag og støtte til byteintervaller.
 
 ### VM-overførsel efter opdatering

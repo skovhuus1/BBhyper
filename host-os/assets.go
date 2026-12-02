@@ -6,5 +6,5 @@ import "embed"
 // compute binary. Older nodes can receive the binary through their existing
 // update file layout, then provision the additive runtime files on startup.
 //
-//go:embed rootfs/etc/systemd/system/bbhyper-vm-import@.service rootfs/etc/systemd/system/bbhyper-vm-export@.service rootfs/etc/systemd/system/bbhyper-backup-verify@.service rootfs/etc/tmpfiles.d/bbhyper-disk-import.conf
+//go:embed rootfs/etc/systemd/system/bbhyper-vm-import@.service rootfs/etc/systemd/system/bbhyper-vm-export@.service rootfs/etc/systemd/system/bbhyper-backup-verify@.service rootfs/etc/systemd/system/bbhyper-backup-create@.service rootfs/etc/tmpfiles.d/bbhyper-disk-import.conf
 var VMTransfer embed.FS

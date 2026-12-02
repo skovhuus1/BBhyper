@@ -544,6 +544,7 @@ const states: Record<string, [string, string]> = {
   vm_import_on_host: ["Importeres på værten", "Importing on host"],
   vm_export_on_host: ["Eksporteres på værten", "Exporting on host"],
   backup_verify_on_host: ["Kontrolleres på værten", "Verifying on host"],
+  backup_create_on_host: ["Sikkerhedskopieres på værten", "Creating backup on host"],
   removed: ["Slettet", "Deleted"],
 };
 
@@ -552,7 +553,7 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
-  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
@@ -572,6 +573,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.import") return t("VM-import", "VM import");
   if (job.kind === "vm.export") return t("OVA-eksport", "OVA export");
   if (job.kind === "backup.verify") return t("Kontrollér backupintegritet", "Verify backup integrity");
+  if (job.kind === "backup.create") return t("Opret VM-backup", "Create VM backup");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
@@ -656,6 +658,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
     if (job.kind === "backup.verify") return job.request.pointId;
+    if (job.kind === "backup.create") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
     if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
     if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
@@ -843,7 +846,12 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           <dt>{t("Manifestets SHA-256", "Manifest SHA-256")}</dt><dd className="mono digest">{detail.request.manifestSha256}</dd>
           {detail.result && <><dt>{t("Kontrollerede filer", "Verified files")}</dt><dd>{detail.result.files}</dd></>}
         </dl>}
-        {detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
+        {detail.kind === "backup.create" && <dl className="properties">
+          <dt>{t("Kilde-VM", "Source VM")}</dt><dd className="mono">{detail.request.vmId}</dd>
+          <dt>{t("Backupmål", "Backup repository")}</dt><dd className="mono">{detail.request.repositoryId}</dd>
+          {detail.result && <><dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.result.pointId}</dd></>}
+        </dl>}
+        {detail.kind !== "backup.create" && detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
           detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>

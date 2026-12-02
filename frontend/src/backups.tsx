@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, RequestError, type BackupVerificationJob } from "./api";
+import { api, RequestError, type BackupCreationJob, type BackupVerificationJob } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
@@ -46,20 +46,21 @@ function Pagination({ offset, next, onOffset, t }: {
   </div>;
 }
 
-export default function Backups({ t, language, csrf, canVerify }: { t: Translate; language: Language; csrf?: string; canVerify: boolean }) {
+export default function Backups({ t, language, csrf, canVerify, canCreate }: { t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean }) {
   const [revision, setRevision] = useState(0);
   const [hostId, setHostId] = useState("");
   const [repositoryId, setRepositoryId] = useState("");
   const [pointId, setPointId] = useState("");
   const [pointOffset, setPointOffset] = useState(0);
   const [reportOffset, setReportOffset] = useState(0);
+  const [pointsRevision, setPointsRevision] = useState(0);
   const hosts = useBackupRead<BackupHost[]>("/backup-hosts", revision);
   const host = hosts?.data?.find(row => row.id === hostId) ?? hosts?.data?.[0];
   const repoURL = host ? "/hosts/" + host.id + "/backup-repositories" : "";
   const repositories = useBackupRead<Catalog>(repoURL, revision);
   const repo = repositories?.data?.repositories?.find(item => item.id === repositoryId && item.available);
   const pointURL = repo ? repoURL + "/" + repo.id + "/points" : "";
-  const points = useBackupRead<Catalog>(pointURL ? pointURL + "?offset=" + pointOffset : "", revision);
+  const points = useBackupRead<Catalog>(pointURL ? pointURL + "?offset=" + pointOffset : "", revision + pointsRevision);
   const point = points?.data?.points?.find(item => item.id === pointId && item.readable);
   const reportURL = point ? pointURL + "/" + point.id + "/test-results?offset=" + reportOffset : "";
   const reports = useBackupRead<Catalog>(reportURL, revision);
@@ -108,6 +109,10 @@ export default function Backups({ t, language, csrf, canVerify }: { t: Translate
         </div>}
       </section>
     </>}
+    {repo && host && <BackupCreation key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id + "/creations"}
+      sourcePath={"/hosts/" + host.id + "/backup-source-vms"} revision={revision} canCreate={canCreate} csrf={csrf}
+      onPoint={id => { setPointOffset(0); setPointId(id); setReportOffset(0); setPointsRevision(value => value + 1); }}
+      date={date} size={size} t={t} />}
     {repo && <section className="surface" aria-label={t("Gendannelsespunkter", "Recovery points")}>
       <header className="section-heading"><h2>{t("Gendannelsespunkter", "Recovery points")}</h2><span>{repo.name}</span></header>
       {error(points?.failure)}
@@ -158,28 +163,10 @@ export default function Backups({ t, language, csrf, canVerify }: { t: Translate
 function BackupVerification({ path, digest, date, csrf, canVerify, t }: {
   path: string; digest: string; date: Intl.DateTimeFormat; csrf?: string; canVerify: boolean; t: Translate;
 }) {
-  const [jobs, setJobs] = useState<BackupVerificationJob[]>();
-  const [failure, setFailure] = useState<unknown>(null);
+  const { jobs, setJobs, failure } = useBackupHistory<BackupVerificationJob>(path);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const jobID = useRef<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    let next: ReturnType<typeof setTimeout>;
-    async function read() {
-      try {
-        const result = await api<BackupVerificationJob[]>(path);
-        if (active) { setJobs(result); setFailure(null); }
-      } catch (error) {
-        if (active) setFailure(error);
-      } finally {
-        if (active) next = setTimeout(read, 3000);
-      }
-    }
-    void read();
-    return () => { active = false; clearTimeout(next); };
-  }, [path]);
 
   async function submit() {
     if (busy) return;
@@ -215,6 +202,92 @@ function BackupVerification({ path, digest, date, csrf, canVerify, t }: {
         <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
         <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
           job.result ? `${job.result.files} ${t("filer verificeret", "files verified")}` :
+          job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </section>;
+}
+
+function useBackupHistory<T>(path: string) {
+  const [jobs, setJobs] = useState<T[]>();
+  const [failure, setFailure] = useState<unknown>(null);
+  useEffect(() => {
+    let active = true;
+    let next: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const result = await api<T[]>(path);
+        if (active) { setJobs(result); setFailure(null); }
+      } catch (error) {
+        if (active) setFailure(error);
+      } finally {
+        if (active) next = setTimeout(read, 3000);
+      }
+    }
+    void read();
+    return () => { active = false; clearTimeout(next); };
+  }, [path]);
+  return { jobs, setJobs, failure };
+}
+
+function BackupCreation({ path, sourcePath, revision, date, csrf, canCreate, onPoint, size, t }: {
+  path: string; sourcePath: string; revision: number; date: Intl.DateTimeFormat; csrf?: string; canCreate: boolean;
+  onPoint: (id: string) => void; size: (bytes: number | undefined) => string; t: Translate;
+}) {
+  type Source = { id: string; name: string; revision: string };
+  const sources = useBackupRead<Source[]>(canCreate ? sourcePath : "", revision);
+  const { jobs, setJobs, failure } = useBackupHistory<BackupCreationJob>(path);
+  const [sourceId, setSourceId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const request = useRef<{ id: string; vmId: string; revision: string } | null>(null);
+  const source = sources?.data?.find(candidate => candidate.id === sourceId);
+  const running = jobs?.some(job => job.request.vmId === source?.id && ["queued", "running", "retrying"].includes(job.status));
+
+  async function submit() {
+    if (busy || !source) return;
+    const input = request.current ?? { id: crypto.randomUUID(), vmId: source.id, revision: source.revision };
+    request.current = input;
+    setBusy(true);
+    setSubmitError(null);
+    try {
+      const created = await api<BackupCreationJob>(path, "POST", input, csrf);
+      request.current = null;
+      setJobs(previous => [created, ...(previous ?? []).filter(job => job.id !== created.id)].slice(0, 20));
+    } catch (error) {
+      if (error instanceof RequestError && error.status < 500) request.current = null;
+      setSubmitError(error);
+    } finally { setBusy(false); }
+  }
+
+  return <section className="surface" aria-label={t("Backupopgaver", "Backup jobs")}>
+    <header className="section-heading"><h2>{t("Backupopgaver", "Backup jobs")}</h2></header>
+    {canCreate && <div className="filters">
+      <label>{t("Stoppet kilde-VM", "Stopped source VM")}
+        <select aria-label={t("Stoppet kilde-VM", "Stopped source VM")} value={source?.id ?? ""} disabled={busy}
+          onChange={event => { request.current = null; setSubmitError(null); setSourceId(event.target.value); }}>
+          <option value="">{t("Vælg en VM", "Select a VM")}</option>
+          {sources?.data?.map(vm => <option key={vm.id} value={vm.id}>{vm.name}</option>)}
+        </select>
+      </label>
+      <button type="button" className="primary" disabled={!source || busy || running || !jobs || failure !== null} onClick={submit}>
+        {t("Opret backup", "Create backup")}
+      </button>
+    </div>}
+    {sources?.failure !== undefined && <p className="error" role="alert">{errorText(sources.failure, t)}</p>}
+    {canCreate && sources?.data?.length === 0 && <p className="empty">{t("Ingen stoppede VM’er er klar på værten.", "No stopped VMs are ready on this host.")}</p>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {submitError !== null && <p className="error" role="alert">{errorText(submitError, t)}</p>}
+    {!jobs && failure === null && <p className="empty" role="status">{t("Henter backupopgaver…", "Loading backup jobs…")}</p>}
+    {jobs?.length === 0 && <p className="empty">{t("Ingen backupopgaver registreret.", "No backup jobs recorded.")}</p>}
+    {!!jobs?.length && <div className="table-wrap"><table className="resource-table">
+      <thead><tr><th scope="col">VM</th><th scope="col">{t("Tidspunkt", "Time")}</th><th scope="col">Status</th><th scope="col">{t("Resultat", "Result")}</th></tr></thead>
+      <tbody>{jobs.map(job => <tr key={job.id}>
+        <th scope="row">{sources?.data?.find(vm => vm.id === job.request.vmId)?.name ?? job.request.vmId}</th>
+        <td><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></td>
+        <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
+        <td>{job.result ? <><button type="button" className="secondary" onClick={() => job.result && onPoint(job.result.pointId)}>
+          {t("Vis gendannelsespunkt", "View recovery point")}</button> <span>{size(job.result.storedBytes)}</span></> :
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}

@@ -102,7 +102,7 @@ Værtskonsollen kan oprette og verificere lokale gendannelsespunkter for stopped
 
 En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontrollerer opstart og QEMU Guest Agent og kan køre en applikationskontrol. Rapporten gemmer resultaterne særskilt. [Gendannelsestest på værten](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
-**Backup og gendannelse** viser værtens registrerede backupmål, fri plads, gendannelsespunkter og gemte testrapporter. En backupadministrator kan sætte integritetskontrol i kø og læse den gemte historik for punktet. [Registrér og vis et backupmål](INSTALLATION.md#vis-lokale-backupmål-i-management)
+**Backup og gendannelse** viser værtens registrerede backupmål, fri plads, gendannelsespunkter og gemte testrapporter. En backupadministrator kan sætte backup af stoppede VM’er og integritetskontrol i kø og læse de gemte resultater. [Registrér og vis et backupmål](INSTALLATION.md#vis-lokale-backupmål-i-management)
 
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 

@@ -224,6 +224,14 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_verify_timeout": return t("Backupkontrollen overskred tidsgrænsen.", "Backup verification timed out.");
     case "backup_verify_unknown": return t("Værten har endnu ikke bekræftet resultatet.", "The host has not confirmed the result.");
     case "backup_verify_failed": return t("Værten kunne ikke verificere backupdata.", "The host could not verify the backup data.");
+    case "invalid_backup_creation": return t("Vælg en kilde-VM og dens aktuelle revision.", "Select a source VM and its current revision.");
+    case "backup_create_unavailable": return t("Værten kan ikke oprette backup.", "The host cannot create backups.");
+    case "backup_create_conflict": return t("Backupopgavens id er allerede i brug.", "The backup job identifier is already in use.");
+    case "backup_create_timeout": return t("Backupopgaven overskred tidsgrænsen.", "The backup job timed out.");
+    case "backup_create_unknown": return t("Værten har endnu ikke bekræftet backupresultatet.", "The host has not confirmed the backup result.");
+    case "backup_create_failed": return t("Værten kunne ikke oprette backup.", "The host could not create the backup.");
+    case "backup_vm_active": return t("Stop kilde-VM’en, før du opretter backup.", "Stop the source VM before creating a backup.");
+    case "backup_vm_no_disk": return t("Kilde-VM’en har ingen tilgængelig systemdisk.", "The source VM has no available system disk.");
     case "vm_export_failed": return t("Værten kunne ikke oprette OVA-arkivet.", "The host could not create the OVA archive.");
     case "vm_export_unknown": return t("Værten har ikke bekræftet resultatet. Genoptag den samme eksport.", "The host has not confirmed the result. Resume the same export.");
     case "vm_export_resume_unavailable": return t("Eksporten afventer ikke genoptagelse.", "The export is not awaiting recovery.");

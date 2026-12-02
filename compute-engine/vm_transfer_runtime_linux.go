@@ -19,6 +19,7 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-vm-import@.service",
 	"/etc/systemd/system/bbhyper-vm-export@.service",
 	"/etc/systemd/system/bbhyper-backup-verify@.service",
+	"/etc/systemd/system/bbhyper-backup-create@.service",
 	"/etc/tmpfiles.d/bbhyper-disk-import.conf",
 }
 

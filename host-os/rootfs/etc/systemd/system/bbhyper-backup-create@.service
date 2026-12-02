@@ -1,0 +1,15 @@
+[Unit]
+Description=BBHyper local virtual machine backup %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-create-job %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms/.backup-creations
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

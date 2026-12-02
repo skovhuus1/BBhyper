@@ -36,6 +36,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
+	CreateBackup      func(context.Context, string, backup.CreationRequest) (backup.CreationStatus, error)
 	VerifyBackup      func(context.Context, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	BackupCatalog     func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
 	PreviewDiskImport func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
@@ -73,6 +74,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		operations = native[0]
 	}
 	mux := http.NewServeMux()
+	if operations.CreateBackup != nil {
+		mux.HandleFunc("PUT /v1/backup-creations/{id}", backupCreationHandler(agentID, operations.CreateBackup))
+	}
 	if operations.VerifyBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-verifications/{id}", backupVerificationHandler(agentID, operations.VerifyBackup))
 	}

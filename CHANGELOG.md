@@ -8,6 +8,7 @@
 - Værtskonsollen kan starte en isoleret testgæst fra backup og gemme særskilte resultater for integritet, opstart, gæsteagent og en valgfri applikationskontrol.
 - Backup og gendannelse viser registrerede lokale backupmål, gendannelsespunkter og gemte testrapporter gennem værtens mTLS-forbindelse.
 - Backupadministratorer kan sætte integritetskontrol i kø fra webpanelet. Værten gemmer en versionsbundet kvittering, og webpanelet viser resultatet i gendannelsespunktets historik.
+- Backupadministratorer kan oprette en lokal backup af en stoppet VM fra webpanelet. VM-revision og backupmål er bundet til opgaven, og en gentagelse genbruger det samme gendannelsespunkt.
 
 ## 0.1.0-dev.86
 

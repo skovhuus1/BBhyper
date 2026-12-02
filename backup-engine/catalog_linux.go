@@ -97,6 +97,18 @@ func openManagedRepository(config *os.Root, id string) (*Repository, error) {
 	return descriptor.open()
 }
 
+func OpenRegisteredRepository(id string) (*Repository, error) {
+	if !ValidID(id) {
+		return nil, ErrManagedRepository
+	}
+	registry, err := openDirectory(ManagedRepositoriesDir)
+	if err != nil {
+		return nil, err
+	}
+	defer registry.Close()
+	return openManagedRepository(registry.root, id)
+}
+
 func (r ManagedRepository) open() (*Repository, error) {
 	repository, err := OpenRepository(r.Path)
 	if err != nil {

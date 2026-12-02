@@ -53,6 +53,12 @@ func BackupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id 
 }
 
 func backupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id, definitions, state string) (backup.RecoveryPoint, error) {
+	return backupLocalVMRevision(ctx, repository, vmID, id, definitions, state, "")
+}
+
+var ErrBackupSourceChanged = errors.New("the VM or its state changed before or during backup")
+
+func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, vmID, id, definitions, state, expected string) (backup.RecoveryPoint, error) {
 	if !ValidID(vmID) || !backup.ValidID(id) {
 		return backup.RecoveryPoint{}, backup.ErrRepository
 	}
@@ -65,6 +71,12 @@ func backupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id,
 		defer point.Close()
 		if point.Manifest.VMID != vmID {
 			return backup.RecoveryPoint{}, os.ErrExist
+		}
+		if expected != "" {
+			var saved Definition
+			if err := json.Unmarshal(point.Manifest.Definition, &saved); err != nil || saved.Revision() != expected {
+				return backup.RecoveryPoint{}, os.ErrExist
+			}
 		}
 		return point.RecoveryPoint, point.Verify(ctx)
 	}
@@ -81,6 +93,9 @@ func backupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id,
 		return backup.RecoveryPoint{}, err
 	}
 	defer source.close()
+	if expected != "" && expected != source.vm.Revision() {
+		return backup.RecoveryPoint{}, ErrBackupSourceChanged
+	}
 
 	disk := source.files[0]
 	converted, err := convertOpenDisk(ctx, diskConverterInput(disk.file, disk.info), source.vm.SystemDiskBytes(), stage.DiskPath())
@@ -128,7 +143,7 @@ func backupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id,
 		}
 		defer current.close()
 		if !source.matches(current) {
-			return errors.New("the VM or its state changed during backup")
+			return ErrBackupSourceChanged
 		}
 		if err := ctx.Err(); err != nil {
 			return err

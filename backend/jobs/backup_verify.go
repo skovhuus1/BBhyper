@@ -35,9 +35,13 @@ func (s *Service) BackupVerificationHistory(ctx context.Context, org, host, repo
 	if !agent.ValidID(host) || !backup.ValidID(repository) || !backup.ValidID(point) {
 		return nil, ErrInvalid
 	}
+	return s.backupHistory(ctx, org, host, VerifyBackup, repository, point)
+}
+
+func (s *Service) backupHistory(ctx context.Context, org, host, kind, repository, point string) ([]Job, error) {
 	rows, err := s.db.Query(ctx, "SELECT "+columns+" FROM jobs WHERE organization_id=$1 AND host_id=$2 AND kind=$3 "+
-		"AND request->>'repositoryId'=$4 AND request->>'pointId'=$5 ORDER BY created_at DESC,id LIMIT 20",
-		org, host, VerifyBackup, repository, point)
+		"AND request->>'repositoryId'=$4 AND ($5='' OR request->>'pointId'=$5) ORDER BY created_at DESC,id LIMIT 20",
+		org, host, kind, repository, point)
 	if err != nil {
 		return nil, err
 	}

@@ -1191,13 +1191,14 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. En vært kan registrere målet med et fast id og vise tilgængelighed og plads i management. Fjernmål og protokolafprøvning afventer.
+- Test — Format version 1 understøtter et privat repository på et lokalt Linux-filsystem. En vært kan registrere målet med et fast id, og management kan oprette backup af en stoppet VM til målet. Fjernmål og protokolafprøvning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/72)
 - Verifikationsbevis — TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.
 - Verifikationsbevis — GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.
+- Verifikationsbevis — En disponibel Debian 13-node oprettede backup via systemd, sammenlignede disken med QEMU og afviste en forældet revision. Genstart af opgaven efter fjernet kvittering genskabte samme resultat. Managementprøven med PGlite og mTLS afprøvede reservation mod VM-start samt genbrug af opgave-id.
 
 **Acceptkriterier**
 

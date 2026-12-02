@@ -165,7 +165,7 @@ native() {
     local memory disk install_pid bios_pid result=0
     memory=$(awk '$1 == "MemAvailable:" {print $2; exit}' /proc/meminfo)
     disk=$(df -Pk -- /mnt/c | awk 'NR == 2 {print $4}')
-    if (( $(nproc) >= 4 && memory >= 5632 * 1024 && disk >= 14 * 1024 * 1024 )); then
+    if (( $(nproc) >= 4 && memory >= 7 * 1024 * 1024 && disk >= 14 * 1024 * 1024 )); then
         run_step Offlineinstallation "${install[@]}" > "$tmp/install.log" 2>&1 & install_pid=$!
         run_step 'BIOS RAID 1' "${raid[@]}" bios > "$tmp/bios.log" 2>&1 & bios_pid=$!
         wait "$install_pid" || result=1

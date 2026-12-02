@@ -46,6 +46,8 @@ Efter vellykket publicering bevarer udgivelsesværktøjet de tre senest publicer
 
 ### Byg og publicér en lokal udviklingsrelease
 
+Hvis udviklingsnøglen opbevares lokalt, kan du starte **Udgiv signeret BBHyper** fra versions-tagget med `channel=development` og `signing=local`. Workflowet kontrollerer tag og branch, kræver bestået kodetest og driftsprøve for den præcise commit og kører den versionsbundne offlineinstallation. Hent det godkendte artefakt `BBHyper-amd64-release-<version>` fra den afsluttede kørsel til lokal signering og publicering.
+
 Brug en ren checkout af udgivelsescommittet på en Linux-buildvært. Skriv versionsposten i changelog før buildet, og vælg samme SemVer-version i binarier, ISO, manifest og tag. Kør kodetest og installationsprøverne fra `.github/workflows/native-iso.yml` lokalt. Workflowet viser kommandoerne til at bygge de versionsbundne filer, kontrollere BIOS- og UEFI-bootposterne og afprøve installationen uden netværk. Gem testloggen for den præcise commit og det SHA-256-verificerede ISO.
 
 Kør `packaging/sign-release.sh` på de testede filer med den eksisterende nøgle til udviklingskanalen. Bevar den private nøgle i den lokale signeringsopsætning, og brug den offentlige nøgle som tillidsanker på værterne. Forbered release-noterne fra changelog med testmiljø, testresultater og kendte begrænsninger.

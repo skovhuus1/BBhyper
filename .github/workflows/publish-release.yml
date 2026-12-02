@@ -8,6 +8,12 @@ on:
         type: choice
         options: [stable, beta, development]
         required: true
+      signing:
+        description: Signér i GitHub, eller klargør et testet artefakt til lokal signering
+        type: choice
+        options: [github, local]
+        default: github
+        required: true
       release_notes:
         description: Ændringer i denne version
         type: string
@@ -73,6 +79,7 @@ jobs:
 
   publish:
     needs: [release-source, test-release]
+    if: inputs.signing == 'github'
     concurrency:
       group: bbh-release-publication-${{ github.repository }}
       cancel-in-progress: false

@@ -2,7 +2,7 @@
 
 ## Under udvikling
 
-- Upload en ISO fra din computer med filvælgeren eller træk og slip. BBHyper kontrollerer formatet, beregner SHA-256 og gemmer filen permanent på den valgte vært. VM-guiden kan bruge mediet med det samme.
+- Upload flere ISO’er fra din computer med filvælgeren eller træk og slip. Hver fil har sin egen fremdrift, SHA-256 og mulighed for genoptagelse. Når filerne er gemt permanent på værten, kan du vælge installationsmediet direkte i VM-guiden.
 - **Gennemse ISO-lager** i VM-guiden viser mapper og ISO-filer på den valgte vært. En direkte filsti kan bruges inden for registrerede lagre. Kilden tilsluttes skrivebeskyttet og bevares efter frakobling.
 - VM-panelet viser logisk størrelse og fysisk forbrug for lokale QCOW2-systemdiske. BBHyper holder nye systemdiske tyndt allokerede, tjekker ledig plads til metadata og aktiverer TRIM, når disklageret kan frigive blokke.
 - Lageradministratorer kan gemme uafhængige grænser for læse- og skrivehastighed samt IOPS på VM’ens lokale systemdisk. En kørende VM kan ændre eller fjerne grænserne under drift.

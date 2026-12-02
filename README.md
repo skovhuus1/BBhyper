@@ -66,7 +66,7 @@ ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-ka
 
 **Gennemse ISO-lager** i VM-guiden åbner den valgte værts registrerede mapper. Operatøren kan søge i en mappe eller angive en absolut sti. Værten kontrollerer filen igen ved oprettelse og opstart og tilslutter kilden skrivebeskyttet. [Vælg en ISO fra værtens lager](INSTALLATION.md#vælg-en-iso-fra-værtens-lager)
 
-Med **Upload ISO** kan operatøren vælge eller trække en ISO-fil fra egen computer til værtens permanente bibliotek. Værten gemmer fremdriften, validerer formatet og beregner SHA-256, før ISO’en bliver tilgængelig som installationsmedie. [Upload en ISO fra din computer](INSTALLATION.md#upload-en-iso-fra-din-computer)
+Med **Upload ISO** kan operatøren vælge eller trække flere ISO-filer fra egen computer til værtens permanente bibliotek. Værten gemmer hver fils fremdrift, validerer formatet og beregner SHA-256. En afbrudt fil kan genoptages fra samme panel. [Upload en ISO fra din computer](INSTALLATION.md#upload-en-iso-fra-din-computer)
 
 Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer, frakoble ISO’en og vælge at beholde mediet. BBHyper rydder en midlertidig ISO, når sidste VM-reference og aktive opgave er væk. Opgavehistorikken viser, om filen afventer oprydning, blev ryddet eller blev bevaret. [Afslut en manuel gæsteinstallation](INSTALLATION.md#afslut-en-manuel-gæsteinstallation)
 

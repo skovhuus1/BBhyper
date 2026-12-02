@@ -193,11 +193,11 @@ Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprett
 
 ### Upload en ISO fra din computer
 
-Åbn **Installationsmedier → Upload ISO**, og vælg destinationsværten. I **Opret VM** kan du åbne **Upload ISO fra computer** direkte. Vælg filen eller træk den ind i uploadfeltet. Du kan ændre det foreslåede filnavn og angive den forventede SHA-256 fra udgiveren. Upload kræver `media.import` og understøtter ISO-filer op til 64 GiB.
+Åbn **Installationsmedier → Upload ISO**, og vælg destinationsværten. I **Opret VM** kan du åbne **Upload ISO fra computer** direkte. Vælg en eller flere filer, eller træk dem ind i uploadfeltet. Du kan ændre hvert filnavn og angive den forventede SHA-256 fra udgiveren. Upload kræver `media.import` og understøtter op til 64 GiB pr. fil.
 
-Panelet viser antal gemte bytes. **Genoptag upload** fortsætter fra seneste bekræftede del, mens det samme panel og den valgte fil stadig er åbne. BBHyper kontrollerer ISO- eller UDF-formatet og sammenligner SHA-256, hvis du har angivet den. Værten gemmer den godkendte fil i `/var/lib/bbhyper/content/iso` og viser den beregnede SHA-256. En igangværende overførsel bruger et afgrænset arbejdsområde på værten. Forladte overførsler kan ryddes ved en ny upload, når de har været inaktive i 24 timer.
+**Upload alle i køen** sender filerne én efter én og viser de gemte bytes for hver fil. Hvis en fil fejler, fortsætter køen med resten. **Genoptag upload** fortsætter fra seneste bekræftede del, mens det samme panel stadig er åbent. BBHyper kontrollerer ISO- eller UDF-formatet og sammenligner SHA-256, hvis du har angivet den. Værten gemmer godkendte filer i `/var/lib/bbhyper/content/iso` og viser deres SHA-256. Forladte overførsler kan ryddes ved en ny upload, når de har været inaktive i 24 timer.
 
-VM-guiden vælger automatisk den færdige ISO. Du kan også vælge den senere under **Lokale ISO-filer**. En færdig upload gemmes permanent. Frakobling og VM-sletning bevarer filen. Hvis filnavnet findes på værten, kan du annullere overførslen og vælge et andet navn.
+VM-guiden vælger automatisk mediet efter upload af én ISO. Efter upload af flere filer kan du vælge **Brug som installationsmedie** på den ønskede fil. Alle færdige filer ligger under **Lokale ISO-filer** og bevares efter frakobling og VM-sletning. Hvis et filnavn kolliderer med en fil på værten, kan du give filen i køen et nyt navn og prøve igen.
 
 ### Vælg en ISO fra værtens lager
 

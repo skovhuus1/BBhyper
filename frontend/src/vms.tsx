@@ -20,7 +20,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   const [externalISO, setExternalISO] = useState<ExternalISO>();
   const [browse, setBrowse] = useState(false);
   const [upload, setUpload] = useState(false);
-  const [uploaded, setUploaded] = useState<string>();
+  const [uploaded, setUploaded] = useState<string[]>([]);
   const [networkVlan, setNetworkVlan] = useState(0);
   const [networkGeneration, setNetworkGeneration] = useState<string>();
   const [images, setImages] = useState<CatalogImage[]>([]);
@@ -34,7 +34,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ id: string; hostId: string; request: VMRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
-  const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...(uploaded ? [uploaded] : [])]));
+  const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...uploaded]));
   const portGroups = host?.capabilities.portGroups ?? [];
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
   const catalogAvailable = Boolean(host?.capabilities.catalogVM);
@@ -158,7 +158,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         <label>{t("Vært", "Host")}<select name="host" required value={hostID} disabled={upload} onChange={event => {
           setHostID(event.target.value);
           setBrowse(false);
-          setUploaded(undefined);
+          setUploaded([]);
           chooseISO("");
           setNetworkVlan(0);
           setNetworkGeneration(undefined);
@@ -205,11 +205,11 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
             </button></div>
         )}
         {!browse && (upload || host?.capabilities.isoUpload) && csrf && onImport && (upload ?
-          <ISOUpload key={hostID} hostID={hostID} csrf={csrf} t={t} onClose={() => setUpload(false)} onUploaded={name => {
-            setUploaded(name);
-            chooseISO(name);
-            setUpload(false);
-          }} /> : <div className="full"><button type="button" className="secondary" onClick={() => setUpload(true)}>
+          <ISOUpload key={hostID} hostID={hostID} csrf={csrf} t={t} onClose={() => setUpload(false)}
+            onUploaded={name => setUploaded(files => [...files, name])} onChoose={name => {
+              chooseISO(name);
+              setUpload(false);
+            }} /> : <div className="full"><button type="button" className="secondary" onClick={() => setUpload(true)}>
             {t("Upload ISO fra computer", "Upload ISO from computer")}
           </button></div>)}
         {selectedImage && <label className="vm-start full"><input name="keep-iso" type="checkbox" checked={keepISO} onChange={event => setKeepISO(event.target.checked)} />

@@ -6,70 +6,92 @@ const chunkBytes = 4 * 2 ** 20;
 const maxBytes = 64 * 2 ** 30;
 const isoName = /^[a-z0-9][a-z0-9._-]{0,250}\.iso$/i;
 const checksum = /^[0-9a-f]{64}$/i;
+
 type PublishedISO = { name: string; bytes: number; sha256: string; verified: boolean; policy: "PERMANENT" };
 type UploadStatus = { size: number; offset: number; result?: PublishedISO };
+type UploadEntry = {
+  id: string;
+  file: File;
+  name: string;
+  sha: string;
+  offset: number;
+  session?: string;
+  result?: PublishedISO;
+  error?: unknown;
+};
+type ActiveUpload = { id: string; phase: "sending" | "verifying" | "canceling" };
 
-export function ISOUpload({ hostID, csrf, t, onClose, onUploaded }: {
+function fileName(file: File, used: Set<string>) {
+  const stem = file.name.slice(0, -4).replace(/[^a-z0-9._-]+/gi, "-").replace(/^[^a-z0-9]+/i, "") || "installation";
+  let name = stem.slice(0, 251) + ".iso";
+  for (let index = 2; used.has(name.toLowerCase()); index++) {
+    const suffix = "-" + index;
+    name = stem.slice(0, 251 - suffix.length) + suffix + ".iso";
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
+function validResult(result: PublishedISO | undefined, entry: UploadEntry): result is PublishedISO {
+  const digest = entry.sha.trim().toLowerCase();
+  return result?.name === entry.name && result.bytes === entry.file.size && result.policy === "PERMANENT" &&
+    checksum.test(result.sha256) && (!digest || result.verified && result.sha256 === digest);
+}
+
+export function ISOUpload({ hostID, csrf, t, onClose, onUploaded, onChoose }: {
   hostID: string;
   csrf: string;
   t: Translate;
   onClose?: () => void;
   onUploaded?: (name: string) => void;
+  onChoose?: (name: string) => void;
 }) {
-  const [file, setFile] = useState<File>();
-  const [name, setName] = useState("");
-  const [sha, setSHA] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [phase, setPhase] = useState<"ready" | "sending" | "verifying" | "canceling">("ready");
-  const [published, setPublished] = useState<PublishedISO>();
-  const [error, setError] = useState<unknown>(null);
-  const currentID = useRef<string | undefined>(undefined);
+  const [entries, setEntries] = useState<UploadEntry[]>([]);
+  const [active, setActive] = useState<ActiveUpload>();
+  const [rejected, setRejected] = useState(0);
   const transfer = useRef<AbortController | undefined>(undefined);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const blocked = phase !== "ready" || currentID.current !== undefined;
   const number = new Intl.NumberFormat(t("da-DK", "en-GB"), { maximumFractionDigits: 1 });
   const endpoint = (id: string) => "/hosts/" + hostID + "/iso-uploads/" + id;
+  const pending = entries.filter(entry => !entry.result);
+  const canLeave = !active && !pending.some(entry => entry.session);
 
   useEffect(() => () => { transfer.current?.abort(); transfer.current = undefined; }, []);
 
-  function choose(candidate?: File) {
-    setError(null);
-    setFile(undefined);
-    setName("");
-    setSHA("");
-    setOffset(0);
-    setPublished(undefined);
-    if (!candidate) return;
-    if (!/\.iso$/i.test(candidate.name) || candidate.size < 17 * 2048 || candidate.size > maxBytes || candidate.size % 2048 !== 0) {
-      setError(new RequestError(400, "invalid_iso_upload"));
-      return;
-    }
-    const stem = candidate.name.slice(0, -4).replace(/[^a-z0-9._-]+/gi, "-").replace(/^[^a-z0-9]+/i, "");
-    setName((stem.slice(0, 251) || "installation") + ".iso");
-    setFile(candidate);
+  function update(id: string, patch: Partial<UploadEntry>) {
+    setEntries(list => list.map(entry => entry.id === id ? { ...entry, ...patch } : entry));
   }
 
-  async function send() {
-    if (!file || transfer.current) return;
-    const digest = sha.trim().toLowerCase();
+  function add(files: FileList) {
+    if (transfer.current || files.length === 0) return;
+    const valid = Array.from(files).filter(file => /\.iso$/i.test(file.name) && file.size >= 17 * 2048 &&
+      file.size <= maxBytes && file.size % 2048 === 0);
+    const candidates = valid.map(file => ({ id: crypto.randomUUID(), file, sha: "", offset: 0 }));
+    setRejected(files.length - valid.length);
+    setEntries(previous => {
+      const used = new Set(previous.map(entry => entry.name.toLowerCase()));
+      return [...previous, ...candidates.map(entry => ({ ...entry, name: fileName(entry.file, used) }))];
+    });
+  }
+
+  async function send(entry: UploadEntry, signal: AbortSignal) {
+    const { file, id, name } = entry;
+    const digest = entry.sha.trim().toLowerCase();
     if (!isoName.test(name) || (digest && !checksum.test(digest))) {
-      setError(new RequestError(400, "invalid_iso_upload"));
+      update(id, { error: new RequestError(400, "invalid_iso_upload") });
       return;
     }
-    const id = currentID.current ?? crypto.randomUUID();
-    currentID.current = id;
-    const controller = new AbortController();
-    transfer.current = controller;
-    const { signal } = controller;
-    setPhase("sending");
-    setError(null);
-    const path = endpoint(id);
+    const session = entry.session ?? crypto.randomUUID();
+    setActive({ id, phase: "sending" });
+    update(id, { session, error: undefined });
+    const path = endpoint(session);
+    let accepted = false;
     try {
       let state = await api<UploadStatus>(path, "POST", { action: "begin", name, size: file.size, sha256: digest || undefined }, csrf, { signal });
+      accepted = true;
       while (true) {
         if (state.size !== file.size || !Number.isSafeInteger(state.offset) || state.offset < 0 || state.offset > file.size ||
           (state.offset !== file.size && state.offset % chunkBytes !== 0)) throw new RequestError(502, "iso_transfer_interrupted");
-        setOffset(state.offset);
+        update(id, { offset: state.offset });
         if (state.offset === file.size) break;
         const start = state.offset;
         const end = Math.min(file.size, start + chunkBytes);
@@ -77,50 +99,60 @@ export function ISOUpload({ hostID, csrf, t, onClose, onUploaded }: {
         if (state.offset !== end) throw new RequestError(502, "iso_upload_offset");
       }
       if (!state.result) {
-        setPhase("verifying");
+        setActive({ id, phase: "verifying" });
         state = await api<UploadStatus>(path, "POST", { action: "finish" }, csrf, { signal });
       }
-      const result = state.result;
-      if (result?.name !== name || result.bytes !== file.size || result.policy !== "PERMANENT" || !checksum.test(result.sha256) ||
-        (digest && (!result.verified || result.sha256 !== digest))) throw new RequestError(502, "iso_transfer_interrupted");
-      currentID.current = undefined;
-      setPublished(result);
-      setFile(undefined);
-      if (inputRef.current) inputRef.current.value = "";
-      onUploaded?.(result.name);
+      if (!validResult(state.result, entry)) throw new RequestError(502, "iso_transfer_interrupted");
+      update(id, { session: undefined, result: state.result });
+      onUploaded?.(state.result.name);
+      return state.result;
     } catch (failure) {
-      if (!signal.aborted) setError(failure);
+      if (signal.aborted) return;
+      // These errors on the first request confirm that the host did not start a session.
+      const rejected = !entry.session && !accepted && failure instanceof RequestError &&
+        [400, 401, 403, 404, 409, 507].includes(failure.status);
+      update(id, { error: failure, session: rejected ? undefined : session });
+    }
+  }
+
+  async function upload(selected: UploadEntry[]) {
+    if (transfer.current || selected.length === 0) return;
+    const controller = new AbortController();
+    transfer.current = controller;
+    try {
+      for (const entry of selected) {
+        if (controller.signal.aborted) break;
+        const result = await send(entry, controller.signal);
+        if (result && entries.length === 1 && !controller.signal.aborted) onChoose?.(result.name);
+      }
     } finally {
       if (transfer.current === controller) {
         transfer.current = undefined;
-        setPhase("ready");
+        setActive(undefined);
       }
     }
   }
 
-  async function cancel() {
-    const id = currentID.current;
-    if (!id || transfer.current) return;
+  async function cancel(entry: UploadEntry) {
+    if (!entry.session || transfer.current) return;
     const controller = new AbortController();
     transfer.current = controller;
-    setPhase("canceling");
-    setError(null);
+    setActive({ id: entry.id, phase: "canceling" });
+    update(entry.id, { error: undefined });
     try {
-      const status = await api<UploadStatus>(endpoint(id), "POST", { action: "cancel" }, csrf, { signal: controller.signal });
-      choose(undefined);
-      currentID.current = undefined;
-      setPublished(status.result);
-      if (status.result) onUploaded?.(status.result.name);
+      const state = await api<UploadStatus>(endpoint(entry.session), "POST", { action: "cancel" }, csrf, { signal: controller.signal });
+      if (state.result) {
+        if (!validResult(state.result, entry)) throw new RequestError(502, "iso_transfer_interrupted");
+        update(entry.id, { session: undefined, offset: entry.file.size, result: state.result });
+        onUploaded?.(state.result.name);
+      } else update(entry.id, { session: undefined, offset: 0 });
     } catch (failure) {
-      if (failure instanceof RequestError && failure.code === "iso_upload_missing") {
-        choose(undefined);
-        currentID.current = undefined;
-      } else if (!controller.signal.aborted) setError(failure);
+      if (failure instanceof RequestError && failure.code === "iso_upload_missing") update(entry.id, { session: undefined, offset: 0 });
+      else if (!controller.signal.aborted) update(entry.id, { error: failure });
     } finally {
       if (transfer.current === controller) {
         transfer.current = undefined;
-        setPhase("ready");
-        if (!currentID.current && inputRef.current) inputRef.current.value = "";
+        setActive(undefined);
       }
     }
   }
@@ -129,46 +161,59 @@ export function ISOUpload({ hostID, csrf, t, onClose, onUploaded }: {
     if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type !== "file") event.preventDefault();
   }}>
     <div className="iso-browser-head"><strong>{t("Upload ISO til værtens bibliotek", "Upload ISO to the host library")}</strong>
-      {onClose && <button type="button" className="secondary" disabled={blocked} onClick={onClose}>{t("Luk upload", "Close upload")}</button>}
+      {onClose && <button type="button" className="secondary" disabled={!canLeave} onClick={onClose}>{t("Luk upload", "Close upload")}</button>}
     </div>
-    <label className="iso-drop-zone" onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = blocked ? "none" : "copy"; }}
-      onDrop={event => {
-        event.preventDefault();
-        if (blocked) return;
-        if (event.dataTransfer.files.length === 1) {
-          if (inputRef.current) inputRef.current.value = "";
-          choose(event.dataTransfer.files[0]);
-        }
-        else setError(new RequestError(400, "invalid_iso_upload"));
-      }}>
-      {t("Vælg eller træk en ISO-fil hertil", "Choose or drop an ISO file here")}
-      <input type="file" accept=".iso,application/x-iso9660-image" ref={inputRef} disabled={blocked}
-        onChange={event => choose(event.target.files?.[0])} />
+    <label className="iso-drop-zone" onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = active ? "none" : "copy"; }}
+      onDrop={event => { event.preventDefault(); add(event.dataTransfer.files); }}>
+      {t("Vælg eller træk ISO-filer hertil", "Choose or drop ISO files here")}
+      <input type="file" accept=".iso,application/x-iso9660-image" multiple disabled={!!active} onChange={event => {
+        if (event.currentTarget.files) add(event.currentTarget.files);
+        event.currentTarget.value = "";
+      }} />
     </label>
-    {file && <>
-      <p className="field-note">{file.name} · {number.format(file.size / 2 ** 20)} MiB</p>
-      <div className="iso-browser-fields">
-        <label>{t("Filnavn på værten", "Filename on the host")}<input value={name} disabled={blocked}
-          maxLength={255} onChange={event => setName(event.target.value)} /></label>
-        <label>{t("SHA-256 (valgfri)", "SHA-256 (optional)")}<input value={sha} disabled={blocked}
-          maxLength={64} spellCheck={false} onChange={event => setSHA(event.target.value)} /></label>
-      </div>
-      {blocked && <div className="iso-upload-progress">
-        <progress value={offset} max={file.size} aria-label={t("Uploadet størrelse", "Uploaded size")} />
-        <span role="status">{phase === "verifying" ? t("Kontrollerer ISO-format og beregner SHA-256…", "Checking ISO format and computing SHA-256…") :
-          number.format(offset / 2 ** 20) + " / " + number.format(file.size / 2 ** 20) + " MiB"}</span>
-      </div>}
-      <div className="vm-heading-actions">
-        {phase === "ready" && <button type="button" className="primary" onClick={() => void send()}>
-          {currentID.current ? t("Genoptag upload", "Resume upload") : t("Upload ISO", "Upload ISO")}
-        </button>}
-        {(phase === "sending" || phase === "verifying") && <button type="button" className="secondary" onClick={() => transfer.current?.abort()}>
-          {t("Sæt upload på pause", "Pause upload")}</button>}
-        {currentID.current && <button type="button" className="secondary" disabled={phase !== "ready"} onClick={() => void cancel()}>
-          {t("Annullér upload", "Cancel upload")}</button>}
-      </div>
-    </>}
-    {published && <p className="field-note" role="status">{t("Permanent ISO gemt", "Permanent ISO saved")} · {published.name} · <code>{published.sha256}</code></p>}
-    {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
+    {rejected > 0 && <p className="error" role="alert">{number.format(rejected)} {rejected === 1 ?
+      t("fil blev afvist.", "file was rejected.") : t("filer blev afvist.", "files were rejected.")} {t("Vælg ISO-filer på op til 64 GiB.", "Choose ISO files up to 64 GiB.")}</p>}
+    {pending.length > 1 && <div className="vm-heading-actions">
+      <button type="button" className="primary" disabled={!!active} onClick={() => void upload(pending)}>
+        {t("Upload alle i køen", "Upload all queued files")}
+      </button>
+    </div>}
+    {entries.length > 0 && <ul className="iso-upload-list" aria-label={t("ISO-uploadkø", "ISO upload queue")}>
+      {entries.map(entry => {
+        const phase = active?.id === entry.id ? active.phase : undefined;
+        const result = entry.result;
+        return <li key={entry.id} className="iso-upload-entry" aria-label={entry.file.name}>
+          <strong>{entry.file.name} · {number.format(entry.file.size / 2 ** 20)} MiB</strong>
+          {result ? <>
+            <p className="field-note" role="status">{t("Permanent ISO gemt", "Permanent ISO saved")} · {result.name} · <code>{result.sha256}</code></p>
+            {onChoose && <div className="vm-heading-actions"><button type="button" className="secondary" disabled={!canLeave}
+              onClick={() => onChoose(result.name)}>{t("Brug som installationsmedie", "Use as installation media")}</button></div>}
+          </> : <>
+            <div className="iso-browser-fields">
+              <label>{t("Filnavn på værten", "Filename on the host")}<input value={entry.name} disabled={!!active || !!entry.session}
+                maxLength={255} onChange={event => update(entry.id, { name: event.target.value, error: undefined })} /></label>
+              <label>{t("SHA-256 (valgfri)", "SHA-256 (optional)")}<input value={entry.sha} disabled={!!active || !!entry.session}
+                maxLength={64} spellCheck={false} onChange={event => update(entry.id, { sha: event.target.value, error: undefined })} /></label>
+            </div>
+            {(entry.session || phase) && <div className="iso-upload-progress">
+              <progress value={entry.offset} max={entry.file.size} aria-label={t("Uploadet størrelse", "Uploaded size")} />
+              <span role="status">{phase === "verifying" ? t("Kontrollerer ISO-format og beregner SHA-256…", "Checking ISO format and computing SHA-256…") :
+                number.format(entry.offset / 2 ** 20) + " / " + number.format(entry.file.size / 2 ** 20) + " MiB"}</span>
+            </div>}
+            <div className="vm-heading-actions">
+              {!phase && <button type="button" className="primary" disabled={!!active} onClick={() => void upload([entry])}>
+                {entry.session ? t("Genoptag upload", "Resume upload") : t("Upload ISO", "Upload ISO")}
+              </button>}
+              {(phase === "sending" || phase === "verifying") && <button type="button" className="secondary" onClick={() => transfer.current?.abort()}>
+                {t("Sæt upload på pause", "Pause upload")}</button>}
+              {entry.session ? <button type="button" className="secondary" disabled={!!active} onClick={() => void cancel(entry)}>
+                {t("Annullér upload", "Cancel upload")}</button> : <button type="button" className="secondary" disabled={!!active}
+                onClick={() => setEntries(list => list.filter(item => item.id !== entry.id))}>{t("Fjern fra køen", "Remove from queue")}</button>}
+            </div>
+            {entry.error !== undefined && <p className="error" role="alert">{errorText(entry.error,t)}</p>}
+          </>}
+        </li>;
+      })}
+    </ul>}
   </section>;
 }

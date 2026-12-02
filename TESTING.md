@@ -67,6 +67,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## Verificeret på udviklingsgrenen
 
+- En Chrome-prøve trak tre ISO’er ind i VM-guiden og valgte to filer med samme navn via filvælgeren. Køen fortsatte efter et tabt svar og et navn i konflikt. Genoptagelse sendte kun den resterende del af den afbrudte ISO og delene til filen med det ændrede navn. Testagenten bevarede den eksisterende fil, og VM-jobbet modtog den ISO, der blev valgt blandt de færdige filer. Prøven kontrollerede også automatisk valg efter upload af én ISO.
+
 - En Chrome-prøve brugte webpanelet, management, PGlite og den faktiske uploadkode i en TLS-testagent. Den afbrød svaret efter første gemte del og genoptog med den resterende del. VM-guiden valgte den permanente ISO og gennemførte et VM-job med en testgæst. Filvælgeren gemte en anden ISO fra **Installationsmedier**. En bruger uden `media.import` fik HTTP 403.
 
 - Commit `8355c69` bestod på en offlineinstalleret Debian 13-vært. HTTPS via nginx afviste upload uden CSRF, modtog første del på 4 MiB, genoptog efter agentgenstart og verificerede filens SHA-256. BBHyper startede en KVM-gæst med den permanente ISO og bevarede filens bytes efter frakobling og VM-sletning. [Offline-installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46807972531)

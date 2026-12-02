@@ -368,6 +368,8 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .iso-browser-table { max-height: 17rem; overflow: auto; }
 .iso-browser-table .resource-link { overflow-wrap: anywhere; }
 .iso-drop-zone { display: grid; gap: .55rem; padding: 1rem; border: 1px dashed var(--line); border-radius: .4rem; overflow-wrap: anywhere; }
+.iso-upload-list { display: grid; gap: .65rem; margin: 0; padding: 0; list-style: none; }
+.iso-upload-entry { display: grid; gap: .65rem; min-width: 0; padding: .8rem; border: 1px solid var(--line); border-radius: .4rem; overflow-wrap: anywhere; }
 .iso-upload-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .iso-upload-progress progress { flex: 1 1 10rem; }
 .iso-browser [role="status"] { overflow-wrap: anywhere; }

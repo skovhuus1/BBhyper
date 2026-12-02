@@ -87,7 +87,7 @@ Full clones, linked clones og masseudrulning.
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
 - Implementering — In development
-- Test — Signeret katalog, HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er afprøvet efter offlineinstallation på en KVM-vært. ISO-upload bestod efter forbindelsesbrud i Chrome og efter agentgenstart på den installerede vært. Valg af flere filer ad gangen og overførsel mellem værter er stadig åbne.
+- Test — Signeret katalog, HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er afprøvet efter offlineinstallation på en KVM-vært. ISO-upload bestod efter agentgenstart på den installerede vært. Chrome afprøvede køen for flere filer, genoptagelse og valg af en færdig ISO i VM-guiden. Overførsel mellem værter er stadig åben.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator
@@ -105,6 +105,7 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Verifikationsbevis — Offlineprøven for 8ee2c00 installerede BBHyper på en tom testdisk. HTTPS-API’et valgte samme ISO-revision via den registrerede mappe og den fulde sti. KVM startede gæsten med det eksterne medie. Kildefilens SHA-256 matchede efter frakobling og VM-sletning.
 - Verifikationsbevis — I Chrome sendte træk og slip første del til værten. Prøven fjernede svaret til browseren for at simulere en afbrudt forbindelse. Genoptagelse sendte kun resten. Samme prøve valgte den færdige ISO i VM-guiden og gennemførte et VM-job mod en isoleret testagent.
 - Verifikationsbevis — Offlineprøven for 8355c69 uploadede en ISO via HTTPS med to dele. Efter genstart af værtsagenten returnerede den samme position og accepterede en identisk gentagelse. Den publicerede fil havde den forventede SHA-256, og filens bytes stemte efter frakobling og sletning af KVM-gæsten.
+- Verifikationsbevis — I Chrome fortsatte køen efter et tabt svar og et filnavn i konflikt. Genforsøget sendte resten af den afbrudte fil og ISO’en med det ændrede navn. Prøven bevarede den eksisterende fil, og et VM-job brugte mediet valgt fra de færdige uploads.
 
 **Acceptkriterier**
 

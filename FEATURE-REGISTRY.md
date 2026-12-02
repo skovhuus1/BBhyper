@@ -1080,14 +1080,14 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — En lokal backup af en stoppet VM med én administreret disk kan gendannes som en ny VM eller en selvstændig QCOW2-fil fra værtskonsollen. Filbrowsing og filgendannelse via libguestfs har en særskilt driftsprøve. Filsystemmatrix, overskrivningsflow og managementintegration afventer.
+- Test — Værtskonsollen kan gendanne en stoppet VM med én administreret disk som ny VM, skrive systemdisken som QCOW2 eller gendanne en valgt fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Overskrivningsflow og managementintegration afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/65)
 - Verifikationsbevis — TestNativeVMBackup sammenlignede den gendannede disk med den oprindelige RAW-testdisk via QEMU og læste den gendannede BIOS-gæsts serielle bootmarkør i Debian 13. En separat UEFI-VM med swtpm fik EFI- og TPM-tilstanden tilbage byte for byte.
 - Verifikationsbevis — Den lokale restore-disk-kommando skrev en selvstændig QCOW2 til en separat mappe. QEMU sammenlignede diskindholdet med den oprindelige disk. CLI-prøven afviste forkert manifestdigest samt optaget fil eller link og bekræftede, at backupen og VM-inventaret var uændrede.
-- Verifikationsbevis — GitHub Actions 46888149324 kørte TestNativeBackupFileRecovery på Debian 13 med KVM på commit 09f70ce. Prøven fandt ext4, listede et navn med linjeskift og Unicode, sammenlignede filens bytes og SHA-256, afviste et symbolsk link og en optaget destination og verificerede backupen igen.
+- Verifikationsbevis — GitHub Actions 46888814138 afprøvede commit 9cc4172 på Debian 13 med KVM. Prøven listede mapper og sammenlignede filbytes og SHA-256 fra NTFS, FAT, exFAT, XFS, Btrfs og ext4 på LVM. Den særskilte ext4-prøve uden LVM afprøvede et navn med Unicode og linjeskift, en optaget destination, et symbolsk link og en tom fil via den byggede restore-file-kommando. Begge prøver verificerede backupen igen.
 
 **Acceptkriterier**
 

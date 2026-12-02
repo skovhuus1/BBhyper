@@ -98,7 +98,7 @@ VM-guiden kan importere en XVA-fil fra XCP-ng med én HVM-gæst, én systemdisk 
 
 Du kan eksportere en stoppet VM til OVA fra webpanelet eller værtskonsollen. Webpanelet følger opgaven og giver adgang til det færdige arkiv og dets SHA-256. Brug **Importér som ny VM** på det færdige job for at oprette en ny VM på eksportværten eller overføre arkivet til en anden kompatibel BBHyper-vært. [Eksportér en VM som OVA](INSTALLATION.md#eksportér-en-vm-som-ova)
 
-Værtskonsollen kan oprette og verificere lokale gendannelsespunkter for stoppede VM’er. En ny VM kan gendannes fra systemdisk, definition og gemt EFI- og vTPM-tilstand, også når management er utilgængeligt. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
+Værtskonsollen kan oprette og verificere lokale gendannelsespunkter for stoppede VM’er. En ny VM kan gendannes fra systemdisk, definition og gemt EFI- og vTPM-tilstand, også når management er utilgængeligt. Konsollen kan også gendanne systemdisken som en selvstændig QCOW2-fil eller hente en valgt fil fra et gæstefilsystem i backupen. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 

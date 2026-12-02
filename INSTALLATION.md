@@ -552,7 +552,7 @@ sudo "$compute" backup restore-file --repository "$repo" --id "$point_id" \
   --target /mnt/restore/report.pdf
 ```
 
-Kommandoerne bruger `guestfish` og `libguestfs-xfs` fra Debian 13. Pakkerne følger med nye BBHyper-ISO’er og nodeafhængigheder. På en ældre installation skal de bibliotekspakker, som værten mangler, installeres, før filkommandoerne kan bruges. Det første opslag bygger læsemiljøet i `/var/cache/bbhyper/guestfs` og kan tage længere tid. Værten returnerer filens længde og SHA-256 og gemmer resultatet privat med tilstand `0600`. Vælg en ny destinationssti i en eksisterende mappe. Mapper, symbolske links og specialfiler bruges til navigation eller afvises ved valg som gendannelsesfil.
+Kommandoerne bruger `guestfish` og `libguestfs-xfs` fra Debian 13. Pakkerne følger med nye BBHyper-ISO’er og nodeafhængigheder. På en ældre installation skal de bibliotekspakker, som værten mangler, installeres, før filkommandoerne kan bruges. Det første opslag bygger læsemiljøet i `/var/cache/bbhyper/guestfs` og kan tage længere tid. Værten returnerer filens længde og SHA-256 og gemmer resultatet privat med tilstand `0600`. Vælg en ny destinationssti i en eksisterende mappe. Brug `browse` til mapper. `restore-file` accepterer almindelige filer og afviser symbolske links og specialfiler.
 
 ## Styr LXC-containere
 

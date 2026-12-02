@@ -63,7 +63,7 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
     acceleration=kvm
 fi
 # VirtIO block devices expose at most 20 bytes of each serial to the installer.
-common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -display none -monitor none -no-reboot
+common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -vga std -display none -monitor none -no-reboot
     -drive "file=$work/empty-system.qcow2,if=none,format=qcow2,id=systemdisk"
     -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
 if [[ $acceleration == kvm ]]; then
@@ -95,6 +95,7 @@ for ((waited=0; waited<320; waited+=2)); do
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
+        grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_CATALOG_VM_SOFTWARE_BOOT_OK' "$work/installed.log"
         fi

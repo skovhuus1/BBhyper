@@ -155,7 +155,7 @@ Installeren viser adressen til webpanelet. Kopiér den offentlige TLS-certifikat
 
 Udvikling og test af appliance-imaget kræver en amd64 Linux-vært. Se [ISO-build, boot og første login](INSTALLATION.md). Passwords, private nøgler og lokale buildresultater holdes uden for Git.
 
-På en vært fra den nye ISO viser den lokale fuldskærmskonsol webpanelets adresse, forbindelsesstatus og værtsressourcer. Kør netværksdiagnostik, se tjenestestatus eller åbn lokalt login direkte med tastaturet.
+På en vært fra den nye ISO viser den lokale grafiske fuldskærmskonsol webpanelets adresse, forbindelsesstatus og værtsressourcer. Åbn netværksdiagnostik, tjenestestatus eller lokalt login med mus eller tastatur. Værter uden understøttet grafik bruger terminalkonsollen.
 
 ## Projekt
 

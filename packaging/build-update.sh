@@ -50,6 +50,7 @@ rm -- "$stage/etc/default/grub.d/60-bbhyper.cfg" \
     "$stage/etc/systemd/system/bbh-ssh-host-keys.service" \
     "$stage/etc/systemd/system/ssh.service.d/60-bbhyper.conf" \
     "$stage/etc/systemd/system/ssh.socket.d/60-bbhyper.conf" \
+    "$stage/usr/lib/bbhyper/bbhyper-console-gui" \
     "$stage/usr/lib/bbhyper/bbhyper-console-ui" \
     "$stage/usr/lib/bbhyper/bbhyper-refresh-management" \
     "$stage/usr/share/plymouth/themes/bbhyper/bbhyper.plymouth" \

@@ -46,6 +46,18 @@ for ((waited=0; waited<60; waited++)); do
 done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
+gui_ready() {
+    journalctl --boot --no-pager --unit bbh-local-console.service --output=cat \
+        --grep '^BBHyper graphical console ready$' --lines 1 |
+        grep -Fxq 'BBHyper graphical console ready'
+}
+for ((waited=0; waited<30; waited++)); do
+    if gui_ready; then break; fi
+    sleep 1
+done
+gui_ready
+test -z "$(ss -H -ltn 'sport = :6000')"
+echo BBHYPER_LOCAL_GUI_OK
 unshare --net bash -euc '
     ip link add lxcbr0 type bridge
     ip link set lxcbr0 up

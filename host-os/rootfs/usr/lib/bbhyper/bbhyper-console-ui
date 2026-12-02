@@ -6,4 +6,17 @@ if [ ! -t 0 ] || [ ! -t 1 ]; then
     exec sleep infinity
 fi
 
+if [ -x /usr/lib/xorg/Xorg ] && [ -x /usr/bin/xinit ] && [ -x /usr/bin/xauth ]; then
+    for device in /dev/dri/card* /dev/fb0; do
+        [ -c "$device" ] || continue
+        auth=$(mktemp /run/bbh-console-xauth.XXXXXX)
+        if cookie=$(mcookie) && xauth -f "$auth" add :0 MIT-MAGIC-COOKIE-1 "$cookie"; then
+            XAUTHORITY="$auth" xinit /usr/lib/bbhyper/bbhyper-console-gui -- \
+                /usr/lib/xorg/Xorg :0 vt1 -nolisten tcp -noreset -auth "$auth" || true
+        fi
+        rm -f -- "$auth"
+        break
+    done
+fi
+
 exec /usr/lib/bbhyper/bbhyper-compute local-console

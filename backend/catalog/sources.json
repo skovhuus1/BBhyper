@@ -52,5 +52,85 @@
       "46": { "fingerprint": "D924B10D3E810DABDD8B56B596E7E91491211FCE" },
       "47": { "fingerprint": "B2E766FA50CA6FA2D5ED06FC09D879E09488FB64" }
     }
+  },
+  {
+    "id": "almalinux-8",
+    "family": "almalinux",
+    "series": "8",
+    "base": "https://repo.almalinux.org/almalinux/8/isos/x86_64/",
+    "repositoryArch": "x86_64",
+    "fingerprint": "BC5EDDCADF502C077F1582882AE81E8ACED7258B",
+    "standardUntil": "2024-05-31",
+    "endOfLife": "2029-05-31",
+    "supportPage": "https://wiki.almalinux.org/release-notes/"
+  },
+  {
+    "id": "almalinux-9",
+    "family": "almalinux",
+    "series": "9",
+    "base": "https://repo.almalinux.org/almalinux/9/isos/x86_64/",
+    "repositoryArch": "x86_64",
+    "fingerprint": "BF18AC2876178908D6E71267D36CB86CB86B3716",
+    "standardUntil": "2027-05-31",
+    "endOfLife": "2032-05-31",
+    "supportPage": "https://wiki.almalinux.org/release-notes/"
+  },
+  {
+    "id": "almalinux-10",
+    "family": "almalinux",
+    "series": "10",
+    "base": "https://repo.almalinux.org/almalinux/10/isos/x86_64/",
+    "repositoryArch": "x86_64",
+    "fingerprint": "EE6DB7B98F5BF5EDD9DA0DE5DEE5C11CC2A1E572",
+    "standardUntil": "2030-05-31",
+    "endOfLife": "2035-05-31",
+    "supportPage": "https://wiki.almalinux.org/release-notes/"
+  },
+  {
+    "id": "almalinux-10-v2",
+    "family": "almalinux",
+    "series": "10",
+    "base": "https://repo.almalinux.org/almalinux/10/isos/x86_64_v2/",
+    "repositoryArch": "x86_64_v2",
+    "fingerprint": "EE6DB7B98F5BF5EDD9DA0DE5DEE5C11CC2A1E572",
+    "standardUntil": "2030-05-31",
+    "endOfLife": "2035-05-31",
+    "supportPage": "https://wiki.almalinux.org/release-notes/"
+  },
+  {
+    "id": "rocky-8",
+    "family": "rocky",
+    "series": "8",
+    "base": "https://dl.rockylinux.org/pub/rocky/8/isos/x86_64/",
+    "repositoryArch": "x86_64",
+    "signature": "CHECKSUM.asc",
+    "fingerprint": "7051C470A929F454CEBE37B715AF5DAC6D745A60",
+    "standardUntil": "2024-05-31",
+    "endOfLife": "2029-05-31",
+    "supportPage": "https://docs.rockylinux.org/releases/"
+  },
+  {
+    "id": "rocky-9",
+    "family": "rocky",
+    "series": "9",
+    "base": "https://dl.rockylinux.org/pub/rocky/9/isos/x86_64/",
+    "repositoryArch": "x86_64",
+    "signature": "CHECKSUM.asc",
+    "fingerprint": "21CB256AE16FC54C6E652949702D426D350D275D",
+    "standardUntil": "2027-05-31",
+    "endOfLife": "2032-05-31",
+    "supportPage": "https://docs.rockylinux.org/releases/"
+  },
+  {
+    "id": "rocky-10",
+    "family": "rocky",
+    "series": "10",
+    "base": "https://dl.rockylinux.org/pub/rocky/10/isos/x86_64/",
+    "repositoryArch": "x86_64",
+    "signature": "CHECKSUM.asc",
+    "fingerprint": "FC226859C0860BF0DDB95B085B106C736FEDFC85",
+    "standardUntil": "2030-05-31",
+    "endOfLife": "2035-05-31",
+    "supportPage": "https://docs.rockylinux.org/releases/"
   }
 ]

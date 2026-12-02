@@ -73,7 +73,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
   }
 
   const filter = query.trim().toLowerCase();
-  const images = data?.images.filter(image => [image.product, image.series, image.version, image.filename]
+  const images = data?.images.filter(image => [image.product, image.series, image.version, image.filename, image.cpuProfile ?? ""]
     .some(value => value.toLowerCase().includes(filter))) ?? [];
   const disabled = saving || pending.current !== null;
   const lastGood = data?.sources.filter(source => source.verifiedAt).length ?? 0;
@@ -98,7 +98,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
         <table className="catalog-table">
           <thead><tr>
             <th scope="col">{t("Vælg", "Select")}</th><th scope="col">{t("Operativsystem", "Operating system")}</th>
-            <th scope="col">{t("Størrelse", "Size")}</th><th scope="col">{t("Standardsupport", "Standard support")}</th>
+            <th scope="col">{t("Størrelse", "Size")}</th><th scope="col">Support</th>
           </tr></thead>
           <tbody>{images.map(image => <CatalogRow key={image.id} image={image} checked={selected.includes(image.id)}
             disabled={disabled || (selected.length >= 30 && !selected.includes(image.id))} t={t}
@@ -119,9 +119,9 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued }: {
 }
 
 export function catalogImageName(image: CatalogImage, t: Translate) {
-  const format = { dvd: "DVD", netinst: t("Netinstallation", "Network installer"), live: "Live ISO" };
+  const format = { dvd: "DVD", netinst: t("Netinstallation", "Network installer"), live: "Live ISO", minimal: "Minimal" };
   const name = image.product + " " + image.version + (image.lts ? " LTS" : "");
-  return image.format ? name + " · " + format[image.format] : name;
+  return [name, image.format && format[image.format], image.cpuProfile].filter(Boolean).join(" · ");
 }
 
 function CatalogRow({ image, checked, disabled, update, t }: {
@@ -129,13 +129,17 @@ function CatalogRow({ image, checked, disabled, update, t }: {
 }) {
   const language = t("da-DK","en-GB");
   const amount = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
-  const day = image.standardUntil.length === 10;
-  const end = new Date(image.standardUntil + (day ? "T00:00:00Z" : "-01T00:00:00Z"));
-  const until = Number.isNaN(end.getTime()) ? "" : new Intl.DateTimeFormat(language, {
-    day: day ? "numeric" : undefined, month: "short", year: "numeric", timeZone: "UTC",
-  }).format(end);
+  function formatDate(value: string) {
+    const day = value.length === 10;
+    const date = new Date(value + (day ? "T00:00:00Z" : "-01T00:00:00Z"));
+    return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat(language, {
+      day: day ? "numeric" : undefined, month: "short", year: "numeric", timeZone: "UTC",
+    }).format(date);
+  }
+  const until = formatDate(image.standardUntil);
+  const endOfLife = formatDate(image.endOfLife ?? "");
   const today = new Date().toISOString();
-  const standard = day ? today.slice(0, 10) < image.standardUntil : today.slice(0, 7) <= image.standardUntil;
+  const standard = image.standardUntil.length === 10 ? today.slice(0, 10) < image.standardUntil : today.slice(0, 7) <= image.standardUntil;
   const title = catalogImageName(image, t);
   return <tr>
     <td><input type="checkbox" checked={checked} disabled={disabled} onChange={event => update(event.target.checked)}
@@ -149,11 +153,15 @@ function CatalogRow({ image, checked, disabled, update, t }: {
         <dt>{t("Signaturnøgle", "Signing key")}</dt><dd className="mono digest">{image.signer}</dd>
         <dt>{t("Forslag til VM", "Suggested VM")}</dt>
         <dd>{image.resources.vcpus} vCPU · {image.resources.memoryMiB} MiB RAM · {image.resources.diskGiB} GiB</dd>
+        {endOfLife && <><dt>{t("Aktiv support til", "Active support until")}</dt><dd>{until}</dd></>}
         {image.unattended && <><dt>{t("Udgiverens installationsmetode", "Publisher installation method")}</dt><dd>{image.unattended}</dd></>}
       </dl>
     </details></td>
     <td>{image.bytes ? amount.format(image.bytes / 2 ** 30) + " GiB" : "—"}</td>
-    <td>{until ? <>{until}<small>{standard ? t("Under standardsupport", "In standard support") : t("Efter standardsupport", "Past standard support")}</small></> :
+    <td>{endOfLife ? <>
+      {standard ? t("Aktiv support", "Active support") : t("Sikkerhedsvedligeholdelse", "Security maintenance")}
+      <small><a href={image.supportPage} target="_blank" rel="noreferrer">{t("Support til ", "Support until ")}{endOfLife}</a></small>
+    </> : until ? <>{until}<small>{standard ? t("Under standardsupport", "In standard support") : t("Efter standardsupport", "Past standard support")}</small></> :
       <a href={image.supportPage} target="_blank" rel="noreferrer">{t("Udgiverens livscyklus", "Publisher lifecycle")}</a>}</td>
   </tr>;
 }

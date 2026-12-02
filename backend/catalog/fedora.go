@@ -1,15 +1,12 @@
 package catalog
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -23,23 +20,21 @@ const (
 )
 
 var (
-	fedoraSeries      = regexp.MustCompile(`^[1-9][0-9]{1,2}$`)
-	fedoraFingerprint = regexp.MustCompile(`^[A-F0-9]{40}$`)
-	fedoraServerISO   = regexp.MustCompile(`^Fedora-Server-(dvd|netinst)-x86_64-([1-9][0-9]{1,2})-([0-9]+\.[0-9]+)\.iso$`)
-	fedoraLiveISO     = regexp.MustCompile(`^Fedora-Workstation-Live-([1-9][0-9]{1,2})-([0-9]+\.[0-9]+)\.x86_64\.iso$`)
-	fedoraSizeLine    = regexp.MustCompile(`^# (\S+): ([0-9]+) bytes$`)
-	fedoraDigestLine  = regexp.MustCompile(`^SHA256 \((\S+)\) = ([a-fA-F0-9]{64})$`)
+	fedoraSeries    = regexp.MustCompile(`^[1-9][0-9]{1,2}$`)
+	fedoraServerISO = regexp.MustCompile(`^Fedora-Server-(dvd|netinst)-x86_64-([1-9][0-9]{1,2})-([0-9]+\.[0-9]+)\.iso$`)
+	fedoraLiveISO   = regexp.MustCompile(`^Fedora-Workstation-Live-([1-9][0-9]{1,2})-([0-9]+\.[0-9]+)\.x86_64\.iso$`)
 )
 
 func validateFedoraSource(source definition) error {
 	if source.ID != "fedora" || source.Base != fedoraBase || source.Index != fedoraDiscovery ||
 		source.SupportPage != "https://docs.fedoraproject.org/en-US/releases/lifecycle/" ||
-		source.Series != "" || source.Signature != "" || source.StandardUntil != "" || source.LTS || len(source.Releases) == 0 {
+		source.Series != "" || source.Signature != "" || source.StandardUntil != "" || source.LTS || len(source.Releases) == 0 ||
+		source.Fingerprint != "" || source.RepositoryArch != "" || source.EndOfLife != "" {
 		return errors.New("invalid Fedora catalog definition")
 	}
 	for series, release := range source.Releases {
 		_, dateErr := time.Parse(time.DateOnly, release.SupportUntil)
-		if !fedoraSeries.MatchString(series) || !fedoraFingerprint.MatchString(release.Fingerprint) ||
+		if !fedoraSeries.MatchString(series) || !publisherFingerprint.MatchString(release.Fingerprint) ||
 			(release.SupportUntil != "" && dateErr != nil) {
 			return fmt.Errorf("invalid Fedora release definition %q", series)
 		}
@@ -48,10 +43,6 @@ func validateFedoraSource(source definition) error {
 		return err
 	}
 	return nil
-}
-
-func fedoraExpired(until string, now time.Time) bool {
-	return until != "" && now.UTC().Format(time.DateOnly) >= until
 }
 
 func fedoraImage(source definition, filename string) (Image, string, bool) {
@@ -104,7 +95,7 @@ func fedoraEntries(source definition, body []byte, now time.Time) ([]fedoraEntry
 			continue
 		}
 		image, checksum, ok := fedoraImage(source, path.Base(release.Link))
-		if !ok || image.Version != release.Version || image.Product != "Fedora "+release.Variant || fedoraExpired(image.StandardUntil, now) {
+		if !ok || image.Version != release.Version || image.Product != "Fedora "+release.Variant || catalogDateReached(image.StandardUntil, now) {
 			continue
 		}
 		catalogURL := fedoraPublished + strings.TrimPrefix(image.URL, source.Base)
@@ -135,36 +126,6 @@ func fedoraEntries(source definition, body []byte, now time.Time) ([]fedoraEntry
 	return result, nil
 }
 
-func checkFedoraManifest(plaintext []byte, image Image) error {
-	var digest string
-	var size int64
-	scanner := bufio.NewScanner(bytes.NewReader(plaintext))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if match := fedoraDigestLine.FindStringSubmatch(line); match != nil && match[1] == image.Filename {
-			value := strings.ToLower(match[2])
-			if digest != "" && digest != value {
-				return errors.New("the signed Fedora manifest has conflicting checksums")
-			}
-			digest = value
-		}
-		if match := fedoraSizeLine.FindStringSubmatch(line); match != nil && match[1] == image.Filename {
-			value, err := strconv.ParseInt(match[2], 10, 64)
-			if err != nil || value <= 0 || (size != 0 && size != value) {
-				return errors.New("the signed Fedora manifest has an invalid or conflicting size")
-			}
-			size = value
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return err
-	}
-	if digest != image.SHA256 || size != image.Bytes {
-		return errors.New("Fedora discovery disagrees with the verified checksum or size")
-	}
-	return nil
-}
-
 func (s *Service) fetchFedora(ctx context.Context, source definition) ([]Image, error) {
 	body, err := metadata(ctx, s.client, source.Index)
 	if err != nil {
@@ -174,7 +135,7 @@ func (s *Service) fetchFedora(ctx context.Context, source definition) ([]Image, 
 	if err != nil {
 		return nil, err
 	}
-	verified := make(map[string][]byte)
+	verified := make(map[string]map[string]isoChecksum)
 	var images []Image
 	for _, entry := range entries {
 		manifest, found := verified[entry.checksum]
@@ -183,14 +144,20 @@ func (s *Service) fetchFedora(ctx context.Context, source definition) ([]Image, 
 			if err != nil {
 				return nil, err
 			}
-			manifest, err = verifySignedManifest(ctx, s.verifier, "fedora", entry.image.Signer, raw, nil)
+			plain, err := verifySignedManifest(ctx, s.verifier, source.Family, entry.image.Signer, raw, nil)
+			if err != nil {
+				return nil, err
+			}
+			manifest, err = readBSDChecksums(plain, func(name string) bool {
+				return fedoraServerISO.MatchString(name) || fedoraLiveISO.MatchString(name)
+			})
 			if err != nil {
 				return nil, err
 			}
 			verified[entry.checksum] = manifest
 		}
-		if err := checkFedoraManifest(manifest, entry.image); err != nil {
-			return nil, err
+		if listed := manifest[entry.image.Filename]; listed.digest != entry.image.SHA256 || listed.bytes != entry.image.Bytes {
+			return nil, errors.New("Fedora discovery disagrees with the verified checksum or size")
 		}
 		images = append(images, entry.image)
 	}

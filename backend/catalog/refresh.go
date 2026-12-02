@@ -98,7 +98,8 @@ func (s *Service) List(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	for _, image := range images {
-		if s.trusted(image) && (image.Family != "fedora" || !fedoraExpired(image.StandardUntil, now)) {
+		if s.trusted(image) && !catalogDateReached(image.EndOfLife, now) &&
+			(image.Family != "fedora" || !catalogDateReached(image.StandardUntil, now)) {
 			result.Images = append(result.Images, image)
 		}
 	}
@@ -152,11 +153,16 @@ func (s *Service) trusted(image Image) bool {
 	for _, source := range s.definitions {
 		if source.ID == image.SourceID {
 			generated, ok := identify(source, image.Filename)
-			return ok && generated.URL == image.URL && generated.Signer == image.Signer &&
-				generated.Version == image.Version && generated.Product == image.Product &&
-				(source.Family != "fedora" || generated.Family == image.Family && generated.Architecture == image.Architecture &&
-					generated.Series == image.Series && generated.Format == image.Format &&
-					generated.StandardUntil == image.StandardUntil && generated.SupportPage == image.SupportPage)
+			if !ok || generated.URL != image.URL || generated.Signer != image.Signer ||
+				generated.Version != image.Version || generated.Product != image.Product {
+				return false
+			}
+			if source.Family != "fedora" && !isEnterpriseLinux(source.Family) {
+				return true
+			}
+			return generated.Family == image.Family && generated.Architecture == image.Architecture &&
+				generated.Series == image.Series && generated.Format == image.Format && generated.CPUProfile == image.CPUProfile &&
+				generated.StandardUntil == image.StandardUntil && generated.EndOfLife == image.EndOfLife && generated.SupportPage == image.SupportPage
 		}
 	}
 	return false
@@ -209,6 +215,13 @@ func (s *Service) refresh(ctx context.Context, source definition) error {
 func (s *Service) fetch(ctx context.Context, source definition) ([]Image, error) {
 	if source.Family == "fedora" {
 		discovered, err := s.fetchFedora(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		return s.availableImages(ctx, discovered)
+	}
+	if isEnterpriseLinux(source.Family) {
+		discovered, err := s.fetchEnterprise(ctx, source)
 		if err != nil {
 			return nil, err
 		}

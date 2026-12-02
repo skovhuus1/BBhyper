@@ -3,3 +3,5 @@ docs/specifikation.md -text
 backend/catalog/trust/*.gpg binary
 backend/catalog/testdata/*.sig binary
 backend/catalog/testdata/*.sums -text
+backend/catalog/testdata/*.checksum -text
+backend/catalog/testdata/*.checksum.asc -text

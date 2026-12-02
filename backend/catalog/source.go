@@ -28,16 +28,19 @@ import (
 var assets embed.FS
 
 type definition struct {
-	ID            string                      `json:"id"`
-	Family        string                      `json:"family"`
-	Series        string                      `json:"series"`
-	Base          string                      `json:"base"`
-	Signature     string                      `json:"signature"`
-	StandardUntil string                      `json:"standardUntil"`
-	SupportPage   string                      `json:"supportPage"`
-	LTS           bool                        `json:"lts"`
-	Index         string                      `json:"index,omitempty"`
-	Releases      map[string]publisherRelease `json:"releases,omitempty"`
+	ID             string                      `json:"id"`
+	Family         string                      `json:"family"`
+	Series         string                      `json:"series"`
+	Base           string                      `json:"base"`
+	Signature      string                      `json:"signature"`
+	StandardUntil  string                      `json:"standardUntil"`
+	SupportPage    string                      `json:"supportPage"`
+	LTS            bool                        `json:"lts"`
+	Index          string                      `json:"index,omitempty"`
+	Releases       map[string]publisherRelease `json:"releases,omitempty"`
+	Fingerprint    string                      `json:"fingerprint,omitempty"`
+	RepositoryArch string                      `json:"repositoryArch,omitempty"`
+	EndOfLife      string                      `json:"endOfLife,omitempty"`
 }
 
 type publisherRelease struct {
@@ -59,6 +62,7 @@ type Image struct {
 	Series        string    `json:"series"`
 	Version       string    `json:"version"`
 	Architecture  string    `json:"architecture"`
+	CPUProfile    string    `json:"cpuProfile,omitempty"`
 	Filename      string    `json:"filename"`
 	URL           string    `json:"url"`
 	SHA256        string    `json:"sha256"`
@@ -66,6 +70,7 @@ type Image struct {
 	Bytes         int64     `json:"bytes,omitempty"`
 	LTS           bool      `json:"lts"`
 	StandardUntil string    `json:"standardUntil"`
+	EndOfLife     string    `json:"endOfLife,omitempty"`
 	SupportPage   string    `json:"supportPage"`
 	Unattended    string    `json:"unattended,omitempty"`
 	Format        string    `json:"format,omitempty"`
@@ -78,8 +83,9 @@ const (
 )
 
 var (
-	ubuntuName = regexp.MustCompile(`^ubuntu-([0-9]+(?:\.[0-9]+){1,3})-(desktop|live-server)-amd64\.iso$`)
-	debianName = regexp.MustCompile(`^debian-([0-9]+(?:\.[0-9]+){1,3})-amd64-netinst\.iso$`)
+	publisherFingerprint = regexp.MustCompile(`^[A-F0-9]{40}$`)
+	ubuntuName           = regexp.MustCompile(`^ubuntu-([0-9]+(?:\.[0-9]+){1,3})-(desktop|live-server)-amd64\.iso$`)
+	debianName           = regexp.MustCompile(`^debian-([0-9]+(?:\.[0-9]+){1,3})-amd64-netinst\.iso$`)
 )
 
 func sourceDefinitions() ([]definition, error) {
@@ -103,6 +109,12 @@ func sourceDefinitions() ([]definition, error) {
 			}
 			continue
 		}
+		if isEnterpriseLinux(source.Family) {
+			if err := validateEnterpriseSource(source); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		base, err := url.Parse(source.Base)
 		expectedHost, expectedSignature := "releases.ubuntu.com", "SHA256SUMS.gpg"
 		switch source.Family {
@@ -116,7 +128,8 @@ func sourceDefinitions() ([]definition, error) {
 		if err != nil || base.Scheme != "https" || base.Host != expectedHost || base.User != nil ||
 			base.RawQuery != "" || base.Fragment != "" || !strings.HasSuffix(base.Path, "/") ||
 			source.ID != source.Family+"-"+source.Series || source.Series == "" ||
-			source.Signature != expectedSignature || source.Index != "" || len(source.Releases) != 0 || dateErr != nil {
+			source.Signature != expectedSignature || source.Index != "" || len(source.Releases) != 0 ||
+			source.Fingerprint != "" || source.RepositoryArch != "" || source.EndOfLife != "" || dateErr != nil {
 			return nil, fmt.Errorf("invalid catalog definition %q", source.ID)
 		}
 	}
@@ -183,6 +196,10 @@ func identify(source definition, filename string) (Image, bool) {
 		image, _, ok := fedoraImage(source, filename)
 		return image, ok
 	}
+	if isEnterpriseLinux(source.Family) {
+		image, _, ok := enterpriseImage(source, filename)
+		return image, ok
+	}
 	image := Image{
 		SourceID: source.ID, Family: source.Family, Series: source.Series, Architecture: "amd64",
 		Filename: filename, URL: source.Base + filename, LTS: source.LTS,
@@ -234,6 +251,10 @@ func compareVersion(a, b string) int {
 	return 0
 }
 
+func catalogDateReached(until string, now time.Time) bool {
+	return until != "" && now.UTC().Format(time.DateOnly) >= until
+}
+
 func verifyManifest(ctx context.Context, verifier string, source definition, manifest, signature []byte) error {
 	if len(signature) == 0 {
 		return errors.New("catalog manifest is missing its detached signature")
@@ -277,6 +298,9 @@ func verifySignedManifest(ctx context.Context, verifier, family, fingerprint str
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
 		if len(fields) >= 3 && fields[0] == "[GNUPG:]" && fields[1] == "VALIDSIG" && strings.EqualFold(fields[2], fingerprint) {
+			if len(signature) != 0 {
+				return manifest, nil
+			}
 			return content, nil
 		}
 	}

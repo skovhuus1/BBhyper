@@ -124,10 +124,13 @@ if args.expect_local_node:
     request(refresh_path, 403, origin_header=origin)
     request(refresh_path, 204, csrf=session["csrfToken"])
     os_catalog, _ = request("/api/v1/media/catalog", 200)
-    assert {source["id"] for source in os_catalog["sources"]} == {"ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04", "debian-13"}
+    configured_sources = json.loads(Path("backend/catalog/sources.json").read_text(encoding="utf-8"))
+    expected_sources = sorted(source["id"] for source in configured_sources)
+    assert sorted(source["id"] for source in os_catalog["sources"]) == expected_sources
     for image in os_catalog["images"]:
         assert image["architecture"] == "amd64" and re.fullmatch(r"[a-f0-9]{64}", image["sha256"])
         assert re.fullmatch(r"[A-F0-9]{40}", image["signer"])
+        assert image["sourceId"] in expected_sources
     unknown, _ = request("/api/v1/hosts/" + node["id"] + "/isos/catalog", 404, csrf=session["csrfToken"],
                          body={"items": [{"id": str(uuid.uuid4()), "imageId": "0"*64}]})
     assert unknown["code"] == "catalog_image_missing"

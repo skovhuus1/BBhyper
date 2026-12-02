@@ -380,7 +380,9 @@ export interface CatalogImage {
   bytes?: number;
   lts: boolean;
   standardUntil: string;
-  format?: "dvd" | "netinst" | "live";
+  endOfLife?: string;
+  cpuProfile?: string;
+  format?: "dvd" | "netinst" | "live" | "minimal";
   supportPage: string;
   unattended?: string;
   resources: { vcpus: number; memoryMiB: number; diskGiB: number };

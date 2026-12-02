@@ -475,14 +475,16 @@ Automatisk placering og flytning efter politikker og kapacitet.
 
 Udvidelse af virtuelle diske under drift, hvor understøttet.
 
-- Implementering — In development
-- Test — Gæstens kapacitet og data er afprøvet i QEMU med en Linux-gæst. Offlineprøven af hele forløbet gennem opgavekø og værtsagent afventer CI.
+- Implementering — Implemented
+- Test — Udvidelse af en lokal, selvstændig QCOW2-systemdisk er verificeret på Debian 13 med QEMU og KVM. Webpanelets rettigheder, opgavekø og genoptagelse er også afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Gæstedisk, diskformat, hypervisor og lager understøtter udvidelse
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/31)
 - Verifikationsbevis — Agentens Go-prøve efterligner en mistet kvittering fra QEMU. Samme opgave genoptages med den allerede observerede kapacitet, og genbrug af opgave-id med en anden størrelse afvises.
 - Verifikationsbevis — En Linux-gæst i QEMU med TCG observerede en udvidelse fra 1 til 2 GiB via QMP uden genstart. Gæsten læste sine data tilbage fra den oprindelige disk og læste også en ny skrivning tilbage fra det udvidede område.
+- Verifikationsbevis — GitHub-kørsel 46784926043 med commit f6a1d17 bekræftede samme kapacitet og bevarede data fra en Linux-gæst i KVM. Prøven afviste en disksti uden for den forventede VM-konfiguration og forsøg på at gøre disken mindre. Det offlineinstallerede appliance gennemførte udvidelse gennem HTTPS, opgavekø og værtsagent og genbrugte det afsluttede opgave-id.
+- Verifikationsbevis — En Chrome-prøve med HTTPS, migrationsskema og testagent bekræftede lageradministratorens rettighed, afslag til brugeren med læseadgang, blokering af en konkurrerende opgave og genoptagelse med samme opgave-id.
 
 **Acceptkriterier**
 

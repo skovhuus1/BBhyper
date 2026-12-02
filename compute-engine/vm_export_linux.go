@@ -83,7 +83,7 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 	}
 	defer source.Close()
 
-	disk, err := newExportFile(directory, "unpublished VMDK")
+	disk, err := newUnpublishedFile(directory, "unpublished VMDK")
 	if err != nil {
 		return VMExport{}, err
 	}
@@ -103,7 +103,7 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 	if err != nil {
 		return VMExport{}, err
 	}
-	archive, err := newExportFile(directory, "unpublished OVA")
+	archive, err := newUnpublishedFile(directory, "unpublished OVA")
 	if err != nil {
 		return VMExport{}, err
 	}
@@ -164,7 +164,7 @@ func stoppedExportVM(ctx context.Context, directory, id string) (Definition, err
 	return vm, nil
 }
 
-func newExportFile(directory *os.File, name string) (*os.File, error) {
+func newUnpublishedFile(directory *os.File, name string) (*os.File, error) {
 	fd, err := unix.Openat(int(directory.Fd()), ".", unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("create %s on the destination filesystem: %w", name, err)

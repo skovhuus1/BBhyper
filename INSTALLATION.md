@@ -540,6 +540,20 @@ sudo "$compute" backup restore-disk --repository "$repo" \
 
 Kommandoen kontrollerer manifestet og diskens checksum. Den gemmer en selvstændig QCOW2-fil uden at registrere en VM. En eksisterende destinationsfil bevares, og resultatet kan senere bruges som kilde til `import-vm`. Ved fuld kontrol af alle filer i gendannelsespunktet bruges `backup verify`.
 
+Brug `filesystems`, `browse` og `restore-file` til at finde og hente en enkelt almindelig fil. Vælg `device` fra det første svar, og brug de viste fil- og mappenavne med deres nøjagtige stavning. Stierne i gæsten starter ved roden af det valgte filsystem.
+
+```bash
+sudo "$compute" backup filesystems --repository "$repo" --id "$point_id" \
+  --expect-manifest "$manifest_sha256"
+sudo "$compute" backup browse --repository "$repo" --id "$point_id" \
+  --expect-manifest "$manifest_sha256" --device /dev/sda1 --path /documents
+sudo "$compute" backup restore-file --repository "$repo" --id "$point_id" \
+  --expect-manifest "$manifest_sha256" --device /dev/sda1 --path '/documents/report.pdf' \
+  --target /mnt/restore/report.pdf
+```
+
+Kommandoerne bruger `guestfish` og `libguestfs-xfs` fra Debian 13. Pakkerne følger med nye BBHyper-ISO’er og nodeafhængigheder. På en ældre installation skal de bibliotekspakker, som værten mangler, installeres, før filkommandoerne kan bruges. Det første opslag bygger læsemiljøet i `/var/cache/bbhyper/guestfs` og kan tage længere tid. Værten returnerer filens længde og SHA-256 og gemmer resultatet privat med tilstand `0600`. Vælg en ny destinationssti i en eksisterende mappe. Mapper, symbolske links og specialfiler bruges til navigation eller afvises ved valg som gendannelsesfil.
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

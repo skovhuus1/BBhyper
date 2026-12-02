@@ -14,6 +14,8 @@ ovmf
 swtpm
 qemu-utils
 bubblewrap
+guestfish
+libguestfs-xfs
 redis-server
 smartmontools
 sudo

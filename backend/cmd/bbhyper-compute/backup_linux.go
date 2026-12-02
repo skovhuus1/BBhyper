@@ -15,7 +15,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|create|list|verify|restore|restore-disk> --repository <path> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|create|list|verify|restore|restore-disk|filesystems|browse|restore-file> --repository <path> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -23,14 +23,14 @@ func runBackup(ctx context.Context, args []string) error {
 	command := args[0]
 	flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 	path := flags.String("repository", "", "Absolute path to the private backup repository")
-	var id, vmID, name, expected, target string
+	var id, vmID, name, expected, target, device, guestPath string
 	var vlan uint
 	switch command {
 	case "init", "list":
 	case "create":
 		flags.StringVar(&id, "id", "", "Recovery point UUID to reuse when resuming")
 		flags.StringVar(&vmID, "vm-id", "", "Source VM UUID")
-	case "verify", "restore", "restore-disk":
+	case "verify", "restore", "restore-disk", "filesystems", "browse", "restore-file":
 		flags.StringVar(&id, "id", "", "Recovery point UUID")
 		flags.StringVar(&expected, "expect-manifest", "", "Recorded recovery point SHA-256")
 		if command == "restore" {
@@ -38,8 +38,17 @@ func runBackup(ctx context.Context, args []string) error {
 			flags.StringVar(&name, "name", "", "Name of the restored VM")
 			flags.UintVar(&vlan, "network-vlan", 0, "Destination port group VLAN (0 for disconnected)")
 		}
-		if command == "restore-disk" {
+		switch command {
+		case "restore-disk":
 			flags.StringVar(&target, "target", "", "Absolute path for the new standalone .qcow2 disk")
+		case "browse", "restore-file":
+			flags.StringVar(&device, "device", "", "Guest device from the filesystems command")
+			if command == "browse" {
+				flags.StringVar(&guestPath, "path", "/", "Absolute guest directory to browse")
+			} else {
+				flags.StringVar(&guestPath, "path", "", "Absolute guest file to recover")
+				flags.StringVar(&target, "target", "", "Absolute path for the new recovered file")
+			}
 		}
 	default:
 		return fmt.Errorf("unknown backup command %q", command)
@@ -97,7 +106,31 @@ func runBackup(ctx context.Context, args []string) error {
 		}
 		return output.Encode(point.RecoveryPoint)
 	}
-	if command == "restore-disk" {
+	switch command {
+	case "filesystems":
+		filesystems, err := compute.ListBackupFilesystems(ctx, point)
+		if err != nil {
+			return err
+		}
+		return output.Encode(filesystems)
+	case "browse":
+		entries, err := compute.ListBackupDirectory(ctx, point, device, guestPath)
+		if err != nil {
+			return err
+		}
+		return output.Encode(entries)
+	case "restore-file":
+		file, err := compute.RestoreLocalBackupFile(ctx, point, device, guestPath, target)
+		if err != nil {
+			return fmt.Errorf("restore file from recovery point %s: %w", id, err)
+		}
+		return output.Encode(struct {
+			RecoveryPointID string `json:"recoveryPointId"`
+			ManifestSHA256  string `json:"manifestSha256"`
+			Target          string `json:"target"`
+			compute.RecoveredFile
+		}{RecoveryPointID: id, ManifestSHA256: point.SHA256, Target: target, RecoveredFile: file})
+	case "restore-disk":
 		disk, err := compute.RestoreLocalBackupDisk(ctx, point, target)
 		if err != nil {
 			return fmt.Errorf("restore disk from recovery point %s: %w", id, err)

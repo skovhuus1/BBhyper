@@ -1080,7 +1080,7 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — En lokal backup af en stoppet VM med én administreret disk kan gendannes som en ny VM eller en selvstændig QCOW2-fil fra værtskonsollen. Filgendannelse, overskrivningsflow og managementintegration afventer.
+- Test — En lokal backup af en stoppet VM med én administreret disk kan gendannes som en ny VM eller en selvstændig QCOW2-fil fra værtskonsollen. Filbrowsing og filgendannelse via libguestfs har en særskilt driftsprøve. Filsystemmatrix, overskrivningsflow og managementintegration afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator

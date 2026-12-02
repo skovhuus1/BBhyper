@@ -43,6 +43,8 @@ Den lokale backupmotor bruger repositoryformat version 1. Rodmappen har en `bbhy
 
 Diskgendannelse bruger den samme verificering og QEMU-sammenligning som VM-gendannelse. Den skriver på destinationsfilsystemet til en navnløs fil, genverificerer den åbne kildedisk og publicerer derefter den selvstændige QCOW2-fil uden overskrivning.
 
+Filgendannelse verificerer den åbne QCOW2-fil og starter libguestfs i et Bubblewrap-miljø med eget netværks- og filsystemnavnerum. En bind-mount forbinder den verificerede filbeskrivelse skrivebeskyttet med libguestfs. Gæstefilsystemet monteres skrivebeskyttet inde i læsemiljøets virtuelle maskine. En fil streames til en navnløs destinationsfil, der først publiceres efter afsluttet læsning og fornyet integritetskontrol. [Libguestfs’ isolation](https://libguestfs.org/guestfs-security.1.html)
+
 Webeksporten gemmer VM-id og revisionsbinding i PostgreSQL og i agentens private jobjournal. En systemd-tjeneste opretter arkivet, og jobmotoren afgiver sin lease mellem statusopslag. Ved et afbrud mellem arkivets publicering og kvitteringen kan værten genberegne SHA-256 fra det publicerede arkiv. Management afgrænser hentning til den loggede organisations afsluttede opgave. Den videresender det private arkiv fra værten over mTLS med ETag og støtte til byteintervaller.
 
 ### VM-overførsel efter opdatering

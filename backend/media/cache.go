@@ -60,6 +60,19 @@ func (r CacheReference) Pin(path string) error {
 
 type CacheDisposition string
 
+// WithLibraryDeletion excludes downloads and uploads while a permanent entry is removed.
+func (d *Downloader) WithLibraryDeletion(remove func() error) error {
+	if !d.download.TryLock() {
+		return Error{Code: "host_busy"}
+	}
+	defer d.download.Unlock()
+	if !d.upload.TryLock() {
+		return Error{Code: "host_busy"}
+	}
+	defer d.upload.Unlock()
+	return remove()
+}
+
 const (
 	CacheRemoved  CacheDisposition = "removed"
 	CacheAbsent   CacheDisposition = "absent"

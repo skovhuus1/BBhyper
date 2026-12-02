@@ -74,24 +74,6 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	if machine.VCPUs > uint(runtime.NumCPU()) || (total != nil && machine.MemoryMiB > uint64(*total)>>20) {
 		return VMResult{}, VMError{"vm_capacity"}
 	}
-	if machine.ExternalISO.Valid() {
-		file, err := compute.OpenExternalISO(machine.ExternalISO)
-		if err != nil {
-			return VMResult{}, isoLibraryError(err)
-		}
-		file.Close()
-	} else {
-		path, err := machine.ISOFile(compute.MediaDir)
-		if err != nil {
-			return VMResult{}, VMError{"vm_iso_missing"}
-		}
-		if machine.ISOCacheID != "" {
-			ref := media.CacheReference{ID: machine.ISOCacheID, SHA256: machine.ISOSHA256}
-			if !ref.Matches(path) {
-				return VMResult{}, VMError{"vm_iso_changed"}
-			}
-		}
-	}
 	if request.Start {
 		device, err := os.Stat("/dev/kvm")
 		if err != nil || device.Mode()&os.ModeCharDevice == 0 {
@@ -102,15 +84,20 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 		return VMResult{}, err
 	}
 	persist := func() error {
-		if request.UbuntuProfile != nil {
-			if !compute.UbuntuToolReady() || !directoryWritable(compute.UbuntuCredentialsDir) {
-				return VMError{"vm_autoinstall_unavailable"}
+		return compute.WithDefinitionLock(ctx, compute.DefinitionsDir, true, func() error {
+			if err := validateVMISO(machine); err != nil {
+				return err
 			}
-			if err := compute.SaveUbuntuProfile(compute.UbuntuCredentialsDir, id, *request.UbuntuProfile); err != nil {
-				return VMError{"vm_autoinstall_profile"}
+			if request.UbuntuProfile != nil {
+				if !compute.UbuntuToolReady() || !directoryWritable(compute.UbuntuCredentialsDir) {
+					return VMError{"vm_autoinstall_unavailable"}
+				}
+				if err := compute.SaveUbuntuProfile(compute.UbuntuCredentialsDir, id, *request.UbuntuProfile); err != nil {
+					return VMError{"vm_autoinstall_profile"}
+				}
 			}
-		}
-		return persistVM(compute.DefinitionsDir, machine)
+			return persistVM(compute.DefinitionsDir, machine)
+		})
 	}
 	var err error
 	if machine.NetworkVLAN != 0 {
@@ -155,6 +142,27 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 		return VMResult{}, err
 	}
 	return VMResult{ID: id, State: domainState(state.State)}, nil
+}
+
+func validateVMISO(machine compute.Definition) error {
+	if machine.ExternalISO.Valid() {
+		file, err := compute.OpenExternalISO(machine.ExternalISO)
+		if err != nil {
+			return isoLibraryError(err)
+		}
+		return file.Close()
+	}
+	path, err := machine.ISOFile(compute.MediaDir)
+	if err != nil {
+		return VMError{"vm_iso_missing"}
+	}
+	if machine.ISOCacheID != "" {
+		ref := media.CacheReference{ID: machine.ISOCacheID, SHA256: machine.ISOSHA256}
+		if !ref.Matches(path) {
+			return VMError{"vm_iso_changed"}
+		}
+	}
+	return nil
 }
 
 func persistVM(directory string, machine compute.Definition) error {

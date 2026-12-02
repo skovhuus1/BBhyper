@@ -122,6 +122,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canManageMetricTokens = user.permissions.includes("metrics.tokens.manage");
   const canReadAlerts = user.permissions.includes("notifications.read");
   const canImport = user.permissions.includes("media.import");
+  const canDeleteISO = user.permissions.includes("media.delete");
   const canReadJobs = user.permissions.includes("tasks.read");
   const canManageUpdates = user.permissions.includes("updates.manage");
   const canSeeRequirements = user.permissions.includes("features.read");
@@ -322,7 +323,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {(canRead || canInspectNodes) && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
           {canReadDisks && <button className="nav-item" aria-current={view === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
-          {canImport && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
+          {(canImport || canDeleteISO) && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
           {canReadAlerts && <button className="nav-item" aria-current={view === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
           {canManageMetricTokens && <button className="nav-item" aria-current={view === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
           {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>{glyph("list")}{t("Opgaver", "Jobs")}</button>}
@@ -443,8 +444,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks language={language} t={t} />
           </Suspense> :
-          view === "media" && canImport ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable" && host.capabilities.isoImport)}
-            initialHost={importHostID} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "media" && (canImport || canDeleteISO) ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable")}
+            initialHost={importHostID} canImport={canImport} canDelete={canDeleteISO} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
             <MetricsExport csrf={csrf} language={language} t={t} />
           </Suspense> :
@@ -457,7 +458,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} />
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
-            canManageVXLAN={canManagePortGroups} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canResizeVMDisk={canResizeVMDisk}
+            canManageVXLAN={canManagePortGroups} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf} /> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}

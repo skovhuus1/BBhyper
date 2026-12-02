@@ -232,6 +232,14 @@ Det lokale bibliotek på `/var/lib/bbhyper/content/iso` er registreret automatis
 
 Oprettelse og opstart validerer den valgte filrevision. Hvis filen er udskiftet, skal du vælge den nye revision. Et eksternt medie forbindes direkte og skrivebeskyttet fra værtens lager. Frakobling og sletning af VM’en bevarer kildefilen. Med tilladelsen `vms.create` kan API-klienter bruge `POST /api/v1/hosts/{host}/iso-library` og sende den returnerede ISO-reference som `externalISO` ved VM-oprettelsen. [QEMUs filbeskrivelser](https://www.qemu.org/docs/master/system/invocation.html)
 
+### Administrér ISO-biblioteket
+
+Åbn **Installationsmedier → ISO-bibliotek**. Vælg datacenter, klynge, vært og lager. Du kan markere op til 30 ISO-filer ad gangen, fortsætte markeringen på tværs af mapper og kopiere de absolutte filstier. Den manuelle sti kontrolleres på den valgte vært, inden den føjes til markeringen.
+
+Storage Administrator og Super Administrator kan med `media.delete` vælge **Slet valgte ISO-filer** for medier i roden af værtens indbyggede bibliotek. Bekræft de viste filstier. BBHyper opretter en opgave pr. fil og kontrollerer filrevisionen, VM-referencer og aktive opgaver før sletning. Ved uafklarede referencer bevarer værten filen. Filer på eksterne lagre kan markeres og deres stier kopieres.
+
+Følg de enkelte filer under **Opgaver**. Hvis forbindelsen blev afbrudt, og opgaven afventer genoptagelse, fortsætter **Genoptag ISO-sletning** med samme filrevision.
+
 ### Brug en ISO fra fælles lager
 
 Montér den samme delte mappe på kildeværten og destinationsværten. Tilføj det samme `sharedId` som UUID til lagerets post i `/etc/bbhyper/iso-stores.json` på begge værter. Værterne kan bruge forskellige lokale lagernavne, `id` og monteringspunkter. Hver vært må registrere et givet `sharedId` én gang.

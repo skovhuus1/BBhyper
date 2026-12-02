@@ -14,8 +14,12 @@ import (
 )
 
 func (s *Server) browseISO(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.authorize(w, r, "vms.create")
+	user, ok := s.authorize(w, r, "")
 	if !ok {
+		return
+	}
+	if !user.Can("vms.create") && !user.Can("media.delete") && !user.Can("media.import") {
+		writeError(w, http.StatusForbidden, "permission_denied", "The required permission is missing.")
 		return
 	}
 	var input compute.ISOLibraryRequest
@@ -33,6 +37,58 @@ func (s *Server) browseISO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replyISOLibraryError(w, err)
+}
+
+func (s *Server) submitDeleteISOs(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "media.delete")
+	if !ok {
+		return
+	}
+	var input struct {
+		Confirmed bool                  `json:"confirmed"`
+		Items     []jobs.ISODeleteInput `json:"items"`
+	}
+	if !decodeBody(w, r, &input, 24*1024) {
+		return
+	}
+	if !input.Confirmed {
+		writeError(w, http.StatusBadRequest, "iso_delete_confirmation", "Confirm the permanent removal of the selected library files.")
+		return
+	}
+	result, err := s.jobs.SubmitDeleteISOs(r.Context(), user, r.PathValue("id"), input.Items)
+	var failure agent.VMError
+	switch {
+	case errors.Is(err, jobs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "iso_library_invalid", "Select distinct files and revisions in the managed ISO library.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "host_not_found", "The host was not found.")
+	case errors.Is(err, jobs.ErrConflict):
+		writeError(w, http.StatusConflict, "iso_conflict", "An operation identifier is already in use.")
+	case errors.As(err, &failure) && failure.Code == "iso_delete_unavailable":
+		writeError(w, http.StatusConflict, failure.Code, "The host does not support ISO library removal.")
+	case err != nil:
+		s.internalError(w, "queue ISO library removal", err)
+	default:
+		writeJSON(w, http.StatusAccepted, result)
+	}
+}
+
+func (s *Server) resumeDeleteISO(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "media.delete")
+	if !ok {
+		return
+	}
+	err := s.jobs.ResumeDeleteISO(r.Context(), user, r.PathValue("id"))
+	switch {
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "job_not_found", "The deletion job was not found.")
+	case errors.Is(err, jobs.ErrISODeleteResume):
+		writeError(w, http.StatusConflict, "iso_delete_resume", "The deletion job is not awaiting recovery.")
+	case err != nil:
+		s.internalError(w, "resume ISO library removal", err)
+	default:
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
+	}
 }
 
 func (s *Server) resolveSharedISO(w http.ResponseWriter, r *http.Request) {

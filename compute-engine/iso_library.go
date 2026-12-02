@@ -40,6 +40,10 @@ func (s ExternalISO) Valid() bool {
 	return validISOStore.MatchString(s.Store) && validISORelativePath(s.Path) && isoExtension(s.Path) && ValidMediaDigest(s.Revision)
 }
 
+func (ref ExternalISO) Removable() bool {
+	return ref.Store == "library" && ValidMediaName(ref.Path) && ref.Valid()
+}
+
 type ISOStore struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`

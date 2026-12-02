@@ -31,6 +31,7 @@ export interface Host {
     vmFinishInstallation?: boolean;
     isoImport?: boolean;
     isoUrl?: boolean;
+    isoDelete?: boolean;
     isoUpload?: boolean;
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
@@ -180,6 +181,12 @@ interface JobBase {
   errorCode?: string;
   attempts: number;
   createdAt: string;
+}
+
+export interface ISODeleteJob extends JobBase {
+  kind: "iso.delete";
+  request: ExternalISO;
+  result?: { disposition: "removed" | "absent" };
 }
 
 export interface VMJob extends JobBase {
@@ -567,7 +574,7 @@ export interface NodeDependencyInstallation {
   kernel?: { running: string; installed: string; rebootRequired: boolean };
 }
 
-export type Job = VMJob | CatalogVMJob | ISOJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
+export type Job = VMJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

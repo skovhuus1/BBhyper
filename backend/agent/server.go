@@ -169,6 +169,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))
+		mux.HandleFunc("PUT /v1/iso-library/{id}/remove", operationHandler(agentID, vmSlot, "iso_library_invalid",
+			func(ctx context.Context, _ string, ref compute.ExternalISO) (ISODeleteResult, error) {
+				return removeLibraryISO(ctx, ref, importer)
+			}, func(id string, ref compute.ExternalISO) bool { return id == agentID && ref.Removable() }))
 		registerISOUploads(mux, agentID, importer)
 		if operations.ISOPeer != nil {
 			operations.ISOPeer.register(mux, agentID, importer)

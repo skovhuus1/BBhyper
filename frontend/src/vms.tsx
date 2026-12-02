@@ -393,6 +393,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "network.portgroup.rename") return t("Omdøb portgruppe", "Rename port group");
   if (job.kind === "network.portgroup.remove") return t("Fjern portgruppe", "Remove port group");
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
+  if (job.kind === "iso.delete") return t("Slet ISO", "Delete ISO");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
@@ -421,7 +422,7 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canDeleteVM, canDeleteDisk, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
@@ -430,6 +431,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   canManageVXLAN: boolean;
   canDeleteVM: boolean;
   canDeleteDisk: boolean;
+  canDeleteISO: boolean;
   canResizeVMDisk: boolean;
   canSetVMDiskLimits: boolean;
   canManageContainers: boolean;
@@ -475,6 +477,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
     if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
     if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
+    if (job.kind === "iso.delete") return job.request.path;
     if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
@@ -486,6 +489,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     setResumeFailure(null);
     try {
       const path = detail?.kind === "vm.delete" ? "/jobs/" + id + "/resume-deletion" :
+        detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
@@ -609,7 +613,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           {detail.status === "completed" && detail.result?.version && <><dt>{t("Version", "Version")}</dt><dd>{detail.result.version}</dd></>}
         </dl>}
         {detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
-          detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
+          detail.kind !== "iso.delete" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}
@@ -631,6 +635,18 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           <dt>VLAN</dt><dd>{detail.request.vlan}</dd>
         </dl>}
         {detail.kind === "iso.download" && <ISOProgress job={detail} t={t} language={language} />}
+        {detail.kind === "iso.delete" && <>
+          {detail.result && <dl className="properties">
+            <dt>{t("Resultat", "Result")}</dt><dd>{detail.result.disposition === "removed" ?
+              t("ISO’en er slettet fra biblioteket.", "The ISO was deleted from the library.") :
+              t("Den valgte fil var allerede væk.", "The selected file was already absent.")}</dd>
+          </dl>}
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canDeleteISO && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
+              {t("Genoptag ISO-sletning", "Resume ISO deletion")}
+            </button>}
+        </>}
         {detail.kind === "vm.create-with-media" && <ISOProgress job={{
           request: detail.request.peer ? { ...detail.request.installation,
             source: hosts.find(host => host.id === detail.request.peer?.hostId)?.name ?? detail.request.peer.hostId } : detail.request.installation,

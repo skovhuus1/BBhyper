@@ -11,9 +11,9 @@ import (
 	"virtualization-platform/backend/media"
 )
 
-func lockMediaSubmissions(ctx context.Context, tx pgx.Tx, hostID string) error {
+func lockMediaSubmissions(ctx context.Context, tx pgx.Tx, hostIDs ...string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('bbhyper-media:' || agent_id::text,0))
-		FROM host_connections WHERE id=$1`, hostID)
+		FROM (SELECT DISTINCT agent_id FROM host_connections WHERE id=ANY($1::uuid[]) ORDER BY agent_id) AS agents`, hostIDs)
 	return err
 }
 

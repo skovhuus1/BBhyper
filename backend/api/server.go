@@ -96,6 +96,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-library", s.browseISO)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-library/shared", s.resolveSharedISO)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-library/delete", s.submitDeleteISOs)
+	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-iso-deletion", s.resumeDeleteISO)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-uploads/{upload}", s.manageISOUpload)
 	mux.HandleFunc("PUT /api/v1/hosts/{id}/iso-uploads/{upload}", s.appendISOUpload)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/containers", s.submitContainer)

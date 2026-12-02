@@ -30,6 +30,7 @@ type Capabilities struct {
 	ISOImport            bool                `json:"isoImport,omitempty"`
 	ISOUpload            bool                `json:"isoUpload,omitempty"`
 	ISOURL               bool                `json:"isoUrl,omitempty"`
+	ISODelete            bool                `json:"isoDelete,omitempty"`
 	ISOLibrary           bool                `json:"isoLibrary,omitempty"`
 	ISOShared            bool                `json:"isoShared,omitempty"`
 	ISOPeer              bool                `json:"isoPeer,omitempty"`
@@ -156,6 +157,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if (s.Capabilities.ISOUpload || s.Capabilities.ISOURL) && !s.Capabilities.ISOImport {
+		return ErrProtocol
+	}
+	if s.Capabilities.ISODelete && (!s.Capabilities.ISOLibrary || !s.Capabilities.ISOImport) {
 		return ErrProtocol
 	}
 	if s.Capabilities.ISOLibrary && !s.Capabilities.VMCreate && !s.Capabilities.ISOShared && !s.Capabilities.ISOPeer {

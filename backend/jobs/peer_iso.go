@@ -33,7 +33,7 @@ func (s *Service) SubmitVMWithPeerISO(ctx context.Context, actor auth.User, host
 		if err := requireHost(ctx, tx, actor.OrganizationID, source.HostID); err != nil {
 			return err
 		}
-		if err := lockMediaSubmissions(ctx, tx, host); err != nil {
+		if err := lockMediaSubmissions(ctx, tx, host, source.HostID); err != nil {
 			return err
 		}
 		if err := bindVMPortGroup(ctx, tx, host, id, CreateVMWithMedia, &vm); err != nil {

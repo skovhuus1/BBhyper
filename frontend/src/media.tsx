@@ -4,33 +4,78 @@ import { errorText, type Translate } from "./i18n";
 import { CatalogImports } from "./catalog";
 import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
+import { ISOBrowser } from "./iso-library";
 
 type Input = ISOURLRequest & { id: string; mibPerSecond?: number };
 
 type MediaProps = {
   hosts: Host[];
   initialHost: string;
+  canImport: boolean;
+  canDelete: boolean;
   csrf?: string;
   t: Translate;
   onQueued: (jobID: string) => void;
 };
 
 export function MediaImports(props: MediaProps) {
-  const { t } = props;
-  const [view, setView] = useState<"catalog" | "url" | "upload">("catalog");
+  const { t, canImport } = props;
+  const [view, setView] = useState<"catalog" | "url" | "upload" | "library">(canImport ? "catalog" : "library");
+  const imports = { ...props, hosts: props.hosts.filter(host => host.capabilities.isoImport) };
   return <>
     <header className="page-heading">
       <h1>{t("Installationsmedier", "Installation media")}</h1>
       <div className="vm-heading-actions" aria-label={t("Installationskilde", "Installation source")}>
-        <button type="button" className="filter" aria-pressed={view === "catalog"} onClick={() => setView("catalog")}>{t("OS-katalog", "OS catalog")}</button>
-        <button type="button" className="filter" aria-pressed={view === "url"} onClick={() => setView("url")}>{t("Manuel URL", "Custom URL")}</button>
-        <button type="button" className="filter" aria-pressed={view === "upload"} onClick={() => setView("upload")}>{t("Upload ISO", "Upload ISO")}</button>
+        {canImport && <>
+          <button type="button" className="filter" aria-pressed={view === "catalog"} onClick={() => setView("catalog")}>{t("OS-katalog", "OS catalog")}</button>
+          <button type="button" className="filter" aria-pressed={view === "url"} onClick={() => setView("url")}>{t("Manuel URL", "Custom URL")}</button>
+          <button type="button" className="filter" aria-pressed={view === "upload"} onClick={() => setView("upload")}>{t("Upload ISO", "Upload ISO")}</button>
+        </>}
+        <button type="button" className="filter" aria-pressed={view === "library"} onClick={() => setView("library")}>{t("ISO-bibliotek", "ISO library")}</button>
       </div>
     </header>
-    {view === "catalog" && <CatalogImports {...props} />}
-    {view === "url" && <URLImports {...props} />}
-    {view === "upload" && <UploadImports {...props} />}
+    {canImport && view === "catalog" && <CatalogImports {...imports} />}
+    {canImport && view === "url" && <URLImports {...imports} />}
+    {canImport && view === "upload" && <UploadImports {...imports} />}
+    {(!canImport || view === "library") && <LibraryMedia {...props} hosts={props.hosts.filter(host => host.capabilities.isoLibrary)} />}
   </>;
+}
+
+function LibraryMedia({ hosts, initialHost, csrf, t, canDelete, onQueued }: MediaProps) {
+  const initial = hosts.find(host => host.id === initialHost);
+  const [siteID, setSiteID] = useState(initial?.datacenterId ?? "");
+  const [clusterID, setClusterID] = useState(initial?.clusterId ?? "");
+  const [hostID, setHostID] = useState(initial?.id ?? "");
+  const sites = new Map(hosts.map(host => [host.datacenterId, host.datacenter]));
+  const site = sites.has(siteID) ? siteID : sites.keys().next().value;
+  const inSite = hosts.filter(host => host.datacenterId === site);
+  const clusters = new Map(inSite.map(host => [host.clusterId ?? "", host.cluster ?? t("Uden klynge", "No cluster")]));
+  const cluster = clusters.has(clusterID) ? clusterID : clusters.keys().next().value;
+  const available = inSite.filter(host => (host.clusterId ?? "") === cluster);
+  const host = available.find(item => item.id === hostID) ?? available[0];
+  if (!host) return <p className="empty">{t("Ingen tilsluttede værter har en ISO-lagerbrowser.", "No connected host has an ISO storage browser.")}</p>;
+  return <section className="surface" aria-label={t("ISO-bibliotek", "ISO library")}>
+    <div className="fields vm-fields">
+      <label>{t("Datacenter", "Datacenter")}<select value={site} onChange={event => {
+        setSiteID(event.target.value);
+        setClusterID("");
+        setHostID("");
+      }}>
+        {[...sites].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select></label>
+      <label>{t("Klynge", "Cluster")}<select value={cluster} onChange={event => {
+        setClusterID(event.target.value);
+        setHostID("");
+      }}>
+        {[...clusters].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select></label>
+      <label>{t("Vært", "Host")}<select value={host.id} onChange={event => setHostID(event.target.value)}>
+        {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      {csrf && <ISOBrowser key={host.id} host={host} csrf={csrf} t={t}
+        library={{ canDelete: canDelete && !!host.capabilities.isoDelete, onQueued }} />}
+    </div>
+  </section>;
 }
 
 function UploadImports({ hosts, initialHost, csrf, t }: MediaProps) {

@@ -59,6 +59,7 @@ type Detail struct {
 
 type Service struct {
 	copyPeerISO        PeerISOCopy
+	deleteISO          DeleteISOOperation
 	db                 *pgxpool.Pool
 	vault              *secrets.Vault
 	createVM           func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
@@ -83,6 +84,7 @@ type Service struct {
 
 type NativeWorkerOperations struct {
 	CopyPeerISO       PeerISOCopy
+	DeleteISO         DeleteISOOperation
 	VXLAN             VXLANWorkerOperations
 	PowerVM           func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 	EditVM            func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
@@ -120,6 +122,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.planUpdate = native[0].PlanUpdate
 		s.controlBootUpdate = native[0].ControlBootUpdate
 		s.copyPeerISO = native[0].CopyPeerISO
+		s.deleteISO = native[0].DeleteISO
 	}
 	return s
 }
@@ -152,6 +155,11 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
 			return err
+		}
+		if request.ISO != "" || request.ExternalISO.Valid() {
+			if err := lockMediaSubmissions(ctx, tx, hostID); err != nil {
+				return err
+			}
 		}
 		if err := bindVMPortGroup(ctx, tx, hostID, id, CreateVM, &request); err != nil {
 			return err

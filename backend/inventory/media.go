@@ -93,6 +93,15 @@ func (s *Service) DownloadISO(ctx context.Context, organizationID, hostID, id st
 	return result, nil
 }
 
+func (s *Service) DeleteISO(ctx context.Context, tx pgx.Tx, organizationID, hostID string, ref compute.ExternalISO) (agent.ISODeleteResult, error) {
+	client, agentID, err := s.connectAgent(ctx, tx, organizationID, hostID)
+	if err != nil {
+		return agent.ISODeleteResult{}, err
+	}
+	defer client.Close()
+	return client.DeleteISO(ctx, agentID, ref)
+}
+
 func (s *Service) CleanupISO(ctx context.Context, tx pgx.Tx, organizationID, hostID, vmID string, ref media.CacheReference) (media.CacheDisposition, error) {
 	client, expectedID, err := s.connectAgent(ctx, tx, organizationID, hostID)
 	if err != nil {

@@ -97,6 +97,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			SetVMDiskLimits: inventoryService.SetVMDiskLimits, DeleteVM: inventoryService.DeleteVM,
 			ContainerJob: inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
 			PlanUpdate: inventoryService.PlanUpdate, ControlBootUpdate: inventoryService.ControlBootUpdate, CopyPeerISO: inventoryService.CopyPeerISO,
+			DeleteISO: inventoryService.DeleteISO,
 			DeliverUpdate: func(ctx context.Context, org, host, channel, id string) (update.StagedUpdate, error) {
 				delivery, err := updateService.OpenDelivery(ctx, channel, id)
 				if err != nil {
@@ -119,7 +120,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() {
 		jobService.Run(pollContext, logger,
 			jobs.CreateVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.DeleteVM, jobs.ChangeContainer,
-			jobs.DownloadISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
+			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
 			jobs.BootUpdate, jobs.FinishInstallation, jobs.CreateVMWithMedia,
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN)
 	})

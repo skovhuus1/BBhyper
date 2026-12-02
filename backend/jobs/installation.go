@@ -23,7 +23,7 @@ func (s *Service) SubmitFinishInstallation(ctx context.Context, actor auth.User,
 	}
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if options.KeepISO {
+		if options.KeepISO || !options.Temporary {
 			if err := lockMediaSubmissions(ctx, tx, hostID); err != nil {
 				return err
 			}

@@ -200,6 +200,11 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_iso_auth": return t("Kontrollér loginoplysningerne til ISO-kilden.", "Check the ISO source credentials.");
     case "iso_auth_batch_origin": return t("En batch med fælles login skal bruge den samme HTTPS-vært og port.", "A batch with shared credentials must use the same HTTPS host and port.");
     case "iso_url_unavailable": return t("Den valgte vært understøtter ikke denne URL-import.", "The selected host does not support this URL import.");
+    case "iso_delete_confirmation": return t("Bekræft sletningen af de markerede ISO-filer.", "Confirm deletion of the selected ISO files.");
+    case "iso_delete_in_use": return t("En VM eller en aktiv opgave bruger ISO’en eller kan referere til den.", "A VM or an active job uses or may reference this ISO.");
+    case "iso_delete_reference_unknown": return t("Værten kunne ikke kontrollere alle VM’ernes ISO-referencer. Filen er bevaret.", "The host could not check every VM ISO reference. The file was kept.");
+    case "iso_delete_unavailable": return t("Værten understøtter endnu ikke sletning fra ISO-biblioteket.", "The host does not support removal from the ISO library yet.");
+    case "iso_delete_resume": return t("Sletteopgaven afventer ikke genoptagelse.", "The deletion job is not awaiting recovery.");
     case "iso_source_unapproved": return t("Godkend HTTPS-kilden på destinationsværten, før den kan bruge loginoplysninger.", "Approve the HTTPS source on the destination host before using credentials.");
     case "iso_source_redirect": return t("En godkendt ISO-kilde omdirigerede til en anden HTTPS-vært eller port.", "An approved ISO source redirected to a different HTTPS host or port.");
     case "iso_source_blocked": return t("Adressen peger på et netværk uden adgang for offentlige ISO-kilder.", "The address points to a network that is unavailable to public ISO sources.");

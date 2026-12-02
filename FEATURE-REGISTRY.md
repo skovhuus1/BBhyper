@@ -39,6 +39,7 @@ Native virtualisering af Windows og Linux.
 - Verifikationsbevis — CI 46579935902 bestod de installerede strøm-, crashalarm- og redigeringsprøver. Kørslens grafiske testgæst meldte ikke klar.
 - Verifikationsbevis — Chrome-prøven med testagent afprøvede begge diskvalg, navnebekræftelse og fjernelse fra inventaret med de relevante roller. Lokale værts- og databaseprøver afprøvede genoptagelse af samme diskvalg og blokering af konkurrerende arbejde.
 - Verifikationsbevis — En disponibel Debian 13-maskine afprøvede Linux-agentens sletning under systemd-sandboxen. Én QCOW2-disk blev bevaret byte for byte, mens en separat testdisk blev fjernet efter SIGKILL af testtjenesten. Det permanente ISO-medie var uændret.
+- Verifikationsbevis — På Debian 13 med systemd 257 gengav en isoleret prøve GitHub-fejlen fra kørsel 46774215063 ved at skjule D-Bus-systemstikket. Den opdaterede oprydning fjernede en fejlet testgæsts tilstand via systemd. Et gentaget kald var vellykket, efter at testdisken var fjernet.
 
 **Acceptkriterier**
 

@@ -687,7 +687,21 @@ export interface BackupRestoreJob extends JobBase {
   result?: { vmId: string; vmName: string; restoredAt: string; virtualBytes: number; networkVlan?: number };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob;
+export interface BackupCheckJob extends JobBase {
+  kind: "backup.check";
+  phase?: "backup_check_on_host";
+  request: BackupVerificationRequest & { timeoutSeconds: number; application?: string; arguments?: string[] };
+  result?: {
+    id: string;
+    bootVerified: boolean;
+    guestAgentVerified: boolean;
+    restoreTested: boolean;
+    cleanupCompleted: boolean;
+    applicationHealthStatus: "not-run" | "passed" | "failed";
+  };
+}
+
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -7,9 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 )
 
-func dispatchBackupJob[T comparable, R any](ctx context.Context, parent, unit, id string, input T, pending R, validResult func(R) bool) (R, error) {
+func dispatchBackupJob[T any, R any](ctx context.Context, parent, unit, id string, input T, pending R, validResult func(R) bool) (R, error) {
 	var result R
 	if !ValidID(id) {
 		return result, ErrBackupJobConflict
@@ -39,7 +40,7 @@ func dispatchBackupJob[T comparable, R any](ctx context.Context, parent, unit, i
 			}
 		case err != nil:
 			return err
-		case saved != input:
+		case !reflect.DeepEqual(saved, input):
 			return ErrBackupJobConflict
 		}
 		if err := readPrivateJobRecord(dir, "result.json", &result); err == nil {

@@ -96,6 +96,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-restore-target", s.getBackupRestoreTarget)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/restores", s.getBackupRestoreHistory)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/restores", s.submitBackupRestore)
+	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/checks", s.getBackupCheckHistory)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/checks", s.submitBackupCheck)
 	mux.HandleFunc("POST /api/v1/nodes/ssh/host-key", s.probeNodeHostKey)
 	mux.HandleFunc("POST /api/v1/nodes/preflights", s.inspectNode)
 	mux.HandleFunc("GET /api/v1/nodes/preflights", s.listNodePreflights)

@@ -1,0 +1,16 @@
+[Unit]
+Description=BBHyper isolated backup recovery check %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-check-job %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms
+StateDirectory=bbhyper/restore-work
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateNetwork=yes

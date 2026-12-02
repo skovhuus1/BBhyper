@@ -27,14 +27,22 @@ func TestLocalBackupRestore(ctx context.Context, repository *backup.Repository, 
 	return testLocalBackupRestore(ctx, repository, point, restoreCheckWork, options)
 }
 
-func testLocalBackupRestore(ctx context.Context, repository *backup.Repository, point *backup.Point, parent string, options RestoreCheckOptions) (report backup.RestoreReport, err error) {
+func testLocalBackupRestore(ctx context.Context, repository *backup.Repository, point *backup.Point, parent string, options RestoreCheckOptions) (backup.RestoreReport, error) {
 	if options.Timeout < time.Second || options.Timeout > 30*time.Minute ||
 		(options.Application == "" && len(options.Arguments) != 0) || len(options.Arguments) > 64 {
-		return report, errors.New("provide a restore timeout between one second and thirty minutes, and arguments only with an application check")
+		return backup.RestoreReport{}, errors.New("provide a restore timeout between one second and thirty minutes, and arguments only with an application check")
 	}
 
+	report, err := executeLocalRestoreCheck(ctx, point, parent, NewID(), options)
+	if saveErr := repository.SaveRestoreReport(report); saveErr != nil {
+		err = errors.Join(err, fmt.Errorf("save restore check report: %w", saveErr))
+	}
+	return report, err
+}
+
+func executeLocalRestoreCheck(ctx context.Context, point *backup.Point, parent, id string, options RestoreCheckOptions) (report backup.RestoreReport, err error) {
 	report = backup.RestoreReport{
-		ID: NewID(), TestVMID: NewID(), RecoveryPointID: point.Manifest.ID,
+		ID: id, TestVMID: NewID(), RecoveryPointID: point.Manifest.ID,
 		ManifestSHA256: point.SHA256, StartedAt: time.Now().UTC(),
 		BackupCompleted: true, ApplicationHealthStatus: "not-run",
 	}
@@ -42,9 +50,9 @@ func testLocalBackupRestore(ctx context.Context, repository *backup.Repository, 
 		report.FinishedAt = time.Now().UTC()
 		if err != nil {
 			report.Error = err.Error()
-		}
-		if saveErr := repository.SaveRestoreReport(report); saveErr != nil {
-			err = errors.Join(err, fmt.Errorf("save restore check report: %w", saveErr))
+			if report.ErrorCode == "" {
+				report.ErrorCode = restoreCheckFailure(err, report.ApplicationHealthStatus)
+			}
 		}
 	}()
 
@@ -65,6 +73,7 @@ func testLocalBackupRestore(ctx context.Context, repository *backup.Repository, 
 		removeErr := os.RemoveAll(work)
 		report.CleanupCompleted = removeErr == nil
 		if removeErr != nil {
+			report.ErrorCode = "backup_check_cleanup_failed"
 			err = errors.Join(err, fmt.Errorf("remove restore check workspace: %w", removeErr))
 		}
 	}()
@@ -77,6 +86,27 @@ func testLocalBackupRestore(ctx context.Context, repository *backup.Repository, 
 	defer cancel()
 	err = runRestoredGuestCheck(guest, vm, work, options, &report)
 	return report, err
+}
+
+func restoreCheckFailure(err error, applicationStatus string) string {
+	switch {
+	case applicationStatus == "failed":
+		return "backup_check_application_failed"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "backup_check_timeout"
+	case errors.Is(err, backup.ErrIntegrity):
+		return "backup_catalog_integrity"
+	case errors.Is(err, backup.ErrManagedRepository):
+		return "backup_repository_unavailable"
+	case errors.Is(err, ErrImportUnavailable):
+		return "vm_firmware_unavailable"
+	case errors.Is(err, os.ErrNotExist):
+		return "backup_catalog_missing"
+	case errors.Is(err, ErrDiskCapacity), errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
+		return "vm_disk_capacity"
+	default:
+		return "backup_check_failed"
+	}
 }
 
 func lockRestoreCheckDirectory(path string) (*os.File, error) {

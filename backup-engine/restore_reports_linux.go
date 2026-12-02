@@ -6,36 +6,9 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 )
 
 const restoreReports = "restore-checks"
-
-type RestoreReport struct {
-	ID                      string    `json:"id"`
-	RecoveryPointID         string    `json:"recoveryPointId"`
-	ManifestSHA256          string    `json:"manifestSha256"`
-	TestVMID                string    `json:"testVmId"`
-	StartedAt               time.Time `json:"startedAt"`
-	FinishedAt              time.Time `json:"finishedAt"`
-	BackupCompleted         bool      `json:"backupCompleted"`
-	IntegrityVerified       bool      `json:"integrityVerified"`
-	BootVerified            bool      `json:"bootVerified"`
-	GuestAgentVerified      bool      `json:"guestAgentVerified"`
-	RestoreTested           bool      `json:"restoreTested"`
-	ApplicationHealthStatus string    `json:"applicationHealthStatus"`
-	CleanupCompleted        bool      `json:"cleanupCompleted"`
-	Error                   string    `json:"error,omitempty"`
-}
-
-func (report RestoreReport) valid() bool {
-	return ValidID(report.ID) && ValidID(report.RecoveryPointID) && ValidID(report.TestVMID) &&
-		digestPattern.MatchString(report.ManifestSHA256) && !report.StartedAt.IsZero() &&
-		!report.FinishedAt.Before(report.StartedAt) &&
-		(report.ApplicationHealthStatus == "not-run" || report.ApplicationHealthStatus == "passed" ||
-			report.ApplicationHealthStatus == "failed") &&
-		(!report.RestoreTested || (report.IntegrityVerified && report.BootVerified && report.GuestAgentVerified))
-}
 
 func (r *Repository) SaveRestoreReport(report RestoreReport) error {
 	if !report.valid() {
@@ -87,14 +60,9 @@ func (r *Repository) RestoreReports(point *Point) ([]RestoreReport, error) {
 		if !ok || !ValidID(id) {
 			continue
 		}
-		raw, err := readMetadata(root, entry.Name(), maxManifest)
+		report, err := readRestoreReport(root, point, id)
 		if err != nil {
 			return nil, err
-		}
-		var report RestoreReport
-		if err := json.Unmarshal(raw, &report); err != nil || !report.valid() ||
-			report.ID != id || report.RecoveryPointID != point.Manifest.ID || report.ManifestSHA256 != point.SHA256 {
-			return nil, ErrIntegrity
 		}
 		reports = append(reports, report)
 	}
@@ -105,6 +73,32 @@ func (r *Repository) RestoreReports(point *Point) ([]RestoreReport, error) {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return reports, nil
+}
+
+func (r *Repository) LoadRestoreReport(point *Point, id string) (RestoreReport, error) {
+	if !ValidID(id) {
+		return RestoreReport{}, ErrIntegrity
+	}
+	root, dir, err := r.openRestoreReports()
+	if err != nil {
+		return RestoreReport{}, err
+	}
+	defer root.Close()
+	defer dir.Close()
+	return readRestoreReport(root, point, id)
+}
+
+func readRestoreReport(root *os.Root, point *Point, id string) (RestoreReport, error) {
+	raw, err := readMetadata(root, point.Manifest.ID+"-"+id+".json", maxManifest)
+	if err != nil {
+		return RestoreReport{}, err
+	}
+	var report RestoreReport
+	if err := json.Unmarshal(raw, &report); err != nil || !report.valid() ||
+		report.ID != id || report.RecoveryPointID != point.Manifest.ID || report.ManifestSHA256 != point.SHA256 {
+		return RestoreReport{}, ErrIntegrity
+	}
+	return report, nil
 }
 
 func (r *Repository) openRestoreReports() (*os.Root, *os.File, error) {

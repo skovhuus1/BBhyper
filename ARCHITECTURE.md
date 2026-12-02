@@ -55,6 +55,8 @@ Jobtypen `backup.create` gemmer repository-id, VM-id og den valgte konfiguration
 
 Jobtypen `backup.restore` binder recovery point, manifestdigest og eventuel portgrupperevision til opgave-id’et. `bbhyper-backup-restore@.service` bruger dette id som den nye VM’s id og registrerer en selvstændig disk og gæst. Værten kontrollerer portgruppens revision før kopiering og ved publicering. Ved gentagelse genfinder værten den VM og disk, der allerede er registreret for samme anmodning.
 
+Jobtypen `backup.check` kræver `backups.test` og binder gendannelsespunkt, manifestdigest, tidsgrænse og eventuel gæstekommando til opgave-id’et. Værtsagenten annoncerer tjenesten, når QEMU, Bubblewrap, diskværktøjet og adgang til KVM er tilgængelige. `bbhyper-backup-check@.service` kører den isolerede gendannelsestest og gemmer rapporten med opgave-id’et. Efter afbrudt kvittering læser tjenesten den allerede publicerede rapport. PostgreSQL tillader én aktiv test pr. vært. Rapporten i jobresultatet bevarer udfaldet for de enkelte trin, også når en applikationskontrol fejler. Værtsrapporten beholder den lokale fejltekst.
+
 Webeksporten gemmer VM-id og revisionsbinding i PostgreSQL og i agentens private jobjournal. En systemd-tjeneste opretter arkivet, og jobmotoren afgiver sin lease mellem statusopslag. Ved et afbrud mellem arkivets publicering og kvitteringen kan værten genberegne SHA-256 fra det publicerede arkiv. Management afgrænser hentning til den loggede organisations afsluttede opgave. Den videresender det private arkiv fra værten over mTLS med ETag og støtte til byteintervaller.
 
 ### VM-overførsel efter opdatering

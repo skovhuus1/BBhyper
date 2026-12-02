@@ -134,7 +134,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		}
 		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
 			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost &&
-			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost {
+			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost && job.Phase != backupCheckOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -180,6 +180,8 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			((job.Phase == containerOnHost || job.Attempts > 1) && unconfirmedContainerHost(reason))) {
 			status = "recovery_required"
 			reason = container.JobUnknown
+		} else if job.Kind == CheckBackup && reason == "backup_check_unknown" {
+			status = "recovery_required"
 		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
 		} else if retry {
@@ -242,6 +244,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == RestoreBackup {
 		return s.runBackupRestore(ctx, job)
+	}
+	if job.Kind == CheckBackup {
+		return s.runBackupCheck(ctx, job)
 	}
 	if job.Kind == DeleteISO {
 		return s.runDeleteISO(ctx, job)
@@ -375,6 +380,9 @@ func unknownResult(kind string) string {
 	if kind == RestoreBackup {
 		return "backup_restore_unknown"
 	}
+	if kind == CheckBackup {
+		return "backup_check_unknown"
+	}
 	if kind == DownloadUpdate {
 		return "update_download_interrupted"
 	}
@@ -459,6 +467,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == RestoreBackup && backup.RestoreFailure(input.Code) {
 			return input.Code, false
 		}
+		if kind == CheckBackup && backup.RestoreCheckFailure(input.Code) {
+			return input.Code, false
+		}
 		if kind == ImportVM && compute.ValidVMImportError(input.Code) {
 			return input.Code, false
 		}
@@ -474,6 +485,8 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_backup_creation", "backup_create_unavailable", "backup_create_timeout":
 			return input.Code, false
 		case "invalid_backup_restore", "backup_restore_unavailable", "backup_restore_timeout":
+			return input.Code, false
+		case "invalid_backup_check", "backup_check_conflict", "backup_check_unknown":
 			return input.Code, false
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
 			"vm_firmware_unavailable",

@@ -238,6 +238,15 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_restore_timeout": return t("Gendannelsen overskred tidsgrænsen.", "The restore exceeded its time limit.");
     case "backup_restore_unknown": return t("Værten har endnu ikke bekræftet gendannelsen.", "The host has not confirmed the restore.");
     case "backup_restore_failed": return t("Værten kunne ikke gendanne VM’en.", "The host could not restore the VM.");
+    case "invalid_backup_check": return t("Kontrollér tidsgrænsen og den valgfri gæstekommando.", "Check the timeout and optional guest command.");
+    case "backup_check_unavailable": return t("Værten kan ikke køre isolerede gendannelsestest.", "The host cannot run isolated recovery checks.");
+    case "backup_check_busy": return t("Der kører allerede en gendannelsestest på værten.", "A recovery check is already active on the host.");
+    case "backup_check_conflict": return t("Testopgavens id er allerede i brug.", "This recovery check identifier is already in use.");
+    case "backup_check_unknown": return t("Værten har endnu ikke bekræftet testresultatet.", "The host has not confirmed the test result.");
+    case "backup_check_timeout": return t("Testgæsten nåede ikke at bekræfte opstart inden tidsgrænsen.", "The test guest did not confirm boot within the timeout.");
+    case "backup_check_application_failed": return t("Applikationskontrollen i testgæsten fejlede.", "The application check in the test guest failed.");
+    case "backup_check_cleanup_failed": return t("Værten kunne ikke fjerne alle testfiler.", "The host could not remove all test files.");
+    case "backup_check_failed": return t("Værten kunne ikke bekræfte gendannelsen.", "The host could not verify the restore.");
     case "vm_export_failed": return t("Værten kunne ikke oprette OVA-arkivet.", "The host could not create the OVA archive.");
     case "vm_export_unknown": return t("Værten har ikke bekræftet resultatet. Genoptag den samme eksport.", "The host has not confirmed the result. Resume the same export.");
     case "vm_export_resume_unavailable": return t("Eksporten afventer ikke genoptagelse.", "The export is not awaiting recovery.");

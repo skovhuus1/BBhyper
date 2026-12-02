@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCreationJob, type BackupRestoreJob, type BackupVerificationJob } from "./api";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { api, RequestError, type BackupCheckJob, type BackupCreationJob, type BackupRestoreJob, type BackupVerificationJob } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
-type BackupHost = { id: string; name: string; datacenter: string };
+type BackupHost = { id: string; name: string; datacenter: string; restoreCheckAvailable: boolean };
 type Repository = { id: string; name: string; available: boolean; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; readable: boolean };
 type Report = {
@@ -46,8 +46,8 @@ function Pagination({ offset, next, onOffset, t }: {
   </div>;
 }
 
-export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore }: {
-  t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean; canRestore: boolean;
+export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore, canCheck }: {
+  t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean; canRestore: boolean; canCheck: boolean;
 }) {
   const [revision, setRevision] = useState(0);
   const [hostId, setHostId] = useState("");
@@ -55,6 +55,8 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   const [pointId, setPointId] = useState("");
   const [pointOffset, setPointOffset] = useState(0);
   const [reportOffset, setReportOffset] = useState(0);
+  const [reportRevision, setReportRevision] = useState(0);
+  const refreshReports = useCallback(() => setReportRevision(value => value + 1), []);
   const [pointsRevision, setPointsRevision] = useState(0);
   const hosts = useBackupRead<BackupHost[]>("/backup-hosts", revision);
   const host = hosts?.data?.find(row => row.id === hostId) ?? hosts?.data?.[0];
@@ -65,7 +67,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   const points = useBackupRead<Catalog>(pointURL ? pointURL + "?offset=" + pointOffset : "", revision + pointsRevision);
   const point = points?.data?.points?.find(item => item.id === pointId && item.readable);
   const reportURL = point ? pointURL + "/" + point.id + "/test-results?offset=" + reportOffset : "";
-  const reports = useBackupRead<Catalog>(reportURL, revision);
+  const reports = useBackupRead<Catalog>(reportURL, revision + reportRevision);
   const locale = language === "da" ? "da-DK" : "en-GB";
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const units = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
@@ -143,6 +145,10 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       path={pointURL + "/" + point.id + "/verifications"} digest={point.manifestSha256} date={date} csrf={csrf} canVerify={canVerify} t={t} />}
     {point && <section className="surface" aria-label={t("Gendannelsestest", "Recovery checks")}>
       <header className="section-heading"><h2>{t("Gendannelsestest", "Recovery checks")}</h2><span>{point.vmName || point.vmId || point.id}</span></header>
+      {point.manifestSha256 && host && <BackupCheck
+        key={pointURL + "/" + point.id + "/" + point.manifestSha256}
+        path={pointURL + "/" + point.id + "/checks"} digest={point.manifestSha256} available={host.restoreCheckAvailable}
+        canCheck={canCheck} csrf={csrf} onReport={refreshReports} date={date} t={t} />}
       {error(reports?.failure)}
       {!reports && <p className="empty" role="status">{t("Henter rapporter…", "Loading test reports…")}</p>}
       {reports?.data?.reports?.length === 0 && <p className="empty">{t("Ingen rapporter på denne side.", "No reports on this page.")}</p>}
@@ -233,6 +239,99 @@ function useBackupHistory<T>(path: string) {
     return () => { active = false; clearTimeout(next); };
   }, [path]);
   return { jobs, setJobs, failure };
+}
+
+type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };
+
+function BackupCheck({ path, digest, available, canCheck, csrf, onReport, date, t }: {
+  path: string; digest: string; available: boolean; canCheck: boolean; csrf?: string;
+  onReport: () => void; date: Intl.DateTimeFormat; t: Translate;
+}) {
+  const { jobs, setJobs, failure } = useBackupHistory<BackupCheckJob>(path);
+  const [timeout, setTimeoutValue] = useState("300");
+  const [application, setApplication] = useState("");
+  const [argumentsText, setArgumentsText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const request = useRef<CheckSubmission | null>(null);
+  const running = jobs?.some(job => ["queued", "running", "retrying"].includes(job.status));
+  const newestReport = jobs?.find(job => job.result && job.request.manifestSha256 === digest)?.result?.id;
+  useEffect(() => {
+    if (newestReport) onReport();
+  }, [newestReport, onReport]);
+  useEffect(() => {
+    const pendingID = request.current?.id;
+    if (pendingID && jobs?.some(job => job.id === pendingID)) {
+      request.current = null;
+      setSubmitError(null);
+    }
+  }, [jobs]);
+
+  const seconds = Number(timeout);
+  const command = application.trim();
+  const args = argumentsText ? argumentsText.split(/\r?\n/) : [];
+  const encoder = new TextEncoder();
+  const valid = Number.isInteger(seconds) && seconds >= 1 && seconds <= 1800 && encoder.encode(command).length <= 512 &&
+    args.length <= 64 && args.reduce((size, arg) => size + encoder.encode(arg).length, 0) <= 4096 &&
+    (command !== "" || args.length === 0);
+
+  function change() {
+    request.current = null;
+    setSubmitError(null);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !available || !valid || running) return;
+    const input = request.current ?? {
+      id: crypto.randomUUID(), manifestSha256: digest, timeoutSeconds: seconds,
+      application: command || undefined, arguments: args.length ? args : undefined,
+    };
+    request.current = input;
+    setBusy(true);
+    setSubmitError(null);
+    try {
+      const created = await api<BackupCheckJob>(path, "POST", input, csrf);
+      request.current = null;
+      setJobs(previous => [created, ...(previous ?? []).filter(job => job.id !== created.id)].slice(0, 20));
+    } catch (error) {
+      if (error instanceof RequestError && error.status < 500) request.current = null;
+      setSubmitError(error);
+    } finally { setBusy(false); }
+  }
+
+  return <>
+    {canCheck && available && <form className="filters" onSubmit={submit}>
+      <label>{t("Tidsgrænse i sekunder", "Timeout in seconds")}
+        <input type="number" min={1} max={1800} step={1} value={timeout} disabled={busy}
+          onChange={event => { setTimeoutValue(event.target.value); change(); }} />
+      </label>
+      <label>{t("Valgfri kommando i testgæsten", "Optional command in the test guest")}
+        <input value={application} maxLength={512} disabled={busy}
+          onChange={event => { setApplication(event.target.value); change(); }} />
+      </label>
+      {command && <label>{t("Argumenter, ét pr. linje", "Arguments, one per line")}
+        <textarea value={argumentsText} maxLength={4096} rows={2} disabled={busy}
+          onChange={event => { setArgumentsText(event.target.value); change(); }} />
+      </label>}
+      <button className="primary" type="submit" disabled={!valid || busy || running || !jobs || failure !== null}>
+        {t("Start gendannelsestest", "Start recovery check")}
+      </button>
+    </form>}
+    {canCheck && !available && <p className="empty">{t("Værten er ikke klar til isolerede opstartstest.", "The host is not ready for isolated boot checks.")}</p>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {submitError !== null && <p className="error" role="alert">{errorText(submitError, t)}</p>}
+    {!!jobs?.length && <div className="table-wrap"><table className="resource-table" aria-label={t("Opgaver for gendannelsestest", "Recovery check jobs")}>
+      <thead><tr><th scope="col">{t("Bestilt", "Requested")}</th><th scope="col">Status</th><th scope="col">{t("Resultat", "Result")}</th></tr></thead>
+      <tbody>{jobs.map(job => <tr key={job.id}>
+        <th scope="row"><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></th>
+        <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
+        <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
+          job.errorCode ? errorText(new RequestError(409, job.errorCode), t) :
+          job.result ? t("Opstart og gæsteagent bekræftet", "Boot and guest agent confirmed") : "—"}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </>;
 }
 
 type RestoreTarget = { available: boolean; portGroups: { vlan: number; name: string; generation: string }[] };

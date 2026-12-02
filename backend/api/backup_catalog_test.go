@@ -87,6 +87,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var verifyCalls atomic.Int32
 	var createCalls atomic.Int32
 	var restoreCalls atomic.Int32
+	var checkCalls atomic.Int32
 	var restoredVM atomic.Pointer[agent.Resource]
 	destinationGeneration := network.GroupRevision("builtin:1")
 	token := base64.RawURLEncoding.EncodeToString(key)
@@ -101,7 +102,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(err)
 	agentHandler, err := agent.Handler(token, agentID, func(context.Context) (agent.Snapshot, error) {
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
-			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMPower: true,
+			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
@@ -113,6 +114,24 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		return result, nil
 	}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
+		CheckBackup: func(_ context.Context, id string, input backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error) {
+			if input.RepositoryID != repositoryID || input.PointID != pointID || input.ManifestSHA256 != manifestDigest ||
+				input.TimeoutSeconds != 30 || input.Application != "/bin/check-app" || len(input.Arguments) != 1 {
+				return backup.RestoreCheckStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+			}
+			if checkCalls.Add(1) == 1 {
+				return backup.RestoreCheckStatus{State: "pending"}, nil
+			}
+			now := time.Now().UTC()
+			report := &backup.RestoreReport{ID: id, TestVMID: compute.NewID(), RecoveryPointID: pointID, ManifestSHA256: manifestDigest,
+				StartedAt: now, FinishedAt: now, BackupCompleted: true, IntegrityVerified: true, BootVerified: true,
+				GuestAgentVerified: true, RestoreTested: true, CleanupCompleted: true, ApplicationHealthStatus: "passed"}
+			if input.Arguments[0] == "fail" {
+				report.ApplicationHealthStatus, report.ErrorCode = "failed", "backup_check_application_failed"
+				return backup.RestoreCheckStatus{State: "failed", Report: report, ErrorCode: report.ErrorCode}, nil
+			}
+			return backup.RestoreCheckStatus{State: "completed", Report: report}, nil
+		},
 		RestoreBackup: func(_ context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
 			if input.RepositoryID != repositoryID || input.PointID != pointID || input.ManifestSHA256 != manifestDigest {
 				return backup.RestoreStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
@@ -170,6 +189,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(err)
 	jobService := jobs.New(db, vault, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
 		VerifyBackup: inventoryService.VerifyBackup, CreateBackup: inventoryService.CreateBackup, RestoreBackup: inventoryService.RestoreBackup,
+		CheckBackup: inventoryService.CheckBackup,
 	})
 	s := &Server{auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
 	handler := s.Handler()
@@ -196,7 +216,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		t.Fatalf("another organization saw backup hosts: %+v", hosts)
 	}
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
-	if len(hosts) != 1 || hosts[0].ID != host {
+	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
@@ -223,7 +243,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != status {
-			t.Fatalf("queue verification status %d, want %d: %s", response.Code, status, response.Body)
+			t.Fatalf("POST %s returned %d, want %d: %s", path, response.Code, status, response.Body)
 		}
 	}
 	post := func(token, id, digest string, withCSRF bool, status int) {
@@ -279,11 +299,24 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	postPath(restoreURL, otherSession, restore(restoreID, destinationGeneration), true, http.StatusNotFound)
 	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), true, http.StatusAccepted)
 	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), true, http.StatusAccepted)
+	checkURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/checks"
+	checkID, appFailureID := compute.NewID(), compute.NewID()
+	check := func(id, argument string, timeout int) map[string]any {
+		return map[string]any{"id": id, "manifestSha256": manifestDigest, "timeoutSeconds": timeout, "application": "/bin/check-app", "arguments": []string{argument}}
+	}
+	postPath(checkURL, readOnlySession, check(checkID, "pass", 30), true, http.StatusForbidden)
+	postPath(checkURL, backupSession, check(checkID, "pass", 30), false, http.StatusForbidden)
+	postPath(checkURL, otherSession, check(checkID, "pass", 30), true, http.StatusNotFound)
+	postPath(checkURL, backupSession, check(checkID, "pass", 1801), true, http.StatusBadRequest)
+	postPath(checkURL, backupSession, check(checkID, "pass", 30), true, http.StatusAccepted)
+	postPath(checkURL, backupSession, check(checkID, "pass", 30), true, http.StatusAccepted)
+	postPath(checkURL, backupSession, check(checkID, "fail", 30), true, http.StatusConflict)
+	postPath(checkURL, backupSession, check(appFailureID, "fail", 30), true, http.StatusConflict)
 	worker, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup)
+		jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup)
 	}()
 	defer func() { stop(); <-done }()
 	deadline := time.Now().Add(15 * time.Second)
@@ -342,10 +375,42 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	observed, err := inventoryService.List(ctx, organization)
 	must(err)
+	var registered bool
 	for _, resource := range observed.Resources {
 		if resource.ExternalID == restoreID && resource.Kind == "vm" && resource.Status == "stopped" {
-			return
+			registered = true
 		}
 	}
-	t.Fatal("the restored VM was not refreshed into the host inventory")
+	if !registered {
+		t.Fatal("the restored VM was not refreshed into the host inventory")
+	}
+	awaitCheck := func(id, status, appStatus, errorCode string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var history []jobs.Job
+			must(json.Unmarshal(read(checkURL, backupSession, http.StatusOK), &history))
+			if len(history) > 0 && history[0].ID == id && history[0].Status == status {
+				var report backup.RestoreReport
+				must(json.Unmarshal(history[0].Result, &report))
+				if report.ID != id || !report.RestoreTested || !report.CleanupCompleted ||
+					report.ApplicationHealthStatus != appStatus || history[0].ErrorCode != errorCode {
+					t.Fatalf("unexpected recovery check report: %+v, %+v", report, history[0])
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("backup check did not reach %s: %+v", status, history)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	awaitCheck(checkID, "completed", "passed", "")
+	postPath(checkURL, backupSession, check(appFailureID, "fail", 30), true, http.StatusAccepted)
+	postPath(checkURL, backupSession, check(checkID, "pass", 30), true, http.StatusAccepted)
+	awaitCheck(appFailureID, "failed", "failed", "backup_check_application_failed")
+	must(json.Unmarshal(read(checkURL, otherSession, http.StatusOK), &hidden))
+	if len(hidden) != 0 {
+		t.Fatal("another organization received recovery check history")
+	}
 }

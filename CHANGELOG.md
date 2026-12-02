@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.92
+
+- Den guidede offlineinstallation tilbyder ext4 og, når installerens værktøjer og kernel understøtter det, XFS til systemdisken. Bekræftelsesskærmen viser det valgte filsystem, før installationen ændrer disken.
+
 ## 0.1.0-dev.91
 
 - ISO’en starter BBHypers egen installationsguide fra de nye BIOS- og UEFI-menuer. Guiden indsamler netværks- og kontooplysninger og kræver den valgte systemdisks enhedsnavn, før den formateres.

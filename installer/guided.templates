@@ -157,22 +157,34 @@ Default: abort
 Description: Choose the BBHyper system disk
  Boot mode ${FIRMWARE}, memory ${MEMORY} and CPU virtualization ${VIRTUALIZATION}.
  .
- BBHyper installs to the selected disk as ext4. Unselected disks are protected
- during installation.
+ BBHyper protects unselected disks during installation.
 Description-da.UTF-8: Vælg BBHypers systemdisk
  Opstart ${FIRMWARE}, hukommelse ${MEMORY} og CPU-virtualisering ${VIRTUALIZATION}.
  .
- BBHyper installerer på den valgte disk med ext4. De øvrige diske beskyttes
- under installationen.
+ BBHyper beskytter de øvrige diske under installationen.
+
+Template: bbhyper/setup/filesystem
+Type: select
+Choices-C: ${FILESYSTEMS}
+Choices: ${FILESYSTEM_LABELS}
+Default: ext4
+Description: Choose the BBHyper system filesystem
+ ext4 is the default. XFS is offered when the offline installer can load its
+ filesystem tools and kernel support.
+Description-da.UTF-8: Vælg BBHypers systemfilsystem
+ ext4 er standard. XFS vises, når offlineinstallationen kan indlæse de
+ nødvendige filsystemværktøjer og kernens XFS-understøttelse.
 
 Template: bbhyper/setup/confirm-disk
 Type: string
 Description: Type ${DISK} to erase it and install BBHyper
  This erases the entire selected disk, including all partitions and data.
- Go back to select a different disk.
+ The new system filesystem will be ${FILESYSTEM}.
+ Go back to change the filesystem or select a different disk.
 Description-da.UTF-8: Skriv ${DISK} for at slette disken og installere BBHyper
  Dette sletter hele den valgte disk inklusive partitioner og data.
- Gå tilbage for at vælge en anden disk.
+ Det nye systemfilsystem bliver ${FILESYSTEM}.
+ Gå tilbage for at ændre filsystemet eller vælge en anden disk.
 
 Template: bbhyper/setup/invalid-disk-confirmation
 Type: error

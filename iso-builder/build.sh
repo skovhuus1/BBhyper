@@ -69,6 +69,13 @@ images=(*.iso)
 boot=$(xorriso -indev "${images[0]}" -report_el_torito plain 2>&1)
 grep -q 'BIOS' <<< "$boot"
 grep -q 'UEFI' <<< "$boot"
+for package in 'partman-xfs_*.udeb' 'xfsprogs-udeb_*.udeb' 'xfs-modules-*.udeb'; do
+    files=$(xorriso -indev "${images[0]}" -find /pool-udeb -name "$package" -type f -exec echo --)
+    if [[ -z $files ]]; then
+        printf 'The offline installer is missing %s.\n' "$package" >&2
+        exit 1
+    fi
+done
 xorriso -osirrox on -indev "${images[0]}" -extract /install/initrd.gz "$work/final-installer-initrd.gz"
 install -d "$work/installed-initrd-files"
 installer_hook=usr/lib/partman/init.d/15bbh_storage_preflight

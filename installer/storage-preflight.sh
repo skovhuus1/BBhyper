@@ -103,6 +103,20 @@ if [ -f "$guided_dir/guided" ]; then
     db_subst bbhyper/setup/disk DEVICES "$devices"
     db_subst bbhyper/setup/disk DISKS "$labels"
 
+    filesystems=ext4
+    filesystem_labels=ext4
+    for formatter in /lib/partman/commit.d/*format_xfs; do
+        if [ -x "$formatter" ] && command -v mkfs.xfs >/dev/null &&
+            { grep -qw xfs /proc/filesystems || modprobe xfs 2>/dev/null; }; then
+            filesystems='ext4, xfs'
+            filesystem_labels='ext4, XFS'
+            break
+        fi
+    done
+    db_subst bbhyper/setup/filesystem FILESYSTEMS "$filesystems"
+    db_subst bbhyper/setup/filesystem FILESYSTEM_LABELS "$filesystem_labels"
+    db_set bbhyper/setup/filesystem ext4
+
     while :; do
         db_capb
         db_set bbhyper/setup/disk abort
@@ -119,7 +133,22 @@ if [ -f "$guided_dir/guided" ]; then
         [ -n "$guided_seq" ] || reject_installation 'The selected disk has no stable identity for this boot.'
 
         db_capb backup
+        db_fset bbhyper/setup/filesystem seen false
+        db_input critical bbhyper/setup/filesystem
+        if ! db_go; then continue; fi
+        db_get bbhyper/setup/filesystem
+        filesystem=$RET
+        case "$filesystem" in
+            ext4) ;;
+            xfs)
+                [ "$filesystems" = 'ext4, xfs' ] ||
+                    reject_installation 'XFS is not available in the running installer.'
+                ;;
+            *) reject_installation 'The requested system filesystem is not supported.' ;;
+        esac
+
         db_subst bbhyper/setup/confirm-disk DISK "$guided_disk"
+        db_subst bbhyper/setup/confirm-disk FILESYSTEM "$filesystem"
         db_reset bbhyper/setup/confirm-disk
         db_fset bbhyper/setup/confirm-disk seen false
         db_input critical bbhyper/setup/confirm-disk
@@ -131,6 +160,8 @@ if [ -f "$guided_dir/guided" ]; then
         db_input critical bbhyper/setup/invalid-disk-confirmation
         db_go
     done
+    db_set partman/default_filesystem "$filesystem"
+    db_fset partman/default_filesystem seen true
     db_set partman-auto/disk "$guided_disk"
     db_fset partman-auto/disk seen true
     db_set grub-installer/bootdev "$guided_disk"

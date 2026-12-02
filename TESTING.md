@@ -109,6 +109,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## Verificeret på udviklingsgrenen
 
+- To isolerede QEMU/KVM-testværter, én med BIOS og én med OVMF UEFI, kørte den opdaterede BBHyper-guide fra et installer-initramfs oven på dev.91-mediet. Begge valgte XFS, installerede uden netværkskort og startede fra systemdisken med `findmnt -no FSTYPE /` lig med `xfs`. BIOS-prøven afviste først bekræftelse med den forkerte disk. På begge værter var den ekstra datadisk skrivebeskyttet under installationen og havde samme SHA-256 før og efter.
+
 - En installeret QEMU-vært fra udviklingsbyg 46933735721 oprettede sin første administrator med kun e-mail og adgangskode og afviste et forsøg efter oprettelsen. En nginx-prøve i et isoleret netværksnavnerum accepterede en adresse fra managementsubnettet og afviste en anden adresse med manipulerede proxyheaders. I en separat prøve faldt management tilbage til loopback, da kun LXC-broen var oppe, og valgte managementinterfacet, da det fik en IPv4-adresse.
 
 - På den installerede QEMU-vært i udviklingsbyg 46935049025 startede OpenSSH ved opstart. Management stoppede og genaktiverede tjenesten gennem værtsagenten. Prøven kontrollerede port 22 og revisionsloggen undervejs.

@@ -4,7 +4,7 @@ BBHyper er en selvhostet virtualiseringsplatform baseret på Debian Stable, Linu
 
 ## Status på udviklingsgrenen
 
-BBHypers BIOS- og UEFI-menu starter en guidet offlineinstallation med netværk, lokal konto og eksplicit diskbekræftelse. Den lokale konsol viser management-IP og HTTPS-adresse, og tastaturmenuen åbner netværksoplysninger, tjenestestatus og administratorlogin. [Installationsguide](INSTALLATION.md#afprøv-et-udviklingsimage) [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)
+BBHypers BIOS- og UEFI-menu starter en guidet offlineinstallation med netværk, lokal konto, valg af systemfilsystem og eksplicit diskbekræftelse. Den lokale konsol viser management-IP og HTTPS-adresse, og tastaturmenuen åbner netværksoplysninger, tjenestestatus og administratorlogin. [Installationsguide](INSTALLATION.md#afprøv-et-udviklingsimage) [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)
 
 OpenSSH starter som standard efter ISO-installation. En superadministrator kan ændre og kontrollere SSH-adgangen under **Værtstilslutning → SSH**. BBHyper gemmer indstillingen til næste opstart og registrerer ændringen i revisionsloggen. [SSH i webpanelet](INSTALLATION.md#ssh-i-webpanelet)
 

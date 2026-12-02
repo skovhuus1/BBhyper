@@ -136,6 +136,10 @@ func (c *Client) vmOperation(ctx context.Context, agentID, id, path string, inpu
 }
 
 func (c *Client) jsonOperation(ctx context.Context, agentID, path string, input, result any) error {
+	return c.jsonOperationLimit(ctx, agentID, path, input, result, 4096)
+}
+
+func (c *Client) jsonOperationLimit(ctx context.Context, agentID, path string, input, result any, limit int64) error {
 	request, err := c.operationRequest(ctx, agentID, path, input)
 	if err != nil {
 		return err
@@ -145,7 +149,7 @@ func (c *Client) jsonOperation(ctx context.Context, agentID, path string, input,
 		return err
 	}
 	defer response.Body.Close()
-	decoder := json.NewDecoder(http.MaxBytesReader(nil, response.Body, 4096))
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, response.Body, limit))
 	if response.StatusCode != http.StatusOK {
 		var failure VMError
 		if decoder.Decode(&failure) == nil && decoder.Decode(new(any)) == io.EOF && failure.Code != "" {

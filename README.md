@@ -64,6 +64,8 @@ Det manuelle workflow **Udgiv signeret BBHyper** forbinder SemVer-tagget med den
 
 ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-kataloget eller indsætte offentlige HTTPS-adresser. Ubuntu- og Debian-kataloget kontrollerer udgivernes signerede SHA256-lister. Ved katalogvalg i VM-guiden henter eller genbruger destinationsværten den verificerede fil og tilslutter den skrivebeskyttet i samme opgave. [Installationsmedier](INSTALLATION.md)
 
+**Gennemse ISO-lager** i VM-guiden åbner den valgte værts registrerede mapper. Operatøren kan søge i en mappe eller angive en absolut sti. Værten kontrollerer filen igen ved oprettelse og opstart og tilslutter kilden skrivebeskyttet. [Vælg en ISO fra værtens lager](INSTALLATION.md#vælg-en-iso-fra-værtens-lager)
+
 Administratoren kan bekræfte en manuel gæsteinstallation fra VM’ens detaljer, frakoble ISO’en og vælge at beholde mediet. BBHyper rydder en midlertidig ISO, når sidste VM-reference og aktive opgave er væk. Opgavehistorikken viser, om filen afventer oprydning, blev ryddet eller blev bevaret. [Afslut en manuel gæsteinstallation](INSTALLATION.md#afslut-en-manuel-gæsteinstallation)
 
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)

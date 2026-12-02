@@ -18,6 +18,7 @@ type VMRequest struct {
 	MemoryMiB         uint64                 `json:"memoryMiB"`
 	DiskGiB           uint64                 `json:"diskGiB"`
 	ISO               string                 `json:"iso,omitempty"`
+	ExternalISO       compute.ExternalISO    `json:"externalISO,omitzero"`
 	ISOSHA256         string                 `json:"isoSha256,omitempty"`
 	ISOTemporary      bool                   `json:"isoTemporary,omitempty"`
 	ISOCacheID        string                 `json:"isoCacheId,omitempty"`
@@ -30,7 +31,7 @@ type VMRequest struct {
 func (request VMRequest) Definition(id string) compute.Definition {
 	return compute.Definition{
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
-		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO,
+		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO, ExternalISO: request.ExternalISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
 		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN, NetworkGeneration: request.NetworkGeneration,
 	}
@@ -73,14 +74,22 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	if machine.VCPUs > uint(runtime.NumCPU()) || (total != nil && machine.MemoryMiB > uint64(*total)>>20) {
 		return VMResult{}, VMError{"vm_capacity"}
 	}
-	path, err := machine.ISOFile(compute.MediaDir)
-	if err != nil {
-		return VMResult{}, VMError{"vm_iso_missing"}
-	}
-	if machine.ISOCacheID != "" {
-		ref := media.CacheReference{ID: machine.ISOCacheID, SHA256: machine.ISOSHA256}
-		if !ref.Matches(path) {
-			return VMResult{}, VMError{"vm_iso_changed"}
+	if machine.ExternalISO.Valid() {
+		file, err := compute.OpenExternalISO(machine.ExternalISO)
+		if err != nil {
+			return VMResult{}, isoLibraryError(err)
+		}
+		file.Close()
+	} else {
+		path, err := machine.ISOFile(compute.MediaDir)
+		if err != nil {
+			return VMResult{}, VMError{"vm_iso_missing"}
+		}
+		if machine.ISOCacheID != "" {
+			ref := media.CacheReference{ID: machine.ISOCacheID, SHA256: machine.ISOSHA256}
+			if !ref.Matches(path) {
+				return VMResult{}, VMError{"vm_iso_changed"}
+			}
 		}
 	}
 	if request.Start {
@@ -103,6 +112,7 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 		}
 		return persistVM(compute.DefinitionsDir, machine)
 	}
+	var err error
 	if machine.NetworkVLAN != 0 {
 		err = network.WithGroupLock(ctx, network.GroupsDir, func() error {
 			err := network.CheckVMGroup(network.GroupsDir, machine.NetworkVLAN, machine.NetworkGeneration)

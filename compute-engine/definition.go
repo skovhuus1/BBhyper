@@ -33,6 +33,7 @@ type Definition struct {
 	MemoryMiB            uint64        `json:"memoryMiB"`
 	DiskGiB              uint64        `json:"diskGiB"`
 	ISO                  string        `json:"iso,omitempty"`
+	ExternalISO          ExternalISO   `json:"externalISO,omitzero"`
 	ISOSHA256            string        `json:"isoSha256,omitempty"`
 	ISOTemporary         bool          `json:"isoTemporary,omitempty"`
 	FinishedInstallation ISOAttachment `json:"finishedInstallation,omitzero"`
@@ -48,18 +49,22 @@ type Definition struct {
 }
 
 type ISOAttachment struct {
-	Name      string `json:"name"`
-	SHA256    string `json:"sha256,omitempty"`
-	Temporary bool   `json:"temporary,omitempty"`
+	Name      string      `json:"name"`
+	SHA256    string      `json:"sha256,omitempty"`
+	Temporary bool        `json:"temporary,omitempty"`
+	External  ExternalISO `json:"external,omitzero"`
 }
 
 func (a ISOAttachment) Valid() bool {
+	if a.External != (ExternalISO{}) {
+		return a.Name == "" && a.SHA256 == "" && !a.Temporary && a.External.Valid()
+	}
 	return ValidMediaName(a.Name) &&
 		((a.SHA256 == "" && !a.Temporary) || ValidMediaDigest(a.SHA256))
 }
 
 func (d Definition) AttachedISO() ISOAttachment {
-	return ISOAttachment{Name: d.ISO, SHA256: d.ISOSHA256, Temporary: d.ISOTemporary}
+	return ISOAttachment{Name: d.ISO, SHA256: d.ISOSHA256, Temporary: d.ISOTemporary, External: d.ExternalISO}
 }
 
 var (
@@ -133,6 +138,9 @@ func CommitEdit(dir string, d Definition) error {
 
 // ISOFile finds the attached media in its managed store.
 func (d Definition) ISOFile(directory string) (string, error) {
+	if d.ExternalISO != (ExternalISO{}) {
+		return "", errors.New("an external ISO must be opened through its registered store")
+	}
 	if d.ISO == "" {
 		return "", nil
 	}
@@ -157,6 +165,9 @@ func (a ISOAttachment) path(directory string) (string, error) {
 	if !a.Valid() {
 		return "", errors.New("invalid ISO reference")
 	}
+	if a.External != (ExternalISO{}) {
+		return externalISODevicePath, nil
+	}
 	if a.Temporary {
 		return filepath.Join(directory, MediaCacheName, a.SHA256+".iso"), nil
 	}
@@ -176,6 +187,7 @@ func RecordInstallationFinished(dir string, d Definition) error {
 	}
 	d.FinishedCacheID = d.ISOCacheID
 	d.ISO, d.ISOSHA256, d.ISOTemporary, d.ISOCacheID = "", "", false, ""
+	d.ExternalISO = ExternalISO{}
 	return writeDefinition(dir, d, true)
 }
 
@@ -246,7 +258,7 @@ func Load(dir, id string) (Definition, error) {
 	if err != nil {
 		return Definition{}, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > 8192 {
+	if !info.Mode().IsRegular() || info.Size() > 32*1024 {
 		return Definition{}, errors.New("invalid VM definition file")
 	}
 	body, err := os.ReadFile(path)

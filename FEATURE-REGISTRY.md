@@ -87,7 +87,7 @@ Full clones, linked clones og masseudrulning.
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
 - Implementering — In development
-- Test — Signeret katalog, HTTPS-import, frakobling, cacheidentitet, VM- og opgavereferencer samt valg af bevaring testet.
+- Test — Signeret katalog, HTTPS-import, frakobling, cacheidentitet, VM- og opgavereferencer samt valg af bevaring testet. Lagerbrowser og manuel ISO-sti er koblet til VM-guiden, og den native prøve afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator

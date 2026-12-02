@@ -23,7 +23,7 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		KeepISO        bool                `json:"keepISO,omitempty"`
 		Autoinstall    *jobs.UbuntuOptions `json:"autoinstall,omitempty"`
 	}
-	if !decodeBody(w, r, &input, 16*1024) {
+	if !decodeBody(w, r, &input, 24*1024) {
 		return
 	}
 	var job jobs.Job
@@ -89,7 +89,7 @@ func (s *Server) finishInstallation(w http.ResponseWriter, r *http.Request) {
 		Confirmed bool                  `json:"confirmed"`
 		KeepISO   bool                  `json:"keepISO,omitempty"`
 	}
-	if !decodeBody(w, r, &input, 4096) {
+	if !decodeBody(w, r, &input, 24*1024) {
 		return
 	}
 	if !input.Confirmed {

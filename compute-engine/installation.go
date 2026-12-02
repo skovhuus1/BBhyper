@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -12,6 +13,9 @@ var ErrMediaLocked = errors.New("the guest has locked its installation drive")
 var ErrMediaMismatch = errors.New("the live installation media differs from the VM definition")
 
 const installationBlockNode = "cd0"
+const externalISOFDSet = 1
+
+var externalISODevicePath = "/dev/fdset/" + strconv.Itoa(externalISOFDSet)
 
 type blockMedium struct {
 	Name     string `json:"node-name"`
@@ -52,12 +56,24 @@ func EjectInstallation(ctx context.Context, d Definition) (Status, error) {
 	} else if err != nil {
 		return Status{}, err
 	}
-	return ejectISO(ctx, socket, path)
+	return ejectISOWithReference(ctx, socket, path, d.ExternalISO.Revision)
 }
 
 func ejectISO(ctx context.Context, socket, expectedPath string) (Status, error) {
+	return ejectISOWithReference(ctx, socket, expectedPath, "")
+}
+
+func ejectISOWithReference(ctx context.Context, socket, expectedPath, revision string) (Status, error) {
 	var state Status
 	err := withMonitor(ctx, socket, func(monitor *qmp) error {
+		fdset := 0
+		if revision != "" {
+			var err error
+			fdset, err = verifyExternalISOFD(monitor, revision)
+			if err != nil {
+				return err
+			}
+		}
 		var devices []blockDevice
 		if err := monitor.call("query-block", &devices); err != nil {
 			return err
@@ -66,7 +82,8 @@ func ejectISO(ctx context.Context, socket, expectedPath string) (Status, error) 
 			if device.Inserted == nil || device.Inserted.Name != installationBlockNode {
 				continue
 			}
-			if device.QDev == "" || !device.Removable || !device.Inserted.ReadOnly || device.Inserted.File != expectedPath {
+			if device.QDev == "" || !device.Removable || !device.Inserted.ReadOnly || device.Inserted.File != expectedPath ||
+				(revision != "" && fdset == 0) {
 				return ErrMediaMismatch
 			}
 			if device.Locked {
@@ -85,11 +102,22 @@ func ejectISO(ctx context.Context, socket, expectedPath string) (Status, error) 
 			if node.Name != installationBlockNode {
 				continue
 			}
-			if node.File != expectedPath || !node.ReadOnly {
+			if node.File != expectedPath || !node.ReadOnly || (revision != "" && fdset == 0) {
 				return ErrMediaMismatch
 			}
 			if err := monitor.callWith("blockdev-del", map[string]string{"node-name": node.Name}, nil); err != nil {
 				return err
+			}
+		}
+		if fdset != 0 {
+			current, err := verifyExternalISOFD(monitor, revision)
+			if err != nil {
+				return err
+			}
+			if current != 0 {
+				if err := monitor.callWith("remove-fd", map[string]int{"fdset-id": current}, nil); err != nil {
+					return err
+				}
 			}
 		}
 		if err := monitor.call("query-status", &state); err != nil {
@@ -101,4 +129,25 @@ func ejectISO(ctx context.Context, socket, expectedPath string) (Status, error) 
 		return nil
 	})
 	return state, err
+}
+
+func verifyExternalISOFD(monitor *qmp, revision string) (int, error) {
+	var sets []struct {
+		ID  int `json:"fdset-id"`
+		FDs []struct {
+			Opaque string `json:"opaque"`
+		} `json:"fds"`
+	}
+	if err := monitor.call("query-fdsets", &sets); err != nil {
+		return 0, err
+	}
+	for _, set := range sets {
+		if set.ID == externalISOFDSet {
+			if len(set.FDs) != 1 || set.FDs[0].Opaque != revision {
+				return 0, ErrMediaMismatch
+			}
+			return set.ID, nil
+		}
+	}
+	return 0, nil
 }

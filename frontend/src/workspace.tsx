@@ -425,10 +425,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <VMDiskLimits vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
                 <VMDelete vm={selected} csrf={csrf} t={t} canDeleteDisk={canDeleteDisk} onQueued={showJob} /> : null}
-              installationAction={canFinishInstallation && selected?.kind === "vm" && selected.iso && !selected.stale &&
+              installationAction={canFinishInstallation && selected?.kind === "vm" && (selected.iso || selected.externalISO) && !selected.stale &&
                 (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
                 byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
-                <FinishVMInstallation key={selected.id + "/" + selected.iso + "/" + selected.isoSha256 + "/" + selected.isoTemporary}
+                <FinishVMInstallation key={selected.id + "/" + (selected.externalISO?.revision ?? selected.iso) + "/" + selected.isoSha256 + "/" + selected.isoTemporary}
                   resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               onHost={id => {
               navigate("hosts");
@@ -573,10 +573,12 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
         <dd>{t("Bekræftet af administrator", "Confirmed by administrator")}</dd></>}
       {resource.ubuntuInstallPhase && <><dt>Ubuntu Autoinstall</dt>
         <dd>{t(...(ubuntuPhases[resource.ubuntuInstallPhase] ?? ["Ukendt", "Unknown"]))}</dd></>}
-      {resource.kind === "vm" && resource.iso && <><dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.iso}</dd></>}
+      {resource.kind === "vm" && (resource.iso || resource.externalISO) && <>
+        <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso}</dd></>}
       {resource.kind === "vm" && resource.isoSha256 && <><dt>SHA256</dt><dd className="mono digest">{resource.isoSha256}</dd></>}
       {resource.kind === "vm" && resource.isoSha256 && <><dt>{t("ISO-opbevaring", "ISO retention")}</dt>
         <dd>{resource.isoTemporary ? t("Midlertidig", "Temporary") : t("Permanent", "Permanent")}</dd></>}
+      {resource.externalISO && <><dt>{t("ISO-opbevaring", "ISO retention")}</dt><dd>{t("Eksternt medie", "External medium")}</dd></>}
       {resource.node && <><dt>{t("Værtsnavn", "Hostname")}</dt><dd>{resource.node}</dd></>}
       {host && <><dt>{t("Datacenter", "Datacenter")}</dt><dd>{host.datacenter}</dd></>}
       {host?.cluster && <><dt>{t("Klynge", "Cluster")}</dt><dd>{host.cluster}</dd></>}

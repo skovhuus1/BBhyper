@@ -309,7 +309,7 @@ func inspect(ctx context.Context, root *os.Root, path, expected string) (Result,
 	if err != nil || !os.SameFile(info, actual) {
 		return Result{}, Error{Code: "iso_conflict"}
 	}
-	if !validDisc(file, info.Size()) {
+	if !compute.ValidISOImage(file, info.Size()) {
 		return Result{}, Error{Code: "iso_format"}
 	}
 	hash := sha256.New()
@@ -325,23 +325,6 @@ func inspect(ctx context.Context, root *os.Root, path, expected string) (Result,
 		return Result{}, Error{Code: "iso_checksum"}
 	}
 	return Result{Name: path, Bytes: info.Size(), SHA256: sum}, nil
-}
-
-func validDisc(file *os.File, size int64) bool {
-	if size%2048 != 0 || size < 17*2048 {
-		return false
-	}
-	for sector := int64(16); sector < 32 && sector*2048 < size; sector++ {
-		var standard [5]byte
-		if _, err := file.ReadAt(standard[:], sector*2048+1); err != nil {
-			return false
-		}
-		switch string(standard[:]) {
-		case "CD001", "NSR02", "NSR03":
-			return true
-		}
-	}
-	return false
 }
 
 type contextReader struct {

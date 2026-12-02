@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob, type Job, type JobDetail, type PortGroupJob, type Resource, type VMRequest } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type ExternalISO, type Host, type ISOJob, type Job, type JobDetail, type PortGroupJob, type Resource, type VMRequest } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
 import { containerActionName } from "./containers";
+import { ISOBrowser } from "./iso-library";
 
 export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   hosts: Host[];
@@ -15,6 +16,8 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
 }) {
   const [hostID, setHostID] = useState(hosts[0]?.id ?? "");
   const [iso, setISO] = useState("");
+  const [externalISO, setExternalISO] = useState<ExternalISO>();
+  const [browse, setBrowse] = useState(false);
   const [networkVlan, setNetworkVlan] = useState(0);
   const [networkGeneration, setNetworkGeneration] = useState<string>();
   const [images, setImages] = useState<CatalogImage[]>([]);
@@ -55,6 +58,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
   }, [catalogAvailable]);
 
   function chooseISO(value: string) {
+    setExternalISO(undefined);
     setISO(value);
     setKeepISO(false);
     setAutoinstall(false);
@@ -85,7 +89,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if ((!host && !pending.current) || busy.current) return;
+    if ((!host && !pending.current) || browse || busy.current) return;
     if (!pending.current && iso.startsWith("catalog:") && (!catalogAvailable || !selectedImage)) {
       setError(new RequestError(404,"catalog_image_missing"));
       return;
@@ -115,7 +119,8 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
         memoryMiB: Number(form.get("memory")),
         diskGiB: Number(form.get("disk")),
         start: automatic || Boolean(host?.capabilities.kvmDevice && start),
-        iso: selectedImage ? undefined : iso || undefined,
+        iso: selectedImage || externalISO ? undefined : iso || undefined,
+        externalISO,
         catalogImageId: selectedImage?.id,
         keepISO: selectedImage && keepISO ? true : undefined,
         networkVlan: networkVlan || undefined,
@@ -148,6 +153,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
       <fieldset className="fields vm-fields" disabled={saving || pending.current !== null}>
         <label>{t("Vært", "Host")}<select name="host" required value={hostID} onChange={event => {
           setHostID(event.target.value);
+          setBrowse(false);
           chooseISO("");
           setNetworkVlan(0);
           setNetworkGeneration(undefined);
@@ -171,8 +177,10 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
               <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
           </select>
         </label>}
-        <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={iso} onChange={event => chooseISO(event.target.value)}>
+        <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : iso}
+          onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
           <option value="">{t("Intet ISO", "No ISO")}</option>
+          {externalISO && <option value="external:">{externalISO.path}</option>}
           {host?.capabilities.isoMedia?.length ? <optgroup label={t("Lokale ISO-filer", "Local ISO files")}>
             {host.capabilities.isoMedia.map(file => <option key={file} value={file}>{file}</option>)}
           </optgroup> : null}
@@ -180,6 +188,17 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
             {images.map(image => <option key={image.id} value={"catalog:" + image.id}>{image.product} {image.version}{image.lts ? " LTS" : ""}</option>)}
           </optgroup>}
         </select></label>
+        {host?.capabilities.isoLibrary && csrf && (
+          browse ? <ISOBrowser key={host.id} hostID={host.id} csrf={csrf} t={t}
+            onClose={() => setBrowse(false)} onChoose={reference => {
+              chooseISO("");
+              setExternalISO(reference);
+              setBrowse(false);
+            }} /> :
+            <div className="full"><button type="button" className="secondary" onClick={() => setBrowse(true)}>
+              {t("Gennemse ISO-lager", "Browse ISO storage")}
+            </button></div>
+        )}
         {selectedImage && <label className="vm-start full"><input name="keep-iso" type="checkbox" checked={keepISO} onChange={event => setKeepISO(event.target.checked)} />
           {t("Behold ISO’en permanent på værten", "Keep the ISO permanently on the host")}</label>}
         {ubuntuSupported && <label className="vm-start full"><input type="checkbox" checked={automatic} onChange={event => chooseAutoinstall(event.target.checked)} />
@@ -202,7 +221,7 @@ export function CreateVM({ hosts, csrf, t, onClose, onCreated, onImport }: {
       <div className="vm-form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>{t("Luk", "Close")}</button>
         {host?.capabilities.isoImport && onImport && <button type="button" className="secondary" disabled={saving} onClick={() => onImport(host.id)}>{t("Hent ISO’er", "Download ISOs")}</button>}
-        <button type="submit" className="primary" disabled={saving || (!host && pending.current === null)}>
+        <button type="submit" className="primary" disabled={saving || browse || (!host && pending.current === null)}>
           {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") : t("Opret VM", "Create VM")}
         </button>
       </div>
@@ -232,7 +251,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!resource.iso || !confirmed || busy.current) return;
+    if ((!resource.iso && !resource.externalISO) || !confirmed || busy.current) return;
     busy.current = true;
     setSaving(true);
     setError(null);
@@ -243,7 +262,8 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
         id: pending.current,
         confirmed,
         keepISO: keepISO || undefined,
-        media: { name: resource.iso, sha256: resource.isoSha256, temporary: resource.isoTemporary },
+        media: resource.externalISO ? { external: resource.externalISO } :
+          { name: resource.iso, sha256: resource.isoSha256, temporary: resource.isoTemporary },
       }, csrf);
       onQueued(job.id);
     } catch (failure) {
@@ -566,7 +586,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         }} t={t} language={language} />}
         {detail.kind === "vm.finish-installation" && <dl className="properties">
           <dt>{detail.status === "completed" ? t("Frakoblet ISO", "Ejected ISO") : t("Installationsmedie", "Installation media")}</dt>
-          <dd className="digest">{detail.request.media.name}</dd>
+          <dd className="digest">{detail.request.media.external?.path ?? detail.request.media.name}</dd>
         </dl>}
         <ol className="job-events">{detail.events.map((item, index) => <li key={index}>
           <strong>{stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>

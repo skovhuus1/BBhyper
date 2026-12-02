@@ -60,6 +60,7 @@
 | Køreklare jobtyper | `BBHYPER_TEST_UPDATE_DB=<disponibel DSN> go test ./backend/jobs -run TestJobQueueWakesReadyKinds` | Kontrollerer, at et udløbet opdateringsjob registreres som krævende gendannelse, mens en anden jobtype stadig kører, og at et job med fremtidig starttid fortsat venter. |
 | ISO-download | `go test ./backend/media` og Compose-driftsprøven | Genoptagelse af afbrudt HTTPS-transfer, SHA256, genbrug og bevarelse af eksisterende filer. Compose afprøver batch, deduplikering, skjulte kildeparametre og netværksafgrænsning på agenten. |
 | OS-katalog | `go test ./backend/catalog` med `gpgv` | Udgiversignatur, afvisning af ændret liste, annoncerede versioner, bortfaldne filer og godkendte spejlinger |
+| ISO-lagerbrowser og filsti | `TestISOStoreConfinesPathsAndKeepsRevision`, `TestNativeExternalISO` og `tests/installed-appliance.sh` | Mapper, filtrering, sideinddeling, formatkontrol, ændret filrevision og afgrænsning til registrerede mapper. QEMU-prøven starter fra en skrivebeskyttet filbeskrivelse, gentager frakobling og kontrollerer kildefilens bytes. Det installerede API afprøver browser, filsti og VM-oprettelse med det eksterne medie. |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 

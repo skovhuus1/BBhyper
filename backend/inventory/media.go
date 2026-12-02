@@ -5,7 +5,17 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/compute-engine"
 )
+
+func (s *Service) BrowseISO(ctx context.Context, organizationID, hostID string, request compute.ISOLibraryRequest) (compute.ISOLibraryResult, error) {
+	client, agentID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
+	if err != nil {
+		return compute.ISOLibraryResult{}, err
+	}
+	defer client.Close()
+	return client.BrowseISO(ctx, agentID, request)
+}
 
 func (s *Service) DownloadISO(ctx context.Context, organizationID, hostID, id string, request media.Request,
 	report func(media.Progress) error) (media.Result, error) {

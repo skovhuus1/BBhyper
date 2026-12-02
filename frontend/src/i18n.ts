@@ -98,6 +98,9 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
     case "vm_disk_capacity": return t("Værtens lager har for lidt ledig plads til at oprette systemdisken.", "The host storage has insufficient free space to create the system disk.");
     case "vm_iso_missing": return t("ISO’en er ikke længere tilgængelig på værten.", "The ISO is no longer available on the host.");
+    case "iso_library_invalid": return t("Vælg en ISO fra et registreret lager på værten.", "Choose an ISO from a registered store on the host.");
+    case "iso_store_unavailable": return t("Det valgte ISO-lager er utilgængeligt på værten.", "The selected ISO store is unavailable on the host.");
+    case "vm_iso_format": return t("Den valgte fil har ikke et gyldigt ISO- eller UDF-format.", "The selected file has no valid ISO or UDF format.");
     case "vm_network_missing": return t("Den valgte portgruppe findes ikke længere på værten.", "The selected port group is no longer defined on the host.");
     case "vm_network_unavailable": return t("Gæstenetværket er midlertidigt utilgængeligt på værten.", "Guest networking is temporarily unavailable on the host.");
     case "invalid_port_group": return t("Kontrollér portgruppens navn og VLAN. Brug VLAN 2–4094.", "Check the port group name and VLAN. Use VLAN 2–4094.");

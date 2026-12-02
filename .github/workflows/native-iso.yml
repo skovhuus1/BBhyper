@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends binutils busybox-static cpio e2fsprogs grub-pc-bin qemu-system-x86 qemu-utils squashfs-tools xorriso zstd
-          sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeQEMU$'
+          sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
       - name: Byg det samlede offline-image

@@ -4,10 +4,48 @@ import (
 	"errors"
 	"net/http"
 
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/catalog"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/compute-engine"
 )
+
+func (s *Server) browseISO(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.create")
+	if !ok {
+		return
+	}
+	var input compute.ISOLibraryRequest
+	if !decodeBody(w, r, &input, 24*1024) {
+		return
+	}
+	id := r.PathValue("id")
+	if !agent.ValidID(id) || !input.Valid() {
+		writeError(w, http.StatusBadRequest, "iso_library_invalid", "Choose a registered store or enter a valid absolute ISO path.")
+		return
+	}
+	result, err := s.inventory.BrowseISO(r.Context(), user.OrganizationID, id, input)
+	if err == nil {
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
+	var failure agent.VMError
+	if errors.As(err, &failure) {
+		switch failure.Code {
+		case "host_not_found", "vm_iso_missing":
+			writeError(w, http.StatusNotFound, failure.Code, "The host or ISO entry is unavailable.")
+		case "iso_library_invalid", "vm_iso_format":
+			writeError(w, http.StatusBadRequest, failure.Code, "Choose an ISO file in an authorized store.")
+		case "iso_store_unavailable", "vm_iso_changed":
+			writeError(w, http.StatusConflict, failure.Code, "The selected ISO or store has changed.")
+		default:
+			writeError(w, http.StatusServiceUnavailable, "host_unavailable", "The host could not read the ISO library.")
+		}
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "host_unavailable", "The host could not read the ISO library.")
+}
 
 func (s *Server) submitISOs(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, "media.import")

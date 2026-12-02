@@ -38,6 +38,7 @@ export interface Host {
     vxlanManagement?: boolean;
     vxlanMonitoring?: boolean;
     isoMedia?: string[];
+    isoLibrary?: boolean;
     qemu: RuntimeCapability;
     lxc: RuntimeCapability;
     containerManagement?: boolean;
@@ -67,6 +68,7 @@ export interface Resource {
   diskAllocatedBytes?: number;
   systemDiskDiscard?: boolean;
   iso?: string;
+  externalISO?: ExternalISO;
   isoSha256?: string;
   isoTemporary?: boolean;
   isoCanPin?: boolean;
@@ -84,6 +86,35 @@ export interface Resource {
 export interface Inventory {
   hosts: Host[];
   resources: Resource[];
+}
+
+export interface ExternalISO {
+  store: string;
+  path: string;
+  revision: string;
+}
+
+export interface ISOStore {
+  id: string;
+  name: string;
+  directory: string;
+  available: boolean;
+}
+
+export interface ISOEntry {
+  name: string;
+  path: string;
+  directory: boolean;
+  bytes?: number;
+  modified?: string;
+  iso?: ExternalISO;
+}
+
+export interface ISOLibrary {
+  stores?: ISOStore[];
+  entries?: ISOEntry[];
+  next?: string;
+  file?: ISOEntry;
 }
 
 export interface MetricPoint {
@@ -112,6 +143,7 @@ export interface VMRequest {
   memoryMiB: number;
   diskGiB: number;
   iso?: string;
+  externalISO?: ExternalISO;
   catalogImageId?: string;
   keepISO?: boolean;
   networkVlan?: number;
@@ -225,7 +257,7 @@ export interface CatalogVMJob extends JobBase {
 
 export interface VMInstallationJob extends JobBase {
   kind: "vm.finish-installation";
-  request: { vmId: string; name: string; keepISO?: boolean; media: { name: string; sha256?: string; temporary?: boolean } };
+  request: { vmId: string; name: string; keepISO?: boolean; media: { name?: string; sha256?: string; temporary?: boolean; external?: ExternalISO } };
   result?: VMJob["result"];
 }
 

@@ -191,6 +191,24 @@ Samme opgave henter eller genbruger den verificerede udgave, tilslutter ISO’en
 
 Følg resultatet under **Opgaver**. En fejl ved opstart kan efterlade den oprettede VM-definition på værten. Kontrollér inventaret og opgavehistorikken, før du indsender en ny oprettelse.
 
+### Vælg en ISO fra værtens lager
+
+Vælg destinationsværten under **Opret VM**, og åbn **Gennemse ISO-lager**. Du kan vælge et lager, åbne undermapper og søge i den viste mappe. Tabellen viser navn, type, størrelse og ændringsdato. Angiv en absolut sti, hvis du kender ISO’ens placering. Værten opløser stien inden for de registrerede lagre.
+
+Det lokale bibliotek på `/var/lib/bbhyper/content/iso` er registreret automatisk. Værtsadministratoren kan registrere flere eksisterende mapper i `/etc/bbhyper/iso-stores.json`. Brug root som ejer og filtilstand `0644`. Registrér de faktiske mapper, hvor værten har monteret sit lager. VM’ens systemd-tjeneste skal have læseadgang til filerne og opslagsadgang til mapperne på stien.
+
+```json
+[
+  {
+    "id": "server-isoer",
+    "name": "Server-ISO'er",
+    "directory": "/mnt/storage/iso"
+  }
+]
+```
+
+Oprettelse og opstart validerer den valgte filrevision. Hvis filen er udskiftet, skal du vælge den nye revision. Et eksternt medie forbindes direkte og skrivebeskyttet fra værtens lager. Frakobling og sletning af VM’en bevarer kildefilen. Med tilladelsen `vms.create` kan API-klienter bruge `POST /api/v1/hosts/{host}/iso-library` og sende den returnerede ISO-reference som `externalISO` ved VM-oprettelsen. [QEMUs filbeskrivelser](https://www.qemu.org/docs/master/system/invocation.html)
+
 ### Tilslut et lokalt gæstenetværk
 
 Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er som udgangspunkt **Frakoblet**. Værter med aktiv Open vSwitch tilbyder **Lokalt gæstenet · VLAN 1**. VM’ens detaljer viser portgruppen og VLAN-ID’et.

@@ -92,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/preflights/{id}/dependencies", s.installNodeDependencies)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-library", s.browseISO)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/containers", s.submitContainer)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/containers/{container}/operations", s.submitContainer)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-container", s.resumeContainer)

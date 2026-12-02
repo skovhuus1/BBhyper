@@ -114,14 +114,18 @@ func setLiveDiskLimits(ctx context.Context, socket, path string, limits DiskLimi
 	})
 }
 
-func runWithDiskLimits(ctx context.Context, args []string, socket, path string, limits DiskLimits) error {
+func runWithDiskLimits(ctx context.Context, args []string, socket, path string, limits DiskLimits, external *os.File) error {
 	if limits == (DiskLimits{}) {
-		return runQEMU(ctx, args)
+		command, err := startQEMU(ctx, args, external)
+		if err != nil {
+			return err
+		}
+		return command.Wait()
 	}
 	guest, stopGuest := context.WithCancel(ctx)
 	defer stopGuest()
-	command := qemuCommand(guest, append(args, "-S"))
-	if err := command.Start(); err != nil {
+	command, err := startQEMU(guest, append(args, "-S"), external)
+	if err != nil {
 		return err
 	}
 	exited := make(chan error, 1)

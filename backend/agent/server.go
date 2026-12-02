@@ -39,6 +39,7 @@ type NativeOperations struct {
 	ResizeVMDisk    func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
 	SetVMDiskLimits func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
 	DeleteVM        func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
+	BrowseISO       func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
 	ContainerJob    func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN           VXLANOperations
 	UpdateReceiver  *UpdateReceiver
@@ -92,6 +93,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		_ = json.NewEncoder(w).Encode(result)
 	})
 	vmSlot := make(chan struct{}, 1)
+	if operations.BrowseISO != nil {
+		mux.HandleFunc("PUT /v1/iso-library/{id}", operationHandler(agentID, make(chan struct{}, 2), "iso_library_invalid",
+			operations.BrowseISO, func(id string, input compute.ISOLibraryRequest) bool { return id == agentID && input.Valid() }))
+	}
 	if createVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}", operationHandler(agentID, vmSlot, "invalid_vm", createVM,
 			func(id string, input VMRequest) bool { return input.Definition(id).Validate() == nil }))
@@ -193,7 +198,7 @@ func operationHandler[T, R any](agentID string, slot chan struct{}, invalid stri
 			writeVM(w, http.StatusBadRequest, VMError{invalid})
 			return
 		}
-		body := http.MaxBytesReader(w, r.Body, 16*1024)
+		body := http.MaxBytesReader(w, r.Body, 24*1024)
 		defer body.Close()
 		var request T
 		decoder := json.NewDecoder(body)

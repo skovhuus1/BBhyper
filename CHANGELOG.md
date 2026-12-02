@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- **Gennemse ISO-lager** i VM-guiden viser mapper og ISO-filer på den valgte vært. En direkte filsti kan bruges inden for registrerede lagre. Kilden tilsluttes skrivebeskyttet og bevares efter frakobling.
 - VM-panelet viser logisk størrelse og fysisk forbrug for lokale QCOW2-systemdiske. BBHyper holder nye systemdiske tyndt allokerede, tjekker ledig plads til metadata og aktiverer TRIM, når disklageret kan frigive blokke.
 - Lageradministratorer kan gemme uafhængige grænser for læse- og skrivehastighed samt IOPS på VM’ens lokale systemdisk. En kørende VM kan ændre eller fjerne grænserne under drift.
 - Lageradministratorer kan udvide en kørende VM’s lokale QCOW2-systemdisk fra VM-panelet. Opgaven viser den bekræftede størrelse og kan genoptages med samme opgave-id.

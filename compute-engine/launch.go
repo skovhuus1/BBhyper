@@ -107,9 +107,21 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	iso, err := d.ISOFile(media)
-	if err != nil {
-		return err
+	var iso string
+	var external *os.File
+	var err error
+	if d.ExternalISO.Valid() {
+		external, err = OpenExternalISO(d.ExternalISO)
+		if err != nil {
+			return err
+		}
+		defer external.Close()
+		iso = externalISODevicePath
+	} else {
+		iso, err = d.ISOFile(media)
+		if err != nil {
+			return err
+		}
 	}
 	disk := filepath.Join(state, "disk.qcow2")
 	if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
@@ -120,7 +132,16 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err != nil {
 		return err
 	}
-	return runWithDiskLimits(ctx, args, socket, disk, d.DiskLimits)
+	return runWithDiskLimits(ctx, args, socket, disk, d.DiskLimits, external)
+}
+
+func startQEMU(ctx context.Context, args []string, external *os.File) (*exec.Cmd, error) {
+	command := qemuCommand(ctx, args)
+	if external != nil {
+		command.ExtraFiles = []*os.File{external}
+		defer external.Close()
+	}
+	return command, command.Start()
 }
 
 func runQEMU(ctx context.Context, args []string) error {
@@ -174,6 +195,9 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 			return nil, err
 		}
 		args = append(args, "-blockdev", mediaJSON, "-device", "ide-cd,bus=ide.1,drive="+installationBlockNode+",bootindex=1")
+	}
+	if d.ExternalISO.Valid() {
+		args = append(args, "-add-fd", "fd=3,set="+strconv.Itoa(externalISOFDSet)+",opaque="+d.ExternalISO.Revision)
 	}
 	return args, nil
 }

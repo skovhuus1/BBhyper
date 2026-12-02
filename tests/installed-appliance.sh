@@ -745,6 +745,56 @@ if [[ $start == true ]]; then
     wait_job "$thin_purge" "$temp/thin-cleanup-job"
     echo BBHYPER_VM_THIN_STORAGE_OK
 
+    external_root=/srv/bbh-ci-iso
+    install -d -m 0755 "$external_root" "$external_root/Test images"
+    external_path="$external_root/Test images/Fixture installer.iso"
+    install -m 0644 "$probe" "$external_path"
+    sha256sum "$external_path" > "$temp/external-iso.sha256"
+    printf '%s\n' '[{"id":"fixture","name":"Fixture store","directory":"/srv/bbh-ci-iso"}]' > /etc/bbhyper/iso-stores.json
+    chmod 0644 /etc/bbhyper/iso-stores.json
+    browse_iso() {
+        local -a arguments=(-b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json')
+        request "${arguments[@]}" --data-binary "$1" "$origin/api/v1/hosts/$host/iso-library"
+    }
+    browse_iso '{}' > "$temp/external-stores"
+    grep -Fq '"id":"fixture","name":"Fixture store","directory":"/srv/bbh-ci-iso","available":true' "$temp/external-stores"
+    browse_iso '{"store":"fixture"}' > "$temp/external-folders"
+    grep -Fq '"name":"Test images","path":"Test images","directory":true' "$temp/external-folders"
+    browse_iso '{"store":"fixture","folder":"Test images","filter":"FIXTURE"}' > "$temp/external-entries"
+    grep -Fq '"name":"Fixture installer.iso","path":"Test images/Fixture installer.iso","directory":false' "$temp/external-entries"
+    if browse_iso '{"filePath":"/usr/lib/bbhyper/bbh-ci-guest.iso"}' > "$temp/external-denied" 2>/dev/null; then
+        echo 'The ISO browser accepted a path outside the authorized stores.' >&2
+        exit 1
+    fi
+    browse_iso "$(printf '{"filePath":"%s"}' "$external_path")" > "$temp/external-file"
+    external_revision=$(sed -nE 's/.*"revision":"([0-9a-f]{64})".*/\1/p' "$temp/external-file")
+    test "${#external_revision}" -eq 64
+    grep -Fq "\"revision\":\"$external_revision\"" "$temp/external-entries"
+    external_reference=$(printf '{"store":"fixture","path":"Test images/Fixture installer.iso","revision":"%s"}' "$external_revision")
+    browse_iso "$(printf '{"reference":%s}' "$external_reference")" > "$temp/external-confirmed"
+    external_vm=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","name":"CI external ISO","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"externalISO":%s}' "$external_vm" "$external_reference" > "$temp/external-vm"
+    create "$temp/external-vm" > "$temp/external-accepted"
+    wait_job "$external_vm" "$temp/external-job"
+    grep -Fq '"state":"running"' "$temp/external-job"
+    request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/external-inventory"
+    grep -Fq '"externalISO":{"store":"fixture","path":"Test images/Fixture installer.iso"' "$temp/external-inventory"
+    external_finish=$(< /proc/sys/kernel/random/uuid)
+    external_finish_body=$(printf '{"id":"%s","confirmed":true,"media":{"external":%s}}' "$external_finish" "$external_reference")
+    finish_arguments=(-b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json')
+    request "${finish_arguments[@]}" --data-binary "$external_finish_body" "$origin/api/v1/hosts/$host/vms/$external_vm/finish-installation" > "$temp/external-finish"
+    wait_job "$external_finish" "$temp/external-finish-job"
+    grep -Fq '"state":"running"' "$temp/external-finish-job"
+    sha256sum --status -c "$temp/external-iso.sha256"
+    power_job "$external_vm" force-stop stopped
+    external_vm_revision=$(read_vm_revision "$external_vm")
+    test "${#external_vm_revision}" -eq 64
+    external_delete=$(< /proc/sys/kernel/random/uuid)
+    queue_delete "$external_vm" "$external_delete" "$external_vm_revision" "CI external ISO" delete
+    wait_job "$external_delete" "$temp/external-delete"
+    sha256sum --status -c "$temp/external-iso.sha256"
+    echo BBHYPER_EXTERNAL_ISO_LIBRARY_OK
+
     delete_active=$(< /proc/sys/kernel/random/uuid)
     queue_delete "$vm" "$delete_active" "$revision" "CI VM edited" keep
     if wait_job "$delete_active" "$temp/delete-active-job" 2>/dev/null; then

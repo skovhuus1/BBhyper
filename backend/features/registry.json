@@ -158,7 +158,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Signeret katalog, HTTPS-import, frakobling, cacheidentitet, VM- og opgavereferencer samt valg af bevaring testet.",
+      "testStatus": "Signeret katalog, HTTPS-import, frakobling, cacheidentitet, VM- og opgavereferencer samt valg af bevaring testet. Lagerbrowser og manuel ISO-sti er koblet til VM-guiden, og den native prøve afventer.",
       "validationEvidence": [
         "Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.",
         "Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.",

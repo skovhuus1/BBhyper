@@ -77,6 +77,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		}
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
+	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate
 	result.Capabilities.VMPower = result.Capabilities.VMCreate && result.Capabilities.KVMDevice
 	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMDiskResize = result.Capabilities.VMCreate
@@ -220,8 +221,8 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.DiskGiB, 1<<30),
 			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard,
-			ISO: machine.ISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
-			InstallationFinished:  machine.FinishedInstallation.Name != "",
+			ISO: machine.ISO, ExternalISO: machine.ExternalISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
+			InstallationFinished:  machine.FinishedInstallation != (compute.ISOAttachment{}),
 			ISOCanPin:             machine.ISOCacheID != "",
 			UbuntuInstallPhase:    ubuntuPhase,
 			NetworkVLAN:           machine.NetworkVLAN,

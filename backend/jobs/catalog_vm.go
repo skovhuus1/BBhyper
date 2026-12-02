@@ -36,7 +36,7 @@ func (s *Service) SubmitUbuntuVM(ctx context.Context, actor auth.User, host, id 
 
 func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput, profile *compute.UbuntuProfile) (Job, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
-	if !agent.ValidID(host) || vm.ISO != "" || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
+	if !agent.ValidID(host) || vm.ISO != "" || vm.ExternalISO != (compute.ExternalISO{}) || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
 		vm.UbuntuProfile != nil || vm.Definition(id).Validate() != nil || iso.Catalog == nil || !media.ValidChecksum(iso.SHA256) {
 		return Job{}, ErrInvalid
 	}

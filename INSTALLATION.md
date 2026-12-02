@@ -27,13 +27,15 @@ Boot først i en disponibel test-VM med en tom systemdisk. **Install BBHyper** e
 
 Diskvalget viser firmwaretilstand, RAM, CPU-virtualisering, størrelse og registreret lagersignatur. Efter diskvalget vælger du systemfilsystem. Ext4 er standard, og XFS vises, når de lokale installerværktøjer og kernens XFS-understøttelse kan indlæses. Bekræftelsesskærmen viser filsystemet og kræver, at du skriver det nøjagtige enhedsnavn, før installationen ændrer disken. Guiden gør de øvrige fundne diske skrivebeskyttede under installationen. **Advanced install options** har tekstinstallation, eksperttilstand, automatisk profil og recovery. **BBHyper media status** åbner konsollen på selve mediet.
 
-Ved første opstart åbner BBHypers grafiske værtskonsol på den primære skærm. Den viser managementadressen, webstatus, ressourcer og tjenester. Sidemenuen kan bruges med musen, piletasterne eller genvejene **1–5**. **F5** opdaterer, og **Esc** åbner oversigten. **Lokalt login** åbner login på terminal 2. Tryk **Alt+F1** for at vende tilbage. Værter uden understøttet grafik bruger terminalkonsollen, hvor **R** opdaterer, og **Alt+F2** åbner terminal 2.
+Ved første opstart åbner BBHypers grafiske værtskonsol som et centreret panel på den primære skærm. Konfigurationsmenuen står til venstre, og den valgte sides status eller handlinger vises til højre. Brug musen, piletasterne eller genvejene **1–5** for at skifte side. Brug **Tab** og **Enter** til handlinger i den valgte side. **DA**, **EN** og **F2** skifter mellem dansk og engelsk. Værten husker det valgte sprog ved næste opstart. **F5** opdaterer, og **Esc** åbner værtsstatus. **Lokalt login** åbner login på terminal 2. Tryk **Alt+F1** for at vende tilbage. Værter uden understøttet grafik bruger terminalkonsollen, hvor **R** opdaterer, og **Alt+F2** åbner terminal 2.
 
 Brug den lokale konto fra installationsforløbet og `sudo` til at hente det offentlige certifikat i `/var/lib/bbhyper/credentials/tls.crt`, når du skal verificere forbindelsen.
 
 Åbn webpanelet direkte fra værten eller en privat IPv4-adresse, også over et routet privat net eller WireGuard. Log ind med administratorens brugernavn og adgangskode fra installationsguiden. Adgangskoden skal have mindst otte tegn. BBHyper opretter den første webadministrator og registrerer værten ved det første vellykkede login. På en automatisk eller avanceret installation uden en forberedt webkonto opretter du den første administrator i panelet. Eksisterende webkonti med e-mail kan fortsat logge ind med e-mail.
 
 Management foretrækker den lokale IPv4-adresse på standardruten. Med én brugbar IPv4-adresse kan konsollen og webpanelet bruge den uden en standardrute. Ved en senere DHCP-tildeling eller ændring af adressen genstarter BBHyper sine managementtjenester på den nye adresse. Konsollen viser HTTPS-linket, når webtjenesten lytter på en aktiv lokal adresse. En lokal administrator kan fastlægge adressen i `/etc/bbhyper/management-address`. Et eksisterende system kan indlæse den valgte adresse med `sudo systemctl restart bbh-init bbh-agent bbh-manager bbh-web`.
+
+Værtsstatus og netværkssiden viser MAC-adressen for interfacet med den valgte management-IP, når interfacet bruger Ethernet.
 
 ### SSH i webpanelet
 

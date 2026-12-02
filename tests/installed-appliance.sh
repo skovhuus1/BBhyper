@@ -58,17 +58,35 @@ for ((waited=0; waited<30; waited++)); do
 done
 gui_ready
 test -z "$(ss -H -ltn 'sport = :6000')"
+python3 - "$temp" <<'PYTHON'
+import runpy
+import sys
+from pathlib import Path
+
+console = runpy.run_path("/usr/lib/bbhyper/bbhyper-console-gui")
+save_language = console["remember_language"]
+save_language.__globals__["LANGUAGE_FILE"] = Path(sys.argv[1]) / "console-language"
+for language in ("da", "en"):
+    save_language(language)
+    assert console["default_language"]() == language
+PYTHON
 echo BBHYPER_LOCAL_GUI_OK
 unshare --net bash -euc '
     ip link add lxcbr0 type bridge
     ip link set lxcbr0 up
     ip addr add 10.0.3.1/24 dev lxcbr0
     test -z "$(/usr/lib/bbhyper/bbhyper-init --address)"
+    summary=$(/usr/lib/bbhyper/bbhyper-console)
+    if grep -q "^MAC " <<< "$summary"; then exit 1; fi
     ip link add managed0 type veth peer name managed1
+    ip link set managed0 address 02:bb:00:00:00:42
     ip link set managed0 up
     ip link set managed1 up
     ip addr add 192.0.2.42/24 dev managed0
     test "$(/usr/lib/bbhyper/bbhyper-init --address)" = 192.0.2.42
+    summary=$(/usr/lib/bbhyper/bbhyper-console)
+    grep -Fxq "IP    192.0.2.42 (web interface pending)" <<< "$summary"
+    grep -Fxq "MAC   02:bb:00:00:00:42" <<< "$summary"
 '
 web=/usr/share/bbhyper/web
 test "$(stat -c '%a' /etc/bbhyper/nginx.conf)" = 644

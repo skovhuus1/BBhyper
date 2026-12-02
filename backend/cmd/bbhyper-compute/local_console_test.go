@@ -9,11 +9,11 @@ import (
 func TestLocalConsoleShowsManagementAndKeyboardActions(t *testing.T) {
 	screen := consoleScreen{summary: map[string]string{
 		"version": "BBHyper 0.1.0", "Host": "bbhyper-test", "IP": "192.168.4.20",
-		"Web": "https://192.168.4.20", "CPU": "6 logical CPUs", "VMs": "2 running",
+		"Web": "https://192.168.4.20", "MAC": "02:bb:00:00:04:20", "CPU": "6 logical CPUs", "VMs": "2 running",
 	}}
 	for _, viewport := range [][2]int{{80, 25}, {48, 17}} {
 		frame := screen.render(viewport[0], viewport[1])
-		for _, label := range []string{"BBHyper", "bbhyper-test", "https://192.168.4.20", "Local administrator login"} {
+		for _, label := range []string{"BBHyper", "bbhyper-test", "https://192.168.4.20", "02:bb:00:00:04:20", "Local administrator login"} {
 			if !strings.Contains(frame, label) {
 				t.Errorf("the %dx%d console is missing %q", viewport[0], viewport[1], label)
 			}

@@ -106,6 +106,7 @@ func (s *consoleScreen) open(ctx context.Context) {
 		routes := consoleCommand(ctx, "ip", "-4", "route", "show", "default")
 		dns := consoleCommand(ctx, "awk", "/^nameserver / {print $2}", "/etc/resolv.conf")
 		s.show(title, "IPv4 interfaces\n"+consoleValue(addresses, "None")+
+			"\n\nManagement MAC\n"+consoleValue(s.summary["MAC"], "Unavailable")+
 			"\n\nDefault routes\n"+consoleValue(routes, "None")+
 			"\n\nDNS resolvers\n"+consoleValue(dns, "None"))
 	case 1:
@@ -242,7 +243,9 @@ func (s consoleScreen) render(width, height int) string {
 	if width >= 55 {
 		f.line(4, width-len(status)-3, statusColor, status, false)
 	}
-	if width >= 30 {
+	if mac := s.summary["MAC"]; mac != "" {
+		f.line(7, 4, consoleNormal, "MAC   "+mac, false)
+	} else if width >= 30 {
 		f.line(7, 4, consoleDivider, strings.Repeat("-", width-8), false)
 	}
 

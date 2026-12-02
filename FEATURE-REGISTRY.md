@@ -87,7 +87,7 @@ Full clones, linked clones og masseudrulning.
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
 - Implementering — In development
-- Test — Signeret katalog, HTTPS-import, frakobling, cacheidentitet, VM- og opgavereferencer samt valg af bevaring testet. Lagerbrowser og manuel ISO-sti er koblet til VM-guiden, og den native prøve afventer.
+- Test — Signeret katalog, HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er også afprøvet efter offlineinstallation på en KVM-vært. Upload og overførsel mellem værter er stadig åbne.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator
@@ -100,6 +100,9 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Verifikationsbevis — Linux-test af cacheoprydning bevarede permanente hardlinks, ukendt eller ændret filidentitet og en senere udgave med samme SHA256.
 - Verifikationsbevis — Prøve af oprydningskøen i PGlite bekræftede, at køsatte opgaver, opgaver til manuel kontrol og afventende bevaringsvalg blokerede oprydning. En ny manager fortsatte den persisterede kandidat.
 - Verifikationsbevis — Agenttest kontrollerede, at et mislykket bevaringsvalg ikke frakoblede ISO’en, og at genforsøg pegede på den samme cachefil.
+- Verifikationsbevis — Chrome valgte en ISO fra en mappe og via en absolut sti gennem management og en testagent over TLS. API’et afviste en bruger uden vms.create og en sti uden for de registrerede lagre.
+- Verifikationsbevis — I en Debian 13-prøve med systemds dynamiske bruger startede værtsagenten en QEMU-gæst med en ekstern ISO. Agenten frakoblede den uden genstart. Frakobling kunne gentages, og kildefilens bytes matchede efter VM-sletning.
+- Verifikationsbevis — Offlineprøven for 8ee2c00 installerede BBHyper på en tom testdisk. HTTPS-API’et valgte samme ISO-revision via den registrerede mappe og den fulde sti. KVM startede gæsten med det eksterne medie. Kildefilens SHA-256 matchede efter frakobling og VM-sletning.
 
 **Acceptkriterier**
 

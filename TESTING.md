@@ -66,6 +66,12 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## Verificeret på udviklingsgrenen
 
+- Chrome valgte samme ISO gennem lagerbrowseren og med en absolut sti. Prøven brugte management, jobkøen, PGlite og en testagent over TLS. API’et afviste en sti uden for lageret og returnerede HTTP 403 for en bruger uden `vms.create`.
+
+- Commit `8ee2c00` blev afprøvet i en isoleret Debian 13-VM med den almindelige systemd-tjeneste og QEMU-softwareacceleration. Den dynamiske VM-bruger åbnede ISO’en gennem lageret. QMP frakoblede ISO’en fra en kørende gæst, og et genforsøg genbrugte bekræftelsen. Kildefilens bytes matchede efter frakobling og VM-sletning. [Systemds regler for dynamiske brugere](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#RestrictSUIDSGID=)
+
+- Samme commit bestod efter offlineinstallation på en tom testdisk. HTTPS-API’et fandt den samme ISO-revision via en undermappe og via den fulde sti. KVM startede gæsten med ISO’en fra det registrerede lager. SHA-256 stemte efter frakobling og efter sletning af gæsten. [KVM- og installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46803286145)
+
 - Commit `68eb712` målte lokal diskallokering gennem en kørende Linux-gæst i KVM. Gæsten skrev 9 MiB, frigav 8 MiB med discard og læste data uden for det frigivne område tilbage. Det offlineinstallerede appliance viste kapacitetsafslaget, startede den samme VM efter genopretning af plads og rapporterede lagerforbrug og TRIM i HTTPS-inventaret. [KVM- og installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46795303541)
 
 - Commit `db4a638` afprøvede I/O-grænser på en kørende KVM-gæst med appliance-kernen. Den installerede Debian 13-vært gemte og ændrede grænserne gennem HTTPS-API og opgavekø og anvendte de lagrede grænser ved næste opstart. [KVM- og installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46791730971)

@@ -158,7 +158,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Signeret katalog, HTTPS-import, frakobling, cacheidentitet, VM- og opgavereferencer samt valg af bevaring testet. Lagerbrowser og manuel ISO-sti er koblet til VM-guiden, og den native prøve afventer.",
+      "testStatus": "Signeret katalog, HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er også afprøvet efter offlineinstallation på en KVM-vært. Upload og overførsel mellem værter er stadig åbne.",
       "validationEvidence": [
         "Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.",
         "Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.",
@@ -167,7 +167,10 @@
         "Agenttest afviste et ændret eller låst ISO og bekræftede, at en gentaget afslutning genbrugte den persistente bekræftelse, efter at bootkonfigurationen var opdateret.",
         "Linux-test af cacheoprydning bevarede permanente hardlinks, ukendt eller ændret filidentitet og en senere udgave med samme SHA256.",
         "Prøve af oprydningskøen i PGlite bekræftede, at køsatte opgaver, opgaver til manuel kontrol og afventende bevaringsvalg blokerede oprydning. En ny manager fortsatte den persisterede kandidat.",
-        "Agenttest kontrollerede, at et mislykket bevaringsvalg ikke frakoblede ISO’en, og at genforsøg pegede på den samme cachefil."
+        "Agenttest kontrollerede, at et mislykket bevaringsvalg ikke frakoblede ISO’en, og at genforsøg pegede på den samme cachefil.",
+        "Chrome valgte en ISO fra en mappe og via en absolut sti gennem management og en testagent over TLS. API’et afviste en bruger uden vms.create og en sti uden for de registrerede lagre.",
+        "I en Debian 13-prøve med systemds dynamiske bruger startede værtsagenten en QEMU-gæst med en ekstern ISO. Agenten frakoblede den uden genstart. Frakobling kunne gentages, og kildefilens bytes matchede efter VM-sletning.",
+        "Offlineprøven for 8ee2c00 installerede BBHyper på en tom testdisk. HTTPS-API’et valgte samme ISO-revision via den registrerede mappe og den fulde sti. KVM startede gæsten med det eksterne medie. Kildefilens SHA-256 matchede efter frakobling og VM-sletning."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendt kilde, understøttet ISO-format og autoriseret destinationslager",

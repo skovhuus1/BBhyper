@@ -85,7 +85,13 @@ func loadHostOwnership(directory, clusterID string) (string, OwnershipConnection
 		return "", OwnershipConnection{}, err
 	}
 	defer unix.Close(fd)
-	raw, err := readOwnershipFile(fd, "quorum.json", 8<<10)
+	return loadOwnershipCredentials(clusterID, func(name string, maximum int64) ([]byte, error) {
+		return readOwnershipFile(fd, name, maximum)
+	})
+}
+
+func loadOwnershipCredentials(clusterID string, read func(string, int64) ([]byte, error)) (string, OwnershipConnection, error) {
+	raw, err := read("quorum.json", 8<<10)
 	if err != nil {
 		return "", OwnershipConnection{}, err
 	}
@@ -96,7 +102,7 @@ func loadHostOwnership(directory, clusterID string) (string, OwnershipConnection
 		!uuidPattern.MatchString(config.ClusterID) || (clusterID != "" && config.ClusterID != clusterID) {
 		return "", OwnershipConnection{}, ErrOwnershipConfiguration
 	}
-	ca, err := readOwnershipFile(fd, "ca.pem", 64<<10)
+	ca, err := read("ca.pem", 64<<10)
 	if err != nil {
 		return "", OwnershipConnection{}, err
 	}
@@ -104,11 +110,11 @@ func loadHostOwnership(directory, clusterID string) (string, OwnershipConnection
 	if !trust.AppendCertsFromPEM(ca) {
 		return "", OwnershipConnection{}, ErrOwnershipConfiguration
 	}
-	cert, err := readOwnershipFile(fd, "client.pem", 64<<10)
+	cert, err := read("client.pem", 64<<10)
 	if err != nil {
 		return "", OwnershipConnection{}, err
 	}
-	key, err := readOwnershipFile(fd, "client-key.pem", 64<<10)
+	key, err := read("client-key.pem", 64<<10)
 	if err != nil {
 		return "", OwnershipConnection{}, err
 	}

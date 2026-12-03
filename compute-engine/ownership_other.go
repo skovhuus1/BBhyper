@@ -8,6 +8,10 @@ import (
 	"virtualization-platform/cluster-engine"
 )
 
+func EnableLocalHostHeartbeat(context.Context) (cluster.HostPresence, error) {
+	return cluster.HostPresence{}, ErrVMOwnership
+}
+
 func TransferVMOwnership(context.Context, string, cluster.Claim) (cluster.Claim, error) {
 	return cluster.Claim{}, ErrVMOwnership
 }

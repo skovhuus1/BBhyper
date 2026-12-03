@@ -24,6 +24,14 @@ const (
 	ownershipPermit    = "ownership.permit"
 )
 
+func EnableLocalHostHeartbeat(ctx context.Context) (cluster.HostPresence, error) {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.HostPresence{}, err
+	}
+	return cluster.EnableHostHeartbeat(ctx, node)
+}
+
 var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func CheckVMOwnership(ctx context.Context, d Definition) error {

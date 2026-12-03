@@ -659,6 +659,30 @@ bbhyper-compute vm-ownership-activate \
 
 Kommandoen bekræfter den afsluttede overdragelse i quorum, gemmer den nye ejerskabsgeneration i definitionen og starter VM’en gennem dens normale systemd-tjeneste. Tjenesten kontrollerer ejerskab igen ved opstart. Resultatets `state` er `running`, når QEMU og quorum begge har bekræftet resultatet. Gentag aktiveringen med samme værdier efter et afbrudt svar.
 
+## Registrér værters heartbeat i quorum
+
+Tilslut hver vært til quorum med dens eget klientcertifikat. Bevar værtens eksisterende læseadgang til VM-ejerskab og tildel en separat heartbeat-rolle. Rollen kan læse gruppens heartbeat-nøgler og opdatere nøglen med værtens eget node-id. Kør nedenstående med administrationsidentiteten på den etablerede etcd-klynge. [Rollebaseret adgang i etcd](https://etcd.io/docs/v3.6/op-guide/authentication/rbac/)
+
+```sh
+prefix="/bbhyper/v1/liveness/$CLUSTER_UUID/"
+role="bbhyper-heartbeat-$NODE_UUID"
+etcdctl role add "$role"
+etcdctl role grant-permission "$role" --prefix=true read "$prefix"
+etcdctl role grant-permission "$role" readwrite "$prefix$NODE_UUID"
+etcdctl user grant-role "$NODE_UUID" "$role"
+```
+
+Kør derefter som root på den tilsluttede vært.
+
+```sh
+bbhyper-compute cluster-ha enable-heartbeat
+bbhyper-compute cluster-ha host-presence "$NODE_UUID"
+```
+
+Den uprivilegerede systemd-tjeneste registrerer værtens aktuelle Linux-boot-id. En lease i etcd udløber, når heartbeat mangler. En aflæsning med `present: false` betyder, at quorum har bekræftet fraværet af en gyldig lease. Når adgangskontrollen eller quorum ikke kan bekræftes, returnerer kommandoen en fejl. Værtsstatus er et signal til HA. Fencing og VM-ejerskab kræver særskilte beviser.
+
+Genstart `bbh-ha-heartbeat.service` efter rotation af værtens certifikat, så systemd indlæser de nye legitimationsoplysninger.
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

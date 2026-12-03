@@ -34,7 +34,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch args[0] {
 	case "run-quorum-member":
@@ -46,6 +46,13 @@ func run(ctx context.Context, args []string) error {
 		return runQuorumNodeCommand(ctx, args[1:])
 	case "cluster-membership":
 		return runClusterMembership(ctx, args[1:])
+	case "run-ha-heartbeat":
+		if len(args) != 1 {
+			return errors.New("the heartbeat service takes no arguments")
+		}
+		return cluster.RunHostHeartbeat(ctx)
+	case "cluster-ha":
+		return runClusterHA(ctx, args[1:])
 	case "vm-ownership-enroll":
 		if len(args) != 1 {
 			return errors.New("vm-ownership-enroll reads the private enrollment bundle from standard input")

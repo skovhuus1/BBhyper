@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.108
+
+- Forsidens **I/O** viser værternes I/O-ventetid i procent fra Linux’ CPU-tællere.
+
 ## 0.1.0-dev.106
 
 - Højreklik og trepunktsmenuen giver adgang til den valgte værts status, forbindelse, lager og gæstenetværk.

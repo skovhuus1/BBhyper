@@ -24,8 +24,12 @@ func TestLinuxStorageFailureAndRecovery(t *testing.T) {
 
 func TestLinuxMetricCounters(t *testing.T) {
 	cpu := readHostCPU("cpu 10 2 3 100 5 1 4 2 7 11\ncpu0 1 2 3 4 5 6 7 8\n")
-	if cpu == nil || cpu.Busy != 20 || cpu.Total != 127 {
+	if cpu == nil || cpu.Busy != 20 || cpu.Total != 127 || cpu.IOWait == nil || *cpu.IOWait != 5 {
 		t.Fatalf("unexpected CPU counters: %+v", cpu)
+	}
+	cpu = readHostCPU("cpu 10 2 3 100 0 1 4 2")
+	if cpu == nil || cpu.IOWait == nil || *cpu.IOWait != 0 {
+		t.Fatalf("zero I/O wait must be recorded: %+v", cpu)
 	}
 	disk := readGroupDisk("8:0 rbytes=1024 wbytes=4096 rios=1 wios=2\n8:16 rbytes=512 wbytes=0 rios=1 wios=0")
 	if disk == nil || disk.Input != 1536 || disk.Output != 4096 {

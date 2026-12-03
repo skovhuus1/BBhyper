@@ -3,7 +3,7 @@ import { api, type Host, type MetricHistory, type Resource } from "./api";
 import type { Language, Translate } from "./i18n";
 
 type Usage = { used: number; total: number };
-type Point = { at: number; cpu?: number; ram?: number; disk?: number };
+type Point = { at: number; cpu?: number; ram?: number; ioWait?: number };
 type Action = { icon: string; label: string; run: () => void };
 type Props = {
   hosts: Host[]; resources: Resource[]; loaded: boolean; scopeName?: string; siteCount: number;
@@ -32,17 +32,25 @@ function utilization(items: Resource[], reading: "memoryBytes" | "diskBytes", ca
 }
 
 function timeSeries(histories: Record<string, MetricHistory>, hosts: Resource[]) {
-  const slots = new Map<number, { cpu: Usage; ram: Usage; disk?: number }>();
+  const slots = new Map<number, { cpu: Usage; ram: Usage; ioWait: Usage }>();
   const latest: Record<string, number> = {};
+  const currentIOWait: Usage = { used: 0, total: 0 };
   for (const host of hosts) {
     const history = histories[host.id];
     if (!history) continue;
     const last = history.points.reduce<number | undefined>((value, point) => point.cpuPercent ?? value, undefined);
     if (last != null && !history.stale && !host.stale) latest[host.hostId] = last;
+    const lastIOWait = history.points.at(-1)?.ioWaitPercent;
+    if (lastIOWait != null && !history.stale && !host.stale && host.cpuCapacity) {
+      currentIOWait.used += lastIOWait * host.cpuCapacity;
+      currentIOWait.total += host.cpuCapacity;
+    }
     for (const point of history.points) {
       const at = Date.parse(point.at);
       if (!Number.isFinite(at)) continue;
-      const slot = slots.get(at) ?? { cpu: {used: 0, total: 0}, ram: {used: 0, total: 0} };
+      const slot = slots.get(at) ?? {
+        cpu: { used: 0, total: 0 }, ram: { used: 0, total: 0 }, ioWait: { used: 0, total: 0 },
+      };
       if (point.cpuPercent != null && host.cpuCapacity) {
         slot.cpu.used += (point.cpuPercent / 100) * host.cpuCapacity;
         slot.cpu.total += host.cpuCapacity;
@@ -51,17 +59,19 @@ function timeSeries(histories: Record<string, MetricHistory>, hosts: Resource[])
         slot.ram.used += point.memoryBytes;
         slot.ram.total += host.totalMemory;
       }
-      if (point.diskReadBytesPerSecond != null || point.diskWriteBytesPerSecond != null) {
-        slot.disk = (slot.disk ?? 0) + (point.diskReadBytesPerSecond ?? 0) + (point.diskWriteBytesPerSecond ?? 0);
+      if (point.ioWaitPercent != null && host.cpuCapacity) {
+        slot.ioWait.used += point.ioWaitPercent * host.cpuCapacity;
+        slot.ioWait.total += host.cpuCapacity;
       }
       slots.set(at, slot);
     }
   }
-  const points = [...slots.entries()].sort(([a], [b]) => a - b).map(([at, {cpu, ram, disk}]): Point => ({
+  const points = [...slots.entries()].sort(([a], [b]) => a - b).map(([at, {cpu, ram, ioWait}]): Point => ({
     at, cpu: cpu.total ? 100 * cpu.used / cpu.total : undefined,
-    ram: ram.total ? 100 * ram.used / ram.total : undefined, disk,
+    ram: ram.total ? 100 * ram.used / ram.total : undefined,
+    ioWait: ioWait.total ? ioWait.used / ioWait.total : undefined,
   }));
-  return { latest, points };
+  return { latest, points, ioWaitPercent: currentIOWait.total ? currentIOWait.used / currentIOWait.total : undefined };
 }
 
 function useHostHistory(enabled: boolean, ids: string) {
@@ -102,7 +112,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
   const containers = resources.filter(resource => resource.kind === "container");
   const stores = resources.filter(resource => resource.kind === "storage");
   const histories = useHostHistory(canReadMetrics, hostRecords.map(host => host.id).sort().join(","));
-  const { latest, points } = timeSeries(histories, hostRecords);
+  const { latest, points, ioWaitPercent } = timeSeries(histories, hostRecords);
   const active = (items: Resource[]) => items.filter(resource => statusOf(resource) === "running").length;
   const online = hosts.filter(host => host.status === "reachable").length;
   const healthy = hosts.length > 0 && online === hosts.length;
@@ -174,7 +184,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
               <Ring label={t("Lager", "Storage")} usage={storage} channel="disk" description={storage.total ? bytes(storage.used) + " / " + bytes(storage.total) : "—"} />
             </div>
           </section>
-          <UsageChart points={points} t={t} locale={locale} />
+          <UsageChart points={points} ioWaitPercent={ioWaitPercent} t={t} locale={locale} />
         </div>
         <div className="dashboard-pair dashboard-tables">
           <section className="surface dash-panel">
@@ -262,12 +272,12 @@ function Ring({ label, usage, channel, description }: { label: string; usage: Us
   </div>;
 }
 
-function UsageChart({ points, t, locale }: { points: Point[]; t: Translate; locale: string }) {
+function UsageChart({ points, ioWaitPercent, t, locale }: {
+  points: Point[]; ioWaitPercent?: number; t: Translate; locale: string;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const end = points.at(-1)?.at ?? Date.now();
   const start = end - 24 * 60 * 60 * 1000;
-  const range = Math.max(1, ...points.map(point => point.disk ?? 0));
-  const showDisk = points.some(point => point.disk != null);
   useEffect(() => {
     const element = canvas.current;
     const ctx = element?.getContext("2d");
@@ -280,7 +290,7 @@ function UsageChart({ points, t, locale }: { points: Point[]; t: Translate; loca
       element.height = Math.round(height * ratio);
       ctx.scale(ratio, ratio);
       ctx.lineWidth = 1.8;
-      for (const [channel, color, ceiling] of [["cpu", "#00aff0", 100], ["ram", "#a674fa", 100], ["disk", "#72ed8f", range]] as const) {
+      for (const [channel, color] of [["cpu", "#00aff0"], ["ram", "#a674fa"], ["ioWait", "#72ed8f"]] as const) {
         ctx.strokeStyle = ctx.fillStyle = color;
         ctx.beginPath();
         let last = 0;
@@ -288,7 +298,7 @@ function UsageChart({ points, t, locale }: { points: Point[]; t: Translate; loca
           const value = point[channel];
           if (value == null || point.at < start) { last = 0; continue; }
           const x = (point.at - start) / (end - start) * (width - 4) + 2;
-          const y = (height - 5) * (1 - Math.min(1, Math.max(0, value / ceiling))) + 2;
+          const y = (height - 5) * (1 - Math.min(1, Math.max(0, value / 100))) + 2;
           if (!last || point.at - last > 7 * 60 * 1000) {
             ctx.moveTo(x, y);
             ctx.fillRect(x - 1, y - 1, 2, 2);
@@ -304,16 +314,21 @@ function UsageChart({ points, t, locale }: { points: Point[]; t: Translate; loca
     observer.observe(element);
     draw();
     return () => observer.disconnect();
-  }, [points, start, end, range]);
+  }, [points, start, end]);
   const clock = (at: number) => new Date(at).toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"});
+  const waitLabel = t("I/O-ventetid", "I/O wait");
+  const waitValue = ioWaitPercent == null ? "—" : (ioWaitPercent / 100).toLocaleString(locale, {
+    style: "percent", maximumFractionDigits: 1,
+  });
   return <section className="surface dash-panel dashboard-chart">
     <h2>{icon("pulse")}{t("Forbrug", "Usage")} <small>{t("Seneste 24 timer", "Last 24 hours")}</small></h2>
     <div className="dashboard-chart-labels"><span data-channel="cpu">CPU</span><span data-channel="ram">RAM</span>
-      {showDisk && <span data-channel="disk">I/O · {(range / 2 ** 20).toLocaleString(locale, { maximumFractionDigits: 2 })} MiB/s</span>}</div>
+      <span data-channel="disk" title={waitLabel}>I/O · {waitValue}</span>
+    </div>
     <div className="dashboard-chart-area">
       <div className="chart-axis" aria-hidden="true"><span>100 %</span><span>75 %</span><span>50 %</span><span>25 %</span><span>0 %</span></div>
       <div className="chart-plot">
-        <canvas ref={canvas} aria-label={t("Historiske målinger for CPU, RAM og diskaktivitet", "Historical CPU, RAM and disk measurements")} role="img" />
+        <canvas ref={canvas} aria-label={t("Historiske målinger for CPU, RAM og I/O-ventetid", "Historical CPU, RAM and I/O wait")} role="img" />
         {!points.length && <p>{t("Ingen målinger i perioden", "No measurements in this period")}</p>}
       </div>
     </div>

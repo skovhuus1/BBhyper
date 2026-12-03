@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "specificationSHA256": "44931550cd2767ce6376861f7eb45cf9a8aeef27f99a3bbcbd170d87462918d2",
+  "specificationSHA256": "a8d51b0538a254cadf5d6b291d174818d0522994c6ee9c2c3c8e5aa08190df92",
   "features": [
     {
       "id": "001",
@@ -2743,7 +2743,7 @@
     {
       "id": "092",
       "name": "Historical metrics",
-      "requirement": "Historiske CPU-, RAM-, disk- og netværksgrafer.",
+      "requirement": "Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser værternes I/O-ventetid i procent.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2761,7 +2761,8 @@
       "validationEvidence": [
         "TestMetricHistoryDatabase verificerede fire måletyper, nulstillede tællere, forældelse, deduplikering, retention og organisationsafgrænsning i PGlite.",
         "En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten.",
-        "TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa."
+        "TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa.",
+        "PGlite beregnede 12,5 % og 0 % fra Linux-tællere i testdata. Chrome viste den CPU-vægtede værdi i begge sprog og en tankestreg ved manglende eller forældede data."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelige node-, gæste-, disk- og netværksmålinger",

@@ -25,6 +25,7 @@ type ZFSInventory struct {
 	State          string    `json:"state"`
 	Datasets       bool      `json:"datasets,omitempty"`
 	DatasetChanges bool      `json:"datasetChanges,omitempty"`
+	Scrub          bool      `json:"scrub,omitempty"`
 	Pools          []ZFSPool `json:"pools,omitempty"`
 }
 
@@ -40,7 +41,7 @@ func (i ZFSInventory) Valid() bool {
 	}
 	switch i.State {
 	case "unsupported", "unavailable":
-		return len(i.Pools) == 0 && !i.Datasets
+		return len(i.Pools) == 0 && !i.Datasets && !i.Scrub
 	case "available":
 	default:
 		return false
@@ -97,6 +98,7 @@ func ObserveZFS(ctx context.Context) ZFSInventory {
 	_, err = exec.LookPath("zfs")
 	result.Datasets = err == nil
 	result.DatasetChanges = result.Datasets
+	result.Scrub = result.Datasets
 	return result
 }
 
@@ -104,7 +106,7 @@ func runZFSQuery(ctx context.Context, timeout time.Duration, tool string, argume
 	probe, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(probe, tool, arguments...)
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "TZ=UTC")
 	cmd.WaitDelay = time.Second
 	return cmd.Output()
 }

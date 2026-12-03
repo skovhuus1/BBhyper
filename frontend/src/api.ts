@@ -91,7 +91,7 @@ export interface Host {
     containerManagement?: boolean;
     containerTemplates?: string[];
     storage: RuntimeCapability;
-    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean; datasetChanges?: boolean };
+    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean; datasetChanges?: boolean; scrub?: boolean };
   };
   status: string;
   lastContact: string | null;
@@ -748,7 +748,28 @@ export interface ZFSChangeJob extends JobBase {
   result?: { datasetGuid: string; compression?: string; snapshot?: string; snapshotGuid?: string };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob;
+export interface ZFSScrubStatus {
+  poolGuid: string;
+  pool: string;
+  state: "idle" | "running" | "paused" | "completed" | "canceled" | "busy";
+  startedAt?: string;
+  finishedAt?: string;
+  repairSize?: string;
+  scanErrors?: number;
+  dataErrors?: number;
+  progress?: number;
+  etaSeconds?: number;
+  canStart: boolean;
+}
+
+export interface ZFSScrubJob extends JobBase {
+  kind: "storage.zfs.scrub";
+  phase?: "zfs_scrub_on_host";
+  request: { poolGuid: string };
+  result?: ZFSScrubStatus;
+}
+
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

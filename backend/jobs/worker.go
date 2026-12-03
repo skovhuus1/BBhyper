@@ -169,6 +169,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	if errors.As(err, &pendingHostJob) {
 		return s.deferHostJob(record, job, lease, pendingHostJob.phase)
 	}
+	var pendingScrub zfsScrubPending
+	if errors.As(err, &pendingScrub) {
+		return s.deferZFSScrub(record, job, lease, pendingScrub.status)
+	}
 	status, reason := "completed", ""
 	if err != nil {
 		var retry bool
@@ -190,7 +194,8 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		}
 	}
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
-		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,result=$5,
+		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,
+			result=CASE WHEN kind='storage.zfs.scrub' AND ($5::jsonb IS NULL OR $5='null'::jsonb) THEN result ELSE $5 END,
 			available_at=now()+make_interval(secs => attempts*3),
 			attempts=CASE WHEN kind IN ('iso.download','iso.delete','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
 				WHEN kind IN ('vm.power','vm.edit','vm.delete','vm.disk.resize','vm.disk.limits') AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
@@ -233,6 +238,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 func (s *Service) perform(ctx context.Context, job Job, lease string) (any, error) {
 	if job.Kind == ChangeZFSDataset {
 		return s.runZFSChange(ctx, job)
+	}
+	if job.Kind == ScrubZFS {
+		return s.runZFSScrub(ctx, job)
 	}
 	if job.Kind == ImportVM {
 		return s.runVMImport(ctx, job)
@@ -429,6 +437,9 @@ func unknownResult(kind string) string {
 	if kind == ChangeZFSDataset {
 		return "zfs_change_unconfirmed"
 	}
+	if kind == ScrubZFS {
+		return "zfs_scrub_unconfirmed"
+	}
 	if kind == DeleteVM {
 		return "vm_delete_unknown"
 	}
@@ -527,7 +538,9 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_zfs_change", "zfs_pool_not_found", "zfs_dataset_changed", "zfs_change_unsupported", "zfs_snapshot_exists":
 			return input.Code, false
-		case "zfs_change_unconfirmed":
+		case "invalid_zfs_pool", "zfs_scrub_blocked", "zfs_scrub_conflict", "zfs_scrub_canceled", "zfs_scrub_data_errors", "zfs_scrub_not_observed":
+			return input.Code, false
+		case "zfs_change_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_unavailable":
 			return input.Code, true
 		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown":
 			return input.Code, true
@@ -550,6 +563,9 @@ func failure(kind string, err error) (code string, retry bool) {
 			}
 			if kind == ChangeZFSDataset {
 				return "zfs_change_unsupported", false
+			}
+			if kind == ScrubZFS {
+				return "zfs_scrub_unconfirmed", true
 			}
 			return "compute_unavailable", false
 		case http.StatusUnauthorized, http.StatusForbidden:

@@ -657,7 +657,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Puljer og datasæt kan aflæses. Ændringer af komprimering og oprettelse af snapshots har kø- og OpenZFS-prøver. Puljeoprettelse og scrub med fejlinjektion afventer.",
+      "testStatus": "Puljer og datasæt kan aflæses. Ændringer af komprimering og oprettelse af snapshots har kø- og OpenZFS-prøver. Scrub har en prøve med en korrumperet spejlblok. Puljeoprettelse fra BBHyper afventer.",
       "validationEvidence": [
         "CI 47009269024 aflæste et OpenZFS-spejl med to midlertidige filer og bekræftede puljens GUID, kapacitet og sundhedsskift fra ONLINE til DEGRADED og tilbage.",
         "Agentens mTLS-prøve bevarede puljens GUID og kapacitet og afprøvede en gyldig ældre agentbesked uden ZFS-felt.",

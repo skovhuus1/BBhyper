@@ -16,6 +16,8 @@ Med `zfs` tilgængelig på værten åbner **Datasæt** puljens filsystemer, volu
 
 Lageradministratorer og superadministratorer kan ændre komprimering og oprette snapshots for filsystemer og zvols i en skrivbar pulje. Komprimering gælder nye skrivninger. Underdatasæt kan arve indstillingen. BBHyper registrerer ændringen under **Opgaver** og knytter den til puljens og datasættets GUID. Hvis udfaldet er usikkert, kan administratoren genoptage samme opgave med dens oprindelige ændring.
 
+**Scrub** viser en puljes aktuelle eller senest rapporterede kontrol. På en skrivbar pulje kan en lageradministrator starte kontrol af checksums. **Opgaver** viser fremskridt, eventuel estimeret tid, repareret datamængde og rapporterede fejl. Værten gemmer opgavens ID før start og følger scanningen via dens native starttid. Genoptagelse af et ubekræftet job undersøger samme scanning.
+
 Management har lokal administration, HTTPS, krypteret opbevaring af agentcredentials og organisationsbaseret adgangskontrol. Værtsagenten læser BBHyper-VM’er via QMP og opdager LXC og det lokale ISO-lager. Compute-motoren kan definere en VM, oprette dens QCOW2-disk og styre den gennem en lokal systemd-enhed. Udviklings-ISO'en er installeret offline på en tom QEMU-testdisk med KVM. På det installerede system er HTTPS, første login, lokal værtsregistrering og genstart af management verificeret. [Installationsguide](INSTALLATION.md) [Offline-installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46522396631)
 
 ISO-bygget kontrollerer ejer og rettigheder for rodmappen og de systemmapper, Redis og PostgreSQL bruger under opstart. Installationsprøven gentager kontrollen efter opstart på den nye disk. [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)

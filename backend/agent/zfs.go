@@ -8,11 +8,11 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
-type ZFSDatasetQuery struct {
+type ZFSPoolQuery struct {
 	PoolGUID string `json:"poolGuid"`
 }
 
-func (l Linux) ReadZFSDatasets(ctx context.Context, _ string, query ZFSDatasetQuery) (storage.ZFSDatasetInventory, error) {
+func (l Linux) ReadZFSDatasets(ctx context.Context, _ string, query ZFSPoolQuery) (storage.ZFSDatasetInventory, error) {
 	result, err := storage.ReadZFSDatasets(ctx, query.PoolGUID)
 	if errors.Is(err, storage.ErrZFSPoolNotFound) {
 		return storage.ZFSDatasetInventory{}, VMError{"zfs_pool_not_found"}
@@ -31,7 +31,7 @@ func (c *Client) ReadZFSDatasets(ctx context.Context, agentID, poolGUID string) 
 	defer cancel()
 	var result storage.ZFSDatasetInventory
 	if err := c.jsonOperationLimit(ctx, agentID, "/v1/storage/"+agentID+"/zfs-datasets",
-		ZFSDatasetQuery{PoolGUID: poolGUID}, &result, 32*1024*1024); err != nil {
+		ZFSPoolQuery{PoolGUID: poolGUID}, &result, 32*1024*1024); err != nil {
 		return storage.ZFSDatasetInventory{}, err
 	}
 	if !result.Valid(poolGUID) {

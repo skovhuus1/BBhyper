@@ -70,12 +70,16 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 			return VMResult{ID: id, State: "running"}, nil
 		}, func(_ context.Context, id string, _ UbuntuVerification) (UbuntuResult, error) {
 			return UbuntuResult{Phase: compute.UbuntuBooting, VMResult: VMResult{ID: id, State: "starting"}}, nil
-		}, nil, nil, nil, NativeOperations{ReadZFSDatasets: func(_ context.Context, _ string, query ZFSDatasetQuery) (storage.ZFSDatasetInventory, error) {
+		}, nil, nil, nil, NativeOperations{ReadZFSDatasets: func(_ context.Context, _ string, query ZFSPoolQuery) (storage.ZFSDatasetInventory, error) {
 			return storage.ZFSDatasetInventory{Pool: "CI pool", PoolGUID: query.PoolGUID, Datasets: []storage.ZFSDataset{
 				{Name: "CI pool/docs", GUID: "2", Type: "filesystem", Compression: "lz4"},
 			}, CompressionOptions: []string{"on", "off", "lz4"}}, nil
 		}, ChangeZFSDataset: func(_ context.Context, _ string, input storage.ZFSChange) (storage.ZFSChangeResult, error) {
 			return storage.ZFSChangeResult{DatasetGUID: input.DatasetGUID, Compression: input.Compression}, nil
+		}, ReadZFSScrub: func(_ context.Context, _ string, input ZFSPoolQuery) (storage.ZFSScrubStatus, error) {
+			return storage.ZFSScrubStatus{PoolGUID: input.PoolGUID, Pool: "CI pool", State: "idle", CanStart: true}, nil
+		}, ScrubZFS: func(_ context.Context, _ string, input ZFSPoolQuery) (ZFSScrubRun, error) {
+			return ZFSScrubRun{PoolGUID: input.PoolGUID}, nil
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +127,17 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	}
 	if _, err := withoutIdentity.ChangeZFSDataset(t.Context(), id, "648c1b65-56d1-4167-8ba3-ac8ef58e77ff", change); err == nil {
 		t.Fatal("expected mTLS rejection of ZFS changes with a token alone")
+	}
+	scrubStatus, err := client.ReadZFSScrub(t.Context(), id, poolGUID)
+	if err != nil || scrubStatus.State != "idle" || !scrubStatus.CanStart {
+		t.Fatalf("unexpected scrub status over mTLS: %+v, %v", scrubStatus, err)
+	}
+	scrubRun, err := client.ScrubZFS(t.Context(), id, "92ec0f45-f16e-4be6-ae63-199b2d010185", poolGUID)
+	if err != nil || scrubRun.PoolGUID != poolGUID || scrubRun.Status != nil {
+		t.Fatalf("unexpected scrub request result over mTLS: %+v, %v", scrubRun, err)
+	}
+	if _, err := withoutIdentity.ScrubZFS(t.Context(), id, "92ec0f45-f16e-4be6-ae63-199b2d010185", poolGUID); err == nil {
+		t.Fatal("expected mTLS rejection of ZFS scrub with a token alone")
 	}
 	zfs.Pools[0].GUID = "not-a-guid"
 	if err := observed.Validate(); !errors.Is(err, ErrProtocol) {

@@ -49,7 +49,7 @@ func TestZFSChangeQueue(t *testing.T) {
 	host := value(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,
 		hostname,version,kernel,capabilities,status,last_attempt,last_contact)
 		VALUES ($1,$2,gen_random_uuid(),'ZFS host','https://fixture.invalid','fixture','1','6.12',
-		'{"zfs":{"datasetChanges":true}}','reachable',now(),now()) RETURNING id::text`, org, site)
+		'{"zfs":{"datasetChanges":true,"scrub":true}}','reachable',now(),now()) RETURNING id::text`, org, site)
 	id := compute.NewID()
 	snapshotID := compute.NewID()
 	change := storage.ZFSChange{PoolGUID: "1", DatasetGUID: "2", Dataset: "testpool/docs",
@@ -112,6 +112,60 @@ func TestZFSChangeQueue(t *testing.T) {
 	}
 	_, err = service.SubmitZFSChange(ctx, actor, host, snapshotID, snapshot)
 	must(err)
+	scrubID := compute.NewID()
+	scrubCalls := 0
+	started := time.Now().UTC()
+	finished := started.Add(time.Minute)
+	count, progress := uint64(0), float64(26)
+	service.scrubZFS = func(_ context.Context, organization, target, request, guid string) (agent.ZFSScrubRun, error) {
+		if organization != org || target != host || request != scrubID || guid != change.PoolGUID {
+			t.Fatal("scrub worker reached the wrong pool or request")
+		}
+		scrubCalls++
+		status := storage.ZFSScrubStatus{PoolGUID: guid, Pool: "testpool", StartedAt: &started, State: "running",
+			Progress: &progress, RepairSize: "0B"}
+		if scrubCalls == 2 {
+			return agent.ZFSScrubRun{}, agent.VMError{Code: "zfs_scrub_unconfirmed"}
+		}
+		if scrubCalls == 3 {
+			status.State, status.FinishedAt, status.ScanErrors, status.DataErrors = "completed", &finished, &count, &count
+			status.Progress, status.RepairSize = nil, "4K"
+		}
+		return agent.ZFSScrubRun{PoolGUID: guid, Status: &status}, nil
+	}
+	scrubJob, err := service.SubmitZFSScrub(ctx, actor, host, scrubID, change.PoolGUID)
+	must(err)
+	if scrubJob.Kind != ScrubZFS || scrubJob.Status != "queued" {
+		t.Fatalf("unexpected scrub job: %+v", scrubJob)
+	}
+	if _, err := service.SubmitZFSScrub(ctx, actor, host, compute.NewID(), change.PoolGUID); !errors.Is(err, ErrZFSChangeBusy) {
+		t.Fatalf("competing scrub job entered the pool queue: %v", err)
+	}
+	claimed, lease, err = service.claim(ctx, ScrubZFS)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	if value("SELECT result->>'progress' FROM jobs WHERE id=$1", scrubID) != "26" {
+		t.Fatal("running scrub progress was not persisted")
+	}
+	_, err = db.Exec(ctx, "UPDATE jobs SET attempts=$2,available_at=now() WHERE id=$1", scrubID, maxAttempts-1)
+	must(err)
+	claimed, lease, err = service.claim(ctx, ScrubZFS)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	scrubDetail, err := service.Get(ctx, org, scrubID)
+	must(err)
+	if scrubDetail.Status != "recovery_required" || value("SELECT result->>'progress' FROM jobs WHERE id=$1", scrubID) != "26" {
+		t.Fatalf("the interrupted scrub lost its recovery state or observed progress: %+v", scrubDetail)
+	}
+	must(service.ResumeZFSScrub(ctx, actor, scrubID))
+	claimed, lease, err = service.claim(ctx, ScrubZFS)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	scrubDetail, err = service.Get(ctx, org, scrubID)
+	must(err)
+	if scrubDetail.Status != "completed" || value("SELECT result->>'repairSize' FROM jobs WHERE id=$1", scrubID) != "4K" {
+		t.Fatalf("resumed scrub did not record its completed repair: %+v", scrubDetail)
+	}
 	_, err = db.Exec(ctx, "UPDATE host_connections SET capabilities='{}' WHERE id=$1", host)
 	must(err)
 	if _, err := service.SubmitZFSChange(ctx, actor, host, compute.NewID(), change); !errors.Is(err, ErrZFSChangeBusy) {

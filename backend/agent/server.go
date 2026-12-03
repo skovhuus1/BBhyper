@@ -58,8 +58,10 @@ type NativeOperations struct {
 	ISOPeer           *ISOPeer
 	ContainerJob      func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN             VXLANOperations
-	ReadZFSDatasets   func(context.Context, string, ZFSDatasetQuery) (storage.ZFSDatasetInventory, error)
+	ReadZFSDatasets   func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
 	ChangeZFSDataset  func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	ReadZFSScrub      func(context.Context, string, ZFSPoolQuery) (storage.ZFSScrubStatus, error)
+	ScrubZFS          func(context.Context, string, ZFSPoolQuery) (ZFSScrubRun, error)
 	UpdateReceiver    *UpdateReceiver
 }
 
@@ -225,7 +227,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.ReadZFSDatasets != nil {
 		mux.HandleFunc("PUT /v1/storage/{id}/zfs-datasets",
 			timedOperationHandler(agentID, make(chan struct{}, 2), "invalid_zfs_pool", operations.ReadZFSDatasets,
-				func(id string, input ZFSDatasetQuery) bool {
+				func(id string, input ZFSPoolQuery) bool {
 					return id == agentID && storage.ValidZFSGUID(input.PoolGUID)
 				}, 12*time.Second))
 	}
@@ -233,6 +235,18 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/storage/{id}/zfs-dataset-change",
 			operationHandler(agentID, make(chan struct{}, 1), "invalid_zfs_change", operations.ChangeZFSDataset,
 				func(_ string, input storage.ZFSChange) bool { return input.Valid() }))
+	}
+	if operations.ReadZFSScrub != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/zfs-scrub-status",
+			timedOperationHandler(agentID, make(chan struct{}, 2), "invalid_zfs_pool", operations.ReadZFSScrub,
+				func(id string, input ZFSPoolQuery) bool {
+					return id == agentID && storage.ValidZFSGUID(input.PoolGUID)
+				}, 12*time.Second))
+	}
+	if operations.ScrubZFS != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/zfs-scrub",
+			operationHandler(agentID, make(chan struct{}, 1), "invalid_zfs_pool", operations.ScrubZFS,
+				func(_ string, input ZFSPoolQuery) bool { return storage.ValidZFSGUID(input.PoolGUID) }))
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))

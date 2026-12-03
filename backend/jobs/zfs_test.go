@@ -43,7 +43,7 @@ func TestZFSChangeQueue(t *testing.T) {
 	org := value("INSERT INTO organizations (name) VALUES ('ZFS jobs lab') RETURNING id::text")
 	other := value("INSERT INTO organizations (name) VALUES ('Other ZFS jobs lab') RETURNING id::text")
 	actor := auth.User{OrganizationID: org, ID: value(
-		"INSERT INTO users (organization_id,email,password_hash) VALUES ($1,'zfs-'||$1::text||'@example.org','test') RETURNING id::text", org)}
+		"INSERT INTO users (organization_id,email,password_hash) VALUES ($1,$2,'test') RETURNING id::text", org, "zfs-"+org+"@example.org")}
 	foreign := auth.User{OrganizationID: other}
 	site := value("INSERT INTO datacenters (organization_id,name) VALUES ($1,'ZFS lab') RETURNING id::text", org)
 	host := value(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,

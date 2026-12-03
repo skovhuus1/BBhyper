@@ -16,6 +16,10 @@ func InstallVMOwnershipEnrollment(context.Context, cluster.OwnershipEnrollment) 
 	return ErrVMOwnership
 }
 
+func ConfigureLocalQuorumNode(context.Context, cluster.QuorumNodeBundle) error {
+	return ErrVMOwnership
+}
+
 func CheckVMOwnership(_ context.Context, d Definition) error {
 	if d.Version == ClusterVersion {
 		return ErrVMOwnership

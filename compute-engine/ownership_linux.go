@@ -57,6 +57,14 @@ func InstallVMOwnershipEnrollment(ctx context.Context, bundle cluster.OwnershipE
 	return cluster.InstallOwnershipEnrollment(ctx, clusterConfigDir, node.NodeID, bundle)
 }
 
+func ConfigureLocalQuorumNode(ctx context.Context, bundle cluster.QuorumNodeBundle) error {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return err
+	}
+	return cluster.ConfigureQuorumNode(ctx, node.NodeID, bundle)
+}
+
 func localOwnershipNode() (cluster.NodeBoot, error) {
 	agentID, err := os.ReadFile("/etc/bbhyper-agent/agent-id")
 	if err != nil {

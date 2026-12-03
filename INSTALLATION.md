@@ -540,7 +540,7 @@ bbhyper-compute cluster-membership add-learner --cluster "$CLUSTER_UUID" \
   --operation "$ADD_UUID" --peer "https://quorum-node4.example.test:2380"
 ```
 
-En tilføjet node starter som medlem uden stemmeret. Klargør og start dens etcd-tjeneste med TLS, samme klynge og peeradresserne fra medlemslisten. Brug medlemmets viste id til næste trin. etcd afgør, hvornår noden har indhentet den aktive leder og er klar til at stemme.
+En tilføjet node starter som medlem uden stemmeret. [Klargør dens lokale quorumtjeneste](#klargør-en-nodes-quorumtjeneste), og brug medlems-id'et fra kvitteringen til næste trin. etcd afgør, hvornår noden har indhentet den aktive leder og er klar til at stemme.
 
 ```sh
 bbhyper-compute cluster-membership promote-learner --cluster "$CLUSTER_UUID" \
@@ -549,7 +549,41 @@ bbhyper-compute cluster-membership remove --cluster "$CLUSTER_UUID" \
   --operation "$REMOVE_UUID" --member "$OLD_MEMBER_ID" --confirm-remove
 ```
 
-Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medlemmer. Ved et afbrudt svar kan listen vise en ventende ændring. Genoptag den samme kommando med samme operations-id og mål. Klyngen gemmer en kvittering for den accepterede ændring. Selve etcd-tjenesten på den nye node kræver lokal klargøring.
+Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medlemmer. Ved et afbrudt svar kan listen vise en ventende ændring. Genoptag den samme kommando med samme operations-id og mål. Klyngen gemmer en kvittering for den accepterede ændring.
+
+## Klargør en nodes quorumtjeneste
+
+BBHypers ISO indeholder Debians `etcd-server`. En installeret vært starter quorumtjenesten, når klyngeadministratoren har klargjort den lokalt. Værter, der er opdateret fra et ældre image og mangler etcd, kan importere eksekverbaren fra en særskilt signeret offlinepakke.
+
+Byg pakkesættet på en Debian 13 amd64-buildvært med den betroede private udgivelsesnøgle.
+
+```sh
+sudo bash packaging/build-node-dependencies.sh \
+  /sti/til/bbhyper-release /sti/til/release-signing.pem ./quorum-dependencies \
+  host-os/quorum.packages.list.chroot
+sha256sum ./quorum-dependencies/node-dependencies.json
+```
+
+Kopiér pakkesættet til noden, og placér den offentlige udgivelsesnøgle i `/etc/bbhyper/update-keys`. Brug det godkendte manifest-id fra buildværten. Importen kontrollerer signatur og pakkens bytes og installerer kun etcd-eksekverbaren til BBHypers quorumtjeneste.
+
+```sh
+sudo bbhyper-compute quorum-node import-runtime \
+  --bundle /mnt/quorum-dependencies --manifest "$QUORUM_MANIFEST_SHA256"
+```
+
+Opret en privat JSON-fil med `clusterId`, `nodeId`, `state`, `bindAddress`, `peerUrl`, `clientUrl`, `peerTls` og `clientTls`. Brug værtens agent-id som `nodeId`, en lokal managementadresse som `bindAddress` og to forskellige porte til de annoncerede HTTPS-adresser, for eksempel 2380 til peers og 2379 til klienter. TLS-felterne indeholder `ca`, `certificate` og `key` som base64-kodede PEM-filer. Peer-certifikatet skal både kunne fungere som TLS-klient og -server. Begge servercertifikater skal matche det annoncerede navn eller IP.
+
+- På et nyt quorum bruges `state: new` og samme `initialPeers` på alle de oprindelige noder. Hvert element har `name` (nodens agent-id) og `url` (nodens peeradresse). Start normalt med mindst tre stemmeberettigede medlemmer til HA. Brug en dedikeret klient-CA og begræns klientforbindelserne til bootstrap-administratoren, indtil etcd-rollerne er aktiveret.
+- På et eksisterende quorum bruges `state: existing` efter `vm-ownership-enroll` og administratorens `cluster-membership add-learner`. Nodens `peerUrl` skal matche den reserverede adresse. Tjenesten bruger den aktuelle medlemsliste fra det godkendte quorum.
+
+Kør på den pågældende node som root. Kommandoen kan gentages med samme konfiguration, for eksempel efter en afbrudt klargøring. systemd starter medlemmet med privat dataområde, en separat bruger og mTLS til både peers og klienter.
+
+```sh
+bbhyper-compute quorum-node configure < /root/bbhyper-quorum-node.json
+systemctl status bbh-quorum.service
+```
+
+Kontrollér derefter medlemslisten på administrationsværten. Fortsæt med `promote-learner`, når det nye medlem er oppe og har indhentet lederen.
 
 ## Manuel overtagelse med Redfish-fencing
 

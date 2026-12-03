@@ -9,6 +9,15 @@ import (
 	"virtualization-platform/backend/agent"
 )
 
+func (s *Service) OpenHostConsole(ctx context.Context, organizationID, hostID string) (*websocket.Conn, error) {
+	client, agentID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	return client.OpenHostConsole(ctx, agentID)
+}
+
 func (s *Service) OpenConsole(ctx context.Context, organizationID, hostID, vmID string, kind agent.ConsoleKind) (*websocket.Conn, error) {
 	var exists bool
 	err := s.db.QueryRow(ctx, `SELECT true FROM host_resources r JOIN host_connections h ON h.id=r.host_id

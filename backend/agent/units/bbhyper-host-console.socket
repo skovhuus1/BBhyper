@@ -1,0 +1,11 @@
+# Managed by BBHyper.
+[Unit]
+Description=BBHyper local host console socket
+
+[Socket]
+ListenStream=/run/bbhyper-host-console/terminal.sock
+Accept=yes
+SocketMode=0600
+DirectoryMode=0700
+MaxConnections=4
+RemoveOnStop=yes

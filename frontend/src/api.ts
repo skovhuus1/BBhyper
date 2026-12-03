@@ -109,6 +109,7 @@ export interface Host {
   kernel: string;
   capabilities: {
     hostRestartBootId?: string;
+    hostConsole?: boolean;
     multipath?: MultipathInventory;
     kvmDevice: boolean;
     vmCreate?: boolean;

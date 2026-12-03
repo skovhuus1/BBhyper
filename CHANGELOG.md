@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.113
+
+- Superadministratorer kan åbne **Værtskonsol** som root på den valgte vært med deres aktive BBHyper-login. BBHyper registrerer åbning og lukning i revisionsloggen.
+
 ## 0.1.0-dev.112
 
 - **VM-indstillinger** bruger hele VM-vinduet. Felterne flugter i to kolonner på brede skærme og én kolonne på mobil, hvor alle faner er synlige.

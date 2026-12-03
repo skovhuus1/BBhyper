@@ -19,6 +19,7 @@ finish() {
         done < <(systemctl --no-pager --plain --no-legend list-units --state=failed 'bbhyper-vm@*.service')
         journalctl --boot --unit bbh-agent.service --grep 'VM deletion failed' --no-pager --lines 12 || true
         journalctl --boot --unit bbh-agent.service --grep 'OpenSSH state could not be confirmed' --no-pager --lines 12 || true
+        journalctl --boot --unit bbh-agent.service --grep 'host console' --no-pager --lines 12 || true
         printf '\nBBHYPER_INSTALLED_SMOKE_FAILED\n'
     fi
 }
@@ -550,14 +551,7 @@ unset agent_token
 echo BBHYPER_VXLAN_AGENT_API_OK
 
 console_probe=/usr/lib/bbhyper/bbh-ci-console
-if [[ -x $console_probe && $start == true ]]; then
-    console_vm=cdd5ba1b-c08e-41fa-9d62-970ac2575268
-    printf '{"id":"%s","name":"CI serial console VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"catalogImageId":"%s"}' \
-        "$console_vm" "$image_id" > "$temp/console-vm"
-    create "$temp/console-vm" > "$temp/console-accepted"
-    wait_job "$console_vm" "$temp/console-job"
-    grep -q "\"result\":{\"id\":\"$console_vm\",\"state\":\"running\"}" "$temp/console-job"
-
+if [[ -x $console_probe ]]; then
     console_cookie() {
         local role=$1 cookie
         openssl rand -out "$temp/console-session" 32
@@ -585,6 +579,33 @@ SQL
 
     support_cookie=$(console_cookie support-technician)
     readonly_cookie=$(console_cookie read-only)
+    host_admin_cookie=$(console_cookie super-admin)
+    BBHYPER_CI_HOST_CONSOLE_COOKIE="$host_admin_cookie" BBHYPER_CI_SUPPORT_COOKIE="$support_cookie" \
+        BBHYPER_CI_READONLY_COOKIE="$readonly_cookie" BBHYPER_CI_HOST_CONSOLE_URL="$origin/api/v1/hosts/$host/console" \
+        BBHYPER_CI_CONSOLE_ORIGIN="$origin" BBHYPER_CI_CONSOLE_CERT="$credentials/tls.crt" \
+        "$console_probe" -test.v -test.run '^TestInstalledHostConsole$'
+    host_console_audit() {
+        runuser -u postgres -- psql --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 \
+            --dbname=bbhyper --command="SELECT count(*) FROM audit_logs WHERE subject_id='$host' AND action IN ('host.console.open','host.console.close') AND result='success'"
+    }
+    for ((waited=0; waited<20; waited++)); do
+        if [[ $(host_console_audit) == 2 ]] &&
+            [[ -z $(systemctl --no-pager --plain --no-legend list-units --state=running 'bbhyper-host-console@*.service') ]]; then
+            break
+        fi
+        sleep .25
+    done
+    test "$waited" -lt 20
+    echo BBHYPER_HOST_ROOT_CONSOLE_OK
+fi
+if [[ -x $console_probe && $start == true ]]; then
+    console_vm=cdd5ba1b-c08e-41fa-9d62-970ac2575268
+    printf '{"id":"%s","name":"CI serial console VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"catalogImageId":"%s"}' \
+        "$console_vm" "$image_id" > "$temp/console-vm"
+    create "$temp/console-vm" > "$temp/console-accepted"
+    wait_job "$console_vm" "$temp/console-job"
+    grep -q "\"result\":{\"id\":\"$console_vm\",\"state\":\"running\"}" "$temp/console-job"
+
     BBHYPER_CI_SUPPORT_COOKIE="$support_cookie" BBHYPER_CI_READONLY_COOKIE="$readonly_cookie" \
         BBHYPER_CI_CONSOLE_URL="$origin/api/v1/hosts/$host/vms/$console_vm/serial-console" \
         BBHYPER_CI_CONSOLE_ORIGIN="$origin" BBHYPER_CI_CONSOLE_CERT="$credentials/tls.crt" \

@@ -19,13 +19,17 @@ const (
 	consoleUnavailable = websocket.StatusCode(4503)
 )
 
-func (s *Server) vmConsole(w http.ResponseWriter, r *http.Request, kind agent.ConsoleKind) {
+func (s *Server) authorizeConsole(w http.ResponseWriter, r *http.Request, permission string) (auth.User, bool) {
 	origins := r.Header.Values("Origin")
 	if len(origins) != 1 || origins[0] != s.origin {
 		writeError(w, http.StatusForbidden, "invalid_origin", "The request origin does not match the platform.")
-		return
+		return auth.User{}, false
 	}
-	user, ok := s.authorize(w, r, consolePermission)
+	return s.authorize(w, r, permission)
+}
+
+func (s *Server) vmConsole(w http.ResponseWriter, r *http.Request, kind agent.ConsoleKind) {
+	user, ok := s.authorizeConsole(w, r, consolePermission)
 	if !ok {
 		return
 	}
@@ -94,11 +98,11 @@ func (s *Server) vmConsole(w http.ResponseWriter, r *http.Request, kind agent.Co
 	}
 }
 
-func (s *Server) auditConsole(ctx context.Context, user auth.User, vmID, action string) error {
+func (s *Server) auditConsole(ctx context.Context, user auth.User, subjectID, action string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	_, err := s.db.Exec(ctx, `INSERT INTO audit_logs (organization_id, actor_id, subject_id, action, result)
-		VALUES ($1, $2, $3, $4, 'success')`, user.OrganizationID, user.ID, vmID, action)
+		VALUES ($1, $2, $3, $4, 'success')`, user.OrganizationID, user.ID, subjectID, action)
 	return err
 }
 

@@ -28,6 +28,8 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:9450", "HTTPS management address")
 	stateDir := flag.String("state-dir", "/etc/bbhyper-agent", "Directory containing the identity and TLS files")
 	showVersion := flag.Bool("version", false, "Print agent version")
+	prepareHostConsole := flag.Bool("prepare-host-console", false, "Prepare the private systemd host console socket")
+	serveHostConsole := flag.Bool("serve-host-console", false, "Serve one root terminal from the private systemd socket")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
@@ -36,7 +38,16 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *listen, *stateDir, logger); err != nil {
+	var err error
+	switch {
+	case *prepareHostConsole:
+		err = agent.PrepareHostConsole(ctx)
+	case *serveHostConsole:
+		err = agent.ServeHostConsole()
+	default:
+		err = run(ctx, *listen, *stateDir, logger)
+	}
+	if err != nil {
 		logger.Error("BBhyper agent stopped", "error", err.Error())
 		os.Exit(1)
 	}
@@ -88,11 +99,17 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	provider.BootReboot = receiver.BootRebootAvailable()
 	hostRestart := agent.NewHostRestartControl(logger)
 	provider.HostRestart = hostRestart != nil
+	hostConsole, err := agent.NewHostConsole(ctx)
+	if err != nil {
+		logger.Warn("could not prepare host console", "error", err.Error())
+	}
+	provider.HostConsole = hostConsole != nil
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
 		importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
 			HostRestart:   hostRestart,
+			HostConsole:   hostConsole,
 			RestoreBackup: provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
 			PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 			PreviewDiskImport: provider.PreviewDiskImport, ImportVM: provider.ImportVM,

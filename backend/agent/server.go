@@ -39,6 +39,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 type NativeOperations struct {
 	SSHAccess             func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
 	HostRestart           HostRestartControl
+	HostConsole           HostConsoleDial
 	RestoreBackup         func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
 	CheckBackup           func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
 	CopyBackup            func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
@@ -212,6 +213,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		for _, kind := range []ConsoleKind{SerialConsole, GraphicalConsole} {
 			mux.HandleFunc("GET /v1/vms/{id}/"+string(kind), consoleHandler(agentID, kind, openConsole))
 		}
+	}
+	if operations.HostConsole != nil {
+		mux.HandleFunc("GET /v1/host-console", hostConsoleHandler(agentID, operations.HostConsole))
 	}
 	networkSlot := make(chan struct{}, 1)
 	if planPortGroup != nil && applyPortGroup != nil {

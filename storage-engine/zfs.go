@@ -26,6 +26,7 @@ type ZFSInventory struct {
 	Datasets       bool      `json:"datasets,omitempty"`
 	DatasetChanges bool      `json:"datasetChanges,omitempty"`
 	Scrub          bool      `json:"scrub,omitempty"`
+	PoolCreation   bool      `json:"poolCreation,omitempty"`
 	Pools          []ZFSPool `json:"pools,omitempty"`
 }
 
@@ -36,12 +37,12 @@ var (
 )
 
 func (i ZFSInventory) Valid() bool {
-	if i.DatasetChanges && !i.Datasets {
+	if (i.DatasetChanges || i.Scrub || i.PoolCreation) && !i.Datasets {
 		return false
 	}
 	switch i.State {
 	case "unsupported", "unavailable":
-		return len(i.Pools) == 0 && !i.Datasets && !i.Scrub
+		return len(i.Pools) == 0 && !i.Datasets
 	case "available":
 	default:
 		return false
@@ -99,6 +100,7 @@ func ObserveZFS(ctx context.Context) ZFSInventory {
 	result.Datasets = err == nil
 	result.DatasetChanges = result.Datasets
 	result.Scrub = result.Datasets
+	result.PoolCreation = result.Datasets && zfsPoolCreateTools()
 	return result
 }
 

@@ -169,6 +169,15 @@ export function errorText(error: unknown, t: Translate) {
     case "zfs_scrub_data_errors": return t("Scrub er afsluttet med registrerede fejl. Se opgavens resultat.", "The scrub finished with reported errors. See the job result.");
     case "zfs_scrub_not_observed": return t("Værtens scrubhistorik har intet resultat for denne opgave. Puljen kan kontrolleres med en ny opgave.", "The host scrub history has no result for this job. You can scan the pool with a new job.");
     case "zfs_scrub_unconfirmed": return t("Scrubforløbet kunne ikke bekræftes. Genoptag den samme opgave under Opgaver.", "The scrub could not be confirmed. Resume the same job from Jobs.");
+    case "invalid_zfs_pool_create": return t("Kontrollér puljens navn, diskopsætning og bekræftelse.", "Check the pool name, disk layout and confirmation.");
+    case "zfs_pool_disks_unavailable": return t("Diskene kunne ikke kontrolleres på værten.", "The disks could not be verified on the host.");
+    case "zfs_pool_create_unsupported": return t("Værten understøtter endnu ikke oprettelse af ZFS-puljer.", "The host does not support ZFS pool creation yet.");
+    case "zfs_pool_name_in_use": return t("Puljens navn er allerede i brug på værten.", "The pool name is already in use on the host.");
+    case "zfs_pool_disk_changed": return t("En valgt disk er ændret eller er kommet i brug. Kontrollér diskene igen.", "A selected disk changed or is in use. Check the disks again.");
+    case "zfs_pool_create_conflict": return t("Opgavens id er allerede knyttet til en anden plan.", "The job ID is already bound to another plan.");
+    case "zfs_pool_create_busy": return t("Værten har allerede en aktiv puljeoprettelse. Tjek Opgaver.", "The host already has an active pool creation. Check Jobs.");
+    case "zfs_pool_create_unconfirmed": return t("Puljeoprettelsen kunne ikke bekræftes. Kontrollér diske og pulje på værten, og genoptag den samme opgave under Opgaver.", "Pool creation could not be confirmed. Check the disks and pool on the host, then resume the same job from Jobs.");
+    case "zfs_pool_create_recovery_closed": return t("En administrator afsluttede det ubekræftede job efter kontrol.", "An administrator closed the unconfirmed job after inspection.");
     case "vm_disk_resize_conflict": return t("Opgave-id’et er allerede knyttet til en anden størrelse.", "The job ID is already bound to another capacity.");
     case "vm_disk_resize_unknown": return t("Størrelsen kunne ikke bekræftes. Genoptag den samme opgave.", "The capacity could not be verified. Resume the same job.");
     case "vm_disk_resize_not_found": return t("Diskudvidelsen blev ikke fundet.", "The disk resize job was not found.");

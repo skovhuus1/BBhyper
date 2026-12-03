@@ -91,7 +91,7 @@ export interface Host {
     containerManagement?: boolean;
     containerTemplates?: string[];
     storage: RuntimeCapability;
-    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean; datasetChanges?: boolean; scrub?: boolean };
+    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean; datasetChanges?: boolean; scrub?: boolean; poolCreation?: boolean };
   };
   status: string;
   lastContact: string | null;
@@ -769,7 +769,35 @@ export interface ZFSScrubJob extends JobBase {
   result?: ZFSScrubStatus;
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob;
+export type ZFSPoolLayout = "single" | "mirror" | "raidz1" | "raidz2" | "raidz3";
+
+export interface ZFSPoolDiskRef {
+  id: string;
+  revision: string;
+}
+
+export interface ZFSPoolDisk extends ZFSPoolDiskRef {
+  device: string;
+  byId?: string;
+  model?: string;
+  serial?: string;
+  sizeBytes: number;
+  blocked?: "unstable" | "nonlocal" | "readonly" | "removable" | "too_small" | "in_use" | "signature" | "unavailable" | "identity_conflict";
+}
+
+export interface ZFSPoolCreatePlan {
+  name: string;
+  layout: ZFSPoolLayout;
+  disks: ZFSPoolDiskRef[];
+}
+
+export interface ZFSPoolCreateJob extends JobBase {
+  kind: "storage.zfs.pool.create";
+  request: ZFSPoolCreatePlan;
+  result?: { pool: string; poolGuid: string; layout: ZFSPoolLayout; memberCount: number };
+}
+
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -242,6 +242,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if job.Kind == ScrubZFS {
 		return s.runZFSScrub(ctx, job)
 	}
+	if job.Kind == CreateZFSPool {
+		return s.runZFSPoolCreation(ctx, job)
+	}
 	if job.Kind == ImportVM {
 		return s.runVMImport(ctx, job)
 	}
@@ -440,6 +443,9 @@ func unknownResult(kind string) string {
 	if kind == ScrubZFS {
 		return "zfs_scrub_unconfirmed"
 	}
+	if kind == CreateZFSPool {
+		return "zfs_pool_create_unconfirmed"
+	}
 	if kind == DeleteVM {
 		return "vm_delete_unknown"
 	}
@@ -540,7 +546,9 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_zfs_pool", "zfs_scrub_blocked", "zfs_scrub_conflict", "zfs_scrub_canceled", "zfs_scrub_data_errors", "zfs_scrub_not_observed":
 			return input.Code, false
-		case "zfs_change_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_unavailable":
+		case "invalid_zfs_pool_create", "zfs_pool_disk_changed", "zfs_pool_name_in_use", "zfs_pool_create_conflict", "zfs_pool_create_unsupported":
+			return input.Code, false
+		case "zfs_change_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_unavailable", "zfs_pool_create_unconfirmed":
 			return input.Code, true
 		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown":
 			return input.Code, true
@@ -566,6 +574,9 @@ func failure(kind string, err error) (code string, retry bool) {
 			}
 			if kind == ScrubZFS {
 				return "zfs_scrub_unconfirmed", true
+			}
+			if kind == CreateZFSPool {
+				return "zfs_pool_create_unconfirmed", true
 			}
 			return "compute_unavailable", false
 		case http.StatusUnauthorized, http.StatusForbidden:

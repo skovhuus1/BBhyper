@@ -9,6 +9,7 @@ import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { catalogHostError, catalogImageName } from "./catalog";
 import { ScrubProperties } from "./zfs-scrub";
+import { poolLayoutLabel } from "./zfs-pool-create";
 
 export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, onCreated, canImport }: {
   hosts: Host[];
@@ -625,6 +626,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "storage.zfs.dataset.change") return job.request.action === "snapshot" ?
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
   if (job.kind === "storage.zfs.scrub") return "ZFS-scrub";
+  if (job.kind === "storage.zfs.pool.create") return t("Opret ZFS-pulje", "Create ZFS pool");
   if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
   if (job.kind === "container.change") return containerActionName(job.request.action,t);
   if (job.kind === "update.download") return t("Hent opdatering", "Download update");
@@ -673,6 +675,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   const [failure, setFailure] = useState<unknown>(null);
   const [resumeFailure, setResumeFailure] = useState<unknown>(null);
   const [resuming, setResuming] = useState(false);
+  const [poolClose, setPoolClose] = useState<{ id: string; name: string }>();
   useEffect(() => {
     let active = true;
     let next: ReturnType<typeof setTimeout>;
@@ -711,6 +714,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
     if (job.kind === "iso.delete") return job.request.path;
     if (job.kind === "storage.zfs.dataset.change") return job.request.dataset;
+    if (job.kind === "storage.zfs.pool.create") return job.request.name;
     if (job.kind === "storage.zfs.scrub") return job.result?.pool ??
       hosts.find(host => host.id === job.hostId)?.capabilities.zfs?.pools?.find(pool => pool.guid === job.request.poolGuid)?.name ??
       job.request.poolGuid;
@@ -730,11 +734,28 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
         detail?.kind === "storage.zfs.dataset.change" ? "/jobs/" + id + "/resume-zfs-change" :
         detail?.kind === "storage.zfs.scrub" ? "/jobs/" + id + "/resume-zfs-scrub" :
+        detail?.kind === "storage.zfs.pool.create" ? "/jobs/" + id + "/resume-zfs-pool-create" :
         detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
         detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", undefined, csrf);
       setDetail(await api<JobDetail>("/jobs/" + id));
+    } catch (error) {
+      setResumeFailure(error);
+    } finally {
+      setResuming(false);
+    }
+  }
+  async function closePoolRecovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (resuming || !csrf || detail?.kind !== "storage.zfs.pool.create" ||
+        poolClose?.id !== detail.id || poolClose.name !== detail.request.name) return;
+    setResuming(true);
+    setResumeFailure(null);
+    try {
+      await api("/jobs/" + detail.id + "/close-zfs-pool-recovery", "POST", { confirmation: poolClose.name }, csrf);
+      setDetail(await api<JobDetail>("/jobs/" + detail.id));
+      setPoolClose(undefined);
     } catch (error) {
       setResumeFailure(error);
     } finally {
@@ -896,6 +917,35 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag scrubopgaven", "Resume scrub job")}
             </button>}
         </>}
+        {detail.kind === "storage.zfs.pool.create" && <>
+          <dl className="properties">
+            <dt>{t("ZFS-pulje", "ZFS pool")}</dt><dd className="mono">{detail.request.name}</dd>
+            <dt>{t("Diskopsætning", "Disk layout")}</dt><dd>{poolLayoutLabel(detail.request.layout,t)}</dd>
+            <dt>{t("Valgte diske", "Selected disks")}</dt><dd>{detail.request.disks.length}</dd>
+            {detail.result?.poolGuid && <><dt>{t("Puljens GUID", "Pool GUID")}</dt><dd className="mono">{detail.result.poolGuid}</dd></>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canManageZFS && detail.status === "recovery_required" && <>
+            <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
+              {t("Genoptag puljeoprettelsen", "Resume pool creation")}
+            </button>
+            <form className="fields" onSubmit={closePoolRecovery}>
+              <p className="field-note full">{t("Afslut jobbet efter manuel kontrol af puljen og diskene for at frigive jobkøen på værten.",
+                "Close the job after checking the pool and disks manually to release the host queue.")}</p>
+              <label>{t("Bekræft puljens navn", "Confirm pool name")}
+                <input value={poolClose?.id === detail.id ? poolClose.name : ""}
+                  disabled={!csrf || resuming} required maxLength={63}
+                  onChange={event => setPoolClose({ id: detail.id, name: event.target.value })} />
+              </label>
+              <div className="vm-form-actions full">
+                <button type="submit" className="secondary"
+                  disabled={!csrf || resuming || poolClose?.id !== detail.id || poolClose.name !== detail.request.name}>
+                  {t("Afslut ubekræftet job", "Close unconfirmed job")}
+                </button>
+              </div>
+            </form>
+          </>}
+        </>}
         {(detail.kind === "update.download" || detail.kind === "update.deliver") && <dl className="properties">
           <dt>{t("Manifest-id", "Manifest ID")}</dt><dd className="mono digest">{detail.request.manifestId}</dd>
           {detail.result && <>
@@ -946,7 +996,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           {detail.result && <><dt>{t("Verificerede filer", "Verified files")}</dt><dd>{detail.result.files}</dd></>}
         </dl>}
         {detail.kind !== "backup.copy" && detail.kind !== "backup.check" && detail.kind !== "backup.restore" && detail.kind !== "backup.create" && detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
-          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && detail.kind !== "storage.zfs.scrub" && !portGroupJob(detail) && detail.result && <dl className="properties">
+          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && detail.kind !== "storage.zfs.scrub" && detail.kind !== "storage.zfs.pool.create" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

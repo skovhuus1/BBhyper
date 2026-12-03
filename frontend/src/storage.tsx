@@ -3,6 +3,7 @@ import type { Host, Resource } from "./api";
 import type { Language, Translate } from "./i18n";
 import ZFSDatasets from "./zfs-datasets";
 import ZFSScrub from "./zfs-scrub";
+import ZFSPoolCreate from "./zfs-pool-create";
 
 const poolHealth: Record<string, [string, string]> = {
   ONLINE: ["Online", "Online"],
@@ -27,6 +28,7 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, o
   csrf?: string; onQueued: (id: string) => void;
 }) {
   const [hostId, setHostId] = useState("");
+  const [creationHost, setCreationHost] = useState<string>();
   const [detail, setDetail] = useState<{ hostId: string; poolGUID: string; view: "datasets" | "scrub" }>();
   const selected = hosts.some(host => host.id === hostId) ? hostId : "";
   const shown = hosts.filter(host => !selected || host.id === selected);
@@ -57,6 +59,7 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, o
       const zfs = host.capabilities.zfs;
       const lastContact = host.lastContact ? Date.parse(host.lastContact) : NaN;
       const current = host.status === "reachable" && Number.isFinite(lastContact) && now - lastContact < 120_000;
+      const canCreate = current && zfs?.poolCreation && csrf;
       const pools = zfs?.pools ?? [];
       const expandedPool = current && detail?.hostId === host.id && zfs?.[detail.view] ?
         pools.find(pool => pool.guid === detail.poolGUID) : undefined;
@@ -65,9 +68,16 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, o
           <h2>{host.datacenter} / {host.name}</h2>
           {host.lastContact && Number.isFinite(lastContact) &&
             <span>{t("Seneste kontakt", "Last contact")} <time dateTime={host.lastContact}>{observed.format(lastContact)}</time></span>}
+          {canCreate && <button className="secondary" type="button" aria-expanded={creationHost === host.id}
+            aria-controls={creationHost === host.id ? "zfs-pool-create" : undefined}
+            onClick={() => setCreationHost(creationHost === host.id ? undefined : host.id)}>
+            {t("Opret ZFS-pulje", "Create ZFS pool")}
+          </button>}
         </header>
         {!current && <p className="empty">{t("Viser senest kendte lagerinventar. Den aktuelle sundhed er ukendt.",
           "Showing the last known storage inventory. Current health is unknown.")}</p>}
+        {canCreate && creationHost === host.id && <ZFSPoolCreate key={host.id} hostId={host.id} hostName={host.name}
+          csrf={canCreate} capacity={capacity} t={t} onQueued={onQueued} onClose={() => setCreationHost(undefined)} />}
         {(local.length > 0 || pools.length > 0) && <div className="table-wrap">
           <table className="resource-table" aria-label={t("Lager på ", "Storage on ") + host.name}>
             <thead><tr>

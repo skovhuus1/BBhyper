@@ -123,6 +123,9 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - `TestNativeZFSScrubRepairsAFileBackedMirror` skriver en kendt blok til et disponibelt OpenZFS-spejl, eksporterer puljen og ændrer en byte i netop den ene midlertidige spejlfil. Prøven importerer puljen og starter en scrub med BBHypers storage-motor. Den kontrollerer checksumfejlen på den ændrede side, det rapporterede resultat og de rekonstruerede bytes både i filsystemet og direkte på spejlfilen.
 - `TestScrubReceiptObservesTheSameScanAfterLostReply` kontrollerer, at mistet svar og efterfølgende genoptagelse følger samme scanstart. PostgreSQL-prøven kontrollerer puljelås, vedvarende fremskridt, genoptagelse og afsluttet rapport.
 - Browsertesten med simuleret værts-API viste 26 % fremskridt, estimeret tid, genoptagelse med samme ID og en afsluttet rapport med 4K repareret. En læserrolle kunne åbne rapporten med skjult startknap.
+- `TestNativeZFSPoolInventory` opretter spejlet med BBHypers OpenZFS-kommando, afviser genbrug med en fremmed kvittering og importerer det samme GUID fra en kopi af konfigurationscachen. Prøven fortsætter med komprimering og snapshots.
+- Puljeprøverne afviser ændrede diskrevisioner, eksisterende signaturer og reserverede navne. Agenten genbruger den verificerede kvittering efter et mistet svar. Køprøven kontrollerer den eksplicitte navnebekræftelse og det gemte pulje-GUID.
+- Det isolerede webpanel viste utilgængelig systemdisk og arkivdisk med signatur. Efter afvisning af en ændret diskrevision krævede guiden et nyt diskvalg og en ny navnebekræftelse. Opgavevisningen viste spejlets GUID. En læserrolle kunne se lagerinventaret.
 
 ## Verificeret på udviklingsgrenen
 

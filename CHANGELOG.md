@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.107
+
+- Installerede værter har en egen BBHyper-menu i GRUB med adskilte felter til navn, version og opstartsvalg. Menuen aflæser den installerede version efter opdatering.
+
 ## 0.1.0-dev.103
 
 - Lageradministratorer kan aktivere **Automatisk balancering** pr. OpenZFS-lagerpolitik. BBHyper køsætter flytning af en stoppet VM, når kildepuljen kommer under den tildelte revisions pladskrav. Opgaven vises i **Opgaver** og sættes på pause, hvis de andre puljer mangler kompatibel kapacitet.

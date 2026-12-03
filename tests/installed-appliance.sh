@@ -47,6 +47,10 @@ for ((waited=0; waited<60; waited++)); do
 done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
+grep -Fq 'set theme=' /boot/grub/grub.cfg
+grep -Fq '/usr/share/bbhyper/boot/host-menu.txt' /boot/grub/grub.cfg
+grep -Fq "text = \"$(/usr/lib/bbhyper/bbhyper-agent --version)\"" /usr/share/bbhyper/boot/host-menu.txt
+if grep -Fq 'Install or recover' /usr/share/bbhyper/boot/host-menu.txt; then exit 1; fi
 gui_ready() {
     local invocation
     invocation=$(systemctl show --property=InvocationID --value bbh-local-console.service)

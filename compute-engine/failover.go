@@ -35,6 +35,7 @@ type HAFailoverRecovery struct {
 	ApprovalID       string
 	HandoffID        string
 	RequirePlacement bool
+	automatic        bool
 }
 
 func (r HAFailoverRecovery) Valid() bool {

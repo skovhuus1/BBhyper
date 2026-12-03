@@ -65,8 +65,18 @@ func (s *OwnershipStore) recordHAReadiness(ctx context.Context, ready HAReadines
 	if err != nil {
 		return err
 	}
-	if current.Claim != policy.Plan.Source || (current.Pending != nil && current.Pending.Destination.NodeID != ready.Destination.NodeID) {
+	if current.Claim != policy.Plan.Source {
 		return ErrOwnershipConflict
+	}
+	checks := []clientv3.Cmp{
+		clientv3.Compare(clientv3.ModRevision(policyKey), "=", approvalRevision),
+		clientv3.Compare(clientv3.ModRevision(vm.key()), "=", ownershipRevision),
+	}
+	if pending := current.Pending; pending != nil && pending.Destination.NodeID != ready.Destination.NodeID {
+		if !pending.HAAutomatic || !policy.Plan.Automatic || pending.HAApproval != ready.ApprovalID {
+			return ErrOwnershipConflict
+		}
+		checks = append(checks, clientv3.Compare(clientv3.Version(hostPresenceKey(vm.ClusterID, pending.Destination.NodeID)), "=", 0))
 	}
 	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
 	defer cancel()
@@ -86,12 +96,9 @@ func (s *OwnershipStore) recordHAReadiness(ctx context.Context, ready HAReadines
 	if err != nil {
 		return err
 	}
-	result, err := s.kv.Txn(probe).If(
-		clientv3.Compare(clientv3.ModRevision(policyKey), "=", approvalRevision),
-		clientv3.Compare(clientv3.ModRevision(vm.key()), "=", ownershipRevision),
-		clientv3.Compare(clientv3.LeaseValue(presenceKey), "=", int64(active)),
-		clientv3.Compare(clientv3.Value(presenceKey), "=", string(presence)),
-	).Then(clientv3.OpPut(ready.key(), string(body), clientv3.WithLease(lease))).Commit()
+	checks = append(checks, clientv3.Compare(clientv3.LeaseValue(presenceKey), "=", int64(active)),
+		clientv3.Compare(clientv3.Value(presenceKey), "=", string(presence)))
+	result, err := s.kv.Txn(probe).If(checks...).Then(clientv3.OpPut(ready.key(), string(body), clientv3.WithLease(lease))).Commit()
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
@@ -107,7 +114,7 @@ func (s *OwnershipStore) recordHAReadiness(ctx context.Context, ready HAReadines
 // chooseHAPlacement reads ownership, source heartbeat and candidate leases at
 // one revision. The selected candidate and every higher-priority candidate
 // must remain unchanged if a caller uses the selection to reserve ownership.
-func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM) (HAPlacement, []clientv3.Cmp, error) {
+func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic bool) (HAPlacement, []clientv3.Cmp, error) {
 	if !vm.valid() {
 		return HAPlacement{}, nil, ErrHAProtectionInvalid
 	}
@@ -117,7 +124,7 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM) (HAPlacem
 		return HAPlacement{}, nil, err
 	}
 	plan := policy.Plan
-	if plan == nil {
+	if plan == nil || (automatic && !plan.Automatic) {
 		return HAPlacement{}, nil, ErrHAProtectionConflict
 	}
 	placement := HAPlacement{VM: vm, ApprovalID: policy.OperationID}
@@ -159,11 +166,19 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM) (HAPlacem
 	if err != nil {
 		return HAPlacement{}, nil, err
 	}
-	if current.Claim != plan.Source || current.Pending != nil || len(records[1]) != 0 {
+	if current.Claim != plan.Source || len(records[1]) != 0 {
 		return placement, nil, nil
 	}
 	checks := []clientv3.Cmp{approval, clientv3.Compare(clientv3.ModRevision(vm.key()), "=", ownerRevision),
 		clientv3.Compare(clientv3.Version(sourceKey), "=", 0)}
+	if pending := current.Pending; pending != nil {
+		holder := pending.Destination.NodeID
+		index := slices.Index(plan.Destinations, holder)
+		if !automatic || !pending.HAAutomatic || pending.HAApproval != policy.OperationID || index < 0 || len(records[2+index*2]) != 0 {
+			return placement, nil, nil
+		}
+		checks = append(checks, clientv3.Compare(clientv3.Version(hostPresenceKey(vm.ClusterID, holder)), "=", 0))
+	}
 	for i, id := range plan.Destinations {
 		presence, reports := records[2+i*2], records[3+i*2]
 		presenceKey := hostPresenceKey(vm.ClusterID, id)

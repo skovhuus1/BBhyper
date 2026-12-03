@@ -36,6 +36,7 @@ type HAPlan struct {
 	Volume             storage.VMVolumeRef `json:"volume"`
 	DiskBytes          uint64              `json:"diskBytes"`
 	Destinations       []string            `json:"destinations"`
+	Automatic          bool                `json:"automatic,omitempty"`
 }
 
 type HAProtection struct {
@@ -88,7 +89,7 @@ func (policy HAProtection) matches(other HAProtection) bool {
 		return a == b
 	}
 	return a.Source == b.Source && a.DefinitionRevision == b.DefinitionRevision && a.Volume == b.Volume &&
-		a.DiskBytes == b.DiskBytes && slices.Equal(a.Destinations, b.Destinations)
+		a.DiskBytes == b.DiskBytes && a.Automatic == b.Automatic && slices.Equal(a.Destinations, b.Destinations)
 }
 
 func haProtectionKey(vm VM) string { return haProtectionPrefix + vm.ClusterID + "/" + vm.ID }

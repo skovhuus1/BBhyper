@@ -70,6 +70,9 @@ test "$(systemctl is-enabled bbh-quorum.service || true)" = disabled
 test "$(systemctl is-enabled bbh-ha-activation.timer || true)" = disabled
 test -f /etc/systemd/system/bbh-ha-activation.service
 ! systemctl is-active --quiet bbh-ha-activation.timer
+test "$(systemctl is-enabled bbh-ha-failover.timer || true)" = disabled
+test -f /etc/systemd/system/bbh-ha-failover.service
+! systemctl is-active --quiet bbh-ha-failover.timer
 if systemctl is-active --quiet etcd.service || systemctl is-active --quiet bbh-quorum.service; then
     echo 'An unconfigured appliance started an etcd service.' >&2
     exit 1

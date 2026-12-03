@@ -76,6 +76,11 @@ func TestNativeHAFencingGate(t *testing.T) {
 		t.Fatalf("source with an active lease was eligible: %v", err)
 	}
 	revoke(sourceLease)
+	unapproved := moves[0]
+	unapproved.HAPlacement, unapproved.HAAutomatic = true, true
+	if err := store.reserveHAHandoff(ctx, unapproved); !errors.Is(err, ErrHAProtectionConflict) {
+		t.Fatalf("quorum admitted automatic fencing without policy consent: %v", err)
+	}
 	stale := moves[0]
 	stale.HAApproval = fixtureID(151)
 	if err := store.reserveHAHandoff(ctx, stale); !errors.Is(err, ErrHAProtectionConflict) {

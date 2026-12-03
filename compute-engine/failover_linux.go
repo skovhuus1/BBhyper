@@ -131,11 +131,11 @@ func RecoverApprovedVM(ctx context.Context, input HAFailoverRecovery) (FailoverA
 		return FailoverActivationResult{}, err
 	}
 	plan := policy.Plan
-	if policy.OperationID != input.ApprovalID || plan == nil || !slices.Contains(plan.Destinations, node.NodeID) {
+	if policy.OperationID != input.ApprovalID || plan == nil || (input.automatic && !plan.Automatic) || !slices.Contains(plan.Destinations, node.NodeID) {
 		return FailoverActivationResult{}, cluster.ErrHAProtectionConflict
 	}
 	move := cluster.Handoff{ID: input.HandoffID, Previous: plan.Source, Destination: node,
-		HAApproval: input.ApprovalID, HAPlacement: input.RequirePlacement}
+		HAApproval: input.ApprovalID, HAPlacement: input.RequirePlacement, HAAutomatic: input.automatic}
 	err = WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
 		staged, err := checkHAStaging(ctx, policy, move)
 		if err != nil {
@@ -250,10 +250,17 @@ func ResumeHAActivations(ctx context.Context) ([]FailoverActivationResult, error
 	if err != nil {
 		return nil, err
 	}
+	return resumeHAActivations(ctx, node, snapshot.PendingActivations, false)
+}
+
+func resumeHAActivations(ctx context.Context, node cluster.NodeBoot, pending []cluster.HAPendingActivation,
+	automaticOnly bool,
+) ([]FailoverActivationResult, error) {
 	results := make([]FailoverActivationResult, 0)
 	var failures []error
-	for _, activation := range snapshot.PendingActivations {
-		if !activation.DestinationPresent || activation.Handoff.Destination != node {
+	for _, activation := range pending {
+		if !activation.DestinationPresent || activation.Handoff.Destination != node ||
+			(automaticOnly && !activation.Handoff.HAAutomatic) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {

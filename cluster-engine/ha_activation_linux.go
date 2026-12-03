@@ -12,7 +12,12 @@ import (
 	"virtualization-platform/host-os"
 )
 
-const haActivationTimer = "bbh-ha-activation.timer"
+const (
+	haActivationService = "bbh-ha-activation.service"
+	haActivationTimer   = "bbh-ha-activation.timer"
+	haFailoverService   = "bbh-ha-failover.service"
+	haFailoverTimer     = "bbh-ha-failover.timer"
+)
 
 // EnableHostHAActivation installs the signed host units. It requires a working
 // local quorum connection with access to the HA recovery state.
@@ -20,6 +25,17 @@ func EnableHostHAActivation(ctx context.Context, nodeID string) error {
 	if _, err := ObserveLocalHAOutages(ctx, nodeID); err != nil {
 		return err
 	}
+	return enableHATimer(ctx, haActivationService, hostos.HAActivationService, haActivationTimer, hostos.HAActivationTimer)
+}
+
+func EnableHostHAFailover(ctx context.Context, nodeID string) error {
+	if _, err := ObserveLocalHAOutages(ctx, nodeID); err != nil {
+		return err
+	}
+	return enableHATimer(ctx, haFailoverService, hostos.HAFailoverService, haFailoverTimer, hostos.HAFailoverTimer)
+}
+
+func enableHATimer(ctx context.Context, service string, serviceFile []byte, timer string, timerFile []byte) error {
 	const directory = "/etc/systemd/system"
 	parent, err := openEnrollmentParent(directory)
 	if err != nil {
@@ -30,8 +46,8 @@ func EnableHostHAActivation(ctx context.Context, nodeID string) error {
 		name string
 		data []byte
 	}{
-		{"bbh-ha-activation.service", hostos.HAActivationService},
-		{haActivationTimer, hostos.HAActivationTimer},
+		{service, serviceFile},
+		{timer, timerFile},
 	} {
 		if err := publishQuorumFile(parent, directory, unit.name, unit.data, 0644); err != nil {
 			return err
@@ -39,9 +55,9 @@ func EnableHostHAActivation(ctx context.Context, nodeID string) error {
 	}
 	activate, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", haActivationTimer}} {
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", timer}} {
 		if output, err := exec.CommandContext(activate, "/usr/bin/systemctl", args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("activate the HA VM retry timer: %w: %s", err, output)
+			return fmt.Errorf("activate %s: %w: %s", timer, err, output)
 		}
 	}
 	return nil

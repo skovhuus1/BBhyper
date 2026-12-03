@@ -14,6 +14,12 @@ func ReportLocalHAReadiness(context.Context, cluster.VM) (cluster.HAReadiness, e
 
 func EnableLocalHAActivation(context.Context) error { return ErrVMOwnership }
 
+func EnableLocalHAFailover(context.Context) error { return ErrVMOwnership }
+
+func RunHAFailover(context.Context) ([]FailoverActivationResult, error) {
+	return nil, ErrVMOwnership
+}
+
 func ResumeHAActivations(context.Context) ([]FailoverActivationResult, error) {
 	return nil, ErrVMOwnership
 }

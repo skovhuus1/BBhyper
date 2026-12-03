@@ -13,7 +13,7 @@ import (
 
 func runClusterHA(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|report-readiness|placement|recover|enable-activation|resume-activations>")
+		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|report-readiness|placement|recover|enable-activation|resume-activations|enable-failover|run-failover>")
 	}
 	var result any
 	var err error
@@ -33,6 +33,11 @@ func runClusterHA(ctx context.Context, args []string) error {
 		result = err == nil
 	case len(args) == 1 && args[0] == "resume-activations":
 		result, err = compute.ResumeHAActivations(ctx)
+	case len(args) == 1 && args[0] == "enable-failover":
+		err = compute.EnableLocalHAFailover(ctx)
+		result = err == nil
+	case len(args) == 1 && args[0] == "run-failover":
+		result, err = compute.RunHAFailover(ctx)
 	case len(args) == 3 && args[0] == "report-readiness":
 		result, err = compute.ReportLocalHAReadiness(ctx, cluster.VM{ClusterID: args[1], ID: args[2]})
 	case len(args) == 3 && args[0] == "placement":
@@ -57,7 +62,10 @@ func changeHAProtection(ctx context.Context, args []string) (cluster.HAProtectio
 	flags.StringVar(&request.OperationID, "operation", "", "Persistent operation UUID")
 	flags.Uint64Var(&request.ExpectedGeneration, "expect-generation", 0, "Current protection generation, or 0 for an unregistered VM")
 	var destinations []string
+	var automatic bool
 	if mode == "protect" {
+		flags.BoolVar(&automatic, "authorize-automatic-fencing", false,
+			"Allow HA to power off the source host and interrupt its guests without manual intervention")
 		flags.Func("destination", "Approved destination node UUID, repeat in preference order", func(value string) error {
 			destinations = append(destinations, value)
 			return nil
@@ -81,6 +89,7 @@ func changeHAProtection(ctx context.Context, args []string) (cluster.HAProtectio
 		if err != nil {
 			return cluster.HAProtection{}, err
 		}
+		plan.Automatic = automatic
 		request.VM, request.Plan = plan.Source.VM, &plan
 	}
 	return compute.ChangeLocalHAProtection(ctx, request)

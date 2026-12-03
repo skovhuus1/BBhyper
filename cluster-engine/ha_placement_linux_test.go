@@ -3,6 +3,7 @@
 package cluster
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -56,7 +57,7 @@ func TestNativeHAPlacement(t *testing.T) {
 	publish(fallback)
 	claim, err := store.Bootstrap(ctx, vm, source)
 	check(err)
-	plan := HAPlan{Source: claim, Destinations: []string{preferred.NodeID, fallback.NodeID},
+	plan := HAPlan{Source: claim, Automatic: true, Destinations: []string{preferred.NodeID, fallback.NodeID},
 		DefinitionRevision: strings.Repeat("a", 64),
 		Volume:             storage.VMVolumeRef{PoolGUID: "100", VolumeGUID: "200"}, DiskBytes: 1 << 30}
 	policy, err := store.changeHAProtection(ctx, HAProtectionChange{
@@ -68,7 +69,7 @@ func TestNativeHAPlacement(t *testing.T) {
 	}
 	expect := func(want NodeBoot) []clientv3.Cmp {
 		t.Helper()
-		placement, checks, err := store.chooseHAPlacement(ctx, vm)
+		placement, checks, err := store.chooseHAPlacement(ctx, vm, false)
 		check(err)
 		var chosen NodeBoot
 		if placement.Destination != nil {
@@ -109,7 +110,7 @@ func TestNativeHAPlacement(t *testing.T) {
 
 	restarted := preferred
 	restarted.BootID = fixtureID(240)
-	publish(restarted)
+	restartedLease := publish(restarted)
 	expect(fallback)
 	revoke(fallbackLease)
 	expect(NodeBoot{})
@@ -119,6 +120,7 @@ func TestNativeHAPlacement(t *testing.T) {
 	check(store.recordHAReadiness(ctx, report(restarted), preferredLease))
 	expect(restarted)
 	move.Destination = restarted
+	move.HAAutomatic = true
 	check(store.reserveHAHandoff(ctx, move))
 	_, err = store.compareFreshHAReadiness(ctx, move)
 	check(err)
@@ -130,5 +132,43 @@ func TestNativeHAPlacement(t *testing.T) {
 	check(err)
 	if final.Pending == nil || *final.Pending != move || final.Claim != claim || final.Fenced != nil {
 		t.Fatalf("placement granted write ownership without fencing: %+v", final)
+	}
+
+	alternate := move
+	alternate.Destination = fallback
+	freshFallback := reportLease()
+	if err := store.recordHAReadiness(ctx, report(fallback), freshFallback); !errors.Is(err, ErrHAReadinessUnconfirmed) {
+		t.Fatalf("a fallback could replace a reservation on a live host: %v", err)
+	}
+	revoke(restartedLease)
+	check(store.recordHAReadiness(ctx, report(fallback), freshFallback))
+	placement, _, err := store.chooseHAPlacement(ctx, vm, true)
+	check(err)
+	if placement.Destination == nil || *placement.Destination != fallback {
+		t.Fatalf("no automatic fallback after pending holder disappeared: %+v", placement)
+	}
+	wrong := alternate
+	wrong.ID = fixtureID(241)
+	if err := store.reserveHAHandoff(ctx, wrong); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("a fallback with a different operation id replaced the reservation: %v", err)
+	}
+	returned := publish(restarted)
+	if err := store.reserveHAHandoff(ctx, alternate); !errors.Is(err, ErrHAPlacementChanged) {
+		t.Fatalf("a returned holder was displaced: %v", err)
+	}
+	revoke(returned)
+	check(store.reserveHAHandoff(ctx, alternate))
+	calls := 0
+	fencer := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
+		calls++
+		return FenceProof{Handoff: move, Evidence: "disposable source isolated"}, nil
+	})
+	if _, err := store.Transfer(ctx, move, fencer); !errors.Is(err, ErrOwnershipConflict) || calls != 0 {
+		t.Fatalf("the replaced holder could still fence or take ownership: %v, calls=%d", err, calls)
+	}
+	recovered, err := store.Transfer(ctx, alternate, fencer)
+	check(err)
+	if recovered != alternate.nextClaim() || calls != 1 {
+		t.Fatalf("the fallback did not receive the single fenced write claim: %+v, calls=%d", recovered, calls)
 	}
 }

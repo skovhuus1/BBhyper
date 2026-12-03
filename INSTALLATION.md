@@ -764,6 +764,23 @@ Destinationen kontrollerer volumenets identitet, størrelse og skrivebeskyttelse
 Aktivér automatiske genforsøg på destinationsværten med `bbhyper-compute cluster-ha enable-activation`. Timeren bruger værtens quorumidentitet og læser de aktive politikker, hvor værten er godkendt som destination. Den kan genoptage VM-opstart fra samme boot efter bekræftet ejerskifte. Kør `bbhyper-compute cluster-ha resume-activations` for at gennemføre et check med det samme. Når QEMU har meldt VM’en kørende, gemmer quorum startbekræftelsen. Senere genforsøg respekterer en bevidst nedlukning.
 
 
+## Aktivér automatisk HA-failover
+
+Konfigurér heartbeat og adgang til parathedsmeldinger på de godkendte destinationsværter. Klargør den oprindelige VM-definition, den forventede OpenZFS-disk og den betroede Redfish-konfiguration for kilden på hver destination. Registrér eller opdatér VM’ens politik med et separat operations-id og den aktuelle politikgeneration.
+
+```sh
+bbhyper-compute cluster-ha protect --operation "$APPROVAL_UUID" \
+  --expect-generation "$CURRENT_GENERATION" --destination "$DESTINATION_UUID" \
+  --authorize-automatic-fencing < /root/trusted-vm-definition.json
+bbhyper-compute cluster-ha enable-failover
+```
+
+Kør `enable-failover` på hver godkendt destination, hvor arbejdsprocessen skal køre. Godkendelsen omfatter tvungen slukning af kildeværten og kan afbryde alle dens gæster. Timeren bruger de lokale quorum- og Redfish-forbindelser. Managementserveren kan være offline.
+
+Ved et registreret udfald kontrollerer værterne parathed, og quorum reserverer den valgte destination. Hvis den reserverede vært forsvinder før ejerskiftet, kan en anden valideret destination få reservationen ved en ny quorumafgørelse. Redfish bekræfter altid isoleringen, før ejerskabet skifter. Destinationen starter VM’en gennem dens lokale systemd-tjeneste og gemmer opstartsbekræftelsen i quorum.
+
+Kør `bbhyper-compute cluster-ha run-failover` for at gennemføre én arbejdsgang med det samme. Hændelser fra timeren kan ses med `journalctl -u bbh-ha-failover.service`. Brug den nye ejers konfiguration ved en senere godkendelse af en ny HA-politik for samme VM.
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

@@ -31,11 +31,14 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_ZFS_FAILOVER") != "1" {
 		t.Skip("requires a disposable systemd host with etcd, BBHyper, OpenZFS and QEMU")
 	}
-	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, false) })
-	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, true) })
+	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, "manual") })
+	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, "approved") })
+	t.Run("automatic HA recovery", func(t *testing.T) { testNativeVMFailover(t, "automatic") })
 }
 
-func testNativeVMFailover(t *testing.T, ha bool) {
+func testNativeVMFailover(t *testing.T, mode string) {
+	ha := mode != "manual"
+	automatic := mode == "automatic"
 	etcd, compute := os.Getenv("BBHYPER_TEST_ETCD_BINARY"), os.Getenv("BBHYPER_TEST_CLUSTER_COMPUTE")
 	if os.Geteuid() != 0 || !filepath.IsAbs(etcd) || !filepath.IsAbs(compute) {
 		t.Fatal("failover test requires root and absolute paths to etcd and BBHyper Compute")
@@ -164,139 +167,154 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 		defer client.Close()
 		sourceLease, posts := prepareNativeHARecovery(t, ctx, store, client, nodeCert, handoff, before, volume.Ref,
 			func(fence context.Context) error {
+				if automatic {
+					return nil
+				}
 				out, err := exec.CommandContext(fence, "zfs", "set", "readonly=on", volume.Dataset).CombinedOutput()
 				if err != nil {
 					return fmt.Errorf("make the fixture disk read-only during fencing: %w: %s", err, out)
 				}
 				return nil
 			})
-		activateArgs = []string{"cluster-ha", "recover", "--cluster", vm.ClusterID, "--vm", vm.ID,
-			"--approval", handoff.HAApproval, "--handoff", handoff.ID, "--confirm-power-off"}
-		out, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
-		if err == nil || !strings.Contains(string(out), ErrHAHandoffBlocked.Error()) || posts.Load() != 0 || revision() != before {
-			t.Fatalf("healthy source reached HA fencing or changed the definition: %v\n%s", err, out)
-		}
-		if _, err := client.Revoke(ctx, sourceLease); err != nil {
-			t.Fatal(err)
-		}
-		run("zfs", "set", "readonly=on", volume.Dataset)
-		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "verify OpenZFS volume before fencing") || posts.Load() != 0 || revision() != before {
-			t.Fatalf("HA accepted an already read-only volume before fencing: %v\n%s", err, out)
-		}
-		untouched, err := store.Observe(ctx, vm)
-		if err != nil || untouched.Claim != previous || untouched.Pending != nil || untouched.Fenced != nil {
-			t.Fatalf("unusable storage changed ownership: %+v, %v", untouched, err)
-		}
-
-		readinessArgs := []string{"cluster-ha", "report-readiness", vm.ClusterID, vm.ID}
-		out, err = exec.CommandContext(ctx, compute, readinessArgs...).CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "verify OpenZFS volume before fencing") {
-			t.Fatalf("a read-only staged VM reported readiness: %v %s", err, out)
-		}
-		run("zfs", "set", "readonly=off", volume.Dataset)
-		handoff.HAPlacement = true
-		activateArgs = append(activateArgs, "--require-placement")
-		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
-		if err == nil || !strings.Contains(string(out), ErrHAPlacementChanged.Error()) || posts.Load() != 0 {
-			t.Fatalf("a host without readiness could request fencing: %v %s", err, out)
-		}
-		run(compute, readinessArgs...)
-		var placement HAPlacement
-		if err := json.Unmarshal(run(compute, "cluster-ha", "placement", vm.ClusterID, vm.ID), &placement); err != nil ||
-			placement.Destination == nil || *placement.Destination != handoff.Destination || placement.ApprovalID != handoff.HAApproval {
-			t.Fatalf("the placement command did not select the validated boot: %+v, %v", placement, err)
-		}
-		old := handoff
-		old.Destination.BootID = fixtureID(79)
-		destinationKey := hostPresenceKey(vm.ClusterID, handoff.Destination.NodeID)
-		_, err = client.Put(ctx, destinationKey, string(quorumFixtureJSON(t, old.Destination)), clientv3.WithIgnoreLease())
-		if err != nil {
-			t.Fatal(err)
-		}
-		lease, err := client.Grant(ctx, 30)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := store.recordHAReadiness(ctx, HAReadiness{VM: vm, Destination: old.Destination,
-			ApprovalID: old.HAApproval, DefinitionRevision: before}, lease.ID); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.reserveHAHandoff(ctx, old); err != nil {
-			t.Fatal(err)
-		}
-		_, err = client.Put(ctx, destinationKey, string(quorumFixtureJSON(t, handoff.Destination)), clientv3.WithIgnoreLease())
-		if err != nil {
-			t.Fatal(err)
-		}
-		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
-		if err == nil || !strings.Contains(string(out), ErrHAReadinessUnconfirmed.Error()) || posts.Load() != 0 {
-			t.Fatalf("the reserved host's outdated readiness reached Redfish: %v %s", err, out)
-		}
-		var ready HAReadiness
-		if err := json.Unmarshal(run(compute, readinessArgs...), &ready); err != nil ||
-			ready.Destination != handoff.Destination || ready.VM != vm || ready.DefinitionRevision != before {
-			t.Fatalf("the current boot could not report validated readiness: %+v, %v", ready, err)
-		}
-		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "requires the original verified writable OpenZFS volume") ||
-			posts.Load() != 1 || revision() != before {
-			t.Fatalf("HA accepted a read-only volume or skipped confirmed fencing: %v\n%s", err, out)
-		}
-		current, err := store.Observe(ctx, vm)
-		if err != nil || !current.completed(handoff) || current.HAStartConfirmed {
-			t.Fatalf("the fenced recovery did not remain pending startup: %+v, %v", current, err)
-		}
-		claim = current.Claim
-		reject("does not match the recorded source revision", strings.Repeat("0", 64))
-		run("zfs", "set", "readonly=off", volume.Dataset)
-		activationService := strings.TrimSuffix(haActivationTimer, ".timer") + ".service"
-		for _, name := range []string{haActivationTimer, activationService} {
-			path := filepath.Join("/etc/systemd/system", name)
-			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("HA activation fixture requires an unused unit path %s: %v", path, err)
+		if automatic {
+			installNativeHATimerFixture(t, haFailoverTimer, haFailoverService)
+			run(compute, "cluster-ha", "enable-failover")
+			run("systemctl", "is-active", "--quiet", haFailoverTimer)
+			if _, err := client.Revoke(ctx, sourceLease); err != nil {
+				t.Fatal(err)
 			}
-			t.Cleanup(func() {
-				if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("remove disposable HA activation unit: %v", err)
-				}
-			})
-		}
-		t.Cleanup(func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			if output, err := exec.CommandContext(cleanup, "systemctl", "disable", "--now", haActivationTimer).CombinedOutput(); err != nil {
-				t.Errorf("disable disposable HA timer: %v: %s", err, output)
+			if out := strings.TrimSpace(string(run(compute, "cluster-ha", "run-failover"))); out != "[]" || posts.Load() != 0 {
+				t.Fatalf("the automatic worker used a policy without consent: %q, posts=%d", out, posts.Load())
 			}
-			if output, err := exec.CommandContext(cleanup, "systemctl", "stop", activationService).CombinedOutput(); err != nil {
-				t.Errorf("stop disposable HA worker: %v: %s", err, output)
-			}
-		})
-		run(compute, "cluster-ha", "enable-activation")
-		run("systemctl", "is-active", "--quiet", haActivationTimer)
-		deadline := time.Now().Add(20 * time.Second)
-		for {
-			current, err = store.Observe(ctx, vm)
+			renewed, err := client.Grant(ctx, 90)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if current.HAStartConfirmed {
-				break
+			_, err = client.Put(ctx, hostPresenceKey(vm.ClusterID, source.NodeID),
+				string(quorumFixtureJSON(t, source)), clientv3.WithLease(renewed.ID))
+			if err != nil {
+				t.Fatal(err)
 			}
-			if time.Now().After(deadline) {
-				journal, _ := exec.CommandContext(ctx, "journalctl", "--no-pager", "-n", "25", "-u", activationService).CombinedOutput()
-				t.Fatalf("the host worker did not confirm the VM start: %s", journal)
+			handoff.HAApproval = fixtureID(82)
+			_, err = store.changeHAProtection(ctx, HAProtectionChange{
+				VM: vm, OperationID: handoff.HAApproval, ExpectedGeneration: 1,
+				Plan: &HAPlan{Source: previous, DefinitionRevision: before, Volume: volume.Ref,
+					DiskBytes: 1 << 30, Destinations: []string{destination.NodeID}, Automatic: true},
+			})
+			if err != nil {
+				t.Fatal(err)
 			}
-			time.Sleep(100 * time.Millisecond)
+			if out := strings.TrimSpace(string(run(compute, "cluster-ha", "run-failover"))); out != "[]" || posts.Load() != 0 {
+				t.Fatalf("a live source reached automated failover: %q, posts=%d", out, posts.Load())
+			}
+			if _, err := client.Revoke(ctx, renewed.ID); err != nil {
+				t.Fatal(err)
+			}
+			current := waitForNativeHAStart(t, ctx, store, vm, haFailoverService)
+			if current.Fenced == nil || current.Fenced.Handoff.HAApproval != handoff.HAApproval ||
+				current.Fenced.Handoff.Destination != destination || !current.Fenced.Handoff.HAAutomatic || posts.Load() != 1 {
+				t.Fatalf("automatic failover did not transfer to the approved writer: %+v, posts=%d", current, posts.Load())
+			}
+			claim = current.Claim
+			t.Cleanup(func() {
+				if posts.Load() != 1 {
+					t.Errorf("automatic failover requested fencing twice: %d", posts.Load())
+				}
+			})
+		} else {
+			activateArgs = []string{"cluster-ha", "recover", "--cluster", vm.ClusterID, "--vm", vm.ID,
+				"--approval", handoff.HAApproval, "--handoff", handoff.ID, "--confirm-power-off"}
+			out, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), ErrHAHandoffBlocked.Error()) || posts.Load() != 0 || revision() != before {
+				t.Fatalf("healthy source reached HA fencing or changed the definition: %v\n%s", err, out)
+			}
+			if _, err := client.Revoke(ctx, sourceLease); err != nil {
+				t.Fatal(err)
+			}
+			run("zfs", "set", "readonly=on", volume.Dataset)
+			out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "verify OpenZFS volume before fencing") || posts.Load() != 0 || revision() != before {
+				t.Fatalf("HA accepted an already read-only volume before fencing: %v\n%s", err, out)
+			}
+			untouched, err := store.Observe(ctx, vm)
+			if err != nil || untouched.Claim != previous || untouched.Pending != nil || untouched.Fenced != nil {
+				t.Fatalf("unusable storage changed ownership: %+v, %v", untouched, err)
+			}
+
+			readinessArgs := []string{"cluster-ha", "report-readiness", vm.ClusterID, vm.ID}
+			out, err = exec.CommandContext(ctx, compute, readinessArgs...).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "verify OpenZFS volume before fencing") {
+				t.Fatalf("a read-only staged VM reported readiness: %v %s", err, out)
+			}
+			run("zfs", "set", "readonly=off", volume.Dataset)
+			handoff.HAPlacement = true
+			activateArgs = append(activateArgs, "--require-placement")
+			out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), ErrHAPlacementChanged.Error()) || posts.Load() != 0 {
+				t.Fatalf("a host without readiness could request fencing: %v %s", err, out)
+			}
+			run(compute, readinessArgs...)
+			var placement HAPlacement
+			if err := json.Unmarshal(run(compute, "cluster-ha", "placement", vm.ClusterID, vm.ID), &placement); err != nil ||
+				placement.Destination == nil || *placement.Destination != handoff.Destination || placement.ApprovalID != handoff.HAApproval {
+				t.Fatalf("the placement command did not select the validated boot: %+v, %v", placement, err)
+			}
+			old := handoff
+			old.Destination.BootID = fixtureID(79)
+			destinationKey := hostPresenceKey(vm.ClusterID, handoff.Destination.NodeID)
+			_, err = client.Put(ctx, destinationKey, string(quorumFixtureJSON(t, old.Destination)), clientv3.WithIgnoreLease())
+			if err != nil {
+				t.Fatal(err)
+			}
+			lease, err := client.Grant(ctx, 30)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.recordHAReadiness(ctx, HAReadiness{VM: vm, Destination: old.Destination,
+				ApprovalID: old.HAApproval, DefinitionRevision: before}, lease.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.reserveHAHandoff(ctx, old); err != nil {
+				t.Fatal(err)
+			}
+			_, err = client.Put(ctx, destinationKey, string(quorumFixtureJSON(t, handoff.Destination)), clientv3.WithIgnoreLease())
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), ErrHAReadinessUnconfirmed.Error()) || posts.Load() != 0 {
+				t.Fatalf("the reserved host's outdated readiness reached Redfish: %v %s", err, out)
+			}
+			var ready HAReadiness
+			if err := json.Unmarshal(run(compute, readinessArgs...), &ready); err != nil ||
+				ready.Destination != handoff.Destination || ready.VM != vm || ready.DefinitionRevision != before {
+				t.Fatalf("the current boot could not report validated readiness: %+v, %v", ready, err)
+			}
+			out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "requires the original verified writable OpenZFS volume") ||
+				posts.Load() != 1 || revision() != before {
+				t.Fatalf("HA accepted a read-only volume or skipped confirmed fencing: %v\n%s", err, out)
+			}
+			current, err := store.Observe(ctx, vm)
+			if err != nil || !current.completed(handoff) || current.HAStartConfirmed {
+				t.Fatalf("the fenced recovery did not remain pending startup: %+v, %v", current, err)
+			}
+			claim = current.Claim
+			reject("does not match the recorded source revision", strings.Repeat("0", 64))
+			run("zfs", "set", "readonly=off", volume.Dataset)
+			installNativeHATimerFixture(t, haActivationTimer, haActivationService)
+			run(compute, "cluster-ha", "enable-activation")
+			run("systemctl", "is-active", "--quiet", haActivationTimer)
+			current = waitForNativeHAStart(t, ctx, store, vm, haActivationService)
+			if current.Claim != claim || posts.Load() != 1 {
+				t.Fatalf("host worker changed the fenced claim or requested a second fence: %+v, posts=%d", current, posts.Load())
+			}
+			t.Cleanup(func() {
+				if posts.Load() != 1 {
+					t.Errorf("retry sent another physical fencing request: %d", posts.Load())
+				}
+			})
 		}
-		if current.Claim != claim || posts.Load() != 1 {
-			t.Fatalf("host worker changed the fenced claim or requested a second fence: %+v, posts=%d", current, posts.Load())
-		}
-		t.Cleanup(func() {
-			if posts.Load() != 1 {
-				t.Errorf("retry sent another physical fencing request: %d", posts.Load())
-			}
-		})
 	} else {
 		_, err = store.Transfer(ctx, handoff, testFencer(func(context.Context, Handoff) (FenceProof, error) {
 			return FenceProof{}, errors.New("fixture source still active")
@@ -329,9 +347,17 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 			t.Fatalf("unexpected failover result %+v: %v", result, err)
 		}
 	}
-	activate("running")
+	if !automatic {
+		activate("running")
+	}
 	pid := string(run("systemctl", "show", "-p", "MainPID", "--value", unit))
-	activate("running")
+	if automatic {
+		if out := strings.TrimSpace(string(run(compute, "cluster-ha", "run-failover"))); out != "[]" {
+			t.Fatalf("automatic worker repeated a completed failover: %q", out)
+		}
+	} else {
+		activate("running")
+	}
 	if replay := string(run("systemctl", "show", "-p", "MainPID", "--value", unit)); pid == "0\n" || pid != replay {
 		t.Fatalf("retry restarted or failed to start the VM: %s -> %s", pid, replay)
 	}
@@ -358,13 +384,62 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 	}
 	if ha {
 		run("systemctl", "stop", unit)
-		activate("stopped")
-		if out := strings.TrimSpace(string(run(compute, "cluster-ha", "resume-activations"))); out != "[]" {
+		command := "resume-activations"
+		if automatic {
+			command = "run-failover"
+		} else {
+			activate("stopped")
+		}
+		if out := strings.TrimSpace(string(run(compute, "cluster-ha", command))); out != "[]" {
 			t.Fatalf("a stopped guest was still eligible for automated activation: %s", out)
 		}
 		if actual := string(run("systemctl", "show", "-p", "MainPID", "--value", unit)); actual != "0\n" {
 			t.Fatalf("retry restarted a deliberately stopped HA guest: %s", actual)
 		}
+	}
+}
+
+func installNativeHATimerFixture(t *testing.T, timer, service string) {
+	t.Helper()
+	for _, name := range []string{timer, service} {
+		path := filepath.Join("/etc/systemd/system", name)
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("HA activation fixture requires an unused unit path %s: %v", path, err)
+		}
+		t.Cleanup(func() {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("remove disposable HA unit: %v", err)
+			}
+		})
+	}
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if output, err := exec.CommandContext(cleanup, "systemctl", "disable", "--now", timer).CombinedOutput(); err != nil {
+			t.Errorf("disable disposable HA timer: %v: %s", err, output)
+		}
+		if output, err := exec.CommandContext(cleanup, "systemctl", "stop", service).CombinedOutput(); err != nil {
+			t.Errorf("stop disposable HA worker: %v: %s", err, output)
+		}
+	})
+}
+
+func waitForNativeHAStart(t *testing.T, ctx context.Context, store *OwnershipStore, vm VM, service string) Ownership {
+	t.Helper()
+	deadline := time.Now().Add(25 * time.Second)
+	for {
+		current, err := store.Observe(ctx, vm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.HAStartConfirmed {
+			return current
+		}
+		if time.Now().After(deadline) {
+			journal, _ := exec.CommandContext(ctx, "journalctl", "--no-pager", "-n", "25", "-u", service).CombinedOutput()
+			t.Fatalf("the host worker did not confirm the VM start: %s", journal)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 

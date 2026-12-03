@@ -28,6 +28,7 @@ export interface ZFSPool {
 export interface ZFSDatasetInventory {
   pool: string;
   poolGuid: string;
+  compressionOptions?: string[];
   datasets: {
     name: string;
     guid: string;
@@ -90,7 +91,7 @@ export interface Host {
     containerManagement?: boolean;
     containerTemplates?: string[];
     storage: RuntimeCapability;
-    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean };
+    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean; datasetChanges?: boolean };
   };
   status: string;
   lastContact: string | null;
@@ -736,7 +737,18 @@ export interface BackupCopyJob extends JobBase {
   result?: { storedBytes: number; copiedAt: string; files: number; reused?: boolean };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob;
+export type ZFSChange = { poolGuid: string; datasetGuid: string; dataset: string } & (
+  { action: "compression"; compression: string; previousCompression: string } |
+  { action: "snapshot"; snapshot: string }
+);
+
+export interface ZFSChangeJob extends JobBase {
+  kind: "storage.zfs.dataset.change";
+  request: ZFSChange;
+  result?: { datasetGuid: string; compression?: string; snapshot?: string; snapshotGuid?: string };
+}
+
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

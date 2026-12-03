@@ -152,6 +152,14 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_zfs_pool": return t("Vælg en gyldig vært og OpenZFS-pulje.", "Select a valid host and OpenZFS pool.");
     case "zfs_datasets_unavailable": return t("OpenZFS-datasættene kunne ikke aflæses.", "OpenZFS datasets could not be read.");
     case "zfs_datasets_unsupported": return t("Værtsagenten understøtter endnu ikke ZFS-datasæt.", "The host agent does not support ZFS datasets yet.");
+    case "invalid_zfs_change": return t("Kontrollér datasættets navn og de valgte indstillinger.", "Check the dataset name and the selected settings.");
+    case "zfs_dataset_changed": return t("Datasættets identitet eller komprimering er ændret. Opdatér lagerinventaret.", "The dataset identity or compression has changed. Refresh the storage inventory.");
+    case "zfs_change_unsupported": return t("Værten eller puljen understøtter ikke denne ZFS-handling.", "This ZFS action is unavailable on the host or pool.");
+    case "zfs_snapshot_exists": return t("Et snapshot har allerede det navn på datasættet.", "A snapshot already uses that name on the dataset.");
+    case "zfs_change_busy": return t("Datasættet har allerede en aktiv ændring. Tjek Opgaver.", "The dataset already has an active change. Check Jobs.");
+    case "zfs_change_conflict": return t("Opgavens id er allerede i brug.", "The job ID is already in use.");
+    case "zfs_change_unconfirmed": return t("Ændringen kunne ikke bekræftes. Genoptag den samme opgave under Opgaver.", "The change could not be confirmed. Resume the same job from Jobs.");
+    case "zfs_change_resume_unavailable": return t("ZFS-opgaven afventer ikke genoptagelse.", "The ZFS job is not awaiting recovery.");
     case "vm_disk_resize_conflict": return t("Opgave-id’et er allerede knyttet til en anden størrelse.", "The job ID is already bound to another capacity.");
     case "vm_disk_resize_unknown": return t("Størrelsen kunne ikke bekræftes. Genoptag den samme opgave.", "The capacity could not be verified. Resume the same job.");
     case "vm_disk_resize_not_found": return t("Diskudvidelsen blev ikke fundet.", "The disk resize job was not found.");

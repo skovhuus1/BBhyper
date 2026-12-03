@@ -657,7 +657,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Skrivebeskyttet inventar for puljer, datasæt, komprimering og snapshots er tilgængeligt. Oprettelse, ændring af komprimering og scrub med fejlinjektion afventer.",
+      "testStatus": "Puljer og datasæt kan aflæses. Ændringer af komprimering og oprettelse af snapshots har kø- og OpenZFS-prøver. Puljeoprettelse og scrub med fejlinjektion afventer.",
       "validationEvidence": [
         "CI 47009269024 aflæste et OpenZFS-spejl med to midlertidige filer og bekræftede puljens GUID, kapacitet og sundhedsskift fra ONLINE til DEGRADED og tilbage.",
         "Agentens mTLS-prøve bevarede puljens GUID og kapacitet og afprøvede en gyldig ældre agentbesked uden ZFS-felt.",

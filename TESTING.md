@@ -117,6 +117,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - Chrome kontrollerede den dansk- og engelsksprogede lagervisning med isolerede API-data for seks værter. Prøven omfattede værtsfilter, GUID, kapacitet, puljefejl, forældet status og menupunktet for en rolle uden inventaradgang.
 - OpenZFS-prøven med et filbaseret spejl bestod i [GitHub Actions](https://github.com/skovhuus1/BBhyper/actions/runs/47009269024/job/143922575444).
 - Datasætprøven opretter et komprimeret filsystem, en sparsom zvol og et snapshot i det midlertidige spejl. Den kontrollerer typen, komprimeringsværdien, volumenstørrelsen og bindingen til puljens GUID. Agentens mTLS-prøve kontrollerer adgang til den samme læseoperation.
+- Den samme OpenZFS-prøve ændrer komprimering til Zstandard, skriver komprimerbare data og kontrollerer det opnåede komprimeringsforhold. Den afviser et forkert datasæt-GUID og en forældet komprimeringsværdi, opretter et snapshot og læser de oprindelige bytes efter en ændring i filsystemet. En gentaget opgave får samme snapshot-GUID, og et eksisterende snapshot med et andet ejerskab genbruges ikke.
+- `TestZFSChangeQueue` bruger en disponibel PostgreSQL-database via `BBHYPER_TEST_VM_POWER_DB`. Den afprøver organisationsgrænser, genbrug af opgave-ID, samtidige ændringer, genoptagelse af en ubekræftet handling og lagring af resultat og revision.
 
 ## Verificeret på udviklingsgrenen
 

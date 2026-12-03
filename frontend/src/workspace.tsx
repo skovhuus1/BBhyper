@@ -122,6 +122,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canExportVM = user.permissions.includes("vms.export");
   const canResizeVMDisk = user.permissions.includes("vms.disk.resize");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
+  const canManageZFS = user.permissions.includes("storage.zfs.manage");
   const canDeleteVM = user.permissions.includes("vms.delete");
   const canDeleteDisk = user.permissions.includes("vms.delete.disk");
   const canManageContainers = user.permissions.includes("containers.manage");
@@ -554,7 +555,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
-          view === "storage" && canRead ? <Storage hosts={inventory.hosts} resources={inventory.resources} loaded={data !== null} language={language} t={t} /> :
+          view === "storage" && canRead ? <Storage hosts={inventory.hosts} resources={inventory.resources} loaded={data !== null}
+            language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks language={language} t={t} />
           </Suspense> :
@@ -584,7 +586,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
-            canSetVMDiskLimits={canSetVMDiskLimits} canManageContainers={canManageContainers}
+            canSetVMDiskLimits={canSetVMDiskLimits} canManageZFS={canManageZFS} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);

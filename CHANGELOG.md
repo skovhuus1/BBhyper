@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.96
+
+- **Datasæt** kan ændre komprimering og oprette snapshots for filsystemer og volumener i skrivbare OpenZFS-puljer. Opgaven viser resultatet og kan genoptages med samme identitet, hvis værten ikke kunne bekræfte ændringen.
+
 ## 0.1.0-dev.95
 
 - **Datasæt** under **Infrastruktur → Lager** viser filsystemer, volumener, snapshots, komprimering og pladsforbrug for en valgt OpenZFS-pulje.

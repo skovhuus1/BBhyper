@@ -21,8 +21,9 @@ function PoolStatus({ health, t }: { health?: string; t: Translate }) {
   </span>;
 }
 
-export default function Storage({ hosts, resources, loaded, language, t }: {
+export default function Storage({ hosts, resources, loaded, language, t, csrf, onQueued }: {
   hosts: Host[]; resources: Resource[]; loaded: boolean; language: Language; t: Translate;
+  csrf?: string; onQueued: (id: string) => void;
 }) {
   const [hostId, setHostId] = useState("");
   const [detail, setDetail] = useState<{ hostId: string; poolGUID: string }>();
@@ -102,7 +103,8 @@ export default function Storage({ hosts, resources, loaded, language, t }: {
           </table>
         </div>}
         {expandedPool?.guid && <ZFSDatasets key={host.id + "/" + expandedPool.guid} hostId={host.id}
-          poolGUID={expandedPool.guid} poolName={expandedPool.name} capacity={capacity} t={t} />}
+          poolGUID={expandedPool.guid} poolName={expandedPool.name} capacity={capacity} t={t}
+          csrf={zfs?.datasetChanges ? csrf : undefined} onQueued={onQueued} />}
         {current && (zfs?.state === "unsupported" ?
           <p className="empty">{t("OpenZFS er ikke tilgængelig på værten.", "OpenZFS is unavailable on this host.")}</p> :
           zfs?.state === "unavailable" ?

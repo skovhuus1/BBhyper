@@ -12,6 +12,8 @@ Driftsoversigten viser onlineværter, VM’er, containere, lager og registrerede
 
 Under **Infrastruktur → Lager** viser BBHyper det lokale ISO-lager og de ZFS-puljer, som OpenZFS har indlæst på hver vært. Værtsagenten læser puljernes GUID, sundhed og kapacitet gennem OpenZFS. Værten skal have en indlæst ZFS-driver og værktøjet `zpool`. Panelet viser tidspunktet for seneste kontakt og markerer sundhedsstatus som ukendt for ældre observationer. [ZFS-kravet](FEATURE-REGISTRY.md#021--zfs) [Test af ZFS-inventar](TESTING.md#test-af-zfs-inventar)
 
+Med `zfs` tilgængelig på værten åbner **Datasæt** puljens filsystemer, volumener og snapshots. Visningen viser komprimering og lagerforbrug og kan filtreres efter navn. Management beder den valgte vært om en aktuel aflæsning over mTLS og binder svaret til puljens GUID.
+
 Management har lokal administration, HTTPS, krypteret opbevaring af agentcredentials og organisationsbaseret adgangskontrol. Værtsagenten læser BBHyper-VM’er via QMP og opdager LXC og det lokale ISO-lager. Compute-motoren kan definere en VM, oprette dens QCOW2-disk og styre den gennem en lokal systemd-enhed. Udviklings-ISO'en er installeret offline på en tom QEMU-testdisk med KVM. På det installerede system er HTTPS, første login, lokal værtsregistrering og genstart af management verificeret. [Installationsguide](INSTALLATION.md) [Offline-installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46522396631)
 
 ISO-bygget kontrollerer ejer og rettigheder for rodmappen og de systemmapper, Redis og PostgreSQL bruger under opstart. Installationsprøven gentager kontrollen efter opstart på den nye disk. [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)

@@ -22,8 +22,9 @@ type ZFSPool struct {
 }
 
 type ZFSInventory struct {
-	State string    `json:"state"`
-	Pools []ZFSPool `json:"pools,omitempty"`
+	State    string    `json:"state"`
+	Datasets bool      `json:"datasets,omitempty"`
+	Pools    []ZFSPool `json:"pools,omitempty"`
 }
 
 var (
@@ -35,7 +36,7 @@ var (
 func (i ZFSInventory) Valid() bool {
 	switch i.State {
 	case "unsupported", "unavailable":
-		return len(i.Pools) == 0
+		return len(i.Pools) == 0 && !i.Datasets
 	case "available":
 	default:
 		return false
@@ -48,14 +49,18 @@ func (i ZFSInventory) Valid() bool {
 		}
 		names[p.Name] = true
 		if p.GUID != "" {
-			id, err := strconv.ParseUint(p.GUID, 10, 64)
-			if err != nil || id == 0 || p.GUID != strconv.FormatUint(id, 10) || ids[p.GUID] {
+			if !ValidZFSGUID(p.GUID) || ids[p.GUID] {
 				return false
 			}
 			ids[p.GUID] = true
 		}
 	}
 	return true
+}
+
+func ValidZFSGUID(value string) bool {
+	id, err := strconv.ParseUint(value, 10, 64)
+	return err == nil && id != 0 && value == strconv.FormatUint(id, 10)
 }
 
 // ObserveZFS reports pools known to the running kernel without importing or modifying them.
@@ -77,12 +82,7 @@ func ObserveZFS(ctx context.Context) ZFSInventory {
 	case err != nil:
 		return ZFSInventory{State: "unavailable"}
 	}
-	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(probe, tool, "list", "-Hp", "-o", "name,guid,health,size,allocated,free")
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
-	cmd.WaitDelay = time.Second
-	output, err := cmd.Output()
+	output, err := runZFSQuery(ctx, time.Second*2, tool, "list", "-Hp", "-o", "name,guid,health,size,allocated,free")
 	if err != nil {
 		return ZFSInventory{State: "unavailable"}
 	}
@@ -90,7 +90,18 @@ func ObserveZFS(ctx context.Context) ZFSInventory {
 	if err != nil {
 		return ZFSInventory{State: "unavailable"}
 	}
+	_, err = exec.LookPath("zfs")
+	result.Datasets = err == nil
 	return result
+}
+
+func runZFSQuery(ctx context.Context, timeout time.Duration, tool string, arguments ...string) ([]byte, error) {
+	probe, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(probe, tool, arguments...)
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	cmd.WaitDelay = time.Second
+	return cmd.Output()
 }
 
 func parseZFSPools(output string) (ZFSInventory, error) {

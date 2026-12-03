@@ -21,6 +21,7 @@ import (
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 func ServerTLS(authority []byte) (*tls.Config, error) {
@@ -57,6 +58,7 @@ type NativeOperations struct {
 	ISOPeer           *ISOPeer
 	ContainerJob      func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN             VXLANOperations
+	ReadZFSDatasets   func(context.Context, string, ZFSDatasetQuery) (storage.ZFSDatasetInventory, error)
 	UpdateReceiver    *UpdateReceiver
 }
 
@@ -218,6 +220,13 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/network/vxlan/{id}/status",
 			operationHandler(agentID, statusSlots, "invalid_vxlan", operations.VXLAN.Inspect,
 				func(_ string, input VXLANStatusRequest) bool { return input.Valid() }))
+	}
+	if operations.ReadZFSDatasets != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/zfs-datasets",
+			timedOperationHandler(agentID, make(chan struct{}, 2), "invalid_zfs_pool", operations.ReadZFSDatasets,
+				func(id string, input ZFSDatasetQuery) bool {
+					return id == agentID && storage.ValidZFSGUID(input.PoolGUID)
+				}, 12*time.Second))
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))

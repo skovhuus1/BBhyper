@@ -148,6 +148,10 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_disk_resize_size": return t("Den nye størrelse skal udvide systemdisken.", "The new capacity must extend the system disk.");
     case "vm_disk_resize_running": return t("Start VM’en, før du udvider systemdisken.", "Start the VM before extending its system disk.");
     case "vm_disk_resize_unsupported": return t("Værten eller diskens opsætning understøtter ikke udvidelse under drift.", "The host or disk layout does not support online growth.");
+    case "zfs_pool_not_found": return t("OpenZFS-puljen er ikke længere indlæst på værten.", "The OpenZFS pool is no longer loaded on this host.");
+    case "invalid_zfs_pool": return t("Vælg en gyldig vært og OpenZFS-pulje.", "Select a valid host and OpenZFS pool.");
+    case "zfs_datasets_unavailable": return t("OpenZFS-datasættene kunne ikke aflæses.", "OpenZFS datasets could not be read.");
+    case "zfs_datasets_unsupported": return t("Værtsagenten understøtter endnu ikke ZFS-datasæt.", "The host agent does not support ZFS datasets yet.");
     case "vm_disk_resize_conflict": return t("Opgave-id’et er allerede knyttet til en anden størrelse.", "The job ID is already bound to another capacity.");
     case "vm_disk_resize_unknown": return t("Størrelsen kunne ikke bekræftes. Genoptag den samme opgave.", "The capacity could not be verified. Resume the same job.");
     case "vm_disk_resize_not_found": return t("Diskudvidelsen blev ikke fundet.", "The disk resize job was not found.");

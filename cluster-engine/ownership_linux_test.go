@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -340,13 +341,13 @@ func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, [
 	if err != nil {
 		t.Fatal(err)
 	}
-	issue := func(serial int64, usage x509.ExtKeyUsage) tls.Certificate {
+	issue := func(serial int64, usage x509.ExtKeyUsage, commonName string) tls.Certificate {
 		t.Helper()
 		public, private, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			t.Fatal(err)
 		}
-		leaf := &x509.Certificate{SerialNumber: big.NewInt(serial), IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+		leaf := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: commonName}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
 			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage},
 			NotBefore: root.NotBefore, NotAfter: root.NotAfter}
 		der, err := x509.CreateCertificate(rand.Reader, leaf, root, public, rootKey)
@@ -364,14 +365,14 @@ func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, [
 		}
 		return filename
 	}
-	server := issue(2, x509.ExtKeyUsageServerAuth)
+	server := issue(2, x509.ExtKeyUsageServerAuth, "test quorum")
 	serverKey, err := x509.MarshalPKCS8PrivateKey(server.PrivateKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	trust := x509.NewCertPool()
 	trust.AddCert(root)
-	return trust, issue(3, x509.ExtKeyUsageClientAuth), []string{
+	return trust, issue(3, x509.ExtKeyUsageClientAuth, fixtureID(33)), []string{
 		"--client-cert-auth", "--trusted-ca-file", write("ca.pem", "CERTIFICATE", rootDER),
 		"--cert-file", write("server.pem", "CERTIFICATE", server.Certificate[0]),
 		"--key-file", write("server-key.pem", "PRIVATE KEY", serverKey),

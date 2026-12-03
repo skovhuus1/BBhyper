@@ -518,6 +518,18 @@ API-klienter med `vms.delete` kan bruge `DELETE /api/v1/vms/{vm}` eller `DELETE 
 
 Hvis **Opgaver** viser, at sletningen kræver genoptagelse, bruges **Genoptag sletning** eller `POST /api/v1/jobs/{id}/resume-deletion`. Jobbet udføres med den oprindelige revision og det oprindelige diskvalg. HTTP-kald med ændringer kræver samme origin og sessionens CSRF-token.
 
+## Tilslut værten til et eksisterende quorum
+
+En klyngeadministrator kan levere en privat tilslutningsfil til en BBHyper-vært, hvis etcd-klyngen allerede er klargjort. Filen indeholder klyngens BBHyper- og etcd-id, værtens agent-id, HTTPS-adresser til quorum, klyngens CA og værtens individuelle klientcertifikat og nøgle. Feltet Common Name i klientcertifikatet skal være værtens agent-id. Værdierne for `certificates`, `clientCertificate` og `clientKey` er base64-kodede PEM-filer.
+
+Kør som root på den vært, hvis agent-id står i tilslutningsfilen.
+
+```sh
+bbhyper-compute vm-ownership-enroll < /root/bbhyper-ownership-enrollment.json
+```
+
+Kommandoen kontrollerer det forventede etcd-id gennem mTLS og læser gennem quorum før publicering. Den udskifter den private konfiguration som én generation. En gentaget kommando kan opdatere certifikater og adresser for samme klynge. En ændring til et andet klynge-id afvises.
+
 ## Manuel overtagelse med Redfish-fencing
 
 Udviklingsgrenen har en lokal gendannelseskommando til klyngebeskyttede VM’er. Brug den på destinationsværten, når dens quorumforbindelse og adgang til VM’ens diske er verificeret. En overtagelse kan afbryde alle gæster på kildeværten.

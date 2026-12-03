@@ -1007,6 +1007,7 @@ Forebyg split-brain og samtidige writes.
 - Verifikationsbevis — TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer med mTLS på klientforbindelsen. Prøven afviste et forkert etcd-cluster-id og manglende fencingbevis. Den genoptog samme overdragelse, efter at de to tabte stemmer og senere de afbrudte TCP-forbindelser var gendannet.
 - Verifikationsbevis — TestNativeClusterStartup på buildbærbaren brugte BBHypers opstartskommandoer og en rigtig QEMU-proces som uprivilegeret bruger i et isoleret filsystem. Prøven afviste genbrug af opstartsbeviset og opstart fra den tidligere ejer efter en simuleret fencing.
 - Verifikationsbevis — TestNativeRedfishFencing på buildbærbaren brugte tre etcd-medlemmer og en lokal Redfish-simulator over HTTPS. Prøven afviste forkert maskinidentitet, forkert strømkonfiguration, viderestilling og en accepteret slukning uden slukket vært. Den godkendte ejerskifte efter to slukkede observationer og genbrugte det afsluttede overdragelses-id uden en ny slukning.
+- Verifikationsbevis — TestNativeOwnershipEnrollment på buildbærbaren afprøvede en privat mTLS-konfiguration mod tre etcd-medlemmer, rotation for samme quorum, afvisning af forkert node eller quorum og en efterfølgende VM-ejerskabskontrol.
 
 **Acceptkriterier**
 

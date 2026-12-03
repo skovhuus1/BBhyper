@@ -1,15 +1,37 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
 	"os"
 
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 )
+
+func runVMOwnershipEnrollment(ctx context.Context) error {
+	if os.Geteuid() != 0 {
+		return errors.New("ownership enrollment requires root")
+	}
+	const maximum = 288 << 10
+	raw, err := io.ReadAll(io.LimitReader(os.Stdin, maximum+1))
+	if err != nil || len(raw) > maximum {
+		return errors.New("invalid ownership enrollment bundle")
+	}
+	defer clear(raw)
+	var bundle cluster.OwnershipEnrollment
+	defer func() { clear(bundle.ClientKey) }()
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&bundle); err != nil || decoder.Decode(new(any)) != io.EOF {
+		return errors.New("invalid ownership enrollment bundle")
+	}
+	return compute.InstallVMOwnershipEnrollment(ctx, bundle)
+}
 
 func runVMOwnershipHandoff(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("vm-ownership-handoff", flag.ContinueOnError)

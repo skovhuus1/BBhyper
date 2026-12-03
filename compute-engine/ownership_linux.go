@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	ownershipDirectory = "/etc/bbhyper/ownership"
+	clusterConfigDir   = "/etc/bbhyper"
+	ownershipDirectory = clusterConfigDir + "/ownership"
 	fencingDirectory   = "/etc/bbhyper/fencing"
 	ownershipPermit    = "ownership.permit"
 )
@@ -46,6 +47,14 @@ func TransferVMOwnership(ctx context.Context, id string, previous cluster.Claim)
 	}
 	move := cluster.Handoff{ID: id, Previous: previous, Destination: node}
 	return cluster.TransferRedfishClaim(ctx, ownershipDirectory, fencingDirectory, move)
+}
+
+func InstallVMOwnershipEnrollment(ctx context.Context, bundle cluster.OwnershipEnrollment) error {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return err
+	}
+	return cluster.InstallOwnershipEnrollment(ctx, clusterConfigDir, node.NodeID, bundle)
 }
 
 func localOwnershipNode() (cluster.NodeBoot, error) {

@@ -12,6 +12,10 @@ func TransferVMOwnership(context.Context, string, cluster.Claim) (cluster.Claim,
 	return cluster.Claim{}, ErrVMOwnership
 }
 
+func InstallVMOwnershipEnrollment(context.Context, cluster.OwnershipEnrollment) error {
+	return ErrVMOwnership
+}
+
 func CheckVMOwnership(_ context.Context, d Definition) error {
 	if d.Version == ClusterVersion {
 		return ErrVMOwnership

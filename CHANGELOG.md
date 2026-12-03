@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.111
+
+- **Opgaver** har en tilbageknap til opgavelisten eller det arbejdsområde, opgaven blev åbnet fra. Browserens Tilbage og Frem virker også. På mobil vises opgavens detaljer alene med tilbageknappen øverst.
+
 ## 0.1.0-dev.110
 
 - **Flyt systemdisk under drift** flytter en kørende VM mellem kompatible OpenZFS-puljer på samme vært. Klyngeadministratorer vælger en målpulje fra VM’ens lagervisning eller højrekliksmenu og kan annullere fra **Opgaver** indtil diskskiftet.

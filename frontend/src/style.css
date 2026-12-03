@@ -410,9 +410,16 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vxlan-endpoint { display: grid; align-content: start; gap: .75rem; min-width: 0; }
 .vm-start { display: flex; flex-direction: row; align-items: center; gap: .45rem; }
 .vm-start input { width: auto; }
+.jobs-heading { flex-wrap: wrap; flex-direction: row; align-items: center; justify-content: flex-start; }
+.jobs-heading > button { display: inline-flex; align-items: center; gap: .42rem; }
+.jobs-layout[data-open="false"] { grid-template-columns: minmax(0, 1fr); }
 .job-events { display: grid; gap: .75rem; margin: 0; padding: 1rem 1rem 1rem 2rem; }
 .job-events time, .job-events small { color: var(--muted); }
 .job-events small { display: block; }
+@media (max-width: 900px) {
+  .jobs-layout[data-open="true"] { grid-template-columns: minmax(0, 1fr); }
+  .jobs-layout[data-open="true"] > .jobs-list { display: none; }
+}
 .digest { overflow-wrap: anywhere; }
 .catalog-table input[type="checkbox"] { width: auto; }
 .catalog-properties { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .25rem .7rem; margin: .55rem 0 0; }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { Activity, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { api, type Host, type Feature, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
 import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -160,10 +160,39 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [showContainer, setShowContainer] = useState(false);
   const [jobID, setJobID] = useState("");
   const [runningJobs, setRunningJobs] = useState(0);
+  const jobWorkspace = useId();
+  const jobTrail = useRef(0);
+  const jobReturn = useRef<{ target: HTMLElement | null; scroll: number }>(null);
+  const jobBack = useRef<HTMLButtonElement>(null);
+  const closingJob = useRef(false);
+  const activeView = jobID ? "jobs" : view;
+  const showingJobs = activeView === "jobs";
   const search = useRef<HTMLInputElement>(null);
   const refreshInventory = useCallback(() => {
     void api<Inventory>("/inventory").then(setData, setFailure);
   }, []);
+
+  useEffect(() => {
+    function restoreJob(event: PopStateEvent) {
+      closingJob.current = false;
+      const job = event.state?.bbhyperJob;
+      setJobID(job?.page === performance.timeOrigin && job?.workspace === jobWorkspace &&
+        job?.trail === jobTrail.current && typeof job.id === "string" ? job.id : "");
+    }
+    window.addEventListener("popstate", restoreJob);
+    return () => window.removeEventListener("popstate", restoreJob);
+  }, [jobWorkspace]);
+
+  useLayoutEffect(() => {
+    if (jobID) {
+      jobBack.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    } else if (jobReturn.current) {
+      const { target, scroll } = jobReturn.current;
+      target?.focus({ preventScroll: true });
+      window.scrollTo({ top: scroll, behavior: "instant" });
+    }
+  }, [jobID]);
 
   useEffect(() => {
     if (!canRead) return;
@@ -245,6 +274,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   function chooseScope(next: Scope, resourceID = "") {
+    clearJobNavigation();
     setScope(next);
     setView("overview");
     setKind("");
@@ -255,6 +285,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   function navigate(next: View, nextScope: Scope = all) {
+    clearJobNavigation();
     if (next === "storage") refreshInventory();
     setView(next);
     setScope(nextScope);
@@ -266,7 +297,6 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setShowForm(false);
     setShowVM(false);
     setShowContainer(false);
-    setJobID("");
   }
 
   function connect() {
@@ -274,12 +304,40 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setShowForm(true);
   }
 
+  function clearJobNavigation() {
+    jobTrail.current++;
+    jobReturn.current = null;
+    setJobID("");
+  }
+
   function showJob(id: string) {
-    navigate("jobs");
+    if (!canReadJobs || id === jobID || closingJob.current) return;
+    const state = {
+      ...window.history.state,
+      bbhyperJob: { page: performance.timeOrigin, workspace: jobWorkspace, trail: jobTrail.current, id },
+    };
+    if (jobID) {
+      window.history.replaceState(state, "");
+    } else {
+      const target = document.activeElement;
+      jobReturn.current = { target: target instanceof HTMLElement ? target : null, scroll: window.scrollY };
+      window.history.pushState(state, "");
+    }
+    setResourceMenu(undefined);
+    setShowForm(false);
+    setShowVM(false);
+    setShowContainer(false);
     setJobID(id);
   }
 
+  function closeJob() {
+    if (closingJob.current) return;
+    closingJob.current = true;
+    window.history.back();
+  }
+
   function openVM(id: string, view: VMView = "details", power?: PowerRequest) {
+    if (jobID) clearJobNavigation();
     setResourceMenu(undefined);
     setVMWindow({ id, view, power });
   }
@@ -365,7 +423,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const mostRecent = hosts.reduce<string | null>((latest, item) =>
     item.lastContact && (!latest || Date.parse(item.lastContact) > Date.parse(latest)) ? item.lastContact : latest, null);
   const reachable = inventory.hosts.filter(host => host.status === "reachable").length;
-  const currentScope = view === "overview" ? scope : undefined;
+  const currentScope = activeView === "overview" ? scope : undefined;
   const showDashboard = scope.kind !== "host" && !kind && !queryText && !selectedID;
   const quickActions = [
     ...(canCreateVM ? [{icon:"add", label:t("Opret VM", "Create VM"), run:() => { setShowVM(!showVM); setShowContainer(false); }}] : []),
@@ -497,6 +555,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         {glyph("search")}
         <input ref={search} type="search" aria-label={t("Søg i hele infrastrukturen", "Search all infrastructure")}
           placeholder={t("Søg i hele platformen…", "Search the platform…")} value={query} onChange={event => {
+            clearJobNavigation();
             setQuery(event.target.value);
             setScope(all);
             setKind("");
@@ -519,31 +578,34 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     <div className="app-body">
       <aside className="rail">
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
-          {canRead && <button className="nav-item" aria-current={view === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Oversigt", "Overview")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Oversigt", "Overview")}</button>}
           <div className="nav-group">
           <h2>{t("Infrastruktur", "Infrastructure")}</h2>
-          {(canRead || canInspectNodes) && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {(canRead || canInspectNodes) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
-          {canRead && <button className="nav-item" aria-current={view === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
-          {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
-          {canReadDisks && <button className="nav-item" aria-current={view === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
-          {(canImport || canDeleteISO) && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
+          {canReadDisks && <button className="nav-item" aria-current={activeView === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
+          {(canImport || canDeleteISO) && <button className="nav-item" aria-current={activeView === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
           </div>
           <div className="nav-group">
           <h2>{t("Drift", "Operations")}</h2>
-          {canReadBackups && <button className="nav-item" aria-current={view === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
-          {canReadAlerts && <button className="nav-item" aria-current={view === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
-          {canManageMetricTokens && <button className="nav-item" aria-current={view === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
-          {canReadJobs && <button className="nav-item" aria-current={view === "jobs" ? "page" : undefined} onClick={() => navigate("jobs")}>
+          {canReadBackups && <button className="nav-item" aria-current={activeView === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
+          {canReadAlerts && <button className="nav-item" aria-current={activeView === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
+          {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
+          {canReadJobs && <button className="nav-item" aria-current={showingJobs ? "page" : undefined} onClick={() => {
+            if (jobID && view === "jobs") closeJob();
+            else navigate("jobs");
+          }}>
             {glyph("list")}{t("Opgaver", "Jobs")}
             <span className="nav-job-count" aria-live="polite">{runningJobs > 0 ? `(${runningJobs})` : ""}</span>
           </button>}
-          {canManageUpdates && <button className="nav-item" aria-current={view === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
+          {canManageUpdates && <button className="nav-item" aria-current={activeView === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
           </div>
           <div className="nav-group">
           <h2>{t("Administration", "Administration")}</h2>
-          {canSeeRequirements && <button className="nav-item" aria-current={view === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
+          {canSeeRequirements && <button className="nav-item" aria-current={activeView === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
           </div>
         </nav>
         {canRead && <div className="rail-inventory">
@@ -574,6 +636,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       <main className="workspace">
         {sessionError !== null && <p role="alert" className="error">{errorText(sessionError,t)}</p>}
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
+        {view !== "jobs" && <Activity mode={jobID ? "hidden" : "visible"}>
         {view === "overview" && canRead ? showDashboard ?
           <Dashboard hosts={hosts} resources={scoped} loaded={data !== null} scopeName={scopeName} siteCount={siteCount}
             clusterCount={clusterCount} lastContact={mostRecent} canReadMetrics={canReadMetrics} actions={quickActions}
@@ -672,7 +735,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
             <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} />
           </Suspense> :
-          view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
+          canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
+        </Activity>}
+        {showingJobs && canReadJobs && <Jobs hosts={inventory.hosts} resources={inventory.resources} id={jobID} language={language} t={t}
+            onSelect={showJob} onBack={closeJob} backButton={jobBack}
+            backLabel={view === "jobs" ? t("Tilbage til opgaver", "Back to jobs") :
+              view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
@@ -680,12 +748,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);
               setShowVM({hostID, exportID});
-            } : undefined} /> :
-          canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
+            } : undefined} />}
       </main>
     </div>
-    {!vmWindow && contextMenu}
-    {vmWindow && <VMWindow key={vmWindow.id} title={windowVM?.name ?? t("Virtuel maskine", "Virtual machine")}
+    {(!vmWindow || jobID) && contextMenu}
+    {vmWindow && !jobID && <VMWindow key={vmWindow.id} title={windowVM?.name ?? t("Virtuel maskine", "Virtual machine")}
       t={t} onClose={() => { setResourceMenu(undefined); setVMWindow(undefined); }}
       view={vmWindow.view} status={windowVM && statusOf(windowVM)}
       showConsole={canOpenConsole} showStats={canReadMetrics}

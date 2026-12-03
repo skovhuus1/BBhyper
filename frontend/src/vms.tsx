@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
@@ -760,10 +760,8 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: {
+type JobDetailsProps = {
   hosts: Host[];
-  resources: Resource[];
-  initialID: string;
   language: Language;
   t: Translate;
   canManageVXLAN: boolean;
@@ -782,26 +780,27 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   canUsePrivilegedContainers: boolean;
   csrf?: string;
   onImportExport?: (hostID: string, exportID: string) => void;
+};
+
+export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, ...detailsProps }: JobDetailsProps & {
+  resources: Resource[];
+  id: string;
+  onSelect: (id: string) => void;
+  onBack: () => void;
+  backButton: Ref<HTMLButtonElement>;
+  backLabel: string;
 }) {
+  const { hosts, language, t } = detailsProps;
   const [rows, setRows] = useState<Job[] | null>(null);
-  const [id, setID] = useState(initialID);
-  const [detail, setDetail] = useState<JobDetail | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
-  const [resumeFailure, setResumeFailure] = useState<unknown>(null);
-  const [resuming, setResuming] = useState(false);
-  const [poolClose, setPoolClose] = useState<{ id: string; name: string }>();
   useEffect(() => {
     let active = true;
     let next: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const [items, selected] = await Promise.all([
-          api<Job[]>("/jobs"),
-          id ? api<JobDetail>("/jobs/" + id) : Promise.resolve(null),
-        ]);
+        const items = await api<Job[]>("/jobs");
         if (active) {
           setRows(items);
-          setDetail(selected);
           setFailure(null);
         }
       } catch (error) {
@@ -812,7 +811,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     }
     void read();
     return () => { active = false; clearTimeout(next); };
-  }, [id]);
+  }, []);
 
   const byID = new Map(hosts.map(host => [host.id, host.name]));
   const vmNames = new Map(resources.filter(resource => resource.kind === "vm")
@@ -840,6 +839,67 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
     return job.request.name;
   };
+  const format = (value: string) => new Date(value).toLocaleString(language === "da" ? "da-DK" : "en-GB");
+  return <>
+    <header className="page-heading jobs-heading">
+      {id && <button className="secondary" type="button" ref={backButton} onClick={onBack}>
+        <span aria-hidden="true">←</span> {backLabel}
+      </button>}
+      <h1>{t("Opgaver", "Jobs")}</h1>
+    </header>
+    <div className="inventory-layout jobs-layout" data-open={id !== ""}>
+      <section className="surface jobs-list">
+        {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
+            <tbody>{rows?.map(job => <tr key={job.id} data-selected={id === job.id}>
+              <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => onSelect(job.id)}>
+                <span><strong>{title(job)}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
+              </button></td>
+              <td>{job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}{job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
+              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+        {!rows?.length && failure === null && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
+      </section>
+      {id && <JobDetails key={id} id={id} title={title} byID={byID} format={format} {...detailsProps} />}
+    </div>
+  </>;
+}
+
+function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: JobDetailsProps & {
+  id: string;
+  title: (job: Job) => string;
+  byID: ReadonlyMap<string, string>;
+  format: (value: string) => string;
+}) {
+  const [detail, setDetail] = useState<JobDetail | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
+  const [resumeFailure, setResumeFailure] = useState<unknown>(null);
+  const [resuming, setResuming] = useState(false);
+  const [poolClose, setPoolClose] = useState<{ id: string; name: string }>();
+  useEffect(() => {
+    const request = new AbortController();
+    let next: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const selected = await api<JobDetail>("/jobs/" + id, "GET", undefined, undefined, { signal: request.signal });
+        if (!request.signal.aborted) {
+          setDetail(selected);
+          setFailure(null);
+        }
+      } catch (error) {
+        if (!request.signal.aborted) setFailure(error);
+      } finally {
+        if (!request.signal.aborted) next = setTimeout(read, 2000);
+      }
+    }
+    void read();
+    return () => { request.abort(); clearTimeout(next); };
+  }, [id]);
+
   const cancelEvent = detail?.events.filter(entry => entry.status === "cancel_requested" || entry.status === "cancel_rejected").at(-1);
   const storageCancelRequested = cancelEvent?.status === "cancel_requested";
   async function resume() {
@@ -897,29 +957,12 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
       setResuming(false);
     }
   }
-  const format = (value: string) => new Date(value).toLocaleString(language === "da" ? "da-DK" : "en-GB");
   const poolName = (hostID: string, guid: string) =>
     hosts.find(host => host.id === hostID)?.capabilities.zfs?.pools?.find(pool => pool.guid === guid)?.name ?? guid;
-  return <>
-    <header className="page-heading"><h1>{t("Opgaver", "Jobs")}</h1></header>
+  return <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
     {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
-    <div className="inventory-layout">
-      <section className="surface">
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
-            <tbody>{rows?.map(job => <tr key={job.id} data-selected={id === job.id}>
-              <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => {setID(job.id); setResumeFailure(null);}}>
-                <span><strong>{title(job)}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
-              </button></td>
-              <td>{job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}{job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
-              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-        {!rows?.length && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
-      </section>
-      {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
+    {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
+    {detail && <>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
         {(detail.kind === "vm.create" || detail.kind === "vm.create-with-media") && detail.request.storagePlacement &&
           <dl className="properties">
@@ -1237,9 +1280,8 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           <strong>{stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
           {item.detail && <small>{errorText(new RequestError(0,item.detail),t)}</small>}
         </li>)}</ol>
-      </aside>}
-    </div>
-  </>;
+    </>}
+  </aside>;
 }
 
 function ISOProgress({ job, t, language }: { job: Pick<ISOJob,"request" | "result" | "progress" | "status">; t: Translate; language: Language }) {

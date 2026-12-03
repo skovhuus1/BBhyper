@@ -5,6 +5,7 @@ import ZFSDatasets from "./zfs-datasets";
 import ZFSScrub from "./zfs-scrub";
 import ZFSPoolCreate from "./zfs-pool-create";
 import StoragePolicies from "./storage-policies";
+import Multipath from "./multipath";
 
 const poolHealth: Record<string, [string, string]> = {
   ONLINE: ["Online", "Online"],
@@ -24,9 +25,9 @@ function PoolStatus({ health, t }: { health?: string; t: Translate }) {
   </span>;
 }
 
-export default function Storage({ hosts, resources, loaded, language, t, csrf, policyCSRF, onQueued }: {
+export default function Storage({ hosts, resources, loaded, language, t, csrf, policyCSRF, multipathCSRF, onQueued }: {
   hosts: Host[]; resources: Resource[]; loaded: boolean; language: Language; t: Translate;
-  csrf?: string; policyCSRF?: string; onQueued: (id: string) => void;
+  csrf?: string; policyCSRF?: string; multipathCSRF?: string; onQueued: (id: string) => void;
 }) {
   const [hostId, setHostId] = useState("");
   const [creationHost, setCreationHost] = useState<string>();
@@ -78,6 +79,8 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
         </header>
         {!current && <p className="empty">{t("Viser senest kendte lagerinventar. Den aktuelle sundhed er ukendt.",
           "Showing the last known storage inventory. Current health is unknown.")}</p>}
+        {host.capabilities.multipath && <Multipath inventory={host.capabilities.multipath} hostId={host.id}
+          current={current} csrf={multipathCSRF} capacity={capacity} t={t} onQueued={onQueued} />}
         {canCreate && creationHost === host.id && <ZFSPoolCreate key={host.id} hostId={host.id} hostName={host.name}
           csrf={canCreate} capacity={capacity} t={t} onQueued={onQueued} onClose={() => setCreationHost(undefined)} />}
         {(local.length > 0 || pools.length > 0) && <div className="table-wrap">

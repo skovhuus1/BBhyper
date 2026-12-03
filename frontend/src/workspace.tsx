@@ -123,6 +123,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canResizeVMDisk = user.permissions.includes("vms.disk.resize");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
   const canManageZFS = user.permissions.includes("storage.zfs.manage");
+  const canManageMultipath = user.permissions.includes("storage.multipath.manage");
   const canDeleteVM = user.permissions.includes("vms.delete");
   const canDeleteDisk = user.permissions.includes("vms.delete.disk");
   const canManageContainers = user.permissions.includes("containers.manage");
@@ -155,7 +156,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [showContainer, setShowContainer] = useState(false);
   const [jobID, setJobID] = useState("");
   const search = useRef<HTMLInputElement>(null);
-  const refreshPowerInventory = useCallback(() => {
+  const refreshInventory = useCallback(() => {
     void api<Inventory>("/inventory").then(setData, setFailure);
   }, []);
 
@@ -218,6 +219,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   function navigate(next: View) {
+    if (next === "storage") refreshInventory();
     setView(next);
     setScope(all);
     setKind("");
@@ -352,7 +354,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canReadMetrics={canReadMetrics}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
                 <VMPower key={power?.id} vm={selected} csrf={csrf} initialRequest={power} t={t}
-                  onJob={showJob} onSettled={refreshPowerInventory} /> : null}
+                  onJob={showJob} onSettled={refreshInventory} /> : null}
               containerActions={canManageContainers && selected?.containerManaged && selectedHost?.status === "reachable" &&
                 selectedHost.capabilities.containerManagement && (!selected.containerPrivileged || canUsePrivilegedContainers) ?
                 <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
@@ -557,7 +559,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={inventory.hosts} resources={inventory.resources} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
-            policyCSRF={canManageZFS ? csrf : undefined} onQueued={showJob} /> :
+            policyCSRF={canManageZFS ? csrf : undefined} multipathCSRF={canManageMultipath && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks language={language} t={t} />
           </Suspense> :
@@ -587,7 +589,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
-            canSetVMDiskLimits={canSetVMDiskLimits} canManageZFS={canManageZFS} canManageContainers={canManageContainers}
+            canSetVMDiskLimits={canSetVMDiskLimits} canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);

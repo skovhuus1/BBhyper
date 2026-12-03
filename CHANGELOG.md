@@ -2,7 +2,8 @@
 
 ## 0.1.0-dev.102
 
-- Værtsagenten registrerer en device-mapper multipath-LUN én gang med kapacitet og status for hver SAN-sti. Det fysiske diskinventar viser ikke LUN’ens aktive stier som separate diske.
+- **SAN-multipath** viser hver device-mapper LUN én gang med kapacitet og status for de tilhørende SAN-stier. Lageradministratorer kan tage en sti ud af drift og genaktivere den. Værten beskytter den sidste brugbare sti og bekræfter ændringen i opgaven.
+- Installations-ISO’en indeholder Debian-pakken `multipath-tools`.
 
 ## 0.1.0-dev.100
 

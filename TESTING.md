@@ -141,7 +141,8 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## Test af SAN-multipath
 
-- Jobbet `san-multipath` bruger en disponibel Linux-vært med `multipathd` og to SCSI-stier til samme test-LUN. Begge stier kontrolleres før prøven. Den afprøver frakobling og genaktivering, afviser frakobling af sidste brugbare sti og fjerner derefter én SCSI-sti, mens der skrives og læses gennem den samme LUN.
+- Jobbet `san-multipath` bruger en disponibel Linux-vært med `multipathd` og to SCSI-stier til samme test-LUN. Prøven gennemfører frakobling og genaktivering, afviser frakobling af sidste brugbare sti og fjerner derefter én SCSI-sti, mens der skrives og læses gennem den samme LUN. [Første beståede prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47057778774/job/144085379092)
+- `TestMultipathChangeQueue` regressionsprøver bekræftelse af stiens navn, enhedsrevision, organisationsadskillelse og kølås pr. LUN under genoptagelse med samme opgave-id.
 
 ## Verificeret på udviklingsgrenen
 

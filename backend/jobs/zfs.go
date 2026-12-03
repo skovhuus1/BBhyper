@@ -52,6 +52,12 @@ func (s *Service) SubmitZFSPoolCreation(ctx context.Context, actor auth.User, ho
 }
 
 func (s *Service) submitZFSJob(ctx context.Context, actor auth.User, hostID, id, kind, capability, activeIndex string, input any) (Job, error) {
+	return s.submitHostStorageJob(ctx, actor, hostID, id, kind, capability, activeIndex, input, ErrZFSChangeUnsupported, ErrZFSChangeBusy)
+}
+
+func (s *Service) submitHostStorageJob(ctx context.Context, actor auth.User, hostID, id, kind, capability, activeIndex string,
+	input any, unavailable, busy error,
+) (Job, error) {
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var supported bool
@@ -66,13 +72,13 @@ func (s *Service) submitZFSJob(ctx context.Context, actor auth.User, hostID, id,
 		var created bool
 		job, created, err = enqueue(ctx, tx, actor, hostID, id, kind, input)
 		if err == nil && created && !supported {
-			return ErrZFSChangeUnsupported
+			return unavailable
 		}
 		return err
 	})
 	var constraint *pgconn.PgError
 	if errors.As(err, &constraint) && constraint.ConstraintName == activeIndex {
-		return Job{}, ErrZFSChangeBusy
+		return Job{}, busy
 	}
 	return job, err
 }
@@ -121,6 +127,10 @@ func (s *Service) CloseZFSPoolRecovery(ctx context.Context, actor auth.User, id,
 }
 
 func (s *Service) resumeZFSJob(ctx context.Context, actor auth.User, id, kind string) error {
+	return s.resumeHostStorageJob(ctx, actor, id, kind, ErrZFSChangeResume)
+}
+
+func (s *Service) resumeHostStorageJob(ctx context.Context, actor auth.User, id, kind string, notAwaiting error) error {
 	if !agent.ValidID(id) {
 		return ErrNotFound
 	}
@@ -135,7 +145,7 @@ func (s *Service) resumeZFSJob(ctx context.Context, actor auth.User, id, kind st
 			return err
 		}
 		if state != "recovery_required" {
-			return ErrZFSChangeResume
+			return notAwaiting
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,available_at=now() WHERE id=$1`, id); err != nil {
 			return err

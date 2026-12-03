@@ -12,5 +12,7 @@ func (s *Service) ChangeMultipathPath(ctx context.Context, organization, host, i
 		return storage.MultipathPathResult{}, err
 	}
 	defer client.Close()
-	return client.ChangeMultipathPath(ctx, agentID, id, input)
+	result, err := client.ChangeMultipathPath(ctx, agentID, id, input)
+	s.refreshAfterOperation(ctx, organization, host)
+	return result, err
 }

@@ -155,6 +155,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms/{vm}/disk-limits", s.setVMDiskLimits)
 	mux.HandleFunc("POST /api/v1/vms/{vm}/disk-limits", s.setVMDiskLimits)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-disk-limits", s.resumeDiskLimits)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/multipath/paths", s.submitMultipathChange)
+	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-multipath", s.resumeMultipathChange)
 	mux.HandleFunc("DELETE /api/v1/hosts/{id}/vms/{vm}", s.deleteVM)
 	mux.HandleFunc("DELETE /api/v1/vms/{vm}", s.deleteVM)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-deletion", s.resumeVMDeletion)

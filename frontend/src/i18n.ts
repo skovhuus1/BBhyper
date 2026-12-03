@@ -101,6 +101,15 @@ export function errorText(error: unknown, t: Translate) {
     case "compute_unavailable": return t("Den valgte vært understøtter ikke VM-oprettelse endnu.", "The selected host does not support VM creation yet.");
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
     case "vm_disk_capacity": return t("Puljen har for lidt ledig plads til den valgte systemdisk eller lagerpolitik.", "The pool has insufficient capacity for the selected system disk or storage policy.");
+    case "invalid_multipath_change": return t("Vælg og bekræft den nøjagtige SAN-sti.", "Select and confirm the exact SAN path.");
+    case "multipath_job_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
+    case "multipath_busy": return t("LUN’en har allerede en aktiv eller ubekræftet ændring.", "The LUN already has an active or unconfirmed change.");
+    case "multipath_path_changed": return t("Værten kunne ikke bekræfte den valgte sti. Åbn lagerinventaret igen.", "The host could not verify the selected path. Reopen storage inventory.");
+    case "multipath_last_path": return t("LUN’ens sidste brugbare sti skal forblive aktiv.", "The LUN’s last usable path must remain active.");
+    case "multipath_path_offline": return t("Forbindelsen skal være tilbage, før stien kan genaktiveres.", "The transport must be online before the path can be reinstated.");
+    case "multipath_unavailable": return t("Værten kunne ikke ændre SAN-stien.", "The host could not change the SAN path.");
+    case "multipath_unconfirmed": return t("Værten kunne ikke bekræfte ændringen. Genoptag den samme opgave.", "The host could not confirm the change. Resume the same job.");
+    case "multipath_resume_unavailable": return t("Ændringen af SAN-stien afventer ikke genoptagelse.", "The SAN path change is not awaiting recovery.");
     case "vm_zfs_pool_unavailable": return t("Den valgte OpenZFS-pulje kan ikke oprette VM-diske. Opdatér lagerinventaret, og vælg en tilgængelig pulje.", "The selected OpenZFS pool cannot create VM disks. Refresh storage inventory and choose an available pool.");
     case "vm_storage_policy_mismatch": return t("Ingen valgt pulje opfylder lagerpolitikkens krav til placering, redundans og diskmedie.", "No selected pool meets the storage policy requirements for placement, redundancy and disk media.");
     case "vm_storage_policy_missing": return t("Den valgte lagerpolitik er utilgængelig. Vælg en aktiv politik.", "The selected storage policy is unavailable. Choose an active policy.");

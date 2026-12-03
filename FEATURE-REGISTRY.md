@@ -500,11 +500,13 @@ Model, serienummer, placering og SMART-status.
 Administration og overvågning af SAN-forbindelser.
 
 - Implementering — In development
-- Test — Kernel- og daemoninventar er under afprøvning. Job og visning i webpanelet er under udvikling.
+- Test — Den første native Linux-prøve har bestået. Jobkø, webpanel og versionsbyg afprøves.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, SAN, multipath
 - Kompatibilitet — Understøttede SAN-paths og Linux device-mapper multipath
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/29)
+- Verifikationsbevis — I GitHub-kørsel 47057778774 viste den native prøve én LUN med to scsi_debug-stier. Den afviste frakobling af sidste brugbare sti og bekræftede fortsat I/O efter fysisk fjernelse af den ene teststi.
+- Verifikationsbevis — På buildbærbaren bekræftede Go-prøverne, at den opsamlede sti skal matche kernelinventaret og ændre revision ved genbrug af enhedens navn.
 
 **Acceptkriterier**
 

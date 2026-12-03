@@ -85,7 +85,7 @@ jobs:
           if ! modinfo scsi_debug >/dev/null 2>&1; then
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
           fi
-          go test -c -o "$RUNNER_TEMP/storage-multipath.test" ./storage-engine
+          go test -c -o "$RUNNER_TEMP/storage-multipath.test" ./backend/agent
           sudo env BBHYPER_TEST_MULTIPATH=1 bash scripts/test-native-multipath.sh "$RUNNER_TEMP/storage-multipath.test"
 
   zfs-inventory:

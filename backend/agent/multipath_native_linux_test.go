@@ -1,9 +1,10 @@
 //go:build linux
 
-package storage
+package agent
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -11,27 +12,52 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
 
 func TestNativeMultipathContinuesIOAfterPathLoss(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_MULTIPATH") != "1" || os.Geteuid() != 0 {
 		t.Skip("requires a disposable scsi_debug and multipathd fixture")
 	}
-	await := func(match func(MultipathInventory) bool) MultipathInventory {
+	const sysBlock = "/sys/class/block"
+	provider := Linux{AgentID: compute.NewID(), Version: "0.1.0"}
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{25}, 32))
+	handler, err := Handler(token, provider.AgentID, provider.Inventory, nil, nil, nil, nil, nil, nil, nil, NativeOperations{
+		ChangeMultipathPath: provider.ChangeMultipathPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, trust, identity := startTestAgentTLS(t, handler, true)
+	client, err := NewClient(server.URL, token, trust, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	await := func(match func(storage.MultipathInventory) bool) storage.MultipathInventory {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)
-		var current MultipathInventory
+		var current storage.MultipathInventory
 		for time.Now().Before(deadline) {
-			current = ObserveMultipath(t.Context())
-			if match(current) {
-				return current
+			snapshot, err := client.Inventory(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.Capabilities.Multipath != nil {
+				current = *snapshot.Capabilities.Multipath
+				if match(current) {
+					return current
+				}
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
 		t.Fatalf("multipath inventory did not converge: %+v", current)
-		return MultipathInventory{}
+		return storage.MultipathInventory{}
 	}
-	initial := await(func(current MultipathInventory) bool {
+	initial := await(func(current storage.MultipathInventory) bool {
 		if !current.Valid() || current.State != "available" || len(current.Maps) != 1 {
 			return false
 		}
@@ -41,9 +67,21 @@ func TestNativeMultipathContinuesIOAfterPathLoss(t *testing.T) {
 	})
 	lun := initial.Maps[0]
 	for _, path := range lun.Paths {
-		base := filepath.Join(multipathSysBlock, path.Name)
-		if model := readBlockValue(filepath.Join(base, "device", "model")); !strings.HasPrefix(model, "scsi_debug") || !IsMultipathMember(path.Name) {
+		base := filepath.Join(sysBlock, path.Name)
+		model, err := os.ReadFile(filepath.Join(base, "device", "model"))
+		if err != nil || !strings.HasPrefix(string(model), "scsi_debug") || !storage.IsMultipathMember(path.Name) {
 			t.Fatalf("fixture denied an unexpected device %s (%s)", path.Name, model)
+		}
+	}
+	disks, err := readDisks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, disk := range disks {
+		for _, path := range lun.Paths {
+			if disk.Device == "/dev/"+path.Name {
+				t.Fatalf("the physical disk inventory exposed path %s as a separate drive", disk.Device)
+			}
 		}
 	}
 	file, err := os.OpenFile(filepath.Join("/dev", lun.Device), os.O_RDWR|os.O_SYNC, 0)
@@ -91,27 +129,28 @@ func TestNativeMultipathContinuesIOAfterPathLoss(t *testing.T) {
 	awaitIO()
 
 	first, second := lun.Paths[0], lun.Paths[1]
-	change := MultipathPathChange{WWID: lun.WWID, Path: first.Name, Revision: first.Revision, Action: "fail"}
-	if result, err := ChangeMultipathPath(t.Context(), change); err != nil || !result.Matches(change) {
+	change := storage.MultipathPathChange{WWID: lun.WWID, Path: first.Name, Revision: first.Revision, Action: "fail"}
+	if result, err := client.ChangeMultipathPath(t.Context(), provider.AgentID, compute.NewID(), change); err != nil || !result.Matches(change) {
 		t.Fatalf("take one path out of service: %+v, %v", result, err)
 	}
 	awaitIO()
-	last := MultipathPathChange{WWID: lun.WWID, Path: second.Name, Revision: second.Revision, Action: "fail"}
-	if _, err := ChangeMultipathPath(t.Context(), last); !errors.Is(err, ErrMultipathLastPath) {
+	last := storage.MultipathPathChange{WWID: lun.WWID, Path: second.Name, Revision: second.Revision, Action: "fail"}
+	var failure VMError
+	if _, err := client.ChangeMultipathPath(t.Context(), provider.AgentID, compute.NewID(), last); !errors.As(err, &failure) || failure.Code != "multipath_last_path" {
 		t.Fatalf("the agent allowed the last usable path to fail: %v", err)
 	}
 	change.Action = "reinstate"
-	if result, err := ChangeMultipathPath(t.Context(), change); err != nil || !result.Matches(change) {
+	if result, err := client.ChangeMultipathPath(t.Context(), provider.AgentID, compute.NewID(), change); err != nil || !result.Matches(change) {
 		t.Fatalf("reinstate path: %+v, %v", result, err)
 	}
-	await(func(current MultipathInventory) bool {
+	await(func(current storage.MultipathInventory) bool {
 		return len(current.Maps) == 1 && len(current.Maps[0].Paths) == 2 && current.Maps[0].Paths[0].Usable()
 	})
 	awaitIO()
-	if err := os.WriteFile(filepath.Join(multipathSysBlock, first.Name, "device", "delete"), []byte("1\n"), 0200); err != nil {
+	if err := os.WriteFile(filepath.Join(sysBlock, first.Name, "device", "delete"), []byte("1\n"), 0200); err != nil {
 		t.Fatal(err)
 	}
-	survived := await(func(current MultipathInventory) bool {
+	survived := await(func(current storage.MultipathInventory) bool {
 		return len(current.Maps) == 1 && current.Maps[0].WWID == lun.WWID &&
 			current.Maps[0].Device == lun.Device && len(current.Maps[0].Paths) == 1 &&
 			current.Maps[0].Paths[0].Name == second.Name && current.Maps[0].Paths[0].Usable()

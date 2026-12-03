@@ -723,7 +723,8 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
-  if (job.kind === "vm.storage.move") return t("Flyt systemdisk", "Move system disk");
+  if (job.kind === "vm.storage.move") return job.request.automaticPolicyRevision ?
+    t("Automatisk lagerbalancering", "Automatic storage balancing") : t("Flyt systemdisk", "Move system disk");
   if (job.kind === "vm.disk.limits") return t("Indstil diskens I/O-grænser", "Set disk I/O limits");
   if (job.kind === "storage.zfs.dataset.change") return job.request.action === "snapshot" ?
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");

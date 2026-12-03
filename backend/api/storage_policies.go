@@ -34,6 +34,10 @@ func (s *Server) saveVMStoragePolicy(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &policy, 8*1024) {
 		return
 	}
+	if policy.AutomaticBalancing && !user.Can(jobs.MoveVMStoragePermission) {
+		writeError(w, http.StatusForbidden, "permission_denied", "The required permission is missing.")
+		return
+	}
 	if policy.ID != r.PathValue("policy") {
 		replyStoragePolicyError(w, jobs.ErrInvalid)
 		return

@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.103
+
+- Lageradministratorer kan aktivere **Automatisk balancering** pr. OpenZFS-lagerpolitik. BBHyper køsætter flytning af en stoppet VM, når kildepuljen kommer under den tildelte revisions pladskrav. Opgaven vises i **Opgaver** og sættes på pause, hvis de andre puljer mangler kompatibel kapacitet.
+
 ## 0.1.0-dev.102
 
 - **SAN-multipath** viser hver device-mapper LUN én gang med kapacitet og status for de tilhørende SAN-stier. Lageradministratorer kan tage en sti ud af drift og genaktivere den. Værten beskytter den sidste brugbare sti og bekræfter ændringen i opgaven.

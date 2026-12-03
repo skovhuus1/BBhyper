@@ -111,6 +111,7 @@ export function errorText(error: unknown, t: Translate) {
     case "multipath_unconfirmed": return t("Værten kunne ikke bekræfte ændringen. Genoptag den samme opgave.", "The host could not confirm the change. Resume the same job.");
     case "multipath_resume_unavailable": return t("Ændringen af SAN-stien afventer ikke genoptagelse.", "The SAN path change is not awaiting recovery.");
     case "invalid_vm_storage_move": return t("Vælg en anden OpenZFS-pulje, og kontrollér VM’ens revision.", "Select another OpenZFS pool and check the VM revision.");
+    case "vm_storage_balance_changed": return t("Betingelserne for automatisk flytning ændrede sig, før flytningen begyndte.", "The conditions for automatic balancing changed before the move began.");
     case "vm_storage_move_active": return t("Stop VM’en før diskflytning.", "Stop the VM before moving its disk.");
     case "vm_storage_move_unsupported": return t("Denne VM har ingen administreret OpenZFS-systemdisk.", "This VM has no managed OpenZFS system disk.");
     case "vm_storage_move_unavailable": return t("Værten understøtter ikke denne diskflytning.", "The host does not support this disk move.");

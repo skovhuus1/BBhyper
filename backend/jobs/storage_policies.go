@@ -15,41 +15,47 @@ import (
 )
 
 type VMStoragePolicy struct {
-	ID           string                        `json:"id"`
-	Revision     int64                         `json:"revision"`
-	Name         string                        `json:"name"`
-	Requirements storage.VMStorageRequirements `json:"requirements"`
+	ID                 string                        `json:"id"`
+	Revision           int64                         `json:"revision"`
+	Name               string                        `json:"name"`
+	Requirements       storage.VMStorageRequirements `json:"requirements"`
+	AutomaticBalancing bool                          `json:"automaticBalancing,omitempty"`
 }
 
 func (s *Service) ListVMStoragePolicies(ctx context.Context, organization string) ([]VMStoragePolicy, error) {
-	rows, err := s.db.Query(ctx, `SELECT id,revision,name,requirements FROM vm_storage_policies
+	rows, err := s.db.Query(ctx, `SELECT id,revision,name,requirements,balancing_actor IS NOT NULL FROM vm_storage_policies
 		WHERE organization_id=$1 AND archived_at IS NULL ORDER BY lower(name),id`, organization)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.AppendRows(make([]VMStoragePolicy, 0), rows, func(row pgx.CollectableRow) (VMStoragePolicy, error) {
 		var policy VMStoragePolicy
-		err := row.Scan(&policy.ID, &policy.Revision, &policy.Name, &policy.Requirements)
+		err := row.Scan(&policy.ID, &policy.Revision, &policy.Name, &policy.Requirements, &policy.AutomaticBalancing)
 		return policy, err
 	})
 }
 
 func (s *Service) SaveVMStoragePolicy(ctx context.Context, actor auth.User, policy VMStoragePolicy) (VMStoragePolicy, error) {
 	policy.Name = strings.TrimSpace(policy.Name)
-	if !agent.ValidID(policy.ID) || policy.Revision < 0 || !compute.ValidStoragePolicyName(policy.Name) || !policy.Requirements.Valid() {
+	if !agent.ValidID(policy.ID) || policy.Revision < 0 || !compute.ValidStoragePolicyName(policy.Name) ||
+		!policy.Requirements.Valid() || (policy.AutomaticBalancing && policy.Requirements.MinimumFreeGiB == 0) {
 		return VMStoragePolicy{}, ErrInvalid
+	}
+	var balancingActor *string
+	if policy.AutomaticBalancing {
+		balancingActor = &actor.ID
 	}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		action := "storage.policy.update"
 		var row pgx.Row
 		if policy.Revision == 0 {
 			action = "storage.policy.create"
-			row = tx.QueryRow(ctx, `INSERT INTO vm_storage_policies (id,organization_id,revision,name,requirements)
-				VALUES ($1,$2,1,$3,$4) RETURNING revision`, policy.ID, actor.OrganizationID, policy.Name, policy.Requirements)
+			row = tx.QueryRow(ctx, `INSERT INTO vm_storage_policies (id,organization_id,revision,name,requirements,balancing_actor)
+				VALUES ($1,$2,1,$3,$4,$5) RETURNING revision`, policy.ID, actor.OrganizationID, policy.Name, policy.Requirements, balancingActor)
 		} else {
-			row = tx.QueryRow(ctx, `UPDATE vm_storage_policies SET revision=revision+1,name=$3,requirements=$4
+			row = tx.QueryRow(ctx, `UPDATE vm_storage_policies SET revision=revision+1,name=$3,requirements=$4,balancing_actor=$6
 				WHERE id=$1 AND organization_id=$2 AND revision=$5 AND archived_at IS NULL RETURNING revision`,
-				policy.ID, actor.OrganizationID, policy.Name, policy.Requirements, policy.Revision)
+				policy.ID, actor.OrganizationID, policy.Name, policy.Requirements, policy.Revision, balancingActor)
 		}
 		if err := row.Scan(&policy.Revision); err != nil {
 			return storagePolicyWriteError(err)

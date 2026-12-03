@@ -89,12 +89,14 @@ export default function StoragePolicies({ hosts, csrf, t }: { hosts: Host[]; csr
       <table className="resource-table">
         <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Diskfejl", "Disk failures")}</th>
           <th scope="col">{t("Diskmedie", "Disk media")}</th><th scope="col">{t("Minimum ledigt", "Minimum free")}</th>
+          <th scope="col">{t("Automatisk balancering", "Automatic balancing")}</th>
           <th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
         <tbody>{policies.map(policy => <tr key={policy.id}>
           <th scope="row">{policy.name}<small>{t("Revision", "Revision")} {policy.revision}</small></th>
           <td>{policy.requirements.vdevFailures}</td>
           <td>{policy.requirements.media === "solid-state" ? "SSD" : t("Alle", "Any")}</td>
           <td>{policy.requirements.minimumFreeGiB} GiB</td>
+          <td>{policy.automaticBalancing ? t("Til", "On") : t("Fra", "Off")}</td>
           <td><button className="secondary" type="button" disabled={saving} onClick={() => edit(policy)}>{t("Redigér", "Edit")}</button>
             <button className="secondary" type="button" disabled={saving} onClick={() => {
               setDraft(undefined);
@@ -131,8 +133,14 @@ export default function StoragePolicies({ hosts, csrf, t }: { hosts: Host[]; csr
           </select>
         </label>
         <label>{t("Ledig plads efter oprettelse (GiB)", "Free space after creation (GiB)")}
-          <input type="number" min={0} step={1} required value={draft.requirements.minimumFreeGiB}
+          <input type="number" min={draft.automaticBalancing ? 1 : 0} step={1} required value={draft.requirements.minimumFreeGiB}
             onChange={event => setDraft({ ...draft, requirements: { ...draft.requirements, minimumFreeGiB: Number(event.target.value) } })} />
+        </label>
+        <label className="vm-start full">
+          <input type="checkbox" checked={Boolean(draft.automaticBalancing)}
+            onChange={event => setDraft({ ...draft, automaticBalancing: event.target.checked })} />
+          {t("Flyt stoppede VM’er automatisk, når kildepuljen er under politikkens minimum for ledig plads",
+            "Automatically move stopped VMs when the source pool falls below the policy’s minimum free space")}
         </label>
         <fieldset className="full">
           <legend>{t("Tilladte OpenZFS-puljer", "Allowed OpenZFS pools")}</legend>

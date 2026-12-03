@@ -162,7 +162,14 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 			t.Fatal(err)
 		}
 		defer client.Close()
-		sourceLease, posts := prepareNativeHARecovery(t, ctx, store, client, nodeCert, handoff, before, volume.Ref)
+		sourceLease, posts := prepareNativeHARecovery(t, ctx, store, client, nodeCert, handoff, before, volume.Ref,
+			func(fence context.Context) error {
+				out, err := exec.CommandContext(fence, "zfs", "set", "readonly=on", volume.Dataset).CombinedOutput()
+				if err != nil {
+					return fmt.Errorf("make the fixture disk read-only during fencing: %w: %s", err, out)
+				}
+				return nil
+			})
 		activateArgs = []string{"cluster-ha", "recover", "--cluster", vm.ClusterID, "--vm", vm.ID,
 			"--approval", handoff.HAApproval, "--handoff", handoff.ID, "--confirm-power-off"}
 		out, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
@@ -173,6 +180,16 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 			t.Fatal(err)
 		}
 		run("zfs", "set", "readonly=on", volume.Dataset)
+		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "verify OpenZFS volume before fencing") || posts.Load() != 0 || revision() != before {
+			t.Fatalf("HA accepted an already read-only volume before fencing: %v\n%s", err, out)
+		}
+		untouched, err := store.Observe(ctx, vm)
+		if err != nil || untouched.Claim != previous || untouched.Pending != nil || untouched.Fenced != nil {
+			t.Fatalf("unusable storage changed ownership: %+v, %v", untouched, err)
+		}
+
+		run("zfs", "set", "readonly=off", volume.Dataset)
 		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "requires the original verified writable OpenZFS volume") ||
 			posts.Load() != 1 || revision() != before {
@@ -252,7 +269,7 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 }
 
 func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *OwnershipStore, admin *clientv3.Client,
-	cert tls.Certificate, move Handoff, revision string, volume storage.VMVolumeRef,
+	cert tls.Certificate, move Handoff, revision string, volume storage.VMVolumeRef, duringFence func(context.Context) error,
 ) (clientv3.LeaseID, *atomic.Int64) {
 	t.Helper()
 	check := func(err error) {
@@ -321,6 +338,11 @@ func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *Ownership
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["ResetType"] != "ForceOff" {
 				t.Error("unexpected physical reset", err)
 				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if err := duringFence(r.Context()); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
 			posts.Add(1)

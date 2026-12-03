@@ -124,6 +124,10 @@ func RecoverApprovedVM(ctx context.Context, input HAFailoverRecovery) (FailoverA
 				return ErrPowerState
 			}
 		}
+		volume, err := storage.ReadVMVolume(ctx, staged.ID, plan.Volume)
+		if err != nil || volume.ReadOnly || volume.SizeBytes != plan.DiskBytes {
+			return fmt.Errorf("verify OpenZFS volume before fencing: %w", errors.Join(ErrFailoverStorage, err))
+		}
 		_, err = cluster.TransferRedfishClaim(ctx, ownershipDirectory, fencingDirectory, move)
 		return err
 	})

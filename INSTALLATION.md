@@ -737,7 +737,7 @@ bbhyper-compute cluster-ha recover --cluster "$CLUSTER_UUID" --vm "$VM_UUID" \
 
 Brug politikkens `operationId` som `--approval` og et vedvarende, særskilt id til `--handoff`. Quorum kontrollerer den aktive politik, fravær af heartbeat fra kilden og en aktiv lease for destinationens aktuelle boot. Hvis en af betingelserne ændres, stopper operationen ved den gældende ejerskabspost. En bekræftet reservation kan genoptages med samme parametre på samme destinationsopstart.
 
-Efter bekræftet isolering og ejerskifte skal det oprindelige OpenZFS-volumen være tilgængeligt og skrivbart på destinationen. Hvis volumenet endnu ikke kan åbnes, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
+Destinationen kontrollerer volumenets identitet, størrelse og skrivebeskyttelse før fencing. Efter bekræftet isolering og ejerskifte forsøger den at åbne det oprindelige OpenZFS-volumen til skrivning. Hvis adgangen ændres under overtagelsen, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
 
 
 ## Lokal VM-backup og gendannelse

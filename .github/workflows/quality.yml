@@ -84,4 +84,4 @@ jobs:
           sudo apt-get install -y --no-install-recommends zfsutils-linux
           sudo modprobe zfs
           go test -c -o "$RUNNER_TEMP/storage-inventory.test" ./storage-engine
-          sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFSPoolInventory$' -test.timeout 1m
+          sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFS(PoolInventory|ScrubRepairsAFileBackedMirror)$' -test.timeout 1m

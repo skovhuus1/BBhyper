@@ -122,6 +122,8 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_storage_balance_changed": return t("Betingelserne for automatisk flytning ændrede sig, før flytningen begyndte.", "The conditions for automatic balancing changed before the move began.");
     case "vm_storage_move_active": return t("Stop VM’en før diskflytning.", "Stop the VM before moving its disk.");
     case "vm_storage_live_inactive": return t("Start VM’en før liveflytning af systemdisken.", "Start the VM before moving its system disk live.");
+    case "vm_storage_live_cancel_committed": return t("Værten var begyndt at skifte systemdisk, da annulleringen kom frem.", "The host had started switching the system disk when cancellation arrived.");
+    case "vm_storage_live_cancel_unavailable": return t("Liveflytningen kan ikke længere annulleres.", "The live move can no longer be canceled.");
     case "vm_storage_live_guest_stopped": return t("VM’en stoppede under flytningen. Systemdisken er stadig i den oprindelige pulje.", "The VM stopped during the move. Its system disk is still in the original pool.");
     case "vm_storage_move_in_progress": return t("Der kører en liveflytning af systemdisken.", "A live move of the system disk is in progress.");
     case "vm_storage_move_unsupported": return t("Denne VM har ingen administreret OpenZFS-systemdisk.", "This VM has no managed OpenZFS system disk.");

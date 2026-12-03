@@ -119,6 +119,7 @@ export interface Host {
     vmEdit?: boolean;
     vmDiskResize?: boolean;
     vmStorageMove?: boolean;
+    vmStorageLiveMove?: boolean;
     vmExport?: boolean;
     vmExportImport?: boolean;
     vmImportTransfer?: boolean;
@@ -378,7 +379,7 @@ export interface VMDiskResizeJob extends JobBase {
 }
 export interface VMStorageMoveJob extends JobBase {
   kind: "vm.storage.move";
-  request: { vmId: string; revision: string; sourcePoolGuid: string; destinationPoolGuid?: string; automaticPolicyRevision?: number };
+  request: { vmId: string; revision: string; sourcePoolGuid: string; destinationPoolGuid?: string; automaticPolicyRevision?: number; live?: boolean };
   phase?: "vm_storage_move_on_host" | "vm_storage_move_paused";
   result?: { operationId: string; source: { poolGuid: string; volumeGuid: string };
     destination: { poolGuid: string; volumeGuid: string }; sourceReleased?: boolean };

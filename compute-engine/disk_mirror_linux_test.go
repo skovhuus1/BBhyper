@@ -5,6 +5,7 @@ package compute
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -315,7 +316,7 @@ func verifyMirrorDisk(t *testing.T, image *os.File, want uint16, seed []byte, of
 		t.Fatalf("%s received guest write %d, want %d", image.Name(), got, want)
 	}
 	data := make([]byte, len(seed))
-	if _, err := image.ReadAt(data, offset); err != nil || !bytes.Equal(data, seed) {
+	if _, err := image.ReadAt(data, offset); err != nil || sha256.Sum256(data) != sha256.Sum256(seed) {
 		t.Fatalf("%s did not retain the seed data: %v", image.Name(), err)
 	}
 }

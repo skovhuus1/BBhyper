@@ -195,6 +195,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		}
 		const contents = "guest-write-after-staging"
 		run("zfs", "snapshot", original.Dataset+"@user-snapshot")
+		run("zfs", "hold", "user-hold", original.Dataset+"@user-snapshot")
 		copied, err := StageVMVolumeHistory(ctx, vm, operation, original.Ref, targetGUID, size, rules)
 		if err != nil {
 			t.Fatal(err)
@@ -206,6 +207,11 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		if err := DiscardStagedVMVolume(ctx, vm, operation, original.Ref, targetGUID, original.Ref.VolumeGUID); !errors.Is(err, ErrVMVolumeChanged) {
 			t.Fatalf("a different volume GUID was allowed to discard the replica: %v", err)
 		}
+		run("zfs", "hold", "destination-only", copied.Dataset+"@user-snapshot")
+		if err := DiscardStagedVMVolume(ctx, vm, operation, original.Ref, targetGUID, copied.Ref.VolumeGUID); !errors.Is(err, ErrVMVolumeDependents) {
+			t.Fatalf("a hold unique to the destination did not block deletion: %v", err)
+		}
+		run("zfs", "release", "destination-only", copied.Dataset+"@user-snapshot")
 		for range 2 {
 			if err := DiscardStagedVMVolume(ctx, vm, operation, original.Ref, targetGUID, copied.Ref.VolumeGUID); err != nil {
 				t.Fatal(err)
@@ -216,6 +222,9 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		}
 		if got := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", original.Dataset); got != original.Dataset+"@user-snapshot" {
 			t.Fatalf("discard changed the user's source snapshot: %s", got)
+		}
+		if holds := run("zfs", "holds", "-H", original.Dataset+"@user-snapshot"); !strings.Contains(holds, "\tuser-hold\t") {
+			t.Fatalf("discard removed the hold from the source snapshot: %s", holds)
 		}
 		disk, err := OpenVMVolumeForRead(ctx, vm, original.Ref, size)
 		if err != nil {

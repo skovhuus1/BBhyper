@@ -124,6 +124,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canExportVM = user.permissions.includes("vms.export");
   const canResizeVMDisk = user.permissions.includes("vms.disk.resize");
   const canMoveVMStorage = user.permissions.includes("vms.storage.move");
+  const canMoveLiveVMStorage = user.permissions.includes("vms.storage.live_move");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
   const canManageZFS = user.permissions.includes("storage.zfs.manage");
   const canManageMultipath = user.permissions.includes("storage.multipath.manage");
@@ -393,6 +394,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
+    const diskMove = storageMoveMode(selected, selectedHost);
     return <ResourceDetails key={selected?.id + "/" + mode} resource={selected} host={selectedHost} t={t} language={language} mode={mode}
               selectView={inWorkspace && selected ? view => openVM(selected.id, view) : undefined}
               canOpenConsole={canOpenConsole}
@@ -409,9 +411,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
                 <VMDiskResize vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
-              storageMoveAction={canMoveVMStorage && selected?.kind === "vm" && selected.systemDiskZfsPoolGuid &&
-                selectedHost?.status === "reachable" && selectedHost.capabilities.vmStorageMove ?
-                <VMStorageMove vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "storage"} /> : null}
+              storageMoveAction={diskMove && selected && selectedHost ?
+                <VMStorageMove key={diskMove} vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob}
+                  initiallyOpen={mode === "storage"} live={diskMove === "live"} /> : null}
               diskLimitsAction={canSetVMDiskLimits && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskLimits ?
                 <VMDiskLimits vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
@@ -436,6 +438,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             csrf={csrf} t={t} canPrivileged={canUsePrivilegedContainers} onClose={() => setShowContainer(false)} onQueued={showJob} />}
   </>;
 
+  function storageMoveMode(vm: Resource | undefined, host: Host | undefined) {
+    if (vm?.kind !== "vm" || vm.stale || !vm.systemDiskZfsPoolGuid || host?.status !== "reachable") return undefined;
+    if (canMoveLiveVMStorage && host.capabilities.vmStorageLiveMove && vm.status === "running") return "live";
+    if (canMoveVMStorage && host.capabilities.vmStorageMove && (vm.status === "stopped" || vm.status === "failed")) return "offline";
+    return undefined;
+  }
+
   function vmMenuItems(vm: Resource): ResourceMenuItem[] {
     const item = (view: VMView, label: string, icon: string) => ({ id: view, label, icon, run: () => openVM(vm.id, view) });
     const items: ResourceMenuItem[] = [item("details", t("Åbn VM", "Open VM"), "vm")];
@@ -452,9 +461,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     if (canEditVM && host?.capabilities.vmEdit) {
       items.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
     }
-    if (canMoveVMStorage && host?.status === "reachable" && host.capabilities.vmStorageMove && vm.systemDiskZfsPoolGuid &&
-      !vm.stale && (vm.status === "stopped" || vm.status === "failed")) {
-      items.push(item("storage", t("Flyt systemdisk", "Move system disk"), "storage"));
+    const diskMove = storageMoveMode(vm, host);
+    if (diskMove) {
+      items.push(item("storage", diskMove === "live" ? t("Flyt systemdisk under drift", "Move system disk live") :
+        t("Flyt systemdisk", "Move system disk"), "storage"));
     }
     if (canReadMetrics) items.push(item("history", t("Statistik", "Stats"), "pulse"));
     return items;
@@ -664,7 +674,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
-            canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
+            canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
+            canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);

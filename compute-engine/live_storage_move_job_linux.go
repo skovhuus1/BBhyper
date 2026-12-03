@@ -20,7 +20,7 @@ func requestLiveStorageCancellation(ctx context.Context, jobDir, definitions str
 		if record.State == "completed" {
 			return ErrLiveStorageMoveCommitted
 		}
-		if record.State != "paused" || input.Generation-saved.Generation != 1 {
+		if record.State != "paused" || input.Generation-saved.Generation > 1 {
 			return ErrStorageMoveConflict
 		}
 	} else if input.Generation != saved.Generation {

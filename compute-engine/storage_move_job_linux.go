@@ -18,7 +18,8 @@ const storageMoveJobs = DefinitionsDir + "/.storage-moves"
 
 type storageMoveRecord struct {
 	StorageMoveStatus
-	Generation uint32 `json:"generation,omitempty"`
+	Generation  uint32 `json:"generation,omitempty"`
+	CancelTried bool   `json:"cancelTried,omitempty"`
 }
 
 func VMStorageMoveReady() bool {
@@ -50,8 +51,13 @@ func DispatchVMStorageMove(ctx context.Context, operation string, input StorageM
 	err := WithDefinitionLock(ctx, dir, true, func() error {
 		var saved StorageMoveSpec
 		switch err := readPrivateJobRecord(dir, "request.json", &saved); {
-		case errors.Is(err, os.ErrNotExist) && !input.Cancel && input.Generation == 0:
-			if err := writePrivateJobRecord(dir, "request.json", input); err != nil {
+		case errors.Is(err, os.ErrNotExist) && input.Generation == 0:
+			if input.Cancel {
+				err = requestLiveStorageCancellation(ctx, dir, DefinitionsDir, input, input, storageMoveRecord{})
+			} else {
+				err = writePrivateJobRecord(dir, "request.json", input)
+			}
+			if err != nil {
 				return err
 			}
 			saved = input
@@ -77,7 +83,7 @@ func DispatchVMStorageMove(ctx context.Context, operation string, input StorageM
 			if err := savePrivateJobRecord(dir, "request.json", input, true); err != nil {
 				return err
 			}
-		} else if record.State != "" && record.Generation == input.Generation {
+		} else if record.matchesRun(saved) {
 			status = record.StorageMoveStatus
 			return nil
 		}
@@ -89,6 +95,11 @@ func DispatchVMStorageMove(ctx context.Context, operation string, input StorageM
 		return nil
 	})
 	return status, err
+}
+
+func (record storageMoveRecord) matchesRun(input StorageMoveSpec) bool {
+	return record.State != "" && record.Generation == input.Generation &&
+		(!input.Cancel || record.State != "paused" || record.CancelTried)
 }
 
 func readStorageMoveRecord(dir string, input StorageMoveSpec) (storageMoveRecord, error) {
@@ -130,7 +141,7 @@ func RunVMStorageMoveJob(ctx context.Context, operation string) error {
 		}); err != nil {
 			return err
 		}
-		if prior.State != "" && prior.Generation == input.Generation {
+		if prior.matchesRun(input) {
 			return nil
 		}
 		var moved Definition
@@ -171,8 +182,10 @@ func RunVMStorageMoveJob(ctx context.Context, operation string) error {
 		if !status.Valid(input) {
 			return ErrStorageMoveConflict
 		}
+		result := storageMoveRecord{StorageMoveStatus: status, Generation: input.Generation,
+			CancelTried: input.Cancel || errors.Is(err, errLiveStorageMoveCanceled) || errors.Is(err, errLiveStorageMoveCancelUnconfirmed)}
 		return WithDefinitionLock(ctx, dir, true, func() error {
-			return savePrivateJobRecord(dir, "result.json", storageMoveRecord{StorageMoveStatus: status, Generation: input.Generation}, true)
+			return savePrivateJobRecord(dir, "result.json", result, true)
 		})
 	})
 }

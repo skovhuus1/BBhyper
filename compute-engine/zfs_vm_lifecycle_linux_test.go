@@ -315,16 +315,48 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		if holds := run("zfs", "holds", "-H", beforeLive); !strings.Contains(holds, "\tbbhyper-test\t") {
 			t.Fatalf("the cold move did not preserve the snapshot hold: %s", holds)
 		}
+		cancelBeforeCutover := live
+		cancelBeforeCutover.OperationID = NewID()
+		var discarded storage.VMVolumeRef
+		if err := WithDefinitionLock(ctx, storageMoveJobs, true, func() error {
+			_, err := moveLiveVMStorage(ctx, DefinitionsDir, id, cancelBeforeCutover.StorageMoveInput, func(move liveStorageMove) error {
+				discarded = move.Receipt.Destination
+				write(2)
+				return errLiveStorageMoveCanceled
+			})
+			if !errors.Is(err, errLiveStorageMoveCanceled) {
+				return err
+			}
+			return cancelLiveStorageMove(ctx, DefinitionsDir, cancelBeforeCutover)
+		}); !errors.Is(err, errLiveStorageMoveCanceled) || !discarded.Valid() {
+			t.Fatalf("canceling a synchronized live transfer with a snapshot hold failed: %v", err)
+		}
+		write(3)
+		if _, err := storage.ReadVMVolume(ctx, id, discarded); !errors.Is(err, storage.ErrVMVolumeNotFound) {
+			t.Fatalf("the canceled transfer left its replica behind: %v", err)
+		}
+		if current, err := Load(DefinitionsDir, id); err != nil || current.Revision() != moved.Revision() {
+			t.Fatalf("the canceled transfer changed the source assignment: %+v, %v", current, err)
+		}
+		original, err := storage.OpenVMVolumeForRead(ctx, id, moved.ZFSVolume, moved.SystemDiskBytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer original.Close()
+		verifyMirrorDisk(t, original, 3, payload, offset)
+		if err := original.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if pending, err := DispatchVMStorageMove(ctx, live.OperationID, live); err != nil || pending.State != "pending" {
 			t.Fatalf("start live disk move: %+v, %v", pending, err)
 		}
-		write(2)
+		write(4)
 		if paused := awaitMove(t, live); paused.State != "paused" || paused.ErrorCode != "vm_storage_move_source_in_use" ||
 			paused.Move.SourceSealGUID == "" || paused.Move.Destination.PoolGUID != guid {
 			t.Log(run("journalctl", "--no-pager", "-u", storageMoveJobUnit+live.OperationID+".service"))
 			t.Fatalf("live cutover did not finish and retain the held source: %+v", paused)
 		}
-		write(3)
+		write(5)
 		if after := run("systemctl", "show", "--property=MainPID", "--value", unit); pid == "0" || after != pid {
 			t.Fatalf("the VM process changed during live migration: %s to %s", pid, after)
 		}
@@ -346,7 +378,7 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer active.Close()
-		verifyMirrorDisk(t, active, 3, payload, offset)
+		verifyMirrorDisk(t, active, 5, payload, offset)
 		if snapshot := run("zfs", "get", "-Hp", "-o", "value", "guid", pool+"/bbhyper-vm-"+id+"@before-move"); snapshot != sourceSnapshotGUID {
 			t.Fatalf("live move changed the user's snapshot GUID: %s", snapshot)
 		}

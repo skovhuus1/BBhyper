@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -95,6 +96,9 @@ func discardStagedVMVolume(ctx context.Context, vmID, operation string, source V
 				return ErrVMVolumeCopyVerification
 			}
 		}
+		if err := to.releaseReplicatedMoveHolds(ctx, from, replicated); err != nil {
+			return err
+		}
 		if err := to.checkRetirementDependents(ctx, replicated); err != nil {
 			return err
 		}
@@ -118,4 +122,56 @@ func discardStagedVMVolume(ctx context.Context, vmID, operation string, source V
 		return nil
 	}
 	return from.releaseMoveCheckpoint(ctx, operation, checkpointGUID)
+}
+
+func (target vmVolumeTarget) releaseReplicatedMoveHolds(ctx context.Context, source vmVolumeTarget, snapshots map[string]string) error {
+	var copied []struct{ snapshot, hold string }
+	for snapshot := range snapshots {
+		destination := target.name + "@" + snapshot
+		holds, err := target.snapshotHolds(ctx, destination)
+		if err != nil {
+			return err
+		}
+		if len(holds) == 0 {
+			continue
+		}
+		original, err := source.snapshotHolds(ctx, source.name+"@"+snapshot)
+		if err != nil {
+			return err
+		}
+		for hold := range holds {
+			if !original[hold] {
+				return ErrVMVolumeDependents
+			}
+			copied = append(copied, struct{ snapshot, hold string }{destination, hold})
+		}
+	}
+	// Receive creates holds with new timestamps. The operation-owned replica,
+	// matching snapshot GUID and surviving source hold identify the copy.
+	for _, entry := range copied {
+		_, releaseErr := runZFSQuery(ctx, 10*time.Second, target.tool, "release", "--", entry.hold, entry.snapshot)
+		if current, err := target.snapshotHolds(ctx, entry.snapshot); err != nil || current[entry.hold] {
+			return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, errors.Join(err, releaseErr))
+		}
+	}
+	return nil
+}
+
+func (target vmVolumeTarget) snapshotHolds(ctx context.Context, snapshot string) (map[string]bool, error) {
+	raw, err := runZFSQuery(ctx, 5*time.Second, target.tool, "holds", "-H", snapshot)
+	if err != nil || target.checkPool(ctx) != nil {
+		return nil, ErrZFSUnavailable
+	}
+	holds := make(map[string]bool)
+	for line := range strings.SplitSeq(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) != 3 || fields[0] != snapshot || fields[1] == "" || holds[fields[1]] {
+			return nil, ErrZFSUnavailable
+		}
+		holds[fields[1]] = true
+	}
+	return holds, nil
 }

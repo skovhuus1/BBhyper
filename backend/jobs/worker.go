@@ -178,7 +178,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		return s.deferZFSScrub(record, job, lease, pendingScrub.status)
 	}
 	status, reason := "completed", ""
-	if err != nil {
+	if errors.Is(err, errStorageMoveCanceled) {
+		status = "canceled"
+		result = nil
+	} else if err != nil {
 		var retry bool
 		reason, retry = failure(job.Kind, err)
 		status = "failed"
@@ -209,6 +212,11 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
 			return err
+		}
+		if status == "completed" && job.Kind == MoveVMStorage {
+			if err := recordStorageMoveCutover(record, tx, job.ID); err != nil {
+				return err
+			}
 		}
 		ubuntuVerified := status == "completed" && job.Kind == CreateVMWithMedia && job.InstallationDeadline != nil
 		if ubuntuVerified {

@@ -999,7 +999,7 @@ Forebyg split-brain og samtidige writes.
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/58)
-- Verifikationsbevis — TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer. Prøven afviste overdragelse ved manglende fencingbevis og genoptog samme overdragelse, efter at to stemmer og senere en TCP-partition var gendannet.
+- Verifikationsbevis — TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer med mTLS på klientforbindelsen. Prøven afviste et forkert etcd-cluster-id og manglende fencingbevis. Den genoptog samme overdragelse, efter at de to tabte stemmer og senere de afbrudte TCP-forbindelser var gendannet.
 
 **Acceptkriterier**
 

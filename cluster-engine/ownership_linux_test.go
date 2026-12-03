@@ -4,9 +4,15 @@ package cluster
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"os"
 	"os/exec"
@@ -176,6 +182,7 @@ func waitForOwnershipQuorum(t *testing.T, store *OwnershipStore, vm VM, pending 
 
 func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay) {
 	t.Helper()
+	trust, certificate, tlsOptions := ownershipTestCertificates(t)
 	var names, peers, clients, advertised, membership []string
 	var relays []*testPeerRelay
 	for i := range 3 {
@@ -183,7 +190,7 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 		peer := freeTestEndpoint(t)
 		names = append(names, name)
 		peers = append(peers, peer)
-		clients = append(clients, freeTestEndpoint(t))
+		clients = append(clients, strings.Replace(freeTestEndpoint(t), "http://", "https://", 1))
 		relay := startPeerRelay(t, strings.TrimPrefix(peer, "http://"))
 		relays = append(relays, relay)
 		advertised = append(advertised, "http://"+relay.listener.Addr().String())
@@ -198,10 +205,11 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 			cancel()
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(ctx, binary, "--name", name, "--data-dir", filepath.Join(data, "data"),
+		args := []string{"--name", name, "--data-dir", filepath.Join(data, "data"),
 			"--initial-cluster", strings.Join(membership, ","), "--initial-cluster-state", "new", "--initial-cluster-token", fixtureID(12),
 			"--initial-advertise-peer-urls", advertised[i], "--listen-peer-urls", peers[i],
-			"--advertise-client-urls", clients[i], "--listen-client-urls", clients[i], "--log-level", "error")
+			"--advertise-client-urls", clients[i], "--listen-client-urls", clients[i], "--log-level", "error"}
+		cmd := exec.CommandContext(ctx, binary, append(args, tlsOptions...)...)
 		cmd.Stdout, cmd.Stderr = output, output
 		if err := cmd.Start(); err != nil {
 			cancel()
@@ -221,14 +229,88 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 			}
 		})
 	}
-	client, err := clientv3.New(clientv3.Config{Endpoints: clients[:1], DialTimeout: 2 * time.Second})
+	client, err := clientv3.New(clientv3.Config{Endpoints: clients[:1], DialTimeout: 2 * time.Second,
+		TLS: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: trust, Certificates: []tls.Certificate{certificate}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	store := NewOwnershipStore(client.KV)
+	probe, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	identity, err := client.Get(probe, ownershipPrefix)
+	if err != nil || identity.Header == nil || identity.Header.ClusterId == 0 {
+		t.Fatalf("disposable cluster identity unavailable: %+v, %v", identity, err)
+	}
+	config := OwnershipConnection{Endpoints: clients[:1], ClusterID: identity.Header.ClusterId, Trust: trust, ClientCert: certificate}
+	wrong := config
+	wrong.ClusterID ^= 1 << 63
+	if _, closeWrong, err := OpenOwnershipStore(t.Context(), wrong); !errors.Is(err, ErrConsensusIdentity) {
+		if closeWrong != nil {
+			_ = closeWrong()
+		}
+		t.Fatalf("the client accepted a different etcd cluster: %v", err)
+	}
+	store, closeStore, err := OpenOwnershipStore(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeStore() })
 	waitForOwnershipQuorum(t, store, VM{ClusterID: fixtureID(1), ID: fixtureID(2)}, nil)
 	return store, members, relays
+}
+
+func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, []string) {
+	t.Helper()
+	rootPub, rootKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &x509.Certificate{SerialNumber: big.NewInt(1), BasicConstraintsValid: true, IsCA: true,
+		KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	rootDER, err := x509.CreateCertificate(rand.Reader, root, root, rootPub, rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err = x509.ParseCertificate(rootDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := func(serial int64, usage x509.ExtKeyUsage) tls.Certificate {
+		t.Helper()
+		public, private, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leaf := &x509.Certificate{SerialNumber: big.NewInt(serial), IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage},
+			NotBefore: root.NotBefore, NotAfter: root.NotAfter}
+		der, err := x509.CreateCertificate(rand.Reader, leaf, root, public, rootKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: private}
+	}
+	files := t.TempDir()
+	write := func(name, kind string, data []byte) string {
+		t.Helper()
+		filename := filepath.Join(files, name)
+		if err := os.WriteFile(filename, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: data}), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return filename
+	}
+	server := issue(2, x509.ExtKeyUsageServerAuth)
+	serverKey, err := x509.MarshalPKCS8PrivateKey(server.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust := x509.NewCertPool()
+	trust.AddCert(root)
+	return trust, issue(3, x509.ExtKeyUsageClientAuth), []string{
+		"--client-cert-auth", "--trusted-ca-file", write("ca.pem", "CERTIFICATE", rootDER),
+		"--cert-file", write("server.pem", "CERTIFICATE", server.Certificate[0]),
+		"--key-file", write("server-key.pem", "PRIVATE KEY", serverKey),
+	}
 }
 
 type testPeerRelay struct {

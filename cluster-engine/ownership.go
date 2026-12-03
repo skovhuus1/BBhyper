@@ -15,6 +15,7 @@ import (
 
 var (
 	ErrConsensusUnavailable = errors.New("cluster quorum could not confirm the ownership record")
+	ErrConsensusIdentity    = errors.New("the etcd quorum does not match the configured cluster")
 	ErrOwnershipMissing     = errors.New("the VM has no cluster ownership record")
 	ErrOwnershipConflict    = errors.New("the VM owner or handoff changed")
 	ErrOwnershipInHandoff   = errors.New("ownership handoff is in progress")
@@ -67,11 +68,12 @@ type Fencer interface {
 }
 
 type OwnershipStore struct {
-	kv clientv3.KV
+	kv        clientv3.KV
+	clusterID uint64
 }
 
-func NewOwnershipStore(client clientv3.KV) *OwnershipStore {
-	return &OwnershipStore{kv: client}
+func newOwnershipStore(client clientv3.KV, clusterID uint64) *OwnershipStore {
+	return &OwnershipStore{kv: client, clusterID: clusterID}
 }
 
 // Bootstrap records the first owner of a newly created clustered VM. Once the
@@ -192,6 +194,9 @@ func (s *OwnershipStore) read(ctx context.Context, vm VM) (Ownership, int64, err
 	if err != nil {
 		return Ownership{}, 0, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
+	if result.Header == nil || result.Header.ClusterId != s.clusterID {
+		return Ownership{}, 0, ErrConsensusIdentity
+	}
 	if len(result.Kvs) == 0 {
 		return Ownership{}, 0, ErrOwnershipMissing
 	}
@@ -216,6 +221,9 @@ func (s *OwnershipStore) write(ctx context.Context, entry Ownership, revision in
 		Then(clientv3.OpPut(key, string(body))).Commit()
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+	}
+	if result.Header == nil || result.Header.ClusterId != s.clusterID {
+		return false, ErrConsensusIdentity
 	}
 	return result.Succeeded, nil
 }

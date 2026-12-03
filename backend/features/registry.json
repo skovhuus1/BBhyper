@@ -1758,7 +1758,7 @@
       "status": "In development",
       "testStatus": "Det vedvarende VM-ejerskab er afprøvet med tre etcd-medlemmer. Testen bruger en simuleret fencingcontroller. Integration med værternes VM-opstart og fysisk isolering afventer.",
       "validationEvidence": [
-        "TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer. Prøven afviste overdragelse ved manglende fencingbevis og genoptog samme overdragelse, efter at to stemmer og senere en TCP-partition var gendannet."
+        "TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer med mTLS på klientforbindelsen. Prøven afviste et forkert etcd-cluster-id og manglende fencingbevis. Den genoptog samme overdragelse, efter at de to tabte stemmer og senere de afbrudte TCP-forbindelser var gendannet."
       ],
       "deliveryTrack": "Product",
       "compatibility": "etcd/Raft-stemmer, witness ved behov og dokumenteret fencing",

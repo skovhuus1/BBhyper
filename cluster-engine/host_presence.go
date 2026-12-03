@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"go.etcd.io/etcd/api/v3/mvccpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
 	"go.uber.org/zap"
 )
@@ -186,12 +187,16 @@ func readHostPresence(ctx context.Context, client clientv3.KV, expected uint64, 
 	if result.Header == nil || result.Header.ClusterId != expected {
 		return NodeBoot{}, clientv3.NoLease, ErrConsensusIdentity
 	}
-	if len(result.Kvs) == 0 {
+	return decodeHostPresence(result.Kvs, key, nodeID)
+}
+
+func decodeHostPresence(records []*mvccpb.KeyValue, key, nodeID string) (NodeBoot, clientv3.LeaseID, error) {
+	if len(records) == 0 {
 		return NodeBoot{}, clientv3.NoLease, nil
 	}
-	entry := result.Kvs[0]
+	entry := records[0]
 	var node NodeBoot
-	if len(result.Kvs) != 1 || entry == nil || string(entry.Key) != key || entry.Lease == 0 || len(entry.Value) > 1024 ||
+	if len(records) != 1 || entry == nil || string(entry.Key) != key || entry.Lease == 0 || len(entry.Value) > 1024 ||
 		json.Unmarshal(entry.Value, &node) != nil || !node.valid() || node.NodeID != nodeID {
 		return NodeBoot{}, clientv3.NoLease, ErrHostPresenceConflict
 	}

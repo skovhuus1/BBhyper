@@ -15,3 +15,7 @@ func ReadHostHAProtection(context.Context, VM) (HAProtection, error) {
 func ListHostHAProtection(context.Context, string) ([]HAProtection, error) {
 	return nil, errQuorumHostPlatform
 }
+
+func ObserveHostHAOutages(context.Context, string) (HAOutageSnapshot, error) {
+	return HAOutageSnapshot{}, errQuorumHostPlatform
+}

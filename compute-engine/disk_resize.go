@@ -48,6 +48,9 @@ func ResizeSystemDisk(ctx context.Context, d Definition, targetGiB uint64) error
 	if err := d.Validate(); err != nil {
 		return err
 	}
+	if err := CheckVMOwnership(ctx, d); err != nil {
+		return err
+	}
 	if !ValidDiskGiB(targetGiB) || targetGiB<<30 <= d.SystemDiskBytes() {
 		return ErrDiskResizeSize
 	}

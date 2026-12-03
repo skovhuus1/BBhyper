@@ -87,6 +87,9 @@ func Run(ctx context.Context, d Definition) error {
 	if state != "/var/lib/bbhyper-guest-"+d.ID || runtime != "/run/bbhyper-guest-"+d.ID {
 		return errors.New("run the VM through its BBHyper systemd service")
 	}
+	if err := checkVMOwnershipPermit(d, runtime); err != nil {
+		return err
+	}
 	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
 		if err := d.Validate(); err != nil {
 			return err

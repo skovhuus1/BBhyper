@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -37,7 +38,7 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 	if binary == "" {
 		t.Skip("requires an etcd binary for three disposable local members")
 	}
-	store, members, relays := newOwnershipTestCluster(t, binary)
+	store, members, relays, authority := newOwnershipTestCluster(t, binary)
 	ctx := t.Context()
 	vm := VM{ClusterID: fixtureID(1), ID: fixtureID(2)}
 	original := NodeBoot{NodeID: fixtureID(3), BootID: fixtureID(4)}
@@ -54,6 +55,26 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 	}
 	if err := store.Authorize(ctx, claim); err != nil {
 		t.Fatal(err)
+	}
+	if authority != "" {
+		if err := AuthorizeNodeClaim(ctx, authority, original, claim); err != nil {
+			t.Fatalf("the host could not use its installed quorum credentials: %v", err)
+		}
+		otherBoot := original
+		otherBoot.BootID = fixtureID(13)
+		if err := AuthorizeNodeClaim(ctx, authority, otherBoot, claim); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the host reused a claim from a previous boot: %v", err)
+		}
+		key := filepath.Join(authority, "client-key.pem")
+		if err := os.Chmod(key, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := AuthorizeNodeClaim(ctx, authority, original, claim); !errors.Is(err, ErrOwnershipConfiguration) {
+			t.Fatalf("the host accepted a readable client key: %v", err)
+		}
+		if err := os.Chmod(key, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	move := Handoff{ID: fixtureID(7), Previous: claim, Destination: destination}
 	failedFence := testFencer(func(_ context.Context, received Handoff) (FenceProof, error) {
@@ -129,6 +150,14 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the old source was allowed to write after cutover: %v", err)
 	}
+	if authority != "" {
+		if err := AuthorizeNodeClaim(ctx, authority, original, claim); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the previous host's startup check accepted its stale claim: %v", err)
+		}
+		if err := AuthorizeNodeClaim(ctx, authority, destination, next); err != nil {
+			t.Fatalf("the destination host's startup check rejected the committed claim: %v", err)
+		}
+	}
 	if resumed, err := store.Transfer(ctx, move, rejectCall); err != nil || resumed != next {
 		t.Fatalf("completed handoff replay = %+v, %v", resumed, err)
 	}
@@ -180,9 +209,9 @@ func waitForOwnershipQuorum(t *testing.T, store *OwnershipStore, vm VM, pending 
 	}
 }
 
-func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay) {
+func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string) {
 	t.Helper()
-	trust, certificate, tlsOptions := ownershipTestCertificates(t)
+	trust, certificate, tlsOptions, ca := ownershipTestCertificates(t)
 	var names, peers, clients, advertised, membership []string
 	var relays []*testPeerRelay
 	for i := range 3 {
@@ -256,10 +285,41 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 	}
 	t.Cleanup(func() { _ = closeStore() })
 	waitForOwnershipQuorum(t, store, VM{ClusterID: fixtureID(1), ID: fixtureID(2)}, nil)
-	return store, members, relays
+	var authority string
+	if os.Geteuid() == 0 {
+		authority = writeHostOwnershipFixture(t, config, ca)
+	}
+	return store, members, relays, authority
 }
 
-func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, []string) {
+func writeHostOwnershipFixture(t *testing.T, config OwnershipConnection, ca []byte) string {
+	t.Helper()
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(hostOwnershipConfig{ClusterID: fixtureID(1), EtcdClusterID: config.ClusterID, Endpoints: config.Endpoints})
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(config.ClientCert.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range map[string][]byte{
+		"quorum.json":    data,
+		"ca.pem":         pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca}),
+		"client.pem":     pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: config.ClientCert.Certificate[0]}),
+		"client-key.pem": pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}),
+	} {
+		if err := os.WriteFile(filepath.Join(directory, name), contents, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return directory
+}
+
+func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, []string, []byte) {
 	t.Helper()
 	rootPub, rootKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -310,7 +370,7 @@ func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, [
 		"--client-cert-auth", "--trusted-ca-file", write("ca.pem", "CERTIFICATE", rootDER),
 		"--cert-file", write("server.pem", "CERTIFICATE", server.Certificate[0]),
 		"--key-file", write("server-key.pem", "PRIVATE KEY", serverKey),
-	}
+	}, rootDER
 }
 
 type testPeerRelay struct {

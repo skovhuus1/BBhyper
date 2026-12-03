@@ -1,0 +1,113 @@
+//go:build linux
+
+package compute
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/cluster-engine"
+)
+
+const (
+	ownershipDirectory = "/etc/bbhyper/ownership"
+	ownershipPermit    = "ownership.permit"
+)
+
+var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func CheckVMOwnership(ctx context.Context, d Definition) error {
+	if d.Version != ClusterVersion {
+		return nil
+	}
+	agentID, err := os.ReadFile("/etc/bbhyper-agent/agent-id")
+	if err != nil {
+		return fmt.Errorf("%w: agent identity: %w", ErrVMOwnership, err)
+	}
+	bootID, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return fmt.Errorf("%w: boot identity: %w", ErrVMOwnership, err)
+	}
+	node := cluster.NodeBoot{NodeID: strings.TrimSpace(string(agentID)), BootID: strings.TrimSpace(string(bootID))}
+	if err := cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, node, d.Ownership); err != nil {
+		return fmt.Errorf("%w: %w", ErrVMOwnership, err)
+	}
+	return nil
+}
+
+// AuthorizeVMStartup is called by the privileged systemd startup preflight.
+// The launcher consumes a root-owned permit for the same unit invocation and
+// definition without access to the quorum client's credentials.
+func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) error {
+	if d.Version != ClusterVersion {
+		return nil
+	}
+	permit, err := vmOwnershipPermit(d, directory)
+	if err != nil {
+		return err
+	}
+	filename := filepath.Join(directory, ownershipPermit)
+	if err := os.Remove(filename); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := CheckVMOwnership(ctx, d); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(directory, ".ownership-")
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	defer os.Remove(file.Name())
+	if _, err := file.Write(permit[:]); err != nil {
+		return err
+	}
+	if err := file.Chmod(0444); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), filename)
+}
+
+func checkVMOwnershipPermit(d Definition, directory string) error {
+	if d.Version != ClusterVersion {
+		return nil
+	}
+	permit, err := vmOwnershipPermit(d, directory)
+	if err != nil {
+		return err
+	}
+	fd, err := unix.Open(filepath.Join(directory, ownershipPermit), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return cluster.ErrOwnershipConflict
+	}
+	file := os.NewFile(uintptr(fd), ownershipPermit)
+	defer file.Close()
+	var info unix.Stat_t
+	if err := unix.Fstat(fd, &info); err != nil || info.Uid != 0 || info.Mode != unix.S_IFREG|0444 || info.Size != sha256.Size {
+		return cluster.ErrOwnershipConflict
+	}
+	actual, err := io.ReadAll(io.LimitReader(file, sha256.Size+1))
+	if err != nil || !bytes.Equal(actual, permit[:]) {
+		return cluster.ErrOwnershipConflict
+	}
+	return nil
+}
+
+func vmOwnershipPermit(d Definition, directory string) ([sha256.Size]byte, error) {
+	invocation := os.Getenv("INVOCATION_ID")
+	if directory != "/run/bbhyper-guest-"+d.ID || !systemdInvocationID.MatchString(invocation) {
+		return [sha256.Size]byte{}, cluster.ErrOwnershipConflict
+	}
+	return sha256.Sum256([]byte(invocation + "/" + d.Revision())), nil
+}

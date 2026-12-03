@@ -108,7 +108,7 @@ func (s *OwnershipStore) Observe(ctx context.Context, vm VM) (Ownership, error) 
 }
 
 func (s *OwnershipStore) Authorize(ctx context.Context, claim Claim) error {
-	if !claim.valid() {
+	if !claim.Valid() {
 		return ErrOwnershipConflict
 	}
 	current, err := s.Observe(ctx, claim.VM)
@@ -237,12 +237,12 @@ func (node NodeBoot) valid() bool {
 	return uuidPattern.MatchString(node.NodeID) && uuidPattern.MatchString(node.BootID)
 }
 
-func (claim Claim) valid() bool {
+func (claim Claim) Valid() bool {
 	return claim.VM.valid() && claim.Owner.valid() && claim.Generation != 0
 }
 
 func (move Handoff) valid() bool {
-	return uuidPattern.MatchString(move.ID) && move.Previous.valid() && move.Previous.Generation < math.MaxUint64 &&
+	return uuidPattern.MatchString(move.ID) && move.Previous.Valid() && move.Previous.Generation < math.MaxUint64 &&
 		move.Destination.valid() && move.Destination != move.Previous.Owner
 }
 
@@ -255,7 +255,7 @@ func (proof FenceProof) valid() bool {
 }
 
 func (entry Ownership) valid(vm VM) bool {
-	if !entry.Claim.valid() || entry.Claim.VM != vm || (entry.Fenced == nil && entry.Claim.Generation != 1) {
+	if !entry.Claim.Valid() || entry.Claim.VM != vm || (entry.Fenced == nil && entry.Claim.Generation != 1) {
 		return false
 	}
 	if entry.Fenced != nil && (!entry.Fenced.valid() || entry.Fenced.Handoff.nextClaim() != entry.Claim) {

@@ -247,13 +247,24 @@ func run(ctx context.Context, args []string) error {
 						return compute.ErrVMRetired
 					}
 				}
-				return load()
+				if err := load(); err != nil {
+					return err
+				}
+				if args[0] == "network-up" {
+					return compute.AuthorizeVMStartup(ctx, definition, os.Getenv("RUNTIME_DIRECTORY"))
+				}
+				return nil
 			})
 		} else {
 			err = load()
 		}
 		if err != nil {
 			return err
+		}
+		if args[0] == "resume" {
+			if err := compute.CheckVMOwnership(ctx, definition); err != nil {
+				return err
+			}
 		}
 		switch args[0] {
 		case "network-up":

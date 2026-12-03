@@ -83,6 +83,8 @@ func resizeVMDefinition(ctx context.Context, dir, id string, input DiskResizeInp
 		return DiskResizeResult{}, VMError{"vm_disk_resize_running"}
 	case errors.Is(err, compute.ErrDiskResizeUnsupported):
 		return DiskResizeResult{}, VMError{"vm_disk_resize_unsupported"}
+	case errors.Is(err, compute.ErrVMOwnership):
+		return DiskResizeResult{}, VMError{"vm_ownership_unconfirmed"}
 	case disk.StoragePolicy.Valid() && (errors.Is(err, storage.ErrVMVolumeCapacity) ||
 		errors.Is(err, storage.ErrVMStoragePolicyMismatch) || errors.Is(err, storage.ErrZFSChangeBlocked)):
 		return DiskResizeResult{}, vmStorageError(err)

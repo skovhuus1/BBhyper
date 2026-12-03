@@ -102,6 +102,15 @@ func ChangePower(ctx context.Context, id string, action PowerAction) (string, er
 	if state == action.Target() && action != PowerReboot {
 		return state, nil
 	}
+	if action == PowerStart || action == PowerResume || action == PowerReboot {
+		definition, err := Load(DefinitionsDir, id)
+		if err != nil {
+			return "", err
+		}
+		if err := CheckVMOwnership(ctx, definition); err != nil {
+			return "", err
+		}
+	}
 	switch action {
 	case PowerStart:
 		err = Start(ctx, id)

@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/media"
+	"virtualization-platform/backend/secrets"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
 	"virtualization-platform/storage-engine"
@@ -49,11 +51,13 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 	host := value(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,
 		hostname,version,kernel,capabilities,status,last_attempt,last_contact)
 		VALUES ($1,$2,gen_random_uuid(),'Storage policies host','https://fixture.invalid','fixture','1','6.12',
-		'{"vmCreate":true,"zfs":{"state":"available","vmPolicies":true,"pools":[
+		'{"vmCreate":true,"isoUrl":true,"zfs":{"state":"available","vmPolicies":true,"pools":[
 			{"name":"solo","guid":"1","health":"ONLINE","vmVolumeAvailableBytes":68719476736,"vmPlacement":{"vdevFailures":0,"solidState":false}},
 			{"name":"mirror","guid":"2","health":"ONLINE","vmVolumeAvailableBytes":21474836480,"vmPlacement":{"vdevFailures":1,"solidState":true}}
 		]}}','reachable',now(),now()) RETURNING id::text`, org, site)
-	s := &Service{db: db}
+	vault, err := secrets.New(make([]byte, 32))
+	must(err)
+	s := &Service{db: db, vault: vault}
 	fast, err := s.SaveVMStoragePolicy(ctx, actor, VMStoragePolicy{ID: compute.NewID(), Name: "Fast",
 		Requirements: storage.VMStorageRequirements{VMStorageConstraints: storage.VMStorageConstraints{
 			Media: storage.VMStorageSolidState, VdevFailures: 1, MinimumFreeGiB: 4,
@@ -70,7 +74,8 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 		t.Fatalf("leaked policies between organizations: %+v", foreign)
 	}
 	fastID := compute.NewID()
-	fastVM := agent.VMRequest{Name: "Protected guest", VCPUs: 1, MemoryMiB: 256, DiskGiB: 16, StoragePolicyID: fast.ID}
+	fastVM := agent.VMRequest{Name: "Protected guest", VCPUs: 1, MemoryMiB: 256, DiskGiB: 16,
+		StoragePolicyID: fast.ID, StoragePolicyRevision: fast.Revision}
 	expectPlacement := func(job Job, guid string, policy VMStoragePolicy) {
 		t.Helper()
 		var request agent.VMRequest
@@ -82,6 +87,14 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 	}
 	job, err := s.SubmitVM(ctx, actor, host, fastID, fastVM)
 	must(err)
+	expectPlacement(job, "2", fast)
+	mediaID := compute.NewID()
+	iso := ISOInput{Request: media.Request{URL: "https://example.org/fixture.iso", Name: "fixture.iso"}}
+	job, err = s.SubmitVMWithMedia(ctx, actor, host, mediaID, fastVM, iso)
+	must(err)
+	if job.Kind != CreateVMWithMedia || job.Status != "queued" {
+		t.Fatalf("VM with pending ISO was not queued: %+v", job)
+	}
 	expectPlacement(job, "2", fast)
 	archiveVM := fastVM
 	archiveVM.Name, archiveVM.StoragePolicyID = "Archive guest", archive.ID
@@ -112,11 +125,17 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 	if updated.Revision != fast.Revision+1 {
 		t.Fatal("editing did not create a new revision")
 	}
+	var failure agent.VMError
+	if _, err := s.SubmitVM(ctx, actor, host, compute.NewID(), fastVM); !errors.As(err, &failure) || failure.Code != "vm_storage_policy_changed" {
+		t.Fatalf("an unseen policy revision was assigned: %v", err)
+	}
 	must(s.ArchiveVMStoragePolicy(ctx, actor, updated.ID, updated.Revision))
 	job, err = s.SubmitVM(ctx, actor, host, fastID, fastVM)
 	must(err)
 	expectPlacement(job, "2", fast)
-	var failure agent.VMError
+	job, err = s.SubmitVMWithMedia(ctx, actor, host, mediaID, fastVM, iso)
+	must(err)
+	expectPlacement(job, "2", fast)
 	if _, err := s.SubmitVM(ctx, actor, host, compute.NewID(), fastVM); !errors.As(err, &failure) || failure.Code != "vm_storage_policy_missing" {
 		t.Fatalf("an archived policy was assigned to a new VM: %v", err)
 	}

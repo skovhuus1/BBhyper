@@ -449,7 +449,8 @@ Krav til redundans, ydelse og placering pr. VM.
 - Kompatibilitet — Storage med kendt redundans, ydelse og placeringsstatus
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/26)
-- Verifikationsbevis — Chrome-prøven viste kun den skrivbare pulje med 42 GiB ledig, afviste 64 GiB og sendte derefter puljens GUID, den valgte Debian-ISO og 20 GiB i én VM-opgave.
+- Verifikationsbevis — Chrome-prøven med et isoleret API placerede to VM-opgaver på forskellige puljer og dokumenterede afvisning, når 4 GiB af puljen skulle forblive ledig.
+- Verifikationsbevis — Native OpenZFS-prøven afviste for høje redundans- og kapacitetskrav og oprettede et volumen, da spejlet opfyldte politikken.
 
 **Acceptkriterier**
 

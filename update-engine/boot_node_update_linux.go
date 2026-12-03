@@ -67,6 +67,9 @@ func controlBootNodeUpdate(ctx context.Context, system *os.Root, input BootNodeC
 }
 
 func scheduleBootNode(ctx context.Context, system *os.Root, planID, channel string, replaceConfig bool, operationID string) (BootNodeUpdate, error) {
+	if _, err := system.Lstat(bootRebootGuard); !errors.Is(err, os.ErrNotExist) {
+		return BootNodeUpdate{}, errors.Join(ErrHostRestartPending, err)
+	}
 	if err := rejectOtherUpdateTrigger(system); err != nil {
 		return BootNodeUpdate{}, err
 	}

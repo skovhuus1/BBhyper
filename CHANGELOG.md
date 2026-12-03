@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.109
+
+- **Genstart vært** starter en bekræftet vedligeholdelsesgenstart fra værtstilslutningen. BBHyper spærrer nye gæstestarter, kontrollerer aktive gæster og bekræfter en ny Linux-opstart i **Opgaver**.
+
 ## 0.1.0-dev.108
 
 - Opdateringscentret viser opgaverne i læsbare rækker med feltoverskrifter på mobil. Ved opstartopgaver vises værtens seneste status, versionen for den bekræftede plan og observationens tidspunkt.

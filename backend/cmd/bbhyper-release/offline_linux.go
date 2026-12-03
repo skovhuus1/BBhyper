@@ -113,6 +113,50 @@ func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
+func hostRestartCommand(flags *flag.FlagSet, args []string) error {
+	var operation string
+	if flags.Name() == "run-host-restart" {
+		flags.StringVar(&operation, "operation", "", "Approved host restart operation ID")
+	}
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if flags.Name() == "run-host-restart" {
+		return update.RunApprovedHostRestart(ctx, operation)
+	}
+	var input update.HostRestartCommand
+	decoder := json.NewDecoder(io.LimitReader(os.Stdin, 4096))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !input.Valid() {
+		return errors.New("invalid host restart command")
+	}
+	receipt, err := update.ControlHostRestart(ctx, input)
+	response := update.HostRestartResponse{Receipt: &receipt}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		response.Receipt = nil
+		switch {
+		case errors.Is(err, update.ErrHostRestartChanged):
+			response.Code = "host_restart_changed"
+		case errors.Is(err, update.ErrHostRestartPending):
+			response.Code = "host_restart_pending"
+		case errors.Is(err, update.ErrHostRestartUpdate):
+			response.Code = "host_restart_update_pending"
+		case errors.Is(err, update.ErrBootGuestsActive):
+			response.Code = "host_restart_workloads_active"
+		case errors.Is(err, syscall.EWOULDBLOCK):
+			response.Code = "host_busy"
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			response.Code = "host_restart_unconfirmed"
+		default:
+			response.Code = "host_restart_failed"
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(response)
+}
+
 func installBootstrap(flags *flag.FlagSet, args []string) error {
 	root := flags.String("system-root", "/", "Root of the fresh Debian node")
 	id := flags.String("expect-manifest", "", "Approved release manifest SHA-256")

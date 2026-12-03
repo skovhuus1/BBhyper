@@ -84,6 +84,14 @@ export function errorText(error: unknown, t: Translate) {
     case "update_boot_changed": return t("Værtens opstartsplan er ændret. Gennemgå den aktuelle status, før du godkender igen.", "The host boot reservation changed. Review the current status before approving again.");
     case "update_boot_rejected": return t("Værten afviste opstartsplanen. Kontrollér kanal, godkendt konfiguration og værtens systemlog.", "The host declined the boot reservation. Check the channel, approved configuration and host journal.");
     case "update_boot_interrupted": return t("Svaret fra værten blev afbrudt. Se seneste værtsstatus før genstart.", "The host reply was interrupted. Check the last host status before rebooting.");
+    case "host_restart_changed": return t("Værtens opstart eller forbindelse har ændret sig. Opdatér værtens status før en ny genstart.", "The host boot or connection changed. Refresh its status before a new restart.");
+    case "host_restart_pending": return t("Værten har allerede en genstart eller opstartsopgave i gang.", "The host already has a restart or boot operation in progress.");
+    case "host_restart_update_pending": return t("En opdatering har reserveret næste opstart. Åbn Opdateringer for at håndtere den.", "An update has reserved the next boot. Open Updates to manage it.");
+    case "host_restart_workloads_active": return t("Aktive eller ventende gæster blokerer genstart. Luk gæsterne ned og opret en ny genstart.", "Active or pending guests prevent restarting. Shut them down and request a new restart.");
+    case "host_restart_unconfirmed": return t("BBHyper afventer en bekræftet ny opstart fra værten.", "BBHyper is waiting for the host to confirm a new boot.");
+    case "host_restart_failed": return t("Værten kunne ikke gennemføre genstarten.", "The host could not complete the restart.");
+    case "host_restart_unavailable":
+    case "host_restart_mtls_required": return t("Genstart fra panelet er utilgængelig for denne vært.", "Restarting from the panel is unavailable for this host.");
     case "update_boot_workloads_active": return t("Værten har gæster eller ventende gæsteopgaver. Stop eller flyt dem, før du godkender en ny genstart.", "The host has guests or pending guest operations. Stop or move them before approving another reboot.");
     case "invalid_notification_settings": return t("Kontrollér alarmvisningen, vedligeholdelsesperioden eller kanalens indstillinger.", "Check the alert view, maintenance period or channel settings.");
     case "notification_not_found": return t("Alarmen eller indstillingen blev ikke fundet.", "The alert or setting was not found.");

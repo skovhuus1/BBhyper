@@ -25,6 +25,7 @@ type Runtime struct {
 type Capabilities struct {
 	BootUpdates           bool                `json:"bootUpdates,omitempty"`
 	BootReboot            bool                `json:"bootReboot,omitempty"`
+	HostRestartBootID     string              `json:"hostRestartBootId,omitempty"`
 	VMFinishInstallation  bool                `json:"vmFinishInstallation,omitempty"`
 	UbuntuAutoinstall     bool                `json:"ubuntuAutoinstall,omitempty"`
 	CatalogVM             bool                `json:"catalogVM,omitempty"`
@@ -122,6 +123,7 @@ type Snapshot struct {
 	Disks         *DiskInventory              `json:"disks,omitempty"`
 	UpdateInstall *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
 	UpdateBoot    *update.BootNodeObservation `json:"updateBoot,omitempty"`
+	HostRestart   *update.HostRestartReceipt  `json:"hostRestart,omitempty"`
 }
 
 var (
@@ -162,6 +164,14 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Capabilities.BootReboot && !s.Capabilities.BootUpdates {
+		return ErrProtocol
+	}
+	bootID := s.Capabilities.HostRestartBootID
+	if bootID != "" && !ValidID(bootID) {
+		return ErrProtocol
+	}
+	if receipt := s.HostRestart; receipt != nil && (bootID == "" || !receipt.Valid() ||
+		(receipt.State == "completed" && receipt.NewBootID != bootID)) {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit || s.Capabilities.VMDiskResize ||

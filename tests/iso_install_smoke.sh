@@ -71,14 +71,14 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
     acceleration=kvm
 fi
 # VirtIO block devices expose at most 20 bytes of each serial to the installer.
-common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -vga std -display none -monitor none -no-reboot
+common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -vga std -display none -monitor none
     -drive "file=$work/empty-system.qcow2,if=none,format=qcow2,id=systemdisk"
     -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
 if [[ $acceleration == kvm ]]; then
     common+=(-cpu host)
 fi
 
-if ! timeout 780 qemu-system-x86_64 "${common[@]}" -serial "file:$work/install.log" -cdrom "$image" \
+if ! timeout 780 qemu-system-x86_64 "${common[@]}" -no-reboot -serial "file:$work/install.log" -cdrom "$image" \
     -drive "file=$work/existing-storage.raw,if=none,format=raw,id=existingstorage" \
     -device virtio-blk-pci,drive=existingstorage,serial=bbh-ci-existing \
     -kernel "$kernel" -initrd "$work/initrd" -append 'auto=true priority=critical console=ttyS0,115200'; then
@@ -123,7 +123,7 @@ PYTHON
 }
 first_f2_sent=false
 second_f2_sent=false
-for ((waited=0; waited<320; waited+=2)); do
+for ((waited=0; waited<440; waited+=2)); do
     if [[ $first_f2_sent == false ]] && grep -Fq 'BBHYPER_LOCAL_GUI_F2_FIRST' "$work/installed.log" 2>/dev/null; then
         send_console_f2
         first_f2_sent=true
@@ -140,6 +140,8 @@ for ((waited=0; waited<320; waited+=2)); do
         grep -F 'BBHYPER_VXLAN_AGENT_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
+        grep -F 'BBHYPER_HOST_RESTART_GUEST_GUARD_OK' "$work/installed.log"
+        grep -F 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log"
         grep -F 'BBHYPER_BOOT_UPDATE_WITHOUT_DBUS_OK' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"

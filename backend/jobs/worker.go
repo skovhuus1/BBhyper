@@ -135,7 +135,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
 			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != storageMoveOnHost &&
 			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost &&
-			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost {
+			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != hostRestartWaiting {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -189,7 +189,8 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			((job.Phase == containerOnHost || job.Attempts > 1) && unconfirmedContainerHost(reason))) {
 			status = "recovery_required"
 			reason = container.JobUnknown
-		} else if (job.Kind == CheckBackup && reason == "backup_check_unknown") || (job.Kind == CopyBackup && reason == "backup_copy_unknown") {
+		} else if (job.Kind == CheckBackup && reason == "backup_check_unknown") || (job.Kind == CopyBackup && reason == "backup_copy_unknown") ||
+			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") {
 			status = "recovery_required"
 		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
@@ -290,6 +291,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == BootUpdate {
 		return s.runBootUpdate(ctx, job, lease)
+	}
+	if job.Kind == RestartHost {
+		return s.runHostRestart(ctx, job, lease)
 	}
 	if mediaJob(job.Kind) {
 		work, cancel := context.WithTimeout(ctx, 12*time.Hour+30*time.Second)
@@ -429,6 +433,9 @@ func unknownResult(kind string) string {
 	if kind == BootUpdate {
 		return "update_boot_interrupted"
 	}
+	if kind == RestartHost {
+		return "host_restart_unconfirmed"
+	}
 	if kind == DownloadISO {
 		return "iso_transfer_interrupted"
 	}
@@ -472,6 +479,9 @@ func unknownResult(kind string) string {
 }
 
 func failure(kind string, err error) (code string, retry bool) {
+	if kind == RestartHost {
+		return hostRestartFailure(err)
+	}
 	if kind == DownloadUpdate {
 		return updateFailure(err)
 	}

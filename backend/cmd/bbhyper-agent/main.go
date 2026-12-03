@@ -86,10 +86,13 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	receiver := configuredUpdates(logger)
 	provider.BootUpdates = receiver.BootUpdatesAvailable()
 	provider.BootReboot = receiver.BootRebootAvailable()
+	hostRestart := agent.NewHostRestartControl(logger)
+	provider.HostRestart = hostRestart != nil
 	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
 		importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
+			HostRestart:   hostRestart,
 			RestoreBackup: provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
 			PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 			PreviewDiskImport: provider.PreviewDiskImport, ImportVM: provider.ImportVM,

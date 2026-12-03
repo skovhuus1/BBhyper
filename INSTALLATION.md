@@ -530,6 +530,27 @@ bbhyper-compute vm-ownership-enroll < /root/bbhyper-ownership-enrollment.json
 
 Kommandoen kontrollerer det forventede etcd-id gennem mTLS og læser gennem quorum før publicering. Den udskifter den private konfiguration som én generation. En gentaget kommando kan opdatere certifikater og adresser for samme klynge. En ændring til et andet klynge-id afvises.
 
+## Administrér quorumets stemmer
+
+Brug `bbhyper-compute cluster-membership` som root på en administrationsvært. Klyngen skal have autentificerede HTTPS-peerforbindelser, aktiv etcd-rollebaseret adgangskontrol og en fungerende majoritet. Kommandoen bruger et administratorklientcertifikat og en privat nøgle fra `/etc/bbhyper/quorum-admin`. Brug samme filstruktur som `/etc/bbhyper/ownership` med `quorum.json`, `ca.pem`, `client.pem` og `client-key.pem`. Registrér klientadresser for alle stemmeberettigede medlemmer, så kommandoen kan finde den aktive leder. Giv kun medlemsadministratoren adgang til denne rolle og beskyt mappen med 0700 og filerne med 0600.
+
+```sh
+bbhyper-compute cluster-membership list --cluster "$CLUSTER_UUID"
+bbhyper-compute cluster-membership add-learner --cluster "$CLUSTER_UUID" \
+  --operation "$ADD_UUID" --peer "https://quorum-node4.example.test:2380"
+```
+
+En tilføjet node starter som medlem uden stemmeret. Klargør og start dens etcd-tjeneste med TLS, samme klynge og peeradresserne fra medlemslisten. Brug medlemmets viste id til næste trin. etcd afgør, hvornår noden har indhentet den aktive leder og er klar til at stemme.
+
+```sh
+bbhyper-compute cluster-membership promote-learner --cluster "$CLUSTER_UUID" \
+  --operation "$PROMOTE_UUID" --member "$MEMBER_ID"
+bbhyper-compute cluster-membership remove --cluster "$CLUSTER_UUID" \
+  --operation "$REMOVE_UUID" --member "$OLD_MEMBER_ID" --confirm-remove
+```
+
+Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medlemmer. Ved et afbrudt svar kan listen vise en ventende ændring. Genoptag den samme kommando med samme operations-id og mål. Klyngen gemmer en kvittering for den accepterede ændring. Selve etcd-tjenesten på den nye node kræver lokal klargøring.
+
 ## Manuel overtagelse med Redfish-fencing
 
 Udviklingsgrenen har en lokal gendannelseskommando til klyngebeskyttede VM’er. Brug den på destinationsværten, når dens quorumforbindelse og adgang til VM’ens diske er verificeret. En overtagelse kan afbryde alle gæster på kildeværten.

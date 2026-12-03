@@ -249,7 +249,7 @@ func waitForOwnershipQuorum(t *testing.T, store *OwnershipStore, vm VM, pending 
 
 func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string, OwnershipConnection) {
 	t.Helper()
-	trust, certificate, tlsOptions, ca := ownershipTestCertificates(t)
+	trust, certificate, tlsOptions, ca, _ := ownershipTestCertificates(t)
 	var names, peers, clients, advertised, membership []string
 	var relays []*testPeerRelay
 	var reservations [][2]net.Listener
@@ -363,7 +363,7 @@ func writeHostOwnershipFixture(t *testing.T, config OwnershipConnection, ca []by
 	return directory
 }
 
-func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, []string, []byte) {
+func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, []string, []byte, tls.Certificate) {
 	t.Helper()
 	rootPub, rootKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -414,7 +414,7 @@ func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, [
 		"--client-cert-auth", "--trusted-ca-file", write("ca.pem", "CERTIFICATE", rootDER),
 		"--cert-file", write("server.pem", "CERTIFICATE", server.Certificate[0]),
 		"--key-file", write("server-key.pem", "PRIVATE KEY", serverKey),
-	}, rootDER
+	}, rootDER, issue(4, fixtureID(37), x509.ExtKeyUsageClientAuth)
 }
 
 type testPeerRelay struct {

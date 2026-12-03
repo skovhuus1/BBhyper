@@ -140,6 +140,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool)
 	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
+	workers.Go(func() { jobService.RunStorageBalancing(pollContext, logger) })
 	workers.Go(func() { jobService.RunBackupCheckSchedules(pollContext, logger, inventoryService.BackupCatalog) })
 	workers.Go(func() { jobService.RunBackupPlans(pollContext, logger) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })

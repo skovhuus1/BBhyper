@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.103
+
+- Lageradministratorer kan aktivere **Automatisk balancering** pr. OpenZFS-lagerpolitik. BBHyper køsætter flytning af en stoppet VM, når kildepuljen kommer under den tildelte revisions pladskrav. Opgaven vises i **Opgaver** og sættes på pause, hvis de andre puljer mangler kompatibel kapacitet.
+
 ## 0.1.0-dev.101
 
 - **Flyt systemdisk** flytter en stoppet VM mellem kompatible OpenZFS-puljer på samme vært. Opgaven bruger VM’ens lagerpolitik, verificerer diskdata og snapshots før skiftet og frigiver pladsen i kildepuljen. Opgaven kan genoptages efter kapacitetsmangel eller en afhængighed på kildevolumenet.

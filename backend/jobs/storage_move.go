@@ -30,9 +30,10 @@ type VMStorageMoveRequest struct {
 
 type preparedStorageMove struct {
 	VMStorageMoveRequest
-	SourcePoolGUID string                        `json:"sourcePoolGuid"`
-	DiskBytes      uint64                        `json:"diskBytes"`
-	Requirements   storage.VMStorageRequirements `json:"requirements"`
+	SourcePoolGUID          string                        `json:"sourcePoolGuid"`
+	DiskBytes               uint64                        `json:"diskBytes"`
+	Requirements            storage.VMStorageRequirements `json:"requirements"`
+	AutomaticPolicyRevision int64                         `json:"automaticPolicyRevision,omitempty"`
 }
 
 func (s *Service) SubmitVMStorageMove(ctx context.Context, actor auth.User, host, id string, input VMStorageMoveRequest) (Job, error) {
@@ -170,14 +171,30 @@ func (s *Service) runVMStorageMove(ctx context.Context, job Job) (compute.Storag
 func (s *Service) bindStorageMoveRun(ctx context.Context, job Job, input preparedStorageMove) (string, uint32, error) {
 	var destination string
 	var generation uint32
-	err := s.db.QueryRow(ctx, `SELECT destination,generation FROM vm_storage_move_runs WHERE job_id=$1`, job.ID).Scan(&destination, &generation)
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var err error
+		destination, generation, err = bindStorageMoveRun(ctx, tx, job, input)
+		return err
+	})
+	return destination, generation, err
+}
+
+func bindStorageMoveRun(ctx context.Context, tx pgx.Tx, job Job, input preparedStorageMove) (string, uint32, error) {
+	var destination string
+	var generation uint32
+	err := tx.QueryRow(ctx, `SELECT destination,generation FROM vm_storage_move_runs WHERE job_id=$1`, job.ID).Scan(&destination, &generation)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return destination, generation, err
+	}
+	if input.AutomaticPolicyRevision != 0 {
+		if err := checkAutomaticStorageMove(ctx, tx, job, input); err != nil {
+			return "", 0, err
+		}
 	}
 	destination = input.DestinationPoolGUID
 	if destination == "" {
 		var pools []storage.ZFSPool
-		if err := s.db.QueryRow(ctx, `SELECT COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb) FROM host_connections
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb) FROM host_connections
 			WHERE id=$1 AND organization_id=$2 AND status='reachable' AND capabilities @> '{"vmStorageMove":true}'`,
 			job.HostID, job.OrganizationID).Scan(&pools); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -192,11 +209,11 @@ func (s *Service) bindStorageMoveRun(ctx context.Context, job Job, input prepare
 		}
 		destination = pool.GUID
 	}
-	if _, err := s.db.Exec(ctx, `INSERT INTO vm_storage_move_runs (job_id,destination) VALUES ($1,$2)
+	if _, err := tx.Exec(ctx, `INSERT INTO vm_storage_move_runs (job_id,destination) VALUES ($1,$2)
 		ON CONFLICT (job_id) DO NOTHING`, job.ID, destination); err != nil {
 		return "", 0, err
 	}
-	err = s.db.QueryRow(ctx, `SELECT destination,generation FROM vm_storage_move_runs WHERE job_id=$1`, job.ID).Scan(&destination, &generation)
+	err = tx.QueryRow(ctx, `SELECT destination,generation FROM vm_storage_move_runs WHERE job_id=$1`, job.ID).Scan(&destination, &generation)
 	return destination, generation, err
 }
 

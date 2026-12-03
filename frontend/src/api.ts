@@ -38,6 +38,7 @@ export interface VMStoragePolicy {
   revision: number;
   name: string;
   requirements: VMStorageConstraints & { poolGuids?: string[] };
+  automaticBalancing?: boolean;
 }
 
 interface VMStorageAssignment {
@@ -335,7 +336,7 @@ export interface VMDiskResizeJob extends JobBase {
 }
 export interface VMStorageMoveJob extends JobBase {
   kind: "vm.storage.move";
-  request: { vmId: string; revision: string; sourcePoolGuid: string; destinationPoolGuid?: string };
+  request: { vmId: string; revision: string; sourcePoolGuid: string; destinationPoolGuid?: string; automaticPolicyRevision?: number };
   phase?: "vm_storage_move_on_host" | "vm_storage_move_paused";
   result?: { operationId: string; source: { poolGuid: string; volumeGuid: string };
     destination: { poolGuid: string; volumeGuid: string }; sourceReleased?: boolean };

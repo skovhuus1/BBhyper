@@ -102,6 +102,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
     case "vm_disk_capacity": return t("Puljen har for lidt ledig plads til den valgte systemdisk eller lagerpolitik.", "The pool has insufficient capacity for the selected system disk or storage policy.");
     case "invalid_vm_storage_move": return t("Vælg en anden OpenZFS-pulje, og kontrollér VM’ens revision.", "Select another OpenZFS pool and check the VM revision.");
+    case "vm_storage_balance_changed": return t("Betingelserne for automatisk flytning ændrede sig, før flytningen begyndte.", "The conditions for automatic balancing changed before the move began.");
     case "vm_storage_move_active": return t("Stop VM’en før diskflytning.", "Stop the VM before moving its disk.");
     case "vm_storage_move_unsupported": return t("Denne VM har ingen administreret OpenZFS-systemdisk.", "This VM has no managed OpenZFS system disk.");
     case "vm_storage_move_unavailable": return t("Værten understøtter ikke denne diskflytning.", "The host does not support this disk move.");

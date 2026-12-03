@@ -514,8 +514,8 @@ Administration og overvågning af SAN-forbindelser.
 
 Automatisk placering og flytning efter politikker og kapacitet.
 
-- Implementering — Implemented
-- Test — Verificeret for stoppede VM’er mellem administrerede OpenZFS-puljer på samme vært.
+- Implementering — In development
+- Test — Automatisk køsætning af stoppede VM’er er verificeret på PostgreSQL 17. Den native diskflytning er verificeret særskilt mellem administrerede OpenZFS-puljer på samme vært.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Flere kompatible puljer med målbar kapacitet og dataflytning
 - Rolle — Storage Administrator
@@ -524,6 +524,7 @@ Automatisk placering og flytning efter politikker og kapacitet.
 - Verifikationsbevis — Native OpenZFS- og QEMU-prøve i GitHub-kørsel 47054946004 afprøvede kapacitetspause, en beskyttet kilde, snapshot-GUID ved frigivelse af kilden og gæsteopstart fra målvolumenet.
 - Verifikationsbevis — PostgreSQL 17 på buildbærbaren afviste puljer med forkert redundans eller for lidt plads, fastholdt den tildelte politikrevision og genoptog samme opgave efter både lokal pause og værtspause.
 - Verifikationsbevis — Chrome-prøven med et isoleret API viste automatisk puljevalg, pause og en kvittering efter genoptagelse fra VM’ens højrekliksmenu.
+- Verifikationsbevis — PostgreSQL 17 afprøvede opt-in, kapacitetsgrænsen for den tildelte politikrevision, samtidige planlæggere, pause og genoptagelse samt bortfald af adgang før flytning.
 
 **Acceptkriterier**
 

@@ -14,6 +14,9 @@ if [ -d /etc/postgresql/17/main ]; then
     pg_dropcluster --stop 17 main
 fi
 systemctl disable nginx.service redis-server.service postgresql.service
+# The appliance starts etcd only through the dedicated BBHyper quorum unit.
+systemctl disable etcd.service
+systemctl mask etcd.service
 plymouth-set-default-theme bbhyper
 update-initramfs -u -k all
 

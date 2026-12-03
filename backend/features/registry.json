@@ -1763,13 +1763,14 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Ejerskab, VM-opstart, Redfish-protokol og ændring af quorumets medlemskab er afprøvet. Automatisk klargøring af nye etcd-medlemmer og fysisk BMC-validering afventer.",
+      "testStatus": "Ejerskab, VM-opstart, Redfish-protokol, quorumets medlemskab og lokal klargøring med signeret offlinepakke er afprøvet. Central klargøring, automatisk failover og fysisk BMC-validering afventer.",
       "validationEvidence": [
         "TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer med mTLS på klientforbindelsen. Prøven afviste et forkert etcd-cluster-id og manglende fencingbevis. Den genoptog samme overdragelse, efter at de to tabte stemmer og senere de afbrudte TCP-forbindelser var gendannet.",
         "TestNativeClusterStartup på buildbærbaren brugte BBHypers opstartskommandoer og en rigtig QEMU-proces som uprivilegeret bruger i et isoleret filsystem. Prøven afviste genbrug af opstartsbeviset og opstart fra den tidligere ejer efter en simuleret fencing.",
         "TestNativeRedfishFencing på buildbærbaren brugte tre etcd-medlemmer og en lokal Redfish-simulator over HTTPS. Prøven afviste forkert maskinidentitet, forkert strømkonfiguration, viderestilling og en accepteret slukning uden slukket vært. Den godkendte ejerskifte efter to slukkede observationer og genbrugte det afsluttede overdragelses-id uden en ny slukning.",
         "TestNativeOwnershipEnrollment på buildbærbaren afprøvede en privat mTLS-konfiguration mod tre etcd-medlemmer, rotation for samme quorum, afvisning af forkert node eller quorum og en efterfølgende VM-ejerskabskontrol.",
-        "TestNativeQuorumMembership på buildbærbaren brugte fire etcd-processer med mTLS og rollebaseret adgangskontrol. En observatør og en samtidig ændring blev afvist. En indhentet node fik stemmeret, en eksisterende stemme blev erstattet, og et afbrudt medlemsskifte bevarede VM-ejerskabet. Efter lederskifte kunne den nye leder genfinde kvitteringen."
+        "TestNativeQuorumMembership på buildbærbaren brugte fire etcd-processer med mTLS og rollebaseret adgangskontrol. En observatør og en samtidig ændring blev afvist. En indhentet node fik stemmeret, en eksisterende stemme blev erstattet, og et afbrudt medlemsskifte bevarede VM-ejerskabet. Efter lederskifte kunne den nye leder genfinde kvitteringen.",
+        "TestNativeQuorumNodeService anvendte buildbærbarens Debian 13-systemd og den faktiske Debian-pakke med etcd 3.5.16. En signeret import uden netværk afviste forkert manifest-id. En uprivilegeret tjeneste beholdt medlems-id'et efter genstart og fik stemmeret. Et separat quorum blev startet med den angivne første stemme."
       ],
       "deliveryTrack": "Product",
       "compatibility": "etcd/Raft-stemmer, witness ved behov og dokumenteret fencing",

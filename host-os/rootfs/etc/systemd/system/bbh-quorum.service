@@ -1,0 +1,33 @@
+[Unit]
+Description=BBHyper quorum member
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/bbhyper/quorum/member.json
+
+[Service]
+Type=notify
+NotifyAccess=main
+DynamicUser=yes
+StateDirectory=bbhyper-quorum
+StateDirectoryMode=0700
+RuntimeDirectory=bbhyper-quorum
+RuntimeDirectoryMode=0700
+LoadCredential=member.json:/etc/bbhyper/quorum/member.json
+ExecStart=/usr/lib/bbhyper/bbhyper-compute run-quorum-member
+Restart=on-failure
+RestartSec=3s
+TimeoutStartSec=180s
+UMask=0077
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

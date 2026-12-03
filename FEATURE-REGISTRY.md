@@ -999,7 +999,7 @@ Testbare failover-planer med opstartsafhængigheder.
 Forebyg split-brain og samtidige writes.
 
 - Implementering — In development
-- Test — Ejerskab, VM-opstart, Redfish-protokol og ændring af quorumets medlemskab er afprøvet. Automatisk klargøring af nye etcd-medlemmer og fysisk BMC-validering afventer.
+- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumets medlemskab og lokal klargøring med signeret offlinepakke er afprøvet. Central klargøring, automatisk failover og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator
@@ -1009,6 +1009,7 @@ Forebyg split-brain og samtidige writes.
 - Verifikationsbevis — TestNativeRedfishFencing på buildbærbaren brugte tre etcd-medlemmer og en lokal Redfish-simulator over HTTPS. Prøven afviste forkert maskinidentitet, forkert strømkonfiguration, viderestilling og en accepteret slukning uden slukket vært. Den godkendte ejerskifte efter to slukkede observationer og genbrugte det afsluttede overdragelses-id uden en ny slukning.
 - Verifikationsbevis — TestNativeOwnershipEnrollment på buildbærbaren afprøvede en privat mTLS-konfiguration mod tre etcd-medlemmer, rotation for samme quorum, afvisning af forkert node eller quorum og en efterfølgende VM-ejerskabskontrol.
 - Verifikationsbevis — TestNativeQuorumMembership på buildbærbaren brugte fire etcd-processer med mTLS og rollebaseret adgangskontrol. En observatør og en samtidig ændring blev afvist. En indhentet node fik stemmeret, en eksisterende stemme blev erstattet, og et afbrudt medlemsskifte bevarede VM-ejerskabet. Efter lederskifte kunne den nye leder genfinde kvitteringen.
+- Verifikationsbevis — TestNativeQuorumNodeService anvendte buildbærbarens Debian 13-systemd og den faktiske Debian-pakke med etcd 3.5.16. En signeret import uden netværk afviste forkert manifest-id. En uprivilegeret tjeneste beholdt medlems-id'et efter genstart og fik stemmeret. Et separat quorum blev startet med den angivne første stemme.
 
 **Acceptkriterier**
 

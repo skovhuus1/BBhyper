@@ -23,6 +23,7 @@ finish() {
     fi
 }
 trap finish EXIT
+trap 'printf "Installed appliance check failed at line %d (exit %d).\n" "$LINENO" "$?" >&2' ERR
 graphical_failure=0
 credentials=/var/lib/bbhyper/credentials
 origin=https://127.0.0.1
@@ -48,6 +49,15 @@ for ((waited=0; waited<60; waited++)); do
 done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
+/usr/bin/etcd --version
+test "$(systemctl is-enabled etcd.service || true)" = masked
+test "$(systemctl is-enabled bbh-quorum.service || true)" = disabled
+if systemctl is-active --quiet etcd.service || systemctl is-active --quiet bbh-quorum.service; then
+    echo 'An unconfigured appliance started an etcd service.' >&2
+    exit 1
+fi
+test ! -e /etc/bbhyper/quorum/member.json
+echo BBHYPER_QUORUM_RUNTIME_AVAILABLE
 restart_probe=/var/lib/bbhyper/bbh-ci-host-restart
 if [[ -f $restart_probe/operation ]]; then
     boot=$(< /proc/sys/kernel/random/boot_id)

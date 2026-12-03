@@ -10,6 +10,7 @@ COPY host-os/assets.go ./host-os/assets.go
 COPY host-os/rootfs/etc ./host-os/rootfs/etc
 COPY container-engine ./container-engine
 COPY network-engine ./network-engine
+COPY storage-engine ./storage-engine
 COPY update-engine ./update-engine
 COPY migrations ./migrations
 COPY docs/specifikation.md ./docs/specifikation.md

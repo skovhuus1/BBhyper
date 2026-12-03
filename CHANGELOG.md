@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.94
+
+- **Infrastruktur → Lager** viser indlæste OpenZFS-puljer pr. vært med GUID, sundhed, kapacitet, allokeret plads og ledig plads. Værtsagenten bruger en skrivebeskyttet aflæsning.
+
 ## 0.1.0-dev.93
 
 - **Hent ISO’er** åbner OS-kataloget og HTTPS-valget i VM-guiden. Navn, ressourcer og andre indtastninger bevares. VM-opgaven venter på den valgte ISO og starter med ISO’en monteret, når automatisk opstart er valgt.

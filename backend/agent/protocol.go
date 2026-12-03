@@ -11,6 +11,7 @@ import (
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 	"virtualization-platform/update-engine"
 )
 
@@ -55,6 +56,8 @@ type Capabilities struct {
 	ContainerManagement   bool                `json:"containerManagement,omitempty"`
 	ContainerTemplates    []string            `json:"containerTemplates,omitempty"`
 	Storage               Runtime             `json:"storage"`
+
+	ZFS *storage.ZFSInventory `json:"zfs,omitempty"`
 
 	GuestFirmware         compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
@@ -143,6 +146,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Disks != nil && !s.Disks.valid() {
+		return ErrProtocol
+	}
+	if zfs := s.Capabilities.ZFS; zfs != nil && !zfs.Valid() {
 		return ErrProtocol
 	}
 	if s.UpdateBoot != nil && (!s.Capabilities.BootUpdates || !s.UpdateBoot.Valid()) {

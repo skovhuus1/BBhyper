@@ -16,6 +16,15 @@ export interface GuestFirmware {
   tpm2?: boolean;
 }
 
+export interface ZFSPool {
+  name: string;
+  guid?: string;
+  health: string;
+  sizeBytes?: number;
+  allocatedBytes?: number;
+  freeBytes?: number;
+}
+
 export interface Host {
   id: string;
   name: string;
@@ -66,6 +75,7 @@ export interface Host {
     containerManagement?: boolean;
     containerTemplates?: string[];
     storage: RuntimeCapability;
+    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[] };
   };
   status: string;
   lastContact: string | null;

@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,6 +101,10 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 	localAgent, legacyAgent, foreignAgent, clusterID := compute.NewID(), compute.NewID(), compute.NewID(), compute.NewID()
 	const peerURL = "https://node4.example.test:2380"
 	privateBundle := quorumProvisionTestBundle(t, localAgent, clusterID, peerURL)
+	publicBundle := privateBundle
+	publicBundle.KeyRequestID = compute.NewID()
+	publicBundle.Node.PeerTLS.Key, publicBundle.Node.ClientTLS.Key, publicBundle.Ownership.ClientKey = nil, nil, nil
+	publicBundle.Ownership.EtcdCluster = 18446744073709551557
 	var lost atomic.Bool
 	var blocked atomic.Bool
 	var recoveries, dispatched atomic.Int32
@@ -108,11 +113,23 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 		t.Helper()
 		operations := agent.NativeOperations{QuorumObservation: observation}
 		if agentID == localAgent {
+			operations.QuorumCertificates = func(_ context.Context, node string, request cluster.QuorumKeyRequest) (cluster.QuorumCertificateRequests, error) {
+				if node != localAgent || request.ClusterID != clusterID || request.MemberID != "0000000000000004" ||
+					request.PeerURL != peerURL {
+					t.Error("the agent received a certificate request for a different reservation")
+					return cluster.QuorumCertificateRequests{}, agent.VMError{Code: "quorum_certificate_invalid"}
+				}
+				return quorumTestCertificates(t, request, privateBundle), nil
+			}
 			operations.QuorumProvision = func(_ context.Context, node string, request cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error) {
+				bundle := request.Bundle
+				private := bytes.Equal(bundle.Ownership.ClientKey, privateBundle.Ownership.ClientKey) &&
+					bytes.Equal(bundle.Node.PeerTLS.Key, privateBundle.Node.PeerTLS.Key)
+				public := bundle.Ownership.EtcdCluster == publicBundle.Ownership.EtcdCluster &&
+					len(bundle.Node.PeerTLS.Key) == 0 && len(bundle.Node.ClientTLS.Key) == 0 && len(bundle.Ownership.ClientKey) == 0
 				if node != localAgent || request.MemberID != "0000000000000004" ||
-					!bytes.Equal(request.Bundle.Ownership.ClientKey, privateBundle.Ownership.ClientKey) ||
-					!bytes.Equal(request.Bundle.Node.PeerTLS.Key, privateBundle.Node.PeerTLS.Key) {
-					t.Error("the mTLS agent did not receive the reserved member and its private credentials")
+					(bundle.KeyRequestID == "" && !private) || (bundle.KeyRequestID != "" && !public) {
+					t.Error("the reserved member received unexpected certificate material or a changed etcd ID")
 					return cluster.QuorumProvisionResult{}, agent.VMError{Code: "quorum_provision_invalid"}
 				}
 				return cluster.QuorumProvisionResult{MemberID: request.MemberID, NodeID: node, ClusterID: clusterID,
@@ -326,6 +343,31 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 	}}
 	post(administratorSession, path, reserve, true, http.StatusAccepted)
 	await(reserve.ID, "completed", 1)
+	certificatePath := "/api/v1/jobs/" + reserve.ID + "/quorum-certificate-requests"
+	certificateInput := struct {
+		ID        string `json:"id"`
+		HostID    string `json:"hostId"`
+		ClientURL string `json:"clientUrl"`
+	}{publicBundle.KeyRequestID, local, publicBundle.Node.ClientURL}
+	post(ownerSession, certificatePath, certificateInput, true, http.StatusForbidden)
+	post(administratorSession, certificatePath, certificateInput, false, http.StatusForbidden)
+	post(otherSession, certificatePath, certificateInput, true, http.StatusNotFound)
+	post(administratorSession, "/api/v1/jobs/"+jobID+"/quorum-certificate-requests", certificateInput, true, http.StatusConflict)
+	badCertificates := certificateInput
+	badCertificates.ClientURL = "http://node4.example.test:2379"
+	post(administratorSession, certificatePath, badCertificates, true, http.StatusBadRequest)
+	badCertificates = certificateInput
+	badCertificates.HostID = legacy
+	post(administratorSession, certificatePath, badCertificates, true, http.StatusConflict)
+	first := post(administratorSession, certificatePath, certificateInput, true, http.StatusOK)
+	second := post(administratorSession, certificatePath, certificateInput, true, http.StatusOK)
+	var certificates cluster.QuorumCertificateRequests
+	must(json.Unmarshal(first, &certificates))
+	expected := cluster.QuorumKeyRequest{ID: certificateInput.ID, ClusterID: clusterID, NodeID: localAgent,
+		MemberID: "0000000000000004", PeerURL: peerURL, ClientURL: certificateInput.ClientURL}
+	if !certificates.ValidFor(expected) || !bytes.Equal(first, second) {
+		t.Fatal("management returned mismatched or unstable certificate requests")
+	}
 	provisionID := compute.NewID()
 	provisionPath := "/api/v1/jobs/" + reserve.ID + "/provision-quorum-member"
 	input := struct {
@@ -383,10 +425,17 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 	differentBundle := input
 	differentBundle.Bundle.Ownership.Endpoints = []string{"https://node1.example.test:3380"}
 	post(administratorSession, provisionPath, differentBundle, true, http.StatusConflict)
+	publicInput := input
+	publicInput.ID, publicInput.Bundle = compute.NewID(), publicBundle
+	mixed := publicInput
+	mixed.Bundle.Node.PeerTLS.Key = privateBundle.Node.PeerTLS.Key
+	post(administratorSession, provisionPath, mixed, true, http.StatusBadRequest)
+	post(administratorSession, provisionPath, publicInput, true, http.StatusAccepted)
+	await(publicInput.ID, "completed", 1)
 
 	if script := os.Getenv("BBHYPER_TEST_QUORUM_BROWSER"); script != "" {
 		bundlePath := filepath.Join(t.TempDir(), "member.json")
-		value, err := json.Marshal(privateBundle)
+		value, err := json.Marshal(publicBundle)
 		must(err)
 		must(os.WriteFile(bundlePath, value, 0600))
 		clear(value)
@@ -398,6 +447,34 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 		browser.Stdout, browser.Stderr = os.Stdout, os.Stderr
 		must(browser.Run())
 	}
+}
+
+func quorumTestCertificates(t *testing.T, request cluster.QuorumKeyRequest, bundle cluster.QuorumProvisionBundle) cluster.QuorumCertificateRequests {
+	t.Helper()
+	csr := func(raw []byte, address string) []byte {
+		t.Helper()
+		block, _ := pem.Decode(raw)
+		key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		template := &x509.CertificateRequest{}
+		template.Subject.CommonName = request.NodeID
+		if address != "" {
+			endpoint, err := url.Parse(address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			template.DNSNames = []string{endpoint.Hostname()}
+		}
+		der, err := x509.CreateCertificateRequest(rand.Reader, template, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
+	}
+	return cluster.QuorumCertificateRequests{Request: request, Peer: csr(bundle.Node.PeerTLS.Key, request.PeerURL),
+		Server: csr(bundle.Node.ClientTLS.Key, request.ClientURL), Observer: csr(bundle.Ownership.ClientKey, "")}
 }
 
 func quorumProvisionTestBundle(t *testing.T, nodeID, clusterID, peerURL string) cluster.QuorumProvisionBundle {

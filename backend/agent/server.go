@@ -42,6 +42,7 @@ type NativeOperations struct {
 	QuorumObservation     func(context.Context, string) cluster.QuorumObservation
 	QuorumMembership      func(context.Context, string, cluster.MembershipRequest, bool) (cluster.MembershipReceipt, error)
 	QuorumProvision       func(context.Context, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
+	QuorumCertificates    func(context.Context, string, cluster.QuorumKeyRequest) (cluster.QuorumCertificateRequests, error)
 	HostRestart           HostRestartControl
 	RestoreBackup         func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
 	CheckBackup           func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
@@ -185,6 +186,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.QuorumProvision != nil {
 		mux.HandleFunc("PUT /v1/quorum-provision/{id}", quorumProvisionHandler(agentID, operations.QuorumProvision))
+	}
+	if operations.QuorumCertificates != nil {
+		mux.HandleFunc("PUT /v1/quorum-certificates/{id}", quorumCertificateHandler(agentID, operations.QuorumCertificates))
 	}
 	if operations.HostRestart != nil {
 		mux.HandleFunc("PUT /v1/host-restarts/{id}", hostRestartHandler(agentID, operations.HostRestart))

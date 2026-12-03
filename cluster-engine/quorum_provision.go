@@ -10,14 +10,31 @@ var errQuorumProvisionReceipt = errors.New("quorum provisioning receipt could no
 // QuorumProvisionBundle joins the reserved member and installs its read-only
 // enrollment, while keeping the administrative credential on its own host.
 type QuorumProvisionBundle struct {
-	Node      QuorumNodeBundle    `json:"node"`
-	Ownership OwnershipEnrollment `json:"ownership"`
+	KeyRequestID string              `json:"keyRequestId,omitempty"`
+	Node         QuorumNodeBundle    `json:"node"`
+	Ownership    OwnershipEnrollment `json:"ownership"`
 }
 
 func (b QuorumProvisionBundle) ValidFor(nodeID, clusterID, peerURL string) bool {
-	return b.Node.State == QuorumJoin && b.Node.ClusterID == clusterID && b.Node.PeerURL == peerURL &&
-		b.Ownership.ClusterID == clusterID && b.Ownership.NodeID == nodeID && b.Ownership.EtcdCluster != 0 &&
-		validateNodeBundle(b.Node, nodeID) == nil
+	if b.Node.State != QuorumJoin || b.Node.ClusterID != clusterID || b.Node.PeerURL != peerURL ||
+		b.Ownership.ClusterID != clusterID || b.Ownership.NodeID != nodeID || b.Ownership.EtcdCluster == 0 {
+		return false
+	}
+	if b.KeyRequestID == "" {
+		return validateNodeBundle(b.Node, nodeID) == nil
+	}
+	if !uuidPattern.MatchString(b.KeyRequestID) || !validNodePlacement(b.Node, nodeID) ||
+		len(b.Node.PeerTLS.Key) != 0 || len(b.Node.ClientTLS.Key) != 0 || len(b.Ownership.ClientKey) != 0 ||
+		len(b.Ownership.Endpoints) == 0 {
+		return false
+	}
+	for _, value := range [][]byte{b.Node.PeerTLS.CA, b.Node.PeerTLS.Certificate, b.Node.ClientTLS.CA,
+		b.Node.ClientTLS.Certificate, b.Ownership.Certificates, b.Ownership.Client} {
+		if len(value) == 0 || len(value) > 64<<10 {
+			return false
+		}
+	}
+	return true
 }
 
 func (b *QuorumProvisionBundle) Clear() {

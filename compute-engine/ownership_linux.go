@@ -73,6 +73,14 @@ func ProvisionLocalQuorumNode(ctx context.Context, command cluster.QuorumProvisi
 	return cluster.ProvisionQuorumNode(ctx, node.NodeID, command), nil
 }
 
+func GenerateLocalQuorumRequests(ctx context.Context, request cluster.QuorumKeyRequest) (cluster.QuorumCertificateRequests, error) {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.QuorumCertificateRequests{}, err
+	}
+	return cluster.GenerateQuorumRequests(ctx, node.NodeID, request)
+}
+
 func localOwnershipNode() (cluster.NodeBoot, error) {
 	agentID, err := os.ReadFile("/etc/bbhyper-agent/agent-id")
 	if err != nil {

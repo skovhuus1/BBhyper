@@ -48,30 +48,29 @@ type QuorumNodeBundle struct {
 }
 
 func validateNodeBundle(bundle QuorumNodeBundle, nodeID string) error {
+	if !validNodePlacement(bundle, nodeID) {
+		return ErrQuorumNodeConfiguration
+	}
+	peer := validatedNodeURL(bundle.PeerURL)
+	client := validatedNodeURL(bundle.ClientURL)
+	if err := verifyNodeTLS(bundle.PeerTLS, peer.Hostname(), x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth); err != nil {
+		return err
+	}
+	return verifyNodeTLS(bundle.ClientTLS, client.Hostname(), x509.ExtKeyUsageServerAuth)
+}
+
+func validNodePlacement(bundle QuorumNodeBundle, nodeID string) bool {
 	address, err := netip.ParseAddr(bundle.BindAddress)
 	if !uuidPattern.MatchString(bundle.ClusterID) || !uuidPattern.MatchString(bundle.NodeID) || bundle.NodeID != nodeID ||
 		err != nil || address.IsUnspecified() || address.IsMulticast() || address.Zone() != "" ||
 		(bundle.State != QuorumBootstrap && bundle.State != QuorumJoin) ||
 		(bundle.State == QuorumJoin && len(bundle.InitialPeers) != 0) {
-		return ErrQuorumNodeConfiguration
+		return false
 	}
 	peer := validatedNodeURL(bundle.PeerURL)
 	client := validatedNodeURL(bundle.ClientURL)
-	if peer == nil || client == nil || peer.Port() == client.Port() {
-		return ErrQuorumNodeConfiguration
-	}
-	if err := verifyNodeTLS(bundle.PeerTLS, peer.Hostname(), x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth); err != nil {
-		return err
-	}
-	if err := verifyNodeTLS(bundle.ClientTLS, client.Hostname(), x509.ExtKeyUsageServerAuth); err != nil {
-		return err
-	}
-	if bundle.State == QuorumBootstrap {
-		if !validQuorumPeers(bundle.InitialPeers, bundle.NodeID, bundle.PeerURL) {
-			return ErrQuorumNodeConfiguration
-		}
-	}
-	return nil
+	return peer != nil && client != nil && peer.Port() != client.Port() &&
+		(bundle.State != QuorumBootstrap || validQuorumPeers(bundle.InitialPeers, bundle.NodeID, bundle.PeerURL))
 }
 
 func validatedNodeURL(raw string) *url.URL {

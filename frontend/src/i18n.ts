@@ -36,7 +36,10 @@ export function errorText(error: unknown, t: Translate) {
     case "quorum_membership_learner_limit": return t("Quorumet kan ikke optage flere medlemmer uden stemmeret lige nu.", "Quorum cannot accept another learner right now.");
     case "quorum_membership_unhealthy": return t("Quorumet afviste ændringen, fordi klyngen ikke er klar.", "Quorum rejected the change because the cluster is not ready.");
     case "quorum_membership_resume": return t("Opgaven er ikke klar til genoptagelse.", "The job is not ready to resume.");
-    case "quorum_provision_invalid": return t("Den private quorumfil matcher ikke værten eller det reserverede medlem.", "The private quorum file does not match the host or reserved member.");
+    case "quorum_provision_invalid": return t("Certifikatfilen matcher ikke værten eller det reserverede medlem.", "The certificate bundle does not match the host or reserved member.");
+    case "quorum_certificate_invalid": return t("Angiv en gyldig HTTPS-klientadresse med port til den valgte vært.", "Specify a valid HTTPS client URL with a port for the selected host.");
+    case "quorum_certificate_agent": return t("Opdatér værtsagenten for at danne certifikatanmodninger.", "Update the host agent to generate certificate requests.");
+    case "quorum_certificate_unavailable": return t("Værten har ikke bekræftet certifikatanmodningerne. Kontrollér forbindelsen og prøv igen.", "The host did not confirm the certificate requests. Check the connection and try again.");
     case "quorum_provision_reservation": return t("Den afsluttede medlemsreservation kunne ikke findes.", "The completed membership reservation could not be found.");
     case "quorum_provision_conflict": return t("Dette opgave-id er allerede brugt med en anden quorumfil eller vært.", "This job ID already belongs to a different quorum file or host.");
     case "quorum_provision_unconfirmed": return t("Værten har endnu ikke bekræftet, at medlemmet er klar.", "The host has yet to confirm that the member is ready.");

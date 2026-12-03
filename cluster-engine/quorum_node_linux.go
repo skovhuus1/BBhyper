@@ -29,15 +29,17 @@ const (
 )
 
 type quorumNodePlan struct {
-	Bundle QuorumNodeBundle `json:"bundle"`
-	Peers  []QuorumPeer     `json:"peers"`
+	Bundle     QuorumNodeBundle  `json:"bundle"`
+	Peers      []QuorumPeer      `json:"peers"`
+	KeyBinding *quorumKeyBinding `json:"keyBinding,omitempty"`
 }
 
 func ConfigureQuorumNode(ctx context.Context, nodeID string, bundle QuorumNodeBundle) error {
-	return configureQuorumNode(ctx, nodeID, bundle, nil)
+	return configureQuorumNode(ctx, nodeID, bundle, nil, nil)
 }
 
 func configureQuorumNode(ctx context.Context, nodeID string, bundle QuorumNodeBundle,
+	ref *quorumKeyBinding,
 	prepare func(context.Context, bool) ([]QuorumPeer, error),
 ) error {
 	if os.Geteuid() != 0 {
@@ -74,7 +76,7 @@ func configureQuorumNode(ctx context.Context, nodeID string, bundle QuorumNodeBu
 	if err := unix.Flock(lock, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return err
 	}
-	if err := installQuorumPlan(ctx, config, bundle, prepare); err != nil {
+	if err := installQuorumPlan(ctx, config, bundle, ref, prepare); err != nil {
 		return err
 	}
 	units, err := openEnrollmentParent("/etc/systemd/system")
@@ -96,6 +98,7 @@ func configureQuorumNode(ctx context.Context, nodeID string, bundle QuorumNodeBu
 }
 
 func installQuorumPlan(ctx context.Context, config int, bundle QuorumNodeBundle,
+	ref *quorumKeyBinding,
 	prepare func(context.Context, bool) ([]QuorumPeer, error),
 ) error {
 	data, err := readOwnershipFile(config, "member.json", MaxQuorumNodeBundle)
@@ -103,6 +106,9 @@ func installQuorumPlan(ctx context.Context, config int, bundle QuorumNodeBundle,
 		defer clear(data)
 		var current quorumNodePlan
 		if decodeQuorumRecord(data, &current) != nil || !validQuorumPeers(current.Peers, bundle.NodeID, bundle.PeerURL) {
+			return ErrQuorumNodeConfiguration
+		}
+		if ref != nil && (current.KeyBinding == nil || *current.KeyBinding != *ref) {
 			return ErrQuorumNodeConfiguration
 		}
 		if err := compareQuorumBundle(current.Bundle, bundle); err != nil {
@@ -132,7 +138,7 @@ func installQuorumPlan(ctx context.Context, config int, bundle QuorumNodeBundle,
 			return err
 		}
 	}
-	record, err := json.Marshal(quorumNodePlan{Bundle: bundle, Peers: peers})
+	record, err := json.Marshal(quorumNodePlan{Bundle: bundle, Peers: peers, KeyBinding: ref})
 	if err != nil || len(record) > MaxQuorumNodeBundle {
 		return ErrQuorumNodeConfiguration
 	}

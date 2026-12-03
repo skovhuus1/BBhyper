@@ -3,6 +3,7 @@
 package cluster
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -14,13 +15,21 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+type enrollmentMode uint8
+
+const (
+	replaceEnrollment enrollmentMode = iota
+	preserveEnrollment
+	preserveMatchingEnrollment
+)
+
 // InstallOwnershipEnrollment publishes one verified credential generation. A
 // reader cannot combine files from the previous and replacement directories.
 func InstallOwnershipEnrollment(ctx context.Context, parent, localNodeID string, request OwnershipEnrollment) error {
-	return installOwnershipEnrollment(ctx, parent, localNodeID, request, false)
+	return installOwnershipEnrollment(ctx, parent, localNodeID, request, replaceEnrollment)
 }
 
-func installOwnershipEnrollment(ctx context.Context, parent, localNodeID string, request OwnershipEnrollment, preserve bool) error {
+func installOwnershipEnrollment(ctx context.Context, parent, localNodeID string, request OwnershipEnrollment, mode enrollmentMode) error {
 	if os.Geteuid() != 0 || !uuidPattern.MatchString(localNodeID) || request.NodeID != localNodeID {
 		return ErrOwnershipConfiguration
 	}
@@ -49,13 +58,16 @@ func installOwnershipEnrollment(ctx context.Context, parent, localNodeID string,
 	if err != nil {
 		return err
 	}
-	if existing && preserve {
+	if existing && mode != replaceEnrollment {
 		current, err := readHostOwnership(filepath.Join(parent, "ownership"), request.ClusterID)
 		if err != nil {
 			return err
 		}
 		identity, err := x509.ParseCertificate(current.ClientCert.Certificate[0])
 		if err != nil || identity.Subject.CommonName != localNodeID {
+			return ErrOwnershipConfiguration
+		}
+		if mode == preserveMatchingEnrollment && !bytes.Equal(identity.Raw, config.ClientCert.Certificate[0]) {
 			return ErrOwnershipConfiguration
 		}
 		config = current
@@ -65,7 +77,7 @@ func installOwnershipEnrollment(ctx context.Context, parent, localNodeID string,
 		return err
 	}
 	_ = closeStore()
-	if existing && preserve {
+	if existing && mode != replaceEnrollment {
 		return nil
 	}
 	return publishEnrollment(pinned, parent, request, existing)

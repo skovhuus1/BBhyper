@@ -364,11 +364,18 @@ func writeHostOwnershipFixture(t *testing.T, config OwnershipConnection, ca []by
 }
 
 func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, []string, []byte, tls.Certificate) {
+	trust, identity, options, ca, observer, key := ownershipTestCertificatesWithSigner(t)
+	clear(key)
+	return trust, identity, options, ca, observer
+}
+
+func ownershipTestCertificatesWithSigner(t *testing.T) (*x509.CertPool, tls.Certificate, []string, []byte, tls.Certificate, []byte) {
 	t.Helper()
 	rootPub, rootKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer clear(rootKey)
 	root := &x509.Certificate{SerialNumber: big.NewInt(1), BasicConstraintsValid: true, IsCA: true,
 		KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
 	rootDER, err := x509.CreateCertificate(rand.Reader, root, root, rootPub, rootKey)
@@ -410,11 +417,17 @@ func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, [
 	}
 	trust := x509.NewCertPool()
 	trust.AddCert(root)
+	signingKey, err := x509.MarshalPKCS8PrivateKey(rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(signingKey)
 	return trust, issue(3, fixtureID(33), x509.ExtKeyUsageClientAuth), []string{
-		"--client-cert-auth", "--trusted-ca-file", write("ca.pem", "CERTIFICATE", rootDER),
-		"--cert-file", write("server.pem", "CERTIFICATE", server.Certificate[0]),
-		"--key-file", write("server-key.pem", "PRIVATE KEY", serverKey),
-	}, rootDER, issue(4, fixtureID(37), x509.ExtKeyUsageClientAuth)
+			"--client-cert-auth", "--trusted-ca-file", write("ca.pem", "CERTIFICATE", rootDER),
+			"--cert-file", write("server.pem", "CERTIFICATE", server.Certificate[0]),
+			"--key-file", write("server-key.pem", "PRIVATE KEY", serverKey),
+		}, rootDER, issue(4, fixtureID(37), x509.ExtKeyUsageClientAuth),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: signingKey})
 }
 
 type testPeerRelay struct {

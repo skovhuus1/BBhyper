@@ -44,7 +44,7 @@ func TestNativeQuorumNodeService(t *testing.T) {
 		trustDir = "/etc/bbhyper/update-keys"
 		agentDir = "/etc/bbhyper-agent"
 	)
-	paths := []string{dropIn, trustDir, agentDir, "/etc/bbhyper/ownership", quorumConfigDir, quorumStateDir,
+	paths := []string{dropIn, trustDir, agentDir, "/etc/bbhyper/ownership", quorumConfigDir, quorumStateDir, quorumCSRDir,
 		"/var/lib/private/bbhyper-quorum", quorumRunDir, "/run/credentials/bbh-quorum.service",
 		"/etc/systemd/system/" + quorumService, "/etc/systemd/system/multi-user.target.wants/" + quorumService,
 		quorumLocalETCD}
@@ -99,7 +99,8 @@ func TestNativeQuorumNodeService(t *testing.T) {
 	}
 
 	clusterID := fixtureID(1)
-	trust, identity, clientTLS, ca, observer := ownershipTestCertificates(t)
+	trust, identity, clientTLS, ca, observer, signingKey := ownershipTestCertificatesWithSigner(t)
+	defer clear(signingKey)
 	var nodes [4]membershipTestNode
 	for index := range nodes {
 		nodes[index] = newMembershipTestNode(t, index)
@@ -156,7 +157,6 @@ func TestNativeQuorumNodeService(t *testing.T) {
 	}
 	bundle := QuorumNodeBundle{ClusterID: clusterID, NodeID: nodeID, State: QuorumJoin, BindAddress: "127.0.0.1",
 		PeerURL: node.peerURL(), ClientURL: node.clientURL(), PeerTLS: material, ClientTLS: material}
-	input := quorumFixtureJSON(t, bundle)
 	request := QuorumProvisionRequest{MemberID: "0000000000000001", Bundle: QuorumProvisionBundle{Node: bundle, Ownership: enrollment}}
 	provision := func(wantReady bool, wantCode string) {
 		t.Helper()
@@ -180,6 +180,45 @@ func TestNativeQuorumNodeService(t *testing.T) {
 		t.Fatal(err)
 	}
 	request.MemberID = receipt.MemberID
+	keyRequest := QuorumKeyRequest{ID: fixtureID(52), ClusterID: clusterID, NodeID: nodeID, MemberID: receipt.MemberID,
+		PeerURL: bundle.PeerURL, ClientURL: bundle.ClientURL}
+	certificates, err := runQuorumCertificateRequests(t.Context(), serviceBinary, keyRequest)
+	if err != nil || !certificates.ValidFor(keyRequest) {
+		t.Fatalf("create destination certificate requests: %v", err)
+	}
+	replayed, err := runQuorumCertificateRequests(t.Context(), serviceBinary, keyRequest)
+	if err != nil || !bytes.Equal(quorumFixtureJSON(t, certificates), quorumFixtureJSON(t, replayed)) {
+		t.Fatalf("certificate request retry changed the public keys: %v", err)
+	}
+	mismatched := keyRequest
+	mismatched.MemberID = "0000000000000001"
+	if _, err := runQuorumCertificateRequests(t.Context(), serviceBinary, mismatched); err == nil {
+		t.Fatal("a different reservation reused the certificate request id")
+	}
+	csrFile := filepath.Join(quorumCSRDir, keyRequest.ID+".json")
+	if info, err := os.Stat(csrFile); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("private request file is missing or has the wrong permissions: %v", err)
+	}
+	signer := filepath.Join(t.TempDir(), "authority-key.pem")
+	writeQuorumFixture(t, signer, signingKey)
+	args := []string{"quorum-node", "sign-certificates", "--peer-ca", clientTLS[2], "--peer-key", signer,
+		"--client-ca", clientTLS[2], "--client-key", signer, "--bind", bundle.BindAddress,
+		"--etcd-cluster", strconv.FormatUint(config.ClusterID, 10)}
+	for _, endpoint := range config.Endpoints {
+		args = append(args, "--endpoint", endpoint)
+	}
+	if err := decodeQuorumRecord(run(quorumFixtureJSON(t, certificates), compute, args...), &request.Bundle); err != nil ||
+		request.Bundle.KeyRequestID != keyRequest.ID || len(request.Bundle.Node.PeerTLS.Key) != 0 ||
+		len(request.Bundle.Node.ClientTLS.Key) != 0 || len(request.Bundle.Ownership.ClientKey) != 0 {
+		t.Fatalf("signer failed to return a public bundle: %v", err)
+	}
+	request.MemberID = mismatched.MemberID
+	provision(false, "quorum_provision_invalid")
+	request.MemberID = receipt.MemberID
+	peerCertificate := request.Bundle.Node.PeerTLS.Certificate
+	request.Bundle.Node.PeerTLS.Certificate = request.Bundle.Node.ClientTLS.Certificate
+	provision(false, "quorum_provision_invalid")
+	request.Bundle.Node.PeerTLS.Certificate = peerCertificate
 	if _, err := client.UserGrantRole(t.Context(), nodeID, "root"); err != nil {
 		t.Fatal(err)
 	}
@@ -191,6 +230,16 @@ func TestNativeQuorumNodeService(t *testing.T) {
 		t.Fatal(err)
 	}
 	provision(true, "")
+	if _, err := os.Stat(csrFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("confirmed provisioning retained the staging keys: %v", err)
+	}
+	plan, err := readExistingQuorumPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.KeyBinding == nil || plan.KeyBinding.ID != keyRequest.ID {
+		t.Fatal("local receipt does not bind the installed keys to the request")
+	}
 	ownershipInfo, err := os.Stat(filepath.Join(hostQuorumObserverDir, "client-key.pem"))
 	if err != nil {
 		t.Fatal(err)
@@ -236,8 +285,8 @@ func TestNativeQuorumNodeService(t *testing.T) {
 	if second := waitReady(); second == first {
 		t.Fatalf("systemd restart did not replace PID %s", first)
 	}
-	run(input, compute, "quorum-node", "configure")
-	different := bundle
+	run(quorumFixtureJSON(t, plan.Bundle), compute, "quorum-node", "configure")
+	different := plan.Bundle
 	different.ClientURL = nodes[0].clientURL()
 	if output, err := quorumFixtureCommand(t.Context(), quorumFixtureJSON(t, different), compute, "quorum-node", "configure"); err == nil {
 		t.Fatalf("silently replaced an active configuration: %s", output)
@@ -260,6 +309,7 @@ func TestNativeQuorumNodeService(t *testing.T) {
 		t.Fatalf("expected the restarted member to add a fourth vote: %+v, %v", snapshot, err)
 	}
 	provision(true, "")
+	t.Log("destination-generated peer, client server and observer keys survived service restart and replay")
 
 	// Reuse the service slot on the disposable host to test initial startup.
 	run(nil, "/usr/bin/systemctl", "disable", "--now", quorumService)

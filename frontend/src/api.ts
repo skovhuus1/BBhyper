@@ -51,6 +51,13 @@ export interface QuorumProvisionJob extends JobBase {
   result?: { clusterId: string; memberId: string; nodeId: string; ready: boolean };
 }
 
+export interface QuorumCertificateRequests {
+  request: { id: string; clusterId: string; nodeId: string; memberId: string; peerUrl: string; clientUrl: string };
+  peerCsr: string;
+  serverCsr: string;
+  observerCsr: string;
+}
+
 export interface GuestFirmware {
   mode?: "bios" | "uefi";
   secureBoot?: boolean;
@@ -951,7 +958,7 @@ export async function api<T>(path: string, method = "GET", data?: object, csrf?:
   const headers = new Headers(options?.headers);
   const binary = data instanceof Blob;
   headers.set("Accept", "application/json");
-  if (data) headers.set("Content-Type", binary ? "application/octet-stream" : "application/json");
+  if (data && !headers.has("Content-Type")) headers.set("Content-Type", binary ? "application/octet-stream" : "application/json");
   if (csrf) headers.set("X-CSRF-Token", csrf);
   const response = await fetch("/api/v1" + path, {
     method,

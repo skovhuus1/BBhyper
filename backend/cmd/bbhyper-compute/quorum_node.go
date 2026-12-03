@@ -16,45 +16,47 @@ import (
 )
 
 func runQuorumNodeCommand(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: bbhyper-compute quorum-node <configure|provision|request-certificates|sign-certificates|import-runtime> [options]")
+	}
+	if args[0] == "sign-certificates" {
+		return signQuorumCertificateRequests(args[1:])
+	}
 	if os.Geteuid() != 0 {
 		return errors.New("quorum node provisioning requires root")
 	}
-	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute quorum-node <configure|provision|import-runtime> [options]")
-	}
 	switch args[0] {
+	case "request-certificates":
+		if len(args) != 1 {
+			return errors.New("quorum-node request-certificates reads its request from standard input")
+		}
+		var request cluster.QuorumKeyRequest
+		if err := decodeQuorumCommand(os.Stdin, &request, cluster.MaxQuorumCSR); err != nil {
+			return err
+		}
+		requests, err := compute.GenerateLocalQuorumRequests(ctx, request)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(requests)
 	case "configure":
 		if len(args) != 1 {
 			return errors.New("quorum-node configure reads the private node bundle from standard input")
 		}
-		raw, err := io.ReadAll(io.LimitReader(os.Stdin, cluster.MaxQuorumNodeBundle+1))
-		if err != nil || len(raw) > cluster.MaxQuorumNodeBundle {
-			return cluster.ErrQuorumNodeConfiguration
-		}
-		defer clear(raw)
 		var bundle cluster.QuorumNodeBundle
 		defer func() { clear(bundle.PeerTLS.Key); clear(bundle.ClientTLS.Key) }()
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&bundle); err != nil || decoder.Decode(new(any)) != io.EOF {
-			return cluster.ErrQuorumNodeConfiguration
+		if err := decodeQuorumCommand(os.Stdin, &bundle, cluster.MaxQuorumNodeBundle); err != nil {
+			return err
 		}
 		return compute.ConfigureLocalQuorumNode(ctx, bundle)
 	case "provision":
 		if len(args) != 1 {
 			return errors.New("quorum-node provision reads the private request from standard input")
 		}
-		raw, err := io.ReadAll(io.LimitReader(os.Stdin, cluster.MaxQuorumProvision+1))
-		if err != nil || len(raw) > cluster.MaxQuorumProvision {
-			return cluster.ErrQuorumNodeConfiguration
-		}
-		defer clear(raw)
 		var command cluster.QuorumProvisionRequest
 		defer command.Bundle.Clear()
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&command); err != nil || decoder.Decode(new(any)) != io.EOF {
-			return cluster.ErrQuorumNodeConfiguration
+		if err := decodeQuorumCommand(os.Stdin, &command, cluster.MaxQuorumProvision); err != nil {
+			return err
 		}
 		result, err := compute.ProvisionLocalQuorumNode(ctx, command)
 		if err != nil {
@@ -79,4 +81,64 @@ func runQuorumNodeCommand(ctx context.Context, args []string) error {
 	default:
 		return errors.New("unknown quorum node command")
 	}
+}
+
+func decodeQuorumCommand(reader io.Reader, target any, limit int64) error {
+	raw, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	defer clear(raw)
+	if err != nil || int64(len(raw)) > limit {
+		return cluster.ErrQuorumNodeConfiguration
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(target) != nil || decoder.Decode(new(any)) != io.EOF {
+		return cluster.ErrQuorumNodeConfiguration
+	}
+	return nil
+}
+
+func signQuorumCertificateRequests(args []string) error {
+	flags := flag.NewFlagSet("quorum-node sign-certificates", flag.ContinueOnError)
+	peerCA := flags.String("peer-ca", "", "PEM file containing the quorum peer authority chain")
+	peerKey := flags.String("peer-key", "", "PEM file containing the local quorum peer authority key")
+	clientCA := flags.String("client-ca", "", "PEM file containing the quorum client authority chain")
+	clientKey := flags.String("client-key", "", "PEM file containing the local quorum client authority key")
+	bind := flags.String("bind", "", "Local IP address on which the destination listens")
+	etcdCluster := flags.Uint64("etcd-cluster", 0, "Pinned etcd cluster ID in decimal or 0x-prefixed hexadecimal")
+	var endpoints []string
+	flags.Func("endpoint", "HTTPS URL of an existing quorum member, repeat for additional members", func(value string) error {
+		endpoints = append(endpoints, value)
+		return nil
+	})
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *bind == "" || *etcdCluster == 0 || len(endpoints) == 0 {
+		return errors.New("provide the quorum bind address, existing endpoints, pinned etcd cluster ID and authority files")
+	}
+	var requests cluster.QuorumCertificateRequests
+	if err := decodeQuorumCommand(os.Stdin, &requests, cluster.MaxQuorumCSR); err != nil {
+		return err
+	}
+	var material [4][]byte
+	for i, path := range [...]string{*peerCA, *peerKey, *clientCA, *clientKey} {
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		material[i], err = io.ReadAll(io.LimitReader(file, 64<<10+1))
+		defer clear(material[i])
+		if err := errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+		if len(material[i]) == 0 || len(material[i]) > 64<<10 {
+			return cluster.ErrQuorumNodeConfiguration
+		}
+	}
+	bundle, err := cluster.SignQuorumRequests(requests, material[0], material[1], material[2], material[3],
+		*bind, *etcdCluster, endpoints)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(bundle)
 }

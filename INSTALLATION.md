@@ -571,24 +571,24 @@ Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medl
 
 Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke.
 
-Vælg en privat JSON-fil med to felter. `node` er nodekonfigurationen med `state` sat til `existing`. `ownership` er [tilslutningsfilen til quorum](#tilslut-værten-til-et-eksisterende-quorum). Begge skal leveres af klyngens certifikatadministrator og referere til samme klynge og destinationsvært. `node.peerUrl` skal matche adressen i reservationen. `ownership` bruger værtens egen læseidentitet. Læg `node` og `ownership` i én fil med rettighed 0600:
+Indtast destinationsværtens annoncerede HTTPS-klientadresse med port, og vælg **Dan certifikatanmodninger på værten**. Værten danner separate nøgler til peerforbindelser, klientserveren og sin læseidentitet. Hent JSON-filen med de tre offentlige anmodninger. Certifikatadministratoren skal kontrollere klynge-id, medlems-id, destinationsværtens node-id og begge annoncerede adresser inden signering.
+
+Reservér destinationsværtens node-id som læsebruger i etcd. Giv den adgang til det relevante VM-ejerskabsområde, som beskrevet under [tilslutning til quorum](#tilslut-værten-til-et-eksisterende-quorum). Brug klyngens eksisterende peer- og klientautoritet til signeringen. Certifikatadministratoren kører kommandoen på den maskine, der har adgang til CA-nøglerne. Angiv quorumets numeriske etcd-id som decimal eller som hexadecimal med `0x` foran. Tilføj en `--endpoint` for hvert eksisterende klientendepunkt, som værten skal bruge.
 
 ```sh
-umask 077
-python3 - <<'PY' > /root/bbhyper-quorum-provision.json
-import json
-import sys
-from pathlib import Path
-
-node = json.loads(Path("/root/bbhyper-quorum-node.json").read_text())
-ownership = json.loads(Path("/root/bbhyper-ownership-enrollment.json").read_text())
-json.dump({"node": node, "ownership": ownership}, sys.stdout)
-PY
+bbhyper-compute quorum-node sign-certificates \
+  --peer-ca "$PEER_CA_CERT" --peer-key "$PEER_CA_KEY" \
+  --client-ca "$CLIENT_CA_CERT" --client-key "$CLIENT_CA_KEY" \
+  --bind "$DESTINATION_IP" --etcd-cluster "$ETCD_CLUSTER_ID" \
+  --endpoint "https://quorum-node1.example.test:2379" \
+  --endpoint "https://quorum-node2.example.test:2379" \
+  --endpoint "https://quorum-node3.example.test:2379" \
+  < bbhyper-quorum-csr.json > bbhyper-quorum-certificates.json
 ```
 
-Management gemmer kun den private fil krypteret, mens opgaven kan genoptages. Værtsagenten kontrollerer den reserverede medlemsidentitet over mTLS, opretter tilslutningen og starter systemd-tjenesten. **Klar og bekræftet** betyder, at den kørende tjeneste svarede med samme medlem og quorum. Management sletter den krypterede kopi ved afslutning eller endeligt afslag. Genoptagelse bevarer det oprindelige opgave-id. Brug den leverede proxyopsætning eller slå buffering af forespørgslen fra for uploadruten i din egen proxyopsætning.
+Upload `bbhyper-quorum-certificates.json` som **Signerede quorumcertifikater (JSON)** og opret klargøringsopgaven. Værten matcher certifikaterne med de lokale nøgler og kontrollerer reservationen over mTLS. **Klar og bekræftet** betyder, at systemd-tjenesten svarede fra det forventede quorum med det reserverede medlems-id. Værten fjerner den midlertidige nøglekopi efter bekræftelsen. Ubrugte anmodninger har syv dages gyldighed. Efter et mistet svar kan du genoptage samme klargøringsopgave og beholde opgave-id'et.
 
-API-klienter med `clusters.quorum.manage` kan sende `id`, `hostId` og `bundle` til `POST /api/v1/jobs/{medlemsopgave}/provision-quorum-member`. `bundle` har de samme to felter som uploadfilen. `POST /api/v1/jobs/{klargøringsopgave}/resume-quorum-provision` genoptager en opgave, der kræver kontrol.
+API-klienter med `clusters.quorum.manage` sender `id`, `hostId` og `clientUrl` til `POST /api/v1/jobs/{medlemsopgave}/quorum-certificate-requests`. Genbrug samme `id` og adresse ved et afbrudt svar. Send et nyt opgave-id, `hostId` og den signerede fil som `bundle` til `POST /api/v1/jobs/{medlemsopgave}/provision-quorum-member`. Bevar alle cifre i `ownership.etcdClusterId`. `POST /api/v1/jobs/{klargøringsopgave}/resume-quorum-provision` genoptager en opgave, der kræver kontrol.
 
 ## Klargør en nodes quorumtjeneste
 

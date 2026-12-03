@@ -27,6 +27,52 @@ type QuorumProvisionJobInput struct {
 	PeerURL     string `json:"peerUrl"`
 }
 
+type quorumReservationReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func quorumReservation(ctx context.Context, db quorumReservationReader, organization, sourceID, hostID string) (QuorumProvisionJobInput, error) {
+	input := QuorumProvisionJobInput{SourceJobID: sourceID}
+	if err := db.QueryRow(ctx, "SELECT agent_id::text FROM host_connections WHERE id=$1 AND organization_id=$2",
+		hostID, organization).Scan(&input.NodeID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return input, ErrNotFound
+		}
+		return input, err
+	}
+	var source cluster.MembershipRequest
+	var reservation agent.QuorumMembershipResult
+	err := db.QueryRow(ctx, `SELECT request,result FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3 AND status='completed'`,
+		sourceID, organization, ChangeQuorumMembership).Scan(&source, &reservation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return input, ErrQuorumReservation
+	}
+	if err != nil {
+		return input, err
+	}
+	if source.ID != sourceID || !source.Valid() || source.Kind != cluster.AddLearner || !reservation.ValidFor(source) {
+		return input, ErrQuorumReservation
+	}
+	input.ClusterID, input.MemberID, input.PeerURL = source.ClusterID, reservation.MemberID, source.PeerURL
+	return input, nil
+}
+
+func (s *Service) QuorumCertificateRequest(ctx context.Context, actor auth.User, sourceID, hostID, id, clientURL string) (cluster.QuorumKeyRequest, error) {
+	if !agent.ValidID(sourceID) || !agent.ValidID(hostID) || !agent.ValidID(id) || id == sourceID {
+		return cluster.QuorumKeyRequest{}, ErrInvalid
+	}
+	input, err := quorumReservation(ctx, s.db, actor.OrganizationID, sourceID, hostID)
+	if err != nil {
+		return cluster.QuorumKeyRequest{}, err
+	}
+	request := cluster.QuorumKeyRequest{ID: id, ClusterID: input.ClusterID, NodeID: input.NodeID,
+		MemberID: input.MemberID, PeerURL: input.PeerURL, ClientURL: clientURL}
+	if !request.Valid() {
+		return cluster.QuorumKeyRequest{}, ErrInvalid
+	}
+	return request, nil
+}
+
 func (s *Service) SubmitQuorumProvision(ctx context.Context, actor auth.User, sourceID, hostID, id string, bundle cluster.QuorumProvisionBundle) (Job, error) {
 	if !agent.ValidID(sourceID) || !agent.ValidID(hostID) || !agent.ValidID(id) || id == sourceID {
 		return Job{}, ErrInvalid
@@ -39,32 +85,13 @@ func (s *Service) SubmitQuorumProvision(ctx context.Context, actor auth.User, so
 	fingerprint := s.vault.QuorumJobFingerprint(id, private)
 	var job Job
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var target string
-		if err := tx.QueryRow(ctx, "SELECT agent_id::text FROM host_connections WHERE id=$1 AND organization_id=$2",
-			hostID, actor.OrganizationID).Scan(&target); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			return err
-		}
-		var source cluster.MembershipRequest
-		var reservation agent.QuorumMembershipResult
-		err := tx.QueryRow(ctx, `SELECT request,result FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3 AND status='completed'`,
-			sourceID, actor.OrganizationID, ChangeQuorumMembership).Scan(&source, &reservation)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrQuorumReservation
-		}
+		request, err := quorumReservation(ctx, tx, actor.OrganizationID, sourceID, hostID)
 		if err != nil {
 			return err
 		}
-		if source.ID != sourceID || !source.Valid() || source.Kind != cluster.AddLearner || !reservation.ValidFor(source) {
-			return ErrQuorumReservation
-		}
-		if !bundle.ValidFor(target, source.ClusterID, source.PeerURL) {
+		if !bundle.ValidFor(request.NodeID, request.ClusterID, request.PeerURL) {
 			return ErrInvalid
 		}
-		request := QuorumProvisionJobInput{SourceJobID: sourceID, ClusterID: source.ClusterID,
-			MemberID: reservation.MemberID, NodeID: target, PeerURL: source.PeerURL}
 		var created bool
 		job, created, err = enqueue(ctx, tx, actor, hostID, id, ProvisionQuorumMember, request)
 		if err != nil {

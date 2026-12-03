@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Under udvikling
+
+- Et reserveret quorum-medlem danner sine private nøgler på destinationsværten. Panelet henter de offentlige certifikatanmodninger og modtager de signerede certifikater til klargøringen.
+
 ## 0.1.0-dev.110
 
 - **Flyt systemdisk under drift** flytter en kørende VM mellem kompatible OpenZFS-puljer på samme vært. Klyngeadministratorer vælger en målpulje fra VM’ens lagervisning eller højrekliksmenu og kan annullere fra **Opgaver** indtil diskskiftet.

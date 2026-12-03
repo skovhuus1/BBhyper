@@ -1,0 +1,316 @@
+//go:build linux
+
+package cluster
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	clientv3 "go.etcd.io/etcd/client/v3"
+)
+
+type testFencer func(context.Context, Handoff) (FenceProof, error)
+
+func (f testFencer) Fence(ctx context.Context, handoff Handoff) (FenceProof, error) {
+	return f(ctx, handoff)
+}
+
+func TestNativeOwnershipQuorum(t *testing.T) {
+	binary := os.Getenv("BBHYPER_TEST_ETCD_BINARY")
+	if binary == "" {
+		t.Skip("requires an etcd binary for three disposable local members")
+	}
+	store, members, relays := newOwnershipTestCluster(t, binary)
+	ctx := t.Context()
+	vm := VM{ClusterID: fixtureID(1), ID: fixtureID(2)}
+	original := NodeBoot{NodeID: fixtureID(3), BootID: fixtureID(4)}
+	destination := NodeBoot{NodeID: fixtureID(5), BootID: fixtureID(6)}
+	claim, err := store.Bootstrap(ctx, vm, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeated, err := store.Bootstrap(ctx, vm, original); err != nil || repeated != claim {
+		t.Fatalf("bootstrap replay = %+v, %v", repeated, err)
+	}
+	if _, err := store.Bootstrap(ctx, vm, destination); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("a second initial writer was accepted: %v", err)
+	}
+	if err := store.Authorize(ctx, claim); err != nil {
+		t.Fatal(err)
+	}
+	move := Handoff{ID: fixtureID(7), Previous: claim, Destination: destination}
+	failedFence := testFencer(func(_ context.Context, received Handoff) (FenceProof, error) {
+		if received != move {
+			t.Fatalf("unexpected fencing scope: %+v", received)
+		}
+		return FenceProof{}, errors.New("test fence controller has not confirmed isolation")
+	})
+	if _, err := store.Transfer(ctx, move, failedFence); !errors.Is(err, ErrFencingUnconfirmed) {
+		t.Fatalf("unknown fencing result = %v", err)
+	}
+	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipInHandoff) {
+		t.Fatalf("a new source startup was allowed during handoff: %v", err)
+	}
+	if err := store.Authorize(ctx, move.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("a destination startup was allowed before fencing: %v", err)
+	}
+	rejectCall := testFencer(func(context.Context, Handoff) (FenceProof, error) {
+		t.Fatal("an unreserved or completed handoff reached the fence controller")
+		return FenceProof{}, nil
+	})
+	competing := Handoff{ID: fixtureID(8), Previous: claim, Destination: NodeBoot{NodeID: fixtureID(9), BootID: fixtureID(10)}}
+	if _, err := store.Transfer(ctx, competing, rejectCall); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("a second pending handoff was allowed: %v", err)
+	}
+	wrongBoot := testFencer(func(_ context.Context, handoff Handoff) (FenceProof, error) {
+		handoff.Previous.Owner.BootID = fixtureID(11)
+		return FenceProof{Handoff: handoff, Evidence: "different-boot"}, nil
+	})
+	if _, err := store.Transfer(ctx, move, wrongBoot); !errors.Is(err, ErrFencingUnconfirmed) {
+		t.Fatalf("proof for a different source boot was accepted: %v", err)
+	}
+
+	signalTestVotes(t, members[1:], syscall.SIGSTOP)
+	waitForVoteLoss(t, store, vm)
+	withoutQuorum, cancel := context.WithTimeout(ctx, 3*time.Second)
+	_, err = store.Transfer(withoutQuorum, move, rejectCall)
+	cancel()
+	if !errors.Is(err, ErrConsensusUnavailable) {
+		t.Fatalf("the isolated member confirmed an ownership operation: %v", err)
+	}
+	signalTestVotes(t, members[1:], syscall.SIGCONT)
+	waitForOwnershipQuorum(t, store, vm, &move)
+	lostAfterFence := testFencer(func(_ context.Context, handoff Handoff) (FenceProof, error) {
+		for _, relay := range relays {
+			relay.setConnected(false)
+		}
+		return FenceProof{Handoff: handoff, Evidence: "verified-test-fence"}, nil
+	})
+	withoutQuorum, cancel = context.WithTimeout(ctx, 3*time.Second)
+	_, err = store.Transfer(withoutQuorum, move, lostAfterFence)
+	cancel()
+	if !errors.Is(err, ErrConsensusUnavailable) {
+		t.Fatalf("fencing without a quorum was enough to establish a new writer: %v", err)
+	}
+	for _, relay := range relays {
+		relay.setConnected(true)
+	}
+	waitForOwnershipQuorum(t, store, vm, &move)
+	if err := store.Authorize(ctx, move.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("an interrupted cutover assigned the destination: %v", err)
+	}
+	confirmed := testFencer(func(_ context.Context, handoff Handoff) (FenceProof, error) {
+		return FenceProof{Handoff: handoff, Evidence: "verified-test-fence"}, nil
+	})
+	next, err := store.Transfer(ctx, move, confirmed)
+	if err != nil || next != move.nextClaim() {
+		t.Fatalf("verified cutover = %+v, %v", next, err)
+	}
+	if err := store.Authorize(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("the old source was allowed to write after cutover: %v", err)
+	}
+	if resumed, err := store.Transfer(ctx, move, rejectCall); err != nil || resumed != next {
+		t.Fatalf("completed handoff replay = %+v, %v", resumed, err)
+	}
+}
+
+func waitForVoteLoss(t *testing.T, store *OwnershipStore, vm VM) {
+	t.Helper()
+	deadline, stop := context.WithTimeout(t.Context(), 8*time.Second)
+	defer stop()
+	for deadline.Err() == nil {
+		probe, cancel := context.WithTimeout(deadline, time.Second)
+		_, err := store.Observe(probe, vm)
+		cancel()
+		if errors.Is(err, ErrConsensusUnavailable) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("etcd kept confirming fresh ownership reads without a majority")
+}
+
+func signalTestVotes(t *testing.T, members []*os.Process, signal syscall.Signal) {
+	t.Helper()
+	for _, member := range members {
+		if err := member.Signal(signal); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func waitForOwnershipQuorum(t *testing.T, store *OwnershipStore, vm VM, pending *Handoff) {
+	t.Helper()
+	deadline, stop := context.WithTimeout(t.Context(), 15*time.Second)
+	defer stop()
+	for {
+		probe, cancel := context.WithTimeout(deadline, time.Second)
+		entry, err := store.Observe(probe, vm)
+		cancel()
+		if pending == nil && errors.Is(err, ErrOwnershipMissing) {
+			return
+		}
+		if pending != nil && err == nil && entry.Pending != nil && *entry.Pending == *pending {
+			return
+		}
+		if deadline.Err() != nil {
+			t.Fatalf("etcd quorum did not restore expected state: %+v, %v", entry, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay) {
+	t.Helper()
+	var names, peers, clients, advertised, membership []string
+	var relays []*testPeerRelay
+	for i := range 3 {
+		name := fmt.Sprintf("member-%d", i+1)
+		peer := freeTestEndpoint(t)
+		names = append(names, name)
+		peers = append(peers, peer)
+		clients = append(clients, freeTestEndpoint(t))
+		relay := startPeerRelay(t, strings.TrimPrefix(peer, "http://"))
+		relays = append(relays, relay)
+		advertised = append(advertised, "http://"+relay.listener.Addr().String())
+		membership = append(membership, name+"="+advertised[i])
+	}
+	var members []*os.Process
+	for i, name := range names {
+		ctx, cancel := context.WithCancel(t.Context())
+		data := t.TempDir()
+		output, err := os.Create(filepath.Join(data, "etcd.log"))
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(ctx, binary, "--name", name, "--data-dir", filepath.Join(data, "data"),
+			"--initial-cluster", strings.Join(membership, ","), "--initial-cluster-state", "new", "--initial-cluster-token", fixtureID(12),
+			"--initial-advertise-peer-urls", advertised[i], "--listen-peer-urls", peers[i],
+			"--advertise-client-urls", clients[i], "--listen-client-urls", clients[i], "--log-level", "error")
+		cmd.Stdout, cmd.Stderr = output, output
+		if err := cmd.Start(); err != nil {
+			cancel()
+			output.Close()
+			t.Fatal(err)
+		}
+		members = append(members, cmd.Process)
+		t.Cleanup(func() {
+			_ = cmd.Process.Signal(syscall.SIGCONT)
+			cancel()
+			_ = cmd.Wait()
+			output.Close()
+			if t.Failed() {
+				if content, err := os.ReadFile(output.Name()); err == nil && len(content) != 0 {
+					t.Logf("%s etcd log:\n%s", name, content)
+				}
+			}
+		})
+	}
+	client, err := clientv3.New(clientv3.Config{Endpoints: clients[:1], DialTimeout: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	store := NewOwnershipStore(client.KV)
+	waitForOwnershipQuorum(t, store, VM{ClusterID: fixtureID(1), ID: fixtureID(2)}, nil)
+	return store, members, relays
+}
+
+type testPeerRelay struct {
+	listener  net.Listener
+	backend   string
+	mu        sync.Mutex
+	connected bool
+	streams   map[net.Conn]net.Conn
+}
+
+func startPeerRelay(t *testing.T, backend string) *testPeerRelay {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay := &testPeerRelay{listener: listener, backend: backend, connected: true, streams: make(map[net.Conn]net.Conn)}
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go relay.forward(connection)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = listener.Close()
+		relay.setConnected(false)
+	})
+	return relay
+}
+
+func (relay *testPeerRelay) forward(client net.Conn) {
+	defer client.Close()
+	backend, err := net.DialTimeout("tcp4", relay.backend, time.Second)
+	if err != nil {
+		return
+	}
+	defer backend.Close()
+	relay.mu.Lock()
+	if !relay.connected {
+		relay.mu.Unlock()
+		return
+	}
+	relay.streams[client] = backend
+	relay.mu.Unlock()
+	defer func() {
+		relay.mu.Lock()
+		delete(relay.streams, client)
+		relay.mu.Unlock()
+	}()
+	go func() {
+		_, _ = io.Copy(backend, client)
+		_ = backend.Close()
+	}()
+	_, _ = io.Copy(client, backend)
+}
+
+func (relay *testPeerRelay) setConnected(connected bool) {
+	relay.mu.Lock()
+	defer relay.mu.Unlock()
+	relay.connected = connected
+	if !connected {
+		for client, backend := range relay.streams {
+			_ = client.Close()
+			_ = backend.Close()
+		}
+	}
+}
+
+func freeTestEndpoint(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "http://" + listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return url
+}
+
+func fixtureID(sequence int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", sequence) }

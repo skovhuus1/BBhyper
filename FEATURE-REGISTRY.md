@@ -993,12 +993,13 @@ Testbare failover-planer med opstartsafhængigheder.
 
 Forebyg split-brain og samtidige writes.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Det vedvarende VM-ejerskab er afprøvet med tre etcd-medlemmer. Testen bruger en simuleret fencingcontroller. Integration med værternes VM-opstart og fysisk isolering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/58)
+- Verifikationsbevis — TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer. Prøven afviste overdragelse ved manglende fencingbevis og genoptog samme overdragelse, efter at to stemmer og senere en TCP-partition var gendannet.
 
 **Acceptkriterier**
 

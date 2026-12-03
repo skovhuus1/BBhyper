@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/network-engine"
 )
 
 var (
@@ -38,13 +39,37 @@ func failoverDefinition(staged Definition, move cluster.Handoff, claim cluster.C
 	if staged.Revision() != revision {
 		return Definition{}, ErrFailoverDefinition
 	}
-	if !staged.ZFSVolume.Valid() || (staged.StorageMove.OperationID != "" && !staged.StorageMove.SourceReleased) {
-		return Definition{}, ErrFailoverStorage
-	}
-	if staged.GuestFirmware.NeedsHostSupport() || staged.AttachedISO() != (ISOAttachment{}) ||
-		(staged.UbuntuAutoinstall && staged.FinishedInstallation == (ISOAttachment{})) {
-		return Definition{}, ErrFailoverState
+	if err := validateFailoverConfiguration(staged); err != nil {
+		return Definition{}, err
 	}
 	staged.Ownership = claim
 	return staged, nil
+}
+
+func validateFailoverConfiguration(vm Definition) error {
+	if vm.Version != ClusterVersion {
+		return ErrFailoverDefinition
+	}
+	if !vm.ZFSVolume.Valid() || (vm.StorageMove.OperationID != "" && !vm.StorageMove.SourceReleased) {
+		return ErrFailoverStorage
+	}
+	if vm.GuestFirmware.NeedsHostSupport() || vm.AttachedISO() != (ISOAttachment{}) ||
+		(vm.UbuntuAutoinstall && vm.FinishedInstallation == (ISOAttachment{})) {
+		return ErrFailoverState
+	}
+	if vm.NetworkVLAN != 0 && vm.NetworkGeneration == "" {
+		return network.ErrGroupChanged
+	}
+	return nil
+}
+
+func HAPlanForDefinition(vm Definition, destinations []string) (cluster.HAPlan, error) {
+	if err := vm.Validate(); err != nil {
+		return cluster.HAPlan{}, err
+	}
+	if err := validateFailoverConfiguration(vm); err != nil {
+		return cluster.HAPlan{}, err
+	}
+	return cluster.HAPlan{Source: vm.Ownership, DefinitionRevision: vm.Revision(), Volume: vm.ZFSVolume,
+		DiskBytes: vm.SystemDiskBytes(), Destinations: destinations}, nil
 }

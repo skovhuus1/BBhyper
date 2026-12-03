@@ -37,6 +37,14 @@ func hostPresenceKey(clusterID, nodeID string) string {
 }
 
 func openHostPresence(ctx context.Context, config OwnershipConnection) (*clientv3.Client, error) {
+	client, err := openAuthorizedQuorum(ctx, config, false)
+	if errors.Is(err, ErrMembershipAuthorization) {
+		return nil, ErrHostPresenceAuthorization
+	}
+	return client, err
+}
+
+func openAuthorizedQuorum(ctx context.Context, config OwnershipConnection, administrator bool) (*clientv3.Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	config.logger = zap.NewNop()
@@ -46,10 +54,10 @@ func openHostPresence(ctx context.Context, config OwnershipConnection) (*clientv
 		access := confirmQuorumEndpoint(ctx, single)
 		switch access.state {
 		case QuorumAuthorizationDisabled:
-			return nil, ErrHostPresenceAuthorization
+			return nil, ErrMembershipAuthorization
 		case QuorumConfirmed:
-			if access.admin {
-				return nil, ErrHostPresenceAuthorization
+			if access.admin != administrator {
+				return nil, ErrMembershipAuthorization
 			}
 			return newQuorumClient(single)
 		}
@@ -170,7 +178,7 @@ func observeHostPresence(ctx context.Context, config OwnershipConnection, cluste
 		BootID: node.BootID, ObservedAt: time.Now().UTC()}, nil
 }
 
-func readHostPresence(ctx context.Context, client *clientv3.Client, expected uint64, key, nodeID string) (NodeBoot, clientv3.LeaseID, error) {
+func readHostPresence(ctx context.Context, client clientv3.KV, expected uint64, key, nodeID string) (NodeBoot, clientv3.LeaseID, error) {
 	result, err := client.Get(ctx, key)
 	if err != nil {
 		return NodeBoot{}, clientv3.NoLease, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)

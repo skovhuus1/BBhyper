@@ -5,6 +5,7 @@
 - Et reserveret quorum-medlem danner sine private nøgler på destinationsværten. Panelet henter de offentlige certifikatanmodninger og modtager de signerede certifikater til klargøringen.
 - En destinationsvært kan aktivere en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen efter bekræftet fencing og ejerskab i quorum.
 - Værter kan registrere deres aktuelle Linux-boot-id i quorum med en lease, så HA kan skelne tab af heartbeat fra tab af quorum.
+- Quorum gemmer de HA-beskyttede VM’er, deres godkendte disk og listen over destinationsværter sammen med revisionskontrol og kvitteringer for ændringer.
 
 ## 0.1.0-dev.110
 

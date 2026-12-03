@@ -99,9 +99,6 @@ func verifyFailoverDestination(ctx context.Context, vm Definition) error {
 		return errors.Join(ErrVMStateLayout, err)
 	}
 	if vm.NetworkVLAN != 0 {
-		if vm.NetworkGeneration == "" {
-			return network.ErrGroupChanged
-		}
 		if err := network.CheckVMGroup(network.GroupsDir, vm.NetworkVLAN, vm.NetworkGeneration); err != nil {
 			return err
 		}

@@ -10,6 +10,7 @@ type Props = {
   clusterCount: number; lastContact: string | null; canReadMetrics: boolean; actions: Action[];
   t: Translate; language: Language; children?: ReactNode; onFilter: (kind: string) => void;
   onHost: (host: Host) => void; onVM: (id: string) => void;
+  onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
   onVMMenu: (event: MouseEvent, vm: Resource, anchored?: boolean) => void;
   renderStatus: (status: string) => ReactNode; statusOf: (resource: Resource) => string;
 };
@@ -95,7 +96,7 @@ function useHostHistory(enabled: boolean, ids: string) {
 }
 
 export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clusterCount, lastContact, canReadMetrics, actions,
-  t, language, children, onFilter, onHost, onVM, onVMMenu, renderStatus, statusOf }: Props) {
+  t, language, children, onFilter, onHost, onHostMenu, onVM, onVMMenu, renderStatus, statusOf }: Props) {
   const hostRecords = resources.filter(resource => resource.kind === "host");
   const virtualMachines = resources.filter(resource => resource.kind === "vm");
   const containers = resources.filter(resource => resource.kind === "container");
@@ -184,7 +185,10 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
                 <tbody>{hosts.slice(0, 5).map(host => {
                   const memory = utilization(hostRecords.filter(record => record.hostId === host.id), "memoryBytes", "totalMemory");
                   const disk = utilization(stores.filter(record => record.hostId === host.id), "diskBytes", "totalDisk");
-                  return <tr key={host.id}><td><button className="dash-row-name" type="button" onClick={() => onHost(host)}>{icon("host")}{host.name}</button></td>
+                  return <tr key={host.id} onContextMenu={event => onHostMenu(event, host)}>
+                    <td><div className="host-row-actions"><button className="dash-row-name" type="button" onClick={() => onHost(host)}>{icon("host")}{host.name}</button>
+                      <button type="button" className="vm-menu-trigger" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + host.name}
+                        onClick={event => onHostMenu(event, host, true)}>···</button></div></td>
                     <td>{renderStatus(host.status)}</td><td><Meter value={latest[host.id]} channel="cpu" /></td>
                     <td><Meter value={memory.total ? 100 * memory.used / memory.total : undefined} channel="ram" /></td>
                     <td><Meter value={disk.total ? 100 * disk.used / disk.total : undefined} channel="disk" /></td></tr>;

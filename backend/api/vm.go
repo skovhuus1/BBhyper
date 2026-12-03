@@ -181,3 +181,18 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, job)
 	}
 }
+
+func (s *Server) runningJobCount(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "tasks.read")
+	if !ok {
+		return
+	}
+	count, err := s.jobs.CountRunning(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "count running jobs", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Running int64 `json:"running"`
+	}{Running: count})
+}

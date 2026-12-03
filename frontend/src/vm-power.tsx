@@ -112,10 +112,14 @@ export function VMPower({ vm, csrf, initialRequest, t, onJob, onSettled }: {
 
   const terminalError = !pending && job?.errorCode;
   return <section className="vm-power-controls" aria-label={t("VM-styring", "VM controls")}>
-    {available.length > 0 && !confirm && !repeat && <div className="vm-power-actions">
-      {available.map(action => <button key={action} type="button" className="secondary" disabled={!csrf || pending || busy}
-        onClick={() => choose(action)}>{powerActionName(action,t)}</button>)}
-    </div>}
+    {available.length > 0 && !confirm && !repeat && <>
+      <h3>{t("Strøm", "Power")}</h3>
+      <div className="vm-power-actions">
+        {available.map(action => <button key={action} type="button" className={action === "start" || action === "resume" ? "primary" : "secondary"}
+          data-force={action === "force-stop" || undefined} disabled={!csrf || pending || busy}
+          onClick={() => choose(action)}>{powerActionName(action,t)}</button>)}
+      </div>
+    </>}
     {confirm && !repeat && <div className="installation-confirmation">
       <p>{t("Gæsten afbrydes med det samme. Ikke-gemte data kan gå tabt.", "The guest is interrupted immediately. Unsaved data may be lost.")}</p>
       <div className="vm-power-actions">

@@ -1,5 +1,11 @@
 # Versionshistorik
 
+## 0.1.0-dev.106
+
+- Højreklik og trepunktsmenuen giver adgang til den valgte værts status, forbindelse, lager og gæstenetværk.
+- **Opgaver** viser det aktuelle antal kørende opgaver.
+- VM-detaljerne har en synlig konsolknap. Grafisk konsol kan zoomes, og klik på baggrunden lukker VM-vinduet.
+
 ## 0.1.0-dev.103
 
 - Lageradministratorer kan aktivere **Automatisk balancering** pr. OpenZFS-lagerpolitik. BBHyper køsætter flytning af en stoppet VM, når kildepuljen kommer under den tildelte revisions pladskrav. Opgaven vises i **Opgaver** og sættes på pause, hvis de andre puljer mangler kompatibel kapacitet.

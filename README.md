@@ -78,6 +78,8 @@ Med **Planlæg til næste genstart** kan en administrator reservere en allerede 
 
 Med **Genstart og installér** kan en administrator godkende genstart af den valgte vært i panelet. Værten kontrollerer sine gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter, mens genstarten behandles. [Godkend genstart fra webpanelet](INSTALLATION.md#godkend-genstart-fra-webpanelet)
 
+Opdateringscentret viser værtens seneste observation og dens tidspunkt ved hver opstartopgave. Administratoren kan følge opgaven og den aktive reservation på mobil, hvor hver tabelrække vises med sine feltoverskrifter. [Planlæg opdatering fra webpanelet](INSTALLATION.md#planlæg-opdatering-fra-webpanelet)
+
 I **Opdateringer** kan en superadministrator se management- og agentversioner, vælge kanal, søge efter en signeret udgivelse og køsætte hentning. **Downloadhistorik** og **Opgaver** viser status og fejl. Ventende hentninger kan annulleres, og en tidligere hentning kan prøves igen med samme manifest. [Konfigurér og brug opdateringscentret](INSTALLATION.md#find-og-hent-opdateringer-fra-webpanelet)
 
 Management kan sende en signeret pakke fra sin cache til en valgt node via mTLS. Noden genverificerer pakken og returnerer en kvittering til opgavehistorikken. [Distribuér pakken til en node](INSTALLATION.md#distribuér-pakken-til-en-node)

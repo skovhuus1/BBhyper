@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.104
+
+- Opdateringscentret viser opgaverne i læsbare rækker med feltoverskrifter på mobil. Ved opstartopgaver vises værtens seneste status, versionen for den bekræftede plan og observationens tidspunkt.
+
 ## 0.1.0-dev.101
 
 - **Flyt systemdisk** flytter en stoppet VM mellem kompatible OpenZFS-puljer på samme vært. Opgaven bruger VM’ens lagerpolitik, verificerer diskdata og snapshots før skiftet og frigiver pladsen i kildepuljen. Opgaven kan genoptages efter kapacitetsmangel eller en afhængighed på kildevolumenet.

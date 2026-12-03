@@ -108,6 +108,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			SetVMDiskLimits: inventoryService.SetVMDiskLimits, DeleteVM: inventoryService.DeleteVM,
 			ChangeZFSDataset: inventoryService.ChangeZFSDataset,
 			ScrubZFS:         inventoryService.ScrubZFS,
+			CreateZFSPool:    inventoryService.CreateZFSPool,
 			ContainerJob:     inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
 			PlanUpdate: inventoryService.PlanUpdate, ControlBootUpdate: inventoryService.ControlBootUpdate, CopyPeerISO: inventoryService.CopyPeerISO,
 			DeleteISO: inventoryService.DeleteISO,
@@ -135,7 +136,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.DeleteVM, jobs.ChangeContainer,
 			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
 			jobs.BootUpdate, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup,
-			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS)
+			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool)
 	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.RunBackupCheckSchedules(pollContext, logger, inventoryService.BackupCatalog) })

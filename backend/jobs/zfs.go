@@ -17,6 +17,7 @@ const (
 	ChangeZFSDataset    = "storage.zfs.dataset.change"
 	ChangeZFSPermission = "storage.zfs.manage"
 	ScrubZFS            = "storage.zfs.scrub"
+	CreateZFSPool       = "storage.zfs.pool.create"
 	zfsScrubOnHost      = "zfs_scrub_on_host"
 )
 
@@ -40,6 +41,14 @@ func (s *Service) SubmitZFSScrub(ctx context.Context, actor auth.User, hostID, i
 	}
 	return s.submitZFSJob(ctx, actor, hostID, id, ScrubZFS,
 		`{"zfs":{"scrub":true}}`, "jobs_active_zfs_scrub", agent.ZFSPoolQuery{PoolGUID: poolGUID})
+}
+
+func (s *Service) SubmitZFSPoolCreation(ctx context.Context, actor auth.User, hostID, id string, plan storage.ZFSPoolCreatePlan, confirmation string) (Job, error) {
+	if !agent.ValidID(hostID) || !agent.ValidID(id) || !plan.Valid() || confirmation != plan.Name {
+		return Job{}, ErrInvalid
+	}
+	return s.submitZFSJob(ctx, actor, hostID, id, CreateZFSPool,
+		`{"zfs":{"poolCreation":true}}`, "jobs_active_zfs_pool_create", plan)
 }
 
 func (s *Service) submitZFSJob(ctx context.Context, actor auth.User, hostID, id, kind, capability, activeIndex string, input any) (Job, error) {
@@ -74,6 +83,41 @@ func (s *Service) ResumeZFSChange(ctx context.Context, actor auth.User, id strin
 
 func (s *Service) ResumeZFSScrub(ctx context.Context, actor auth.User, id string) error {
 	return s.resumeZFSJob(ctx, actor, id, ScrubZFS)
+}
+
+func (s *Service) ResumeZFSPoolCreation(ctx context.Context, actor auth.User, id string) error {
+	return s.resumeZFSJob(ctx, actor, id, CreateZFSPool)
+}
+
+func (s *Service) CloseZFSPoolRecovery(ctx context.Context, actor auth.User, id, confirmation string) error {
+	if !agent.ValidID(id) {
+		return ErrNotFound
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var status, name string
+		err := tx.QueryRow(ctx, `SELECT status,request->>'name' FROM jobs
+			WHERE id=$1 AND organization_id=$2 AND kind=$3 FOR UPDATE`, id, actor.OrganizationID, CreateZFSPool).Scan(&status, &name)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case status != "recovery_required":
+			return ErrZFSChangeResume
+		case confirmation != name:
+			return ErrInvalid
+		}
+		const reason = "zfs_pool_create_recovery_closed"
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET status='failed',error_code=$2,finished_at=now() WHERE id=$1`, id, reason); err != nil {
+			return err
+		}
+		if err := event(ctx, tx, id, "failed", reason); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO audit_logs (organization_id,actor_id,subject_id,action,result)
+			VALUES ($1,$2,$3,$4,'failed')`, actor.OrganizationID, actor.ID, id, CreateZFSPool+".close_recovery")
+		return err
+	})
 }
 
 func (s *Service) resumeZFSJob(ctx context.Context, actor auth.User, id, kind string) error {
@@ -164,4 +208,17 @@ func (s *Service) runZFSChange(ctx context.Context, job Job) (storage.ZFSChangeR
 	work, cancel := context.WithTimeout(ctx, 43*time.Second)
 	defer cancel()
 	return s.changeZFSDataset(work, job.OrganizationID, job.HostID, job.ID, change)
+}
+
+func (s *Service) runZFSPoolCreation(ctx context.Context, job Job) (storage.ZFSPoolCreated, error) {
+	var plan storage.ZFSPoolCreatePlan
+	if err := json.Unmarshal(job.Request, &plan); err != nil || !plan.Valid() {
+		return storage.ZFSPoolCreated{}, agent.VMError{Code: "invalid_zfs_pool_create"}
+	}
+	if s.createZFSPool == nil {
+		return storage.ZFSPoolCreated{}, agent.VMError{Code: "zfs_pool_create_unsupported"}
+	}
+	work, cancel := context.WithTimeout(ctx, 43*time.Second)
+	defer cancel()
+	return s.createZFSPool(work, job.OrganizationID, job.HostID, job.ID, plan)
 }

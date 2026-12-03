@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,7 +50,7 @@ func TestZFSChangeQueue(t *testing.T) {
 	host := value(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,
 		hostname,version,kernel,capabilities,status,last_attempt,last_contact)
 		VALUES ($1,$2,gen_random_uuid(),'ZFS host','https://fixture.invalid','fixture','1','6.12',
-		'{"zfs":{"datasetChanges":true,"scrub":true}}','reachable',now(),now()) RETURNING id::text`, org, site)
+		'{"zfs":{"datasetChanges":true,"scrub":true,"poolCreation":true}}','reachable',now(),now()) RETURNING id::text`, org, site)
 	id := compute.NewID()
 	snapshotID := compute.NewID()
 	change := storage.ZFSChange{PoolGUID: "1", DatasetGUID: "2", Dataset: "testpool/docs",
@@ -166,6 +167,60 @@ func TestZFSChangeQueue(t *testing.T) {
 	if scrubDetail.Status != "completed" || value("SELECT result->>'repairSize' FROM jobs WHERE id=$1", scrubID) != "4K" {
 		t.Fatalf("resumed scrub did not record its completed repair: %+v", scrubDetail)
 	}
+	poolID := compute.NewID()
+	plan := storage.ZFSPoolCreatePlan{Name: "queue-pool", Layout: "single", Disks: []storage.ZFSPoolDiskRef{
+		{ID: strings.Repeat("a", 64), Revision: strings.Repeat("1", 64)},
+	}}
+	service.createZFSPool = func(_ context.Context, organization, target, request string, input storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error) {
+		if organization != org || target != host || request != poolID || input.Revision() != plan.Revision() {
+			t.Fatal("the pool worker received a different plan or identity")
+		}
+		return storage.ZFSPoolCreated{Pool: input.Name, PoolGUID: "19", Layout: input.Layout, MemberCount: 1}, nil
+	}
+	if _, err := service.SubmitZFSPoolCreation(ctx, actor, host, poolID, plan, ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a pool could be created without exact confirmation: %v", err)
+	}
+	creation, err := service.SubmitZFSPoolCreation(ctx, actor, host, poolID, plan, plan.Name)
+	must(err)
+	if creation.Kind != CreateZFSPool || creation.Status != "queued" {
+		t.Fatalf("unexpected pool job: %+v", creation)
+	}
+	if _, err := service.SubmitZFSPoolCreation(ctx, actor, host, compute.NewID(), plan, plan.Name); !errors.Is(err, ErrZFSChangeBusy) {
+		t.Fatalf("a competing creation entered the host queue: %v", err)
+	}
+	claimed, lease, err = service.claim(ctx, CreateZFSPool)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	poolDetail, err := service.Get(ctx, org, poolID)
+	must(err)
+	if poolDetail.Status != "completed" || value("SELECT result->>'poolGuid' FROM jobs WHERE id=$1", poolID) != "19" {
+		t.Fatalf("pool job failed to record the created GUID: %+v", poolDetail)
+	}
+	unknownID := compute.NewID()
+	service.createZFSPool = func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error) {
+		return storage.ZFSPoolCreated{}, agent.VMError{Code: "zfs_pool_create_unconfirmed"}
+	}
+	_, err = service.SubmitZFSPoolCreation(ctx, actor, host, unknownID, plan, plan.Name)
+	must(err)
+	_, err = db.Exec(ctx, "UPDATE jobs SET attempts=$2 WHERE id=$1", unknownID, maxAttempts-1)
+	must(err)
+	claimed, lease, err = service.claim(ctx, CreateZFSPool)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	if err := service.CloseZFSPoolRecovery(ctx, actor, unknownID, "another-pool"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("recovery closed with a different pool confirmation: %v", err)
+	}
+	if err := service.CloseZFSPoolRecovery(ctx, foreign, unknownID, plan.Name); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another organization closed storage recovery: %v", err)
+	}
+	must(service.CloseZFSPoolRecovery(ctx, actor, unknownID, plan.Name))
+	poolDetail, err = service.Get(ctx, org, unknownID)
+	must(err)
+	if poolDetail.Status != "failed" || poolDetail.ErrorCode != "zfs_pool_create_recovery_closed" {
+		t.Fatalf("recovery was not recorded as closed: %+v", poolDetail)
+	}
+	_, err = service.SubmitZFSPoolCreation(ctx, actor, host, compute.NewID(), plan, plan.Name)
+	must(err)
 	_, err = db.Exec(ctx, "UPDATE host_connections SET capabilities='{}' WHERE id=$1", host)
 	must(err)
 	if _, err := service.SubmitZFSChange(ctx, actor, host, compute.NewID(), change); !errors.Is(err, ErrZFSChangeBusy) {

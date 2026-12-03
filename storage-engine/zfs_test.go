@@ -76,13 +76,42 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 		}
 	}
 	name := "bbh-ci-" + strings.ToLower(rand.Text())
-	run("zpool", "create", "-o", "cachefile=none", "-m", "none", name, "mirror", disks[0], disks[1])
+	cache := filepath.Join(dir, "zpool.cache")
 	t.Cleanup(func() {
-		if out, err := exec.Command("zpool", "destroy", name).CombinedOutput(); err != nil {
-			t.Errorf("clean up isolated pool: %v: %s", err, out)
+		if output, err := exec.Command("zpool", "list", "-H", "-o", "name", name).Output(); err == nil &&
+			strings.TrimSpace(string(output)) == name {
+			if out, err := exec.Command("zpool", "destroy", name).CombinedOutput(); err != nil {
+				t.Errorf("clean up isolated pool: %v: %s", err, out)
+			}
 		}
 	})
-	guid := run("zpool", "get", "-H", "-o", "value", "guid", name)
+	plan := ZFSPoolCreatePlan{Name: name, Layout: "mirror", Disks: []ZFSPoolDiskRef{
+		{ID: strings.Repeat("a", 64), Revision: strings.Repeat("1", 64)},
+		{ID: strings.Repeat("b", 64), Revision: strings.Repeat("2", 64)},
+	}}
+	receipt := "f3a57019-6c8c-4c62-a6e3-7dce35caac17:" + plan.Revision()
+	created, err := createZFSPool(t.Context(), plan, receipt, cache, disks)
+	if err != nil || !created.Matches(plan) {
+		t.Fatalf("create a cached mirror using BBHyper's OpenZFS path: %+v, %v", created, err)
+	}
+	guid := created.PoolGUID
+	if unmanaged, exists, err := findZFSPoolCreated(t.Context(), ObserveZFS(t.Context()), plan, "foreign", cache); !exists || !errors.Is(err, ErrZFSPoolNameInUse) || unmanaged.PoolGUID != "" {
+		t.Fatalf("an existing pool was accepted for a different receipt: %+v, %v", unmanaged, err)
+	}
+	saved := filepath.Join(dir, "saved.cache")
+	config, err := os.ReadFile(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(saved, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("zpool", "export", name)
+	run("zpool", "import", "-c", saved, "-o", "cachefile="+cache, guid)
+	reused, exists, err := findZFSPoolCreated(t.Context(), ObserveZFS(t.Context()), plan, receipt, cache)
+	if err != nil || !exists || reused != created {
+		t.Fatalf("cache import did not preserve the exact pool and receipt: %+v, %v", reused, err)
+	}
 	find := func(ctx context.Context, health string) {
 		t.Helper()
 		info := ObserveZFS(ctx)

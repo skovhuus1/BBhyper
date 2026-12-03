@@ -80,6 +80,10 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 			return storage.ZFSScrubStatus{PoolGUID: input.PoolGUID, Pool: "CI pool", State: "idle", CanStart: true}, nil
 		}, ScrubZFS: func(_ context.Context, _ string, input ZFSPoolQuery) (ZFSScrubRun, error) {
 			return ZFSScrubRun{PoolGUID: input.PoolGUID}, nil
+		}, ReadZFSPoolCandidates: func(context.Context, string, struct{}) (storage.ZFSPoolCandidates, error) {
+			return storage.ZFSPoolCandidates{Disks: []storage.ZFSPoolDisk{}}, nil
+		}, CreateZFSPool: func(_ context.Context, _ string, plan storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error) {
+			return storage.ZFSPoolCreated{Pool: plan.Name, PoolGUID: poolGUID, Layout: plan.Layout, MemberCount: len(plan.Disks)}, nil
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -138,6 +142,20 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	}
 	if _, err := withoutIdentity.ScrubZFS(t.Context(), id, "92ec0f45-f16e-4be6-ae63-199b2d010185", poolGUID); err == nil {
 		t.Fatal("expected mTLS rejection of ZFS scrub with a token alone")
+	}
+	candidates, err := client.ReadZFSPoolCandidates(t.Context(), id)
+	if err != nil || candidates.Disks == nil {
+		t.Fatalf("unexpected pool candidates over mTLS: %+v, %v", candidates, err)
+	}
+	poolPlan := storage.ZFSPoolCreatePlan{Name: "ci-pool", Layout: "single", Disks: []storage.ZFSPoolDiskRef{
+		{ID: strings.Repeat("a", 64), Revision: strings.Repeat("b", 64)},
+	}}
+	poolResult, err := client.CreateZFSPool(t.Context(), id, "98ec0f45-f16e-4be6-ae63-199b2d010185", poolPlan)
+	if err != nil || !poolResult.Matches(poolPlan) || poolResult.PoolGUID != poolGUID {
+		t.Fatalf("unexpected pool result over mTLS: %+v, %v", poolResult, err)
+	}
+	if _, err := withoutIdentity.CreateZFSPool(t.Context(), id, "98ec0f45-f16e-4be6-ae63-199b2d010185", poolPlan); err == nil {
+		t.Fatal("expected mTLS rejection of pool creation with a token alone")
 	}
 	zfs.Pools[0].GUID = "not-a-guid"
 	if err := observed.Validate(); !errors.Is(err, ErrProtocol) {

@@ -375,7 +375,7 @@ Automatisk opstarts- og nedlukningsrækkefølge.
 Lokal storage med checksums, komprimering og redundans.
 
 - Implementering — In development
-- Test — Puljer og datasæt kan aflæses. Ændringer af komprimering og oprettelse af snapshots har kø- og OpenZFS-prøver. Scrub har en prøve med en korrumperet spejlblok. Puljeoprettelse fra BBHyper afventer.
+- Test — Puljeoprettelse, komprimering, snapshots og scrub har prøver for diskidentitet, cacheimport, datagenlæsning og reparation af en korrumperet spejlblok. Den samlede udgivelsesprøve afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OpenZFS og kompatibel redundant diskopsætning
 - Rolle — Storage Administrator

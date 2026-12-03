@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.98
+
+- **Infrastruktur → Lager** kan oprette en ZFS-pulje på valgte lokale diske med bekræftelse af puljens navn. Jobbet kontrollerer diskrevisioner, viser den nye puljes GUID og verificerer dens konfiguration i OpenZFS’ startcache.
+
 ## 0.1.0-dev.97
 
 - **Infrastruktur → Lager → Scrub** viser seneste scrub og kan starte en checksumkontrol i en skrivbar OpenZFS-pulje. Jobhistorikken viser fremskridt, repareret datamængde og eventuelle fejl.

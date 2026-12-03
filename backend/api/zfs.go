@@ -92,6 +92,10 @@ func (s *Server) resumeZFSScrub(w http.ResponseWriter, r *http.Request) {
 	s.resumeZFSJob(w, r, s.jobs.ResumeZFSScrub)
 }
 
+func (s *Server) resumeZFSPoolCreation(w http.ResponseWriter, r *http.Request) {
+	s.resumeZFSJob(w, r, s.jobs.ResumeZFSPoolCreation)
+}
+
 func (s *Server) resumeZFSJob(w http.ResponseWriter, r *http.Request, resume func(context.Context, auth.User, string) error) {
 	user, ok := s.authorize(w, r, jobs.ChangeZFSPermission)
 	if !ok {
@@ -166,5 +170,98 @@ func (s *Server) submitZFSScrub(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
 		writeJSON(w, http.StatusAccepted, job)
+	}
+}
+
+func (s *Server) getZFSPoolCandidates(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, jobs.ChangeZFSPermission)
+	if !ok {
+		return
+	}
+	host := r.PathValue("id")
+	if !agent.ValidID(host) {
+		writeError(w, http.StatusBadRequest, "invalid_zfs_pool_create", "Select a valid host.")
+		return
+	}
+	disks, err := s.inventory.ReadZFSPoolCandidates(r.Context(), user.OrganizationID, host)
+	if err == nil {
+		writeJSON(w, http.StatusOK, disks)
+		return
+	}
+	var failure agent.VMError
+	if errors.As(err, &failure) {
+		switch failure.Code {
+		case "host_not_found":
+			writeError(w, http.StatusNotFound, failure.Code, "The host was not found.")
+			return
+		case "zfs_pool_create_unsupported":
+			writeError(w, http.StatusConflict, failure.Code, "The host does not support ZFS pool creation.")
+			return
+		}
+	}
+	var response *agent.HTTPError
+	if errors.As(err, &response) && response.Status == http.StatusNotFound {
+		writeError(w, http.StatusConflict, "zfs_pool_create_unsupported", "The host agent does not offer ZFS candidates.")
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "zfs_pool_disks_unavailable", "Candidate disks could not be verified.")
+}
+
+func (s *Server) submitZFSPoolCreation(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, jobs.ChangeZFSPermission)
+	if !ok {
+		return
+	}
+	var input struct {
+		ID           string `json:"id"`
+		Confirmation string `json:"confirmation"`
+		storage.ZFSPoolCreatePlan
+	}
+	if !decodeBody(w, r, &input, 8192) {
+		return
+	}
+	job, err := s.jobs.SubmitZFSPoolCreation(r.Context(), user, r.PathValue("id"), input.ID, input.ZFSPoolCreatePlan, input.Confirmation)
+	switch {
+	case errors.Is(err, jobs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid_zfs_pool_create", "Provide a valid pool plan and confirm its name.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "host_not_found", "The host was not found.")
+	case errors.Is(err, jobs.ErrConflict):
+		writeError(w, http.StatusConflict, "zfs_pool_create_conflict", "This operation identifier is already in use.")
+	case errors.Is(err, jobs.ErrZFSChangeBusy):
+		writeError(w, http.StatusConflict, "zfs_pool_create_busy", "This host already has a queued, running, or unconfirmed pool creation.")
+	case errors.Is(err, jobs.ErrZFSChangeUnsupported):
+		writeError(w, http.StatusConflict, "zfs_pool_create_unsupported", "The host agent does not support ZFS pool creation.")
+	case err != nil:
+		s.internalError(w, "queue ZFS pool creation", err)
+	default:
+		w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+		writeJSON(w, http.StatusAccepted, job)
+	}
+}
+
+func (s *Server) closeZFSPoolRecovery(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, jobs.ChangeZFSPermission)
+	if !ok {
+		return
+	}
+	var input struct {
+		Confirmation string `json:"confirmation"`
+	}
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	err := s.jobs.CloseZFSPoolRecovery(r.Context(), user, r.PathValue("id"), input.Confirmation)
+	switch {
+	case errors.Is(err, jobs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid_zfs_pool_create", "Confirm the pool name to close its recovery job.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "zfs_job_not_found", "The ZFS job was not found.")
+	case errors.Is(err, jobs.ErrZFSChangeResume):
+		writeError(w, http.StatusConflict, "zfs_change_resume_unavailable", "The ZFS job is not awaiting recovery.")
+	case err != nil:
+		s.internalError(w, "close ZFS pool recovery", err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

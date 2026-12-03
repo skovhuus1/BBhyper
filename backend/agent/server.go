@@ -37,32 +37,34 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
-	SSHAccess         func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
-	RestoreBackup     func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
-	CheckBackup       func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
-	CopyBackup        func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
-	CreateBackup      func(context.Context, string, backup.CreationRequest) (backup.CreationStatus, error)
-	VerifyBackup      func(context.Context, string, backup.VerificationRequest) (backup.VerificationStatus, error)
-	BackupCatalog     func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
-	PreviewDiskImport func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
-	ImportVM          func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
-	ExportVM          func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
-	OpenVMExport      func(string) (*os.File, compute.VMExportArtifact, error)
-	PowerVM           func(context.Context, string, PowerInput) (VMResult, error)
-	EditVM            func(context.Context, string, VMEditInput) (VMEditResult, error)
-	ResizeVMDisk      func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
-	SetVMDiskLimits   func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
-	DeleteVM          func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
-	BrowseISO         func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
-	VerifyISOShare    func(context.Context, string, compute.ISOShareRequest) (compute.ISOShareResult, error)
-	ISOPeer           *ISOPeer
-	ContainerJob      func(context.Context, string, container.JobInput) (container.JobStatus, error)
-	VXLAN             VXLANOperations
-	ReadZFSDatasets   func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
-	ChangeZFSDataset  func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
-	ReadZFSScrub      func(context.Context, string, ZFSPoolQuery) (storage.ZFSScrubStatus, error)
-	ScrubZFS          func(context.Context, string, ZFSPoolQuery) (ZFSScrubRun, error)
-	UpdateReceiver    *UpdateReceiver
+	SSHAccess             func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
+	RestoreBackup         func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
+	CheckBackup           func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
+	CopyBackup            func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
+	CreateBackup          func(context.Context, string, backup.CreationRequest) (backup.CreationStatus, error)
+	VerifyBackup          func(context.Context, string, backup.VerificationRequest) (backup.VerificationStatus, error)
+	BackupCatalog         func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
+	PreviewDiskImport     func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
+	ImportVM              func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
+	ExportVM              func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
+	OpenVMExport          func(string) (*os.File, compute.VMExportArtifact, error)
+	PowerVM               func(context.Context, string, PowerInput) (VMResult, error)
+	EditVM                func(context.Context, string, VMEditInput) (VMEditResult, error)
+	ResizeVMDisk          func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
+	SetVMDiskLimits       func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
+	DeleteVM              func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
+	BrowseISO             func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
+	VerifyISOShare        func(context.Context, string, compute.ISOShareRequest) (compute.ISOShareResult, error)
+	ISOPeer               *ISOPeer
+	ContainerJob          func(context.Context, string, container.JobInput) (container.JobStatus, error)
+	VXLAN                 VXLANOperations
+	ReadZFSDatasets       func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
+	ChangeZFSDataset      func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	ReadZFSScrub          func(context.Context, string, ZFSPoolQuery) (storage.ZFSScrubStatus, error)
+	ScrubZFS              func(context.Context, string, ZFSPoolQuery) (ZFSScrubRun, error)
+	ReadZFSPoolCandidates func(context.Context, string, struct{}) (storage.ZFSPoolCandidates, error)
+	CreateZFSPool         func(context.Context, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
+	UpdateReceiver        *UpdateReceiver
 }
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
@@ -247,6 +249,16 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/storage/{id}/zfs-scrub",
 			operationHandler(agentID, make(chan struct{}, 1), "invalid_zfs_pool", operations.ScrubZFS,
 				func(_ string, input ZFSPoolQuery) bool { return storage.ValidZFSGUID(input.PoolGUID) }))
+	}
+	if operations.ReadZFSPoolCandidates != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/zfs-pool-candidates",
+			timedOperationHandler(agentID, make(chan struct{}, 1), "invalid_zfs_pool_create", operations.ReadZFSPoolCandidates,
+				func(id string, _ struct{}) bool { return id == agentID }, 26*time.Second))
+	}
+	if operations.CreateZFSPool != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/zfs-pool-create",
+			operationHandler(agentID, make(chan struct{}, 1), "invalid_zfs_pool_create", operations.CreateZFSPool,
+				func(_ string, input storage.ZFSPoolCreatePlan) bool { return input.Valid() }))
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))

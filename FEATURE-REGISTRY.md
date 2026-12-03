@@ -502,7 +502,7 @@ Administration og overvågning af SAN-forbindelser.
 - Implementering — Implemented
 - Test — Værtsagentens mTLS, native Linux-failover, PostgreSQL-job og webflow er verificeret med disponible SAN-stier.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, SAN, multipath
-- Kompatibilitet — Understøttede SAN-stier og Linux device-mapper med multipathd
+- Kompatibilitet — Understøttede SAN-paths og Linux device-mapper multipath
 - Rolle — Storage Administrator
 - Verificerede versioner — 0.1.0-dev.102
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/29)

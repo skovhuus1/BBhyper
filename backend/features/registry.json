@@ -884,7 +884,7 @@
         "PostgreSQL afprøvede køen og genoptagelse af samme job. Chrome afprøvede lagerpanelets handlinger og status med et isoleret API."
       ],
       "deliveryTrack": "Product",
-      "compatibility": "Understøttede SAN-stier og Linux device-mapper med multipathd",
+      "compatibility": "Understøttede SAN-paths og Linux device-mapper multipath",
       "acceptanceCriteria": [
         "Registrér mindst to stier til samme LUN. Fjern en sti under I/O, bekræft fejlhåndtering og kontrollér, at LUN’en kun registreres én gang."
       ],

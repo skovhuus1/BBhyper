@@ -3,6 +3,7 @@
 ## 0.1.0-dev.101
 
 - **Flyt systemdisk** flytter en stoppet VM mellem kompatible OpenZFS-puljer på samme vært. Opgaven bruger VM’ens lagerpolitik, verificerer diskdata og snapshots før skiftet og frigiver pladsen i kildepuljen. Opgaven kan genoptages efter kapacitetsmangel eller en afhængighed på kildevolumenet.
+- Værtsagenten klargør tjenesten til diskflytning ved første opstart efter en signeret opdatering. Det bevarer kompatibiliteten med den installerede updater.
 
 ## 0.1.0-dev.100
 

@@ -118,6 +118,14 @@ func (change MultipathPathChange) resultState() string {
 	return "active"
 }
 
+func (change MultipathPathChange) observed(path MultipathPath) bool {
+	if change.Action == "fail" {
+		return path.DMState == "failed"
+	}
+	return path.DMState == "active" && path.DeviceState == "running" &&
+		(path.Checker == "ready" || path.Checker == "standby")
+}
+
 func findMultipathTarget(inventory MultipathInventory, change MultipathPathChange) (MultipathLUN, MultipathPath, error) {
 	if inventory.State != "available" {
 		return MultipathLUN{}, MultipathPath{}, ErrMultipathUnavailable
@@ -154,7 +162,7 @@ func applyMultipathChange(ctx context.Context, change MultipathPathChange,
 		return result, ErrMultipathUnavailable
 	}
 	target := change.resultState()
-	if path.DMState == target {
+	if change.observed(path) {
 		return MultipathPathResult{MultipathPathChange: change, DMState: target}, nil
 	}
 	if change.Action == "fail" {
@@ -176,7 +184,7 @@ func applyMultipathChange(ctx context.Context, change MultipathPathChange,
 	defer ticker.Stop()
 	for verify.Err() == nil {
 		_, current, err := findMultipathTarget(observe(verify), change)
-		if err == nil && current.DMState == target {
+		if err == nil && change.observed(current) {
 			return MultipathPathResult{MultipathPathChange: change, DMState: target}, nil
 		}
 		if errors.Is(err, ErrMultipathChanged) {

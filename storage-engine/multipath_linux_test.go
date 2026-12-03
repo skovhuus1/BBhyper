@@ -124,4 +124,21 @@ func TestMultipathGuardsLastPathAndRecoversLostReply(t *testing.T) {
 	if err != nil || replayed != result || sent != 1 {
 		t.Fatalf("the saved state required a second CLI command: %+v, %v, sent %d", replayed, err, sent)
 	}
+
+	change.Action = "reinstate"
+	path := &inventory.Maps[0].Paths[0]
+	path.DMState, path.Checker = "active", "faulty"
+	if change.observed(*path) {
+		t.Fatal("an active device-mapper path with a faulty checker was reported as reinstated")
+	}
+	reinstated, err := applyMultipathChange(t.Context(), change, observe, func(_ context.Context, command string) error {
+		if command != "reinstate path sda" {
+			t.Fatalf("unexpected command %q", command)
+		}
+		path.Checker = "ready"
+		return nil
+	})
+	if err != nil || !reinstated.Matches(change) {
+		t.Fatalf("did not recognize the verified reinstatement: %+v, %v", reinstated, err)
+	}
 }

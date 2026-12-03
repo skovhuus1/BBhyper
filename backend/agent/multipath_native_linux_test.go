@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/storage-engine"
 )
@@ -57,14 +58,15 @@ func TestNativeMultipathContinuesIOAfterPathLoss(t *testing.T) {
 		t.Fatalf("multipath inventory did not converge: %+v", current)
 		return storage.MultipathInventory{}
 	}
-	initial := await(func(current storage.MultipathInventory) bool {
+	bothPathsReady := func(current storage.MultipathInventory) bool {
 		if !current.Valid() || current.State != "available" || len(current.Maps) != 1 {
 			return false
 		}
 		lun := current.Maps[0]
 		return lun.Managed && !lun.Suspended && len(lun.Paths) == 2 &&
 			lun.Paths[0].Usable() && lun.Paths[1].Usable() && lun.Paths[0].Revision != "" && lun.Paths[1].Revision != ""
-	})
+	}
+	initial := await(bothPathsReady)
 	lun := initial.Maps[0]
 	for _, path := range lun.Paths {
 		base := filepath.Join(sysBlock, path.Name)
@@ -84,61 +86,12 @@ func TestNativeMultipathContinuesIOAfterPathLoss(t *testing.T) {
 			}
 		}
 	}
-	file, err := os.OpenFile(filepath.Join("/dev", lun.Device), os.O_RDWR|os.O_SYNC, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-
-	const offset = 1 << 20
-	marker := bytes.Repeat([]byte{0x36, 0x7d, 0xa2, 0xb9}, 1024)
-	progress := make(chan struct{})
-	stop := make(chan struct{})
-	done := make(chan error, 1)
-	defer close(stop)
-	go func() {
-		read := make([]byte, len(marker))
-		for {
-			if _, err := file.WriteAt(marker, offset); err != nil {
-				done <- fmt.Errorf("write through LUN: %w", err)
-				return
-			}
-			if _, err := file.ReadAt(read, offset); err != nil || !bytes.Equal(marker, read) {
-				done <- fmt.Errorf("verify data through LUN: %v", err)
-				return
-			}
-			select {
-			case <-stop:
-				done <- nil
-				return
-			case progress <- struct{}{}:
-			default:
-			}
-		}
-	}()
-	awaitIO := func() {
-		t.Helper()
-		timer := time.NewTimer(5 * time.Second)
-		defer timer.Stop()
-		// One notification might have been queued before the path changed.
-		for range 2 {
-			select {
-			case <-progress:
-			case err := <-done:
-				t.Fatalf("I/O stopped during path change: %v", err)
-			case <-timer.C:
-				t.Fatal("no I/O progress on the surviving path")
-			}
-		}
-	}
-	awaitIO()
-
-	first, second := lun.Paths[0], lun.Paths[1]
+	ready := await(bothPathsReady)
+	first, second := ready.Maps[0].Paths[0], ready.Maps[0].Paths[1]
 	change := storage.MultipathPathChange{WWID: lun.WWID, Path: first.Name, Revision: first.Revision, Action: "fail"}
 	if result, err := client.ChangeMultipathPath(t.Context(), provider.AgentID, compute.NewID(), change); err != nil || !result.Matches(change) {
 		t.Fatalf("take one path out of service: %+v, %v", result, err)
 	}
-	awaitIO()
 	last := storage.MultipathPathChange{WWID: lun.WWID, Path: second.Name, Revision: second.Revision, Action: "fail"}
 	var failure VMError
 	if _, err := client.ChangeMultipathPath(t.Context(), provider.AgentID, compute.NewID(), last); !errors.As(err, &failure) || failure.Code != "multipath_last_path" {
@@ -148,9 +101,68 @@ func TestNativeMultipathContinuesIOAfterPathLoss(t *testing.T) {
 	if result, err := client.ChangeMultipathPath(t.Context(), provider.AgentID, compute.NewID(), change); err != nil || !result.Matches(change) {
 		t.Fatalf("reinstate path: %+v, %v", result, err)
 	}
-	await(func(current storage.MultipathInventory) bool {
-		return len(current.Maps) == 1 && len(current.Maps[0].Paths) == 2 && current.Maps[0].Paths[0].Usable()
-	})
+	await(bothPathsReady)
+	t.Logf("verified administrative fail and reinstate for %s through the agent", first.Name)
+
+	file, err := os.OpenFile(filepath.Join("/dev", lun.Device), os.O_RDWR|unix.O_DIRECT|os.O_SYNC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	const offset, blockSize = 1 << 20, 4096
+	buffer, err := unix.Mmap(-1, 0, 2*blockSize, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_PRIVATE|unix.MAP_ANON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Munmap(buffer)
+	marker, read := buffer[:blockSize], buffer[blockSize:]
+	copy(marker, bytes.Repeat([]byte{0x36, 0x7d, 0xa2, 0xb9}, blockSize/4))
+	progress := make(chan struct{})
+	stop := make(chan struct{})
+	stopped := make(chan struct{})
+	failures := make(chan error, 1)
+	defer func() {
+		close(stop)
+		<-stopped
+	}()
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+			}
+			marker[0]++
+			if _, err := file.WriteAt(marker, offset); err != nil {
+				failures <- fmt.Errorf("write through LUN: %w", err)
+				return
+			}
+			if _, err := file.ReadAt(read, offset); err != nil || !bytes.Equal(marker, read) {
+				failures <- fmt.Errorf("verify data through LUN: %v", err)
+				return
+			}
+			select {
+			case progress <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	awaitIO := func() {
+		t.Helper()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-progress:
+		case err := <-failures:
+			t.Fatalf("I/O stopped during path change: %v", err)
+		case <-timer.C:
+			t.Fatal("no I/O progress on the surviving path")
+		}
+	}
 	awaitIO()
 	if err := os.WriteFile(filepath.Join(sysBlock, first.Name, "device", "delete"), []byte("1\n"), 0200); err != nil {
 		t.Fatal(err)
@@ -160,6 +172,7 @@ func TestNativeMultipathContinuesIOAfterPathLoss(t *testing.T) {
 			current.Maps[0].Device == lun.Device && len(current.Maps[0].Paths) == 1 &&
 			current.Maps[0].Paths[0].Name == second.Name && current.Maps[0].Paths[0].Usable()
 	})
+	awaitIO()
 	awaitIO()
 	t.Logf("verified continued I/O on one LUN %s after path loss, remaining device %s", lun.WWID, survived.Maps[0].Paths[0].Name)
 }

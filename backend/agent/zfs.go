@@ -39,3 +39,35 @@ func (c *Client) ReadZFSDatasets(ctx context.Context, agentID, poolGUID string) 
 	}
 	return result, nil
 }
+
+func (l Linux) ChangeZFSDataset(ctx context.Context, id string, input storage.ZFSChange) (storage.ZFSChangeResult, error) {
+	result, err := storage.ApplyZFSChange(ctx, id, input)
+	switch {
+	case err == nil:
+		return result, nil
+	case errors.Is(err, storage.ErrZFSPoolNotFound):
+		return result, VMError{"zfs_pool_not_found"}
+	case errors.Is(err, storage.ErrZFSDatasetChanged):
+		return result, VMError{"zfs_dataset_changed"}
+	case errors.Is(err, storage.ErrZFSChangeBlocked):
+		return result, VMError{"zfs_change_unsupported"}
+	case errors.Is(err, storage.ErrZFSSnapshotExists):
+		return result, VMError{"zfs_snapshot_exists"}
+	default:
+		return result, VMError{"zfs_change_unconfirmed"}
+	}
+}
+
+func (c *Client) ChangeZFSDataset(ctx context.Context, agentID, id string, input storage.ZFSChange) (storage.ZFSChangeResult, error) {
+	if !ValidID(agentID) || !ValidID(id) || !input.Valid() {
+		return storage.ZFSChangeResult{}, VMError{"invalid_zfs_change"}
+	}
+	var result storage.ZFSChangeResult
+	if err := c.jsonOperation(ctx, agentID, "/v1/storage/"+id+"/zfs-dataset-change", input, &result); err != nil {
+		return storage.ZFSChangeResult{}, err
+	}
+	if !result.Matches(input) {
+		return storage.ZFSChangeResult{}, ErrProtocol
+	}
+	return result, nil
+}

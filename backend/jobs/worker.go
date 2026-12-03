@@ -231,6 +231,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 }
 
 func (s *Service) perform(ctx context.Context, job Job, lease string) (any, error) {
+	if job.Kind == ChangeZFSDataset {
+		return s.runZFSChange(ctx, job)
+	}
 	if job.Kind == ImportVM {
 		return s.runVMImport(ctx, job)
 	}
@@ -423,6 +426,9 @@ func unknownResult(kind string) string {
 	if kind == SetVMDiskLimits {
 		return "vm_disk_limits_unknown"
 	}
+	if kind == ChangeZFSDataset {
+		return "zfs_change_unconfirmed"
+	}
 	if kind == DeleteVM {
 		return "vm_delete_unknown"
 	}
@@ -519,6 +525,10 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_vm_disk_limits", "vm_disk_limits_conflict", "vm_disk_limits_unsupported":
 			return input.Code, false
+		case "invalid_zfs_change", "zfs_pool_not_found", "zfs_dataset_changed", "zfs_change_unsupported", "zfs_snapshot_exists":
+			return input.Code, false
+		case "zfs_change_unconfirmed":
+			return input.Code, true
 		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown":
 			return input.Code, true
 		case "vm_import_origin_unavailable":
@@ -537,6 +547,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		case http.StatusNotFound, http.StatusMethodNotAllowed:
 			if kind == DownloadISO {
 				return "iso_storage_unavailable", false
+			}
+			if kind == ChangeZFSDataset {
+				return "zfs_change_unsupported", false
 			}
 			return "compute_unavailable", false
 		case http.StatusUnauthorized, http.StatusForbidden:

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,9 +23,10 @@ type ZFSDataset struct {
 }
 
 type ZFSDatasetInventory struct {
-	Pool     string       `json:"pool"`
-	PoolGUID string       `json:"poolGuid"`
-	Datasets []ZFSDataset `json:"datasets"`
+	Pool               string       `json:"pool"`
+	PoolGUID           string       `json:"poolGuid"`
+	Datasets           []ZFSDataset `json:"datasets"`
+	CompressionOptions []string     `json:"compressionOptions,omitempty"`
 }
 
 var (
@@ -37,6 +39,11 @@ var (
 func (i ZFSDatasetInventory) Valid(poolGUID string) bool {
 	if !ValidZFSGUID(poolGUID) || i.PoolGUID != poolGUID || !zfsPoolName.MatchString(i.Pool) || i.Datasets == nil {
 		return false
+	}
+	for index, option := range i.CompressionOptions {
+		if !validZFSCompressionOption(option) || slices.Contains(i.CompressionOptions[:index], option) {
+			return false
+		}
 	}
 	names := make(map[string]bool, len(i.Datasets))
 	for _, d := range i.Datasets {
@@ -81,16 +88,20 @@ func ReadZFSDatasets(ctx context.Context, poolGUID string) (ZFSDatasetInventory,
 	if err != nil {
 		return ZFSDatasetInventory{}, ErrZFSUnavailable
 	}
-	output, err := runZFSQuery(ctx, 6*time.Second, zfs, "list", "-Hpr", "-t", "filesystem,volume,snapshot",
-		"-o", "name,guid,type,compression,used,available,referenced,volsize", pool.Name)
+	output, err := runZFSQuery(ctx, 6*time.Second, zfs, "list", "-Hpr", "-t", "filesystem,volume,snapshot", "-o", datasetColumns, pool.Name)
 	if err != nil {
 		return ZFSDatasetInventory{}, ErrZFSUnavailable
 	}
+	result, err := parseZFSDatasets(string(output), pool)
+	if err != nil {
+		return ZFSDatasetInventory{}, err
+	}
+	result.CompressionOptions = zfsWritableOptions(ctx, pool.Name)
 	current, err := zfsPool(ctx, poolGUID)
 	if err != nil || current.Name != pool.Name {
 		return ZFSDatasetInventory{}, ErrZFSUnavailable
 	}
-	return parseZFSDatasets(string(output), pool)
+	return result, nil
 }
 
 func zfsPool(ctx context.Context, guid string) (ZFSPool, error) {

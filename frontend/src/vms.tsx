@@ -617,6 +617,8 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
   if (job.kind === "vm.disk.limits") return t("Indstil diskens I/O-grænser", "Set disk I/O limits");
+  if (job.kind === "storage.zfs.dataset.change") return job.request.action === "snapshot" ?
+    t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
   if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
   if (job.kind === "container.change") return containerActionName(job.request.action,t);
   if (job.kind === "update.download") return t("Hent opdatering", "Download update");
@@ -639,7 +641,7 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageZFS, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
@@ -653,6 +655,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   canDeleteISO: boolean;
   canResizeVMDisk: boolean;
   canSetVMDiskLimits: boolean;
+  canManageZFS: boolean;
   canManageContainers: boolean;
   canUsePrivilegedContainers: boolean;
   csrf?: string;
@@ -701,6 +704,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
     if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
     if (job.kind === "iso.delete") return job.request.path;
+    if (job.kind === "storage.zfs.dataset.change") return job.request.dataset;
     if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
@@ -715,6 +719,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
+        detail?.kind === "storage.zfs.dataset.change" ? "/jobs/" + id + "/resume-zfs-change" :
         detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
         detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
@@ -856,6 +861,19 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag containeropgaven", "Resume container job")}
             </button>}
         </>}
+        {detail.kind === "storage.zfs.dataset.change" && <>
+          <dl className="properties">
+            <dt>{t("Datasæt", "Dataset")}</dt><dd className="mono">{detail.request.dataset}</dd>
+            {detail.request.action === "snapshot" ?
+              <><dt>Snapshot</dt><dd className="mono">{detail.result?.snapshot || detail.request.snapshot}</dd></> :
+              <><dt>{t("Komprimering", "Compression")}</dt><dd>{detail.request.previousCompression} → {detail.request.compression}</dd></>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canManageZFS && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
+              {t("Genoptag ZFS-opgaven", "Resume ZFS job")}
+            </button>}
+        </>}
         {(detail.kind === "update.download" || detail.kind === "update.deliver") && <dl className="properties">
           <dt>{t("Manifest-id", "Manifest ID")}</dt><dd className="mono digest">{detail.request.manifestId}</dd>
           {detail.result && <>
@@ -906,7 +924,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           {detail.result && <><dt>{t("Verificerede filer", "Verified files")}</dt><dd>{detail.result.files}</dd></>}
         </dl>}
         {detail.kind !== "backup.copy" && detail.kind !== "backup.check" && detail.kind !== "backup.restore" && detail.kind !== "backup.create" && detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
-          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
+          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

@@ -1,12 +1,15 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -104,7 +107,8 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 
 	filesystem, volume := name+"/Data share", name+"/vol"
 	snapshot := filesystem + "@before-maintenance"
-	run("zfs", "create", "-o", "compression=lz4", filesystem)
+	mount := filepath.Join(dir, "filesystem")
+	run("zfs", "create", "-o", "compression=lz4", "-o", "mountpoint="+mount, filesystem)
 	run("zfs", "create", "-s", "-V", "16M", "-o", "volmode=none", volume)
 	run("zfs", "snapshot", snapshot)
 	list, err := ReadZFSDatasets(t.Context(), guid)
@@ -126,6 +130,60 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 	}
 	if _, err := ReadZFSDatasets(t.Context(), "not-a-guid"); !errors.Is(err, ErrZFSPoolNotFound) {
 		t.Fatalf("unknown pool returned %v", err)
+	}
+
+	if !slices.Contains(list.CompressionOptions, "zstd") {
+		t.Fatalf("Zstandard is not advertised on the test pool: %v", list.CompressionOptions)
+	}
+	const compressionID = "9c12b3cc-5453-429b-9856-ef861aedc9ba"
+	const snapshotID = "3eb3e80c-6714-4525-8951-b20738e7448d"
+	change := ZFSChange{PoolGUID: guid, DatasetGUID: byName[filesystem].GUID, Dataset: filesystem,
+		Action: "compression", PreviousCompression: "lz4", Compression: "zstd"}
+	wrong := change
+	wrong.DatasetGUID = byName[volume].GUID
+	if _, err := ApplyZFSChange(t.Context(), compressionID, wrong); !errors.Is(err, ErrZFSDatasetChanged) {
+		t.Fatalf("operation against another dataset identity: %v", err)
+	}
+	stale := change
+	stale.PreviousCompression = "off"
+	if _, err := ApplyZFSChange(t.Context(), compressionID, stale); !errors.Is(err, ErrZFSDatasetChanged) {
+		t.Fatalf("stale compression value: %v", err)
+	}
+	for range 2 {
+		result, err := ApplyZFSChange(t.Context(), compressionID, change)
+		if err != nil || !result.Matches(change) {
+			t.Fatalf("apply/replay compression: %+v, %v", result, err)
+		}
+	}
+	payload := bytes.Repeat([]byte("bbhyper-compression-fixture\n"), 100000)
+	if err := os.WriteFile(filepath.Join(mount, "original.txt"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("zpool", "sync", name)
+	ratio, err := strconv.ParseFloat(strings.TrimSuffix(run("zfs", "get", "-H", "-o", "value", "compressratio", filesystem), "x"), 64)
+	if err != nil || ratio <= 1 {
+		t.Fatalf("new test data is not effectively compressed: %f, %v", ratio, err)
+	}
+	capture := ZFSChange{PoolGUID: guid, DatasetGUID: change.DatasetGUID, Dataset: filesystem,
+		Action: "snapshot", Snapshot: "before-maintenance"}
+	if _, err := ApplyZFSChange(t.Context(), snapshotID, capture); !errors.Is(err, ErrZFSSnapshotExists) {
+		t.Fatalf("existing external snapshot was not preserved: %v", err)
+	}
+	capture.Snapshot = "bbhyper-test"
+	first, err := ApplyZFSChange(t.Context(), snapshotID, capture)
+	if err != nil || !first.Matches(capture) {
+		t.Fatalf("create snapshot: %+v, %v", first, err)
+	}
+	replayed, err := ApplyZFSChange(t.Context(), snapshotID, capture)
+	if err != nil || replayed != first {
+		t.Fatalf("replayed snapshot identity changed: %+v, %v", replayed, err)
+	}
+	if err := os.WriteFile(filepath.Join(mount, "original.txt"), []byte("changed live data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(filepath.Join(mount, ".zfs", "snapshot", capture.Snapshot, "original.txt"))
+	if err != nil || !bytes.Equal(original, payload) {
+		t.Fatalf("could not read original data from snapshot: %v", err)
 	}
 }
 

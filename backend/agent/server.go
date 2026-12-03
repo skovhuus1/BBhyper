@@ -59,6 +59,7 @@ type NativeOperations struct {
 	ContainerJob      func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN             VXLANOperations
 	ReadZFSDatasets   func(context.Context, string, ZFSDatasetQuery) (storage.ZFSDatasetInventory, error)
+	ChangeZFSDataset  func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
 	UpdateReceiver    *UpdateReceiver
 }
 
@@ -227,6 +228,11 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 				func(id string, input ZFSDatasetQuery) bool {
 					return id == agentID && storage.ValidZFSGUID(input.PoolGUID)
 				}, 12*time.Second))
+	}
+	if operations.ChangeZFSDataset != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/zfs-dataset-change",
+			operationHandler(agentID, make(chan struct{}, 1), "invalid_zfs_change", operations.ChangeZFSDataset,
+				func(_ string, input storage.ZFSChange) bool { return input.Valid() }))
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))

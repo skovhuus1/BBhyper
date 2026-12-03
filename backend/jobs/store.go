@@ -18,6 +18,7 @@ import (
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 	"virtualization-platform/update-engine"
 )
 
@@ -83,6 +84,7 @@ type Service struct {
 	editVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
 	resizeVMDisk       func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
 	setVMDiskLimits    func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
+	changeZFSDataset   func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
 	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
@@ -106,6 +108,7 @@ type NativeWorkerOperations struct {
 	EditVM            func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
 	ResizeVMDisk      func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
 	SetVMDiskLimits   func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
+	ChangeZFSDataset  func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
 	DeleteVM          func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	ContainerJob      func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	DownloadUpdate    func(context.Context, string, string) (*update.StagedUpdate, error)
@@ -138,6 +141,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.editVM = native[0].EditVM
 		s.resizeVMDisk = native[0].ResizeVMDisk
 		s.setVMDiskLimits = native[0].SetVMDiskLimits
+		s.changeZFSDataset = native[0].ChangeZFSDataset
 		s.deleteVM = native[0].DeleteVM
 		s.containerJob = native[0].ContainerJob
 		s.downloadUpdate = native[0].DownloadUpdate

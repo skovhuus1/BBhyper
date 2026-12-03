@@ -73,7 +73,9 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 		}, nil, nil, nil, NativeOperations{ReadZFSDatasets: func(_ context.Context, _ string, query ZFSDatasetQuery) (storage.ZFSDatasetInventory, error) {
 			return storage.ZFSDatasetInventory{Pool: "CI pool", PoolGUID: query.PoolGUID, Datasets: []storage.ZFSDataset{
 				{Name: "CI pool/docs", GUID: "2", Type: "filesystem", Compression: "lz4"},
-			}}, nil
+			}, CompressionOptions: []string{"on", "off", "lz4"}}, nil
+		}, ChangeZFSDataset: func(_ context.Context, _ string, input storage.ZFSChange) (storage.ZFSChangeResult, error) {
+			return storage.ZFSChangeResult{DatasetGUID: input.DatasetGUID, Compression: input.Compression}, nil
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -112,6 +114,15 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	}
 	if _, err := withoutIdentity.ReadZFSDatasets(t.Context(), id, poolGUID); err == nil {
 		t.Fatal("expected mTLS rejection of dataset inventory with a token alone")
+	}
+	change := storage.ZFSChange{PoolGUID: poolGUID, DatasetGUID: "2", Dataset: "CI pool/docs",
+		Action: "compression", PreviousCompression: "off", Compression: "lz4"}
+	zfsChange, err := client.ChangeZFSDataset(t.Context(), id, "648c1b65-56d1-4167-8ba3-ac8ef58e77ff", change)
+	if err != nil || !zfsChange.Matches(change) {
+		t.Fatalf("unexpected ZFS change result over mTLS: %+v, %v", zfsChange, err)
+	}
+	if _, err := withoutIdentity.ChangeZFSDataset(t.Context(), id, "648c1b65-56d1-4167-8ba3-ac8ef58e77ff", change); err == nil {
+		t.Fatal("expected mTLS rejection of ZFS changes with a token alone")
 	}
 	zfs.Pools[0].GUID = "not-a-guid"
 	if err := observed.Validate(); !errors.Is(err, ErrProtocol) {

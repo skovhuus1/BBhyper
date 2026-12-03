@@ -10,6 +10,8 @@ func MoveStoppedVMStorage(context.Context, string, string, StorageMoveInput) (De
 
 func VMStorageMoveReady() bool { return false }
 
+func EnsureVMStorageMoveIdle(string, string) error { return nil }
+
 func DispatchVMStorageMove(context.Context, string, StorageMoveSpec) (StorageMoveStatus, error) {
 	return StorageMoveStatus{}, ErrStorageMoveUnavailable
 }

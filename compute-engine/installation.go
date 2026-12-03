@@ -30,6 +30,11 @@ type blockDevice struct {
 	Inserted  *blockMedium `json:"inserted"`
 }
 
+func isSystemDiskDevice(qdev string) bool {
+	const path = "/machine/peripheral/" + systemDiskDevice
+	return qdev == path || qdev == path+"/virtio-backend" || qdev == systemDiskDevice
+}
+
 // EjectInstallation detaches the read-only installation ISO without restarting the VM.
 func EjectInstallation(ctx context.Context, d Definition) (Status, error) {
 	if err := d.Validate(); err != nil {
@@ -132,22 +137,15 @@ func ejectISOWithReference(ctx context.Context, socket, expectedPath, revision s
 }
 
 func verifyExternalISOFD(monitor *qmp, revision string) (int, error) {
-	var sets []struct {
-		ID  int `json:"fdset-id"`
-		FDs []struct {
-			Opaque string `json:"opaque"`
-		} `json:"fds"`
-	}
-	if err := monitor.call("query-fdsets", &sets); err != nil {
+	fds, present, err := monitor.fdSet(externalISOFDSet)
+	if err != nil {
 		return 0, err
 	}
-	for _, set := range sets {
-		if set.ID == externalISOFDSet {
-			if len(set.FDs) != 1 || set.FDs[0].Opaque != revision {
-				return 0, ErrMediaMismatch
-			}
-			return set.ID, nil
-		}
+	if !present {
+		return 0, nil
 	}
-	return 0, nil
+	if len(fds) != 1 || fds[0].Opaque != revision {
+		return 0, ErrMediaMismatch
+	}
+	return externalISOFDSet, nil
 }

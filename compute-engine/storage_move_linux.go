@@ -23,7 +23,7 @@ func MoveStoppedVMStorage(ctx context.Context, definitions, id string, input Sto
 		}
 		if before.StorageMove.OperationID == input.OperationID {
 			if before.StorageMove.PreviousRevision != input.Revision ||
-				before.StorageMove.Destination.PoolGUID != input.DestinationPoolGUID {
+				before.StorageMove.Destination.PoolGUID != input.DestinationPoolGUID || before.StorageMove.SourceSealGUID != "" {
 				return ErrStorageMoveConflict
 			}
 			return SyncDefinitions(definitions)
@@ -69,18 +69,46 @@ func MoveStoppedVMStorage(ctx context.Context, definitions, id string, input Sto
 		if err := storage.CheckVMVolumeStoragePolicy(ctx, id, replica.Ref, current.SystemDiskBytes(), input.Requirements.VMStorageConstraints); err != nil {
 			return err
 		}
-		after = current
-		after.StorageMove = StorageMoveReceipt{
+		receipt := StorageMoveReceipt{
 			OperationID: input.OperationID, PreviousRevision: input.Revision,
 			Source: current.ZFSVolume, Destination: replica.Ref, CheckpointGUID: replica.CheckpointGUID,
 		}
-		after.ZFSVolume = replica.Ref
-		return CommitEdit(definitions, after)
+		after, err = commitStorageMove(definitions, current, receipt)
+		return err
 	})
 	return after, err
 }
 
+// The caller holds the exclusive definition lock and has verified the target
+// volume. Keep the durable update identical for a stopped and a paused VM.
+func commitStorageMove(definitions string, current Definition, receipt StorageMoveReceipt) (Definition, error) {
+	if !receipt.valid(receipt.Destination) || !receipt.Destination.Valid() || receipt.SourceReleased ||
+		current.ZFSVolume != receipt.Source || current.Revision() != receipt.PreviousRevision {
+		return Definition{}, ErrStorageMoveConflict
+	}
+	current.StorageMove = receipt
+	current.ZFSVolume = receipt.Destination
+	return current, CommitEdit(definitions, current)
+}
+
 func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Definition, input StorageMoveInput) error {
+	if err := EnsureVMStorageMoveIdle(definitions, vm.ID); err != nil {
+		return err
+	}
+	if err := verifyStorageMoveDefinition(definitions, vm, input); err != nil {
+		return err
+	}
+	state, err := PowerState(ctx, vm.ID)
+	if err != nil {
+		return err
+	}
+	if state != "stopped" && state != "failed" {
+		return ErrStorageMoveActive
+	}
+	return nil
+}
+
+func verifyStorageMoveDefinition(definitions string, vm Definition, input StorageMoveInput) error {
 	retired, err := DefinitionRetired(definitions, vm.ID)
 	if err != nil {
 		return err
@@ -96,13 +124,6 @@ func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Defini
 	}
 	if vm.StoragePolicy.Valid() && vm.StoragePolicy.Constraints != input.Requirements.VMStorageConstraints {
 		return ErrStorageMoveConflict
-	}
-	state, err := PowerState(ctx, vm.ID)
-	if err != nil {
-		return err
-	}
-	if state != "stopped" && state != "failed" {
-		return ErrStorageMoveActive
 	}
 	return nil
 }
@@ -121,7 +142,13 @@ func releaseVMStorageSource(ctx context.Context, definitions, id string, receipt
 			return err
 		}
 		if !receipt.SourceReleased {
-			if err := storage.ReleaseCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination, receipt.CheckpointGUID); err != nil {
+			var err error
+			if receipt.SourceSealGUID == "" {
+				err = storage.ReleaseCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination, receipt.CheckpointGUID)
+			} else {
+				err = storage.ReleaseLiveCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination, receipt.CheckpointGUID, receipt.SourceSealGUID)
+			}
+			if err != nil {
 				return err
 			}
 			current.StorageMove.SourceReleased = true

@@ -112,15 +112,15 @@ func TestNativeGraphicalGuest(t *testing.T) {
 			t.Log("The Linux graphical probe booted with a keyboard and mouse.")
 			graphicsReady = true
 		case verifyDisk && !resizeRequested && strings.Contains(line, "BBHYPER_GUEST_DISK_READY"):
-			if err := resizeLiveDisk(ctx, socket, disk+".unmanaged", 1<<30, 2<<30); !errors.Is(err, ErrDiskResizeUnsupported) {
+			if err := resizeLiveDisk(ctx, socket, systemDiskLocation{file: disk + ".unmanaged"}, 1<<30, 2<<30); !errors.Is(err, ErrDiskResizeUnsupported) {
 				t.Fatalf("QEMU accepted a disk that does not match the managed path: %v", err)
 			}
 			for range 2 {
-				if err := resizeLiveDisk(ctx, socket, disk, 1<<30, 2<<30); err != nil {
+				if err := resizeLiveDisk(ctx, socket, systemDiskLocation{file: disk}, 1<<30, 2<<30); err != nil {
 					t.Fatalf("online disk resize or replay failed: %v", err)
 				}
 			}
-			if err := resizeLiveDisk(ctx, socket, disk, 1<<30, 1<<30); !errors.Is(err, ErrDiskResizeSize) {
+			if err := resizeLiveDisk(ctx, socket, systemDiskLocation{file: disk}, 1<<30, 1<<30); !errors.Is(err, ErrDiskResizeSize) {
 				t.Fatalf("QEMU allowed shrinking the grown disk: %v", err)
 			}
 			resizeRequested = true

@@ -18,6 +18,7 @@ import (
 const (
 	MoveVMStorage           = "vm.storage.move"
 	MoveVMStoragePermission = "vms.storage.move"
+	LiveVMStoragePermission = "vms.storage.live_move"
 	storageMoveOnHost       = "vm_storage_move_on_host"
 	storageMovePaused       = "vm_storage_move_paused"
 )
@@ -26,6 +27,7 @@ type VMStorageMoveRequest struct {
 	VMID                string `json:"vmId"`
 	Revision            string `json:"revision"`
 	DestinationPoolGUID string `json:"destinationPoolGuid,omitempty"`
+	Live                bool   `json:"live,omitempty"`
 }
 
 type preparedStorageMove struct {
@@ -42,7 +44,7 @@ func (s *Service) SubmitVMStorageMove(ctx context.Context, actor auth.User, host
 		return Job{}, ErrInvalid
 	}
 	request := preparedStorageMove{VMStorageMoveRequest: input}
-	return s.submitPreparedVMChange(ctx, actor, host, id, input.VMID, MoveVMStorage, "vmStorageMove", &request,
+	return s.submitPreparedVMChange(ctx, actor, host, id, input.VMID, MoveVMStorage, storageMoveCapability(input.Live), &request,
 		func(tx pgx.Tx, target string, prior json.RawMessage) error {
 			if prior != nil {
 				if err := json.Unmarshal(prior, &request); err != nil {
@@ -57,6 +59,13 @@ func (s *Service) SubmitVMStorageMove(ctx context.Context, actor auth.User, host
 		})
 }
 
+func storageMoveCapability(live bool) string {
+	if live {
+		return "vmStorageLiveMove"
+	}
+	return "vmStorageMove"
+}
+
 func prepareStorageMove(ctx context.Context, tx pgx.Tx, organization, host string, request *preparedStorageMove) error {
 	var vm agent.Resource
 	if err := tx.QueryRow(ctx, `SELECT observed_state FROM host_resources
@@ -69,7 +78,10 @@ func prepareStorageMove(ctx context.Context, tx pgx.Tx, organization, host strin
 	if vm.ConfigurationRevision != request.Revision {
 		return agent.VMError{Code: "vm_revision_changed"}
 	}
-	if vm.Status != "stopped" && vm.Status != "failed" {
+	if request.Live && vm.Status != "running" {
+		return agent.VMError{Code: "vm_storage_live_inactive"}
+	}
+	if !request.Live && vm.Status != "stopped" && vm.Status != "failed" {
 		return agent.VMError{Code: "vm_storage_move_active"}
 	}
 	if !storage.ValidZFSGUID(vm.SystemDiskZFSPoolGUID) || vm.TotalDisk == nil || *vm.TotalDisk <= 0 {
@@ -122,9 +134,10 @@ func prepareStorageMove(ctx context.Context, tx pgx.Tx, organization, host strin
 }
 
 type storageMoveWait struct {
-	code string
-	host bool
-	move compute.StorageMoveReceipt
+	code      string
+	host      bool
+	canceling bool
+	move      compute.StorageMoveReceipt
 }
 
 func (wait storageMoveWait) Error() string { return wait.code }
@@ -139,14 +152,25 @@ func (s *Service) runVMStorageMove(ctx context.Context, job Job) (compute.Storag
 	}
 	work, cancel := context.WithTimeout(ctx, 48*time.Second)
 	defer cancel()
-	destination, generation, err := s.bindStorageMoveRun(work, job, input)
+	destination, generation, cancelRequested, err := s.bindStorageMoveRun(work, job, input)
 	if err != nil {
 		return compute.StorageMoveReceipt{}, err
 	}
-	spec := compute.StorageMoveSpec{VMID: input.VMID, Generation: generation, StorageMoveInput: compute.StorageMoveInput{
+	if destination == "" && cancelRequested {
+		return compute.StorageMoveReceipt{}, errStorageMoveCanceled
+	}
+	spec := compute.StorageMoveSpec{VMID: input.VMID, Generation: generation, Live: input.Live, Cancel: cancelRequested, StorageMoveInput: compute.StorageMoveInput{
 		OperationID: job.ID, Revision: input.Revision, DestinationPoolGUID: destination, Requirements: input.Requirements,
 	}}
 	status, err := s.moveVMStorage(work, job.OrganizationID, job.HostID, job.ID, spec)
+	var hostError agent.VMError
+	if cancelRequested && errors.As(err, &hostError) && hostError.Code == "vm_storage_live_cancel_committed" {
+		if err := s.recordStorageMoveCutover(work, job.ID); err != nil {
+			return compute.StorageMoveReceipt{}, err
+		}
+		spec.Cancel = false
+		status, err = s.moveVMStorage(work, job.OrganizationID, job.HostID, job.ID, spec)
+	}
 	if err != nil {
 		return compute.StorageMoveReceipt{}, err
 	}
@@ -156,11 +180,13 @@ func (s *Service) runVMStorageMove(ctx context.Context, job Job) (compute.Storag
 	switch status.State {
 	case "pending":
 		if job.StartedAt != nil && time.Since(*job.StartedAt) > 12*time.Hour+2*time.Minute {
-			return compute.StorageMoveReceipt{}, storageMoveWait{code: "vm_storage_move_unknown"}
+			return compute.StorageMoveReceipt{}, storageMoveWait{code: "vm_storage_move_unknown", canceling: spec.Cancel}
 		}
 		return compute.StorageMoveReceipt{}, hostJobPending{storageMoveOnHost}
 	case "paused":
-		return compute.StorageMoveReceipt{}, storageMoveWait{code: status.ErrorCode, host: true, move: status.Move}
+		return compute.StorageMoveReceipt{}, storageMoveWait{code: status.ErrorCode, host: true, canceling: spec.Cancel, move: status.Move}
+	case "canceled":
+		return compute.StorageMoveReceipt{}, errStorageMoveCanceled
 	case "failed":
 		return compute.StorageMoveReceipt{}, agent.VMError{Code: status.ErrorCode}
 	default:
@@ -168,15 +194,28 @@ func (s *Service) runVMStorageMove(ctx context.Context, job Job) (compute.Storag
 	}
 }
 
-func (s *Service) bindStorageMoveRun(ctx context.Context, job Job, input preparedStorageMove) (string, uint32, error) {
+func (s *Service) bindStorageMoveRun(ctx context.Context, job Job, input preparedStorageMove) (string, uint32, bool, error) {
 	var destination string
 	var generation uint32
+	var cancelRequested bool
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if input.Live {
+			if err := tx.QueryRow(ctx, `SELECT storage_move_cancel_requested FROM jobs WHERE id=$1 FOR UPDATE`, job.ID).Scan(&cancelRequested); err != nil {
+				return err
+			}
+			if cancelRequested {
+				err := tx.QueryRow(ctx, `SELECT destination,generation FROM vm_storage_move_runs WHERE job_id=$1`, job.ID).Scan(&destination, &generation)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil
+				}
+				return err
+			}
+		}
 		var err error
 		destination, generation, err = bindStorageMoveRun(ctx, tx, job, input)
 		return err
 	})
-	return destination, generation, err
+	return destination, generation, cancelRequested, err
 }
 
 func bindStorageMoveRun(ctx context.Context, tx pgx.Tx, job Job, input preparedStorageMove) (string, uint32, error) {
@@ -195,8 +234,8 @@ func bindStorageMoveRun(ctx context.Context, tx pgx.Tx, job Job, input preparedS
 	if destination == "" {
 		var pools []storage.ZFSPool
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb) FROM host_connections
-			WHERE id=$1 AND organization_id=$2 AND status='reachable' AND capabilities @> '{"vmStorageMove":true}'`,
-			job.HostID, job.OrganizationID).Scan(&pools); err != nil {
+			WHERE id=$1 AND organization_id=$2 AND status='reachable' AND capabilities->>($3::text)='true'`,
+			job.HostID, job.OrganizationID, storageMoveCapability(input.Live)).Scan(&pools); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return "", 0, agent.VMError{Code: "host_unavailable"}
 			}
@@ -227,25 +266,45 @@ func (s *Service) pauseStorageMove(ctx context.Context, job Job, lease string, w
 		result = &wait.move
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE jobs SET status='recovery_required',phase=$3,error_code=$4,
+		var next string
+		err := tx.QueryRow(ctx, `UPDATE jobs SET
+			status=CASE WHEN storage_move_cancel_requested AND NOT $6 AND $5::jsonb IS NULL THEN 'queued' ELSE 'recovery_required' END,
+			phase=$3,error_code=$4,
 			result=COALESCE($5::jsonb,result),
-			finished_at=now(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 AND status='running'`,
-			job.ID, lease, phase, wait.code, result)
-		if err != nil || tag.RowsAffected() == 0 {
+			finished_at=CASE WHEN storage_move_cancel_requested AND NOT $6 AND $5::jsonb IS NULL THEN NULL ELSE now() END,
+			available_at=now(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 AND status='running' RETURNING status`,
+			job.ID, lease, phase, wait.code, result, wait.canceling).Scan(&next)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
-		return event(ctx, tx, job.ID, "recovery_required", wait.code)
+		if wait.move != (compute.StorageMoveReceipt{}) && wait.move.SourceSealGUID != "" {
+			if err := recordStorageMoveCutover(ctx, tx, job.ID); err != nil {
+				return err
+			}
+		}
+		return event(ctx, tx, job.ID, next, wait.code)
 	})
 }
 
 func (s *Service) ResumeVMStorageMove(ctx context.Context, actor auth.User, id string) error {
+	return s.resumeStorageMove(ctx, actor, id, false)
+}
+
+func (s *Service) ResumeLiveVMStorageMove(ctx context.Context, actor auth.User, id string) error {
+	return s.resumeStorageMove(ctx, actor, id, true)
+}
+
+func (s *Service) resumeStorageMove(ctx context.Context, actor auth.User, id string, live bool) error {
 	if !agent.ValidID(id) {
 		return ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var phase, status string
-		err := tx.QueryRow(ctx, `SELECT phase,status FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3 FOR UPDATE`,
-			id, actor.OrganizationID, MoveVMStorage).Scan(&phase, &status)
+		err := tx.QueryRow(ctx, `SELECT phase,status FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3
+			AND COALESCE((request->>'live')::boolean,false)=$4 FOR UPDATE`, id, actor.OrganizationID, MoveVMStorage, live).Scan(&phase, &status)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

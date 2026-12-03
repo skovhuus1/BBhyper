@@ -73,6 +73,9 @@ func changeDiskLimits(ctx context.Context, dir, id string, input DiskLimitsInput
 	if vm.Revision() != input.Revision {
 		return DiskLimitsResult{}, VMError{"vm_revision_changed"}
 	}
+	if err := ensureVMStorageMoveIdle(dir, id); err != nil {
+		return DiskLimitsResult{}, err
+	}
 	err = apply(ctx, vm, input.Limits)
 	switch {
 	case errors.Is(err, compute.ErrDiskLimitsUnsupported):

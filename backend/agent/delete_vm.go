@@ -149,6 +149,9 @@ func (l Linux) DeleteVM(ctx context.Context, id string, input VMDeleteInput) (VM
 }
 
 func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDeletionOperations) (VMDeleteResult, error) {
+	if err := ensureVMStorageMoveIdle(dir, id); err != nil {
+		return VMDeleteResult{}, err
+	}
 	record, err := loadDeletedVM(dir, id)
 	resuming := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

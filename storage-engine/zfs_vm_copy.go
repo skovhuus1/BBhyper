@@ -31,6 +31,23 @@ type VMVolumeCopy struct {
 func CopyVMVolume(ctx context.Context, vmID, operation string, source VMVolumeRef, destination string,
 	size uint64, requirements VMStorageRequirements,
 ) (VMVolumeCopy, error) {
+	copy, err := StageVMVolumeHistory(ctx, vmID, operation, source, destination, size, requirements)
+	if err != nil {
+		return VMVolumeCopy{}, err
+	}
+	if err := verifyVMVolumeCopy(ctx, vmID, source, copy.Ref, size); err != nil {
+		return VMVolumeCopy{}, err
+	}
+	return copy, nil
+}
+
+// StageVMVolumeHistory replicates an operation-owned ZFS checkpoint and the
+// earlier snapshots. The destination head represents the checkpoint, so a
+// live source still requires block synchronization before it can be switched.
+// The caller prevents concurrent changes to the disk's snapshot history.
+func StageVMVolumeHistory(ctx context.Context, vmID, operation string, source VMVolumeRef, destination string,
+	size uint64, requirements VMStorageRequirements,
+) (VMVolumeCopy, error) {
 	if !operationID.MatchString(operation) || !source.Valid() || source.PoolGUID == destination ||
 		!validVMVolumeSize(size) || !requirements.Valid() {
 		return VMVolumeCopy{}, ErrZFSChangeBlocked
@@ -121,9 +138,6 @@ func CopyVMVolume(ctx context.Context, vmID, operation string, source VMVolumeRe
 	if checkpointGUID == "" || !maps.Equal(fromSnaps, toSnaps) {
 		return VMVolumeCopy{}, ErrVMVolumeCopyVerification
 	}
-	if err := verifyVMVolumeCopy(ctx, vmID, source, replica.Ref, size); err != nil {
-		return VMVolumeCopy{}, err
-	}
 	return VMVolumeCopy{VMVolume: replica, CheckpointGUID: checkpointGUID}, nil
 }
 
@@ -146,7 +160,11 @@ func (target vmVolumeTarget) copySnapshot(operation string) string {
 }
 
 func (target vmVolumeTarget) ensureCopySnapshot(ctx context.Context, operation string) error {
-	snapshot := target.copySnapshot(operation)
+	return target.ensureOperationSnapshot(ctx, copySnapshotTag(operation), operation)
+}
+
+func (target vmVolumeTarget) ensureOperationSnapshot(ctx context.Context, tag, operation string) error {
+	snapshot := target.name + "@" + tag
 	found, err := target.copyProperty(ctx, snapshot)
 	if errors.Is(err, ErrVMVolumeNotFound) {
 		_, _ = runZFSQuery(ctx, 10*time.Second, target.tool, "snapshot", "-o", vmVolumeCopyOwner+"="+operation, snapshot)

@@ -92,6 +92,11 @@ jobs:
           sudo groupadd --force kvm
           sudo install -d /etc/bbhyper/vms /usr/lib/bbhyper
           sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
-          sudo install -m 0644 host-os/rootfs/etc/systemd/system/bbhyper-vm@.service +            host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.socket +            host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.service /etc/systemd/system/
+          units=(
+            host-os/rootfs/etc/systemd/system/bbhyper-vm@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.socket
+            host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.service
+          )
+          sudo install -m 0644 "${units[@]}" /etc/systemd/system/
           sudo systemctl daemon-reload
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeZFSVMColdCopies$' -test.timeout 4m

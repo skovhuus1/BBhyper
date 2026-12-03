@@ -1,8 +1,14 @@
 # Versionshistorik
 
-## 0.1.0-dev.104
+## 0.1.0-dev.108
 
 - Opdateringscentret viser opgaverne i læsbare rækker med feltoverskrifter på mobil. Ved opstartopgaver vises værtens seneste status, versionen for den bekræftede plan og observationens tidspunkt.
+- Højreklik og trepunktsmenuen giver adgang til den valgte værts status, forbindelse, lager og gæstenetværk.
+- **Opgaver** viser det aktuelle antal kørende opgaver.
+- VM-detaljerne har en synlig konsolknap. Grafisk konsol kan zoomes, og klik på baggrunden lukker VM-vinduet.
+- Værter installeret fra denne ISO holder den lokale grafiske konsol synlig ved inaktivitet.
+- Installerede værter har en egen BBHyper-menu i GRUB med adskilte felter til navn, version og opstartsvalg. Menuen aflæser den installerede version efter opdatering.
+- Forsidens **I/O** viser værternes I/O-ventetid i procent fra Linux’ CPU-tællere.
 
 ## 0.1.0-dev.103
 

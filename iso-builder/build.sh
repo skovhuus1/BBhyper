@@ -36,7 +36,10 @@ lb config \
 install -d config/includes.chroot/usr/lib/bbhyper config/includes.chroot/usr/share/bbhyper/web config/hooks/normal
 cp -a -- "$root/host-os/rootfs/." config/includes.chroot/
 python3 "$root/iso-builder/render-brand.py" config/bbh-brand "$version"
-install -Dm0644 config/bbh-brand/uefi.png config/includes.chroot/usr/share/bbhyper/boot/uefi.png
+boot_theme=config/includes.chroot/usr/share/bbhyper/boot
+install -d -m 0755 "$boot_theme"
+grub-mkfont -s 32 -r 0x20-0x7e -o "$boot_theme/host-title.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+bash "$root/host-os/rootfs/usr/lib/bbhyper/bbhyper-init" --render-host-boot-menu "$boot_theme" "$version"
 if [[ $version == *-dev.* ]]; then
     install -Dm0644 "$root/security/release-trust/bbh-development-ed25519.pem" \
         config/includes.chroot/etc/bbhyper/update-keys/bbh-development-ed25519.pem

@@ -2,6 +2,156 @@
 set -euo pipefail
 umask 077
 
+render_host_boot_menu() {
+    local directory=$1 version=$2 theme temporary selection text_font="GNU Unifont Regular 16" title_font
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([+.-][A-Za-z0-9.+-]+)?$ && ${#version} -le 96 ]] || return 1
+    install -d -m 0755 -- "$directory" || return 1
+    selection=$directory/host-selection-c.png
+    if [[ -L $selection || ( -e $selection && ! -f $selection ) ]]; then
+        return 1
+    fi
+    if [[ ! -s $selection ]]; then
+        temporary=$(mktemp "$directory/.host-selection.XXXXXX") || return 1
+        # PNG with a single RGB(44,65,91) pixel. GRUB stretches the center tile.
+        if ! base64 -d > "$temporary" <<'PNG'
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQcYwGAAFlAMl4LWrzAAAAAElFTkSuQmCC
+PNG
+        then
+            rm -f -- "$temporary"
+            return 1
+        fi
+        if ! chmod 0644 "$temporary" || ! mv -T -- "$temporary" "$selection"; then
+            rm -f -- "$temporary"
+            return 1
+        fi
+    fi
+    title_font=$text_font
+    if [[ -s $directory/host-title.pf2 ]]; then
+        title_font="DejaVu Sans Bold 32"
+    fi
+    theme=$directory/host-menu.txt
+    if [[ -L $theme || ( -e $theme && ! -f $theme ) ]]; then
+        return 1
+    fi
+    temporary=$(mktemp "$directory/.host-menu.XXXXXX") || return 1
+    if ! cat > "$temporary" <<EOF
+desktop-color: "#111927"
+title-text: ""
+message-color: "#eaf0f9"
+message-bg-color: "#111927"
+terminal-font: "$text_font"
+
++ label {
+    left = 14%
+    top = 14%
+    width = 72%
+    height = 12%
+    text = "BBHyper"
+    font = "$title_font"
+    color = "#f3f6fa"
+}
+
++ label {
+    left = 14%
+    top = 28%
+    width = 72%
+    height = 5%
+    text = "$version"
+    font = "$text_font"
+    color = "#ffa878"
+}
+
++ boot_menu {
+    left = 13%
+    top = 40%
+    width = 74%
+    height = 33%
+    item_font = "$text_font"
+    item_color = "#b9c9de"
+    selected_item_color = "#ffffff"
+    selected_item_pixmap_style = "host-selection-*.png"
+    item_height = 30
+    item_padding = 9
+    item_spacing = 4
+    icon_width = 0
+    icon_height = 0
+}
+
++ label {
+    left = 14%
+    top = 79%
+    width = 72%
+    height = 5%
+    id = "__timeout__"
+    text = "@TIMEOUT_NOTIFICATION_SHORT@"
+    font = "$text_font"
+    color = "#ffa878"
+}
+EOF
+    then
+        rm -f -- "$temporary"
+        return 1
+    fi
+    if cmp -s -- "$temporary" "$theme"; then
+        rm -f -- "$temporary"
+    elif ! chmod 0644 "$temporary" || ! mv -T -- "$temporary" "$theme"; then
+        rm -f -- "$temporary"
+        return 1
+    fi
+}
+
+if [[ ${1:-} == --render-host-boot-menu ]]; then
+    [[ $# == 3 ]] || exit 2
+    render_host_boot_menu "$2" "$3"
+    exit
+fi
+
+refresh_host_boot_menu() {
+    local policy=/etc/default/grub.d/60-bbhyper.cfg config=/boot/grub/grub.cfg
+    local directory=/usr/share/bbhyper/boot version candidate backup pending
+    [[ -f $policy && ! -L $policy && -f $config && ! -L $config ]] || return 0
+    if ! cmp -s "$policy" <(printf '%s\n' 'GRUB_DISTRIBUTOR=BBHyper' \
+            "GRUB_BACKGROUND=$directory/uefi.png" 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet} splash"') &&
+        ! cmp -s "$policy" <(printf '%s\n' 'GRUB_DISTRIBUTOR=BBHyper' \
+            "GRUB_THEME=$directory/host-menu.txt" 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet} splash"'); then
+        return 0
+    fi
+    version=$(</etc/bbhyper/version) || return 1
+    [[ $version == 'BBHyper '* ]] || return 1
+    if [[ ! -s $directory/host-title.pf2 && -x /usr/bin/grub-mkfont &&
+          -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ]]; then
+        pending=$(mktemp "$directory/.host-font.XXXXXX") || return 1
+        if /usr/bin/grub-mkfont -s 32 -r 0x20-0x7e -o "$pending" /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf &&
+                chmod 0644 "$pending"; then
+            mv -T -- "$pending" "$directory/host-title.pf2" || return 1
+        else
+            rm -f -- "$pending"
+        fi
+    fi
+    render_host_boot_menu "$directory" "${version#BBHyper }" || return 1
+    grep -Fq 'set theme=' "$config" && grep -Fq "$directory/host-menu.txt" "$config" && return 0
+
+    backup=$(mktemp "${policy%/*}/.host-boot-policy.XXXXXX") || return 1
+    candidate=$(mktemp "${config%/*}/.host-boot-config.XXXXXX") || { rm -f -- "$backup"; return 1; }
+    if ! cp -p -- "$policy" "$backup" ||
+            ! sed -i "s|^GRUB_BACKGROUND=$directory/uefi.png$|GRUB_THEME=$directory/host-menu.txt|" "$policy"; then
+        rm -f -- "$backup" "$candidate"
+        return 1
+    fi
+    if ! timeout 45 /usr/sbin/grub-mkconfig -o "$candidate" ||
+            ! grep -Fq "$directory/host-menu.txt" "$candidate" ||
+            ! /usr/bin/grub-script-check "$candidate" ||
+            ! chmod --reference="$config" "$candidate" ||
+            ! sync -f "$candidate" ||
+            ! mv -T -- "$candidate" "$config"; then
+        mv -T -- "$backup" "$policy"
+        rm -f -- "$candidate" "$candidate.new"
+        return 1
+    fi
+    rm -f -- "$backup"
+    sync -f "$config"
+}
+
 management_address() {
     if [[ -s /etc/bbhyper/management-address ]]; then
         cat /etc/bbhyper/management-address
@@ -43,6 +193,10 @@ credentials=/var/lib/bbhyper/credentials
 agent=/etc/bbhyper-agent
 install -d -m 0700 "$credentials" "$agent"
 install -d -m 0755 /run/lxc/lock
+
+if ! refresh_host_boot_menu; then
+    echo "BBHyper kept the existing boot configuration because its host menu could not be refreshed." >&2
+fi
 
 if ! /usr/lib/bbhyper/bbhyper-compute container prepare; then
     echo "BBHyper could not prepare its isolated LXC storage and identity ranges." >&2

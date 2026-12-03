@@ -2,7 +2,15 @@
 
 package compute
 
-import "context"
+import (
+	"context"
+
+	"virtualization-platform/cluster-engine"
+)
+
+func ReportLocalHAReadiness(context.Context, cluster.VM) (cluster.HAReadiness, error) {
+	return cluster.HAReadiness{}, ErrVMOwnership
+}
 
 func EnableLocalHAActivation(context.Context) error { return ErrVMOwnership }
 

@@ -13,7 +13,7 @@ import (
 
 func runClusterHA(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|recover|enable-activation|resume-activations>")
+		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|report-readiness|placement|recover|enable-activation|resume-activations>")
 	}
 	var result any
 	var err error
@@ -33,6 +33,10 @@ func runClusterHA(ctx context.Context, args []string) error {
 		result = err == nil
 	case len(args) == 1 && args[0] == "resume-activations":
 		result, err = compute.ResumeHAActivations(ctx)
+	case len(args) == 3 && args[0] == "report-readiness":
+		result, err = compute.ReportLocalHAReadiness(ctx, cluster.VM{ClusterID: args[1], ID: args[2]})
+	case len(args) == 3 && args[0] == "placement":
+		result, err = cluster.ReadHostHAPlacement(ctx, cluster.VM{ClusterID: args[1], ID: args[2]})
 	case args[0] == "recover":
 		result, err = recoverHA(ctx, args[1:])
 	case args[0] == "protect", args[0] == "unprotect":
@@ -89,6 +93,7 @@ func recoverHA(ctx context.Context, args []string) (compute.FailoverActivationRe
 	flags.StringVar(&request.VM.ID, "vm", "", "VM UUID")
 	flags.StringVar(&request.ApprovalID, "approval", "", "The active HA policy operation UUID")
 	flags.StringVar(&request.HandoffID, "handoff", "", "Persistent UUID for this handoff")
+	flags.BoolVar(&request.RequirePlacement, "require-placement", false, "Require a fresh quorum-confirmed destination selection")
 	confirm := flags.Bool("confirm-power-off", false, "Allow forced power-off of the previous physical host")
 	if err := flags.Parse(args); err != nil {
 		return compute.FailoverActivationResult{}, err

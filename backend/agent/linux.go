@@ -17,6 +17,7 @@ import (
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
+	"virtualization-platform/host-os"
 	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 	"virtualization-platform/update-engine"
@@ -167,33 +168,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	return result, ctx.Err()
 }
 
-func hostMemory() (used, total *int64) {
-	data, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return nil, nil
-	}
-	var available *int64
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 3 || fields[2] != "kB" || (fields[0] != "MemTotal:" && fields[0] != "MemAvailable:") {
-			continue
-		}
-		kb, err := strconv.ParseUint(fields[1], 10, 64)
-		if err != nil {
-			continue
-		}
-		if fields[0] == "MemTotal:" {
-			total = sizeBytes(kb, 1024)
-		} else {
-			available = sizeBytes(kb, 1024)
-		}
-	}
-	if total != nil && available != nil && *available <= *total {
-		value := *total - *available
-		used = &value
-	}
-	return used, total
-}
+func hostMemory() (used, total *int64) { return hostos.ReadMemory() }
 
 // memoryStallAverage reads the Linux PSI share of time when at least one task
 // was waiting for memory over the last minute.

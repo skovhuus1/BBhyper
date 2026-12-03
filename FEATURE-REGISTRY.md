@@ -909,7 +909,7 @@ Konsolidering, standby og automatisk opvågning.
 Automatisk sikker genstart ved hostnedbrud.
 
 - Implementering — In development
-- Test — Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. En værtstimer kan genoptage opstarten efter bekræftet ejerskifte. Automatisk valg af destination, automatisk fencing, kapacitetsreservation og fysisk BMC-validering afventer.
+- Test — Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. En værtstimer kan genoptage opstarten efter bekræftet ejerskifte. Quorum kan vælge en destination med aktuel parathedsmelding og håndhæve valget ved den godkendte konsolkommando. Uovervåget aktivering af hele failover-forløbet, kapacitetsreservation og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator

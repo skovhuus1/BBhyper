@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"time"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/host-os"
 	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
@@ -132,31 +134,17 @@ func RecoverApprovedVM(ctx context.Context, input HAFailoverRecovery) (FailoverA
 	if policy.OperationID != input.ApprovalID || plan == nil || !slices.Contains(plan.Destinations, node.NodeID) {
 		return FailoverActivationResult{}, cluster.ErrHAProtectionConflict
 	}
-	move := cluster.Handoff{ID: input.HandoffID, Previous: plan.Source, Destination: node, HAApproval: input.ApprovalID}
-	next := cluster.Claim{VM: input.VM, Owner: node, Generation: plan.Source.Generation + 1}
+	move := cluster.Handoff{ID: input.HandoffID, Previous: plan.Source, Destination: node,
+		HAApproval: input.ApprovalID, HAPlacement: input.RequirePlacement}
 	err = WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
-		staged, err := Load(DefinitionsDir, input.VM.ID)
+		staged, err := checkHAStaging(ctx, policy, move)
 		if err != nil {
 			return err
 		}
-		if staged.ZFSVolume != plan.Volume || staged.SystemDiskBytes() != plan.DiskBytes {
-			return ErrFailoverStorage
-		}
-		if _, err := failoverDefinition(staged, move, next, plan.DefinitionRevision); err != nil {
-			return err
-		}
-		if err := verifyFailoverHostLayout(staged); err != nil {
-			return err
-		}
-		if staged.Ownership == move.Previous {
-			state, err := PowerState(ctx, staged.ID)
-			if err != nil || (state != "stopped" && state != "failed") {
-				return ErrPowerState
+		if move.HAPlacement && staged.Ownership == move.Previous {
+			if err := checkHADestinationCapacity(staged); err != nil {
+				return err
 			}
-		}
-		volume, err := storage.ReadVMVolume(ctx, staged.ID, plan.Volume)
-		if err != nil || volume.ReadOnly || volume.SizeBytes != plan.DiskBytes {
-			return fmt.Errorf("verify OpenZFS volume before fencing: %w", errors.Join(ErrFailoverStorage, err))
 		}
 		_, err = cluster.TransferRedfishClaim(ctx, ownershipDirectory, fencingDirectory, move)
 		return err
@@ -166,6 +154,81 @@ func RecoverApprovedVM(ctx context.Context, input HAFailoverRecovery) (FailoverA
 	}
 	return ActivateTransferredVM(ctx, FailoverActivation{VM: input.VM, HandoffID: input.HandoffID,
 		PreviousRevision: plan.DefinitionRevision})
+}
+
+func ReportLocalHAReadiness(ctx context.Context, vm cluster.VM) (cluster.HAReadiness, error) {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.HAReadiness{}, err
+	}
+	policy, err := cluster.ReadHostHAProtection(ctx, vm)
+	if err != nil {
+		return cluster.HAReadiness{}, err
+	}
+	if policy.Plan == nil || !slices.Contains(policy.Plan.Destinations, node.NodeID) {
+		return cluster.HAReadiness{}, cluster.ErrHAProtectionConflict
+	}
+	report := cluster.HAReadiness{VM: vm, Destination: node, ApprovalID: policy.OperationID,
+		DefinitionRevision: policy.Plan.DefinitionRevision}
+	err = WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
+		staged, err := checkHAStaging(ctx, policy, cluster.Handoff{Previous: policy.Plan.Source, Destination: node})
+		if err != nil {
+			return err
+		}
+		if staged.Ownership != policy.Plan.Source {
+			return ErrFailoverDefinition
+		}
+		if err := checkHADestinationCapacity(staged); err != nil {
+			return err
+		}
+		return cluster.ReportHostHAReadiness(ctx, report)
+	})
+	if err != nil {
+		return cluster.HAReadiness{}, err
+	}
+	return report, nil
+}
+
+func checkHAStaging(ctx context.Context, policy cluster.HAProtection, move cluster.Handoff) (Definition, error) {
+	plan, vm := policy.Plan, policy.VM
+	staged, err := Load(DefinitionsDir, vm.ID)
+	if err != nil {
+		return Definition{}, err
+	}
+	if staged.ZFSVolume != plan.Volume || staged.SystemDiskBytes() != plan.DiskBytes {
+		return Definition{}, ErrFailoverStorage
+	}
+	next := cluster.Claim{VM: vm, Owner: move.Destination, Generation: plan.Source.Generation + 1}
+	if _, err := failoverDefinition(staged, move, next, plan.DefinitionRevision); err != nil {
+		return Definition{}, err
+	}
+	if err := verifyFailoverHostLayout(staged); err != nil {
+		return Definition{}, err
+	}
+	if staged.Ownership == move.Previous {
+		state, err := PowerState(ctx, staged.ID)
+		if err != nil || (state != "stopped" && state != "failed") {
+			return Definition{}, ErrPowerState
+		}
+	}
+	volume, err := storage.ReadVMVolume(ctx, staged.ID, plan.Volume)
+	if err != nil || volume.ReadOnly || volume.SizeBytes != plan.DiskBytes {
+		return Definition{}, fmt.Errorf("verify OpenZFS volume before fencing: %w", errors.Join(ErrFailoverStorage, err))
+	}
+	return staged, nil
+}
+
+func checkHADestinationCapacity(vm Definition) error {
+	for _, path := range []string{QEMU, "/etc/systemd/system/bbhyper-vm@.service", "/etc/systemd/system/bbhyper-vm-disk.socket"} {
+		if err := runtimeFile(path); err != nil {
+			return fmt.Errorf("verify HA destination runtime: %w", err)
+		}
+	}
+	used, total := hostos.ReadMemory()
+	if vm.VCPUs > uint(runtime.NumCPU()) || used == nil || total == nil || uint64(*total-*used)>>20 < vm.MemoryMiB {
+		return errors.New("the HA destination cannot confirm enough CPU and available memory for this guest")
+	}
+	return nil
 }
 
 func EnableLocalHAActivation(ctx context.Context) error {

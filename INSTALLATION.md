@@ -726,6 +726,28 @@ bbhyper-compute cluster-ha outages "$CLUSTER_UUID"
 
 Resultatet viser quorumrevisionen og de godkendte VM’er, hvor kilden manglede en heartbeat, ejeren svarede til politikken, og der var ingen igangværende overdragelse. En kilde med en aktiv heartbeat efter genstart bliver udeladt. Hvert udfald viser godkendte destinationer med en aktiv heartbeat i godkendelsens rækkefølge. Listen kan være tom, hvis alle destinationer er utilgængelige. Feltet `pendingHandoffs` viser eksisterende HA-reservationer med handoff-id, den reserverede vært, kildens heartbeat-status og destinationens aktuelle boot-id, hvis den har en aktiv lease. Feltet `pendingActivations` viser tildelt skriveejerskab, hvor quorum endnu mangler bekræftelse på VM-opstarten. Utilgængeligt quorum giver en fejl. En overtagelse kræver særskilt bekræftelse af fencing, diskadgang, destinationens egnethed og skriveejerskab.
 
+## Vælg en valideret destination
+
+Giv de deltagende quorumidentiteter læseadgang til klyngens parathedsmeldinger. Giv hver destination skriveadgang til nøglerne under dens eget node-id. Eksemplet køres på den etablerede etcd-klynge med administrationsidentiteten.
+
+```sh
+prefix="/bbhyper/v1/ha-readiness/$CLUSTER_UUID/"
+role="bbhyper-ha-readiness-$NODE_UUID"
+etcdctl role add "$role"
+etcdctl role grant-permission "$role" --prefix=true read "$prefix"
+etcdctl role grant-permission "$role" --prefix=true readwrite "$prefix$NODE_UUID/"
+etcdctl user grant-role "$NODE_UUID" "$role"
+```
+
+Kør nedenstående som root på en godkendt destination, hvor VM’ens originale definition allerede er klargjort.
+
+```sh
+bbhyper-compute cluster-ha report-readiness "$CLUSTER_UUID" "$VM_UUID"
+bbhyper-compute cluster-ha placement "$CLUSTER_UUID" "$VM_UUID"
+```
+
+Parathedsmeldingen kræver QEMU, plads til VM’ens CPU- og RAM-behov ved kontrollen, en matchende netværkskonfiguration og det forventede skrivbare OpenZFS-volumen. Meldingen er bundet til den aktive politik og værtens aktuelle boot. Den udløber efter højst 30 sekunder. Ved udfald vælger kommandoen den første aktuelle kandidat efter rækkefølgen i politikken. Den returnerer et svar uden en destination, mens kilden stadig har heartbeat, eller hvis der ingen validerede kandidater er.
+
 ## Overtag en HA-beskyttet VM
 
 Kør som root på en godkendt destinationsvært med den nøjagtige kilde-definition og kildens [Redfish-konfiguration](#manuel-overtagelse-med-redfish-fencing). Værtens quorumidentitet skal kunne læse klyngens HA-politikker og heartbeat-nøgler samt læse og opdatere den valgte VM’s ejerskabspost. En overtagelse kan afbryde alle gæster på kildeværten.
@@ -735,7 +757,7 @@ bbhyper-compute cluster-ha recover --cluster "$CLUSTER_UUID" --vm "$VM_UUID" \
     --approval "$HA_APPROVAL_UUID" --handoff "$HANDOFF_UUID" --confirm-power-off
 ```
 
-Brug politikkens `operationId` som `--approval` og et vedvarende, særskilt id til `--handoff`. Quorum kontrollerer den aktive politik, fravær af heartbeat fra kilden og en aktiv lease for destinationens aktuelle boot. Hvis en af betingelserne ændres, stopper operationen ved den gældende ejerskabspost. Så længe kildeværten stadig står som diskejer i quorum, kan samme destinationsvært genoptage reservationen med de samme parametre efter en genstart. Quorum kontrollerer den nye boot-lease og kræver en ny bekræftelse fra Redfish. Efter ejerskiftet kan kvitteringen kun bruges fra den boot, der modtog ejerskabet.
+Brug `--require-placement` for at kræve den aktuelle destination fra quorum. Quorum kontrollerer valget ved reservationen og kræver en frisk melding fra den valgte boot, før Redfish må sende en slukkommando. Opdatér meldingen med `report-readiness` ved genforsøg efter udløb. Brug politikkens `operationId` som `--approval` og et vedvarende, særskilt id til `--handoff`. Quorum kontrollerer den aktive politik, fravær af heartbeat fra kilden og en aktiv lease for destinationens aktuelle boot. Hvis en af betingelserne ændres, stopper operationen ved den gældende ejerskabspost. Så længe kildeværten stadig står som diskejer i quorum, kan samme destinationsvært genoptage reservationen med de samme parametre efter en genstart. Quorum kontrollerer den nye boot-lease og kræver en ny bekræftelse fra Redfish. Efter ejerskiftet kan kvitteringen kun bruges fra den boot, der modtog ejerskabet.
 
 Destinationen kontrollerer volumenets identitet, størrelse og skrivebeskyttelse før fencing. Efter bekræftet isolering og ejerskifte forsøger den at åbne det oprindelige OpenZFS-volumen til skrivning. Hvis adgangen ændres under overtagelsen, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
 

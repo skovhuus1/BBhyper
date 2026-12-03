@@ -51,7 +51,7 @@ func (s *OwnershipStore) confirmHAStart(ctx context.Context, move Handoff) error
 // source still owns the VM. The new boot must independently confirm fencing.
 func (move Handoff) matchesPending(pending Handoff) bool {
 	return move == pending || (move.HAApproval != "" && pending.HAApproval == move.HAApproval &&
-		pending.ID == move.ID && pending.Previous == move.Previous &&
+		pending.ID == move.ID && pending.Previous == move.Previous && pending.HAPlacement == move.HAPlacement &&
 		pending.Destination.NodeID == move.Destination.NodeID)
 }
 
@@ -78,6 +78,16 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 	checks, err := s.haHandoffConditions(ctx, move)
 	if err != nil {
 		return err
+	}
+	if move.HAPlacement && current.Pending == nil {
+		placement, placementChecks, err := s.chooseHAPlacement(ctx, move.Previous.VM)
+		if err != nil {
+			return err
+		}
+		if placement.Destination == nil || *placement.Destination != move.Destination || placement.ApprovalID != move.HAApproval {
+			return ErrHAPlacementChanged
+		}
+		checks = append(checks, placementChecks...)
 	}
 	current.Pending = &move
 	committed, err := s.write(ctx, current, revision, checks...)
@@ -136,12 +146,13 @@ func (s *OwnershipStore) haHandoffConditions(ctx context.Context, move Handoff) 
 	}, nil
 }
 
-func (s *OwnershipStore) authorizeHAHandoff(ctx context.Context, move Handoff, revision int64) error {
+func (s *OwnershipStore) authorizeHAHandoff(ctx context.Context, move Handoff, revision int64, extra ...clientv3.Cmp) error {
 	checks, err := s.haHandoffConditions(ctx, move)
 	if err != nil {
 		return err
 	}
 	key := move.Previous.VM.key()
+	checks = append(checks, extra...)
 	checks = append(checks, clientv3.Compare(clientv3.ModRevision(key), "=", revision))
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

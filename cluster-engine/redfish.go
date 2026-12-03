@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
 var errRedfishFence = errors.New("Redfish could not confirm the registered physical system is powered off")
@@ -122,7 +124,7 @@ func (f *redfishFencer) Fence(ctx context.Context, move Handoff) (FenceProof, er
 	}
 }
 
-func (f *redfishFencer) authorize(ctx context.Context, move Handoff) error {
+func (f *redfishFencer) authorize(ctx context.Context, move Handoff, extra ...clientv3.Cmp) error {
 	current, revision, err := f.store.read(ctx, move.Previous.VM)
 	if err != nil {
 		return err
@@ -131,7 +133,7 @@ func (f *redfishFencer) authorize(ctx context.Context, move Handoff) error {
 		return ErrOwnershipConflict
 	}
 	if move.HAApproval != "" {
-		return f.store.authorizeHAHandoff(ctx, move, revision)
+		return f.store.authorizeHAHandoff(ctx, move, revision, extra...)
 	}
 	return nil
 }
@@ -162,7 +164,15 @@ func (f *redfishFencer) powerOff(ctx context.Context, move Handoff, action redfi
 		(action.ResetValues != nil && !slices.Contains(action.ResetValues, "ForceOff")) {
 		return errRedfishFence
 	}
-	if err := f.authorize(ctx, move); err != nil {
+	var readiness []clientv3.Cmp
+	if move.HAPlacement {
+		var err error
+		readiness, err = f.store.compareFreshHAReadiness(ctx, move)
+		if err != nil {
+			return err
+		}
+	}
+	if err := f.authorize(ctx, move, readiness...); err != nil {
 		return err
 	}
 	response, err := f.request(ctx, http.MethodPost, path, `{"ResetType":"ForceOff"}`)

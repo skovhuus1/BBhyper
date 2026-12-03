@@ -1594,7 +1594,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. En værtstimer kan genoptage opstarten efter bekræftet ejerskifte. Automatisk valg af destination, automatisk fencing, kapacitetsreservation og fysisk BMC-validering afventer.",
+      "testStatus": "Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. En værtstimer kan genoptage opstarten efter bekræftet ejerskifte. Quorum kan vælge en destination med aktuel parathedsmelding og håndhæve valget ved den godkendte konsolkommando. Uovervåget aktivering af hele failover-forløbet, kapacitetsreservation og fysisk BMC-validering afventer.",
       "validationEvidence": [
         "TestFailoverAdoptsOnlyTheOriginalDefinition kontrollerer at genforsøg bruger samme definition og at ændret volumen eller tidligere boot afvises.",
         "TestNativeHostPresence anvendte tre etcd-stemmer med mTLS og aktive roller. Testen bekræftede afslag ved tab af quorum og på en anden værts heartbeat eller VM-ejerskab. På buildbærbaren udløb heartbeaten for en suspenderet systemd-proces, og tjenesten registrerede samme boot igen efter genstart.",

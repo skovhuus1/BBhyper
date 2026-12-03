@@ -270,6 +270,10 @@ test "$(request --no-fail -o /dev/null -w '%{http_code}' "$quorum_url")" = 401
 echo BBHYPER_QUORUM_STATUS_API_OK
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
+test "$(request --no-fail -o "$temp/quorum-provision" -w '%{http_code}' -b "$cookiejar" \
+    -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{}' \
+    "$origin/api/v1/jobs/$host/provision-quorum-member")" = 400
+grep -q '"code":"quorum_provision_invalid"' "$temp/quorum-provision"
 if [[ $(< /etc/bbhyper/version) == *-dev.* ]]; then
     test -s /etc/bbhyper/update-keys/bbh-development-ed25519.pem
     request -b "$cookiejar" "$origin/api/v1/updates" > "$temp/update-readiness"

@@ -34,6 +34,12 @@ type quorumNodePlan struct {
 }
 
 func ConfigureQuorumNode(ctx context.Context, nodeID string, bundle QuorumNodeBundle) error {
+	return configureQuorumNode(ctx, nodeID, bundle, nil)
+}
+
+func configureQuorumNode(ctx context.Context, nodeID string, bundle QuorumNodeBundle,
+	prepare func(context.Context, bool) ([]QuorumPeer, error),
+) error {
 	if os.Geteuid() != 0 {
 		return ErrQuorumNodeConfiguration
 	}
@@ -68,7 +74,7 @@ func ConfigureQuorumNode(ctx context.Context, nodeID string, bundle QuorumNodeBu
 	if err := unix.Flock(lock, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return err
 	}
-	if err := installQuorumPlan(ctx, config, bundle); err != nil {
+	if err := installQuorumPlan(ctx, config, bundle, prepare); err != nil {
 		return err
 	}
 	units, err := openEnrollmentParent("/etc/systemd/system")
@@ -89,7 +95,9 @@ func ConfigureQuorumNode(ctx context.Context, nodeID string, bundle QuorumNodeBu
 	return nil
 }
 
-func installQuorumPlan(ctx context.Context, config int, bundle QuorumNodeBundle) error {
+func installQuorumPlan(ctx context.Context, config int, bundle QuorumNodeBundle,
+	prepare func(context.Context, bool) ([]QuorumPeer, error),
+) error {
 	data, err := readOwnershipFile(config, "member.json", MaxQuorumNodeBundle)
 	if err == nil {
 		defer clear(data)
@@ -97,18 +105,29 @@ func installQuorumPlan(ctx context.Context, config int, bundle QuorumNodeBundle)
 		if decodeQuorumRecord(data, &current) != nil || !validQuorumPeers(current.Peers, bundle.NodeID, bundle.PeerURL) {
 			return ErrQuorumNodeConfiguration
 		}
-		return compareQuorumBundle(current.Bundle, bundle)
+		if err := compareQuorumBundle(current.Bundle, bundle); err != nil {
+			return err
+		}
+		if prepare != nil {
+			_, err = prepare(ctx, true)
+		}
+		return err
 	}
 	if !errors.Is(err, unix.ENOENT) {
 		return err
 	}
 	peers := bundle.InitialPeers
-	if bundle.State == QuorumJoin {
+	if prepare != nil {
+		peers, err = prepare(ctx, false)
+		if err != nil {
+			return err
+		}
+	} else if bundle.State == QuorumJoin {
 		connection, err := readHostOwnership("/etc/bbhyper/ownership", bundle.ClusterID)
 		if err != nil {
 			return err
 		}
-		peers, err = verifiedJoinPeers(ctx, connection, bundle)
+		peers, err = verifiedJoinPeers(ctx, connection, bundle, "", false)
 		if err != nil {
 			return err
 		}
@@ -133,12 +152,14 @@ func compareQuorumBundle(existing, requested QuorumNodeBundle) error {
 	}
 	defer clear(current)
 	if !bytes.Equal(old, current) {
-		return errors.New("quorum member already has a different configuration")
+		return fmt.Errorf("%w: quorum member already has a different configuration", ErrQuorumNodeConfiguration)
 	}
 	return nil
 }
 
-func verifiedJoinPeers(ctx context.Context, config OwnershipConnection, bundle QuorumNodeBundle) ([]QuorumPeer, error) {
+func verifiedJoinPeers(ctx context.Context, config OwnershipConnection, bundle QuorumNodeBundle,
+	expectedMember string, configured bool,
+) ([]QuorumPeer, error) {
 	client, err := newQuorumClient(config)
 	if err != nil {
 		return nil, err
@@ -153,7 +174,8 @@ func verifiedJoinPeers(ctx context.Context, config OwnershipConnection, bundle Q
 	for _, member := range members {
 		name := member.Name
 		if slices.Contains(member.PeerURLs, bundle.PeerURL) {
-			if !member.Learner || len(member.PeerURLs) != 1 || (name != "" && name != bundle.NodeID) {
+			if (!member.Learner && !configured) || len(member.PeerURLs) != 1 ||
+				(name != "" && name != bundle.NodeID) || (expectedMember != "" && member.ID != expectedMember) {
 				return nil, ErrQuorumNodeConfiguration
 			}
 			name = bundle.NodeID
@@ -259,7 +281,7 @@ func installedQuorumRuntime() (string, error) {
 		}
 		return path, nil
 	}
-	return "", errors.New("the local etcd runtime is missing")
+	return "", ErrQuorumRuntimeMissing
 }
 
 // InstallQuorumRuntime publishes a verified etcd executable for an upgraded host.

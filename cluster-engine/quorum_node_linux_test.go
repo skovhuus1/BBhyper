@@ -140,7 +140,6 @@ func TestNativeQuorumNodeService(t *testing.T) {
 		ClientKey: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})}
 	run(nil, "/usr/bin/install", "-d", "-m", "0700", agentDir, dropIn)
 	writeQuorumFixture(t, agentDir+"/agent-id", []byte(nodeID+"\n"))
-	run(quorumFixtureJSON(t, enrollment), compute, "vm-ownership-enroll")
 
 	serviceBinary := filepath.Join(scratch, "compute")
 	run(nil, "/usr/bin/install", "-m", "0755", compute, serviceBinary)
@@ -158,8 +157,19 @@ func TestNativeQuorumNodeService(t *testing.T) {
 	bundle := QuorumNodeBundle{ClusterID: clusterID, NodeID: nodeID, State: QuorumJoin, BindAddress: "127.0.0.1",
 		PeerURL: node.peerURL(), ClientURL: node.clientURL(), PeerTLS: material, ClientTLS: material}
 	input := quorumFixtureJSON(t, bundle)
-	if output, err := quorumFixtureCommand(t.Context(), input, compute, "quorum-node", "configure"); err == nil {
-		t.Fatalf("configured a node without a reserved learner: %s", output)
+	request := QuorumProvisionRequest{MemberID: "0000000000000001", Bundle: QuorumProvisionBundle{Node: bundle, Ownership: enrollment}}
+	provision := func(wantReady bool, wantCode string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 48*time.Second)
+		defer cancel()
+		result, err := runQuorumProvision(ctx, serviceBinary, request)
+		if err != nil || !result.ValidFor(request) || result.Ready != wantReady || result.ErrorCode != wantCode {
+			t.Fatalf("quorum provision: %+v, %v", result, err)
+		}
+	}
+	provision(false, "quorum_provision_invalid")
+	if _, err := os.Lstat(hostQuorumObserverDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the rejected provision changed the host enrollment: %v", err)
 	}
 	receipt := changeWhenHealthy(t, control, MembershipAction{ID: fixtureID(41), Kind: AddLearner, PeerURL: node.peerURL()})
 	memberID, err := strconv.ParseUint(receipt.MemberID, 16, 64)
@@ -169,7 +179,27 @@ func TestNativeQuorumNodeService(t *testing.T) {
 	if err := errors.Join(node.peer.Close(), node.client.Close()); err != nil {
 		t.Fatal(err)
 	}
-	run(input, compute, "quorum-node", "configure")
+	request.MemberID = receipt.MemberID
+	if _, err := client.UserGrantRole(t.Context(), nodeID, "root"); err != nil {
+		t.Fatal(err)
+	}
+	provision(false, "quorum_provision_invalid")
+	if _, err := os.Lstat(hostQuorumObserverDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the administrative credential was published as a node identity: %v", err)
+	}
+	if _, err := client.UserRevokeRole(t.Context(), nodeID, "root"); err != nil {
+		t.Fatal(err)
+	}
+	provision(true, "")
+	ownershipInfo, err := os.Stat(filepath.Join(hostQuorumObserverDir, "client-key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provision(true, "")
+	afterReplay, err := os.Stat(filepath.Join(hostQuorumObserverDir, "client-key.pem"))
+	if err != nil || !os.SameFile(ownershipInfo, afterReplay) {
+		t.Fatalf("provision replay replaced the existing enrollment: %v", err)
+	}
 
 	waitReady := func() string {
 		t.Helper()
@@ -229,6 +259,7 @@ func TestNativeQuorumNodeService(t *testing.T) {
 	if err != nil || snapshot.Voters != 4 {
 		t.Fatalf("expected the restarted member to add a fourth vote: %+v, %v", snapshot, err)
 	}
+	provision(true, "")
 
 	// Reuse the service slot on the disposable host to test initial startup.
 	run(nil, "/usr/bin/systemctl", "disable", "--now", quorumService)

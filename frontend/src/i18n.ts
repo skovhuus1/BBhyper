@@ -36,6 +36,12 @@ export function errorText(error: unknown, t: Translate) {
     case "quorum_membership_learner_limit": return t("Quorumet kan ikke optage flere medlemmer uden stemmeret lige nu.", "Quorum cannot accept another learner right now.");
     case "quorum_membership_unhealthy": return t("Quorumet afviste ændringen, fordi klyngen ikke er klar.", "Quorum rejected the change because the cluster is not ready.");
     case "quorum_membership_resume": return t("Opgaven er ikke klar til genoptagelse.", "The job is not ready to resume.");
+    case "quorum_provision_invalid": return t("Den private quorumfil matcher ikke værten eller det reserverede medlem.", "The private quorum file does not match the host or reserved member.");
+    case "quorum_provision_reservation": return t("Den afsluttede medlemsreservation kunne ikke findes.", "The completed membership reservation could not be found.");
+    case "quorum_provision_conflict": return t("Dette opgave-id er allerede brugt med en anden quorumfil eller vært.", "This job ID already belongs to a different quorum file or host.");
+    case "quorum_provision_unconfirmed": return t("Værten har endnu ikke bekræftet, at medlemmet er klar.", "The host has yet to confirm that the member is ready.");
+    case "quorum_provision_agent": return t("Opdatér værtsagenten for at klargøre quorum-medlemmet fra panelet.", "Update the host agent to provision the quorum member from the panel.");
+    case "quorum_provision_runtime": return t("Værten mangler quorumprogrammet. Installér den signerede offlinepakke, og opret opgaven igen.", "The host is missing the quorum runtime. Install the signed offline package and queue the job again.");
     case "node_target": return t("Kontrollér nodens adresse og SSH-port.", "Check the node address and SSH port.");
     case "node_fingerprint_confirmation": return t("Bekræft SSH-fingeraftrykket før indtastning af adgangsoplysninger.", "Confirm the SSH host key before providing credentials.");
     case "node_fingerprint": return t("SSH-fingeraftrykket er ændret. Hent det igen, og kontrollér det på serveren.", "The SSH host key changed. Retrieve it again and verify it on the server.");

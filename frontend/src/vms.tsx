@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
 import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
@@ -10,6 +10,8 @@ import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { catalogHostError, catalogImageName } from "./catalog";
 import { ScrubProperties } from "./zfs-scrub";
 import { poolLayoutLabel } from "./zfs-pool-create";
+
+const QuorumProvision = lazy(() => import("./quorum-provision"));
 
 import { policyAllowsPool } from "./storage-policies";
 
@@ -711,6 +713,7 @@ function jobState(job: Job) {
 function jobLabel(job: Job, t: Translate) {
   if (job.kind === "host.restart") return t("Genstart vært", "Restart host");
   if (job.kind === "cluster.quorum.membership") return quorumMembershipLabel(job.request.kind, t);
+  if (job.kind === "cluster.quorum.provision") return t("Klargør quorum-medlem", "Provision quorum member");
   if (job.kind === "network.vxlan.change") return job.request.remove ? t("Fjern VXLAN", "Remove VXLAN") : t("Forbind portgrupper", "Connect port groups");
   if (job.kind === "network.portgroup.create") return t("Opret portgruppe", "Create port group");
   if (job.kind === "network.portgroup.rename") return t("Omdøb portgruppe", "Rename port group");
@@ -825,6 +828,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   const title = (job: Job) => {
     if (job.kind === "host.restart") return byID.get(job.hostId) ?? job.hostId;
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
+    if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
     if (job.kind === "backup.create") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;
@@ -853,6 +857,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     setResumeFailure(null);
     try {
       const path = membership ? "/jobs/" + id + "/resume-quorum-membership" :
+        detail?.kind === "cluster.quorum.provision" ? "/jobs/" + id + "/resume-quorum-provision" :
         detail?.kind === "vm.delete" ? "/jobs/" + id + "/resume-deletion" :
         detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
@@ -939,6 +944,9 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               <dt>{t("Medlems-id", "Member ID")}</dt><dd className="mono">{detail.result?.memberId ?? detail.request.memberId}</dd>
             </>}
           </dl>
+          {csrf && canManageQuorum && detail.request.kind === "add-learner" && detail.status === "completed" && detail.result &&
+            <Suspense fallback={null}><QuorumProvision key={detail.id} source={detail} hosts={hosts} csrf={csrf} t={t}
+              onQueued={queuedID => { setID(queuedID); setResumeFailure(null); }} /></Suspense>}
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
           {canManageQuorum && detail.status === "recovery_required" && <div className="quorum-membership-form">
             <label className="checkbox"><input type="checkbox" checked={quorumApproval === detail.id}
@@ -949,6 +957,18 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag medlemsændring", "Resume membership change")}
             </button>
           </div>}
+        </>}
+        {detail.kind === "cluster.quorum.provision" && <>
+          <dl className="properties">
+            <dt>{t("Klynge-id", "Cluster ID")}</dt><dd className="mono digest">{detail.request.clusterId}</dd>
+            <dt>{t("Medlems-id", "Member ID")}</dt><dd className="mono">{detail.request.memberId}</dd>
+            <dt>{t("Peervært", "Peer host")}</dt><dd className="mono digest">{detail.request.peerUrl}</dd>
+            {detail.result?.ready && <><dt>{t("Tjenestestatus", "Service status")}</dt>
+              <dd>{t("Klar og bekræftet", "Ready and confirmed")}</dd></>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canManageQuorum && detail.status === "recovery_required" && <button type="button" className="secondary"
+            disabled={!csrf || resuming} onClick={resume}>{t("Genoptag klargøring", "Resume provisioning")}</button>}
         </>}
         {(detail.kind === "vm.create" || detail.kind === "vm.create-with-media") && detail.request.storagePlacement &&
           <dl className="properties">

@@ -17,6 +17,10 @@ import (
 // InstallOwnershipEnrollment publishes one verified credential generation. A
 // reader cannot combine files from the previous and replacement directories.
 func InstallOwnershipEnrollment(ctx context.Context, parent, localNodeID string, request OwnershipEnrollment) error {
+	return installOwnershipEnrollment(ctx, parent, localNodeID, request, false)
+}
+
+func installOwnershipEnrollment(ctx context.Context, parent, localNodeID string, request OwnershipEnrollment, preserve bool) error {
 	if os.Geteuid() != 0 || !uuidPattern.MatchString(localNodeID) || request.NodeID != localNodeID {
 		return ErrOwnershipConfiguration
 	}
@@ -45,11 +49,25 @@ func InstallOwnershipEnrollment(ctx context.Context, parent, localNodeID string,
 	if err != nil {
 		return err
 	}
+	if existing && preserve {
+		current, err := readHostOwnership(filepath.Join(parent, "ownership"), request.ClusterID)
+		if err != nil {
+			return err
+		}
+		identity, err := x509.ParseCertificate(current.ClientCert.Certificate[0])
+		if err != nil || identity.Subject.CommonName != localNodeID {
+			return ErrOwnershipConfiguration
+		}
+		config = current
+	}
 	_, closeStore, err := OpenOwnershipStore(ctx, config)
 	if err != nil {
 		return err
 	}
 	_ = closeStore()
+	if existing && preserve {
+		return nil
+	}
 	return publishEnrollment(pinned, parent, request, existing)
 }
 

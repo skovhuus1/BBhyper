@@ -128,6 +128,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hosts/{id}/quorum", s.getQuorumObservation)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/quorum-membership", s.submitQuorumMembership)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-quorum-membership", s.resumeQuorumMembership)
+	mux.HandleFunc("POST /api/v1/jobs/{id}/provision-quorum-member", s.submitQuorumProvision)
+	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-quorum-provision", s.resumeQuorumProvision)
 	mux.HandleFunc("PUT /api/v1/hosts/{id}/ssh-access", s.hostSSHAccess)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
 	mux.HandleFunc("GET /api/v1/storage-policies", s.listVMStoragePolicies)

@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -97,13 +98,26 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 
 	service := inventory.New(db, vault, identity, time.Minute)
 	localAgent, legacyAgent, foreignAgent, clusterID := compute.NewID(), compute.NewID(), compute.NewID(), compute.NewID()
+	const peerURL = "https://node4.example.test:2380"
+	privateBundle := quorumProvisionTestBundle(t, localAgent, clusterID, peerURL)
 	var lost atomic.Bool
 	var blocked atomic.Bool
 	var recoveries, dispatched atomic.Int32
+	var waitingForNode atomic.Bool
 	register := func(account auth.User, agentID, name string, observation func(context.Context, string) cluster.QuorumObservation) string {
 		t.Helper()
 		operations := agent.NativeOperations{QuorumObservation: observation}
 		if agentID == localAgent {
+			operations.QuorumProvision = func(_ context.Context, node string, request cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error) {
+				if node != localAgent || request.MemberID != "0000000000000004" ||
+					!bytes.Equal(request.Bundle.Ownership.ClientKey, privateBundle.Ownership.ClientKey) ||
+					!bytes.Equal(request.Bundle.Node.PeerTLS.Key, privateBundle.Node.PeerTLS.Key) {
+					t.Error("the mTLS agent did not receive the reserved member and its private credentials")
+					return cluster.QuorumProvisionResult{}, agent.VMError{Code: "quorum_provision_invalid"}
+				}
+				return cluster.QuorumProvisionResult{MemberID: request.MemberID, NodeID: node, ClusterID: clusterID,
+					Ready: !waitingForNode.Load()}, nil
+			}
 			operations.QuorumMembership = func(_ context.Context, node string, request cluster.MembershipRequest, recovering bool) (cluster.MembershipReceipt, error) {
 				if node != localAgent || request.ClusterID != clusterID {
 					return cluster.MembershipReceipt{}, cluster.ErrHostMembershipDisabled
@@ -158,12 +172,13 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 	origin := "http://" + web.Listener.Addr().String()
 	queue := jobs.New(db, vault, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
 		QuorumMembership: service.ChangeQuorumMembership,
+		QuorumProvision:  service.ProvisionQuorum,
 	})
 	worker, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		queue.Run(worker, log, jobs.ChangeQuorumMembership)
+		queue.Run(worker, log, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember)
 	}()
 	defer func() { stopWorker(); <-workerDone }()
 	api := New(log, db, nil, authentication, features.Registry{}, service, queue, nil, nil, nil, origin, false).Handler()
@@ -260,13 +275,13 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 	post(administratorSession, path, confirmation(conflict), true, http.StatusConflict)
 	conflict.ID = compute.NewID()
 	post(administratorSession, "/api/v1/hosts/"+legacy+"/quorum-membership", confirmation(conflict), true, http.StatusConflict)
-	await := func(status string, attempts int) {
+	await := func(id, status string, attempts int) {
 		t.Helper()
 		until := time.Now().Add(9 * time.Second)
 		for time.Now().Before(until) {
 			var state string
 			var count int
-			must(db.QueryRow(ctx, "SELECT status,attempts FROM jobs WHERE id=$1", jobID).Scan(&state, &count))
+			must(db.QueryRow(ctx, "SELECT status,attempts FROM jobs WHERE id=$1", id).Scan(&state, &count))
 			if state == status && count == attempts {
 				return
 			}
@@ -274,7 +289,7 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 		}
 		t.Fatalf("job did not reach %s after %d attempts", status, attempts)
 	}
-	await("retrying", 1)
+	await(jobID, "retrying", 1)
 	var delayed bool
 	must(db.QueryRow(ctx, "SELECT available_at>now()+interval '40 seconds' FROM jobs WHERE id=$1", jobID).Scan(&delayed))
 	if !delayed {
@@ -284,9 +299,9 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 		_, err := db.Exec(ctx, "UPDATE jobs SET available_at=now() WHERE id=$1 AND status='retrying'", jobID)
 		must(err)
 		if attempt == 2 {
-			await("retrying", attempt)
+			await(jobID, "retrying", attempt)
 		} else {
-			await("recovery_required", attempt)
+			await(jobID, "recovery_required", attempt)
 		}
 	}
 	if dispatched.Load() != 1 || recoveries.Load() != 2 {
@@ -299,19 +314,133 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 	post(otherSession, resumePath, map[string]bool{"confirmed": true}, true, http.StatusNotFound)
 	blocked.Store(false)
 	post(administratorSession, resumePath, map[string]bool{"confirmed": true}, true, http.StatusNoContent)
-	await("completed", 1)
+	await(jobID, "completed", 1)
 	var result agent.QuorumMembershipResult
 	must(db.QueryRow(ctx, "SELECT result FROM jobs WHERE id=$1", jobID).Scan(&result))
 	if !result.ValidFor(operation) || dispatched.Load() != 2 || recoveries.Load() != 2 {
 		t.Fatalf("unexpected confirmed receipt %+v after %d dispatches and %d recoveries", result, dispatched.Load(), recoveries.Load())
 	}
 
+	reserve := cluster.MembershipRequest{ClusterID: clusterID, MembershipAction: cluster.MembershipAction{
+		ID: compute.NewID(), Kind: cluster.AddLearner, PeerURL: peerURL,
+	}}
+	post(administratorSession, path, reserve, true, http.StatusAccepted)
+	await(reserve.ID, "completed", 1)
+	provisionID := compute.NewID()
+	provisionPath := "/api/v1/jobs/" + reserve.ID + "/provision-quorum-member"
+	input := struct {
+		ID     string                        `json:"id"`
+		HostID string                        `json:"hostId"`
+		Bundle cluster.QuorumProvisionBundle `json:"bundle"`
+	}{provisionID, local, privateBundle}
+	post(ownerSession, provisionPath, input, true, http.StatusForbidden)
+	post(administratorSession, provisionPath, input, false, http.StatusForbidden)
+	post(otherSession, provisionPath, input, true, http.StatusNotFound)
+	post(administratorSession, "/api/v1/jobs/"+jobID+"/provision-quorum-member", input, true, http.StatusConflict)
+	wrongHost := input
+	wrongHost.HostID = legacy
+	post(administratorSession, provisionPath, wrongHost, true, http.StatusBadRequest)
+	waitingForNode.Store(true)
+	jobResponse := post(administratorSession, provisionPath, input, true, http.StatusAccepted)
+	if bytes.Contains(jobResponse, []byte(`"clientKey"`)) || bytes.Contains(jobResponse, []byte(`"ownership"`)) {
+		t.Fatal("provisioning job response exposed the private bundle")
+	}
+	await(provisionID, "retrying", 1)
+	var sealed []byte
+	must(db.QueryRow(ctx, "SELECT ciphertext FROM quorum_provision_credentials WHERE job_id=$1", provisionID).Scan(&sealed))
+	encoded, err := json.Marshal(privateBundle)
+	must(err)
+	if len(sealed) <= len(encoded) || bytes.Contains(sealed, privateBundle.Ownership.ClientKey) {
+		t.Fatal("the queued bundle was not encrypted")
+	}
+	decrypted, err := vault.Open("quorum-provision:"+provisionID, sealed)
+	must(err)
+	if !bytes.Equal(decrypted, encoded) {
+		t.Fatal("the stored credential could not be tied to the provisioning job")
+	}
+	clear(decrypted)
+	clear(encoded)
+	post(administratorSession, path, confirmation(conflict), true, http.StatusConflict)
+
+	waitingForNode.Store(false)
+	_, err = db.Exec(ctx, "UPDATE jobs SET available_at=now() WHERE id=$1 AND status='retrying'", provisionID)
+	must(err)
+	await(provisionID, "completed", 2)
+	var discarded bool
+	must(db.QueryRow(ctx, "SELECT ciphertext IS NULL FROM quorum_provision_credentials WHERE job_id=$1", provisionID).Scan(&discarded))
+	if !discarded {
+		t.Fatal("the completed provisioning job retained its private envelope")
+	}
+	var ready cluster.QuorumProvisionResult
+	must(db.QueryRow(ctx, "SELECT result FROM jobs WHERE id=$1", provisionID).Scan(&ready))
+	if !ready.Ready || !ready.ValidFor(cluster.QuorumProvisionRequest{MemberID: "0000000000000004", Bundle: privateBundle}) {
+		t.Fatalf("the stored provisioning receipt did not match the reservation: %+v", ready)
+	}
+	must(json.Unmarshal(post(administratorSession, provisionPath, input, true, http.StatusAccepted), &submitted))
+	if submitted.ID != provisionID || submitted.Status != "completed" {
+		t.Fatalf("provision replay lost the completed job: %+v", submitted)
+	}
+	differentBundle := input
+	differentBundle.Bundle.Ownership.Endpoints = []string{"https://node1.example.test:3380"}
+	post(administratorSession, provisionPath, differentBundle, true, http.StatusConflict)
+
 	if script := os.Getenv("BBHYPER_TEST_QUORUM_BROWSER"); script != "" {
+		bundlePath := filepath.Join(t.TempDir(), "member.json")
+		value, err := json.Marshal(privateBundle)
+		must(err)
+		must(os.WriteFile(bundlePath, value, 0600))
+		clear(value)
 		browser := exec.CommandContext(ctx, "node", script)
 		browser.Env = append(os.Environ(), "BBHYPER_TEST_QUORUM_ORIGIN="+origin,
 			"BBHYPER_TEST_QUORUM_SESSION="+ownerSession, "BBHYPER_TEST_QUORUM_HOST="+local,
-			"BBHYPER_TEST_QUORUM_LEGACY="+legacy, "BBHYPER_TEST_QUORUM_ADMIN_SESSION="+administratorSession)
+			"BBHYPER_TEST_QUORUM_LEGACY="+legacy, "BBHYPER_TEST_QUORUM_ADMIN_SESSION="+administratorSession,
+			"BBHYPER_TEST_QUORUM_SOURCE="+reserve.ID, "BBHYPER_TEST_QUORUM_BUNDLE="+bundlePath)
 		browser.Stdout, browser.Stderr = os.Stdout, os.Stderr
 		must(browser.Run())
+	}
+}
+
+func quorumProvisionTestBundle(t *testing.T, nodeID, clusterID, peerURL string) cluster.QuorumProvisionBundle {
+	t.Helper()
+	now := time.Now()
+	caPublic, caPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &x509.Certificate{SerialNumber: big.NewInt(1), IsCA: true, BasicConstraintsValid: true,
+		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageCertSign}
+	raw, err := x509.CreateCertificate(rand.Reader, root, root, caPublic, caPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw})
+	issue := func(serial int64, name string, roles ...x509.ExtKeyUsage) cluster.QuorumTLS {
+		t.Helper()
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leaf := &x509.Certificate{SerialNumber: big.NewInt(serial), DNSNames: []string{"node4.example.test"},
+			NotBefore: root.NotBefore, NotAfter: root.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: roles}
+		leaf.Subject.CommonName = name
+		cert, err := x509.CreateCertificate(rand.Reader, leaf, root, pub, caPrivate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := x509.MarshalPKCS8PrivateKey(priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cluster.QuorumTLS{CA: ca, Certificate: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}),
+			Key: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})}
+	}
+	peer := issue(2, nodeID, x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth)
+	server := issue(3, nodeID, x509.ExtKeyUsageServerAuth)
+	observer := issue(4, nodeID, x509.ExtKeyUsageClientAuth)
+	return cluster.QuorumProvisionBundle{
+		Node: cluster.QuorumNodeBundle{ClusterID: clusterID, NodeID: nodeID, State: cluster.QuorumJoin,
+			BindAddress: "127.0.0.1", PeerURL: peerURL, ClientURL: "https://node4.example.test:2379", PeerTLS: peer, ClientTLS: server},
+		Ownership: cluster.OwnershipEnrollment{ClusterID: clusterID, NodeID: nodeID, EtcdCluster: 1,
+			Endpoints: []string{"https://node1.example.test:2380"}, Certificates: ca, Client: observer.Certificate, ClientKey: observer.Key},
 	}
 }

@@ -132,7 +132,13 @@ func releaseVMStorageSource(ctx context.Context, definitions, id string, receipt
 			return err
 		}
 		if !receipt.SourceReleased {
-			if err := storage.ReleaseCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination, receipt.CheckpointGUID); err != nil {
+			var err error
+			if receipt.SourceSealGUID == "" {
+				err = storage.ReleaseCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination, receipt.CheckpointGUID)
+			} else {
+				err = storage.ReleaseLiveCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination, receipt.CheckpointGUID, receipt.SourceSealGUID)
+			}
+			if err != nil {
 				return err
 			}
 			current.StorageMove.SourceReleased = true

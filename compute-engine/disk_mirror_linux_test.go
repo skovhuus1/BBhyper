@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -151,37 +150,33 @@ func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) 
 	call("cont", nil, nil)
 	recv('B')
 	write(1)
-	if err := withMonitor(ctx, socket, func(m *qmp) error {
-		return m.addFileToFDSet(target, 4, "52")
-	}); err != nil {
-		t.Fatal(err)
-	}
-	targetBlock, err := fileBlock("move-dst", "raw", "/dev/fdset/4", false, false)
+	mirror, err := systemDiskMirrorPlan(ctx, socket, operation, "51", "52")
 	if err != nil {
 		t.Fatal(err)
 	}
-	call("blockdev-add", json.RawMessage(targetBlock), nil)
-	call("blockdev-mirror", map[string]any{
-		"device": systemDiskNode, "target": "move-dst", "job-id": jobID,
-		"sync": "full", "speed": 4 << 20, "auto-dismiss": false,
-		"on-source-error": "report", "on-target-error": "report",
-	}, nil)
+	if err := mirror.startTransfer(ctx, socket, "file", false, 4<<20, func() (*os.File, error) {
+		return os.OpenFile(target.Name(), os.O_RDWR, 0)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	waitForJob("running")
+	if err := mirror.startTransfer(ctx, socket, "file", false, 4<<20, func() (*os.File, error) {
+		t.Fatal("retry attempted to reopen an attached descriptor")
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	write(2)
 	if awaitMirror {
-		waitForJob("ready")
+		if err := mirror.waitTransferReady(ctx, socket); err != nil {
+			t.Fatal(err)
+		}
 		write(3)
 	} else {
 		waitForJob("running")
 	}
 	verifyNode(systemDiskNode)
-	jobArgs := map[string]string{"id": jobID}
 	if cutover {
-		mirror := systemDiskMirror{
-			Job:    operation,
-			Source: mirrorDisk{Node: systemDiskNode, Set: 3, Volume: "51"},
-			Target: mirrorDisk{Node: "move-dst", Set: 4, Volume: "52"},
-		}
 		definitions := filepath.Join(dir, "definitions")
 		before := Definition{
 			Version: ZFSVolumeVersion, ID: NewID(), Name: "Live disk mirror fixture", VCPUs: 1, MemoryMiB: 96, DiskGiB: 1,
@@ -226,7 +221,19 @@ func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) 
 		if saved, err := Load(definitions, before.ID); err != nil || saved.ZFSVolume != receipt.Destination || saved.StorageMove != receipt {
 			t.Fatalf("disk assignment was not persisted: %+v, %v", saved, err)
 		}
-		verifyNode("move-dst")
+		verifyNode(mirror.Target.Node)
+		if err := mirror.cancelTransfer(ctx, socket); !errors.Is(err, errDiskMirrorUnconfirmed) {
+			t.Fatalf("canceling after cutover was not rejected: %v", err)
+		}
+		for range 2 {
+			if err := mirror.finishTransfer(ctx, socket); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next, err := systemDiskMirrorPlan(ctx, socket, NewID(), "52", "53")
+		if err != nil || next.Source != mirror.Target || next.Target.Set != mirror.Source.Set {
+			t.Fatalf("the next live move did not reuse the released descriptor set: %+v, %v", next, err)
+		}
 		var paused Status
 		call("query-status", nil, &paused)
 		if paused.State != "paused" || paused.Running {
@@ -234,13 +241,13 @@ func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) 
 		}
 		call("cont", nil, nil)
 	} else {
-		call("job-cancel", jobArgs, nil)
-		waitForJob("concluded")
+		for range 2 {
+			if err := mirror.cancelTransfer(ctx, socket); err != nil {
+				t.Fatal(err)
+			}
+		}
 		verifyNode(systemDiskNode)
-		call("blockdev-del", map[string]string{"node-name": "move-dst"}, nil)
-		call("remove-fd", map[string]int{"fdset-id": 4}, nil)
 	}
-	call("job-dismiss", jobArgs, nil)
 	write(4)
 	call("quit", nil, nil)
 	if err := cmd.Wait(); err != nil {

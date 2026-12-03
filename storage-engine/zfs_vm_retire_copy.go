@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -11,9 +12,85 @@ import (
 
 const vmVolumeRetirement = "org.bbhyper:vm-retirement"
 
+func liveMoveSealTag(operation string) string { return "bbhyper-cutover-" + operation }
+
+// SealVMVolumeForLiveMove records the source head while the guest is paused
+// and the QEMU mirror is synchronized. The source-only seal lets retirement
+// detect writes after cutover even though the copied checkpoint is older.
+func SealVMVolumeForLiveMove(ctx context.Context, vmID, operation string, source, destination VMVolumeRef, checkpointGUID string) (string, error) {
+	if !operationID.MatchString(operation) || !source.Valid() || !destination.Valid() || !ValidZFSGUID(checkpointGUID) ||
+		source.PoolGUID == destination.PoolGUID {
+		return "", ErrVMVolumeChanged
+	}
+	from, err := findVMVolumeTarget(ctx, source.PoolGUID, vmID)
+	if err != nil {
+		return "", err
+	}
+	to, err := findVMVolumeTarget(ctx, destination.PoolGUID, vmID)
+	if err != nil {
+		return "", err
+	}
+	original, err := from.read(ctx, source.VolumeGUID)
+	if err != nil {
+		return "", err
+	}
+	copy, err := to.read(ctx, destination.VolumeGUID)
+	if err != nil {
+		return "", err
+	}
+	if original.ReadOnly || copy.ReadOnly || original.SizeBytes != copy.SizeBytes {
+		return "", ErrVMVolumeChanged
+	}
+	if owner, err := to.copyProperty(ctx, to.name); err != nil {
+		return "", err
+	} else if owner != operation {
+		return "", ErrVMVolumeChanged
+	}
+	sourceSnapshots, err := from.copySnapshotGUIDs(ctx)
+	if err != nil {
+		return "", err
+	}
+	destinationSnapshots, err := to.copySnapshotGUIDs(ctx)
+	if err != nil {
+		return "", err
+	}
+	seal := liveMoveSealTag(operation)
+	checkpoint := copySnapshotTag(operation)
+	delete(sourceSnapshots, seal)
+	if sourceSnapshots[checkpoint] != checkpointGUID || !maps.Equal(sourceSnapshots, destinationSnapshots) {
+		return "", ErrVMVolumeCopyVerification
+	}
+	if err := from.ensureOperationSnapshot(ctx, seal, operation); err != nil {
+		return "", err
+	}
+	sealedSnapshots, err := from.copySnapshotGUIDs(ctx)
+	if err != nil {
+		return "", err
+	}
+	sealGUID := sealedSnapshots[seal]
+	delete(sealedSnapshots, seal)
+	if !ValidZFSGUID(sealGUID) || sealGUID == checkpointGUID || !maps.Equal(sourceSnapshots, sealedSnapshots) {
+		return "", ErrVMVolumeCopyVerification
+	}
+	return sealGUID, nil
+}
+
 // ReleaseCopiedVMVolume frees the source of a committed migration. The caller
 // holds the VM definition lock and has durably assigned the destination to it.
 func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, destination VMVolumeRef, checkpointGUID string) error {
+	return releaseCopiedVMVolume(ctx, vmID, operation, source, destination, checkpointGUID, "")
+}
+
+// ReleaseLiveCopiedVMVolume additionally requires the exact source-only seal
+// created while the synchronized QEMU mirror was paused.
+func ReleaseLiveCopiedVMVolume(ctx context.Context, vmID, operation string, source, destination VMVolumeRef, checkpointGUID, sourceSealGUID string) error {
+	if !ValidZFSGUID(sourceSealGUID) || sourceSealGUID == checkpointGUID {
+		return ErrVMVolumeChanged
+	}
+	return releaseCopiedVMVolume(ctx, vmID, operation, source, destination, checkpointGUID, sourceSealGUID)
+}
+
+func releaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, destination VMVolumeRef, checkpointGUID, sourceSealGUID string) error {
 	if !operationID.MatchString(operation) || !source.Valid() || !destination.Valid() || !ValidZFSGUID(checkpointGUID) ||
 		source.PoolGUID == destination.PoolGUID {
 		return ErrVMVolumeChanged
@@ -68,7 +145,28 @@ func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 	if toSnapshots[checkpoint] != checkpointGUID || (mark == "" && fromSnapshots[checkpoint] != checkpointGUID) {
 		return ErrVMVolumeCopyVerification
 	}
+	var seal string
+	if sourceSealGUID != "" {
+		seal = liveMoveSealTag(operation)
+		if got := fromSnapshots[seal]; got == "" {
+			if mark == "" || len(fromSnapshots) != 0 {
+				return ErrVMVolumeCopyVerification
+			}
+		} else {
+			if got != sourceSealGUID || toSnapshots[seal] != "" {
+				return ErrVMVolumeCopyVerification
+			}
+			if owner, err := from.copyProperty(ctx, from.name+"@"+seal); err != nil {
+				return err
+			} else if owner != operation {
+				return ErrVMVolumeChanged
+			}
+		}
+	}
 	for name, guid := range fromSnapshots {
+		if name == seal {
+			continue
+		}
 		if toSnapshots[name] != guid || strings.ContainsAny(name, ",%") {
 			return ErrVMVolumeCopyVerification
 		}
@@ -77,13 +175,13 @@ func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 		return err
 	}
 
+	writeCheck := checkpoint
+	if seal != "" {
+		writeCheck = seal
+	}
 	if mark == "" {
-		written, err := runZFSQuery(ctx, 5*time.Second, from.tool, "get", "-Hp", "-o", "value", "written@"+checkpoint, from.name)
-		if err != nil || from.checkPool(ctx) != nil {
-			return ErrZFSUnavailable
-		}
-		if strings.TrimSpace(string(written)) != "0" {
-			return ErrVMVolumeCopyVerification
+		if err := from.verifyUnchangedSince(ctx, writeCheck); err != nil {
+			return err
 		}
 		if _, err := runZFSQuery(ctx, 10*time.Second, from.tool, "set", "readonly=on", vmVolumeRetirement+"="+operation, from.name); err != nil {
 			return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, err)
@@ -97,6 +195,11 @@ func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 		return err
 	} else if !current.ReadOnly || latest != operation {
 		return ErrVMVolumeChanged
+	}
+	if fromSnapshots[writeCheck] != "" {
+		if err := from.verifyUnchangedSince(ctx, writeCheck); err != nil {
+			return err
+		}
 	}
 	// Delete the validated source snapshots as one group. Snapshot protection
 	// and any newly acquired clone still make OpenZFS refuse this command.
@@ -120,6 +223,17 @@ func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 		return to.releaseMoveCheckpoint(ctx, operation, checkpointGUID)
 	}
 	return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, destroyErr)
+}
+
+func (target vmVolumeTarget) verifyUnchangedSince(ctx context.Context, tag string) error {
+	written, err := runZFSQuery(ctx, 5*time.Second, target.tool, "get", "-Hp", "-o", "value", "written@"+tag, target.name)
+	if err != nil || target.checkPool(ctx) != nil {
+		return ErrZFSUnavailable
+	}
+	if strings.TrimSpace(string(written)) != "0" {
+		return ErrVMVolumeCopyVerification
+	}
+	return nil
 }
 
 func (target vmVolumeTarget) releaseMoveCheckpoint(ctx context.Context, operation, expectedGUID string) error {

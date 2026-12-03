@@ -5,7 +5,6 @@ package compute
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 )
 
@@ -157,29 +156,48 @@ func qmpSystemDisk(m *qmp) (blockMedium, error) {
 }
 
 func (disk mirrorDisk) matches(medium blockMedium) bool {
-	return medium.Name == disk.Node && medium.File == "/dev/fdset/"+strconv.Itoa(disk.Set)
+	return medium.Name == disk.Node && medium.File == disk.path()
 }
 
 func (disk mirrorDisk) verifyDescriptor(m *qmp) error {
-	fds, present, err := m.fdSet(disk.Set)
-	if err != nil {
-		return err
-	}
-	if !present || len(fds) != 1 || disk.Volume == "" || fds[0].Opaque != disk.Volume {
+	present, err := disk.descriptorPresent(m)
+	if !present && err == nil {
 		return errDiskMirrorUnconfirmed
 	}
-	return nil
+	return err
+}
+
+func (disk mirrorDisk) descriptorPresent(m *qmp) (bool, error) {
+	fds, present, err := m.fdSet(disk.Set)
+	if err != nil || !present {
+		return false, err
+	}
+	if len(fds) != 1 || disk.Volume == "" || fds[0].Opaque != disk.Volume {
+		return false, errDiskMirrorUnconfirmed
+	}
+	return true, nil
 }
 
 func (mirror systemDiskMirror) currentJob(m *qmp) (diskMirrorJob, error) {
+	job, present, err := mirror.findJob(m)
+	if !present && err == nil {
+		return diskMirrorJob{}, errDiskMirrorUnconfirmed
+	}
+	return job, err
+}
+
+func (mirror systemDiskMirror) findJob(m *qmp) (diskMirrorJob, bool, error) {
 	var jobs []diskMirrorJob
 	if err := m.call("query-jobs", &jobs); err != nil {
-		return diskMirrorJob{}, err
+		return diskMirrorJob{}, false, err
 	}
 	for _, job := range jobs {
-		if job.ID == mirrorJobID(mirror.Job) && job.Type == "mirror" {
-			return job, nil
+		if job.ID == mirrorJobID(mirror.Job) {
+			if job.Type != "mirror" {
+				return diskMirrorJob{}, false, errDiskMirrorUnconfirmed
+			}
+			return job, true, nil
 		}
 	}
-	return diskMirrorJob{}, errDiskMirrorUnconfirmed
+	return diskMirrorJob{}, false, nil
 }

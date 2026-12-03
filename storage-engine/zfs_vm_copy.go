@@ -160,7 +160,11 @@ func (target vmVolumeTarget) copySnapshot(operation string) string {
 }
 
 func (target vmVolumeTarget) ensureCopySnapshot(ctx context.Context, operation string) error {
-	snapshot := target.copySnapshot(operation)
+	return target.ensureOperationSnapshot(ctx, copySnapshotTag(operation), operation)
+}
+
+func (target vmVolumeTarget) ensureOperationSnapshot(ctx context.Context, tag, operation string) error {
+	snapshot := target.name + "@" + tag
 	found, err := target.copyProperty(ctx, snapshot)
 	if errors.Is(err, ErrVMVolumeNotFound) {
 		_, _ = runZFSQuery(ctx, 10*time.Second, target.tool, "snapshot", "-o", vmVolumeCopyOwner+"="+operation, snapshot)

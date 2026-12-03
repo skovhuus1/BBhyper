@@ -57,9 +57,9 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeSource := func(contents string) {
+	writeVolume := func(vm string, ref VMVolumeRef, contents string) {
 		t.Helper()
-		disk, err := OpenVMVolumeDevice(ctx, vm, source.Ref, size)
+		disk, err := OpenVMVolumeDevice(ctx, vm, ref, size)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,6 +68,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	writeSource := func(contents string) { writeVolume(vm, source.Ref, contents) }
 	writeSource("before checkpoint")
 	run("zfs", "snapshot", source.Dataset+"@checkpoint")
 	writeSource("after checkpoint ")
@@ -113,4 +114,59 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 	if original, err := ReadVMVolume(ctx, vm, source.Ref); err != nil || original.Ref != source.Ref {
 		t.Fatalf("the original disk disappeared: %+v, %v", original, err)
 	}
+
+	t.Run("release-sealed-source", func(t *testing.T) {
+		writeVolume(vm, target.Ref, "changed source   ")
+		if err := verifyVMVolumeCopy(ctx, vm, source.Ref, target.Ref, size); err != nil {
+			t.Fatal(err)
+		}
+		seal, err := SealVMVolumeForLiveMove(ctx, vm, operation, source.Ref, target.Ref, target.CheckpointGUID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again, err := SealVMVolumeForLiveMove(ctx, vm, operation, source.Ref, target.Ref, target.CheckpointGUID); err != nil || again != seal {
+			t.Fatalf("a repeated cutover changed its seal: %s, %v", again, err)
+		}
+		if got := run("zfs", "get", "-Hp", "-o", "value", "guid", source.Dataset+"@"+liveMoveSealTag(operation)); got != seal {
+			t.Fatalf("source seal GUID = %s, want %s", got, seal)
+		}
+		if err := ReleaseLiveCopiedVMVolume(ctx, vm, operation, source.Ref, target.Ref, target.CheckpointGUID, "1"); !errors.Is(err, ErrVMVolumeCopyVerification) {
+			t.Fatalf("a different seal permitted retirement: %v", err)
+		}
+		for range 2 {
+			if err := ReleaseLiveCopiedVMVolume(ctx, vm, operation, source.Ref, target.Ref, target.CheckpointGUID, seal); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := ReadVMVolume(ctx, vm, source.Ref); !errors.Is(err, ErrVMVolumeNotFound) {
+			t.Fatalf("sealed source was not removed: %v", err)
+		}
+		if got := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", target.Dataset); got != target.Dataset+"@checkpoint" {
+			t.Fatalf("retirement did not preserve the user's snapshot: %s", got)
+		}
+	})
+
+	t.Run("keep-source-after-write", func(t *testing.T) {
+		const vm = "1bb7fc99-bfe1-4de6-87cf-8c050844ce7e"
+		original, err := CreateVMVolume(ctx, vm, sourceGUID, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copied, err := StageVMVolumeHistory(ctx, vm, other, original.Ref, targetGUID, size, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seal, err := SealVMVolumeForLiveMove(ctx, vm, other, original.Ref, copied.Ref, copied.CheckpointGUID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeVolume(vm, original.Ref, "written after cutover")
+		run("zpool", "sync", sourceName)
+		if err := ReleaseLiveCopiedVMVolume(ctx, vm, other, original.Ref, copied.Ref, copied.CheckpointGUID, seal); !errors.Is(err, ErrVMVolumeCopyVerification) {
+			t.Fatalf("retirement permitted a source that changed after cutover: %v", err)
+		}
+		if current, err := ReadVMVolume(ctx, vm, original.Ref); err != nil || current.ReadOnly {
+			t.Fatalf("a refused retirement changed the source: %+v, %v", current, err)
+		}
+	})
 }

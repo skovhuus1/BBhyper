@@ -39,7 +39,7 @@ python3 "$root/iso-builder/render-brand.py" config/bbh-brand "$version"
 boot_theme=config/includes.chroot/usr/share/bbhyper/boot
 install -d -m 0755 "$boot_theme"
 grub-mkfont -s 32 -r 0x20-0x7e -o "$boot_theme/host-title.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
-"$root/host-os/rootfs/usr/lib/bbhyper/bbhyper-init" --render-host-boot-menu "$boot_theme" "$version"
+bash "$root/host-os/rootfs/usr/lib/bbhyper/bbhyper-init" --render-host-boot-menu "$boot_theme" "$version"
 if [[ $version == *-dev.* ]]; then
     install -Dm0644 "$root/security/release-trust/bbh-development-ed25519.pem" \
         config/includes.chroot/etc/bbhyper/update-keys/bbh-development-ed25519.pem

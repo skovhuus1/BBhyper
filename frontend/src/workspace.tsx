@@ -32,7 +32,7 @@ type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: st
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
-type VMView = "details" | "power" | "console" | "configuration" | "storage" | "history";
+type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "history";
 type PowerRequest = { id: string; action: VMPowerAction };
 type ResourceMenuItem = { id: string; label: string; icon: string; run: () => void };
 
@@ -390,9 +390,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     </TreeBranch>;
   }
 
-  function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest) {
+  function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
     return <ResourceDetails key={selected?.id + "/" + mode} resource={selected} host={selectedHost} t={t} language={language} mode={mode}
+              selectView={inWorkspace && selected ? view => openVM(selected.id, view) : undefined}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
@@ -454,7 +455,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       !vm.stale && (vm.status === "stopped" || vm.status === "failed")) {
       items.push(item("storage", t("Flyt systemdisk", "Move system disk"), "storage"));
     }
-    if (canReadMetrics) items.push(item("history", t("Forbrugshistorik", "Usage history"), "pulse"));
+    if (canReadMetrics) items.push(item("history", t("Statistik", "Stats"), "pulse"));
     return items;
   }
 
@@ -674,8 +675,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     {!vmWindow && contextMenu}
     {vmWindow && <VMWindow key={vmWindow.id} title={windowVM?.name ?? t("Virtuel maskine", "Virtual machine")}
       t={t} onClose={() => { setResourceMenu(undefined); setVMWindow(undefined); }}
+      view={vmWindow.view} status={windowVM && statusOf(windowVM)}
+      showConsole={canOpenConsole} showStats={canReadMetrics}
+      selectView={view => openVM(vmWindow.id, view)}
       onMenu={windowVM ? (event, anchored) => openVMMenu(event, windowVM, anchored) : undefined}>
-      {windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
+      {windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power, true) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
       {contextMenu}
     </VMWindow>}
   </div>;
@@ -721,12 +725,24 @@ function ResourceContextMenu({ name, x, y, close, choices }: {
   </div>;
 }
 
-function VMWindow({ title, children, t, onClose, onMenu }: {
+function VMWindow({ title, children, t, onClose, onMenu, view, status, showConsole, showStats, selectView }: {
   title: string; children: ReactNode; t: Translate; onClose: () => void;
   onMenu?: (event: MouseEvent, anchored?: boolean) => void;
+  view: VMView; status?: string; showConsole: boolean; showStats: boolean; selectView: (view: VMView) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pressedBackdrop = useRef(false);
+  const active = view === "power" ? "details" : view;
+  const tabs: { view: VMView; label: string; icon: string }[] = [
+    { view: "details", label: t("Overblik", "Overview"), icon: "vm" },
+  ];
+  if (showConsole) tabs.push({ view: "console", label: t("Konsol", "Console"), icon: "remote" });
+  if (showStats) tabs.push({ view: "history", label: t("Statistik", "Stats"), icon: "pulse" });
+  tabs.push(
+    { view: "configuration", label: t("Indstillinger", "Settings"), icon: "list" },
+    { view: "network", label: t("Netværk", "Network"), icon: "network" },
+    { view: "storage", label: t("Lager", "Storage"), icon: "storage" },
+  );
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -754,13 +770,28 @@ function VMWindow({ title, children, t, onClose, onMenu }: {
     }}>
     <header className="vm-window-heading" onContextMenu={contextMenu}>
       {glyph("vm")}<h2 id="vm-window-title">{title}</h2>
+      {status && <Status value={status} t={t} />}
       <div className="vm-heading-actions">
         {onMenu && <button className="vm-menu-trigger" type="button" aria-haspopup="menu"
           aria-label={t("Handlinger for ", "Actions for ") + title} onClick={event => onMenu(event, true)}>···</button>}
         <button className="secondary" type="button" onClick={onClose}>{t("Luk", "Close")}</button>
       </div>
     </header>
-    <div className="vm-window-content" onContextMenu={contextMenu}>{children}</div>
+    <div className="vm-workspace-tabs" role="tablist" aria-label={t("VM-menu", "VM menu")} onKeyDown={event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const current = tabs.findIndex(tab => tab.view === active);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
+        (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+      event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
+      selectView(tabs[next].view);
+    }}>
+      {tabs.map(tab => <button key={tab.view} id={"vm-tab-" + tab.view} type="button" role="tab"
+        aria-selected={active === tab.view} tabIndex={active === tab.view ? 0 : -1} aria-controls="vm-tab-content"
+        onClick={() => selectView(tab.view)}>{glyph(tab.icon)}{tab.label}</button>)}
+    </div>
+    <div className="vm-window-content" id="vm-tab-content" role="tabpanel" aria-labelledby={"vm-tab-" + active}
+      onContextMenu={active === "console" ? undefined : contextMenu}>{children}</div>
   </dialog>;
 }
 
@@ -808,7 +839,7 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, mode }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, mode, selectView }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -822,6 +853,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   canOpenConsole: boolean;
   canReadMetrics: boolean;
   mode: VMView;
+  selectView?: (view: VMView) => void;
 }) {
   const [consoleKind, setConsoleKind] = useState<ConsoleKind | undefined>(mode === "console" ? "graphical" : undefined);
   const [showHistory, setShowHistory] = useState(mode === "history");
@@ -844,6 +876,63 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   const vmTools = editAction || exportAction || resizeDiskAction || storageMoveAction || diskLimitsAction;
   const networkLabel = portGroup ? portGroupLabel(portGroup, t) :
     resource.networkVlan ? "VLAN " + resource.networkVlan : t("Frakoblet", "Disconnected");
+  if (selectView && mode === "console") {
+    return <section className="vm-workspace-console">
+      {showConsole && consoleAvailable ? <>
+        <div className="vm-console-modes" role="group" aria-label={t("Konsoltype", "Console type")}>
+          <button type="button" aria-pressed={consoleKind === "graphical"} onClick={() => setConsoleKind("graphical")}>{t("Grafisk", "Graphical")}</button>
+          <button type="button" aria-pressed={consoleKind === "serial"} onClick={() => setConsoleKind("serial")}>{t("Seriel", "Serial")}</button>
+        </div>
+        <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
+          {consoleKind === "serial" ? <SerialConsole resource={resource} t={t} embedded /> : <GraphicalConsole resource={resource} t={t} embedded />}
+        </Suspense>
+      </> : <p className="empty">{t("Konsollen er tilgængelig, når VM’en kører og værten er forbundet.",
+        "The console is available while the VM is running and its host is reachable.")}</p>}
+    </section>;
+  }
+  if (selectView && mode === "history") {
+    return canReadMetrics ? <Suspense fallback={<p role="status" className="empty">{t("Henter målinger…", "Loading measurements…")}</p>}>
+      <MetricHistory resource={resource} language={language} t={t} embedded />
+    </Suspense> : null;
+  }
+  if (selectView && mode === "configuration") {
+    return <section className="surface vm-workspace-panel">
+      <h3>{t("VM-indstillinger", "VM settings")}</h3>
+      <dl className="properties">
+        <dt>{t("Navn", "Name")}</dt><dd>{resource.name}</dd>
+        <dt>vCPU</dt><dd>{resource.cpuCapacity ?? "—"}</dd>
+        <dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd>
+        <dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd>
+        <dt>Secure Boot</dt><dd>{resource.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd>
+        <dt>{t("Virtuel TPM", "Virtual TPM")}</dt><dd>{resource.guestFirmware?.tpm2 ? "2.0" : "—"}</dd>
+      </dl>
+      {editAction}{exportAction}{deleteAction}
+    </section>;
+  }
+  if (selectView && mode === "network") {
+    return <section className="surface vm-workspace-panel">
+      <h3>{t("Gæstenetværk", "Guest network")}</h3>
+      <dl className="properties">
+        <dt>{t("Portgruppe", "Port group")}</dt><dd>{networkLabel}</dd>
+        {resource.networkVlan != null && resource.networkVlan > 0 && <><dt>VLAN</dt><dd>{resource.networkVlan}</dd></>}
+      </dl>
+      {editAction && <div className="form-actions"><button type="button" className="secondary"
+        onClick={() => selectView("configuration")}>{t("Redigér VM-netværk", "Edit VM network")}</button></div>}
+    </section>;
+  }
+  if (selectView && mode === "storage") {
+    return <section className="surface vm-workspace-panel">
+      <h3>{t("Diske og medier", "Disks and media")}</h3>
+      <dl className="properties">
+        <dt>{t("Systemdiskens kapacitet", "System disk capacity")}</dt><dd>{resource.totalDisk === undefined ? "—" : units(resource.totalDisk)}</dd>
+        {resource.diskAllocatedBytes !== undefined && <><dt>{t("Optaget på værten", "Allocated on host")}</dt><dd>{allocation(resource.diskAllocatedBytes)}</dd></>}
+        {resource.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt><dd>{resource.storagePolicy.name}</dd></>}
+        <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>
+        {resource.diskLimits && <DiskLimitValues limits={resource.diskLimits} t={t} />}
+      </dl>
+      {resizeDiskAction}{storageMoveAction}{diskLimitsAction}{installationAction}
+    </section>;
+  }
   const ubuntuPhases: Record<string, [string, string]> = {
     ready: ["Klar", "Ready"],
     installing: ["Installerer Ubuntu", "Installing Ubuntu"],
@@ -869,19 +958,21 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       <div className="detail-status"><Status value={statusOf(resource)} t={t} /></div>
     </div>
     {showConsole && <div className="detail-console-actions">
-      <button type="button" className="primary" disabled={!consoleAvailable} onClick={() => setConsoleKind("graphical")}>
+      <button type="button" className="primary" disabled={!consoleAvailable} onClick={() => selectView ? selectView("console") : setConsoleKind("graphical")}>
         {glyph("remote")}{t("Åbn konsol", "Open console")}
       </button>
-      <button type="button" className="secondary" disabled={!consoleAvailable} onClick={() => setConsoleKind("serial")}>
+      {!selectView && <button type="button" className="secondary" disabled={!consoleAvailable} onClick={() => setConsoleKind("serial")}>
         {t("Seriel konsol", "Serial console")}
-      </button>
+      </button>}
     </div>}
     {!powerAction && resource.kind === "vm" && host?.status === "reachable" && !host.capabilities.kvmDevice && !host.capabilities.vmPower &&
       <p className="stale">{t("Værtsagenten kan oprette VM’er, men den kan ikke starte dem uden KVM. Opdatér agenten for at bruge QEMU-softwareemulering.",
         "The host agent can create VMs but cannot start them without KVM. Update the agent to use QEMU software emulation.")}</p>}
+    {isVM && host?.status === "reachable" && !host.capabilities.kvmDevice && host.capabilities.vmPower &&
+      <p className="stale">{t("Værten bruger QEMU-softwareemulering til VM’er, fordi KVM mangler.", "The host uses QEMU software emulation for VMs because KVM is unavailable.")}</p>}
     {powerAction}
     {containerActions}
-    {vmTools && <details className="detail-vm-tools" open={mode === "configuration" || mode === "storage" || undefined}>
+    {!selectView && vmTools && <details className="detail-vm-tools" open={mode === "configuration" || mode === "storage" || undefined}>
       <summary>{t("Konfiguration, lager og eksport", "Configuration, storage and export")}</summary>
       <div className="detail-vm-tools-body">{editAction}{resizeDiskAction}{storageMoveAction}{diskLimitsAction}{exportAction}</div>
     </details>}
@@ -934,7 +1025,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       </div>)}
     </div>}
     {installationAction}
-    {canReadMetrics && ["host", "vm", "container"].includes(resource.kind) && <>
+    {!selectView && canReadMetrics && ["host", "vm", "container"].includes(resource.kind) && <>
       <div className="detail-footer">
         <button type="button" className="secondary" onClick={() => setShowHistory(true)}>
           {t("Se forbrugshistorik", "View usage history")} <span aria-hidden="true">↗</span>
@@ -949,7 +1040,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
           <GraphicalConsole resource={resource} t={t} onClose={() => setConsoleKind(undefined)} />}
     </Suspense>}
     {host && <footer className="detail-footer"><button className="secondary" onClick={() => onHost(host.id)}>{t("Se værtsforbindelse", "View host connection")} <span aria-hidden="true">↗</span></button></footer>}
-    {deleteAction}
+    {!selectView && deleteAction}
   </aside>;
 }
 

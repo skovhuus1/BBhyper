@@ -17,6 +17,8 @@ umask 022
 
 cp /bbh-ci-test /target/usr/lib/bbhyper/bbh-ci-test
 chmod 0755 /target/usr/lib/bbhyper/bbh-ci-test
+install -m 0755 /bbh-ci-boot-update /target/usr/lib/bbhyper/bbh-ci-boot-update
+install -m 0600 /bbh-ci-boot-package.tar.zst /target/usr/lib/bbhyper/bbh-ci-boot-package.tar.zst
 cp /bbh-ci-guest.iso /target/usr/lib/bbhyper/bbh-ci-guest.iso
 if [ -f /bbh-ci-media ]; then
     cp /bbh-ci-media /target/usr/lib/bbhyper/bbh-ci-media

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +9,6 @@ import (
 	"mime"
 	"net/http"
 	"os"
-	"os/exec"
 
 	"virtualization-platform/update-engine"
 )
@@ -28,16 +26,9 @@ func (r *UpdateReceiver) EnableBootUpdates(logger *slog.Logger) {
 	}
 	r.bootReboot = update.BootNodeRebootSupported()
 	r.bootControl = func(ctx context.Context, input update.BootNodeCommand) (update.BootNodeUpdate, error) {
-		data, _ := json.Marshal(input)
-		cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-			"--no-ask-password", "--service-type=exec", "--property=PrivateNetwork=yes", "--property=RuntimeMaxSec=12min",
-			"/usr/lib/bbhyper/bbhyper-release", "control-boot-update")
-		cmd.Stdin = bytes.NewReader(data)
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		output, err := cmd.Output()
+		output, reason, err := runSystemBootCommand(ctx, "control-boot-update", input)
 		if err != nil {
-			logger.Warn("could not execute boot update control", "error", err.Error())
+			logger.Warn("could not execute boot update control", "error", err.Error(), "reason", reason)
 			return update.BootNodeUpdate{}, VMError{"update_boot_interrupted"}
 		}
 		var response update.BootNodeResponse
@@ -47,7 +38,7 @@ func (r *UpdateReceiver) EnableBootUpdates(logger *slog.Logger) {
 		if response.Update == nil {
 			switch response.Code {
 			case "update_boot_changed", "host_busy", "update_boot_interrupted", "update_boot_rejected", "update_boot_workloads_active":
-				logger.Warn("node declined boot update control", "code", response.Code, "reason", stderr.String())
+				logger.Warn("node declined boot update control", "code", response.Code, "reason", reason)
 				return update.BootNodeUpdate{}, VMError{response.Code}
 			}
 		}

@@ -108,12 +108,28 @@ fi
 
 refresh_host_boot_menu() {
     local policy=/etc/default/grub.d/60-bbhyper.cfg config=/boot/grub/grub.cfg
-    local directory=/usr/share/bbhyper/boot version candidate backup pending
+    local directory=/usr/share/bbhyper/boot version candidate backup pending stock legacy settings
     [[ -f $policy && ! -L $policy && -f $config && ! -L $config ]] || return 0
-    if ! cmp -s "$policy" <(printf '%s\n' 'GRUB_DISTRIBUTOR=BBHyper' \
-            "GRUB_BACKGROUND=$directory/uefi.png" 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet} splash"') &&
-        ! cmp -s "$policy" <(printf '%s\n' 'GRUB_DISTRIBUTOR=BBHyper' \
-            "GRUB_THEME=$directory/host-menu.txt" 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet} splash"'); then
+    legacy=$(printf '%s\n' 'GRUB_DISTRIBUTOR=BBHyper' \
+        "GRUB_BACKGROUND=$directory/uefi.png" 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet} splash"')
+    stock=$(printf '%s\n' 'GRUB_DISTRIBUTOR=BBHyper' \
+        "GRUB_THEME=$directory/host-menu.txt" 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet} splash"')
+    settings=$(cat <<'POLICY'
+# Keep the serial console available when the installer also configured one.
+if [ -n "${GRUB_TERMINAL:-}" ]; then
+    GRUB_TERMINAL_INPUT=$GRUB_TERMINAL
+    GRUB_TERMINAL_OUTPUT=$GRUB_TERMINAL
+    unset GRUB_TERMINAL
+fi
+case "${GRUB_TERMINAL_OUTPUT:-}" in
+    ""|console) GRUB_TERMINAL_OUTPUT=gfxterm ;;
+    serial) GRUB_TERMINAL_OUTPUT="gfxterm serial" ;;
+esac
+POLICY
+)
+    if ! cmp -s "$policy" <(printf '%s\n' "$legacy") &&
+        ! cmp -s "$policy" <(printf '%s\n' "$stock") &&
+        ! cmp -s "$policy" <(printf '%s\n' "$stock" "$settings"); then
         return 0
     fi
     version=$(</etc/bbhyper/version) || return 1
@@ -129,16 +145,19 @@ refresh_host_boot_menu() {
         fi
     fi
     render_host_boot_menu "$directory" "${version#BBHyper }" || return 1
-    grep -Fq 'set theme=' "$config" && grep -Fq "$directory/host-menu.txt" "$config" && return 0
+    if cmp -s "$policy" <(printf '%s\n' "$stock" "$settings") &&
+        grep -Fq 'set theme=' "$config" && grep -Fq "$directory/host-menu.txt" "$config"; then
+        return 0
+    fi
 
     backup=$(mktemp "${policy%/*}/.host-boot-policy.XXXXXX") || return 1
     candidate=$(mktemp "${config%/*}/.host-boot-config.XXXXXX") || { rm -f -- "$backup"; return 1; }
-    if ! cp -p -- "$policy" "$backup" ||
-            ! sed -i "s|^GRUB_BACKGROUND=$directory/uefi.png$|GRUB_THEME=$directory/host-menu.txt|" "$policy"; then
+    if ! cp -p -- "$policy" "$backup"; then
         rm -f -- "$backup" "$candidate"
         return 1
     fi
-    if ! timeout 45 /usr/sbin/grub-mkconfig -o "$candidate" ||
+    if ! printf '%s\n' "$stock" "$settings" > "$policy" ||
+            ! timeout 45 /usr/sbin/grub-mkconfig -o "$candidate" ||
             ! grep -Fq "$directory/host-menu.txt" "$candidate" ||
             ! /usr/bin/grub-script-check "$candidate" ||
             ! chmod --reference="$config" "$candidate" ||

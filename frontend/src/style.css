@@ -302,8 +302,8 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-console-heading p { margin: 0; color: var(--muted); font-size: .83rem; }
 .vm-console-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .serial-console-terminal { width: 100%; height: min(60dvh, 35rem); min-height: 8rem; background: #101823; padding: .5rem; }
-.graphical-console-scroll { width: 100%; height: min(74dvh, 52rem); min-height: 9rem; background: #101823; overflow: auto; }
-.graphical-console-screen { overflow: hidden; }
+.graphical-console-scroll { position: relative; width: 100%; height: min(74dvh, 52rem); min-height: 9rem; background: #101823; overflow: auto; }
+.graphical-console-screen { position: absolute; inset: 0 auto auto 0; overflow: hidden; }
 .console-zoom { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
 .console-zoom output { min-width: 3.25rem; text-align: center; font-variant-numeric: tabular-nums; }
 .metrics-dialog { width: min(69rem, calc(100vw - 1.5rem)); max-width: none; max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; color: var(--ink); }

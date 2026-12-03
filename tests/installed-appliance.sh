@@ -11,6 +11,7 @@ finish() {
         systemctl --no-pager --plain --failed || true
         systemctl show -p Id -p ActiveState -p Result -p ExecMainStatus \
             bbh-state.service bbh-init.service bbh-manager.service bbh-web.service bbh-local-console.service || true
+        journalctl --boot --unit bbh-init.service --no-pager --lines 24 || true
         journalctl --boot --unit bbh-local-console.service --no-pager --lines 24 || true
         while read -r unit _; do
             systemctl show -p Id -p Result -p ExecStartPre -p ExecMainStatus "$unit" || true
@@ -47,10 +48,16 @@ for ((waited=0; waited<60; waited++)); do
 done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
-grep -Fq 'set theme=' /boot/grub/grub.cfg
-grep -Fq '/usr/share/bbhyper/boot/host-menu.txt' /boot/grub/grub.cfg
-grep -Fq "text = \"$(/usr/lib/bbhyper/bbhyper-agent --version)\"" /usr/share/bbhyper/boot/host-menu.txt
-if grep -Fq 'Install or recover' /usr/share/bbhyper/boot/host-menu.txt; then exit 1; fi
+theme=/usr/share/bbhyper/boot/host-menu.txt
+if ! grep -Eq '^set theme=.*/usr/share/bbhyper/boot/host-menu\.txt$' /boot/grub/grub.cfg ||
+        ! grep -Fq "text = \"$(/usr/lib/bbhyper/bbhyper-agent --version)\"" "$theme" ||
+        grep -Fq 'Install or recover' "$theme"; then
+    echo 'The installed GRUB menu did not load the theme for the current BBHyper version.' >&2
+    grep -hE 'GRUB_(THEME|TERMINAL)|^terminal_(input|output)|^set theme=' \
+        /etc/default/grub /etc/default/grub.d/60-bbhyper.cfg /boot/grub/grub.cfg >&2 || true
+    ls -l "$theme" >&2 || true
+    exit 1
+fi
 gui_ready() {
     local invocation
     invocation=$(systemctl show --property=InvocationID --value bbh-local-console.service)
@@ -228,6 +235,7 @@ if [[ $(< /etc/bbhyper/version) == *-dev.* ]]; then
     grep -q '"distributionReady":true' "$temp/update-readiness"
     echo BBHYPER_UPDATE_TRUST_OK
 fi
+/usr/lib/bbhyper/bbh-ci-boot-update "$origin" "$cookiejar" "$csrf" "$host"
 
 ssh_url="$origin/api/v1/hosts/$host/ssh-access"
 ssh_request() {

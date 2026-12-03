@@ -18,6 +18,7 @@ import (
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
@@ -38,6 +39,10 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 
 type NativeOperations struct {
 	SSHAccess             func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
+	QuorumObservation     func(context.Context, string) cluster.QuorumObservation
+	QuorumMembership      func(context.Context, string, cluster.MembershipRequest, bool) (cluster.MembershipReceipt, error)
+	QuorumProvision       func(context.Context, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
+	QuorumCertificates    func(context.Context, string, cluster.QuorumKeyRequest) (cluster.QuorumCertificateRequests, error)
 	HostRestart           HostRestartControl
 	HostConsole           HostConsoleDial
 	RestoreBackup         func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
@@ -173,6 +178,18 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.SSHAccess != nil {
 		mux.HandleFunc("PUT /v1/ssh-access/{id}", sshAccessHandler(agentID, operations.SSHAccess))
+	}
+	if operations.QuorumObservation != nil {
+		mux.HandleFunc("GET /v1/quorum/{id}", quorumObservationHandler(agentID, operations.QuorumObservation))
+	}
+	if operations.QuorumMembership != nil {
+		mux.HandleFunc("PUT /v1/quorum-membership/{id}", quorumMembershipHandler(agentID, operations.QuorumMembership))
+	}
+	if operations.QuorumProvision != nil {
+		mux.HandleFunc("PUT /v1/quorum-provision/{id}", quorumProvisionHandler(agentID, operations.QuorumProvision))
+	}
+	if operations.QuorumCertificates != nil {
+		mux.HandleFunc("PUT /v1/quorum-certificates/{id}", quorumCertificateHandler(agentID, operations.QuorumCertificates))
 	}
 	if operations.HostRestart != nil {
 		mux.HandleFunc("PUT /v1/host-restarts/{id}", hostRestartHandler(agentID, operations.HostRestart))
@@ -320,6 +337,12 @@ func operationHandler[T, R any](agentID string, slot chan struct{}, invalid stri
 func timedOperationHandler[T, R any](agentID string, slot chan struct{}, invalid string,
 	perform func(context.Context, string, T) (R, error), validate func(string, T) bool, timeout time.Duration,
 ) http.HandlerFunc {
+	return boundedOperationHandler(agentID, slot, invalid, perform, validate, timeout, 24*1024)
+}
+
+func boundedOperationHandler[T, R any](agentID string, slot chan struct{}, invalid string,
+	perform func(context.Context, string, T) (R, error), validate func(string, T) bool, timeout time.Duration, limit int64,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-BBHyper-Agent-ID") != agentID {
 			writeVM(w, http.StatusConflict, VMError{"host_identity"})
@@ -330,9 +353,12 @@ func timedOperationHandler[T, R any](agentID string, slot chan struct{}, invalid
 			writeVM(w, http.StatusBadRequest, VMError{invalid})
 			return
 		}
-		body := http.MaxBytesReader(w, r.Body, 24*1024)
+		body := http.MaxBytesReader(w, r.Body, limit)
 		defer body.Close()
 		var request T
+		if sensitive, ok := any(&request).(interface{ Clear() }); ok {
+			defer sensitive.Clear()
+		}
 		decoder := json.NewDecoder(body)
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF {

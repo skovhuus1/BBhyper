@@ -118,6 +118,9 @@ func prepareLiveStorageMove(ctx context.Context, definitions, id string, input S
 			return err
 		}
 		move, err = readLiveStorageMove(definitions, id, input)
+		if err == nil {
+			return CheckVMOwnership(ctx, current)
+		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -128,7 +131,7 @@ func prepareLiveStorageMove(ctx context.Context, definitions, id string, input S
 			}
 			return SyncDefinitions(definitions)
 		}
-		if err := verifyStorageMoveDefinition(definitions, current, input); err != nil {
+		if err := verifyStorageMoveDefinition(ctx, definitions, current, input); err != nil {
 			return err
 		}
 		state, err := PowerState(ctx, id)
@@ -150,7 +153,7 @@ func discardUncommittedLiveMove(ctx context.Context, definitions string, before 
 	if (move.Switching && !stopped) || before.ZFSVolume != move.Receipt.Source {
 		return ErrStorageMoveConflict
 	}
-	if err := verifyStorageMoveDefinition(definitions, before, input); err != nil {
+	if err := verifyStorageMoveDefinition(ctx, definitions, before, input); err != nil {
 		return err
 	}
 	var err error
@@ -168,7 +171,7 @@ func discardUncommittedLiveMove(ctx context.Context, definitions string, before 
 func mirrorLiveStorage(ctx context.Context, socket, definitions string, before Definition, input StorageMoveInput, move liveStorageMove,
 	markSwitching func(liveStorageMove) error,
 ) (liveStorageMove, error) {
-	if err := verifyStorageMoveDefinition(definitions, before, input); err != nil {
+	if err := verifyStorageMoveDefinition(ctx, definitions, before, input); err != nil {
 		return move, err
 	}
 	if before.ZFSVolume != move.Receipt.Source {
@@ -220,7 +223,7 @@ func finishLiveStorageSwitch(ctx context.Context, socket, definitions, id string
 		return Definition{}, err
 	}
 	if current.StorageMove != move.Receipt || current.ZFSVolume != move.Receipt.Destination {
-		if err := verifyStorageMoveDefinition(definitions, current, input); err != nil {
+		if err := verifyStorageMoveDefinition(ctx, definitions, current, input); err != nil {
 			return Definition{}, err
 		}
 		if err := pauseLiveStorageGuest(ctx, socket); err != nil {

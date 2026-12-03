@@ -52,6 +52,9 @@ func (mirror systemDiskMirror) commitPausedSwitch(ctx context.Context, socket, d
 		if !committed && (current.ZFSVolume != receipt.Source || current.Revision() != receipt.PreviousRevision) {
 			return ErrStorageMoveConflict
 		}
+		if err := CheckVMOwnership(ctx, current); err != nil {
+			return err
+		}
 		if err := mirror.pivotPaused(ctx, socket); err != nil {
 			return err
 		}

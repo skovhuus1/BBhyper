@@ -10,6 +10,54 @@ export interface RuntimeCapability {
   version?: string;
 }
 
+export interface QuorumMember {
+  id: string;
+  name?: string;
+  learner: boolean;
+  contactConfirmed: boolean;
+}
+
+export interface QuorumObservation {
+  state: "unconfigured" | "configuration_error" | "unavailable" | "authorization_disabled" | "confirmed";
+  observedAt: string;
+  clusterId?: string;
+  leaderId?: string;
+  voters?: number;
+  votesRequired?: number;
+  members?: QuorumMember[];
+  hostNames?: Record<string, string>;
+  manageable?: boolean;
+}
+
+export type QuorumMembershipAction = "add-learner" | "promote-learner" | "remove";
+
+export interface QuorumMembershipRequest {
+  id: string;
+  clusterId: string;
+  kind: QuorumMembershipAction;
+  peerUrl?: string;
+  memberId?: string;
+}
+
+export interface QuorumMembershipJob extends JobBase {
+  kind: "cluster.quorum.membership";
+  request: QuorumMembershipRequest;
+  result?: { clusterId: string; memberId: string };
+}
+
+export interface QuorumProvisionJob extends JobBase {
+  kind: "cluster.quorum.provision";
+  request: { sourceJobId: string; clusterId: string; memberId: string; nodeId: string; peerUrl: string };
+  result?: { clusterId: string; memberId: string; nodeId: string; ready: boolean };
+}
+
+export interface QuorumCertificateRequests {
+  request: { id: string; clusterId: string; nodeId: string; memberId: string; peerUrl: string; clientUrl: string };
+  peerCsr: string;
+  serverCsr: string;
+  observerCsr: string;
+}
+
 export interface GuestFirmware {
   mode?: "bios" | "uefi";
   secureBoot?: boolean;
@@ -885,7 +933,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {
@@ -911,7 +959,7 @@ export async function api<T>(path: string, method = "GET", data?: object, csrf?:
   const headers = new Headers(options?.headers);
   const binary = data instanceof Blob;
   headers.set("Accept", "application/json");
-  if (data) headers.set("Content-Type", binary ? "application/octet-stream" : "application/json");
+  if (data && !headers.has("Content-Type")) headers.set("Content-Type", binary ? "application/octet-stream" : "application/json");
   if (csrf) headers.set("X-CSRF-Token", csrf);
   const response = await fetch("/api/v1" + path, {
     method,

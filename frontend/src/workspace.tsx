@@ -27,8 +27,9 @@ const UpdateCenter = lazy(() => import("./update-center"));
 const NodePreflight = lazy(() => import("./node-preflight"));
 const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
+const Quorum = lazy(() => import("./quorum"));
 
-type View = "overview" | "hosts" | "network" | "storage" | "disks" | "media" | "backups" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
+type View = "overview" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -116,6 +117,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canManage = user.permissions.includes("connections.manage");
   const canManageSSH = user.permissions.includes("hosts.ssh.manage");
   const canOpenHostConsole = user.permissions.includes("hosts.console.root");
+  const canManageQuorum = user.permissions.includes("clusters.quorum.manage");
   const canInspectNodes = user.permissions.includes("nodes.preflight");
   const canReadDisks = user.permissions.includes("hardware.disks.read");
   const canEnrollNodes = user.permissions.includes("nodes.enroll");
@@ -542,6 +544,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       ...(openHostConsole && host.capabilities.hostConsole ? [{ id: "console", label: t("Åbn værtskonsol", "Open host console"),
         icon: "remote", run: () => openHostConsole(host) }] : []),
       page("hosts", t("Værtstilslutning", "Host connections"), "link"),
+      page("quorum", t("Klyngequorum", "Cluster quorum"), "cluster"),
       page("storage", t("Lager", "Storage"), "storage"),
       page("network", t("Gæstenetværk", "Guest networks"), "link"),
       ...(canReadDisks ? [page("disks", t("Fysiske diske", "Physical disks"), "storage")] : []),
@@ -589,6 +592,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <div className="nav-group">
           <h2>{t("Infrastruktur", "Infrastructure")}</h2>
           {(canRead || canInspectNodes) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
@@ -712,6 +716,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         </> : view === "hosts" && (canRead || canInspectNodes) ?
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} onConsole={openHostConsole} openJob={canReadJobs ? showJob : undefined} t={t} language={language} /> :
+          view === "quorum" && canRead ? <Suspense fallback={<p className="empty" role="status">{t("Henter klynger…", "Loading clusters…")}</p>}>
+            <Quorum hosts={hosts} loaded={data !== null} language={language} t={t}
+              csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
+          </Suspense> :
           view === "network" && canRead ? <GuestNetworks hosts={hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
@@ -752,7 +760,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
-            canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf}
+            canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);
               setShowVM({hostID, exportID});

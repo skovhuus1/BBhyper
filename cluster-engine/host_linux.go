@@ -1,0 +1,159 @@
+//go:build linux
+
+package cluster
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"golang.org/x/sys/unix"
+)
+
+var ErrOwnershipConfiguration = errors.New("the host's cluster ownership configuration is unavailable or invalid")
+
+type hostOwnershipConfig struct {
+	ClusterID     string   `json:"clusterId"`
+	EtcdClusterID uint64   `json:"etcdClusterId"`
+	Endpoints     []string `json:"endpoints"`
+}
+
+// AuthorizeNodeClaim checks a VM claim against the boot and current quorum.
+// The node's protected configuration provides the quorum CA and client key.
+func AuthorizeNodeClaim(ctx context.Context, directory string, node NodeBoot, claim Claim) error {
+	if !claim.Valid() || claim.Owner != node {
+		return ErrOwnershipConflict
+	}
+	config, err := readHostOwnership(directory, claim.VM.ClusterID)
+	if err != nil {
+		return err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	return store.Authorize(ctx, claim)
+}
+
+// ReadCompletedHostHandoff reads the proof and claim together from quorum.
+// Only the boot that received the transfer can activate that operation.
+func ReadCompletedHostHandoff(ctx context.Context, directory string, vm VM, node NodeBoot, id string) (Handoff, Claim, error) {
+	if !vm.valid() || !node.valid() || !uuidPattern.MatchString(id) {
+		return Handoff{}, Claim{}, ErrOwnershipConflict
+	}
+	config, err := readHostOwnership(directory, vm.ClusterID)
+	if err != nil {
+		return Handoff{}, Claim{}, err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return Handoff{}, Claim{}, err
+	}
+	defer closeStore()
+	current, err := store.Observe(ctx, vm)
+	if err != nil {
+		return Handoff{}, Claim{}, err
+	}
+	if current.Pending != nil {
+		return Handoff{}, Claim{}, ErrOwnershipInHandoff
+	}
+	if current.Fenced == nil {
+		return Handoff{}, Claim{}, ErrFencingUnconfirmed
+	}
+	move := current.Fenced.Handoff
+	if move.ID != id || move.Destination != node || !current.completed(move) {
+		return Handoff{}, Claim{}, ErrOwnershipConflict
+	}
+	return move, current.Claim, nil
+}
+
+func readHostOwnership(directory, clusterID string) (OwnershipConnection, error) {
+	_, conn, err := loadHostOwnership(directory, clusterID)
+	return conn, err
+}
+
+func loadHostOwnership(directory, clusterID string) (string, OwnershipConnection, error) {
+	fd, err := openOwnershipDirectory(directory)
+	if err != nil {
+		return "", OwnershipConnection{}, err
+	}
+	defer unix.Close(fd)
+	return loadOwnershipCredentials(clusterID, func(name string, maximum int64) ([]byte, error) {
+		return readOwnershipFile(fd, name, maximum)
+	})
+}
+
+func loadOwnershipCredentials(clusterID string, read func(string, int64) ([]byte, error)) (string, OwnershipConnection, error) {
+	raw, err := read("quorum.json", 8<<10)
+	if err != nil {
+		return "", OwnershipConnection{}, err
+	}
+	var config hostOwnershipConfig
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&config); err != nil || dec.Decode(new(any)) != io.EOF ||
+		!uuidPattern.MatchString(config.ClusterID) || (clusterID != "" && config.ClusterID != clusterID) {
+		return "", OwnershipConnection{}, ErrOwnershipConfiguration
+	}
+	ca, err := read("ca.pem", 64<<10)
+	if err != nil {
+		return "", OwnershipConnection{}, err
+	}
+	trust := x509.NewCertPool()
+	if !trust.AppendCertsFromPEM(ca) {
+		return "", OwnershipConnection{}, ErrOwnershipConfiguration
+	}
+	cert, err := read("client.pem", 64<<10)
+	if err != nil {
+		return "", OwnershipConnection{}, err
+	}
+	key, err := read("client-key.pem", 64<<10)
+	if err != nil {
+		return "", OwnershipConnection{}, err
+	}
+	defer clear(key)
+	identity, err := tls.X509KeyPair(cert, key)
+	if err != nil {
+		return "", OwnershipConnection{}, ErrOwnershipConfiguration
+	}
+	return config.ClusterID, OwnershipConnection{Endpoints: config.Endpoints, ClusterID: config.EtcdClusterID, Trust: trust, ClientCert: identity}, nil
+}
+
+func openOwnershipDirectory(directory string) (int, error) {
+	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, fmt.Errorf("%w: %w", ErrOwnershipConfiguration, err)
+	}
+	var info unix.Stat_t
+	if err := unix.Fstat(fd, &info); err != nil || info.Uid != 0 || info.Mode&0077 != 0 {
+		_ = unix.Close(fd)
+		return -1, ErrOwnershipConfiguration
+	}
+	return fd, nil
+}
+
+func readOwnershipFile(directory int, name string, maximum int64) ([]byte, error) {
+	fd, err := unix.Openat(directory, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrOwnershipConfiguration, err)
+	}
+	file := os.NewFile(uintptr(fd), name)
+	defer file.Close()
+	var info unix.Stat_t
+	if err := unix.Fstat(fd, &info); err != nil || info.Mode&unix.S_IFMT != unix.S_IFREG ||
+		info.Uid != 0 || info.Mode&0077 != 0 || info.Size == 0 || info.Size > maximum {
+		return nil, ErrOwnershipConfiguration
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maximum+1))
+	if err != nil || int64(len(data)) > maximum {
+		return nil, ErrOwnershipConfiguration
+	}
+	return data, nil
+}

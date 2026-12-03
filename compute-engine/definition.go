@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode"
 
+	"virtualization-platform/cluster-engine"
 	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
@@ -25,6 +26,7 @@ const (
 	MediaCacheName   = ".catalog"
 	Version          = 1
 	ZFSVolumeVersion = 2
+	ClusterVersion   = 3
 )
 
 type Definition struct {
@@ -54,6 +56,7 @@ type Definition struct {
 	ZFSVolume            storage.VMVolumeRef     `json:"zfsVolume,omitzero"`
 	StoragePolicy        StoragePolicyAssignment `json:"storagePolicy,omitzero"`
 	StorageMove          StorageMoveReceipt      `json:"storageMove,omitzero"`
+	Ownership            cluster.Claim           `json:"ownership,omitzero"`
 }
 
 type ISOAttachment struct {
@@ -76,6 +79,7 @@ func (d Definition) AttachedISO() ISOAttachment {
 }
 
 var (
+	ErrVMOwnership   = errors.New("the cluster did not authorize this host to operate the VM")
 	validID          = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	validMediaName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,250}\.[iI][sS][oO]$`)
 	validMediaDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -96,10 +100,14 @@ func NewID() string {
 }
 
 func (d Definition) Validate() error {
-	if (d.Version != Version && d.Version != ZFSVolumeVersion) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
+	clustered := d.Version == ClusterVersion
+	if (d.Version != Version && d.Version != ZFSVolumeVersion && !clustered) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
 		(d.LastDiskResizeID != "" && !ValidID(d.LastDiskResizeID)) ||
 		(d.LastDiskLimitsID != "" && !ValidID(d.LastDiskLimitsID)) {
 		return errors.New("invalid VM identifier or definition version")
+	}
+	if (clustered && (!d.Ownership.Valid() || d.Ownership.VM.ID != d.ID)) || (!clustered && d.Ownership != (cluster.Claim{})) {
+		return errors.New("invalid cluster ownership claim")
 	}
 	if strings.TrimSpace(d.Name) == "" || len(d.Name) > 160 || strings.IndexFunc(d.Name, unicode.IsControl) != -1 {
 		return errors.New("invalid VM name")
@@ -122,7 +130,7 @@ func (d Definition) Validate() error {
 		}
 	}
 	hasZFSVolume := d.ZFSVolume != (storage.VMVolumeRef{})
-	if (d.Version == ZFSVolumeVersion) != hasZFSVolume ||
+	if (!clustered && (d.Version == ZFSVolumeVersion) != hasZFSVolume) ||
 		(hasZFSVolume && (!d.ZFSVolume.Valid() || d.ImportedDisk != (ImportedDisk{}))) {
 		return errors.New("invalid OpenZFS system disk")
 	}

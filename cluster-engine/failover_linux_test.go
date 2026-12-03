@@ -1,0 +1,346 @@
+//go:build linux
+
+package cluster
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	clientv3 "go.etcd.io/etcd/client/v3"
+	"virtualization-platform/storage-engine"
+)
+
+func TestNativeClusterVMFailover(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_ZFS_FAILOVER") != "1" {
+		t.Skip("requires a disposable systemd host with etcd, BBHyper, OpenZFS and QEMU")
+	}
+	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, false) })
+	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, true) })
+}
+
+func testNativeVMFailover(t *testing.T, ha bool) {
+	etcd, compute := os.Getenv("BBHYPER_TEST_ETCD_BINARY"), os.Getenv("BBHYPER_TEST_CLUSTER_COMPUTE")
+	if os.Geteuid() != 0 || !filepath.IsAbs(etcd) || !filepath.IsAbs(compute) {
+		t.Fatal("failover test requires root and absolute paths to etcd and BBHyper Compute")
+	}
+	const (
+		definitions = "/etc/bbhyper/vms"
+		identity    = "/etc/bbhyper-agent"
+		ownership   = "/etc/bbhyper/ownership"
+	)
+	for _, directory := range []string{identity, ownership} {
+		if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the failover fixture requires an unused directory %s: %v", directory, err)
+		}
+	}
+	store, _, _, authority, configuration, nodeCert := newOwnershipTestClusterWithObserver(t, etcd)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+	defer cancel()
+	run := func(name string, args ...string) []byte {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+		}
+		return out
+	}
+	vm := VM{ClusterID: fixtureID(1), ID: fixtureID(72)}
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := NodeBoot{NodeID: fixtureID(73), BootID: fixtureID(74)}
+	destination := NodeBoot{NodeID: fixtureID(75), BootID: strings.TrimSpace(string(boot))}
+	if ha {
+		destination.NodeID = fixtureID(37) // Subject of the fixture node certificate.
+	}
+	previous, err := store.Bootstrap(ctx, vm, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, directory := range []string{identity, ownership} {
+		if err := os.Mkdir(directory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	}
+	writeQuorumFixture(t, identity+"/agent-id", []byte(destination.NodeID+"\n"))
+	for _, name := range []string{"quorum.json", "ca.pem", "client.pem", "client-key.pem"} {
+		value, err := os.ReadFile(filepath.Join(authority, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeQuorumFixture(t, filepath.Join(ownership, name), value)
+		clear(value)
+	}
+
+	files := t.TempDir()
+	pool := fmt.Sprintf("bbh-failover-%d", os.Getpid())
+	left, right := filepath.Join(files, "left"), filepath.Join(files, "right")
+	run("truncate", "-s", "4G", left, right)
+	run("zpool", "create", "-o", "cachefile=none", "-m", "none", pool, "mirror", left, right)
+	t.Cleanup(func() {
+		if output, err := exec.Command("zpool", "destroy", pool).CombinedOutput(); err != nil {
+			t.Errorf("destroy disposable failover pool: %v: %s", err, output)
+		}
+	})
+	guid := strings.TrimSpace(string(run("zpool", "get", "-Hp", "-o", "value", "guid", pool)))
+	volume, err := storage.CreateVMVolume(ctx, vm.ID, guid, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, sector := filepath.Join(files, "serial.o"), filepath.Join(files, "serial.raw")
+	run("as", "--32", "-o", object, "../compute-engine/testdata/serial-boot.S")
+	run("objcopy", "-O", "binary", "-j", ".text", object, sector)
+	bootSector, err := os.ReadFile(sector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := storage.OpenVMVolumeDevice(ctx, vm.ID, volume.Ref, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ioErr := dev.WriteAt(bootSector, 0)
+	if err := errors.Join(ioErr, dev.Sync(), dev.Close()); err != nil {
+		t.Fatal(err)
+	}
+	definition := filepath.Join(definitions, vm.ID+".json")
+	if _, err := os.Lstat(definition); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the fixture definition already exists: %v", err)
+	}
+	unit := "bbhyper-vm@" + vm.ID + ".service"
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "stop", unit).Run()
+		_ = exec.Command("systemctl", "clean", "--what=state", unit).Run()
+		_ = os.Remove(definition)
+	})
+	writeQuorumFixture(t, definition, quorumFixtureJSON(t, map[string]any{
+		"version": 3, "id": vm.ID, "name": "Fenced ZFS takeover", "vcpus": 1,
+		"memoryMiB": 128, "diskGiB": 1, "zfsVolume": volume.Ref, "ownership": previous,
+	}))
+	revision := func() string {
+		t.Helper()
+		return strings.TrimSpace(string(run(compute, "definition-revision", vm.ID)))
+	}
+	before := revision()
+	handoff := Handoff{ID: fixtureID(76), Previous: previous, Destination: destination}
+	args := []string{"vm-ownership-activate", "--vm", vm.ID, "--cluster", vm.ClusterID, "--handoff", handoff.ID, "--previous-revision"}
+	reject := func(want string, rev string) {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, compute, append(args, rev)...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), want) || revision() != before {
+			t.Fatalf("expected %q and an unchanged definition: %v\n%s", want, err, out)
+		}
+		if pid := strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", unit))); pid != "0" {
+			t.Fatalf("the rejected activation started the VM: PID %s", pid)
+		}
+	}
+	reject(ErrFencingUnconfirmed.Error(), before)
+	activateArgs := append(args, before)
+	var claim Claim
+	if ha {
+		handoff.HAApproval = fixtureID(77)
+		client, err := newQuorumClient(configuration)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		sourceLease, posts := prepareNativeHARecovery(t, ctx, store, client, nodeCert, handoff, before, volume.Ref)
+		activateArgs = []string{"cluster-ha", "recover", "--cluster", vm.ClusterID, "--vm", vm.ID,
+			"--approval", handoff.HAApproval, "--handoff", handoff.ID, "--confirm-power-off"}
+		out, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), ErrHAHandoffBlocked.Error()) || posts.Load() != 0 || revision() != before {
+			t.Fatalf("healthy source reached HA fencing or changed the definition: %v\n%s", err, out)
+		}
+		if _, err := client.Revoke(ctx, sourceLease); err != nil {
+			t.Fatal(err)
+		}
+		run("zfs", "set", "readonly=on", volume.Dataset)
+		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "requires the original verified writable OpenZFS volume") ||
+			posts.Load() != 1 || revision() != before {
+			t.Fatalf("HA accepted a read-only volume or skipped confirmed fencing: %v\n%s", err, out)
+		}
+		current, err := store.Observe(ctx, vm)
+		if err != nil || !current.completed(handoff) {
+			t.Fatalf("the fenced recovery was not retained: %+v, %v", current, err)
+		}
+		claim = current.Claim
+		reject("does not match the recorded source revision", strings.Repeat("0", 64))
+		run("zfs", "set", "readonly=off", volume.Dataset)
+		t.Cleanup(func() {
+			if posts.Load() != 1 {
+				t.Errorf("retry sent another physical fencing request: %d", posts.Load())
+			}
+		})
+	} else {
+		_, err = store.Transfer(ctx, handoff, testFencer(func(context.Context, Handoff) (FenceProof, error) {
+			return FenceProof{}, errors.New("fixture source still active")
+		}))
+		if !errors.Is(err, ErrFencingUnconfirmed) {
+			t.Fatalf("expected pending fencing: %v", err)
+		}
+		reject(ErrOwnershipInHandoff.Error(), before)
+		claim, err = store.Transfer(ctx, handoff, testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
+			return FenceProof{Handoff: move, Evidence: "fixture confirmed the former writer was isolated"}, nil
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reject("does not match the recorded source revision", strings.Repeat("0", 64))
+		run("zfs", "set", "readonly=on", volume.Dataset)
+		reject("requires the original verified writable OpenZFS volume", before)
+		run("zfs", "set", "readonly=off", volume.Dataset)
+	}
+	activate := func() {
+		t.Helper()
+		var result struct {
+			HandoffID string
+			Ownership Claim
+			Revision  string
+			State     string
+		}
+		if err := json.Unmarshal(run(compute, activateArgs...), &result); err != nil ||
+			result.HandoffID != handoff.ID || result.Ownership != claim || result.State != "running" || result.Revision != revision() {
+			t.Fatalf("unexpected failover result %+v: %v", result, err)
+		}
+	}
+	activate()
+	pid := string(run("systemctl", "show", "-p", "MainPID", "--value", unit))
+	activate()
+	if replay := string(run("systemctl", "show", "-p", "MainPID", "--value", unit)); pid == "0\n" || pid != replay {
+		t.Fatalf("retry restarted or failed to start the VM: %s -> %s", pid, replay)
+	}
+	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vm.ID+"/serial.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serial.Close()
+	if err := serial.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(io.LimitReader(serial, 8192))
+	for {
+		frame, err := reader.ReadString('!')
+		if err != nil {
+			t.Fatalf("the original disk did not boot: %v", err)
+		}
+		if frame == "BBH!" {
+			break
+		}
+	}
+	if err := AuthorizeNodeClaim(ctx, ownership, source, previous); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("the source claim regained write access: %v", err)
+	}
+}
+
+func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *OwnershipStore, admin *clientv3.Client,
+	cert tls.Certificate, move Handoff, revision string, volume storage.VMVolumeRef,
+) (clientv3.LeaseID, *atomic.Int64) {
+	t.Helper()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	enableMembershipAuthorization(t, admin)
+	const role = "ha-fixture-writer"
+	_, err := admin.RoleAdd(ctx, role)
+	check(err)
+	vm := move.Previous.VM
+	for _, root := range []string{haProtectionPrefix, hostPresencePrefix} {
+		key := root + vm.ClusterID + "/"
+		_, err = admin.RoleGrantPermission(ctx, role, key, clientv3.GetPrefixRangeEnd(key), clientv3.PermissionType(clientv3.PermRead))
+		check(err)
+	}
+	_, err = admin.RoleGrantPermission(ctx, role, vm.key(), "", clientv3.PermissionType(clientv3.PermReadWrite))
+	check(err)
+	_, err = admin.UserGrantRole(ctx, move.Destination.NodeID, role)
+	check(err)
+	private, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	check(err)
+	defer clear(private)
+	writeQuorumFixture(t, filepath.Join(hostQuorumObserverDir, "client-key.pem"),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}))
+	writeQuorumFixture(t, filepath.Join(hostQuorumObserverDir, "client.pem"),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}))
+
+	publish := func(node NodeBoot) clientv3.LeaseID {
+		t.Helper()
+		lease, err := admin.Grant(ctx, 90)
+		check(err)
+		_, err = admin.Put(ctx, hostPresenceKey(vm.ClusterID, node.NodeID),
+			string(quorumFixtureJSON(t, node)), clientv3.WithLease(lease.ID))
+		check(err)
+		return lease.ID
+	}
+	source := publish(move.Previous.Owner)
+	publish(move.Destination)
+	_, err = store.changeHAProtection(ctx, HAProtectionChange{
+		VM: vm, OperationID: move.HAApproval,
+		Plan: &HAPlan{Source: move.Previous, DefinitionRevision: revision, Volume: volume,
+			DiskBytes: 1 << 30, Destinations: []string{move.Destination.NodeID}},
+	})
+	check(err)
+
+	const system = "/redfish/v1/Systems/Fixture"
+	const action = system + "/Actions/ComputerSystem.Reset"
+	id := fixtureID(78)
+	posts := new(atomic.Int64)
+	bmc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == system:
+			status := "On"
+			if posts.Load() != 0 {
+				status = "Off"
+			}
+			_ = json.NewEncoder(w).Encode(redfishSystem{Path: system, UUID: id, SystemType: "Physical",
+				PowerState: status, PowerRestorePolicy: "AlwaysOff", Actions: map[string]redfishResetAction{
+					"#ComputerSystem.Reset": {Target: action, ResetValues: []string{"ForceOff"}},
+				}})
+		case r.Method == http.MethodPost && r.URL.Path == action:
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["ResetType"] != "ForceOff" {
+				t.Error("unexpected physical reset", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			posts.Add(1)
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(bmc.Close)
+	const fencing = "/etc/bbhyper/fencing"
+	if _, err := os.Lstat(fencing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the HA fixture requires an unused directory %s: %v", fencing, err)
+	}
+	check(os.Mkdir(fencing, 0700))
+	t.Cleanup(func() { _ = os.RemoveAll(fencing) })
+	node := filepath.Join(fencing, move.Previous.Owner.NodeID)
+	writeQuorumFixture(t, node+".json", quorumFixtureJSON(t, redfishTarget{
+		ClusterID: vm.ClusterID, Origin: bmc.URL, SystemPath: system, SystemUUID: id, Username: "fixture",
+	}))
+	writeQuorumFixture(t, node+"-ca.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: bmc.Certificate().Raw}))
+	writeQuorumFixture(t, node+"-password", []byte("disposable fixture password"))
+	return source, posts
+}

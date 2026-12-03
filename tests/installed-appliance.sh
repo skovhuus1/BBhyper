@@ -24,6 +24,7 @@ finish() {
     fi
 }
 trap finish EXIT
+trap 'printf "Installed appliance check failed at line %d (exit %d).\n" "$LINENO" "$?" >&2' ERR
 graphical_failure=0
 credentials=/var/lib/bbhyper/credentials
 origin=https://127.0.0.1
@@ -63,6 +64,15 @@ if [[ -f $menu_probe/version ]]; then
     exit 0
 fi
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
+/usr/bin/etcd --version
+test "$(systemctl is-enabled etcd.service || true)" = masked
+test "$(systemctl is-enabled bbh-quorum.service || true)" = disabled
+if systemctl is-active --quiet etcd.service || systemctl is-active --quiet bbh-quorum.service; then
+    echo 'An unconfigured appliance started an etcd service.' >&2
+    exit 1
+fi
+test ! -e /etc/bbhyper/quorum/member.json
+echo BBHYPER_QUORUM_RUNTIME_AVAILABLE
 restart_probe=/var/lib/bbhyper/bbh-ci-host-restart
 if [[ -f $restart_probe/operation ]]; then
     boot=$(< /proc/sys/kernel/random/boot_id)
@@ -270,8 +280,17 @@ grep -q '"kind":"host"' "$temp/inventory"
 
 host=$(sed -n 's/^{"hosts":\[{"id":"\([0-9a-f-]*\)".*/\1/p' "$temp/inventory")
 test "${#host}" -eq 36
+quorum_url="$origin/api/v1/hosts/$host/quorum"
+request -b "$cookiejar" "$quorum_url" > "$temp/quorum"
+grep -q '"state":"unconfigured"' "$temp/quorum"
+test "$(request --no-fail -o /dev/null -w '%{http_code}' "$quorum_url")" = 401
+echo BBHYPER_QUORUM_STATUS_API_OK
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
+test "$(request --no-fail -o "$temp/quorum-provision" -w '%{http_code}' -b "$cookiejar" \
+    -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{}' \
+    "$origin/api/v1/jobs/$host/provision-quorum-member")" = 400
+grep -q '"code":"quorum_provision_invalid"' "$temp/quorum-provision"
 if [[ $(< /etc/bbhyper/version) == *-dev.* ]]; then
     test -s /etc/bbhyper/update-keys/bbh-development-ed25519.pem
     request -b "$cookiejar" "$origin/api/v1/updates" > "$temp/update-readiness"

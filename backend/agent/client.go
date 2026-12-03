@@ -184,6 +184,10 @@ func (c *Client) operationRequest(ctx context.Context, agentID, path string, inp
 	if err != nil {
 		return nil, err
 	}
+	return c.operationRequestBytes(ctx, agentID, path, body)
+}
+
+func (c *Client) operationRequestBytes(ctx context.Context, agentID, path string, body []byte) (*http.Request, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, c.endpoint+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err

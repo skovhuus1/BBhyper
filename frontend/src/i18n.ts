@@ -1,7 +1,15 @@
-import { RequestError } from "./api";
+import { RequestError, type QuorumMembershipAction } from "./api";
 
 export type Language = "da" | "en";
 export type Translate = (da: string, en: string) => string;
+
+export function quorumMembershipLabel(action: QuorumMembershipAction, t: Translate) {
+  switch (action) {
+    case "add-learner": return t("Tilføj medlem uden stemmeret", "Add learner");
+    case "promote-learner": return t("Giv stemmeret", "Promote to voter");
+    case "remove": return t("Fjern medlem", "Remove member");
+  }
+}
 
 export function errorText(error: unknown, t: Translate) {
   const code = error instanceof RequestError ? error.code : "";
@@ -15,6 +23,28 @@ export function errorText(error: unknown, t: Translate) {
     case "host_identity": return t("Forbindelsen svarede med en anden værtsidentitet.", "The connection returned a different host identity.");
     case "host_protocol": return t("Værtsagentens inventar kunne ikke læses. Kontrollér agentens version.", "The host agent returned an unsupported inventory. Check the agent version.");
     case "host_timeout": return t("Værtsagenten svarede ikke inden tidsgrænsen.", "The host agent did not respond before the deadline.");
+    case "quorum_status_unsupported": return t("Værtsagenten understøtter endnu ikke quorumstatus.", "This host agent does not support quorum status yet.");
+    case "quorum_host_unavailable": return t("Værtsagentens quorumstatus kunne ikke hentes.", "The host agent could not provide its quorum status.");
+    case "invalid_quorum_membership": return t("Kontrollér klynge, medlemsoplysninger og bekræftelse.", "Check the cluster, member details and confirmation.");
+    case "quorum_membership_busy": return t("Klyngen har allerede en åben medlemsopgave. Se Opgaver.", "The cluster already has an outstanding membership job. Open Jobs.");
+    case "quorum_membership_conflict": return t("Ændringen passer ikke med quorumets aktuelle medlemskab eller opgave-id.", "The change conflicts with the current membership or job ID.");
+    case "quorum_membership_disabled": return t("Værten er ikke klargjort til medlemsændringer for dette quorum.", "The host is not configured to manage this quorum.");
+    case "quorum_membership_denied": return t("Quorumet afviste administrationsforbindelsen.", "Quorum rejected the administrative connection.");
+    case "quorum_membership_unconfirmed": return t("Quorumet har endnu ikke bekræftet resultatet.", "Quorum has yet to confirm the result.");
+    case "quorum_membership_unsafe": return t("Behold mindst tre stemmeberettigede medlemmer.", "Keep at least three voting members.");
+    case "quorum_member_not_ready": return t("Medlemmet har endnu ikke indhentet lederen.", "The learner has yet to catch up with the leader.");
+    case "quorum_membership_learner_limit": return t("Quorumet kan ikke optage flere medlemmer uden stemmeret lige nu.", "Quorum cannot accept another learner right now.");
+    case "quorum_membership_unhealthy": return t("Quorumet afviste ændringen, fordi klyngen ikke er klar.", "Quorum rejected the change because the cluster is not ready.");
+    case "quorum_membership_resume": return t("Opgaven er ikke klar til genoptagelse.", "The job is not ready to resume.");
+    case "quorum_provision_invalid": return t("Certifikatfilen matcher ikke værten eller det reserverede medlem.", "The certificate bundle does not match the host or reserved member.");
+    case "quorum_certificate_invalid": return t("Angiv en gyldig HTTPS-klientadresse med port til den valgte vært.", "Specify a valid HTTPS client URL with a port for the selected host.");
+    case "quorum_certificate_agent": return t("Opdatér værtsagenten for at danne certifikatanmodninger.", "Update the host agent to generate certificate requests.");
+    case "quorum_certificate_unavailable": return t("Værten har ikke bekræftet certifikatanmodningerne. Kontrollér forbindelsen og prøv igen.", "The host did not confirm the certificate requests. Check the connection and try again.");
+    case "quorum_provision_reservation": return t("Den afsluttede medlemsreservation kunne ikke findes.", "The completed membership reservation could not be found.");
+    case "quorum_provision_conflict": return t("Dette opgave-id er allerede brugt med en anden quorumfil eller vært.", "This job ID already belongs to a different quorum file or host.");
+    case "quorum_provision_unconfirmed": return t("Værten har endnu ikke bekræftet, at medlemmet er klar.", "The host has yet to confirm that the member is ready.");
+    case "quorum_provision_agent": return t("Opdatér værtsagenten for at klargøre quorum-medlemmet fra panelet.", "Update the host agent to provision the quorum member from the panel.");
+    case "quorum_provision_runtime": return t("Værten mangler quorumprogrammet. Installér den signerede offlinepakke, og opret opgaven igen.", "The host is missing the quorum runtime. Install the signed offline package and queue the job again.");
     case "node_target": return t("Kontrollér nodens adresse og SSH-port.", "Check the node address and SSH port.");
     case "node_fingerprint_confirmation": return t("Bekræft SSH-fingeraftrykket før indtastning af adgangsoplysninger.", "Confirm the SSH host key before providing credentials.");
     case "node_fingerprint": return t("SSH-fingeraftrykket er ændret. Hent det igen, og kontrollér det på serveren.", "The SSH host key changed. Retrieve it again and verify it on the server.");
@@ -121,6 +151,7 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_vm_storage_move": return t("Vælg en anden OpenZFS-pulje, og kontrollér VM’ens revision.", "Select another OpenZFS pool and check the VM revision.");
     case "vm_storage_balance_changed": return t("Betingelserne for automatisk flytning ændrede sig, før flytningen begyndte.", "The conditions for automatic balancing changed before the move began.");
     case "vm_storage_move_active": return t("Stop VM’en før diskflytning.", "Stop the VM before moving its disk.");
+    case "vm_ownership_unconfirmed": return t("Klyngen kunne ikke bekræfte, at denne vært må betjene VM’en.", "The cluster could not confirm that this host can operate the VM.");
     case "vm_storage_live_inactive": return t("Start VM’en før liveflytning af systemdisken.", "Start the VM before moving its system disk live.");
     case "vm_storage_live_cancel_committed": return t("Værten var begyndt at skifte systemdisk, da annulleringen kom frem.", "The host had started switching the system disk when cancellation arrived.");
     case "vm_storage_live_cancel_unavailable": return t("Liveflytningen kan ikke længere annulleres.", "The live move can no longer be canceled.");

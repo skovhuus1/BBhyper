@@ -67,7 +67,8 @@ func (status StorageMoveStatus) Valid(spec StorageMoveSpec) bool {
 		if status.ErrorCode == "vm_storage_move_source_in_use" || status.ErrorCode == "vm_storage_move_release_unconfirmed" {
 			return status.matchesMove(spec) && !status.Move.SourceReleased
 		}
-		return empty && (status.ErrorCode == "vm_disk_capacity" || status.ErrorCode == "vm_storage_policy_mismatch" || status.ErrorCode == "vm_storage_move_unknown")
+		return empty && (status.ErrorCode == "vm_disk_capacity" || status.ErrorCode == "vm_storage_policy_mismatch" ||
+			status.ErrorCode == "vm_storage_move_unknown" || status.ErrorCode == "vm_ownership_unconfirmed")
 	case "failed":
 		return empty && ValidStorageMoveError(status.ErrorCode)
 	default:

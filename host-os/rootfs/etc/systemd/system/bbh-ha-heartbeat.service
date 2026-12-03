@@ -1,0 +1,34 @@
+[Unit]
+Description=BBHyper HA host heartbeat
+Wants=network-online.target
+After=network-online.target bbh-agent.service bbh-quorum.service
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=/etc/bbhyper/ownership/quorum.json
+ConditionPathExists=/etc/bbhyper-agent/agent-id
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=agent-id:/etc/bbhyper-agent/agent-id
+LoadCredential=quorum.json:/etc/bbhyper/ownership/quorum.json
+LoadCredential=ca.pem:/etc/bbhyper/ownership/ca.pem
+LoadCredential=client.pem:/etc/bbhyper/ownership/client.pem
+LoadCredential=client-key.pem:/etc/bbhyper/ownership/client-key.pem
+ExecStart=/usr/lib/bbhyper/bbhyper-compute run-ha-heartbeat
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

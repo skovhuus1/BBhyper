@@ -56,6 +56,7 @@ find config/includes.chroot -type f -exec chmod 0644 {} +
 chmod 0755 config/includes.chroot/usr/lib/bbhyper/bbhyper config/includes.chroot/usr/lib/bbhyper/bbhyper-*
 install -m 0755 "$root/host-os/prepare.hook.chroot" config/hooks/normal/0900-bbhyper.hook.chroot
 install -Dm0644 "$root/host-os/packages.list.chroot" config/package-lists/bbhyper.list.chroot
+install -Dm0644 "$root/host-os/quorum.packages.list.chroot" config/package-lists/bbhyper-quorum.list.chroot
 install -Dm0644 "$root/installer/preseed.cfg" config/includes.installer/preseed.cfg
 install -Dm0644 "$root/installer/storage.templates" config/includes.installer/usr/share/bbhyper-installer/storage.templates
 install -Dm0755 "$root/installer/storage-preflight.sh" config/includes.installer/usr/lib/partman/init.d/15bbh_storage_preflight

@@ -271,8 +271,13 @@ func waitForOwnershipQuorum(t *testing.T, store *OwnershipStore, vm VM, pending 
 }
 
 func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string, OwnershipConnection) {
+	store, members, relays, authority, config, _ := newOwnershipTestClusterWithObserver(t, binary)
+	return store, members, relays, authority, config
+}
+
+func newOwnershipTestClusterWithObserver(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string, OwnershipConnection, tls.Certificate) {
 	t.Helper()
-	trust, certificate, tlsOptions, ca, _ := ownershipTestCertificates(t)
+	trust, certificate, tlsOptions, ca, observer := ownershipTestCertificates(t)
 	var names, peers, clients, advertised, membership []string
 	var relays []*testPeerRelay
 	var reservations [][2]net.Listener
@@ -356,7 +361,7 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 		authority = writeHostOwnershipFixture(t, config, ca)
 	}
 	config.Endpoints = clients
-	return store, members, relays, authority, config
+	return store, members, relays, authority, config, observer
 }
 
 func writeHostOwnershipFixture(t *testing.T, config OwnershipConnection, ca []byte) string {

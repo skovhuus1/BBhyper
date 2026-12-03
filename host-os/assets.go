@@ -16,3 +16,8 @@ var VMTransfer embed.FS
 //
 //go:embed rootfs/etc/systemd/system/bbh-quorum.service
 var QuorumService []byte
+
+// HostHeartbeatService is installed on demand on upgraded hosts.
+//
+//go:embed rootfs/etc/systemd/system/bbh-ha-heartbeat.service
+var HostHeartbeatService []byte

@@ -39,6 +39,8 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-copy-remote@.service" \
     "$stage/etc/systemd/system/bbh-quorum.service" \
     "$stage/etc/systemd/system/bbh-ha-heartbeat.service" \
+    "$stage/etc/systemd/system/bbh-ha-activation.service" \
+    "$stage/etc/systemd/system/bbh-ha-activation.timer" \
     "$stage/etc/tmpfiles.d/bbhyper-disk-import.conf"
 rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"
 # The installer, local menu and OpenSSH setup depend on packages delivered by the full ISO.

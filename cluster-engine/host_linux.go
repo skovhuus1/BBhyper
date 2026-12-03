@@ -43,35 +43,61 @@ func AuthorizeNodeClaim(ctx context.Context, directory string, node NodeBoot, cl
 }
 
 // ReadCompletedHostHandoff reads the proof and claim together from quorum.
-// Only the boot that received the transfer can activate that operation.
 func ReadCompletedHostHandoff(ctx context.Context, directory string, vm VM, node NodeBoot, id string) (Handoff, Claim, error) {
+	current, err := ReadHostHandoffState(ctx, directory, vm, node, id)
+	if err != nil {
+		return Handoff{}, Claim{}, err
+	}
+	return current.Fenced.Handoff, current.Claim, nil
+}
+
+// ReadHostHandoffState includes activation state. Only the boot that received
+// the transfer can use the completed handoff.
+func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node NodeBoot, id string) (Ownership, error) {
 	if !vm.valid() || !node.valid() || !uuidPattern.MatchString(id) {
-		return Handoff{}, Claim{}, ErrOwnershipConflict
+		return Ownership{}, ErrOwnershipConflict
 	}
 	config, err := readHostOwnership(directory, vm.ClusterID)
 	if err != nil {
-		return Handoff{}, Claim{}, err
+		return Ownership{}, err
 	}
 	store, closeStore, err := OpenOwnershipStore(ctx, config)
 	if err != nil {
-		return Handoff{}, Claim{}, err
+		return Ownership{}, err
 	}
 	defer closeStore()
 	current, err := store.Observe(ctx, vm)
 	if err != nil {
-		return Handoff{}, Claim{}, err
+		return Ownership{}, err
 	}
 	if current.Pending != nil {
-		return Handoff{}, Claim{}, ErrOwnershipInHandoff
+		return Ownership{}, ErrOwnershipInHandoff
 	}
 	if current.Fenced == nil {
-		return Handoff{}, Claim{}, ErrFencingUnconfirmed
+		return Ownership{}, ErrFencingUnconfirmed
 	}
 	move := current.Fenced.Handoff
 	if move.ID != id || move.Destination != node || !current.completed(move) {
-		return Handoff{}, Claim{}, ErrOwnershipConflict
+		return Ownership{}, ErrOwnershipConflict
 	}
-	return move, current.Claim, nil
+	return current, nil
+}
+
+// ConfirmHostHAStart commits the observed start for this exact fenced claim.
+func ConfirmHostHAStart(ctx context.Context, directory string, move Handoff) error {
+	if os.Geteuid() != 0 || !move.valid() || move.HAApproval == "" {
+		return ErrOwnershipConflict
+	}
+	config, err := readHostOwnership(directory, move.Previous.VM.ClusterID)
+	if err != nil {
+		return err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	return store.confirmHAStart(ctx, move)
 }
 
 func readHostOwnership(directory, clusterID string) (OwnershipConnection, error) {

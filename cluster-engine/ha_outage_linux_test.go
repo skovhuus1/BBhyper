@@ -100,8 +100,9 @@ func TestNativeHAOutages(t *testing.T) {
 	if outage.QuorumRevision <= healthy.QuorumRevision {
 		t.Fatal("the outage did not come from a newer quorum revision")
 	}
-	if old, pending, err := reader.observeHAOutage(ctx, policy, healthy.QuorumRevision); old != nil || pending != nil || err != nil {
-		t.Fatalf("a historical snapshot mixed in a later lease expiry: %+v, %v", old, err)
+	historical := HAOutageSnapshot{QuorumRevision: healthy.QuorumRevision}
+	if err := reader.collectHAState(ctx, policy, &historical); err != nil || len(historical.Outages) != 0 || len(historical.PendingHandoffs) != 0 {
+		t.Fatalf("a historical snapshot mixed in a later lease expiry: %+v, %v", historical, err)
 	}
 	publish(preferred, destinationLease.ID)
 	expect(preferred, fallback)

@@ -724,7 +724,7 @@ Kør kommandoen som root på en tilsluttet vært. Værtens læseidentitet i quor
 bbhyper-compute cluster-ha outages "$CLUSTER_UUID"
 ```
 
-Resultatet viser quorumrevisionen og de godkendte VM’er, hvor kilden manglede en heartbeat, ejeren svarede til politikken, og der var ingen igangværende overdragelse. En kilde med en aktiv heartbeat efter genstart bliver udeladt. Hvert udfald viser godkendte destinationer med en aktiv heartbeat i godkendelsens rækkefølge. Listen kan være tom, hvis alle destinationer er utilgængelige. Feltet `pendingHandoffs` viser eksisterende HA-reservationer med handoff-id, den reserverede vært, kildens heartbeat-status og destinationens aktuelle boot-id, hvis den har en aktiv lease. Utilgængeligt quorum giver en fejl. En overtagelse kræver særskilt bekræftelse af fencing, diskadgang, destinationens egnethed og skriveejerskab.
+Resultatet viser quorumrevisionen og de godkendte VM’er, hvor kilden manglede en heartbeat, ejeren svarede til politikken, og der var ingen igangværende overdragelse. En kilde med en aktiv heartbeat efter genstart bliver udeladt. Hvert udfald viser godkendte destinationer med en aktiv heartbeat i godkendelsens rækkefølge. Listen kan være tom, hvis alle destinationer er utilgængelige. Feltet `pendingHandoffs` viser eksisterende HA-reservationer med handoff-id, den reserverede vært, kildens heartbeat-status og destinationens aktuelle boot-id, hvis den har en aktiv lease. Feltet `pendingActivations` viser tildelt skriveejerskab, hvor quorum endnu mangler bekræftelse på VM-opstarten. Utilgængeligt quorum giver en fejl. En overtagelse kræver særskilt bekræftelse af fencing, diskadgang, destinationens egnethed og skriveejerskab.
 
 ## Overtag en HA-beskyttet VM
 
@@ -738,6 +738,8 @@ bbhyper-compute cluster-ha recover --cluster "$CLUSTER_UUID" --vm "$VM_UUID" \
 Brug politikkens `operationId` som `--approval` og et vedvarende, særskilt id til `--handoff`. Quorum kontrollerer den aktive politik, fravær af heartbeat fra kilden og en aktiv lease for destinationens aktuelle boot. Hvis en af betingelserne ændres, stopper operationen ved den gældende ejerskabspost. Så længe kildeværten stadig står som diskejer i quorum, kan samme destinationsvært genoptage reservationen med de samme parametre efter en genstart. Quorum kontrollerer den nye boot-lease og kræver en ny bekræftelse fra Redfish. Efter ejerskiftet kan kvitteringen kun bruges fra den boot, der modtog ejerskabet.
 
 Destinationen kontrollerer volumenets identitet, størrelse og skrivebeskyttelse før fencing. Efter bekræftet isolering og ejerskifte forsøger den at åbne det oprindelige OpenZFS-volumen til skrivning. Hvis adgangen ændres under overtagelsen, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
+
+Aktivér automatiske genforsøg på destinationsværten med `bbhyper-compute cluster-ha enable-activation`. Timeren bruger værtens quorumidentitet og læser de aktive politikker, hvor værten er godkendt som destination. Den kan genoptage VM-opstart fra samme boot efter bekræftet ejerskifte. Kør `bbhyper-compute cluster-ha resume-activations` for at gennemføre et check med det samme. Når QEMU har meldt VM’en kørende, gemmer quorum startbekræftelsen. Senere genforsøg respekterer en bevidst nedlukning.
 
 
 ## Lokal VM-backup og gendannelse

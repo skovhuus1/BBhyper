@@ -58,9 +58,10 @@ type FenceProof struct {
 }
 
 type Ownership struct {
-	Claim   Claim       `json:"claim"`
-	Pending *Handoff    `json:"pending,omitempty"`
-	Fenced  *FenceProof `json:"fenced,omitempty"`
+	Claim            Claim       `json:"claim"`
+	Pending          *Handoff    `json:"pending,omitempty"`
+	Fenced           *FenceProof `json:"fenced,omitempty"`
+	HAStartConfirmed bool        `json:"haStartConfirmed,omitempty"`
 }
 
 type Fencer interface {
@@ -284,6 +285,9 @@ func (entry Ownership) valid(vm VM) bool {
 		return false
 	}
 	if entry.Fenced != nil && (!entry.Fenced.valid() || entry.Fenced.Handoff.nextClaim() != entry.Claim) {
+		return false
+	}
+	if entry.HAStartConfirmed && (entry.Fenced == nil || entry.Fenced.Handoff.HAApproval == "") {
 		return false
 	}
 	return entry.Pending == nil || (entry.Pending.valid() && entry.Pending.Previous == entry.Claim &&

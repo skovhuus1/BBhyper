@@ -29,7 +29,7 @@ func ReadHostHAProtection(ctx context.Context, vm VM) (HAProtection, error) {
 	if !vm.valid() {
 		return HAProtection{}, ErrHAProtectionInvalid
 	}
-	store, client, err := openHAObserver(ctx, vm.ClusterID)
+	store, client, _, err := openHAObserver(ctx, vm.ClusterID)
 	if err != nil {
 		return HAProtection{}, err
 	}
@@ -39,7 +39,7 @@ func ReadHostHAProtection(ctx context.Context, vm VM) (HAProtection, error) {
 }
 
 func ListHostHAProtection(ctx context.Context, clusterID string) ([]HAProtection, error) {
-	store, client, err := openHAObserver(ctx, clusterID)
+	store, client, _, err := openHAObserver(ctx, clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -48,25 +48,39 @@ func ListHostHAProtection(ctx context.Context, clusterID string) ([]HAProtection
 }
 
 func ObserveHostHAOutages(ctx context.Context, clusterID string) (HAOutageSnapshot, error) {
-	store, client, err := openHAObserver(ctx, clusterID)
+	if !uuidPattern.MatchString(clusterID) {
+		return HAOutageSnapshot{}, ErrHAProtectionInvalid
+	}
+	return observeHostHAOutages(ctx, clusterID, "")
+}
+
+func ObserveLocalHAOutages(ctx context.Context, nodeID string) (HAOutageSnapshot, error) {
+	if !uuidPattern.MatchString(nodeID) {
+		return HAOutageSnapshot{}, ErrHAProtectionInvalid
+	}
+	return observeHostHAOutages(ctx, "", nodeID)
+}
+
+func observeHostHAOutages(ctx context.Context, clusterID, destinationID string) (HAOutageSnapshot, error) {
+	store, client, actualCluster, err := openHAObserver(ctx, clusterID)
 	if err != nil {
 		return HAOutageSnapshot{}, err
 	}
 	defer client.Close()
-	return store.observeHAOutages(ctx, clusterID)
+	return store.observeHADestination(ctx, actualCluster, destinationID)
 }
 
-func openHAObserver(ctx context.Context, clusterID string) (*OwnershipStore, *clientv3.Client, error) {
-	if os.Geteuid() != 0 || !uuidPattern.MatchString(clusterID) {
-		return nil, nil, ErrHAProtectionInvalid
+func openHAObserver(ctx context.Context, clusterID string) (*OwnershipStore, *clientv3.Client, string, error) {
+	if os.Geteuid() != 0 || (clusterID != "" && !uuidPattern.MatchString(clusterID)) {
+		return nil, nil, "", ErrHAProtectionInvalid
 	}
-	config, err := readHostOwnership(hostQuorumObserverDir, clusterID)
+	actualCluster, config, err := loadHostOwnership(hostQuorumObserverDir, clusterID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	client, err := openAuthorizedQuorum(ctx, config, false)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
-	return newOwnershipStore(client.KV, config.ClusterID), client, nil
+	return newOwnershipStore(client.KV, config.ClusterID), client, actualCluster, nil
 }

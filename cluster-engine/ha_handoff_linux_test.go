@@ -187,10 +187,28 @@ func TestNativeHAFencingGate(t *testing.T) {
 	if _, err := store.Transfer(ctx, winner, fencer); !errors.Is(err, ErrOwnershipConflict) || called != 0 {
 		t.Fatalf("the old destination still reached fencing: %v, calls=%d", err, called)
 	}
+	if err := store.confirmHAStart(ctx, restarted); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("quorum recorded a guest start before confirmed fencing: %v", err)
+	}
 	claim, err := store.Transfer(ctx, restarted, fencer)
 	check(err)
 	if claim != restarted.nextClaim() || called != 1 {
 		t.Fatalf("unexpected completed handoff: %+v, calls=%d", claim, called)
+	}
+	snapshot, err := store.observeHAOutages(ctx, vm.ClusterID)
+	check(err)
+	if len(snapshot.Outages) != 0 || len(snapshot.PendingHandoffs) != 0 || len(snapshot.PendingActivations) != 1 ||
+		snapshot.PendingActivations[0] != (HAPendingActivation{Handoff: restarted, DefinitionRevision: plan.DefinitionRevision, DestinationPresent: true}) {
+		t.Fatalf("the fenced VM awaiting startup was not available to the worker: %+v", snapshot)
+	}
+	unrelated, err := store.observeHADestination(ctx, vm.ClusterID, fixtureID(158))
+	check(err)
+	if len(unrelated.PendingActivations) != 0 {
+		t.Fatalf("the worker received an activation from outside its destination scope: %+v", unrelated)
+	}
+	disable := HAProtectionChange{VM: vm, OperationID: fixtureID(157), ExpectedGeneration: policy.Generation}
+	if _, err := store.changeHAProtection(ctx, disable); !errors.Is(err, ErrOwnershipInHandoff) {
+		t.Fatalf("the HA approval was removed before activation: %v", err)
 	}
 	newBoot := restarted
 	newBoot.Destination.BootID = fixtureID(156)
@@ -203,11 +221,31 @@ func TestNativeHAFencingGate(t *testing.T) {
 	if replay != claim || called != 1 {
 		t.Fatalf("a completed replay performed another fence: %+v, calls=%d", replay, called)
 	}
-	snapshot, err := store.observeHAOutages(ctx, vm.ClusterID)
+	snapshot, err = store.observeHAOutages(ctx, vm.ClusterID)
 	check(err)
-	if len(snapshot.Outages) != 0 || len(snapshot.PendingHandoffs) != 0 {
-		t.Fatalf("an assigned write owner remained a pending handoff: %+v", snapshot)
+	if len(snapshot.PendingActivations) != 1 || snapshot.PendingActivations[0].DestinationPresent {
+		t.Fatalf("the observed new boot was offered another boot's VM activation: %+v", snapshot)
 	}
+	if err := store.confirmHAStart(ctx, newBoot); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("the new boot completed another boot's activation: %v", err)
+	}
+	publish(restarted.Destination)
+	check(store.confirmHAStart(ctx, restarted))
+	confirmed, firstRevision, err := store.read(ctx, vm)
+	check(err)
+	check(store.confirmHAStart(ctx, restarted))
+	_, repeatRevision, err := store.read(ctx, vm)
+	check(err)
+	if !confirmed.HAStartConfirmed || firstRevision != repeatRevision {
+		t.Fatalf("activation confirmation was lost or replayed: %+v, %d -> %d", confirmed, firstRevision, repeatRevision)
+	}
+	snapshot, err = store.observeHAOutages(ctx, vm.ClusterID)
+	check(err)
+	if len(snapshot.PendingActivations) != 0 {
+		t.Fatalf("a confirmed start remained eligible for restart: %+v", snapshot)
+	}
+	_, err = store.changeHAProtection(ctx, disable)
+	check(err)
 	check(store.Authorize(ctx, claim))
 	if err := store.Authorize(ctx, previous); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the previous owner was admitted after handoff: %v", err)

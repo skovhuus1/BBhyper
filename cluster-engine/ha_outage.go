@@ -11,9 +11,10 @@ import (
 )
 
 type HAOutageSnapshot struct {
-	QuorumRevision  int64              `json:"quorumRevision"`
-	Outages         []HAOutage         `json:"outages"`
-	PendingHandoffs []HAPendingHandoff `json:"pendingHandoffs"`
+	QuorumRevision     int64                 `json:"quorumRevision"`
+	Outages            []HAOutage            `json:"outages"`
+	PendingHandoffs    []HAPendingHandoff    `json:"pendingHandoffs"`
+	PendingActivations []HAPendingActivation `json:"pendingActivations"`
 }
 
 type HAOutage struct {
@@ -27,30 +28,40 @@ type HAPendingHandoff struct {
 	DestinationBoot *NodeBoot `json:"destinationBoot,omitempty"`
 }
 
+type HAPendingActivation struct {
+	Handoff            Handoff `json:"handoff"`
+	DefinitionRevision string  `json:"definitionRevision"`
+	DestinationPresent bool    `json:"destinationPresent"`
+}
+
 // Read policy, ownership and leases at one quorum revision. The observations
 // describe candidates and reservations. They do not authorize a disk writer.
 func (s *OwnershipStore) observeHAOutages(ctx context.Context, clusterID string) (HAOutageSnapshot, error) {
+	return s.observeHADestination(ctx, clusterID, "")
+}
+
+func (s *OwnershipStore) observeHADestination(ctx context.Context, clusterID, destinationID string) (HAOutageSnapshot, error) {
 	policies, revision, err := s.readHAProtectionSnapshot(ctx, clusterID)
 	if err != nil {
 		return HAOutageSnapshot{}, err
 	}
-	snapshot := HAOutageSnapshot{QuorumRevision: revision, Outages: make([]HAOutage, 0), PendingHandoffs: make([]HAPendingHandoff, 0)}
+	snapshot := HAOutageSnapshot{
+		QuorumRevision: revision, Outages: make([]HAOutage, 0),
+		PendingHandoffs: make([]HAPendingHandoff, 0), PendingActivations: make([]HAPendingActivation, 0),
+	}
 	for _, policy := range policies {
-		outage, pending, err := s.observeHAOutage(ctx, policy, revision)
-		if err != nil {
+		if destinationID != "" && !slices.Contains(policy.Plan.Destinations, destinationID) {
+			continue
+		}
+		if err := s.collectHAState(ctx, policy, &snapshot); err != nil {
 			return HAOutageSnapshot{}, err
-		}
-		if outage != nil {
-			snapshot.Outages = append(snapshot.Outages, *outage)
-		}
-		if pending != nil {
-			snapshot.PendingHandoffs = append(snapshot.PendingHandoffs, *pending)
 		}
 	}
 	return snapshot, nil
 }
 
-func (s *OwnershipStore) observeHAOutage(ctx context.Context, policy HAProtection, revision int64) (*HAOutage, *HAPendingHandoff, error) {
+func (s *OwnershipStore) collectHAState(ctx context.Context, policy HAProtection, snapshot *HAOutageSnapshot) error {
+	revision := snapshot.QuorumRevision
 	vm, plan := policy.VM, policy.Plan
 	source := plan.Source.Owner.NodeID
 	hosts := make([]string, 0, len(plan.Destinations)+1)
@@ -66,31 +77,52 @@ func (s *OwnershipStore) observeHAOutage(ctx context.Context, policy HAProtectio
 	defer cancel()
 	result, err := s.kv.Txn(probe).Then(operations...).Commit()
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
 	if result.Header == nil || result.Header.ClusterId != s.clusterID || result.Header.Revision < revision ||
 		!result.Succeeded || len(result.Responses) != len(operations) {
-		return nil, nil, ErrConsensusIdentity
+		return ErrConsensusIdentity
 	}
 	ownership := result.Responses[0].GetResponseRange()
 	if ownership == nil {
-		return nil, nil, ErrConsensusIdentity
+		return ErrConsensusIdentity
 	}
 	current, _, err := decodeOwnership(vm, ownership.Kvs)
 	if errors.Is(err, ErrOwnershipMissing) {
-		return nil, nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	if current.Claim != plan.Source {
-		return nil, nil, nil
+		if current.Pending != nil || current.Fenced == nil || current.HAStartConfirmed {
+			return nil
+		}
+		move := current.Fenced.Handoff
+		destination := move.Destination.NodeID
+		index := slices.Index(hosts, destination)
+		if move.HAApproval != policy.OperationID || move.Previous != plan.Source || index < 1 {
+			return nil
+		}
+		presence := result.Responses[index+1].GetResponseRange()
+		if presence == nil {
+			return ErrConsensusIdentity
+		}
+		boot, lease, err := decodeHostPresence(presence.Kvs, hostPresenceKey(vm.ClusterID, destination), destination)
+		if err != nil {
+			return err
+		}
+		snapshot.PendingActivations = append(snapshot.PendingActivations, HAPendingActivation{
+			Handoff: move, DefinitionRevision: plan.DefinitionRevision,
+			DestinationPresent: lease != clientv3.NoLease && boot == move.Destination,
+		})
+		return nil
 	}
 
 	var pending *HAPendingHandoff
 	if current.Pending != nil {
 		if current.Pending.HAApproval != policy.OperationID || !slices.Contains(plan.Destinations, current.Pending.Destination.NodeID) {
-			return nil, nil, nil
+			return nil
 		}
 		pending = &HAPendingHandoff{Handoff: *current.Pending}
 	}
@@ -98,18 +130,18 @@ func (s *OwnershipStore) observeHAOutage(ctx context.Context, policy HAProtectio
 	for index, id := range hosts {
 		presence := result.Responses[index+1].GetResponseRange()
 		if presence == nil {
-			return nil, nil, ErrConsensusIdentity
+			return ErrConsensusIdentity
 		}
 		boot, lease, err := decodeHostPresence(presence.Kvs, hostPresenceKey(vm.ClusterID, id), id)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 		if lease == clientv3.NoLease {
 			continue
 		}
 		if id == source {
 			if pending == nil {
-				return nil, nil, nil
+				return nil
 			}
 			pending.SourcePresent = true
 		} else if pending == nil {
@@ -119,7 +151,9 @@ func (s *OwnershipStore) observeHAOutage(ctx context.Context, policy HAProtectio
 		}
 	}
 	if pending != nil {
-		return nil, pending, nil
+		snapshot.PendingHandoffs = append(snapshot.PendingHandoffs, *pending)
+	} else {
+		snapshot.Outages = append(snapshot.Outages, outage)
 	}
-	return &outage, nil, nil
+	return nil
 }

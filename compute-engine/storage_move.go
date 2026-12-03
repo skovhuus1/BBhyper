@@ -88,10 +88,12 @@ type StorageMoveReceipt struct {
 	PreviousRevision string              `json:"previousRevision"`
 	Source           storage.VMVolumeRef `json:"source"`
 	Destination      storage.VMVolumeRef `json:"destination"`
+	CheckpointGUID   string              `json:"checkpointGuid"`
 	SourceReleased   bool                `json:"sourceReleased,omitempty"`
 }
 
 func (receipt StorageMoveReceipt) valid(active storage.VMVolumeRef) bool {
 	return ValidID(receipt.OperationID) && ValidMediaDigest(receipt.PreviousRevision) &&
-		receipt.Source.Valid() && receipt.Destination == active && receipt.Source.PoolGUID != active.PoolGUID
+		receipt.Source.Valid() && receipt.Destination == active && receipt.Source.PoolGUID != active.PoolGUID &&
+		storage.ValidZFSGUID(receipt.CheckpointGUID)
 }

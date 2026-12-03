@@ -223,7 +223,7 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 			}
 			return compute.StorageMoveStatus{State: "completed", Move: compute.StorageMoveReceipt{
 				OperationID: moveID, PreviousRevision: revision, Source: storage.VMVolumeRef{PoolGUID: "2", VolumeGUID: "20"},
-				Destination: storage.VMVolumeRef{PoolGUID: "3", VolumeGUID: "30"}, SourceReleased: true,
+				Destination: storage.VMVolumeRef{PoolGUID: "3", VolumeGUID: "30"}, CheckpointGUID: "500", SourceReleased: true,
 			}}, nil
 		}
 		next := func() Detail {

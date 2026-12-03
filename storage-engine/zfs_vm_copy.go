@@ -19,106 +19,112 @@ const vmVolumeCopyOwner = "org.bbhyper:vm-copy"
 
 var ErrVMVolumeCopyVerification = errors.New("the OpenZFS volume copy differs from its source")
 
+type VMVolumeCopy struct {
+	VMVolume
+	CheckpointGUID string
+}
+
 // CopyVMVolume copies an offline VM system disk and its snapshots to an empty
 // destination. The source remains available until the caller switches the VM
 // definition. The caller holds the source disk lock and guards cutover with
 // the VM definition lock.
 func CopyVMVolume(ctx context.Context, vmID, operation string, source VMVolumeRef, destination string,
 	size uint64, requirements VMStorageRequirements,
-) (VMVolume, error) {
+) (VMVolumeCopy, error) {
 	if !operationID.MatchString(operation) || !source.Valid() || source.PoolGUID == destination ||
 		!validVMVolumeSize(size) || !requirements.Valid() {
-		return VMVolume{}, ErrZFSChangeBlocked
+		return VMVolumeCopy{}, ErrZFSChangeBlocked
 	}
 	from, err := findVMVolumeTarget(ctx, source.PoolGUID, vmID)
 	if err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
 	to, err := findVMVolumeTarget(ctx, destination, vmID)
 	if err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
 	original, err := from.read(ctx, source.VolumeGUID)
 	if err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
 	if original.SizeBytes != size || original.ReadOnly {
-		return VMVolume{}, ErrVMVolumeChanged
+		return VMVolumeCopy{}, ErrVMVolumeChanged
 	}
 	if !requirements.allowsPool(destination) {
-		return VMVolume{}, ErrVMStoragePolicyMismatch
+		return VMVolumeCopy{}, ErrVMStoragePolicyMismatch
 	}
 	reserved, err := to.plannedRefreservation(ctx, size)
 	if err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
 	replica, err := to.read(ctx, "")
 	switch {
 	case errors.Is(err, ErrVMVolumeNotFound):
 		snapshots, err := from.copySnapshotBytes(ctx)
 		if err != nil {
-			return VMVolume{}, err
+			return VMVolumeCopy{}, err
 		}
 		if snapshots > math.MaxUint64-reserved {
-			return VMVolume{}, ErrVMVolumeCapacity
+			return VMVolumeCopy{}, ErrVMVolumeCapacity
 		}
 		if err := to.checkCurrentStoragePolicy(ctx, requirements.VMStorageConstraints, reserved+snapshots); err != nil {
-			return VMVolume{}, err
+			return VMVolumeCopy{}, err
 		}
 		if err := from.ensureCopySnapshot(ctx, operation); err != nil {
-			return VMVolume{}, err
+			return VMVolumeCopy{}, err
 		}
 		failed := copyZFSStream(ctx, from.tool, from.copySnapshot(operation), to.name, vmID, operation)
 		replica, err = to.read(ctx, "")
 		if transferErr := errors.Join(failed, err); transferErr != nil {
-			return VMVolume{}, fmt.Errorf("%w: %v", ErrZFSUnconfirmed, transferErr)
+			return VMVolumeCopy{}, fmt.Errorf("%w: %v", ErrZFSUnconfirmed, transferErr)
 		}
 	case err != nil:
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
 	if replica.SizeBytes != size || replica.ReadOnly {
-		return VMVolume{}, ErrVMVolumeChanged
+		return VMVolumeCopy{}, ErrVMVolumeChanged
 	}
 	if owned, err := to.copyProperty(ctx, to.name); err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	} else if owned != operation {
-		return VMVolume{}, ErrVMVolumeChanged
+		return VMVolumeCopy{}, ErrVMVolumeChanged
 	}
 	if owned, err := from.copyProperty(ctx, from.copySnapshot(operation)); err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	} else if owned != operation {
-		return VMVolume{}, ErrVMVolumeChanged
+		return VMVolumeCopy{}, ErrVMVolumeChanged
 	}
 	reservation, err := to.refreservation(ctx)
 	if err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
 	if reservation < reserved {
 		if err := to.checkCurrentStoragePolicy(ctx, requirements.VMStorageConstraints, reserved-reservation); err != nil {
-			return VMVolume{}, err
+			return VMVolumeCopy{}, err
 		}
 		if err := to.setRefreservation(ctx, reserved); err != nil {
-			return VMVolume{}, err
+			return VMVolumeCopy{}, err
 		}
 	}
 	if err := to.checkCurrentStoragePolicy(ctx, requirements.VMStorageConstraints, 0); err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
 	fromSnaps, err := from.copySnapshotGUIDs(ctx)
 	if err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
 	toSnaps, err := to.copySnapshotGUIDs(ctx)
 	if err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
-	if fromSnaps[copySnapshotTag(operation)] == "" || !maps.Equal(fromSnaps, toSnaps) {
-		return VMVolume{}, ErrVMVolumeCopyVerification
+	checkpointGUID := fromSnaps[copySnapshotTag(operation)]
+	if checkpointGUID == "" || !maps.Equal(fromSnaps, toSnaps) {
+		return VMVolumeCopy{}, ErrVMVolumeCopyVerification
 	}
 	if err := verifyVMVolumeCopy(ctx, vmID, source, replica.Ref, size); err != nil {
-		return VMVolume{}, err
+		return VMVolumeCopy{}, err
 	}
-	return replica, nil
+	return VMVolumeCopy{VMVolume: replica, CheckpointGUID: checkpointGUID}, nil
 }
 
 func copySnapshotTag(operation string) string { return "bbhyper-copy-" + operation }

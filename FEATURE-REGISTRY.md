@@ -515,7 +515,7 @@ Administration og overvågning af SAN-forbindelser.
 Automatisk placering og flytning efter politikker og kapacitet.
 
 - Implementering — In development
-- Test — OpenZFS- og QEMU-prøven afprøvede pause, genoptagelse og opstart fra målvolumenet. PostgreSQL-prøven afprøvede valg af pulje og genoptagelse. Frigivelse af kildeplads og afprøvning af webflowet afventer.
+- Test — OpenZFS- og QEMU-prøven afprøvede pause, beskyttet kilde, frigivelse og opstart fra målvolumenet. PostgreSQL og Chrome dækkede puljevalg, pausen og genoptagelse. Versionsbygget afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Flere kompatible puljer med målbar kapacitet og dataflytning
 - Rolle — Storage Administrator

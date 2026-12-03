@@ -72,7 +72,7 @@ func MoveStoppedVMStorage(ctx context.Context, definitions, id string, input Sto
 		after = current
 		after.StorageMove = StorageMoveReceipt{
 			OperationID: input.OperationID, PreviousRevision: input.Revision,
-			Source: current.ZFSVolume, Destination: replica.Ref,
+			Source: current.ZFSVolume, Destination: replica.Ref, CheckpointGUID: replica.CheckpointGUID,
 		}
 		after.ZFSVolume = replica.Ref
 		return CommitEdit(definitions, after)
@@ -121,7 +121,7 @@ func releaseVMStorageSource(ctx context.Context, definitions, id string, receipt
 			return err
 		}
 		if !receipt.SourceReleased {
-			if err := storage.ReleaseCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination); err != nil {
+			if err := storage.ReleaseCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination, receipt.CheckpointGUID); err != nil {
 				return err
 			}
 			current.StorageMove.SourceReleased = true

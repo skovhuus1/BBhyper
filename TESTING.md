@@ -141,6 +141,7 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - `TestNativeZFSVolumeCopy` bruger to disponible spejlede OpenZFS-puljer. Prøven dækker afslag før kopiering, kontrol af snapshots og diskbytes, genbrug af samme destinationsvolumen og afvisning ved ændring af kildedisken.
 - `TestNativeZFSVMColdCopies` flytter også en stoppet gæst mellem to disponible spejlede puljer gennem værtsjobbet i systemd. En fyldt målpulje sætter jobbet på pause. Efter pladsen er givet fri, genoptager prøven samme job, kontrollerer den gemte kvittering ved gentagelse og starter QEMU-gæsten fra målvolumenet. [Værtstest i GitHub Actions](https://github.com/skovhuus1/BBhyper/actions/runs/47052472065/job/144067545235)
 - En midlertidig PostgreSQL 17-instans på buildbærbaren afprøvede køen for VM-diskflytning. `TestVMStoragePolicyQueue` verificerer den historiske politikrevision, organisationsadskillelse, afvisning af samtidig strømstyring, pause ved utilstrækkelig ledig plads og genoptagelse med samme opgave-id.
+- Chrome-prøven med et isoleret API åbnede diskflytning fra VM’ens højrekliksmenu. Den sendte én anmodning med automatisk puljevalg, viste kapacitetspausen og genoptog samme opgave-id. Opgavevisningen viste derefter den valgte pulje og frigivet kildeplads.
 
 ## Verificeret på udviklingsgrenen
 

@@ -13,8 +13,9 @@ const vmVolumeRetirement = "org.bbhyper:vm-retirement"
 
 // ReleaseCopiedVMVolume frees the source of a committed migration. The caller
 // holds the VM definition lock and has durably assigned the destination to it.
-func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, destination VMVolumeRef) error {
-	if !operationID.MatchString(operation) || !source.Valid() || !destination.Valid() || source.PoolGUID == destination.PoolGUID {
+func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, destination VMVolumeRef, checkpointGUID string) error {
+	if !operationID.MatchString(operation) || !source.Valid() || !destination.Valid() || !ValidZFSGUID(checkpointGUID) ||
+		source.PoolGUID == destination.PoolGUID {
 		return ErrVMVolumeChanged
 	}
 	to, err := findVMVolumeTarget(ctx, destination.PoolGUID, vmID)
@@ -39,7 +40,7 @@ func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 	}
 	original, err := from.read(ctx, source.VolumeGUID)
 	if errors.Is(err, ErrVMVolumeNotFound) {
-		return nil
+		return to.releaseMoveCheckpoint(ctx, operation, checkpointGUID)
 	}
 	if err != nil {
 		return err
@@ -64,7 +65,7 @@ func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 		return err
 	}
 	checkpoint := copySnapshotTag(operation)
-	if toSnapshots[checkpoint] == "" || (mark == "" && fromSnapshots[checkpoint] != toSnapshots[checkpoint]) {
+	if toSnapshots[checkpoint] != checkpointGUID || (mark == "" && fromSnapshots[checkpoint] != checkpointGUID) {
 		return ErrVMVolumeCopyVerification
 	}
 	for name, guid := range fromSnapshots {
@@ -116,9 +117,28 @@ func ReleaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 	}
 	_, destroyErr := runZFSQuery(ctx, 30*time.Second, from.tool, "destroy", from.name)
 	if _, err := from.read(ctx, source.VolumeGUID); errors.Is(err, ErrVMVolumeNotFound) {
-		return nil
+		return to.releaseMoveCheckpoint(ctx, operation, checkpointGUID)
 	}
 	return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, destroyErr)
+}
+
+func (target vmVolumeTarget) releaseMoveCheckpoint(ctx context.Context, operation, expectedGUID string) error {
+	tag := copySnapshotTag(operation)
+	snapshots, err := target.copySnapshotGUIDs(ctx)
+	if err != nil {
+		return err
+	}
+	if snapshots[tag] == "" {
+		return nil
+	}
+	if snapshots[tag] != expectedGUID {
+		return ErrVMVolumeChanged
+	}
+	_, destroyErr := runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.copySnapshot(operation))
+	if current, err := target.copySnapshotGUIDs(ctx); err != nil || current[tag] != "" {
+		return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, destroyErr)
+	}
+	return nil
 }
 
 func (target vmVolumeTarget) checkRetirementDependents(ctx context.Context, snapshots map[string]string) error {

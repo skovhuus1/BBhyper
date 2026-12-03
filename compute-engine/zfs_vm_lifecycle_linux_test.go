@@ -235,6 +235,9 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 	if guid := run("zfs", "get", "-Hp", "-o", "value", "guid", destination+"/bbhyper-vm-"+id+"@before-move"); guid != sourceSnapshotGUID {
 		t.Fatalf("retiring the source did not preserve the original snapshot GUID at the destination: %s", guid)
 	}
+	if snapshots := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", destination+"/bbhyper-vm-"+id); snapshots != destination+"/bbhyper-vm-"+id+"@before-move" {
+		t.Fatalf("the migration checkpoint was left on the destination: %s", snapshots)
+	}
 	if again := awaitMove(move); again != result {
 		t.Fatalf("retry changed the committed move: %+v", again)
 	}

@@ -908,12 +908,13 @@ Konsolidering, standby og automatisk opvågning.
 
 Automatisk sikker genstart ved hostnedbrud.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Manuel aktivering efter afsluttet ejerskabsoverdragelse er implementeret. Automatisk overvågning, valg af destination og fysisk fencing afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/52)
+- Verifikationsbevis — TestFailoverAdoptsOnlyTheOriginalDefinition kontrollerer at genforsøg bruger samme definition og at ændret volumen eller tidligere boot afvises.
 
 **Acceptkriterier**
 

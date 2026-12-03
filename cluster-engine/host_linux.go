@@ -42,6 +42,38 @@ func AuthorizeNodeClaim(ctx context.Context, directory string, node NodeBoot, cl
 	return store.Authorize(ctx, claim)
 }
 
+// ReadCompletedHostHandoff reads the proof and claim together from quorum.
+// Only the boot that received the transfer can activate that operation.
+func ReadCompletedHostHandoff(ctx context.Context, directory string, vm VM, node NodeBoot, id string) (Handoff, Claim, error) {
+	if !vm.valid() || !node.valid() || !uuidPattern.MatchString(id) {
+		return Handoff{}, Claim{}, ErrOwnershipConflict
+	}
+	config, err := readHostOwnership(directory, vm.ClusterID)
+	if err != nil {
+		return Handoff{}, Claim{}, err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return Handoff{}, Claim{}, err
+	}
+	defer closeStore()
+	current, err := store.Observe(ctx, vm)
+	if err != nil {
+		return Handoff{}, Claim{}, err
+	}
+	if current.Pending != nil {
+		return Handoff{}, Claim{}, ErrOwnershipInHandoff
+	}
+	if current.Fenced == nil {
+		return Handoff{}, Claim{}, ErrFencingUnconfirmed
+	}
+	move := current.Fenced.Handoff
+	if move.ID != id || move.Destination != node || !current.completed(move) {
+		return Handoff{}, Claim{}, ErrOwnershipConflict
+	}
+	return move, current.Claim, nil
+}
+
 func readHostOwnership(directory, clusterID string) (OwnershipConnection, error) {
 	_, conn, err := loadHostOwnership(directory, clusterID)
 	return conn, err

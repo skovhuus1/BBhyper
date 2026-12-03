@@ -643,7 +643,21 @@ bbhyper-compute vm-ownership-handoff \
   --previous-generation GENERATION --confirm-power-off
 ```
 
-Kommandoen læser destinationens agent-id og aktuelle Linux-boot-id. Den reserverer overdragelsen i etcd, kontrollerer kildens registrerede identitet og kontrollerer quorum igen før en eventuel slukning. Først efter to aflæsninger af `PowerState: Off` kan etcd godkende den nye ejerskabsgeneration. Brug samme overdragelses-id og identiske kildeoplysninger ved genforsøg. Kommandoens resultat er den nye ejerskabspost. Klargøring af VM-definition og diske på destinationen er en særskilt handling. Fysisk BMC-validering og automatisk medlemsadministration afventer.
+Kommandoen læser destinationens agent-id og aktuelle Linux-boot-id. Den reserverer overdragelsen i etcd, kontrollerer kildens registrerede identitet og kontrollerer quorum igen før en eventuel slukning. Først efter to aflæsninger af `PowerState: Off` kan etcd godkende den nye ejerskabsgeneration. Brug samme overdragelses-id og identiske kildeoplysninger ved genforsøg. Kommandoens resultat er den nye ejerskabspost.
+
+### Start den overtagne VM
+
+Gem VM’ens oprindelige definition fra `/etc/bbhyper/vms/VM-UUID.json` og dens revision fra `bbhyper-compute definition-revision VM-UUID`, mens kilden er tilgængelig. Bevar definitionens ejerskabsoplysninger. Klargør den nøjagtige definition på destinationen. Brug et eksisterende lagerforløb, der gør VM’ens oprindelige skrivbare OpenZFS-volumen tilgængeligt på destinationen efter fencing. BBHyper kontrollerer pool-id, volumen-id, angivet VM-ejer og diskstørrelse før opstart.
+
+Aktivering understøtter BIOS-gæster uden monteret installationsmedie. En tilknyttet portgruppe skal have samme identitet på destinationen. Kør aktiveringen på den Linux-opstart, der modtog overdragelsen.
+
+```sh
+bbhyper-compute vm-ownership-activate \
+  --cluster CLUSTER-UUID --vm VM-UUID --handoff HANDOFF-UUID \
+  --previous-revision SOURCE-DEFINITION-REVISION
+```
+
+Kommandoen bekræfter den afsluttede overdragelse i quorum, gemmer den nye ejerskabsgeneration i definitionen og starter VM’en gennem dens normale systemd-tjeneste. Tjenesten kontrollerer ejerskab igen ved opstart. Resultatets `state` er `running`, når QEMU og quorum begge har bekræftet resultatet. Gentag aktiveringen med samme værdier efter et afbrudt svar.
 
 ## Lokal VM-backup og gendannelse
 

@@ -34,7 +34,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|vm-ownership-handoff|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch args[0] {
 	case "run-quorum-member":
@@ -53,6 +53,8 @@ func run(ctx context.Context, args []string) error {
 		return runVMOwnershipEnrollment(ctx)
 	case "vm-ownership-handoff":
 		return runVMOwnershipHandoff(ctx, args[1:])
+	case "vm-ownership-activate":
+		return runVMOwnershipActivate(ctx, args[1:])
 	case "local-console":
 		if len(args) != 1 {
 			return errors.New("the local console takes no arguments")
@@ -239,7 +241,7 @@ func run(ctx context.Context, args []string) error {
 		return manageNetworks(ctx, args[1:])
 	case "container":
 		return manageContainers(ctx, args[1:])
-	case "start", "status", "ubuntu-status", "pause", "resume", "shutdown", "run", "network-up", "network-down":
+	case "start", "status", "definition-revision", "ubuntu-status", "pause", "resume", "shutdown", "run", "network-up", "network-down":
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("provide a valid VM identifier")
 		}
@@ -302,6 +304,9 @@ func run(ctx context.Context, args []string) error {
 			return err
 		case "start":
 			return compute.Start(ctx, definition.ID)
+		case "definition-revision":
+			_, err := fmt.Fprintln(os.Stdout, definition.Revision())
+			return err
 		case "status":
 			status, err := compute.State(ctx, compute.SocketPath(definition.ID))
 			if err != nil {

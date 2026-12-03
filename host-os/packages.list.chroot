@@ -10,6 +10,7 @@ iputils-ping
 kbd
 libgl1-mesa-dri
 lxc
+multipath-tools
 nginx
 nfs-common
 openvswitch-switch

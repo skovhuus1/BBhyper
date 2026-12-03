@@ -548,7 +548,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 
 	plansURL := "/api/v1/hosts/" + host + "/backup-plans"
 	planURL := catalogURL + "/" + repositoryID + "/backup-plans/"
-	planInput := jobs.BackupPlanInput{Enabled: true, Cron: "0 * * * *", CopyRepositoryID: copyRepositoryID,
+	// This test makes each run due explicitly. Keep the regular run outside the test window.
+	regularRun := time.Now().UTC().Add(24 * time.Hour)
+	planInput := jobs.BackupPlanInput{Enabled: true, Cron: regularRun.Format("4 15 2 1") + " *", CopyRepositoryID: copyRepositoryID,
 		RestoreCheck: &scheduleInput.RestoreCheckSettings}
 	read(plansURL, otherSession, http.StatusNotFound)
 	mutate(http.MethodPut, planURL+vmID, readOnlySession, planInput, true, http.StatusForbidden)

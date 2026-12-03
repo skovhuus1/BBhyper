@@ -21,6 +21,7 @@ bash "$root/packaging/build-update.sh" "$appliance" "$output" "$version"
 test "$(tar --zstd -xOf "$output/bbhyper-update-amd64.tar.zst" ./etc/bbhyper/version)" = "BBHyper $version"
 xorriso -osirrox on -indev "$output/BBHyper-amd64.iso" \
     -extract /live/filesystem.packages "$work/debian-packages"
+grep -q -E '^multipath-tools[[:space:]]' "$work/debian-packages"
 python3 "$root/packaging/sbom.py" --debian-manifest "$work/debian-packages" \
     --appliance "$appliance" --npm-lock "$root/frontend/package-lock.json" \
     --version "$version" > "$work/SBOM.json"

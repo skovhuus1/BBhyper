@@ -875,9 +875,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Den første native Linux-prøve har bestået. Jobkø, webpanel og versionsbyg afprøves.",
+      "validationEvidence": [
+        "I GitHub-kørsel 47057778774 viste den native prøve én LUN med to scsi_debug-stier. Den afviste frakobling af sidste brugbare sti og bekræftede fortsat I/O efter fysisk fjernelse af den ene teststi.",
+        "På buildbærbaren bekræftede Go-prøverne, at den opsamlede sti skal matche kernelinventaret og ændre revision ved genbrug af enhedens navn."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttede SAN-paths og Linux device-mapper multipath",
       "acceptanceCriteria": [

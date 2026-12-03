@@ -295,7 +295,7 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
   padding: 0;
   color: var(--text);
 }
-.vm-console[data-console=graphical] { width: min(78rem, calc(100vw - 2rem)); }
+.vm-console:is([data-console=graphical], [data-console=host]) { width: min(78rem, calc(100vw - 2rem)); }
 .vm-console::backdrop { background: rgb(7 13 22 / 65%); }
 .vm-console-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem; }
 .vm-console-heading h2 { margin: 0 0 .25rem; font-size: 1rem; }

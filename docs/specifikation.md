@@ -2285,6 +2285,10 @@ Lokal konsol skal kunne håndtere:
 
 Konsollen skal fungere, selv hvis master eller management-netværket er utilgængeligt.
 
+### Værtskonsol i webpanelet
+
+Superadministratorer kan fra en tilsluttet værts side åbne en root-terminal med deres aktive BBHyper-session. Management og agenten verificerer den valgte vært over mTLS. BBHyper registrerer bruger, vært og tidspunkt ved åbning og lukning. Terminalen afsluttes ved afbrudt forbindelse eller tilbagekaldt adgang.
+
 ---
 
 ## 42. Datamodel

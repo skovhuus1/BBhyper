@@ -1,6 +1,6 @@
 import RFB from "@novnc/novnc";
 import { useEffect, useRef, useState } from "react";
-import { ConsoleDialog, consoleConnectionClosed, openConsoleSocket, type ConsoleConnection, type ConsoleProps } from "./console-dialog";
+import { ConsoleDialog, consoleConnectionClosed, openConsoleSocket, vmConsolePath, type ConsoleConnection, type ConsoleProps } from "./console-dialog";
 
 export default function GraphicalConsole({ resource, t, onClose, embedded }: ConsoleProps) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -13,7 +13,7 @@ export default function GraphicalConsole({ resource, t, onClose, embedded }: Con
   useEffect(() => {
     const container = viewport.current;
     if (!container) return;
-    const socket = openConsoleSocket(resource, "graphical");
+    const socket = openConsoleSocket(vmConsolePath(resource, "graphical"));
     const rfb = new RFB(container, socket);
     viewer.current = rfb;
     rfb.scaleViewport = true;

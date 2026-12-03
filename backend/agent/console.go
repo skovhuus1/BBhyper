@@ -23,11 +23,15 @@ func (c *Client) OpenConsole(ctx context.Context, agentID, vmID string, kind Con
 	if !ValidID(agentID) || !ValidID(vmID) || (kind != SerialConsole && kind != GraphicalConsole) {
 		return nil, VMError{"invalid_vm"}
 	}
+	return c.dialConsole(ctx, agentID, "/v1/vms/"+vmID+"/"+string(kind))
+}
+
+func (c *Client) dialConsole(ctx context.Context, agentID, path string) (*websocket.Conn, error) {
 	// Scope the timeout to the handshake. The client timeout must not follow the upgraded stream.
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	client := &http.Client{Transport: c.client.Transport, CheckRedirect: c.client.CheckRedirect}
-	ws, response, err := websocket.Dial(ctx, c.endpoint+"/v1/vms/"+vmID+"/"+string(kind), &websocket.DialOptions{
+	ws, response, err := websocket.Dial(ctx, c.endpoint+path, &websocket.DialOptions{
 		HTTPClient: client,
 		HTTPHeader: http.Header{
 			"Authorization":      {"Bearer " + c.token},

@@ -1,0 +1,15 @@
+# Managed by BBHyper.
+[Unit]
+Description=BBHyper root console session
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/bbhyper/bbhyper-agent --serve-host-console
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+KillMode=control-group
+TimeoutStopSec=5s
+UMask=0077
+User=root

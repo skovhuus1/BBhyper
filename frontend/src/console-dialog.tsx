@@ -28,15 +28,19 @@ export function consoleConnectionClosed(code: number, connected: boolean) {
   return closeStatus[code] ?? (connected ? "disconnected" : "unavailable");
 }
 
-export function openConsoleSocket(resource: Resource, kind: ConsoleKind) {
-  const url = new URL("/api/v1/hosts/" + encodeURIComponent(resource.hostId) +
-    "/vms/" + encodeURIComponent(resource.externalId) + "/" + kind + "-console", window.location.href);
+export function vmConsolePath(resource: Resource, kind: ConsoleKind) {
+  return "/api/v1/hosts/" + encodeURIComponent(resource.hostId) +
+    "/vms/" + encodeURIComponent(resource.externalId) + "/" + kind + "-console";
+}
+
+export function openConsoleSocket(path: string) {
+  const url = new URL(path, window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return new WebSocket(url);
 }
 
 export function ConsoleDialog({ title, kind, connection, t, onClose, onReconnect, actions, children, embedded, expanded }: {
-  title: string; kind: ConsoleKind; connection: ConsoleConnection; t: Translate;
+  title: string; kind: ConsoleKind | "host"; connection: ConsoleConnection; t: Translate;
   onClose?: () => void; onReconnect: () => void; actions?: ReactNode; children: ReactNode; embedded?: boolean; expanded?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -46,11 +50,14 @@ export function ConsoleDialog({ title, kind, connection, t, onClose, onReconnect
     return () => { element?.close(); };
   }, []);
 
+  const status = kind === "host" && connection === "unavailable" ? t("Værtskonsollen er utilgængelig. Kontrollér værtsforbindelsen.", "The host console is unavailable. Check the host connection.") :
+    kind === "host" && connection === "missing" ? t("Værten findes ikke.", "The host was not found.") :
+    t(...connectionLabels[connection]);
   const content = <>
     <header className="vm-console-heading">
       <div>
         <h2 id="vm-console-title">{title}</h2>
-        <p role="status">{t(...connectionLabels[connection])}</p>
+        <p role="status">{status}</p>
       </div>
       <div className="vm-console-actions">
         {actions}

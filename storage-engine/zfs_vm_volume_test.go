@@ -88,6 +88,12 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 	}
 	changed := constraints
 	changed.VdevFailures = 2
+	if err := CheckVMVolumeStoragePolicy(ctx, vmID, first.Ref, originalSize, changed); !errors.Is(err, ErrVMStoragePolicyMismatch) {
+		t.Fatalf("existing volume accepted an incompatible policy: %v", err)
+	}
+	if err := CheckVMVolumeStoragePolicy(ctx, vmID, first.Ref, originalSize, constraints); err != nil {
+		t.Fatalf("compatible policy on existing volume: %v", err)
+	}
 	if _, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, changed); !errors.Is(err, ErrVMStoragePolicyMismatch) {
 		t.Fatalf("replayed volume under an incompatible policy: %v", err)
 	}
@@ -102,8 +108,26 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 	if _, err := GrowVMVolume(ctx, vmID, wrong, originalSize, grownSize); !errors.Is(err, ErrVMVolumeChanged) {
 		t.Fatalf("wrong volume GUID allowed a grow: %v", err)
 	}
+	changed = constraints
+	changed.MinimumFreeGiB = 1
+	if _, err := GrowVMVolumeForPolicy(ctx, vmID, first.Ref, originalSize, grownSize, changed); !errors.Is(err, ErrVMVolumeCapacity) {
+		t.Fatalf("grow accepted less than 1 GiB of required headroom: %v", err)
+	}
+	if got := run("zfs", "get", "-Hp", "-o", "value", "refreservation", dataset); got != reserved {
+		t.Fatalf("rejected grow changed the reservation: %q, originally %q", got, reserved)
+	}
+	target, err := findVMVolumeTarget(ctx, poolGUID, vmID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := target.reservePolicyGrowth(ctx, first, grownSize, constraints); err != nil {
+		t.Fatalf("reserve growth before simulating an interrupted request: %v", err)
+	}
+	if still, err := ReadVMVolume(ctx, vmID, first.Ref); err != nil || still.SizeBytes != originalSize {
+		t.Fatalf("the reservation itself changed the visible size: %+v, %v", still, err)
+	}
 	for range 2 {
-		grown, err := GrowVMVolume(ctx, vmID, first.Ref, originalSize, grownSize)
+		grown, err := GrowVMVolumeForPolicy(ctx, vmID, first.Ref, originalSize, grownSize, constraints)
 		if err != nil || grown.Ref != first.Ref || grown.SizeBytes != grownSize {
 			t.Fatalf("grow or replay failed: %+v, %v", grown, err)
 		}

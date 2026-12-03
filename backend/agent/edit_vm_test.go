@@ -7,7 +7,58 @@ import (
 	"testing"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
+
+func TestEditVMStoragePolicyKeepsNativeDisk(t *testing.T) {
+	dir := t.TempDir()
+	initial := compute.Definition{Version: compute.ZFSVolumeVersion, ID: compute.NewID(), Name: "Existing ZFS VM",
+		VCPUs: 1, MemoryMiB: 256, DiskGiB: 12, ZFSVolume: storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "2"}}
+	if err := compute.Save(dir, initial); err != nil {
+		t.Fatal(err)
+	}
+	policy := compute.StoragePolicyAssignment{ID: compute.NewID(), Revision: 3, Name: "Protected",
+		Constraints: storage.VMStorageConstraints{Media: storage.VMStorageAny, VdevFailures: 1}}
+	request := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: initial.Revision(), Name: initial.Name, VCPUs: initial.VCPUs, MemoryMiB: initial.MemoryMiB,
+		StoragePolicy: &VMStoragePolicyEdit{ID: policy.ID, Revision: policy.Revision,
+			Placement: &VMStoragePlacement{Policy: policy, PoolGUID: "3"}},
+	}}
+	state := func(context.Context, string) (string, error) { return "stopped", nil }
+	verifyCalls := 0
+	check := func(_ context.Context, next compute.Definition) error {
+		verifyCalls++
+		if next.StoragePolicy != policy || next.ZFSVolume != initial.ZFSVolume {
+			t.Fatalf("would change the disk or save a different policy: %+v", next)
+		}
+		return nil
+	}
+	if _, err := editVMDefinition(t.Context(), dir, initial.ID, request, state, check); err != (VMError{storage.VMStoragePolicyMismatch}) {
+		t.Fatalf("a placement for another pool was accepted: %v", err)
+	}
+	request.StoragePolicy.Placement.PoolGUID = initial.ZFSVolume.PoolGUID
+	saved, err := editVMDefinition(t.Context(), dir, initial.ID, request, state, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := editVMDefinition(t.Context(), dir, initial.ID, request, state, check); err != nil || again != saved || verifyCalls != 1 {
+		t.Fatalf("policy replay changed the saved edit: %+v %v", again, err)
+	}
+	request.OperationID, request.Revision = compute.NewID(), saved.Revision
+	request.StoragePolicy = &VMStoragePolicyEdit{}
+	if _, err := editVMDefinition(t.Context(), dir, initial.ID, request, state, func(_ context.Context, next compute.Definition) error {
+		if next.StoragePolicy != (compute.StoragePolicyAssignment{}) {
+			t.Fatal("policy was not removed")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := compute.Load(dir, initial.ID)
+	if err != nil || after.StoragePolicy.Valid() || after.ZFSVolume != initial.ZFSVolume || after.DiskGiB != initial.DiskGiB {
+		t.Fatalf("policy removal changed the existing disk: %+v, %v", after, err)
+	}
+}
 
 func TestEditVMRetainsDiskAndRejectsStaleRevision(t *testing.T) {
 	dir := t.TempDir()

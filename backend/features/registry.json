@@ -778,7 +778,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Navngivne OpenZFS-politikker og automatisk valg af pulje til nye VM-systemdiske er under verifikation. PostgreSQL-prøven og den native OpenZFS-prøve dækker placering, kapacitet og redundans.",
+      "testStatus": "Navngivne OpenZFS-politikker dækker oprettelse, tilknytning til eksisterende VM’er og diskudvidelse. PostgreSQL- og OpenZFS-prøverne dækker placering, kapacitet, redundans og genoptagelse.",
       "validationEvidence": [
         "Chrome-prøven med et isoleret API placerede to VM-opgaver på forskellige puljer og dokumenterede afvisning, når 4 GiB af puljen skulle forblive ledig.",
         "Native OpenZFS-prøven afviste for høje redundans- og kapacitetskrav og oprettede et volumen, da spejlet opfyldte politikken."

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy, type ZFSPool } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
@@ -11,12 +11,7 @@ import { catalogHostError, catalogImageName } from "./catalog";
 import { ScrubProperties } from "./zfs-scrub";
 import { poolLayoutLabel } from "./zfs-pool-create";
 
-function policyAllowsPool(policy: VMStoragePolicy, pool: ZFSPool) {
-  const { poolGuids, vdevFailures, media } = policy.requirements;
-  return (!poolGuids?.length || Boolean(pool.guid && poolGuids.includes(pool.guid))) &&
-    (pool.vmPlacement?.vdevFailures ?? 0) >= vdevFailures &&
-    (media !== "solid-state" || Boolean(pool.vmPlacement?.solidState));
-}
+import { policyAllowsPool } from "./storage-policies";
 
 export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, onCreated, canImport }: {
   hosts: Host[];
@@ -942,6 +937,8 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           <dt>vCPU</dt><dd>{detail.request.vcpus}</dd>
           <dt>RAM</dt><dd>{detail.request.memoryMiB} MiB</dd>
           <dt>{t("Portgruppe", "Port group")}</dt><dd>{detail.request.networkVlan || t("Frakoblet", "Disconnected")}</dd>
+          {detail.request.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>
+            <dd>{detail.request.storagePolicy.placement?.policy.name ?? t("Fjern tilknytning", "Remove assignment")}</dd></>}
           {detail.result?.revision && <><dt>{t("Konfigurationsrevision", "Configuration revision")}</dt><dd className="mono digest">{detail.result.revision}</dd></>}
         </dl>}
         {detail.kind === "vm.delete" && <>

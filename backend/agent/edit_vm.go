@@ -9,20 +9,40 @@ import (
 
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 type VMEdit struct {
-	Revision          string `json:"revision"`
-	Name              string `json:"name"`
-	VCPUs             uint   `json:"vcpus"`
-	MemoryMiB         uint64 `json:"memoryMiB"`
-	NetworkVLAN       uint16 `json:"networkVlan"`
-	NetworkGeneration string `json:"networkGeneration,omitempty"`
+	Revision          string               `json:"revision"`
+	Name              string               `json:"name"`
+	VCPUs             uint                 `json:"vcpus"`
+	MemoryMiB         uint64               `json:"memoryMiB"`
+	NetworkVLAN       uint16               `json:"networkVlan"`
+	NetworkGeneration string               `json:"networkGeneration,omitempty"`
+	StoragePolicy     *VMStoragePolicyEdit `json:"storagePolicy,omitempty"`
+}
+
+// An omitted edit preserves the assignment. An empty ID removes it.
+type VMStoragePolicyEdit struct {
+	ID        string              `json:"id"`
+	Revision  int64               `json:"revision,omitempty"`
+	Placement *VMStoragePlacement `json:"placement,omitempty"`
+}
+
+func (input VMStoragePolicyEdit) valid() bool {
+	if input.ID == "" {
+		return input.Revision == 0 && input.Placement == nil
+	}
+	return ValidID(input.ID) && input.Revision > 0 &&
+		(input.Placement == nil || input.Placement.Policy.Valid() &&
+			input.Placement.Policy.ID == input.ID && input.Placement.Policy.Revision == input.Revision &&
+			storage.ValidZFSGUID(input.Placement.PoolGUID))
 }
 
 func (input VMEdit) Valid(id string) bool {
 	machine := input.apply(compute.Definition{ID: id, Version: compute.Version, DiskGiB: 1})
-	return compute.ValidMediaDigest(input.Revision) && machine.Validate() == nil
+	return compute.ValidMediaDigest(input.Revision) && machine.Validate() == nil &&
+		(input.StoragePolicy == nil || input.StoragePolicy.valid())
 }
 
 func (input VMEdit) apply(machine compute.Definition) compute.Definition {
@@ -37,7 +57,9 @@ type VMEditInput struct {
 }
 
 func (input VMEditInput) Valid(id string) bool {
-	return ValidID(input.OperationID) && input.VMEdit.Valid(id)
+	policy := input.StoragePolicy
+	return ValidID(input.OperationID) && input.VMEdit.Valid(id) &&
+		(policy == nil || policy.ID == "" || policy.Placement != nil)
 }
 
 type VMEditResult struct {
@@ -53,6 +75,12 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 		return VMEditResult{}, VMError{"compute_unavailable"}
 	}
 	check := func(ctx context.Context, next compute.Definition) error {
+		if input.StoragePolicy != nil && input.StoragePolicy.Placement != nil {
+			err := storage.CheckVMVolumeStoragePolicy(ctx, next.ID, next.ZFSVolume, next.SystemDiskBytes(), next.StoragePolicy.Constraints)
+			if err != nil {
+				return vmStorageError(err)
+			}
+		}
 		_, ram := hostMemory()
 		if next.VCPUs > uint(runtime.NumCPU()) || (ram != nil && next.MemoryMiB > uint64(*ram)>>20) {
 			return VMError{"vm_capacity"}
@@ -106,6 +134,18 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 		return VMEditResult{}, err
 	}
 	next := input.apply(existing)
+	if change := input.StoragePolicy; change != nil {
+		if !existing.ZFSVolume.Valid() {
+			return VMEditResult{}, VMError{storage.VMStoragePoolUnavailable}
+		}
+		next.StoragePolicy = compute.StoragePolicyAssignment{}
+		if change.ID != "" {
+			if change.Placement == nil || change.Placement.PoolGUID != existing.ZFSVolume.PoolGUID {
+				return VMEditResult{}, VMError{storage.VMStoragePolicyMismatch}
+			}
+			next.StoragePolicy = change.Placement.Policy
+		}
+	}
 	if existing.LastEditID == input.OperationID {
 		if next != existing {
 			return VMEditResult{}, VMError{"vm_edit_conflict"}

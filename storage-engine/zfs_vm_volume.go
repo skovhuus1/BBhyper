@@ -274,6 +274,17 @@ func (target vmVolumeTarget) checkStoragePolicy(ctx context.Context, constraints
 // GrowVMVolume accepts either the expected starting size or an already completed
 // grow to the same target. The caller serializes changes to this VM's system disk.
 func GrowVMVolume(ctx context.Context, vmID string, ref VMVolumeRef, from, to uint64) (VMVolume, error) {
+	return growVMVolume(ctx, vmID, ref, from, to, nil)
+}
+
+func GrowVMVolumeForPolicy(ctx context.Context, vmID string, ref VMVolumeRef, from, to uint64, constraints VMStorageConstraints) (VMVolume, error) {
+	if !constraints.Valid() {
+		return VMVolume{}, ErrZFSChangeBlocked
+	}
+	return growVMVolume(ctx, vmID, ref, from, to, &constraints)
+}
+
+func growVMVolume(ctx context.Context, vmID string, ref VMVolumeRef, from, to uint64, constraints *VMStorageConstraints) (VMVolume, error) {
 	if !ref.Valid() || !validVMVolumeSize(from) || !validVMVolumeSize(to) || to <= from {
 		return VMVolume{}, ErrZFSChangeBlocked
 	}
@@ -290,6 +301,11 @@ func GrowVMVolume(ctx context.Context, vmID string, ref VMVolumeRef, from, to ui
 	}
 	if volume.SizeBytes == to {
 		return volume, nil
+	}
+	if constraints != nil {
+		if err := target.reservePolicyGrowth(ctx, volume, to, *constraints); err != nil {
+			return VMVolume{}, err
+		}
 	}
 	_, _ = runZFSQuery(ctx, 30*time.Second, target.tool, "set", "volsize="+strconv.FormatUint(to, 10), target.name)
 	volume, err = target.read(ctx, ref.VolumeGUID)

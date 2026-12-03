@@ -138,6 +138,7 @@ export interface Resource {
   diskAllocatedBytes?: number;
   systemDiskDiscard?: boolean;
   storagePolicy?: VMStorageAssignment;
+  systemDiskZfsPoolGuid?: string;
   iso?: string;
   externalISO?: ExternalISO;
   isoSha256?: string;
@@ -322,7 +323,8 @@ export interface VMPowerJob extends JobBase {
 
 export interface VMEditJob extends JobBase {
   kind: "vm.edit";
-  request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string };
+  request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
+    storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } } };
   result?: { id: string; revision: string };
 }
 export interface VMDiskResizeJob extends JobBase {

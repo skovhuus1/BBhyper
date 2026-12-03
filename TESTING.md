@@ -136,6 +136,7 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - `TestVMStoragePolicyQueue` bruger en disponibel PostgreSQL-database via `BBHYPER_TEST_VM_POWER_DB`. Den afprøver placering under to politikker, afvisning af forkert redundans og kapacitet, organisationsadskillelse og bevarelse af den køede revision efter redigering og arkivering, også når VM’en afventer sin ISO. `TestNativeZFSPoolInventory` kontrollerer værtens placeringsregler mod et filbaseret OpenZFS-spejl.
 - Chrome-prøven med et isoleret API oprettede to regler. SSD-spejlet med 20 GiB ledig afviste en disk på 20 GiB med 4 GiB pladsreserve og accepterede 16 GiB. VM’en med arkivpolitikken viste den særskilte pulje i opgaven. API-fixturen registrerede to oprettelsesanmodninger.
 - På buildbærbaren gennemførte `TestVMStoragePolicyQueue` forløbet i en midlertidig PostgreSQL 17-instans i Debian. Prøven bevarede puljen og den oprindelige politikrevision, når et VM-job med ventende ISO blev sendt igen efter arkivering af politikken.
+- `TestVMStoragePolicyQueue` afprøver også tilknytning til eksisterende VM’er, afvisning på en inkompatibel pulje, genafsendelse af samme politikrevision og fjernelse af tilknytning. `TestNativeZFSPoolInventory` dækker genoptagelse mellem reservation og diskudvidelse. `TestNativeZFSVMColdCopies` måler diskudvidelse med pladskrav gennem den normale kørende VM.
 
 ## Verificeret på udviklingsgrenen
 

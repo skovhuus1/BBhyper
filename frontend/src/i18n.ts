@@ -100,7 +100,7 @@ export function errorText(error: unknown, t: Translate) {
     case "host_busy": return t("Værten behandler en anden opgave.", "The host is processing another job.");
     case "compute_unavailable": return t("Den valgte vært understøtter ikke VM-oprettelse endnu.", "The selected host does not support VM creation yet.");
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
-    case "vm_disk_capacity": return t("Værtens lager har for lidt ledig plads til at oprette systemdisken.", "The host storage has insufficient free space to create the system disk.");
+    case "vm_disk_capacity": return t("Puljen har for lidt ledig plads til den valgte systemdisk eller lagerpolitik.", "The pool has insufficient capacity for the selected system disk or storage policy.");
     case "vm_zfs_pool_unavailable": return t("Den valgte OpenZFS-pulje kan ikke oprette VM-diske. Opdatér lagerinventaret, og vælg en tilgængelig pulje.", "The selected OpenZFS pool cannot create VM disks. Refresh storage inventory and choose an available pool.");
     case "vm_storage_policy_mismatch": return t("Ingen valgt pulje opfylder lagerpolitikkens krav til placering, redundans og diskmedie.", "No selected pool meets the storage policy requirements for placement, redundancy and disk media.");
     case "vm_storage_policy_missing": return t("Den valgte lagerpolitik er utilgængelig. Vælg en aktiv politik.", "The selected storage policy is unavailable. Choose an active policy.");

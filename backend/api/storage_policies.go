@@ -13,7 +13,7 @@ func (s *Server) listVMStoragePolicies(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !user.Can("vms.create") && !user.Can(jobs.ChangeZFSPermission) {
+	if !user.Can("vms.create") && !user.Can("vms.edit") && !user.Can(jobs.ChangeZFSPermission) {
 		writeError(w, http.StatusForbidden, "permission_denied", "The required permission is missing.")
 		return
 	}

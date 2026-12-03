@@ -104,8 +104,9 @@ type Resource struct {
 	ContainerPrivileged   bool                `json:"containerPrivileged,omitempty"`
 	Metrics               *MetricCounters     `json:"metrics,omitempty"`
 
-	GuestFirmware compute.GuestFirmware           `json:"guestFirmware,omitzero"`
-	StoragePolicy compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
+	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
+	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
+	SystemDiskZFSPoolGUID string                          `json:"systemDiskZfsPoolGuid,omitempty"`
 }
 
 type Snapshot struct {
@@ -277,6 +278,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {
+			return ErrProtocol
+		}
+		if r.SystemDiskZFSPoolGUID != "" && (r.Kind != "vm" || !storage.ValidZFSGUID(r.SystemDiskZFSPoolGUID)) {
 			return ErrProtocol
 		}
 		if (r.DiskAllocatedBytes != nil && (r.Kind != "vm" || r.TotalDisk == nil || *r.DiskAllocatedBytes < 0)) ||

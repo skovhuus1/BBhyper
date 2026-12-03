@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type Host, type VMStoragePolicy } from "./api";
+import { api, type Host, type VMStoragePolicy, type ZFSPool } from "./api";
 import { errorText, type Translate } from "./i18n";
+
+export function policyAllowsPool(policy: VMStoragePolicy, pool: ZFSPool) {
+  const { poolGuids, vdevFailures, media } = policy.requirements;
+  return (!poolGuids?.length || Boolean(pool.guid && poolGuids.includes(pool.guid))) &&
+    (pool.vmPlacement?.vdevFailures ?? 0) >= vdevFailures &&
+    (media !== "solid-state" || Boolean(pool.vmPlacement?.solidState));
+}
 
 export default function StoragePolicies({ hosts, csrf, t }: { hosts: Host[]; csrf: string; t: Translate }) {
   const [policies, setPolicies] = useState<VMStoragePolicy[]>();

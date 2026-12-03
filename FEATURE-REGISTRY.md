@@ -444,7 +444,7 @@ Dynamisk fysisk allokering.
 Krav til redundans, ydelse og placering pr. VM.
 
 - Implementering — In development
-- Test — Navngivne OpenZFS-politikker og automatisk valg af pulje til nye VM-systemdiske er under verifikation. PostgreSQL-prøven og den native OpenZFS-prøve dækker placering, kapacitet og redundans.
+- Test — Navngivne OpenZFS-politikker dækker oprettelse, tilknytning til eksisterende VM’er og diskudvidelse. PostgreSQL- og OpenZFS-prøverne dækker placering, kapacitet, redundans og genoptagelse.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Storage med kendt redundans, ydelse og placeringsstatus
 - Rolle — Storage Administrator

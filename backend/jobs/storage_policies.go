@@ -96,7 +96,7 @@ func bindVMStoragePolicy(ctx context.Context, tx pgx.Tx, actor auth.User, host, 
 	if request.StoragePolicyID == "" {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 508235390))`, id); err != nil {
+	if err := lockVMStorageRequest(ctx, tx, id); err != nil {
 		return err
 	}
 	var prior json.RawMessage
@@ -117,27 +117,11 @@ func bindVMStoragePolicy(ctx context.Context, tx pgx.Tx, actor auth.User, host, 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	var policy VMStoragePolicy
-	policy.ID = request.StoragePolicyID
-	err = tx.QueryRow(ctx, `SELECT revision,name,requirements FROM vm_storage_policies
-		WHERE id=$1 AND organization_id=$2 AND archived_at IS NULL FOR SHARE`,
-		policy.ID, actor.OrganizationID).Scan(&policy.Revision, &policy.Name, &policy.Requirements)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return agent.VMError{Code: "vm_storage_policy_missing"}
-	}
+	policy, err := readVMStoragePolicy(ctx, tx, actor.OrganizationID, request.StoragePolicyID, request.StoragePolicyRevision)
 	if err != nil {
 		return err
 	}
-	if request.StoragePolicyRevision != 0 && policy.Revision != request.StoragePolicyRevision {
-		return agent.VMError{Code: "vm_storage_policy_changed"}
-	}
-	var pools []storage.ZFSPool
-	err = tx.QueryRow(ctx, `SELECT COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb) FROM host_connections
-		WHERE id=$1 AND status='reachable' AND capabilities @> '{"vmCreate":true,"zfs":{"state":"available","vmPolicies":true}}'::jsonb`,
-		host).Scan(&pools)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return agent.VMError{Code: storage.VMStoragePoolUnavailable}
-	}
+	pools, err := vmStoragePools(ctx, tx, host, true)
 	if err != nil {
 		return err
 	}
@@ -145,8 +129,45 @@ func bindVMStoragePolicy(ctx context.Context, tx pgx.Tx, actor auth.User, host, 
 	if code != "" {
 		return agent.VMError{Code: code}
 	}
-	request.StoragePlacement = &agent.VMStoragePlacement{PoolGUID: pool.GUID, Policy: compute.StoragePolicyAssignment{
-		ID: policy.ID, Revision: policy.Revision, Name: policy.Name, Constraints: policy.Requirements.VMStorageConstraints,
-	}}
+	request.StoragePlacement = policy.placement(pool.GUID)
 	return nil
+}
+
+func lockVMStorageRequest(ctx context.Context, tx pgx.Tx, id string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 508235390))`, id)
+	return err
+}
+
+func readVMStoragePolicy(ctx context.Context, tx pgx.Tx, organization, id string, revision int64) (VMStoragePolicy, error) {
+	policy := VMStoragePolicy{ID: id}
+	err := tx.QueryRow(ctx, `SELECT revision,name,requirements FROM vm_storage_policies
+		WHERE id=$1 AND organization_id=$2 AND archived_at IS NULL FOR SHARE`,
+		id, organization).Scan(&policy.Revision, &policy.Name, &policy.Requirements)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return VMStoragePolicy{}, agent.VMError{Code: "vm_storage_policy_missing"}
+	}
+	if err != nil {
+		return VMStoragePolicy{}, err
+	}
+	if revision != 0 && policy.Revision != revision {
+		return VMStoragePolicy{}, agent.VMError{Code: "vm_storage_policy_changed"}
+	}
+	return policy, nil
+}
+
+func vmStoragePools(ctx context.Context, tx pgx.Tx, host string, creating bool) ([]storage.ZFSPool, error) {
+	var pools []storage.ZFSPool
+	err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb) FROM host_connections
+		WHERE id=$1 AND status='reachable' AND capabilities @> '{"zfs":{"state":"available","vmPolicies":true}}'::jsonb
+		AND (NOT $2::boolean OR capabilities @> '{"vmCreate":true}'::jsonb)`, host, creating).Scan(&pools)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, agent.VMError{Code: storage.VMStoragePoolUnavailable}
+	}
+	return pools, err
+}
+
+func (p VMStoragePolicy) placement(guid string) *agent.VMStoragePlacement {
+	return &agent.VMStoragePlacement{PoolGUID: guid, Policy: compute.StoragePolicyAssignment{
+		ID: p.ID, Revision: p.Revision, Name: p.Name, Constraints: p.Requirements.VMStorageConstraints,
+	}}
 }

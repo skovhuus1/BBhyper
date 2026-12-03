@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,7 +52,7 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 	host := value(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,
 		hostname,version,kernel,capabilities,status,last_attempt,last_contact)
 		VALUES ($1,$2,gen_random_uuid(),'Storage policies host','https://fixture.invalid','fixture','1','6.12',
-		'{"vmCreate":true,"isoUrl":true,"zfs":{"state":"available","vmPolicies":true,"pools":[
+		'{"vmCreate":true,"vmEdit":true,"isoUrl":true,"zfs":{"state":"available","vmPolicies":true,"pools":[
 			{"name":"solo","guid":"1","health":"ONLINE","vmVolumeAvailableBytes":68719476736,"vmPlacement":{"vdevFailures":0,"solidState":false}},
 			{"name":"mirror","guid":"2","health":"ONLINE","vmVolumeAvailableBytes":21474836480,"vmPlacement":{"vdevFailures":1,"solidState":true}}
 		]}}','reachable',now(),now()) RETURNING id::text`, org, site)
@@ -102,6 +103,38 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 	must(err)
 	expectPlacement(job, "1", archive)
 
+	existing := func(guid string) string {
+		t.Helper()
+		vm := compute.NewID()
+		_, err := db.Exec(ctx, `INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
+			VALUES ($1,'vm',$2,jsonb_build_object('systemDiskZfsPoolGuid',$3::text),now())`, host, vm, guid)
+		must(err)
+		return vm
+	}
+	mirrorVM, soloVM := existing("2"), existing("1")
+	editID := compute.NewID()
+	edit := VMEditRequest{VMID: mirrorVM, VMEdit: agent.VMEdit{Name: "Existing VM", VCPUs: 1, MemoryMiB: 256,
+		Revision: strings.Repeat("a", 64), StoragePolicy: &agent.VMStoragePolicyEdit{ID: fast.ID, Revision: fast.Revision}}}
+	expectEdit := func(job Job) {
+		t.Helper()
+		var saved VMEditRequest
+		must(json.Unmarshal(job.Request, &saved))
+		if saved.StoragePolicy == nil || saved.StoragePolicy.Placement == nil ||
+			saved.StoragePolicy.Placement.Policy.Revision != fast.Revision || saved.StoragePolicy.Placement.PoolGUID != "2" {
+			t.Fatalf("edit did not retain the approved revision and current pool: %+v", saved.StoragePolicy)
+		}
+	}
+	job, err = s.SubmitEditVM(ctx, actor, host, editID, edit)
+	must(err)
+	expectEdit(job)
+	soloEdit := edit
+	soloEdit.VMID = soloVM
+	var editFailure agent.VMError
+	if _, err := s.SubmitEditVM(ctx, actor, host, compute.NewID(), soloEdit); !errors.As(err, &editFailure) ||
+		editFailure.Code != storage.VMStoragePolicyMismatch {
+		t.Fatalf("edit accepted a policy on an incompatible existing pool: %v", err)
+	}
+
 	mismatch := fastVM
 	mismatch.ZFSPoolGUID = "1"
 	missingCapacity := fastVM
@@ -130,6 +163,14 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 		t.Fatalf("an unseen policy revision was assigned: %v", err)
 	}
 	must(s.ArchiveVMStoragePolicy(ctx, actor, updated.ID, updated.Revision))
+	job, err = s.SubmitEditVM(ctx, actor, host, editID, edit)
+	must(err)
+	expectEdit(job)
+	_, err = db.Exec(ctx, `UPDATE jobs SET status='completed' WHERE id=$1`, editID)
+	must(err)
+	edit.StoragePolicy = &agent.VMStoragePolicyEdit{}
+	_, err = s.SubmitEditVM(ctx, actor, host, compute.NewID(), edit)
+	must(err)
 	job, err = s.SubmitVM(ctx, actor, host, fastID, fastVM)
 	must(err)
 	expectPlacement(job, "2", fast)

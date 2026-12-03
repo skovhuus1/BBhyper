@@ -152,7 +152,7 @@ func growStoppedZFSSystemDisk(ctx context.Context, d Definition, target uint64) 
 	if err := lockZFSSystemDisk(ctx, file); err != nil {
 		return err
 	}
-	if _, err := storage.GrowVMVolume(ctx, d.ID, d.ZFSVolume, current, target); err != nil {
+	if err := growManagedZFSVolume(ctx, d, target); err != nil {
 		return err
 	}
 	return storage.CheckVMVolumeReadHandle(file, target)

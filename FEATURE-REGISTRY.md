@@ -499,12 +499,15 @@ Model, serienummer, placering og SMART-status.
 
 Administration og overvågning af SAN-forbindelser.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Værtsagentens mTLS, native Linux-failover, PostgreSQL-job og webflow er verificeret med disponible SAN-stier.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, SAN, multipath
-- Kompatibilitet — Understøttede SAN-paths og Linux device-mapper multipath
+- Kompatibilitet — Understøttede SAN-stier og Linux device-mapper med multipathd
 - Rolle — Storage Administrator
+- Verificerede versioner — 0.1.0-dev.102
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/29)
+- Verifikationsbevis — GitHub-kørsel 47066247231 kontrollerede frakobling, genaktivering, den sidste brugbare sti og fortsat direkte læsning og skrivning gennem den tilbageværende sti på én LUN.
+- Verifikationsbevis — PostgreSQL afprøvede køen og genoptagelse af samme job. Chrome afprøvede lagerpanelets handlinger og status med et isoleret API.
 
 **Acceptkriterier**
 
@@ -514,17 +517,18 @@ Administration og overvågning af SAN-forbindelser.
 
 Automatisk placering og flytning efter politikker og kapacitet.
 
-- Implementering — In development
-- Test — Automatisk køsætning af stoppede VM’er er verificeret på PostgreSQL 17. Den native diskflytning er verificeret særskilt mellem administrerede OpenZFS-puljer på samme vært.
+- Implementering — Implemented
+- Test — Automatisk køsætning og datavalideret flytning af stoppede VM’er mellem administrerede OpenZFS-puljer på samme vært er verificeret samlet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Flere kompatible puljer med målbar kapacitet og dataflytning
 - Rolle — Storage Administrator
-- Verificerede versioner — 0.1.0-dev.101
+- Verificerede versioner — 0.1.0-dev.103
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/30)
 - Verifikationsbevis — Native OpenZFS- og QEMU-prøve i GitHub-kørsel 47054946004 afprøvede kapacitetspause, en beskyttet kilde, snapshot-GUID ved frigivelse af kilden og gæsteopstart fra målvolumenet.
 - Verifikationsbevis — PostgreSQL 17 på buildbærbaren afviste puljer med forkert redundans eller for lidt plads, fastholdt den tildelte politikrevision og genoptog samme opgave efter både lokal pause og værtspause.
 - Verifikationsbevis — Chrome-prøven med et isoleret API viste automatisk puljevalg, pause og en kvittering efter genoptagelse fra VM’ens højrekliksmenu.
 - Verifikationsbevis — PostgreSQL 17 afprøvede opt-in, kapacitetsgrænsen for den tildelte politikrevision, samtidige planlæggere, pause og genoptagelse samt bortfald af adgang før flytning.
+- Verifikationsbevis — GitHub-kørsel 47064414619 satte automatisk en native diskflytning på pause og genoptog samme job gennem systemd. Snapshot-GUID og diskbytes stemte efter flytningen, og kildepladsen blev frigivet.
 
 **Acceptkriterier**
 

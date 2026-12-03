@@ -145,6 +145,11 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - `TestNativeAutomaticStorageBalancing` i CI kombinerer den almindelige jobkø med PostgreSQL, et rigtigt inventarsnapshot og værtsagentens systemd-job. Prøven reserverer plads på to disponible OpenZFS-spejle og kontrollerer kapacitetspause, samme opgave-id, logisk diskindhold, snapshot-GUID og frigivelse af kildeplads.
 - Chrome-prøven med et isoleret API åbnede diskflytning fra VM’ens højrekliksmenu. Den sendte én anmodning med automatisk puljevalg, viste kapacitetspausen og genoptog samme opgave-id. Opgavevisningen viste derefter den valgte pulje og frigivet kildeplads.
 
+## Test af SAN-multipath
+
+- Jobbet `san-multipath` bruger en disponibel Linux-vært med `multipathd` og to SCSI-stier til samme test-LUN. Prøven gennemfører frakobling og genaktivering, afviser frakobling af sidste brugbare sti og fjerner derefter én SCSI-sti, mens der skrives og læses gennem den samme LUN. [Første beståede prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47057778774/job/144085379092)
+- `TestMultipathChangeQueue` regressionsprøver bekræftelse af stiens navn, enhedsrevision, organisationsadskillelse og kølås pr. LUN under genoptagelse med samme opgave-id.
+
 ## Verificeret på udviklingsgrenen
 
 - To isolerede QEMU/KVM-testværter, én med BIOS og én med OVMF UEFI, kørte den opdaterede BBHyper-guide fra et installer-initramfs oven på dev.91-mediet. Begge valgte XFS, installerede uden netværkskort og startede fra systemdisken med `findmnt -no FSTYPE /` lig med `xfs`. BIOS-prøven afviste først bekræftelse med den forkerte disk. På begge værter var den ekstra datadisk skrivebeskyttet under installationen og havde samme SHA-256 før og efter.

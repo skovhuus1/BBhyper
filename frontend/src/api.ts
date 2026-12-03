@@ -27,6 +27,38 @@ export interface ZFSPool {
   vmPlacement?: { vdevFailures: number; solidState: boolean };
 }
 
+export interface MultipathPath {
+  name: string;
+  number: string;
+  revision?: string;
+  group?: number;
+  dmState: "active" | "failed" | "unknown";
+  deviceState: "running" | "offline" | "unknown";
+  checker: "ready" | "faulty" | "standby" | "checking" | "timeout" | "unstable" | "delayed" | "unknown";
+}
+
+export interface MultipathLUN {
+  wwid: string;
+  name: string;
+  device: string;
+  sizeBytes: number;
+  suspended: boolean;
+  managed: boolean;
+  paths: MultipathPath[];
+}
+
+export interface MultipathInventory {
+  state: "unsupported" | "unavailable" | "kernel_only" | "available";
+  maps?: MultipathLUN[];
+}
+
+export interface MultipathPathChange {
+  wwid: string;
+  path: string;
+  revision: string;
+  action: "fail" | "reinstate";
+}
+
 export interface VMStorageConstraints {
   vdevFailures: number;
   media: "any" | "solid-state";
@@ -76,6 +108,7 @@ export interface Host {
   hostname: string;
   kernel: string;
   capabilities: {
+    multipath?: MultipathInventory;
     kvmDevice: boolean;
     vmCreate?: boolean;
     vmDiskImport?: boolean;
@@ -835,7 +868,13 @@ export interface ZFSPoolCreateJob extends JobBase {
   result?: { pool: string; poolGuid: string; layout: ZFSPoolLayout; memberCount: number };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob;
+export interface MultipathPathJob extends JobBase {
+  kind: "storage.multipath.path";
+  request: MultipathPathChange;
+  result?: MultipathPathChange & { dmState: "active" | "failed" };
+}
+
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

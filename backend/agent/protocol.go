@@ -57,7 +57,8 @@ type Capabilities struct {
 	ContainerTemplates    []string            `json:"containerTemplates,omitempty"`
 	Storage               Runtime             `json:"storage"`
 
-	ZFS *storage.ZFSInventory `json:"zfs,omitempty"`
+	ZFS       *storage.ZFSInventory       `json:"zfs,omitempty"`
+	Multipath *storage.MultipathInventory `json:"multipath,omitempty"`
 
 	GuestFirmware         compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
@@ -152,6 +153,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if zfs := s.Capabilities.ZFS; zfs != nil && !zfs.Valid() {
+		return ErrProtocol
+	}
+	if multipath := s.Capabilities.Multipath; multipath != nil && !multipath.Valid() {
 		return ErrProtocol
 	}
 	if s.UpdateBoot != nil && (!s.Capabilities.BootUpdates || !s.UpdateBoot.Valid()) {

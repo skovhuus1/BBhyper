@@ -60,6 +60,7 @@ type NativeOperations struct {
 	ContainerJob          func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN                 VXLANOperations
 	ReadZFSDatasets       func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
+	ChangeMultipathPath   func(context.Context, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
 	ChangeZFSDataset      func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
 	ReadZFSScrub          func(context.Context, string, ZFSPoolQuery) (storage.ZFSScrubStatus, error)
 	ScrubZFS              func(context.Context, string, ZFSPoolQuery) (ZFSScrubRun, error)
@@ -242,6 +243,11 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/storage/{id}/zfs-dataset-change",
 			operationHandler(agentID, make(chan struct{}, 1), "invalid_zfs_change", operations.ChangeZFSDataset,
 				func(_ string, input storage.ZFSChange) bool { return input.Valid() }))
+	}
+	if operations.ChangeMultipathPath != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/multipath-path",
+			operationHandler(agentID, make(chan struct{}, 1), "invalid_multipath_change", operations.ChangeMultipathPath,
+				func(_ string, input storage.MultipathPathChange) bool { return input.Valid() }))
 	}
 	if operations.ReadZFSScrub != nil {
 		mux.HandleFunc("PUT /v1/storage/{id}/zfs-scrub-status",

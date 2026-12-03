@@ -127,10 +127,10 @@ func (s *Service) CloseZFSPoolRecovery(ctx context.Context, actor auth.User, id,
 }
 
 func (s *Service) resumeZFSJob(ctx context.Context, actor auth.User, id, kind string) error {
-	return s.resumeHostStorageJob(ctx, actor, id, kind, ErrZFSChangeResume)
+	return s.resumeRecoverableHostJob(ctx, actor, id, kind, "", ErrZFSChangeResume)
 }
 
-func (s *Service) resumeHostStorageJob(ctx context.Context, actor auth.User, id, kind string, notAwaiting error) error {
+func (s *Service) resumeRecoverableHostJob(ctx context.Context, actor auth.User, id, kind, resumePhase string, notAwaiting error) error {
 	if !agent.ValidID(id) {
 		return ErrNotFound
 	}
@@ -147,7 +147,8 @@ func (s *Service) resumeHostStorageJob(ctx context.Context, actor auth.User, id,
 		if state != "recovery_required" {
 			return notAwaiting
 		}
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,available_at=now() WHERE id=$1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,
+			phase=COALESCE(NULLIF($2,''),phase),available_at=now() WHERE id=$1`, id, resumePhase); err != nil {
 			return err
 		}
 		if err := event(ctx, tx, id, "queued", ""); err != nil {

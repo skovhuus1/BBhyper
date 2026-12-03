@@ -1,14 +1,16 @@
-import { useEffect, useState } from "react";
-import { api, type Host, type QuorumObservation } from "./api";
-import { errorText, type Language, type Translate } from "./i18n";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, type Host, type QuorumMembershipAction, type QuorumMembershipJob, type QuorumMembershipRequest, type QuorumObservation } from "./api";
+import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
 
 type Check = { observation?: QuorumObservation; error?: unknown; busy: boolean };
 
-export default function Quorum({ hosts, loaded, language, t }: {
+export default function Quorum({ hosts, loaded, language, t, csrf, onQueued }: {
   hosts: Host[];
   loaded: boolean;
   language: Language;
   t: Translate;
+  csrf?: string;
+  onQueued: (id: string) => void;
 }) {
   const [selectedID, setSelectedID] = useState("");
   const host = hosts.find(item => item.id === selectedID) ?? hosts[0];
@@ -21,13 +23,19 @@ export default function Quorum({ hosts, loaded, language, t }: {
         </select>
       </label>}
     </header>
-    {host ? <QuorumStatus key={host.id} host={host} language={language} t={t} /> :
+    {host ? <QuorumStatus key={host.id} host={host} language={language} t={t} csrf={csrf} onQueued={onQueued} /> :
       <p className="empty" role="status">{loaded ? t("Tilslut en vært for at læse dens quorumstatus.", "Connect a host to read its quorum status.") :
         t("Henter værter…", "Loading hosts…")}</p>}
   </>;
 }
 
-function QuorumStatus({ host, language, t }: { host: Host; language: Language; t: Translate }) {
+function QuorumStatus({ host, language, t, csrf, onQueued }: {
+  host: Host;
+  language: Language;
+  t: Translate;
+  csrf?: string;
+  onQueued: (id: string) => void;
+}) {
   const [check, setCheck] = useState<Check>({ busy: true });
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -74,6 +82,42 @@ function QuorumStatus({ host, language, t }: { host: Host; language: Language; t
   const names = status?.hostNames ?? {};
   const memberName = (id: string, name?: string) => names[id] || name || id;
   const leader = status?.members?.find(member => member.id === status.leaderId);
+  const canChange = !!(csrf && status?.manageable && status.clusterId);
+  const [draft, setDraft] = useState<{ request: QuorumMembershipRequest; name?: string }>();
+  const [peer, setPeer] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [submitted, setSubmitted] = useState<(QuorumMembershipRequest & { confirmed: boolean })>();
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+
+  function prepare(kind: QuorumMembershipAction, memberId?: string, name?: string) {
+    if (!status?.clusterId || !canChange || sending) return;
+    setPeer("");
+    setConfirmed(false);
+    setSubmitted(undefined);
+    setFailure(null);
+    setDraft({ request: { id: crypto.randomUUID(), clusterId: status.clusterId, kind, memberId }, name });
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!csrf || !draft || sending || draft.request.clusterId !== status?.clusterId || !canChange ||
+      (draft.request.kind === "remove" && !confirmed)) return;
+    const body = submitted ?? {
+      ...draft.request, peerUrl: draft.request.kind === "add-learner" ? peer.trim() : undefined, confirmed,
+    };
+    setSubmitted(body);
+    setSending(true);
+    setFailure(null);
+    try {
+      const job = await api<QuorumMembershipJob>(`/hosts/${host.id}/quorum-membership`, "POST", body, csrf);
+      onQueued(job.id);
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setSending(false);
+    }
+  }
   const states: Record<QuorumObservation["state"], [string, string]> = {
     confirmed: ["Quorum bekræftet", "Quorum confirmed"],
     unavailable: ["Quorum kunne ikke bekræftes", "Quorum could not be confirmed"],
@@ -82,8 +126,11 @@ function QuorumStatus({ host, language, t }: { host: Host; language: Language; t
     authorization_disabled: ["Adgangskontrol er slået fra på quorumet", "Quorum access control is disabled"],
   };
   return <section className="surface" aria-label={t("Quorumstatus", "Quorum status")}>
-    <header className="section-heading">
+    <header className="section-heading quorum-status-heading">
       <h2>{host.name}</h2>
+      {canChange && <button type="button" className="secondary" disabled={sending} onClick={() => prepare("add-learner")}>
+        {quorumMembershipLabel("add-learner", t)}
+      </button>}
       <button type="button" className="secondary trailing" disabled={check.busy} onClick={() => setRefresh(value => value + 1)}>
         {t("Opdatér status", "Refresh status")}
       </button>
@@ -105,16 +152,48 @@ function QuorumStatus({ host, language, t }: { host: Host; language: Language; t
         }).format(new Date(status.observedAt))}</time></dd>
       </dl>}
     </div>
+    {draft && <form className="quorum-membership-form" onSubmit={submit}
+      aria-label={quorumMembershipLabel(draft.request.kind, t)}>
+      <h3>{quorumMembershipLabel(draft.request.kind, t)}</h3>
+      {draft.name && <p>{draft.name} · <span className="mono">{draft.request.memberId}</span></p>}
+      {draft.request.kind === "add-learner" && <label>{t("Peerværtens HTTPS-adresse med port", "Peer HTTPS address with port")}
+        <input type="url" required maxLength={512} placeholder="https://node4.example.test:2380" value={peer}
+          disabled={!!submitted} onChange={event => setPeer(event.currentTarget.value)} />
+      </label>}
+      {draft.request.kind === "remove" && <label className="checkbox"><input type="checkbox" required checked={confirmed}
+        disabled={!!submitted} onChange={event => setConfirmed(event.currentTarget.checked)} />
+        {t("Jeg bekræfter, at dette medlem skal fjernes fra quorumet.", "I confirm removal of this quorum member.")}
+      </label>}
+      {failure ? <p className="error" role="alert">{errorText(failure, t)}</p> : null}
+      <div className="form-actions">
+        <button type="button" className="secondary" disabled={sending} onClick={() => setDraft(undefined)}>{t("Luk", "Close")}</button>
+        <button type="submit" className="primary" disabled={!canChange || sending || status?.clusterId !== draft.request.clusterId ||
+          (draft.request.kind === "add-learner" && !peer.trim()) || (draft.request.kind === "remove" && !confirmed)}>
+          {sending ? t("Opretter opgave…", "Queuing job…") : t("Opret opgave", "Queue job")}
+        </button>
+      </div>
+    </form>}
     {status?.members && <div className="table-wrap">
       <table aria-label={t("Quorummedlemmer", "Quorum members")}>
         <thead><tr><th scope="col">{t("Medlem", "Member")}</th><th scope="col">{t("Rolle", "Role")}</th>
-          <th scope="col">{t("Kontakt fra værten", "Contact from host")}</th></tr></thead>
+          <th scope="col">{t("Kontakt fra værten", "Contact from host")}</th>
+          {canChange && <th scope="col">{t("Handlinger", "Actions")}</th>}</tr></thead>
         <tbody>{status.members.map(member => <tr key={member.id}>
           <th scope="row">{member.name || names[member.id] ?
             <>{memberName(member.id, member.name)}<br /><small className="mono">{member.id}</small></> : member.id}</th>
           <td>{member.id === status.leaderId ? t("Leder", "Leader") :
             member.learner ? t("Uden stemmeret", "Learner") : t("Stemmeberettiget", "Voter")}</td>
           <td>{member.contactConfirmed ? t("Bekræftet", "Confirmed") : t("Ukendt", "Unknown")}</td>
+          {canChange && <td><div className="quorum-member-actions">
+            {member.learner && <button type="button" className="secondary" disabled={sending || !member.name}
+              onClick={() => prepare("promote-learner", member.id, memberName(member.id, member.name))}>
+              {quorumMembershipLabel("promote-learner", t)}
+            </button>}
+            <button type="button" className="secondary" disabled={sending || (!member.learner && (status.voters ?? 0) <= 3)}
+              onClick={() => prepare("remove", member.id, memberName(member.id, member.name))}>
+              {quorumMembershipLabel("remove", t)}
+            </button>
+          </div></td>}
         </tr>)}</tbody>
       </table>
     </div>}

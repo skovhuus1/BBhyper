@@ -36,10 +36,11 @@ type QuorumObservation struct {
 	Voters        int                    `json:"voters,omitempty"`
 	VotesRequired int                    `json:"votesRequired,omitempty"`
 	Members       []QuorumObservedMember `json:"members,omitempty"`
+	Manageable    bool                   `json:"manageable,omitempty"`
 }
 
 func (o QuorumObservation) Valid() bool {
-	if o.ObservedAt.IsZero() {
+	if o.ObservedAt.IsZero() || (o.Manageable && o.State != QuorumConfirmed) {
 		return false
 	}
 	switch o.State {

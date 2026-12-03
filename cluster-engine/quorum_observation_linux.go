@@ -11,7 +11,12 @@ import (
 )
 
 func ObserveLocalQuorum(ctx context.Context, nodeID string) QuorumObservation {
-	return observeHostQuorum(ctx, "/etc/bbhyper/ownership", nodeID)
+	result := observeHostQuorum(ctx, hostQuorumObserverDir, nodeID)
+	if result.State == QuorumConfirmed {
+		_, err := hostQuorumManagement(hostQuorumObserverDir, hostQuorumAdminDir, nodeID, result.ClusterID)
+		result.Manageable = err == nil
+	}
+	return result
 }
 
 func observeHostQuorum(ctx context.Context, directory, nodeID string) QuorumObservation {

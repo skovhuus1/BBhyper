@@ -96,6 +96,22 @@ func TestNativeQuorumMembership(t *testing.T) {
 	add := MembershipAction{ID: fixtureID(41), Kind: AddLearner, PeerURL: nodes[3].peerURL()}
 	restricted := config
 	restricted.ClientCert = observer
+	if os.Geteuid() == 0 {
+		local := writeHostOwnershipFixture(t, restricted, ca)
+		administrator := writeHostOwnershipFixture(t, config, ca)
+		if bound, err := hostQuorumManagement(local, administrator, fixtureID(37), clusterID); err != nil ||
+			bound.ClusterID != config.ClusterID || !slices.Equal(bound.ClientCert.Certificate[0], identity.Certificate[0]) {
+			t.Fatalf("the enrolled host could not bind its local admin identity: %v", err)
+		}
+		if _, err := hostQuorumManagement(local, administrator, fixtureID(36), clusterID); !errors.Is(err, ErrHostMembershipDisabled) {
+			t.Fatalf("wrong host identity was permitted to use the admin credential: %v", err)
+		}
+		unrelated := config
+		unrelated.ClusterID ^= 1 << 63
+		if _, err := hostQuorumManagement(local, writeHostOwnershipFixture(t, unrelated, ca), fixtureID(37), clusterID); !errors.Is(err, ErrHostMembershipDisabled) {
+			t.Fatalf("different Raft identity was permitted to use the admin credential: %v", err)
+		}
+	}
 	unprivileged, closeRestricted, err := OpenMembershipController(ctx, clusterID, restricted)
 	if err == nil {
 		_, err = unprivileged.Change(ctx, add)
@@ -157,6 +173,20 @@ func TestNativeQuorumMembership(t *testing.T) {
 	if err != nil || expanded.Voters != 4 || expanded.VotesRequired != 3 || expanded.Pending != nil {
 		t.Fatalf("promoted membership = %+v, %v", expanded, err)
 	}
+	reserved, err := json.Marshal(removeVoter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Put(ctx, control.prefix+"pending", string(reserved)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Recover(ctx, removeVoter); !errors.Is(err, ErrMembershipPending) {
+		t.Fatalf("recovery repeated a reserved removal without approval: %v", err)
+	}
+	if current, err := control.Snapshot(ctx); err != nil || current.Voters != 4 ||
+		current.Pending == nil || *current.Pending != removeVoter {
+		t.Fatalf("unapproved recovery changed the voter set: %+v, %v", current, err)
+	}
 	if result := changeWhenHealthy(t, control, removeVoter); result.MemberID != removeVoter.MemberID {
 		t.Fatalf("remove voter with three remaining votes = %+v", result)
 	}
@@ -194,7 +224,7 @@ func TestNativeQuorumMembership(t *testing.T) {
 	if _, err := control.Change(ctx, conflict); !errors.Is(err, ErrMembershipPending) {
 		t.Fatalf("another operation superseded a pending change: %v", err)
 	}
-	recovered, err := control.Change(ctx, interrupted)
+	recovered, err := control.Recover(ctx, interrupted)
 	if err != nil || recovered.MemberID != conflict.MemberID {
 		t.Fatalf("recover a committed add with no receipt = %+v, %v", recovered, err)
 	}

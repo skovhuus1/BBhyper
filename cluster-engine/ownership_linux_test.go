@@ -39,7 +39,7 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 	if binary == "" {
 		t.Skip("requires an etcd binary for three disposable local members")
 	}
-	store, members, relays, authority := newOwnershipTestCluster(t, binary)
+	store, members, relays, authority, config := newOwnershipTestCluster(t, binary)
 	ctx := t.Context()
 	vm := VM{ClusterID: fixtureID(1), ID: fixtureID(2)}
 	original := NodeBoot{NodeID: fixtureID(3), BootID: fixtureID(4)}
@@ -134,7 +134,7 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 	for _, relay := range relays {
 		relay.setConnected(true)
 	}
-	waitForOwnershipQuorum(t, store, vm, &move)
+	store = reopenOwnershipAfterPartition(t, config, vm, move)
 	if err := store.Authorize(ctx, move.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("an interrupted cutover assigned the destination: %v", err)
 	}
@@ -162,6 +162,43 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 	if resumed, err := store.Transfer(ctx, move, rejectCall); err != nil || resumed != next {
 		t.Fatalf("completed handoff replay = %+v, %v", resumed, err)
 	}
+}
+
+// Recovery may be run from another controller and uses a fresh TLS connection.
+// The pending record must have survived the partition for a retry to continue.
+func reopenOwnershipAfterPartition(t *testing.T, config OwnershipConnection, vm VM, pending Handoff) *OwnershipStore {
+	t.Helper()
+	deadline, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	var last error
+	for deadline.Err() == nil {
+		for _, endpoint := range config.Endpoints {
+			one := config
+			one.Endpoints = []string{endpoint}
+			probe, stop := context.WithTimeout(deadline, 2*time.Second)
+			store, closeStore, err := OpenOwnershipStore(probe, one)
+			if err == nil {
+				record, err := store.Observe(probe, vm)
+				if err == nil {
+					stop()
+					if record.Pending == nil || *record.Pending != pending {
+						_ = closeStore()
+						t.Fatalf("quorum recovered without its pending handoff: %+v", record)
+					}
+					t.Cleanup(func() { _ = closeStore() })
+					return store
+				}
+				last = err
+				_ = closeStore()
+			} else {
+				last = err
+			}
+			stop()
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("none of the restored voters confirmed the pending handoff: %v", last)
+	return nil
 }
 
 func waitForVoteLoss(t *testing.T, store *OwnershipStore, vm VM) {
@@ -210,7 +247,7 @@ func waitForOwnershipQuorum(t *testing.T, store *OwnershipStore, vm VM, pending 
 	}
 }
 
-func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string) {
+func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string, OwnershipConnection) {
 	t.Helper()
 	trust, certificate, tlsOptions, ca := ownershipTestCertificates(t)
 	var names, peers, clients, advertised, membership []string
@@ -295,7 +332,8 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 	if os.Geteuid() == 0 {
 		authority = writeHostOwnershipFixture(t, config, ca)
 	}
-	return store, members, relays, authority
+	config.Endpoints = clients
+	return store, members, relays, authority, config
 }
 
 func writeHostOwnershipFixture(t *testing.T, config OwnershipConnection, ca []byte) string {
@@ -341,14 +379,14 @@ func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, [
 	if err != nil {
 		t.Fatal(err)
 	}
-	issue := func(serial int64, usage x509.ExtKeyUsage, commonName string) tls.Certificate {
+	issue := func(serial int64, commonName string, usages ...x509.ExtKeyUsage) tls.Certificate {
 		t.Helper()
 		public, private, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			t.Fatal(err)
 		}
 		leaf := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: commonName}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
-			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage},
+			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: usages,
 			NotBefore: root.NotBefore, NotAfter: root.NotAfter}
 		der, err := x509.CreateCertificate(rand.Reader, leaf, root, public, rootKey)
 		if err != nil {
@@ -365,14 +403,14 @@ func ownershipTestCertificates(t *testing.T) (*x509.CertPool, tls.Certificate, [
 		}
 		return filename
 	}
-	server := issue(2, x509.ExtKeyUsageServerAuth, "test quorum")
+	server := issue(2, "test quorum", x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth)
 	serverKey, err := x509.MarshalPKCS8PrivateKey(server.PrivateKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	trust := x509.NewCertPool()
 	trust.AddCert(root)
-	return trust, issue(3, x509.ExtKeyUsageClientAuth, fixtureID(33)), []string{
+	return trust, issue(3, fixtureID(33), x509.ExtKeyUsageClientAuth), []string{
 		"--client-cert-auth", "--trusted-ca-file", write("ca.pem", "CERTIFICATE", rootDER),
 		"--cert-file", write("server.pem", "CERTIFICATE", server.Certificate[0]),
 		"--key-file", write("server-key.pem", "PRIVATE KEY", serverKey),

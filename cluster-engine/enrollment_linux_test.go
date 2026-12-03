@@ -22,7 +22,7 @@ func TestNativeOwnershipEnrollment(t *testing.T) {
 	if binary == "" || os.Geteuid() != 0 {
 		t.Skip("requires etcd and root to exercise the protected destination configuration")
 	}
-	store, _, _, authority := newOwnershipTestCluster(t, binary)
+	store, _, _, authority, _ := newOwnershipTestCluster(t, binary)
 	ctx := t.Context()
 	root := t.TempDir()
 	if err := os.Chmod(root, 0755); err != nil {

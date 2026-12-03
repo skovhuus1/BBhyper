@@ -24,7 +24,7 @@ func TestNativeRedfishFencing(t *testing.T) {
 	if binary == "" || os.Geteuid() != 0 {
 		t.Skip("requires etcd and root to exercise the protected destination configuration")
 	}
-	store, _, _, authority := newOwnershipTestCluster(t, binary)
+	store, _, _, authority, _ := newOwnershipTestCluster(t, binary)
 	ctx := t.Context()
 	vm := VM{ClusterID: fixtureID(1), ID: fixtureID(20)}
 	source := NodeBoot{NodeID: fixtureID(21), BootID: fixtureID(22)}

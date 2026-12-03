@@ -26,9 +26,9 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 	base := t.TempDir()
 	suffix := strings.ToLower(rand.Text()[:8])
 	sourceName, targetName := "bbh-copy-src-"+suffix, "bbh-copy-dst-"+suffix
-	newPool := func(name string) string {
+	newPool := func(name, diskPrefix string) string {
 		t.Helper()
-		disks := []string{filepath.Join(base, name+"-a"), filepath.Join(base, name+"-b")}
+		disks := []string{filepath.Join(base, diskPrefix+"-a"), filepath.Join(base, diskPrefix+"-b")}
 		for _, path := range disks {
 			if err := os.WriteFile(path, nil, 0600); err != nil {
 				t.Fatal(err)
@@ -45,7 +45,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		})
 		return run("zpool", "get", "-Hp", "-o", "value", "guid", name)
 	}
-	sourceGUID, targetGUID := newPool(sourceName), newPool(targetName)
+	sourceGUID, targetGUID := newPool(sourceName, "src"), newPool(targetName, "dst")
 	if placement := observeZFSVMPlacement(ctx, []string{targetName})[targetName]; placement == nil || placement.VdevFailures != 1 {
 		t.Fatalf("destination mirror was not recognized: %+v\n%s", placement, run("zpool", "status", "-LPp", targetName))
 	}

@@ -118,12 +118,17 @@ func TestNativeMultipathContinuesIOAfterPathLoss(t *testing.T) {
 	}()
 	awaitIO := func() {
 		t.Helper()
-		select {
-		case <-progress:
-		case err := <-done:
-			t.Fatalf("I/O stopped during path change: %v", err)
-		case <-time.After(5 * time.Second):
-			t.Fatal("no I/O progress on the surviving path")
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		// One notification might have been queued before the path changed.
+		for range 2 {
+			select {
+			case <-progress:
+			case err := <-done:
+				t.Fatalf("I/O stopped during path change: %v", err)
+			case <-timer.C:
+				t.Fatal("no I/O progress on the surviving path")
+			}
 		}
 	}
 	awaitIO()

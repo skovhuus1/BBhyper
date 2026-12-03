@@ -22,6 +22,7 @@ var (
 	ErrMemberNotReady          = errors.New("the quorum learner has not caught up")
 	ErrMembershipAuthorization = errors.New("quorum membership requires etcd authorization")
 	ErrMembershipLeader        = errors.New("none of the available quorum endpoints is the active leader")
+	ErrHostMembershipDisabled  = errors.New("quorum membership administration is unavailable on this host")
 )
 
 const (
@@ -56,6 +57,20 @@ type MembershipAction struct {
 type MembershipReceipt struct {
 	Action   MembershipAction `json:"action"`
 	MemberID string           `json:"memberId"`
+}
+
+type MembershipRequest struct {
+	ClusterID string `json:"clusterId"`
+	MembershipAction
+}
+
+func (r MembershipRequest) Valid() bool {
+	return uuidPattern.MatchString(r.ClusterID) && r.MembershipAction.valid()
+}
+
+func (r MembershipReceipt) ValidFor(action MembershipAction) bool {
+	_, valid := membershipID(r.MemberID)
+	return valid && r.Action == action && (action.Kind == AddLearner || r.MemberID == action.MemberID)
 }
 
 type MembershipController struct {

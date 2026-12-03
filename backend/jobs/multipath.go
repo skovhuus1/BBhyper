@@ -40,7 +40,7 @@ func (s *Service) SubmitMultipathChange(ctx context.Context, actor auth.User, ho
 }
 
 func (s *Service) ResumeMultipathChange(ctx context.Context, actor auth.User, id string) error {
-	return s.resumeHostStorageJob(ctx, actor, id, ChangeMultipath, ErrMultipathResume)
+	return s.resumeRecoverableHostJob(ctx, actor, id, ChangeMultipath, "", ErrMultipathResume)
 }
 
 func (s *Service) runMultipathChange(ctx context.Context, job Job) (storage.MultipathPathResult, error) {

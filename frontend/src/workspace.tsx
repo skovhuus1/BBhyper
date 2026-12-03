@@ -116,6 +116,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canManageSSH = user.permissions.includes("hosts.ssh.manage");
+  const canManageQuorum = user.permissions.includes("clusters.quorum.manage");
   const canInspectNodes = user.permissions.includes("nodes.preflight");
   const canReadDisks = user.permissions.includes("hardware.disks.read");
   const canEnrollNodes = user.permissions.includes("nodes.enroll");
@@ -645,7 +646,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} openJob={canReadJobs ? showJob : undefined} t={t} language={language} /> :
           view === "quorum" && canRead ? <Suspense fallback={<p className="empty" role="status">{t("Henter klynger…", "Loading clusters…")}</p>}>
-            <Quorum hosts={hosts} loaded={data !== null} language={language} t={t} />
+            <Quorum hosts={hosts} loaded={data !== null} language={language} t={t}
+              csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
           </Suspense> :
           view === "network" && canRead ? <GuestNetworks hosts={hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
@@ -682,7 +684,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
-            canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf}
+            canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);
               setShowVM({hostID, exportID});

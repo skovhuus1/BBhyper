@@ -16,6 +16,16 @@ import (
 // Change persists an immutable reservation before making an etcd membership
 // call. The same action can recover a lost response and replay its receipt.
 func (c *MembershipController) Change(ctx context.Context, action MembershipAction) (MembershipReceipt, error) {
+	return c.change(ctx, action, false)
+}
+
+// Recover checks the Raft reservation and previous result before allowing an
+// automatic retry. An existing unchanged reservation needs explicit approval.
+func (c *MembershipController) Recover(ctx context.Context, action MembershipAction) (MembershipReceipt, error) {
+	return c.change(ctx, action, true)
+}
+
+func (c *MembershipController) change(ctx context.Context, action MembershipAction, recoverOnly bool) (MembershipReceipt, error) {
 	if action.Kind == AddLearner {
 		action.PeerURL = normalizedPeerURL(action.PeerURL)
 	}
@@ -83,6 +93,9 @@ func (c *MembershipController) Change(ctx context.Context, action MembershipActi
 	}
 	id := completedMember(action, members)
 	if id == "" {
+		if pending != nil && recoverOnly {
+			return MembershipReceipt{}, ErrMembershipPending
+		}
 		if err := admitMembershipAction(action, members); err != nil {
 			return MembershipReceipt{}, fmt.Errorf("%w (%s): %w", ErrMembershipPending, action.ID, err)
 		}

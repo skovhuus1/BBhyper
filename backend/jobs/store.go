@@ -96,6 +96,7 @@ type Service struct {
 	planUpdate         func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
 	controlBootUpdate  func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
 	controlHostRestart func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
+	quorumMembership   func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
 }
 
 type NativeWorkerOperations struct {
@@ -125,6 +126,7 @@ type NativeWorkerOperations struct {
 	PlanUpdate         func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
 	ControlBootUpdate  func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
 	ControlHostRestart func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
+	QuorumMembership   func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -163,6 +165,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.planUpdate = native[0].PlanUpdate
 		s.controlBootUpdate = native[0].ControlBootUpdate
 		s.controlHostRestart = native[0].ControlHostRestart
+		s.quorumMembership = native[0].QuorumMembership
 		s.copyPeerISO = native[0].CopyPeerISO
 		s.deleteISO = native[0].DeleteISO
 	}

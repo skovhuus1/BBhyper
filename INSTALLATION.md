@@ -540,7 +540,15 @@ API-klienter med `inventory.read` kan bruge `GET /api/v1/hosts/{id}/quorum`. Man
 
 ## Administrér quorumets stemmer
 
-Brug `bbhyper-compute cluster-membership` som root på en administrationsvært. Klyngen skal have autentificerede HTTPS-peerforbindelser, aktiv etcd-rollebaseret adgangskontrol og en fungerende majoritet. Kommandoen bruger et administratorklientcertifikat og en privat nøgle fra `/etc/bbhyper/quorum-admin`. Brug samme filstruktur som `/etc/bbhyper/ownership` med `quorum.json`, `ca.pem`, `client.pem` og `client-key.pem`. Registrér klientadresser for alle stemmeberettigede medlemmer, så kommandoen kan finde den aktive leder. Giv kun medlemsadministratoren adgang til denne rolle og beskyt mappen med 0700 og filerne med 0600.
+Brug **Infrastruktur → Klyngequorum** med rollen Cluster Administrator eller Super Administrator. Vælg en administrationsvært, der er tilsluttet samme quorum. Klyngen skal have autentificerede HTTPS-peerforbindelser, aktiv rollebaseret adgangskontrol i etcd og en fungerende majoritet.
+
+Administrationsværten bruger et separat klientcertifikat og en privat nøgle fra `/etc/bbhyper/quorum-admin`. Brug samme filstruktur som `/etc/bbhyper/ownership` med `quorum.json`, `ca.pem`, `client.pem` og `client-key.pem`. Angiv samme BBHyper- og etcd-klynge-id som i værtens tilslutningsfil. Registrér klientadresser for alle stemmeberettigede medlemmer, så agenten kan finde den aktive leder. Beskyt mappen med 0700 og filerne med 0600. De private nøgler bruges på administrationsværten.
+
+Vælg **Tilføj medlem uden stemmeret**, **Giv stemmeret** eller **Fjern medlem**. En fjernelse kræver bekræftelse og efterlader mindst tre stemmer, hvis medlemmet havde stemmeret. Følg opgaven og kvitteringen under **Opgaver**. Ved et mistet svar bruger BBHyper samme opgave-id til at genfinde resultatet i Raft. Hvis en reserveret ændring endnu ikke kan bekræftes, kan du godkende **Genoptag medlemsændring** i opgaven. En aktuel eller uafklaret medlemsopgave spærrer for en ny ændring i samme klynge.
+
+API-klienter med `clusters.quorum.manage` kan bruge `POST /api/v1/hosts/{id}/quorum-membership`. Send et nyt UUID i `id`, klyngens UUID i `clusterId` og `add-learner`, `promote-learner` eller `remove` i `kind`. Brug `peerUrl` til tilføjelse og `memberId` til de øvrige handlinger. Send `confirmed: true` ved fjernelse. Genoptag en opgave, der kræver kontrol, med `POST /api/v1/jobs/{id}/resume-quorum-membership` og `confirmed: true`. Brug en session med samme origin og gyldigt CSRF-token ved begge kald.
+
+På administrationsværten kan de samme ændringer udføres lokalt med `bbhyper-compute cluster-membership` som root.
 
 ```sh
 bbhyper-compute cluster-membership list --cluster "$CLUSTER_UUID"

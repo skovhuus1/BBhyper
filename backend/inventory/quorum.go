@@ -12,6 +12,15 @@ type HostQuorum struct {
 	HostNames map[string]string `json:"hostNames,omitempty"`
 }
 
+func (s *Service) ChangeQuorumMembership(ctx context.Context, organizationID, host string, command agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organizationID, host)
+	if err != nil {
+		return agent.QuorumMembershipResult{}, err
+	}
+	defer client.Close()
+	return client.ChangeQuorumMembership(ctx, expected, command)
+}
+
 func (s *Service) QuorumObservation(ctx context.Context, organizationID, host string) (HostQuorum, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organizationID, host)
 	if err != nil {

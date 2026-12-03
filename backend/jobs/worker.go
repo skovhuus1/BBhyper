@@ -202,9 +202,12 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		}
 	}
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
+		// An uncertain quorum RPC leaves a 45-second Raft lock. Recover
+		// after that window so the next attempt can inspect durable state.
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,
 			result=CASE WHEN kind='storage.zfs.scrub' AND ($5::jsonb IS NULL OR $5='null'::jsonb) THEN result ELSE $5 END,
-			available_at=now()+make_interval(secs => attempts*3),
+			available_at=now()+CASE WHEN kind='cluster.quorum.membership' THEN interval '50 seconds'
+				ELSE make_interval(secs => attempts*3) END,
 			attempts=CASE WHEN kind IN ('iso.download','iso.delete','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
 				WHEN kind IN ('vm.power','vm.edit','vm.delete','vm.disk.resize','vm.disk.limits') AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
 				ELSE attempts END,
@@ -302,6 +305,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == RestartHost {
 		return s.runHostRestart(ctx, job, lease)
+	}
+	if job.Kind == ChangeQuorumMembership {
+		return s.runQuorumMembership(ctx, job)
 	}
 	if mediaJob(job.Kind) {
 		work, cancel := context.WithTimeout(ctx, 12*time.Hour+30*time.Second)
@@ -405,6 +411,9 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 }
 
 func unknownResult(kind string) string {
+	if kind == ChangeQuorumMembership {
+		return "quorum_membership_unconfirmed"
+	}
 	if kind == ImportVM {
 		return "vm_import_unknown"
 	}
@@ -487,6 +496,9 @@ func unknownResult(kind string) string {
 }
 
 func failure(kind string, err error) (code string, retry bool) {
+	if kind == ChangeQuorumMembership {
+		return quorumMembershipFailure(err)
+	}
 	if kind == RestartHost {
 		return hostRestartFailure(err)
 	}

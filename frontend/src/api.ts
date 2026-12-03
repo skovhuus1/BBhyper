@@ -26,6 +26,23 @@ export interface QuorumObservation {
   votesRequired?: number;
   members?: QuorumMember[];
   hostNames?: Record<string, string>;
+  manageable?: boolean;
+}
+
+export type QuorumMembershipAction = "add-learner" | "promote-learner" | "remove";
+
+export interface QuorumMembershipRequest {
+  id: string;
+  clusterId: string;
+  kind: QuorumMembershipAction;
+  peerUrl?: string;
+  memberId?: string;
+}
+
+export interface QuorumMembershipJob extends JobBase {
+  kind: "cluster.quorum.membership";
+  request: QuorumMembershipRequest;
+  result?: { clusterId: string; memberId: string };
 }
 
 export interface GuestFirmware {
@@ -902,7 +919,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

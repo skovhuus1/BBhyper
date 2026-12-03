@@ -1,7 +1,15 @@
-import { RequestError } from "./api";
+import { RequestError, type QuorumMembershipAction } from "./api";
 
 export type Language = "da" | "en";
 export type Translate = (da: string, en: string) => string;
+
+export function quorumMembershipLabel(action: QuorumMembershipAction, t: Translate) {
+  switch (action) {
+    case "add-learner": return t("Tilføj medlem uden stemmeret", "Add learner");
+    case "promote-learner": return t("Giv stemmeret", "Promote to voter");
+    case "remove": return t("Fjern medlem", "Remove member");
+  }
+}
 
 export function errorText(error: unknown, t: Translate) {
   const code = error instanceof RequestError ? error.code : "";
@@ -17,6 +25,17 @@ export function errorText(error: unknown, t: Translate) {
     case "host_timeout": return t("Værtsagenten svarede ikke inden tidsgrænsen.", "The host agent did not respond before the deadline.");
     case "quorum_status_unsupported": return t("Værtsagenten understøtter endnu ikke quorumstatus.", "This host agent does not support quorum status yet.");
     case "quorum_host_unavailable": return t("Værtsagentens quorumstatus kunne ikke hentes.", "The host agent could not provide its quorum status.");
+    case "invalid_quorum_membership": return t("Kontrollér klynge, medlemsoplysninger og bekræftelse.", "Check the cluster, member details and confirmation.");
+    case "quorum_membership_busy": return t("Klyngen har allerede en åben medlemsopgave. Se Opgaver.", "The cluster already has an outstanding membership job. Open Jobs.");
+    case "quorum_membership_conflict": return t("Ændringen passer ikke med quorumets aktuelle medlemskab eller opgave-id.", "The change conflicts with the current membership or job ID.");
+    case "quorum_membership_disabled": return t("Værten er ikke klargjort til medlemsændringer for dette quorum.", "The host is not configured to manage this quorum.");
+    case "quorum_membership_denied": return t("Quorumet afviste administrationsforbindelsen.", "Quorum rejected the administrative connection.");
+    case "quorum_membership_unconfirmed": return t("Quorumet har endnu ikke bekræftet resultatet.", "Quorum has yet to confirm the result.");
+    case "quorum_membership_unsafe": return t("Behold mindst tre stemmeberettigede medlemmer.", "Keep at least three voting members.");
+    case "quorum_member_not_ready": return t("Medlemmet har endnu ikke indhentet lederen.", "The learner has yet to catch up with the leader.");
+    case "quorum_membership_learner_limit": return t("Quorumet kan ikke optage flere medlemmer uden stemmeret lige nu.", "Quorum cannot accept another learner right now.");
+    case "quorum_membership_unhealthy": return t("Quorumet afviste ændringen, fordi klyngen ikke er klar.", "Quorum rejected the change because the cluster is not ready.");
+    case "quorum_membership_resume": return t("Opgaven er ikke klar til genoptagelse.", "The job is not ready to resume.");
     case "node_target": return t("Kontrollér nodens adresse og SSH-port.", "Check the node address and SSH port.");
     case "node_fingerprint_confirmation": return t("Bekræft SSH-fingeraftrykket før indtastning af adgangsoplysninger.", "Confirm the SSH host key before providing credentials.");
     case "node_fingerprint": return t("SSH-fingeraftrykket er ændret. Hent det igen, og kontrollér det på serveren.", "The SSH host key changed. Retrieve it again and verify it on the server.");

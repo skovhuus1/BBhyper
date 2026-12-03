@@ -262,6 +262,9 @@ tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--se
 .status:is([data-state="paused"],[data-state="suspended"]) { color: var(--warning); background: var(--warning-bg); }
 .detail { position: sticky; top: 4.65rem; }
 .quorum-summary > p { padding: .85rem .85rem 0; }
+.quorum-status-heading { flex-wrap: wrap; }
+.quorum-membership-form { display: grid; gap: .65rem; margin: .85rem; padding: .8rem; border: 1px solid var(--line); border-radius: .4rem; }
+.quorum-member-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .detail-identity { display: flex; align-items: center; justify-content: space-between; gap: .55rem; padding: .85rem; }
 .detail-object { display: flex; align-items: center; gap: .56rem; min-width: 0; }
 .detail-object h3 { font-size: .97rem; line-height: 1.24; overflow-wrap: anywhere; }

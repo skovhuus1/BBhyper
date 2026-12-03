@@ -155,7 +155,8 @@ jobs:
         run: |
           version=v3.6.16
           archive="etcd-$version-linux-amd64.tar.gz"
-          curl --fail --silent --show-error --location --retry 2 +            --output "$RUNNER_TEMP/$archive" "https://github.com/etcd-io/etcd/releases/download/$version/$archive"
+          url="https://github.com/etcd-io/etcd/releases/download/$version/$archive"
+          curl --fail --silent --show-error --location --retry 2 --output "$RUNNER_TEMP/$archive" "$url"
           printf '%s  %s\n' c8c0d96d8292ef085deabbf735e9561d3d396768e4d606df005aa25964f21911 "$RUNNER_TEMP/$archive" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/$archive" --directory "$RUNNER_TEMP" --strip-components=1 "etcd-$version-linux-amd64/etcd"
           go test -c -o "$RUNNER_TEMP/cluster-failover.test" ./cluster-engine

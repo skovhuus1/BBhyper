@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 	"virtualization-platform/update-engine"
 )
 
@@ -44,9 +45,14 @@ func TestLinuxAlarmObservations(t *testing.T) {
 
 func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	const id = "40e1e2ca-4bfc-4ed8-9948-48406755809f"
+	const poolGUID = "18446744073709551615"
+	poolSize := uint64(64 << 30)
 	inventory := Snapshot{
 		Protocol: ProtocolVersion, AgentID: id, Hostname: "bbhyper-test", Version: "0.1.0", Kernel: "6.12",
 		Resources: []Resource{{Kind: "host", ExternalID: id, Name: "bbhyper-test", Node: "bbhyper-test", Status: "online"}},
+		Capabilities: Capabilities{ZFS: &storage.ZFSInventory{State: "available", Pools: []storage.ZFSPool{
+			{Name: "CI pool", GUID: poolGUID, Health: "DEGRADED", SizeBytes: &poolSize},
+		}}},
 		UpdateInstall: &update.NodeInstallReceipt{PlanID: strings.Repeat("a", 64), ManifestID: strings.Repeat("b", 64),
 			Channel: "stable", PreviousVersion: "0.0.1", Version: "0.1.0"},
 	}
@@ -88,6 +94,20 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	}
 	if observed.UpdateInstall == nil || *observed.UpdateInstall != *inventory.UpdateInstall {
 		t.Fatalf("the installation receipt did not survive mTLS transport: %+v", observed.UpdateInstall)
+	}
+	zfs := observed.Capabilities.ZFS
+	if zfs == nil || zfs.State != "available" || len(zfs.Pools) != 1 || zfs.Pools[0].GUID != poolGUID ||
+		zfs.Pools[0].Name != "CI pool" || zfs.Pools[0].Health != "DEGRADED" ||
+		zfs.Pools[0].SizeBytes == nil || *zfs.Pools[0].SizeBytes != poolSize || zfs.Pools[0].FreeBytes != nil {
+		t.Fatalf("ZFS pool inventory did not survive mTLS transport: %+v", zfs)
+	}
+	zfs.Pools[0].GUID = "not-a-guid"
+	if err := observed.Validate(); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("invalid pool identity from a host was accepted: %v", err)
+	}
+	observed.Capabilities.ZFS = nil
+	if err := observed.Validate(); err != nil {
+		t.Fatalf("an older host without ZFS inventory was rejected: %v", err)
 	}
 	observed.Version = "0.0.1"
 	if err := observed.Validate(); !errors.Is(err, ErrProtocol) {

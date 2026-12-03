@@ -380,6 +380,9 @@ Lokal storage med checksums, komprimering og redundans.
 - Kompatibilitet — OpenZFS og kompatibel redundant diskopsætning
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/22)
+- Verifikationsbevis — CI 47009269024 aflæste et OpenZFS-spejl med to midlertidige filer og bekræftede puljens GUID, kapacitet og sundhedsskift fra ONLINE til DEGRADED og tilbage.
+- Verifikationsbevis — Agentens mTLS-prøve bevarede puljens GUID og kapacitet og afprøvede en gyldig ældre agentbesked uden ZFS-felt.
+- Verifikationsbevis — Chrome-prøven mod et isoleret API-fixture viste pulje-GUID og kapacitet, bevarede ukendt kapacitet for en fejlramt pulje, skiftede sundhed til ukendt ved forældet værtskontakt og verificerede værtsfilter, dansk og engelsk samt skjult navigation for en rolle uden inventaradgang.
 
 **Acceptkriterier**
 

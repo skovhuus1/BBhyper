@@ -43,15 +43,11 @@ func AuthorizeNodeClaim(ctx context.Context, directory string, node NodeBoot, cl
 }
 
 func readHostOwnership(directory, clusterID string) (OwnershipConnection, error) {
-	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := openOwnershipDirectory(directory)
 	if err != nil {
-		return OwnershipConnection{}, fmt.Errorf("%w: %w", ErrOwnershipConfiguration, err)
+		return OwnershipConnection{}, err
 	}
 	defer unix.Close(fd)
-	var info unix.Stat_t
-	if err := unix.Fstat(fd, &info); err != nil || info.Uid != 0 || info.Mode&0077 != 0 {
-		return OwnershipConnection{}, ErrOwnershipConfiguration
-	}
 	raw, err := readOwnershipFile(fd, "quorum.json", 8<<10)
 	if err != nil {
 		return OwnershipConnection{}, err
@@ -84,6 +80,19 @@ func readHostOwnership(directory, clusterID string) (OwnershipConnection, error)
 		return OwnershipConnection{}, ErrOwnershipConfiguration
 	}
 	return OwnershipConnection{Endpoints: config.Endpoints, ClusterID: config.EtcdClusterID, Trust: trust, ClientCert: identity}, nil
+}
+
+func openOwnershipDirectory(directory string) (int, error) {
+	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, fmt.Errorf("%w: %w", ErrOwnershipConfiguration, err)
+	}
+	var info unix.Stat_t
+	if err := unix.Fstat(fd, &info); err != nil || info.Uid != 0 || info.Mode&0077 != 0 {
+		_ = unix.Close(fd)
+		return -1, ErrOwnershipConfiguration
+	}
+	return fd, nil
 }
 
 func readOwnershipFile(directory int, name string, maximum int64) ([]byte, error) {

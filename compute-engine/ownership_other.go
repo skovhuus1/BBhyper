@@ -2,7 +2,15 @@
 
 package compute
 
-import "context"
+import (
+	"context"
+
+	"virtualization-platform/cluster-engine"
+)
+
+func TransferVMOwnership(context.Context, string, cluster.Claim) (cluster.Claim, error) {
+	return cluster.Claim{}, ErrVMOwnership
+}
 
 func CheckVMOwnership(_ context.Context, d Definition) error {
 	if d.Version == ClusterVersion {

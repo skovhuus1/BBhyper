@@ -214,13 +214,15 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 	trust, certificate, tlsOptions, ca := ownershipTestCertificates(t)
 	var names, peers, clients, advertised, membership []string
 	var relays []*testPeerRelay
+	var reservations [][2]net.Listener
 	for i := range 3 {
 		name := fmt.Sprintf("member-%d", i+1)
-		peer := freeTestEndpoint(t)
+		peer, client := reserveTestEndpoint(t), reserveTestEndpoint(t)
+		reservations = append(reservations, [2]net.Listener{peer, client})
 		names = append(names, name)
-		peers = append(peers, peer)
-		clients = append(clients, strings.Replace(freeTestEndpoint(t), "http://", "https://", 1))
-		relay := startPeerRelay(t, strings.TrimPrefix(peer, "http://"))
+		peers = append(peers, "http://"+peer.Addr().String())
+		clients = append(clients, "https://"+client.Addr().String())
+		relay := startPeerRelay(t, peer.Addr().String())
 		relays = append(relays, relay)
 		advertised = append(advertised, "http://"+relay.listener.Addr().String())
 		membership = append(membership, name+"="+advertised[i])
@@ -240,6 +242,9 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 			"--advertise-client-urls", clients[i], "--listen-client-urls", clients[i], "--log-level", "error"}
 		cmd := exec.CommandContext(ctx, binary, append(args, tlsOptions...)...)
 		cmd.Stdout, cmd.Stderr = output, output
+		for _, listener := range reservations[i] {
+			_ = listener.Close()
+		}
 		if err := cmd.Start(); err != nil {
 			cancel()
 			output.Close()
@@ -442,17 +447,14 @@ func (relay *testPeerRelay) setConnected(connected bool) {
 	}
 }
 
-func freeTestEndpoint(t *testing.T) string {
+func reserveTestEndpoint(t *testing.T) net.Listener {
 	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	url := "http://" + listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return url
+	t.Cleanup(func() { _ = listener.Close() })
+	return listener
 }
 
 func fixtureID(sequence int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", sequence) }

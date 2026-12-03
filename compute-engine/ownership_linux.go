@@ -19,6 +19,7 @@ import (
 
 const (
 	ownershipDirectory = "/etc/bbhyper/ownership"
+	fencingDirectory   = "/etc/bbhyper/fencing"
 	ownershipPermit    = "ownership.permit"
 )
 
@@ -28,19 +29,35 @@ func CheckVMOwnership(ctx context.Context, d Definition) error {
 	if d.Version != ClusterVersion {
 		return nil
 	}
-	agentID, err := os.ReadFile("/etc/bbhyper-agent/agent-id")
+	node, err := localOwnershipNode()
 	if err != nil {
-		return fmt.Errorf("%w: agent identity: %w", ErrVMOwnership, err)
+		return err
 	}
-	bootID, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
-	if err != nil {
-		return fmt.Errorf("%w: boot identity: %w", ErrVMOwnership, err)
-	}
-	node := cluster.NodeBoot{NodeID: strings.TrimSpace(string(agentID)), BootID: strings.TrimSpace(string(bootID))}
 	if err := cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, node, d.Ownership); err != nil {
 		return fmt.Errorf("%w: %w", ErrVMOwnership, err)
 	}
 	return nil
+}
+
+func TransferVMOwnership(ctx context.Context, id string, previous cluster.Claim) (cluster.Claim, error) {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.Claim{}, err
+	}
+	move := cluster.Handoff{ID: id, Previous: previous, Destination: node}
+	return cluster.TransferRedfishClaim(ctx, ownershipDirectory, fencingDirectory, move)
+}
+
+func localOwnershipNode() (cluster.NodeBoot, error) {
+	agentID, err := os.ReadFile("/etc/bbhyper-agent/agent-id")
+	if err != nil {
+		return cluster.NodeBoot{}, fmt.Errorf("%w: agent identity: %w", ErrVMOwnership, err)
+	}
+	bootID, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return cluster.NodeBoot{}, fmt.Errorf("%w: boot identity: %w", ErrVMOwnership, err)
+	}
+	return cluster.NodeBoot{NodeID: strings.TrimSpace(string(agentID)), BootID: strings.TrimSpace(string(bootID))}, nil
 }
 
 // AuthorizeVMStartup is called by the privileged systemd startup preflight.

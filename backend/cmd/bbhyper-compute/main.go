@@ -33,9 +33,11 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|vm-ownership-handoff> [arguments]")
 	}
 	switch args[0] {
+	case "vm-ownership-handoff":
+		return runVMOwnershipHandoff(ctx, args[1:])
 	case "local-console":
 		if len(args) != 1 {
 			return errors.New("the local console takes no arguments")

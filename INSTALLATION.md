@@ -518,6 +518,27 @@ API-klienter med `vms.delete` kan bruge `DELETE /api/v1/vms/{vm}` eller `DELETE 
 
 Hvis **Opgaver** viser, at sletningen kræver genoptagelse, bruges **Genoptag sletning** eller `POST /api/v1/jobs/{id}/resume-deletion`. Jobbet udføres med den oprindelige revision og det oprindelige diskvalg. HTTP-kald med ændringer kræver samme origin og sessionens CSRF-token.
 
+## Manuel overtagelse med Redfish-fencing
+
+Udviklingsgrenen har en lokal gendannelseskommando til klyngebeskyttede VM’er. Brug den på destinationsværten, når dens quorumforbindelse og adgang til VM’ens diske er verificeret. En overtagelse kan afbryde alle gæster på kildeværten.
+
+Destinationen skal have sin klynges private mTLS-konfiguration i `/etc/bbhyper/ownership`. Registrér kildeværtens Redfish-system under `/etc/bbhyper/fencing` med disse tre filer, hvor `NODE-ID` er kildeværtens BBHyper-node-id.
+
+- `NODE-ID.json` med felterne `clusterId`, `origin` (HTTPS-adressen til den betroede BMC), `systemPath` (den registrerede Redfish-systemsti), `systemUuid` (den verificerede fysiske maskines UUID) og `username`.
+- `NODE-ID-ca.pem` med det certifikat, som destinationen skal stole på for denne BMC.
+- `NODE-ID-password` med adgangskoden til den afgrænsede Redfish-konto.
+
+Mapperne skal være ejet af root med tilladelse 0700. Brug en konto med adgang til systemstatus og tvungen slukning af netop kildeværten. Filerne skal være ejet af root med tilladelse 0600. Kildens registrerede Redfish-system skal rapportere `SystemType: Physical` og `PowerRestorePolicy: AlwaysOff`. Kontrollér systemets UUID mod kildeværtens fysiske inventar.
+
+```sh
+bbhyper-compute vm-ownership-handoff \
+  --cluster CLUSTER-UUID --vm VM-UUID --handoff HANDOFF-UUID \
+  --previous-node NODE-UUID --previous-boot BOOT-UUID \
+  --previous-generation GENERATION --confirm-power-off
+```
+
+Kommandoen læser destinationens agent-id og aktuelle Linux-boot-id. Den reserverer overdragelsen i etcd, kontrollerer kildens registrerede identitet og kontrollerer quorum igen før en eventuel slukning. Først efter to aflæsninger af `PowerState: Off` kan etcd godkende den nye ejerskabsgeneration. Brug samme overdragelses-id og identiske kildeoplysninger ved genforsøg. Kommandoens resultat er den nye ejerskabspost. Klargøring af VM-definition og diske på destinationen er en særskilt handling. Fysisk BMC-validering og automatisk medlemsadministration afventer.
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

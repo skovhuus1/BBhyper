@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
 
 type DiskResize struct {
@@ -82,6 +83,9 @@ func resizeVMDefinition(ctx context.Context, dir, id string, input DiskResizeInp
 		return DiskResizeResult{}, VMError{"vm_disk_resize_running"}
 	case errors.Is(err, compute.ErrDiskResizeUnsupported):
 		return DiskResizeResult{}, VMError{"vm_disk_resize_unsupported"}
+	case disk.StoragePolicy.Valid() && (errors.Is(err, storage.ErrVMVolumeCapacity) ||
+		errors.Is(err, storage.ErrVMStoragePolicyMismatch) || errors.Is(err, storage.ErrZFSChangeBlocked)):
+		return DiskResizeResult{}, vmStorageError(err)
 	case err != nil:
 		return DiskResizeResult{}, VMError{"vm_disk_resize_unknown"}
 	}

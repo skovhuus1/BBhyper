@@ -181,7 +181,7 @@ func (j *Job) destinations() []any {
 func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id string, request agent.VMRequest) (Job, error) {
 	request.Name = strings.TrimSpace(request.Name)
 	if !agent.ValidID(hostID) || request.ISOSHA256 != "" || request.ISOTemporary || request.ISOCacheID != "" ||
-		request.UbuntuProfile != nil || !request.Valid(id) {
+		request.UbuntuProfile != nil || request.StoragePlacement != nil || !request.Valid(id) {
 		return Job{}, ErrInvalid
 	}
 	var job Job
@@ -195,6 +195,9 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 			}
 		}
 		if err := bindVMPortGroup(ctx, tx, hostID, id, CreateVM, &request); err != nil {
+			return err
+		}
+		if err := bindVMStoragePolicy(ctx, tx, actor, hostID, id, CreateVM, &request); err != nil {
 			return err
 		}
 		var created bool
@@ -215,7 +218,7 @@ func requireVMPlacement(ctx context.Context, tx pgx.Tx, host string, request age
 	if err := requireGuestFirmware(ctx, tx, host, request.GuestFirmware); err != nil {
 		return err
 	}
-	if request.ZFSPoolGUID == "" {
+	if request.ZFSPoolGUID == "" || request.StoragePlacement != nil {
 		return nil
 	}
 	var available *string

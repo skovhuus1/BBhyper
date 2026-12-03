@@ -114,10 +114,19 @@ func growZFSSystemDisk(ctx context.Context, d Definition, target uint64) error {
 	default:
 		return ErrDiskResizeRunning
 	}
-	if _, err := storage.GrowVMVolume(ctx, d.ID, d.ZFSVolume, d.SystemDiskBytes(), target); err != nil {
+	if err := growManagedZFSVolume(ctx, d, target); err != nil {
 		return err
 	}
 	return resizeLiveDisk(ctx, socket, zfsSystemDiskPath, d.SystemDiskBytes(), target)
+}
+
+func growManagedZFSVolume(ctx context.Context, d Definition, target uint64) error {
+	if d.StoragePolicy.Valid() {
+		_, err := storage.GrowVMVolumeForPolicy(ctx, d.ID, d.ZFSVolume, d.SystemDiskBytes(), target, d.StoragePolicy.Constraints)
+		return err
+	}
+	_, err := storage.GrowVMVolume(ctx, d.ID, d.ZFSVolume, d.SystemDiskBytes(), target)
+	return err
 }
 
 func resizeLiveDisk(ctx context.Context, socket, path string, current, target uint64) error {

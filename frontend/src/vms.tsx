@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest } from "./api";
+import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
@@ -10,6 +10,8 @@ import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { catalogHostError, catalogImageName } from "./catalog";
 import { ScrubProperties } from "./zfs-scrub";
 import { poolLayoutLabel } from "./zfs-pool-create";
+
+import { policyAllowsPool } from "./storage-policies";
 
 export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, onCreated, canImport }: {
   hosts: Host[];
@@ -39,6 +41,10 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
   const [importing, setImporting] = useState(Boolean(exportSource));
   const [zfsPoolGuid, setZFSPoolGuid] = useState("");
+  const [storagePolicies, setStoragePolicies] = useState<VMStoragePolicy[]>([]);
+  const [storagePolicyId, setStoragePolicyId] = useState("");
+  const [storagePoliciesError, setStoragePoliciesError] = useState<unknown>(null);
+  const [storagePolicyRefresh, setStoragePolicyRefresh] = useState(0);
   const [diskName, setDiskName] = useState("");
   const [diskSource, setDiskSource] = useState<DiskImportSource>();
   const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
@@ -53,8 +59,11 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ id: string; path: string; request: VMRequest | VMImportRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
+  const supportedPolicies = host?.capabilities.zfs?.vmPolicies;
+  const selectedStoragePolicy = storagePolicies.find(policy => policy.id === storagePolicyId);
   const writableZFS = (host?.capabilities.zfs?.pools ?? []).filter(pool =>
-    pool.health === "ONLINE" && pool.guid && pool.vmVolumeAvailableBytes !== undefined);
+    pool.health === "ONLINE" && pool.guid && pool.vmVolumeAvailableBytes !== undefined &&
+    (!selectedStoragePolicy || supportedPolicies && policyAllowsPool(selectedStoragePolicy, pool)));
   const selectedZFSPool = writableZFS.find(pool => pool.guid === zfsPoolGuid);
   const exportHost = hosts.find(item => item.id === exportSource?.hostID);
   const destinations = exportSource ? hosts.filter(item => item.id === exportSource.hostID ?
@@ -79,6 +88,18 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const canStart = Boolean(host?.capabilities.vmPower || host?.capabilities.kvmDevice);
   const willDownload = Boolean(selectedImage || peerISO || useURL);
   const startVM = canStart && (start ?? willDownload);
+
+  useEffect(() => {
+    if (!supportedPolicies || exportSource) return;
+    const request = new AbortController();
+    void api<VMStoragePolicy[]>("/storage-policies", "GET", undefined, undefined, { signal: request.signal })
+      .then(policies => {
+        if (request.signal.aborted) return;
+        setStoragePolicies(policies);
+        setStoragePoliciesError(null);
+      }, error => { if (!request.signal.aborted) setStoragePoliciesError(error); });
+    return () => request.abort();
+  }, [supportedPolicies, exportSource, storagePolicyRefresh]);
 
   useEffect(() => {
     if (!catalogAvailable) return;
@@ -179,7 +200,26 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       setError(new RequestError(409, diskImportAvailable ? "vm_import_changed" : "vm_import_unavailable"));
       return;
     }
-    if (!pending.current && !importing && zfsPoolGuid) {
+    if (!pending.current && !importing && storagePolicyId) {
+      if (!selectedStoragePolicy) {
+        setError(new RequestError(404, "vm_storage_policy_missing"));
+        return;
+      }
+      if (!supportedPolicies) {
+        setError(new RequestError(409, "vm_zfs_pool_unavailable"));
+        return;
+      }
+      const candidates = zfsPoolGuid ? writableZFS.filter(pool => pool.guid === zfsPoolGuid) : writableZFS;
+      if (!candidates.length) {
+        setError(new RequestError(409, "vm_storage_policy_mismatch"));
+        return;
+      }
+      const allocationGiB = Number(resources.diskGiB) + selectedStoragePolicy.requirements.minimumFreeGiB;
+      if (!candidates.some(pool => (pool.vmVolumeAvailableBytes ?? 0) >= allocationGiB * 2 ** 30)) {
+        setError(new RequestError(409, "vm_disk_capacity"));
+        return;
+      }
+    } else if (!pending.current && !importing && zfsPoolGuid) {
       if (!selectedZFSPool) {
         setError(new RequestError(409, "vm_zfs_pool_unavailable"));
         return;
@@ -238,6 +278,8 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         ...hardware,
         diskGiB: Number(form.get("disk")),
         zfsPoolGuid: zfsPoolGuid || undefined,
+        storagePolicyId: storagePolicyId || undefined,
+        storagePolicyRevision: selectedStoragePolicy?.revision,
         start: automatic || startVM,
         iso: selectedImage || externalISO || peerISO || useURL ? undefined : iso || undefined,
         isoUrl: useURL ? {
@@ -264,6 +306,9 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
     } catch (failure) {
       if (failure instanceof RequestError && failure.status < 500) pending.current = null;
       if (failure instanceof RequestError && failure.code === "vm_import_changed") setDiskSource(undefined);
+      if (failure instanceof RequestError && ["vm_storage_policy_changed", "vm_storage_policy_missing"].includes(failure.code)) {
+        setStoragePolicyRefresh(previous => previous + 1);
+      }
       setError(failure);
     } finally {
       busy.current = false;
@@ -306,12 +351,31 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         }} /></label>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
-        {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || zfsPoolGuid) && <label>{t("Systemdisk", "System disk")}
-          <select name="disk-mode" value={importing ? "import" : zfsPoolGuid || "new"} disabled={browse || upload} onChange={event => {
+        {!exportSource && !importing && (supportedPolicies || storagePolicyId) && (storagePolicies.length > 0 || storagePolicyId) &&
+          <label>{t("Lagerpolitik", "Storage policy")}
+            <select name="storage-policy" value={storagePolicyId} disabled={browse || upload} onChange={event => {
+              setStoragePolicyId(event.target.value);
+              setZFSPoolGuid("");
+              setError(null);
+            }}>
+              <option value="">{t("Ingen lagerpolitik", "No storage policy")}</option>
+              {storagePolicies.map(policy => <option key={policy.id} value={policy.id} disabled={!supportedPolicies}>
+                {policy.name} · {t("revision", "revision")} {policy.revision}
+              </option>)}
+              {storagePolicyId && !selectedStoragePolicy && <option value={storagePolicyId} disabled>
+                {t("Utilgængelig lagerpolitik", "Unavailable storage policy")}</option>}
+            </select>
+          </label>}
+        {!exportSource && !importing && supportedPolicies && storagePoliciesError !== null && <p className="field-note full" role="status">
+          {t("Lagerpolitikker kunne ikke hentes.", "Storage policies could not be loaded.")}
+        </p>}
+        {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || zfsPoolGuid || storagePolicyId) && <label>{t("Systemdisk", "System disk")}
+          <select name="disk-mode" value={importing ? "import" : zfsPoolGuid || (storagePolicyId ? "automatic" : "new")} disabled={browse || upload} onChange={event => {
             const choice = event.target.value;
             const nextImport = choice === "import";
             setImporting(nextImport);
-            setZFSPoolGuid(choice === "new" || nextImport ? "" : choice);
+            setZFSPoolGuid(choice === "new" || choice === "automatic" || nextImport ? "" : choice);
+            if (nextImport) setStoragePolicyId("");
             if (nextImport !== importing) {
               setDiskSource(undefined);
               chooseISO("");
@@ -319,7 +383,8 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
             }
             setError(null);
           }}>
-            <option value="new">{t("Ny QCOW2-disk", "New QCOW2 disk")}</option>
+            {storagePolicyId ? <option value="automatic">{t("Vælg pulje automatisk", "Select pool automatically")}</option> :
+              <option value="new">{t("Ny QCOW2-disk", "New QCOW2 disk")}</option>}
             {(host?.capabilities.vmDiskImport || importing) &&
               <option value="import" disabled={!host?.capabilities.vmDiskImport}>{t("Importér eksisterende disk", "Import an existing disk")}</option>}
             {zfsPoolGuid && !selectedZFSPool &&
@@ -331,7 +396,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
             </optgroup>}
           </select>
         </label>}
-        {!importing && <label>{zfsPoolGuid ? t("OpenZFS-volumen (GiB)", "OpenZFS volume (GiB)") :
+        {!importing && <label>{zfsPoolGuid || storagePolicyId ? t("OpenZFS-volumen (GiB)", "OpenZFS volume (GiB)") :
           t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
         {importing && <>
           <label>{t("Diskcontroller", "Disk controller")}<select name="disk-bus" value={diskBus}
@@ -814,6 +879,14 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
       </section>
       {detail?.id === id && <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {(detail.kind === "vm.create" || detail.kind === "vm.create-with-media") && detail.request.storagePlacement &&
+          <dl className="properties">
+            <dt>{t("Lagerpolitik", "Storage policy")}</dt>
+            <dd>{detail.request.storagePlacement.policy.name} · {t("revision", "revision")} {detail.request.storagePlacement.policy.revision}</dd>
+            <dt>{t("OpenZFS-pulje", "OpenZFS pool")}</dt>
+            <dd>{hosts.find(host => host.id === detail.hostId)?.capabilities.zfs?.pools?.find(pool =>
+              pool.guid === detail.request.storagePlacement?.poolGuid)?.name ?? detail.request.storagePlacement.poolGuid}</dd>
+          </dl>}
         {detail.kind === "vm.export" && <>
           <dl className="properties">
             <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
@@ -864,6 +937,8 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           <dt>vCPU</dt><dd>{detail.request.vcpus}</dd>
           <dt>RAM</dt><dd>{detail.request.memoryMiB} MiB</dd>
           <dt>{t("Portgruppe", "Port group")}</dt><dd>{detail.request.networkVlan || t("Frakoblet", "Disconnected")}</dd>
+          {detail.request.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>
+            <dd>{detail.request.storagePolicy.placement?.policy.name ?? t("Fjern tilknytning", "Remove assignment")}</dd></>}
           {detail.result?.revision && <><dt>{t("Konfigurationsrevision", "Configuration revision")}</dt><dd className="mono digest">{detail.result.revision}</dd></>}
         </dl>}
         {detail.kind === "vm.delete" && <>

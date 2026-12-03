@@ -34,7 +34,7 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 	left, right := filepath.Join(base, "left.img"), filepath.Join(base, "right.img")
 	id := NewID()
 	pool := "bbh-vm-test-" + id[:8]
-	run("truncate", "-s", "2G", left, right)
+	run("truncate", "-s", "4G", left, right)
 	run("zpool", "create", "-o", "cachefile=none", "-m", "none", pool, "mirror", left, right)
 	t.Cleanup(func() {
 		if out, err := exec.Command("zpool", "destroy", pool).CombinedOutput(); err != nil {
@@ -58,6 +58,8 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	vm := Definition{Version: ZFSVolumeVersion, ID: id, Name: "OpenZFS cold copy", VCPUs: 1, MemoryMiB: 192, DiskGiB: 1, ZFSVolume: vol.Ref}
+	vm.StoragePolicy = StoragePolicyAssignment{ID: NewID(), Revision: 1, Name: "Mirror with headroom",
+		Constraints: storage.VMStorageConstraints{Media: storage.VMStorageAny, VdevFailures: 1, MinimumFreeGiB: 1}}
 	if err := Save(DefinitionsDir, vm); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +93,18 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitGuestSerial(t, ctx, SerialSocketPath(id))
+	if err := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		if err := ResizeSystemDisk(ctx, vm, 3); !errors.Is(err, storage.ErrVMVolumeCapacity) {
+			t.Fatalf("online growth consumed the required headroom: %v", err)
+		}
+		if err := ResizeSystemDisk(ctx, vm, 2); err != nil {
+			return err
+		}
+		vm.DiskGiB, vm.LastDiskResizeID = 2, NewID()
+		return CommitEdit(DefinitionsDir, vm)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	run("systemctl", "stop", unit)
 	if _, err := os.Stat(SystemDiskPath(id)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a zvol boot should have no QCOW2 side file: %v", err)

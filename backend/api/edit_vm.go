@@ -28,6 +28,7 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 	input.VMEdit.NetworkVLAN = *input.NetworkVLAN
 	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
 		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: input.VMEdit})
+	var vmError agent.VMError
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Check the requested revision, name, CPU, memory and port group.")
@@ -41,6 +42,13 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "vm_power_ambiguous", "Select the specific host for this VM.")
 	case errors.Is(err, jobs.ErrPowerUnavailable):
 		writeError(w, http.StatusConflict, "vm_edit_unavailable", "The host cannot change the VM configuration.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_missing":
+		writeError(w, http.StatusNotFound, vmError.Code, "The storage policy is unavailable.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_changed":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected storage policy was updated. Refresh it before changing the VM.")
+	case errors.As(err, &vmError) && (vmError.Code == "vm_storage_policy_mismatch" ||
+		vmError.Code == "vm_disk_capacity" || vmError.Code == "vm_zfs_pool_unavailable"):
+		writeError(w, http.StatusConflict, vmError.Code, "The current OpenZFS pool does not meet the requirements for this change.")
 	case err != nil:
 		s.internalError(w, "queue VM configuration change", err)
 	default:

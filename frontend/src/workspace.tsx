@@ -556,7 +556,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={inventory.hosts} resources={inventory.resources} loaded={data !== null}
-            language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
+            language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
+            policyCSRF={canManageZFS ? csrf : undefined} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks language={language} t={t} />
           </Suspense> :
@@ -788,6 +789,8 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
         <dd>{resource.containerPrivileged ? t("Privilegeret", "Privileged") : t("Uprivilegeret", "Unprivileged")}</dd></>}
       {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}
       {resource.kind === "vm" && <><dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd></>}
+      {resource.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>
+        <dd>{resource.storagePolicy.name} · {t("revision", "revision")} {resource.storagePolicy.revision}</dd></>}
       {resource.guestFirmware?.secureBoot && <><dt>Secure Boot</dt><dd>{t("Aktiveret", "Enabled")}</dd></>}
       {resource.guestFirmware?.tpm2 && <><dt>{t("Virtuel TPM", "Virtual TPM")}</dt><dd>2.0</dd></>}
       {resource.installationFinished && !resource.ubuntuInstallPhase && <><dt>{t("Installation", "Installation")}</dt>

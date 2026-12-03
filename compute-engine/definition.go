@@ -28,30 +28,31 @@ const (
 )
 
 type Definition struct {
-	Version              int                 `json:"version"`
-	ID                   string              `json:"id"`
-	Name                 string              `json:"name"`
-	VCPUs                uint                `json:"vcpus"`
-	MemoryMiB            uint64              `json:"memoryMiB"`
-	DiskGiB              uint64              `json:"diskGiB"`
-	ISO                  string              `json:"iso,omitempty"`
-	ExternalISO          ExternalISO         `json:"externalISO,omitzero"`
-	ISOSHA256            string              `json:"isoSha256,omitempty"`
-	ISOTemporary         bool                `json:"isoTemporary,omitempty"`
-	FinishedInstallation ISOAttachment       `json:"finishedInstallation,omitzero"`
-	ISOCacheID           string              `json:"isoCacheId,omitempty"`
-	FinishedCacheID      string              `json:"finishedCacheId,omitempty"`
-	UbuntuAutoinstall    bool                `json:"ubuntuAutoinstall,omitempty"`
-	NetworkVLAN          uint16              `json:"networkVlan,omitempty"`
-	NetworkGeneration    string              `json:"networkGeneration,omitempty"`
-	LastEditID           string              `json:"lastEditId,omitempty"`
-	LastDiskResizeID     string              `json:"lastDiskResizeId,omitempty"`
-	DiskLimits           DiskLimits          `json:"diskLimits,omitzero"`
-	LastDiskLimitsID     string              `json:"lastDiskLimitsId,omitempty"`
-	GuestFirmware        GuestFirmware       `json:"guestFirmware,omitzero"`
-	DiskBus              string              `json:"diskBus,omitempty"`
-	ImportedDisk         ImportedDisk        `json:"importedDisk,omitzero"`
-	ZFSVolume            storage.VMVolumeRef `json:"zfsVolume,omitzero"`
+	Version              int                     `json:"version"`
+	ID                   string                  `json:"id"`
+	Name                 string                  `json:"name"`
+	VCPUs                uint                    `json:"vcpus"`
+	MemoryMiB            uint64                  `json:"memoryMiB"`
+	DiskGiB              uint64                  `json:"diskGiB"`
+	ISO                  string                  `json:"iso,omitempty"`
+	ExternalISO          ExternalISO             `json:"externalISO,omitzero"`
+	ISOSHA256            string                  `json:"isoSha256,omitempty"`
+	ISOTemporary         bool                    `json:"isoTemporary,omitempty"`
+	FinishedInstallation ISOAttachment           `json:"finishedInstallation,omitzero"`
+	ISOCacheID           string                  `json:"isoCacheId,omitempty"`
+	FinishedCacheID      string                  `json:"finishedCacheId,omitempty"`
+	UbuntuAutoinstall    bool                    `json:"ubuntuAutoinstall,omitempty"`
+	NetworkVLAN          uint16                  `json:"networkVlan,omitempty"`
+	NetworkGeneration    string                  `json:"networkGeneration,omitempty"`
+	LastEditID           string                  `json:"lastEditId,omitempty"`
+	LastDiskResizeID     string                  `json:"lastDiskResizeId,omitempty"`
+	DiskLimits           DiskLimits              `json:"diskLimits,omitzero"`
+	LastDiskLimitsID     string                  `json:"lastDiskLimitsId,omitempty"`
+	GuestFirmware        GuestFirmware           `json:"guestFirmware,omitzero"`
+	DiskBus              string                  `json:"diskBus,omitempty"`
+	ImportedDisk         ImportedDisk            `json:"importedDisk,omitzero"`
+	ZFSVolume            storage.VMVolumeRef     `json:"zfsVolume,omitzero"`
+	StoragePolicy        StoragePolicyAssignment `json:"storagePolicy,omitzero"`
 }
 
 type ISOAttachment struct {
@@ -123,6 +124,9 @@ func (d Definition) Validate() error {
 	if (d.Version == ZFSVolumeVersion) != hasZFSVolume ||
 		(hasZFSVolume && (!d.ZFSVolume.Valid() || d.ImportedDisk != (ImportedDisk{}))) {
 		return errors.New("invalid OpenZFS system disk")
+	}
+	if d.StoragePolicy != (StoragePolicyAssignment{}) && (!hasZFSVolume || !d.StoragePolicy.Valid()) {
+		return errors.New("invalid VM storage policy assignment")
 	}
 	if d.NetworkVLAN > network.MaxVLAN ||
 		(d.NetworkGeneration != "" && (d.NetworkVLAN == 0 || !network.ValidRevision(d.NetworkGeneration))) {

@@ -38,7 +38,7 @@ func (s *Service) SubmitUbuntuVM(ctx context.Context, actor auth.User, host, id 
 func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput, profile *compute.UbuntuProfile) (Job, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
 	if !agent.ValidID(host) || vm.ISO != "" || vm.ExternalISO != (compute.ExternalISO{}) || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
-		vm.UbuntuProfile != nil || !vm.Valid(id) ||
+		vm.UbuntuProfile != nil || vm.StoragePlacement != nil || !vm.Valid(id) ||
 		(iso.Catalog == nil && (iso.Temporary || profile != nil || iso.Signature != nil)) ||
 		(iso.Catalog != nil && (!media.ValidChecksum(iso.SHA256) || iso.Auth != nil)) {
 		return Job{}, ErrInvalid
@@ -76,6 +76,9 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 			return err
 		}
 		if err := bindVMPortGroup(ctx, tx, host, id, CreateVMWithMedia, &vm); err != nil {
+			return err
+		}
+		if err := bindVMStoragePolicy(ctx, tx, actor, host, id, CreateVMWithMedia, &vm); err != nil {
 			return err
 		}
 		var created bool

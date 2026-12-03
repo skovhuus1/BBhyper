@@ -4,6 +4,7 @@ import type { Language, Translate } from "./i18n";
 import ZFSDatasets from "./zfs-datasets";
 import ZFSScrub from "./zfs-scrub";
 import ZFSPoolCreate from "./zfs-pool-create";
+import StoragePolicies from "./storage-policies";
 
 const poolHealth: Record<string, [string, string]> = {
   ONLINE: ["Online", "Online"],
@@ -23,9 +24,9 @@ function PoolStatus({ health, t }: { health?: string; t: Translate }) {
   </span>;
 }
 
-export default function Storage({ hosts, resources, loaded, language, t, csrf, onQueued }: {
+export default function Storage({ hosts, resources, loaded, language, t, csrf, policyCSRF, onQueued }: {
   hosts: Host[]; resources: Resource[]; loaded: boolean; language: Language; t: Translate;
-  csrf?: string; onQueued: (id: string) => void;
+  csrf?: string; policyCSRF?: string; onQueued: (id: string) => void;
 }) {
   const [hostId, setHostId] = useState("");
   const [creationHost, setCreationHost] = useState<string>();
@@ -46,6 +47,7 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, o
 
   return <>
     <header className="page-heading"><h1>{t("Lager", "Storage")}</h1></header>
+    {policyCSRF && <StoragePolicies hosts={hosts} csrf={policyCSRF} t={t} />}
     {!loaded && <p className="empty" role="status">{t("Henter lagerinventar…", "Loading storage inventory…")}</p>}
     {loaded && hosts.length === 0 && <p className="empty">{t("Ingen værter tilsluttet.", "No hosts connected.")}</p>}
     {hosts.length > 1 && <div className="filters">

@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type Resource, type VMEditJob } from "./api";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, RequestError, type Host, type Resource, type VMEditJob, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { policyAllowsPool } from "./storage-policies";
 
 type Settings = Omit<VMEditJob["request"], "vmId">;
 type Submission = Settings & { id: string };
@@ -18,10 +19,28 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
   const [repeat, setRepeat] = useState<Submission>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [policies, setPolicies] = useState<VMStoragePolicy[]>();
+  const [policyError, setPolicyError] = useState<unknown>(null);
+  const [policyReload, setPolicyReload] = useState(0);
   const groups = base?.groups ?? [];
   const stopped = !vm.stale && vm.status === "stopped";
   const revision = vm.configurationRevision;
   const obsolete = base !== undefined && revision !== base.revision;
+  const poolGUID = vm.systemDiskZfsPoolGuid;
+  const pool = host.capabilities.zfs?.pools?.find(candidate => candidate.guid === poolGUID);
+  const editing = base !== undefined;
+
+  useEffect(() => {
+    if (!editing || !poolGUID) return;
+    const request = new AbortController();
+    void api<VMStoragePolicy[]>("/storage-policies", "GET", undefined, undefined, { signal: request.signal })
+      .then(items => {
+        if (request.signal.aborted) return;
+        setPolicies(items);
+        setPolicyError(null);
+      }, error => { if (!request.signal.aborted) setPolicyError(error); });
+    return () => request.abort();
+  }, [editing, poolGUID, policyReload]);
 
   function draft(): Draft | undefined {
     if (!vm.configurationRevision || !vm.cpuCapacity || !vm.totalMemory) return undefined;
@@ -48,6 +67,9 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       onQueued(job.id);
     } catch (error) {
       setFailure(error);
+      if (error instanceof RequestError && ["vm_storage_policy_changed", "vm_storage_policy_missing"].includes(error.code)) {
+        setPolicyReload(previous => previous + 1);
+      }
       if (!(error instanceof RequestError) || error.status >= 500) setRepeat(request);
       else setRepeat(undefined);
     } finally {
@@ -66,9 +88,22 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
     }
     const networkVlan = Number(option);
     const generation = groups.find(group => group.vlan === networkVlan)?.generation;
+    const policyChoice = String(data.get("storagePolicy") ?? "");
+    let storagePolicy: Submission["storagePolicy"];
+    if (policyChoice === "remove") {
+      storagePolicy = { id: "" };
+    } else if (policyChoice) {
+      const policy = policies?.find(item => item.id === policyChoice);
+      if (!policy) {
+        setFailure(new RequestError(404, "vm_storage_policy_missing"));
+        return;
+      }
+      storagePolicy = { id: policy.id, revision: policy.revision };
+    }
     void send({ id: crypto.randomUUID(), revision: base.revision, name: String(data.get("name")),
       vcpus: Number(data.get("vcpus")), memoryMiB: Number(data.get("memoryMiB")), networkVlan,
       networkGeneration: networkVlan === base.networkVlan ? base.networkGeneration ?? generation : generation,
+      storagePolicy,
     });
   }
 
@@ -86,7 +121,29 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{group.name} · VLAN {group.vlan}</option>)}
           </select>
         </label>
+        {poolGUID && <label>{t("Lagerpolitik", "Storage policy")}
+          <select name="storagePolicy" defaultValue="">
+            <option value="">{vm.storagePolicy ?
+              t("Behold ", "Keep ") + vm.storagePolicy.name + " · " + t("revision", "revision") + " " + vm.storagePolicy.revision :
+              t("Ingen tilknytning", "No assignment")}</option>
+            {vm.storagePolicy && <option value="remove">{t("Fjern tilknytning", "Remove assignment")}</option>}
+            {policies?.map(policy => <option key={policy.id} value={policy.id}
+              disabled={!pool || pool.health !== "ONLINE" || !policyAllowsPool(policy, pool) ||
+                (pool.vmVolumeAvailableBytes ?? -1) < policy.requirements.minimumFreeGiB * 2 ** 30}>
+              {policy.name} · {t("revision", "revision")} {policy.revision}
+            </option>)}
+          </select>
+        </label>}
       </fieldset>
+      {editing && poolGUID && <p className="field-note">
+        {t("Systemdiskens pulje", "System disk pool")} {pool?.name ?? poolGUID}
+      </p>}
+      {editing && poolGUID && policyError != null && <p className="error" role="alert">
+        {t("Lagerpolitikkerne kunne ikke hentes.", "Storage policies could not be loaded.")}
+        <button type="button" className="secondary" onClick={() => setPolicyReload(previous => previous + 1)}>
+          {t("Hent igen", "Reload")}
+        </button>
+      </p>}
       {obsolete && !repeat && <p className="error" role="alert">
         {t("Konfigurationen på værten er ændret. Åbn redigeringen igen.", "The host configuration changed. Open the editor again.")}
       </p>}

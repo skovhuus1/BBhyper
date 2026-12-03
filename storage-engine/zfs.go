@@ -13,13 +13,14 @@ import (
 )
 
 type ZFSPool struct {
-	Name                   string  `json:"name"`
-	GUID                   string  `json:"guid,omitempty"`
-	Health                 string  `json:"health"`
-	SizeBytes              *uint64 `json:"sizeBytes,omitempty"`
-	AllocatedBytes         *uint64 `json:"allocatedBytes,omitempty"`
-	FreeBytes              *uint64 `json:"freeBytes,omitempty"`
-	VMVolumeAvailableBytes *uint64 `json:"vmVolumeAvailableBytes,omitempty"`
+	Name                   string          `json:"name"`
+	GUID                   string          `json:"guid,omitempty"`
+	Health                 string          `json:"health"`
+	SizeBytes              *uint64         `json:"sizeBytes,omitempty"`
+	AllocatedBytes         *uint64         `json:"allocatedBytes,omitempty"`
+	FreeBytes              *uint64         `json:"freeBytes,omitempty"`
+	VMVolumeAvailableBytes *uint64         `json:"vmVolumeAvailableBytes,omitempty"`
+	VMPlacement            *ZFSVMPlacement `json:"vmPlacement,omitempty"`
 }
 
 type ZFSInventory struct {
@@ -28,6 +29,7 @@ type ZFSInventory struct {
 	DatasetChanges bool      `json:"datasetChanges,omitempty"`
 	Scrub          bool      `json:"scrub,omitempty"`
 	PoolCreation   bool      `json:"poolCreation,omitempty"`
+	VMPolicies     bool      `json:"vmPolicies,omitempty"`
 	Pools          []ZFSPool `json:"pools,omitempty"`
 }
 
@@ -38,7 +40,7 @@ var (
 )
 
 func (i ZFSInventory) Valid() bool {
-	if (i.DatasetChanges || i.Scrub || i.PoolCreation) && !i.Datasets {
+	if (i.DatasetChanges || i.Scrub || i.PoolCreation || i.VMPolicies) && !i.Datasets {
 		return false
 	}
 	switch i.State {
@@ -55,6 +57,9 @@ func (i ZFSInventory) Valid() bool {
 			return false
 		}
 		if p.VMVolumeAvailableBytes != nil && (!i.Datasets || p.GUID == "" || p.Health != "ONLINE") {
+			return false
+		}
+		if p.VMPlacement != nil && (!i.VMPolicies || p.VMVolumeAvailableBytes == nil || p.VMPlacement.VdevFailures > MaxVdevFailures) {
 			return false
 		}
 		names[p.Name] = true

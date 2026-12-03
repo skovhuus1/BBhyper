@@ -776,11 +776,16 @@
         "providerPrivileges": [],
         "providerPrivilegesVerified": false
       },
-      "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Manuelt valg af en skrivbar OpenZFS-pulje med pladsreservation indgår i VM-guiden. Tildeling og håndhævelse af navngivne redundans- og ydelsespolitikker afventer.",
+      "supportedVersions": [
+        "0.1.0-dev.100"
+      ],
+      "status": "Implemented",
+      "testStatus": "Verificeret med navngivne OpenZFS-politikker ved oprettelse, tilknytning til eksisterende VM’er og diskudvidelse.",
       "validationEvidence": [
-        "Chrome-prøven viste kun den skrivbare pulje med 42 GiB ledig, afviste 64 GiB og sendte derefter puljens GUID, den valgte Debian-ISO og 20 GiB i én VM-opgave."
+        "Chrome-prøven med et isoleret API placerede to VM-opgaver på forskellige puljer og dokumenterede afvisning, når 4 GiB af puljen skulle forblive ledig.",
+        "Chrome-prøven på en eksisterende VM deaktiverede et krav om tre diskfejl på et tovejs spejl, gemte revision 3 og fjernede derefter tilknytningen.",
+        "PostgreSQL 17 på buildbærbaren afviste en uforenelig politik på en eksisterende VM og bevarede puljen og politikrevisionen ved genafsendelse efter arkivering.",
+        "CI 47047368864 afviste onlineudvidelse, når den ville bruge den krævede reserve. En mindre udvidelse bevarede diskens data gennem backup, gendannelse og OVA-import."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Storage med kendt redundans, ydelse og placeringsstatus",

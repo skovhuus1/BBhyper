@@ -53,7 +53,16 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 		t.Fatalf("accepted a foreign volume: %v", err)
 	}
 	run("zfs", "destroy", dataset)
-	first, err := CreateVMVolume(ctx, vmID, poolGUID, originalSize)
+	constraints := VMStorageConstraints{Media: VMStorageAny, VdevFailures: 2}
+	if _, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, constraints); !errors.Is(err, ErrVMStoragePolicyMismatch) {
+		t.Fatalf("two-way mirror accepted a policy requiring two failures: %v", err)
+	}
+	constraints.VdevFailures, constraints.MinimumFreeGiB = 1, 1
+	if _, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, constraints); !errors.Is(err, ErrVMVolumeCapacity) {
+		t.Fatalf("small pool accepted a policy requiring 1 GiB headroom: %v", err)
+	}
+	constraints.MinimumFreeGiB = 0
+	first, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, constraints)
 	if err != nil || first.Dataset != dataset || !first.Ref.Valid() || first.SizeBytes != originalSize {
 		t.Fatalf("create managed volume: %+v, %v", first, err)
 	}
@@ -73,9 +82,23 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 	if reserved == "0" || reserved == "none" || reserved == "-" {
 		t.Fatalf("capacity was not reserved: %q", reserved)
 	}
-	replayed, err := CreateVMVolume(ctx, vmID, poolGUID, originalSize)
+	replayed, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, constraints)
 	if err != nil || replayed.Ref != first.Ref {
 		t.Fatalf("replayed create changed the GUID: %+v, %v", replayed, err)
+	}
+	changed := constraints
+	changed.VdevFailures = 2
+	if err := CheckVMVolumeStoragePolicy(ctx, vmID, first.Ref, originalSize, changed); !errors.Is(err, ErrVMStoragePolicyMismatch) {
+		t.Fatalf("existing volume accepted an incompatible policy: %v", err)
+	}
+	if err := CheckVMVolumeStoragePolicy(ctx, vmID, first.Ref, originalSize, constraints); err != nil {
+		t.Fatalf("compatible policy on existing volume: %v", err)
+	}
+	if _, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, changed); !errors.Is(err, ErrVMStoragePolicyMismatch) {
+		t.Fatalf("replayed volume under an incompatible policy: %v", err)
+	}
+	if preserved, err := ReadVMVolume(ctx, vmID, first.Ref); err != nil || preserved.Ref != first.Ref {
+		t.Fatalf("the refused policy replay removed an existing volume: %+v, %v", preserved, err)
 	}
 	wrong := first.Ref
 	wrong.VolumeGUID = "1"
@@ -85,8 +108,26 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 	if _, err := GrowVMVolume(ctx, vmID, wrong, originalSize, grownSize); !errors.Is(err, ErrVMVolumeChanged) {
 		t.Fatalf("wrong volume GUID allowed a grow: %v", err)
 	}
+	changed = constraints
+	changed.MinimumFreeGiB = 1
+	if _, err := GrowVMVolumeForPolicy(ctx, vmID, first.Ref, originalSize, grownSize, changed); !errors.Is(err, ErrVMVolumeCapacity) {
+		t.Fatalf("grow accepted less than 1 GiB of required headroom: %v", err)
+	}
+	if got := run("zfs", "get", "-Hp", "-o", "value", "refreservation", dataset); got != reserved {
+		t.Fatalf("rejected grow changed the reservation: %q, originally %q", got, reserved)
+	}
+	target, err := findVMVolumeTarget(ctx, poolGUID, vmID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := target.reservePolicyGrowth(ctx, first, grownSize, constraints); err != nil {
+		t.Fatalf("reserve growth before simulating an interrupted request: %v", err)
+	}
+	if still, err := ReadVMVolume(ctx, vmID, first.Ref); err != nil || still.SizeBytes != originalSize {
+		t.Fatalf("the reservation itself changed the visible size: %+v, %v", still, err)
+	}
 	for range 2 {
-		grown, err := GrowVMVolume(ctx, vmID, first.Ref, originalSize, grownSize)
+		grown, err := GrowVMVolumeForPolicy(ctx, vmID, first.Ref, originalSize, grownSize, constraints)
 		if err != nil || grown.Ref != first.Ref || grown.SizeBytes != grownSize {
 			t.Fatalf("grow or replay failed: %+v, %v", grown, err)
 		}

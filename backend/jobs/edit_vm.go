@@ -2,11 +2,14 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/storage-engine"
 )
 
 const EditVM = "vm.edit"
@@ -18,10 +21,58 @@ type VMEditRequest struct {
 
 func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id string, input VMEditRequest) (Job, error) {
 	input.Name = strings.TrimSpace(input.Name)
-	if !agent.ValidID(id) || (hostID != "" && !agent.ValidID(hostID)) || !input.Valid(input.VMID) {
+	if !agent.ValidID(id) || (hostID != "" && !agent.ValidID(hostID)) || !input.Valid(input.VMID) ||
+		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
 	}
-	return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
+	if input.StoragePolicy == nil {
+		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
+	}
+	change := *input.StoragePolicy
+	input.StoragePolicy = &change
+	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
+		func(tx pgx.Tx, host string, prior json.RawMessage) error {
+			if prior != nil {
+				var saved VMEditRequest
+				if err := json.Unmarshal(prior, &saved); err != nil {
+					return err
+				}
+				if saved.StoragePolicy == nil || saved.StoragePolicy.ID != change.ID || saved.StoragePolicy.Revision != change.Revision {
+					return ErrConflict
+				}
+				change.Placement = saved.StoragePolicy.Placement
+				return nil
+			}
+			return bindVMStoragePolicyEdit(ctx, tx, actor.OrganizationID, host, input.VMID, &change)
+		})
+}
+
+func bindVMStoragePolicyEdit(ctx context.Context, tx pgx.Tx, organization, host, vm string, change *agent.VMStoragePolicyEdit) error {
+	var poolGUID string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(observed_state->>'systemDiskZfsPoolGuid','') FROM host_resources
+		WHERE host_id=$1 AND kind='vm' AND external_id=$2 AND present`, host, vm).Scan(&poolGUID); err != nil {
+		return err
+	}
+	if !storage.ValidZFSGUID(poolGUID) {
+		return agent.VMError{Code: storage.VMStoragePoolUnavailable}
+	}
+	if change.ID == "" {
+		return nil
+	}
+	policy, err := readVMStoragePolicy(ctx, tx, organization, change.ID, change.Revision)
+	if err != nil {
+		return err
+	}
+	pools, err := vmStoragePools(ctx, tx, host, false)
+	if err != nil {
+		return err
+	}
+	pool, code := policy.Requirements.SelectPool(pools, poolGUID, 0)
+	if code != "" {
+		return agent.VMError{Code: code}
+	}
+	change.Placement = policy.placement(pool.GUID)
+	return nil
 }
 
 func (s *Service) runEditVM(ctx context.Context, job Job, input VMEditRequest) (agent.VMEditResult, error) {

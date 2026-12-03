@@ -1,5 +1,11 @@
 # Versionshistorik
 
+## 0.1.0-dev.100
+
+- Lageradministratorer kan oprette, redigere og arkivere navngivne lagerpolitikker for nye VM’er. En politik kan angive redundans, SSD, tilladte OpenZFS-puljer og minimum ledig plads efter oprettelsen.
+- VM-guiden kan automatisk vælge en kompatibel pulje på den valgte vært. Opgaven fastholder den valgte politikrevision, mens installationsmediet hentes. Værten kontrollerer reglerne før oprettelsen, og panelet viser politikken i VM-detaljerne.
+- På en stoppet VM med OpenZFS-systemdisk kan du tildele, skifte eller fjerne en lagerpolitik. Ved diskudvidelse håndhæver værten politikken og reserverer pladsen, før den gør disken større.
+
 ## 0.1.0-dev.99
 
 - VM-guiden kan reservere en native systemdisk i en skrivbar OpenZFS-pulje. Valget følger med ved download eller overførsel af installationsmedier. Værten kontrollerer puljens og volumenets identitet ved opstart og udvidelse.

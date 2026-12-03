@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -34,14 +35,31 @@ func (s *Service) SubmitPower(ctx context.Context, actor auth.User, hostID, id s
 }
 
 func (s *Service) submitVMChange(ctx context.Context, actor auth.User, hostID, id, vmID, kind, capability string, input any) (Job, error) {
+	return s.submitPreparedVMChange(ctx, actor, hostID, id, vmID, kind, capability, input, nil)
+}
+
+func (s *Service) submitPreparedVMChange(ctx context.Context, actor auth.User, hostID, id, vmID, kind, capability string, input any,
+	prepare func(pgx.Tx, string, json.RawMessage) error,
+) (Job, error) {
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var savedHost string
-		err := tx.QueryRow(ctx, `SELECT host_id::text FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3`,
-			id, actor.OrganizationID, kind).Scan(&savedHost)
+		if prepare != nil {
+			if err := lockVMStorageRequest(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		var savedHost, savedActor string
+		var savedInput json.RawMessage
+		err := tx.QueryRow(ctx, `SELECT host_id::text,actor_id::text,request FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3`,
+			id, actor.OrganizationID, kind).Scan(&savedHost, &savedActor, &savedInput)
 		if err == nil {
-			if hostID != "" && hostID != savedHost {
+			if savedActor != actor.ID || (hostID != "" && hostID != savedHost) {
 				return ErrConflict
+			}
+			if prepare != nil {
+				if err := prepare(tx, savedHost, savedInput); err != nil {
+					return err
+				}
 			}
 			job, _, err = enqueue(ctx, tx, actor, savedHost, id, kind, input)
 			return err
@@ -52,6 +70,11 @@ func (s *Service) submitVMChange(ctx context.Context, actor auth.User, hostID, i
 		target, err := locateVM(ctx, tx, actor.OrganizationID, hostID, vmID, capability)
 		if err != nil {
 			return err
+		}
+		if prepare != nil {
+			if err := prepare(tx, target, nil); err != nil {
+				return err
+			}
 		}
 		job, err = enqueueVMChange(ctx, tx, actor, target, id, vmID, kind, input)
 		return err

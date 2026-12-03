@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent, type Ref } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
-import { errorText, type Language, type Translate } from "./i18n";
+import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
 import { containerActionName } from "./containers";
@@ -10,6 +10,8 @@ import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { catalogHostError, catalogImageName } from "./catalog";
 import { ScrubProperties } from "./zfs-scrub";
 import { poolLayoutLabel } from "./zfs-pool-create";
+
+const QuorumProvision = lazy(() => import("./quorum-provision"));
 
 import { policyAllowsPool } from "./storage-policies";
 
@@ -710,6 +712,8 @@ function jobState(job: Job) {
 
 function jobLabel(job: Job, t: Translate) {
   if (job.kind === "host.restart") return t("Genstart vært", "Restart host");
+  if (job.kind === "cluster.quorum.membership") return quorumMembershipLabel(job.request.kind, t);
+  if (job.kind === "cluster.quorum.provision") return t("Klargør quorum-medlem", "Provision quorum member");
   if (job.kind === "network.vxlan.change") return job.request.remove ? t("Fjern VXLAN", "Remove VXLAN") : t("Forbind portgrupper", "Connect port groups");
   if (job.kind === "network.portgroup.create") return t("Opret portgruppe", "Create port group");
   if (job.kind === "network.portgroup.rename") return t("Omdøb portgruppe", "Rename port group");
@@ -778,6 +782,7 @@ type JobDetailsProps = {
   canManageMultipath: boolean;
   canManageContainers: boolean;
   canUsePrivilegedContainers: boolean;
+  canManageQuorum: boolean;
   csrf?: string;
   onImportExport?: (hostID: string, exportID: string) => void;
 };
@@ -820,6 +825,8 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
     if (job.kind === "host.restart") return byID.get(job.hostId) ?? job.hostId;
+    if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
+    if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
     if (job.kind === "backup.create") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;
@@ -864,22 +871,24 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
         </div>
         {!rows?.length && failure === null && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
       </section>
-      {id && <JobDetails key={id} id={id} title={title} byID={byID} format={format} {...detailsProps} />}
+      {id && <JobDetails key={id} id={id} title={title} byID={byID} format={format} onSelect={onSelect} {...detailsProps} />}
     </div>
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: JobDetailsProps & {
+function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, csrf, onImportExport, onSelect }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
   format: (value: string) => string;
+  onSelect: (id: string) => void;
 }) {
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [resumeFailure, setResumeFailure] = useState<unknown>(null);
   const [resuming, setResuming] = useState(false);
   const [poolClose, setPoolClose] = useState<{ id: string; name: string }>();
+  const [quorumApproval, setQuorumApproval] = useState("");
   useEffect(() => {
     const request = new AbortController();
     let next: ReturnType<typeof setTimeout>;
@@ -903,10 +912,14 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
   const cancelEvent = detail?.events.filter(entry => entry.status === "cancel_requested" || entry.status === "cancel_rejected").at(-1);
   const storageCancelRequested = cancelEvent?.status === "cancel_requested";
   async function resume() {
+    const membership = detail?.kind === "cluster.quorum.membership";
+    if (membership && quorumApproval !== id) return;
     setResuming(true);
     setResumeFailure(null);
     try {
-      const path = detail?.kind === "vm.delete" ? "/jobs/" + id + "/resume-deletion" :
+      const path = membership ? "/jobs/" + id + "/resume-quorum-membership" :
+        detail?.kind === "cluster.quorum.provision" ? "/jobs/" + id + "/resume-quorum-provision" :
+        detail?.kind === "vm.delete" ? "/jobs/" + id + "/resume-deletion" :
         detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
@@ -918,8 +931,10 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
         detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
-      await api(path, "POST", undefined, csrf);
-      setDetail(await api<JobDetail>("/jobs/" + id));
+      await api(path, "POST", membership ? { confirmed: true } : undefined, csrf);
+      if (membership) setQuorumApproval("");
+      const current = await api<JobDetail>("/jobs/" + id);
+      setDetail(previous => previous?.id === current.id ? current : previous);
     } catch (error) {
       setResumeFailure(error);
     } finally {
@@ -964,6 +979,40 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
     {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
     {detail && <>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {detail.kind === "cluster.quorum.membership" && <>
+          <dl className="properties">
+            <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>
+            <dt>{t("Klynge-id", "Cluster ID")}</dt><dd className="mono digest">{detail.request.clusterId}</dd>
+            {(detail.result?.memberId || detail.request.memberId) && <>
+              <dt>{t("Medlems-id", "Member ID")}</dt><dd className="mono">{detail.result?.memberId ?? detail.request.memberId}</dd>
+            </>}
+          </dl>
+          {csrf && canManageQuorum && detail.request.kind === "add-learner" && detail.status === "completed" && detail.result &&
+            <Suspense fallback={null}><QuorumProvision key={detail.id} source={detail} hosts={hosts} csrf={csrf} t={t}
+              onQueued={onSelect} /></Suspense>}
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
+          {canManageQuorum && detail.status === "recovery_required" && <div className="quorum-membership-form">
+            <label className="checkbox"><input type="checkbox" checked={quorumApproval === detail.id}
+              onChange={event => setQuorumApproval(event.target.checked ? detail.id : "")} />
+              {t("Jeg godkender at genoptage den gemte medlemsændring.", "I approve resuming the stored membership change.")}
+            </label>
+            <button type="button" className="secondary" disabled={!csrf || resuming || quorumApproval !== detail.id} onClick={resume}>
+              {t("Genoptag medlemsændring", "Resume membership change")}
+            </button>
+          </div>}
+        </>}
+        {detail.kind === "cluster.quorum.provision" && <>
+          <dl className="properties">
+            <dt>{t("Klynge-id", "Cluster ID")}</dt><dd className="mono digest">{detail.request.clusterId}</dd>
+            <dt>{t("Medlems-id", "Member ID")}</dt><dd className="mono">{detail.request.memberId}</dd>
+            <dt>{t("Peervært", "Peer host")}</dt><dd className="mono digest">{detail.request.peerUrl}</dd>
+            {detail.result?.ready && <><dt>{t("Tjenestestatus", "Service status")}</dt>
+              <dd>{t("Klar og bekræftet", "Ready and confirmed")}</dd></>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canManageQuorum && detail.status === "recovery_required" && <button type="button" className="secondary"
+            disabled={!csrf || resuming} onClick={resume}>{t("Genoptag klargøring", "Resume provisioning")}</button>}
+        </>}
         {(detail.kind === "vm.create" || detail.kind === "vm.create-with-media") && detail.request.storagePlacement &&
           <dl className="properties">
             <dt>{t("Lagerpolitik", "Storage policy")}</dt>
@@ -1231,8 +1280,8 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         {detail.kind === "host.restart" && detail.result?.newBootId && <dl className="properties">
           <dt>{t("Bekræftet ny opstart", "Confirmed new boot")}</dt><dd className="mono">{detail.result.newBootId}</dd>
         </dl>}
-        {detail.kind !== "host.restart" && detail.kind !== "backup.copy" && detail.kind !== "backup.check" && detail.kind !== "backup.restore" && detail.kind !== "backup.create" && detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
-          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "vm.storage.move" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && detail.kind !== "storage.zfs.scrub" && detail.kind !== "storage.zfs.pool.create" && detail.kind !== "storage.multipath.path" && !portGroupJob(detail) && detail.result && <dl className="properties">
+        {(detail.kind === "vm.create" || detail.kind === "vm.create-with-media" || detail.kind === "vm.finish-installation" ||
+          detail.kind === "vm.power") && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

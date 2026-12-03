@@ -908,12 +908,17 @@ Konsolidering, standby og automatisk opvågning.
 
 Automatisk sikker genstart ved hostnedbrud.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. Automatisk valg af destination, kapacitetsreservation og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/52)
+- Verifikationsbevis — TestFailoverAdoptsOnlyTheOriginalDefinition kontrollerer at genforsøg bruger samme definition og at ændret volumen eller tidligere boot afvises.
+- Verifikationsbevis — TestNativeHostPresence anvendte tre etcd-stemmer med mTLS og aktive roller. Testen bekræftede afslag ved tab af quorum og på en anden værts heartbeat eller VM-ejerskab. På buildbærbaren udløb heartbeaten for en suspenderet systemd-proces, og tjenesten registrerede samme boot igen efter genstart.
+- Verifikationsbevis — TestNativeHAProtection bekræftede revisionskontrol, samtidige genforsøg, oplistning på tværs af sider og afslag under pågående fencing. CLI-prøven på buildbærbaren registrerede og deaktiverede beskyttelse gennem de lokale quorumcertifikater.
+- Verifikationsbevis — TestNativeHAOutages aflæste et faktisk leaseudløb og godkendte destinationsværter ved samme revision på tre etcd-medlemmer. En ny kildeopstart og et igangværende handoff blev udeladt. Uden quorum returnerede prøven ingen gyldig observation.
+- Verifikationsbevis — TestNativeHAFencingGate bestod på buildbærbaren med tre etcd 3.6.16-medlemmer. Én af to samtidige destinationer fik reservationen. Kildeopstart og ændret destinationsboot stoppede overdragelsen, og genforsøg bekræftede samme afsluttede ejerskifte.
 
 **Acceptkriterier**
 
@@ -998,12 +1003,22 @@ Testbare failover-planer med opstartsafhængigheder.
 
 Forebyg split-brain og samtidige writes.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. Automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/58)
+- Verifikationsbevis — TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer med mTLS på klientforbindelsen. Prøven afviste et forkert etcd-cluster-id og manglende fencingbevis. Den genoptog samme overdragelse, efter at de to tabte stemmer og senere de afbrudte TCP-forbindelser var gendannet.
+- Verifikationsbevis — TestNativeClusterStartup på buildbærbaren brugte BBHypers opstartskommandoer og en rigtig QEMU-proces som uprivilegeret bruger i et isoleret filsystem. Prøven afviste genbrug af opstartsbeviset og opstart fra den tidligere ejer efter en simuleret fencing.
+- Verifikationsbevis — TestNativeRedfishFencing på buildbærbaren brugte tre etcd-medlemmer og en lokal Redfish-simulator over HTTPS. Prøven afviste forkert maskinidentitet, forkert strømkonfiguration, viderestilling og en accepteret slukning uden slukket vært. Den godkendte ejerskifte efter to slukkede observationer og genbrugte det afsluttede overdragelses-id uden en ny slukning.
+- Verifikationsbevis — TestNativeOwnershipEnrollment på buildbærbaren afprøvede en privat mTLS-konfiguration mod tre etcd-medlemmer, rotation for samme quorum, afvisning af forkert node eller quorum og en efterfølgende VM-ejerskabskontrol.
+- Verifikationsbevis — TestNativeQuorumMembership på buildbærbaren brugte fire etcd-processer med mTLS og rollebaseret adgangskontrol. En observatør og en samtidig ændring blev afvist. En indhentet node fik stemmeret, en eksisterende stemme blev erstattet, og et afbrudt medlemsskifte bevarede VM-ejerskabet. Efter lederskifte kunne den nye leder genfinde kvitteringen.
+- Verifikationsbevis — TestNativeQuorumNodeService anvendte buildbærbarens Debian 13-systemd og den faktiske Debian-pakke med etcd 3.5.16. En signeret import uden netværk afviste forkert manifest-id. En uprivilegeret tjeneste beholdt medlems-id'et efter genstart og fik stemmeret. Et separat quorum blev startet med den angivne første stemme.
+- Verifikationsbevis — TestNativeQuorumObservation bestod med etcd 3.5.16 og 3.6.16 på buildbærbaren. Den viste bekræftet leder og majoritet med værtens læserolle og fjernede medlemslisten, mens to af tre medlemmer var afbrudt. Chrome og PGlite afprøvede dansk og engelsk over management og mTLS-agent, skjulte en fremmed organisations værtsnavn og fjernede en tidligere leder og medlemsliste ved næste observation efter quorumtab.
+- Verifikationsbevis — Browser- og databaseprøven afprøvede medlemsændringer gennem management og mTLS-agent, herunder rettigheder, én aktiv opgave pr. klynge og eksplicit genoptagelse. TestNativeQuorumMembership afprøvede med etcd 3.5.16 og 3.6.16, at en automatisk genopretning bevarede en reserveret stemme og kunne genskabe en mistet kvittering for en allerede anvendt ændring.
+- Verifikationsbevis — TestNativeQuorumNodeService startede et reserveret medlem gennem systemd på buildbærbaren og bekræftede samme medlems-id ved genforsøg og efter tildeling af stemmeret. Browser- og databaseprøven afprøvede upload gennem management og en mTLS-testagent. Den afviste forkert vært og reservation, gemte materialet krypteret under genforsøg og fjernede den private kopi ved en bekræftet afslutning.
+- Verifikationsbevis — TestNativeQuorumNodeService dannede destinationsværtens tre private nøgler i en separat systemd-proces, afviste en ændret reservation og gennemførte tilslutningen med den offentlige fil fra signeringskommandoen. Den slettede de midlertidige nøglekopier ved bekræftet opstart og genbrugte den fuldførte konfiguration efter genstart og tildeling af stemmeret. Chrome og mTLS-testagenten kontrollerede, at et etcd-id over JavaScripts sikre heltalsgrænse nåede uændret frem.
 
 **Acceptkriterier**
 

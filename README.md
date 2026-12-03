@@ -184,6 +184,22 @@ Lokale QCOW2-systemdiske allokerer fysisk plads efter behov. Inventaret viser di
 
 BBHyper kan oprette, starte, stoppe, fryse, fortsætte, klone og slette LXC-containere fra webpanelet og værtskonsollen. En normal container får sit eget UID- og GID-område. Webpanelet viser de lokale rootfs-skabeloner på den valgte vært. **Opgaver** følger værtsagentens arbejde og tilbyder genoptagelse med samme opgave-id, hvis resultatet er uafklaret. [Styr LXC-containere](INSTALLATION.md#styr-lxc-containere)
 
+Lokale kommandoer kan starte en ny quorumtjeneste med mTLS og overdrage klyngebeskyttet VM-ejerskab efter bekræftet Redfish-fencing. Quorumtjenestens eksekverbare fil følger med ISO’en og kan importeres fra en signeret offlinepakke på eksisterende værter. Automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering er under udvikling. [Klargøring af quorumtjenesten](INSTALLATION.md#klargør-en-nodes-quorumtjeneste) · [Redfish-fencing](INSTALLATION.md#manuel-overtagelse-med-redfish-fencing)
+
+I **Klyngequorum** kan man vælge en tilsluttet vært og følge stemmer, den bekræftede leder og kontakt til hvert medlem. Administratorer kan tilføje medlemmer, give stemmeret og fjerne medlemmer via den vedvarende opgavekø. Ved tab af quorum skjuler panelet den hidtidige medlemsstatus. [Læs quorumstatus](INSTALLATION.md#læs-quorumstatus) · [Medlemsadministration](INSTALLATION.md#administrér-quorumets-stemmer)
+
+Et reserveret medlem kan klargøres fra den afsluttede medlemsopgave. Destinationsværten danner sine egne nøgler, og certifikatadministratoren underskriver de offentlige anmodninger på sin signeringsmaskine. BBHyper afslutter opgaven, når den kørende tjeneste bekræfter det reserverede medlems-id. [Klargør et reserveret medlem](INSTALLATION.md#klargør-et-reserveret-medlem-fra-panelet)
+
+Efter bekræftet fencing kan destinationsværten starte en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen. Aktiveringen kontrollerer definitionens revision, lageridentitet og quorumets ejerskab og bekræfter resultatet gennem QEMU. [Start den overtagne VM](INSTALLATION.md#start-den-overtagne-vm)
+
+HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
+
+En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diskidentitet og godkendte destinationsværter. Quorum gemmer politikken og dens kvitteringer, så registreringen kan læses ved afbrudt forbindelse til management. [Registrér en VM til HA](INSTALLATION.md#registrér-en-vm-til-ha)
+
+En tilsluttet vært kan opdage en manglende heartbeat for HA-beskyttede VM’er ved at læse politik, ejerskab og leases ved samme quorumrevision. Resultatet viser, hvilke godkendte destinationsværter der havde en aktiv heartbeat ved aflæsningen. [Se udfald for HA-beskyttede VM’er](INSTALLATION.md#se-udfald-for-ha-beskyttede-vmer)
+
+En godkendt destinationsvært kan gennemføre en HA-overtagelse med én konsolkommando. Quorum afstemmer kilde, destination og politik, før Redfish må isolere kilden. Efter bekræftet isolering kontrollerer værten det oprindelige OpenZFS-volumen og starter VM’en med dens nye ejerskab. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

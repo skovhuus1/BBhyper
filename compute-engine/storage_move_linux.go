@@ -95,7 +95,7 @@ func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Defini
 	if err := EnsureVMStorageMoveIdle(definitions, vm.ID); err != nil {
 		return err
 	}
-	if err := verifyStorageMoveDefinition(definitions, vm, input); err != nil {
+	if err := verifyStorageMoveDefinition(ctx, definitions, vm, input); err != nil {
 		return err
 	}
 	state, err := PowerState(ctx, vm.ID)
@@ -108,7 +108,7 @@ func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Defini
 	return nil
 }
 
-func verifyStorageMoveDefinition(definitions string, vm Definition, input StorageMoveInput) error {
+func verifyStorageMoveDefinition(ctx context.Context, definitions string, vm Definition, input StorageMoveInput) error {
 	retired, err := DefinitionRetired(definitions, vm.ID)
 	if err != nil {
 		return err
@@ -125,7 +125,7 @@ func verifyStorageMoveDefinition(definitions string, vm Definition, input Storag
 	if vm.StoragePolicy.Valid() && vm.StoragePolicy.Constraints != input.Requirements.VMStorageConstraints {
 		return ErrStorageMoveConflict
 	}
-	return nil
+	return CheckVMOwnership(ctx, vm)
 }
 
 func releaseVMStorageSource(ctx context.Context, definitions, id string, receipt StorageMoveReceipt) (StorageMoveReceipt, error) {
@@ -142,6 +142,9 @@ func releaseVMStorageSource(ctx context.Context, definitions, id string, receipt
 			return err
 		}
 		if !receipt.SourceReleased {
+			if err := CheckVMOwnership(ctx, current); err != nil {
+				return err
+			}
 			var err error
 			if receipt.SourceSealGUID == "" {
 				err = storage.ReleaseCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination, receipt.CheckpointGUID)

@@ -212,6 +212,8 @@ func storageMoveFailure(err error) StorageMoveStatus {
 		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_live_guest_stopped"}
 	case errors.Is(err, ErrVMStorageMoveInProgress):
 		return StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}
+	case errors.Is(err, ErrVMOwnership):
+		return StorageMoveStatus{State: "paused", ErrorCode: "vm_ownership_unconfirmed"}
 	case errors.Is(err, ErrStorageMoveConflict), errors.Is(err, storage.ErrVMVolumeChanged):
 		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_move_conflict"}
 	case errors.Is(err, ErrStorageMoveUnsupported):

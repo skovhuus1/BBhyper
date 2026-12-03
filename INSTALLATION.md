@@ -526,6 +526,220 @@ API-klienter med `vms.delete` kan bruge `DELETE /api/v1/vms/{vm}` eller `DELETE 
 
 Hvis **Opgaver** viser, at sletningen kræver genoptagelse, bruges **Genoptag sletning** eller `POST /api/v1/jobs/{id}/resume-deletion`. Jobbet udføres med den oprindelige revision og det oprindelige diskvalg. HTTP-kald med ændringer kræver samme origin og sessionens CSRF-token.
 
+## Tilslut værten til et eksisterende quorum
+
+En klyngeadministrator kan levere en privat tilslutningsfil til en BBHyper-vært, hvis etcd-klyngen allerede er klargjort. Filen indeholder klyngens BBHyper- og etcd-id, værtens agent-id, HTTPS-adresser til quorum, klyngens CA og værtens individuelle klientcertifikat og nøgle. Feltet Common Name i klientcertifikatet skal være værtens agent-id. Værdierne for `certificates`, `clientCertificate` og `clientKey` er base64-kodede PEM-filer.
+
+Kør som root på den vært, hvis agent-id står i tilslutningsfilen.
+
+```sh
+bbhyper-compute vm-ownership-enroll < /root/bbhyper-ownership-enrollment.json
+```
+
+Kommandoen kontrollerer det forventede etcd-id gennem mTLS og læser gennem quorum før publicering. Den udskifter den private konfiguration som én generation. En gentaget kommando kan opdatere certifikater og adresser for samme klynge. En ændring til et andet klynge-id afvises.
+
+## Læs quorumstatus
+
+Åbn **Infrastruktur → Klyngequorum**, og vælg, hvilken vært der skal læse quorumet. Visningen viser klynge-id, antal stemmeberettigede medlemmer, nødvendig majoritet og den leder, værten har kunnet bekræfte. Medlemstabellen viser desuden medlemmer uden stemmeret og direkte kontakt fra den valgte vært. En tidlig opstart eller et lederskifte kan betyde, at lederen først bliver synlig ved en senere aflæsning.
+
+Værten verificerer quorum via mTLS med identiteten fra den private tilslutningsfil. Direkte kontakt måles på de klientadresser, som værten er tilmeldt med. **Ukendt** betyder, at den valgte vært ikke kunne bekræfte direkte kontakt til det pågældende medlem i aflæsningen. Hvis quorum ikke kan bekræftes, skjules medlemslisten og lederen, indtil en ny aflæsning lykkes. En opdateret standalone-vært viser, at quorumtilslutning mangler.
+
+API-klienter med `inventory.read` kan bruge `GET /api/v1/hosts/{id}/quorum`. Management finder værten og medlemmers visningsnavne inden for den aktuelle organisation.
+
+## Administrér quorumets stemmer
+
+Brug **Infrastruktur → Klyngequorum** med rollen Cluster Administrator eller Super Administrator. Vælg en administrationsvært, der er tilsluttet samme quorum. Klyngen skal have autentificerede HTTPS-peerforbindelser, aktiv rollebaseret adgangskontrol i etcd og en fungerende majoritet.
+
+Administrationsværten bruger et separat klientcertifikat og en privat nøgle fra `/etc/bbhyper/quorum-admin`. Brug samme filstruktur som `/etc/bbhyper/ownership` med `quorum.json`, `ca.pem`, `client.pem` og `client-key.pem`. Angiv samme BBHyper- og etcd-klynge-id som i værtens tilslutningsfil. Registrér klientadresser for alle stemmeberettigede medlemmer, så agenten kan finde den aktive leder. Beskyt mappen med 0700 og filerne med 0600. De private nøgler bruges på administrationsværten.
+
+Vælg **Tilføj medlem uden stemmeret**, **Giv stemmeret** eller **Fjern medlem**. En fjernelse kræver bekræftelse og efterlader mindst tre stemmer, hvis medlemmet havde stemmeret. Følg opgaven og kvitteringen under **Opgaver**. Ved et mistet svar bruger BBHyper samme opgave-id til at genfinde resultatet i Raft. Hvis en reserveret ændring endnu ikke kan bekræftes, kan du godkende **Genoptag medlemsændring** i opgaven. En aktuel eller uafklaret medlemsopgave spærrer for en ny ændring i samme klynge.
+
+API-klienter med `clusters.quorum.manage` kan bruge `POST /api/v1/hosts/{id}/quorum-membership`. Send et nyt UUID i `id`, klyngens UUID i `clusterId` og `add-learner`, `promote-learner` eller `remove` i `kind`. Brug `peerUrl` til tilføjelse og `memberId` til de øvrige handlinger. Send `confirmed: true` ved fjernelse. Genoptag en opgave, der kræver kontrol, med `POST /api/v1/jobs/{id}/resume-quorum-membership` og `confirmed: true`. Brug en session med samme origin og gyldigt CSRF-token ved begge kald.
+
+På administrationsværten kan de samme ændringer udføres lokalt med `bbhyper-compute cluster-membership` som root.
+
+```sh
+bbhyper-compute cluster-membership list --cluster "$CLUSTER_UUID"
+bbhyper-compute cluster-membership add-learner --cluster "$CLUSTER_UUID" \
+  --operation "$ADD_UUID" --peer "https://quorum-node4.example.test:2380"
+```
+
+En tilføjet node starter som medlem uden stemmeret. [Klargør medlemmet fra Opgaver](#klargør-et-reserveret-medlem-fra-panelet), eller start det med den [lokale kommando](#klargør-en-nodes-quorumtjeneste). Brug medlems-id'et fra kvitteringen til næste trin. etcd afgør, hvornår noden har indhentet den aktive leder og er klar til at stemme.
+
+```sh
+bbhyper-compute cluster-membership promote-learner --cluster "$CLUSTER_UUID" \
+  --operation "$PROMOTE_UUID" --member "$MEMBER_ID"
+bbhyper-compute cluster-membership remove --cluster "$CLUSTER_UUID" \
+  --operation "$REMOVE_UUID" --member "$OLD_MEMBER_ID" --confirm-remove
+```
+
+Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medlemmer. Ved et afbrudt svar kan listen vise en ventende ændring. Genoptag den samme kommando med samme operations-id og mål. Klyngen gemmer en kvittering for den accepterede ændring.
+
+## Klargør et reserveret medlem fra panelet
+
+Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke.
+
+Indtast destinationsværtens annoncerede HTTPS-klientadresse med port, og vælg **Dan certifikatanmodninger på værten**. Værten danner separate nøgler til peerforbindelser, klientserveren og sin læseidentitet. Hent JSON-filen med de tre offentlige anmodninger. Certifikatadministratoren skal kontrollere klynge-id, medlems-id, destinationsværtens node-id og begge annoncerede adresser inden signering.
+
+Reservér destinationsværtens node-id som læsebruger i etcd. Giv den adgang til det relevante VM-ejerskabsområde, som beskrevet under [tilslutning til quorum](#tilslut-værten-til-et-eksisterende-quorum). Brug klyngens eksisterende peer- og klientautoritet til signeringen. Certifikatadministratoren kører kommandoen på den maskine, der har adgang til CA-nøglerne. Angiv quorumets numeriske etcd-id som decimal eller som hexadecimal med `0x` foran. Tilføj en `--endpoint` for hvert eksisterende klientendepunkt, som værten skal bruge.
+
+```sh
+bbhyper-compute quorum-node sign-certificates \
+  --peer-ca "$PEER_CA_CERT" --peer-key "$PEER_CA_KEY" \
+  --client-ca "$CLIENT_CA_CERT" --client-key "$CLIENT_CA_KEY" \
+  --bind "$DESTINATION_IP" --etcd-cluster "$ETCD_CLUSTER_ID" \
+  --endpoint "https://quorum-node1.example.test:2379" \
+  --endpoint "https://quorum-node2.example.test:2379" \
+  --endpoint "https://quorum-node3.example.test:2379" \
+  < bbhyper-quorum-csr.json > bbhyper-quorum-certificates.json
+```
+
+Upload `bbhyper-quorum-certificates.json` som **Signerede quorumcertifikater (JSON)** og opret klargøringsopgaven. Værten matcher certifikaterne med de lokale nøgler og kontrollerer reservationen over mTLS. **Klar og bekræftet** betyder, at systemd-tjenesten svarede fra det forventede quorum med det reserverede medlems-id. Værten fjerner den midlertidige nøglekopi efter bekræftelsen. Ubrugte anmodninger har syv dages gyldighed. Efter et mistet svar kan du genoptage samme klargøringsopgave og beholde opgave-id'et.
+
+API-klienter med `clusters.quorum.manage` sender `id`, `hostId` og `clientUrl` til `POST /api/v1/jobs/{medlemsopgave}/quorum-certificate-requests`. Genbrug samme `id` og adresse ved et afbrudt svar. Send et nyt opgave-id, `hostId` og den signerede fil som `bundle` til `POST /api/v1/jobs/{medlemsopgave}/provision-quorum-member`. Bevar alle cifre i `ownership.etcdClusterId`. `POST /api/v1/jobs/{klargøringsopgave}/resume-quorum-provision` genoptager en opgave, der kræver kontrol.
+
+## Klargør en nodes quorumtjeneste
+
+BBHypers ISO indeholder Debians `etcd-server`. Værten starter quorumtjenesten efter klargøring. Værter, der er opdateret fra et ældre image og mangler etcd, kan importere eksekverbaren fra en særskilt signeret offlinepakke. Brug den lokale procedure til en klynges første medlemmer eller til en reservation oprettet fra kommandolinjen.
+
+Byg pakkesættet på en Debian 13 amd64-buildvært med den betroede private udgivelsesnøgle.
+
+```sh
+sudo bash packaging/build-node-dependencies.sh \
+  /sti/til/bbhyper-release /sti/til/release-signing.pem ./quorum-dependencies \
+  host-os/quorum.packages.list.chroot
+sha256sum ./quorum-dependencies/node-dependencies.json
+```
+
+Kopiér pakkesættet til noden, og placér den offentlige udgivelsesnøgle i `/etc/bbhyper/update-keys`. Brug det godkendte manifest-id fra buildværten. Importen kontrollerer signatur og pakkens bytes og installerer kun etcd-eksekverbaren til BBHypers quorumtjeneste.
+
+```sh
+sudo bbhyper-compute quorum-node import-runtime \
+  --bundle /mnt/quorum-dependencies --manifest "$QUORUM_MANIFEST_SHA256"
+```
+
+Opret en privat JSON-fil med `clusterId`, `nodeId`, `state`, `bindAddress`, `peerUrl`, `clientUrl`, `peerTls` og `clientTls`. Brug værtens agent-id som `nodeId`, en lokal managementadresse som `bindAddress` og to forskellige porte til de annoncerede HTTPS-adresser, for eksempel 2380 til peers og 2379 til klienter. TLS-felterne indeholder `ca`, `certificate` og `key` som base64-kodede PEM-filer. Peer-certifikatet skal både kunne fungere som TLS-klient og -server. Begge servercertifikater skal matche det annoncerede navn eller IP.
+
+- På et nyt quorum bruges `state: new` og samme `initialPeers` på alle de oprindelige noder. Hvert element har `name` (nodens agent-id) og `url` (nodens peeradresse). Start normalt med mindst tre stemmeberettigede medlemmer til HA. Brug en dedikeret klient-CA og begræns klientforbindelserne til bootstrap-administratoren, indtil etcd-rollerne er aktiveret.
+- På et eksisterende quorum bruges `state: existing` efter `vm-ownership-enroll` og administratorens `cluster-membership add-learner`. Nodens `peerUrl` skal matche den reserverede adresse. Tjenesten bruger den aktuelle medlemsliste fra det godkendte quorum.
+
+Kør på den pågældende node som root. Kommandoen kan gentages med samme konfiguration, for eksempel efter en afbrudt klargøring. systemd starter medlemmet med privat dataområde, en separat bruger og mTLS til både peers og klienter.
+
+```sh
+bbhyper-compute quorum-node configure < /root/bbhyper-quorum-node.json
+systemctl status bbh-quorum.service
+```
+
+Kontrollér derefter medlemslisten på administrationsværten. Fortsæt med `promote-learner`, når det nye medlem er oppe og har indhentet lederen.
+
+## Manuel overtagelse med Redfish-fencing
+
+Udviklingsgrenen har en lokal gendannelseskommando til klyngebeskyttede VM’er. Brug den på destinationsværten, når dens quorumforbindelse og adgang til VM’ens diske er verificeret. En overtagelse kan afbryde alle gæster på kildeværten.
+
+Destinationen skal have sin klynges private mTLS-konfiguration i `/etc/bbhyper/ownership`. Registrér kildeværtens Redfish-system under `/etc/bbhyper/fencing` med disse tre filer, hvor `NODE-ID` er kildeværtens BBHyper-node-id.
+
+- `NODE-ID.json` med felterne `clusterId`, `origin` (HTTPS-adressen til den betroede BMC), `systemPath` (den registrerede Redfish-systemsti), `systemUuid` (den verificerede fysiske maskines UUID) og `username`.
+- `NODE-ID-ca.pem` med det certifikat, som destinationen skal stole på for denne BMC.
+- `NODE-ID-password` med adgangskoden til den afgrænsede Redfish-konto.
+
+Mapperne skal være ejet af root med tilladelse 0700. Brug en konto med adgang til systemstatus og tvungen slukning af netop kildeværten. Filerne skal være ejet af root med tilladelse 0600. Kildens registrerede Redfish-system skal rapportere `SystemType: Physical` og `PowerRestorePolicy: AlwaysOff`. Kontrollér systemets UUID mod kildeværtens fysiske inventar.
+
+```sh
+bbhyper-compute vm-ownership-handoff \
+  --cluster CLUSTER-UUID --vm VM-UUID --handoff HANDOFF-UUID \
+  --previous-node NODE-UUID --previous-boot BOOT-UUID \
+  --previous-generation GENERATION --confirm-power-off
+```
+
+Kommandoen læser destinationens agent-id og aktuelle Linux-boot-id. Den reserverer overdragelsen i etcd, kontrollerer kildens registrerede identitet og kontrollerer quorum igen før en eventuel slukning. Først efter to aflæsninger af `PowerState: Off` kan etcd godkende den nye ejerskabsgeneration. Brug samme overdragelses-id og identiske kildeoplysninger ved genforsøg. Kommandoens resultat er den nye ejerskabspost.
+
+### Start den overtagne VM
+
+Gem VM’ens oprindelige definition fra `/etc/bbhyper/vms/VM-UUID.json` og dens revision fra `bbhyper-compute definition-revision VM-UUID`, mens kilden er tilgængelig. Bevar definitionens ejerskabsoplysninger. Klargør den nøjagtige definition på destinationen. Brug et eksisterende lagerforløb, der gør VM’ens oprindelige skrivbare OpenZFS-volumen tilgængeligt på destinationen efter fencing. BBHyper kontrollerer pool-id, volumen-id, angivet VM-ejer og diskstørrelse før opstart.
+
+Aktivering understøtter BIOS-gæster uden monteret installationsmedie. En tilknyttet portgruppe skal have samme identitet på destinationen. Kør aktiveringen på den Linux-opstart, der modtog overdragelsen.
+
+```sh
+bbhyper-compute vm-ownership-activate \
+  --cluster CLUSTER-UUID --vm VM-UUID --handoff HANDOFF-UUID \
+  --previous-revision SOURCE-DEFINITION-REVISION
+```
+
+Kommandoen bekræfter den afsluttede overdragelse i quorum, gemmer den nye ejerskabsgeneration i definitionen og starter VM’en gennem dens normale systemd-tjeneste. Tjenesten kontrollerer ejerskab igen ved opstart. Resultatets `state` er `running`, når QEMU og quorum begge har bekræftet resultatet. Gentag aktiveringen med samme værdier efter et afbrudt svar.
+
+## Registrér værters heartbeat i quorum
+
+Tilslut hver vært til quorum med dens eget klientcertifikat. Bevar værtens eksisterende læseadgang til VM-ejerskab og tildel en separat heartbeat-rolle. Rollen kan læse gruppens heartbeat-nøgler og opdatere nøglen med værtens eget node-id. Kør nedenstående med administrationsidentiteten på den etablerede etcd-klynge. [Rollebaseret adgang i etcd](https://etcd.io/docs/v3.6/op-guide/authentication/rbac/)
+
+```sh
+prefix="/bbhyper/v1/liveness/$CLUSTER_UUID/"
+role="bbhyper-heartbeat-$NODE_UUID"
+etcdctl role add "$role"
+etcdctl role grant-permission "$role" --prefix=true read "$prefix"
+etcdctl role grant-permission "$role" readwrite "$prefix$NODE_UUID"
+etcdctl user grant-role "$NODE_UUID" "$role"
+```
+
+Kør derefter som root på den tilsluttede vært.
+
+```sh
+bbhyper-compute cluster-ha enable-heartbeat
+bbhyper-compute cluster-ha host-presence "$NODE_UUID"
+```
+
+Den uprivilegerede systemd-tjeneste registrerer værtens aktuelle Linux-boot-id. En lease i etcd udløber, når heartbeat mangler. En aflæsning med `present: false` betyder, at quorum har bekræftet fraværet af en gyldig lease. Når adgangskontrollen eller quorum ikke kan bekræftes, returnerer kommandoen en fejl. Værtsstatus er et signal til HA. Fencing og VM-ejerskab kræver særskilte beviser.
+
+Genstart `bbh-ha-heartbeat.service` efter rotation af værtens certifikat, så systemd indlæser de nye legitimationsoplysninger.
+
+## Registrér en VM til HA
+
+Gem VM’ens aktuelle, klyngebeskyttede definition fra kildeværten. Den skal beskrive den oprindelige OpenZFS-disk og den aktive ejer. Quorum kontrollerer kildens heartbeat for samme Linux-opstart, når en godkendelse gemmes. Medtag mindst én destinationsvært, og angiv dem i den ønskede rækkefølge.
+
+En læser af politikken skal have etcd-læserettigheder under `/bbhyper/v1/ha-protection/CLUSTER-UUID/`. Selve godkendelsen bruger [administrationsværtens separate quorumidentitet](#administrér-quorumets-stemmer). Kør kommandoerne som root på en tilsluttet vært med den relevante rolle.
+
+```sh
+bbhyper-compute cluster-ha protection "$CLUSTER_UUID" "$VM_UUID"
+bbhyper-compute cluster-ha protect --operation "$APPROVAL_UUID" \
+  --expect-generation 0 --destination "$PRIMARY_DESTINATION_UUID" \
+  --destination "$SECONDARY_DESTINATION_UUID" < /root/trusted-vm-definition.json
+bbhyper-compute cluster-ha protections "$CLUSTER_UUID"
+```
+
+Generation 0 betyder, at VM’en endnu ikke har en politik. Brug generationen fra `protection`, når listen over destinationsværter eller VM-definitionen ændres. Status viser den godkendte kilde, definitionens revision, diskens identitet og de godkendte destinationer. `protections` viser de aktive godkendelser i klyngen.
+
+Brug et nyt operations-id til at slå beskyttelsen fra. En igangværende ejerskabsoverdragelse skal afklares først.
+
+```sh
+bbhyper-compute cluster-ha unprotect --operation "$DISABLE_UUID" \
+  --cluster "$CLUSTER_UUID" --vm "$VM_UUID" --expect-generation "$CURRENT_GENERATION"
+```
+
+Genbrug samme operations-id og parametre ved et afbrudt svar. Quorum gemmer en kvittering, så et genforsøg kan afklares efter senere ændringer.
+
+## Se udfald for HA-beskyttede VM’er
+
+Kør kommandoen som root på en tilsluttet vært. Værtens læseidentitet i quorum skal kunne læse de godkendte politikker, VM-ejerskab og værtsleases for klyngen. Managementserveren kan være offline under aflæsningen.
+
+```sh
+bbhyper-compute cluster-ha outages "$CLUSTER_UUID"
+```
+
+Resultatet viser quorumrevisionen og de godkendte VM’er, hvor kilden manglede en heartbeat, ejeren svarede til politikken, og der var ingen igangværende overdragelse. En kilde med en aktiv heartbeat efter genstart bliver udeladt. Hvert udfald viser godkendte destinationer med en aktiv heartbeat i godkendelsens rækkefølge. Listen kan være tom, hvis alle destinationer er utilgængelige. Utilgængeligt quorum giver en fejl. En overtagelse kræver særskilt bekræftelse af fencing, diskadgang, destinationens egnethed og skriveejerskab.
+
+## Overtag en HA-beskyttet VM
+
+Kør som root på en godkendt destinationsvært med den nøjagtige kilde-definition og kildens [Redfish-konfiguration](#manuel-overtagelse-med-redfish-fencing). Værtens quorumidentitet skal kunne læse klyngens HA-politikker og heartbeat-nøgler samt læse og opdatere den valgte VM’s ejerskabspost. En overtagelse kan afbryde alle gæster på kildeværten.
+
+```sh
+bbhyper-compute cluster-ha recover --cluster "$CLUSTER_UUID" --vm "$VM_UUID" \
+    --approval "$HA_APPROVAL_UUID" --handoff "$HANDOFF_UUID" --confirm-power-off
+```
+
+Brug politikkens `operationId` som `--approval` og et vedvarende, særskilt id til `--handoff`. Quorum kontrollerer den aktive politik, fravær af heartbeat fra kilden og en aktiv lease for destinationens aktuelle boot. Hvis en af betingelserne ændres, stopper operationen ved den gældende ejerskabspost. En bekræftet reservation kan genoptages med samme parametre på samme destinationsopstart.
+
+Destinationen kontrollerer volumenets identitet, størrelse og skrivebeskyttelse før fencing. Efter bekræftet isolering og ejerskifte forsøger den at åbne det oprindelige OpenZFS-volumen til skrivning. Hvis adgangen ændres under overtagelsen, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
+
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

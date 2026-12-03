@@ -192,6 +192,13 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 			return VMDeleteResult{}, VMError{"vm_delete_active"}
 		}
 	}
+	claim := current
+	if resuming {
+		claim = record.Definition
+	}
+	if err := compute.CheckVMOwnership(ctx, claim); err != nil {
+		return VMDeleteResult{}, VMError{"vm_ownership_unconfirmed"}
+	}
 	archive := filepath.Join(dir, compute.RetiredDefinitions)
 	file := filepath.Join(archive, id+".json")
 	if !resuming {

@@ -50,8 +50,11 @@ func systemdDiskFD(name string) (*os.File, error) {
 }
 
 func zfsDiskRequest(d Definition) [sha256.Size]byte {
-	return sha256.Sum256([]byte(d.ID + "/" + d.ZFSVolume.PoolGUID + "/" + d.ZFSVolume.VolumeGUID +
-		"/" + strconv.FormatUint(d.SystemDiskBytes(), 10)))
+	request := d.ID + "/" + d.ZFSVolume.PoolGUID + "/" + d.ZFSVolume.VolumeGUID + "/" + strconv.FormatUint(d.SystemDiskBytes(), 10)
+	if d.Version == ClusterVersion {
+		request += "/" + d.Revision()
+	}
+	return sha256.Sum256([]byte(request))
 }
 
 // ServeZFSSystemDisk receives a connection from PID 1. The connecting VM unit

@@ -819,7 +819,7 @@ function VMWindow({ title, children, t, onClose, onMenu, view, status, showConso
   if (showStats) tabs.push({ view: "history", label: t("Statistik", "Stats"), icon: "pulse" });
   tabs.push(
     { view: "configuration", label: t("Indstillinger", "Settings"), icon: "list" },
-    { view: "network", label: t("Netværk", "Network"), icon: "network" },
+    { view: "network", label: t("Netværk", "Network"), icon: "link" },
     { view: "storage", label: t("Lager", "Storage"), icon: "storage" },
   );
   useLayoutEffect(() => {
@@ -918,6 +918,14 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
+function VMWorkspacePanel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+  return <section className="surface vm-workspace-panel">
+    <header className="section-heading"><h3>{title}</h3></header>
+    <div className="vm-workspace-panel-body">{children}</div>
+    {actions && <footer className="vm-workspace-actions">{actions}</footer>}
+  </section>;
+}
+
 function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, mode, selectView }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
@@ -975,33 +983,32 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     </Suspense> : null;
   }
   if (selectView && mode === "configuration") {
-    return <section className="surface vm-workspace-panel">
-      <h3>{t("VM-indstillinger", "VM settings")}</h3>
-      <dl className="properties">
-        <dt>{t("Navn", "Name")}</dt><dd>{resource.name}</dd>
-        <dt>vCPU</dt><dd>{resource.cpuCapacity ?? "—"}</dd>
-        <dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd>
-        <dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd>
-        <dt>Secure Boot</dt><dd>{resource.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd>
-        <dt>{t("Virtuel TPM", "Virtual TPM")}</dt><dd>{resource.guestFirmware?.tpm2 ? "2.0" : "—"}</dd>
+    return <VMWorkspacePanel title={t("VM-indstillinger", "VM settings")}
+      actions={(exportAction || deleteAction) && <>{exportAction}{deleteAction}</>}>
+      <dl className="vm-settings-facts">
+        <div><dt>{t("Navn", "Name")}</dt><dd>{resource.name}</dd></div>
+        <div><dt>vCPU</dt><dd>{resource.cpuCapacity ?? "—"}</dd></div>
+        <div><dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd></div>
+        <div><dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd></div>
+        <div><dt>Secure Boot</dt><dd>{resource.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd></div>
+        <div><dt>{t("Virtuel TPM", "Virtual TPM")}</dt><dd>{resource.guestFirmware?.tpm2 ? "2.0" : "—"}</dd></div>
       </dl>
-      {editAction}{exportAction}{deleteAction}
-    </section>;
+      {editAction && <div className="vm-workspace-editor">{editAction}</div>}
+    </VMWorkspacePanel>;
   }
   if (selectView && mode === "network") {
-    return <section className="surface vm-workspace-panel">
-      <h3>{t("Gæstenetværk", "Guest network")}</h3>
+    return <VMWorkspacePanel title={t("Gæstenetværk", "Guest network")} actions={editAction &&
+      <button type="button" className="secondary" onClick={() => selectView("configuration")}>
+        {t("Redigér VM-netværk", "Edit VM network")}
+      </button>}>
       <dl className="properties">
         <dt>{t("Portgruppe", "Port group")}</dt><dd>{networkLabel}</dd>
         {resource.networkVlan != null && resource.networkVlan > 0 && <><dt>VLAN</dt><dd>{resource.networkVlan}</dd></>}
       </dl>
-      {editAction && <div className="form-actions"><button type="button" className="secondary"
-        onClick={() => selectView("configuration")}>{t("Redigér VM-netværk", "Edit VM network")}</button></div>}
-    </section>;
+    </VMWorkspacePanel>;
   }
   if (selectView && mode === "storage") {
-    return <section className="surface vm-workspace-panel">
-      <h3>{t("Diske og medier", "Disks and media")}</h3>
+    return <VMWorkspacePanel title={t("Diske og medier", "Disks and media")}>
       <dl className="properties">
         <dt>{t("Systemdiskens kapacitet", "System disk capacity")}</dt><dd>{resource.totalDisk === undefined ? "—" : units(resource.totalDisk)}</dd>
         {resource.diskAllocatedBytes !== undefined && <><dt>{t("Optaget på værten", "Allocated on host")}</dt><dd>{allocation(resource.diskAllocatedBytes)}</dd></>}
@@ -1009,8 +1016,9 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
         <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>
         {resource.diskLimits && <DiskLimitValues limits={resource.diskLimits} t={t} />}
       </dl>
-      {resizeDiskAction}{storageMoveAction}{diskLimitsAction}{installationAction}
-    </section>;
+      {(resizeDiskAction || storageMoveAction || diskLimitsAction || installationAction) &&
+        <div className="vm-workspace-tools">{resizeDiskAction}{storageMoveAction}{diskLimitsAction}{installationAction}</div>}
+    </VMWorkspacePanel>;
   }
   const ubuntuPhases: Record<string, [string, string]> = {
     ready: ["Klar", "Ready"],

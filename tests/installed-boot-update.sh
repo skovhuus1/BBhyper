@@ -2,20 +2,33 @@
 set -euo pipefail
 umask 077
 
+menu_probe=/var/lib/bbhyper/bbh-ci-boot-menu
+if [[ ${1:-} == --check-boot-menu ]]; then
+    expected=$(< "$menu_probe/version")
+    test -L /system-update
+    test "$(< /etc/bbhyper/version)" = "BBHyper $expected"
+    grep -Eq '^set theme=.*/usr/share/bbhyper/boot/host-menu\.txt$' /boot/grub/grub.cfg
+    grep -Fxq "    text = \"$expected\"" /usr/share/bbhyper/boot/host-menu.txt
+    printf '%s\n' "$expected" > "$menu_probe/before-restart"
+    exit 0
+fi
+
 origin=$1
 cookiejar=$2
 csrf=$3
 host=$4
+mode=${5:-cancel}
 tool=/usr/lib/bbhyper/bbhyper-release
 credentials=/var/lib/bbhyper/credentials
 work=$(mktemp -d)
 trust=/etc/bbhyper/update-keys/bbh-ci-boot-test.pem
+keep_trust=false
 finish() {
     local status=$?
     if ((status != 0)); then
         journalctl -b -u bbh-agent -n 25 --no-pager || true
     fi
-    rm -f -- "$trust"
+    if [[ $keep_trust == false ]]; then rm -f -- "$trust"; fi
     rm -rf -- "$work"
 }
 trap finish EXIT
@@ -35,8 +48,10 @@ fi
 install -m 0600 /usr/lib/bbhyper/bbh-ci-boot-package.tar.zst "$work/bbhyper-update-amd64.tar.zst"
 printf 'Metadata fixture\n' > "$work/BBHyper-amd64.iso"
 printf '{}\n' > "$work/SBOM.json"
+fixture_commit=0000000000000000000000000000000000000000
+if [[ $mode == apply ]]; then fixture_commit=1111111111111111111111111111111111111111; fi
 "$tool" manifest --directory "$work" --version "$version" --channel "$channel" \
-    --commit 0000000000000000000000000000000000000000 > "$work/release-manifest.json"
+    --commit "$fixture_commit" > "$work/release-manifest.json"
 openssl genpkey -algorithm ED25519 -out "$work/signing.pem"
 if [[ ! -d ${trust%/*} ]]; then install -d -m 0755 "${trust%/*}"; fi
 openssl pkey -in "$work/signing.pem" -pubout -out "$trust"
@@ -113,6 +128,30 @@ request --data-binary "$(printf '{"jobId":"%s","revision":"%s","replaceConfig":f
     "$origin/api/v1/updates/preparations/$preparation/schedule" > "$work/schedule"
 expect_job "$schedule" scheduled
 test "$(readlink /system-update)" = /var/lib/bbhyper/update-transactions
+if [[ $mode == apply ]]; then
+    # Recreate the boot-image configuration on an older installed host.
+    cat > /etc/default/grub.d/60-bbhyper.cfg <<'LEGACY'
+GRUB_DISTRIBUTOR=BBHyper
+GRUB_BACKGROUND=/usr/share/bbhyper/boot/uefi.png
+GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet} splash"
+LEGACY
+    grub-mkconfig -o /boot/grub/grub.cfg
+    if grep -Fq 'host-menu.txt' /boot/grub/grub.cfg; then
+        echo 'The test failed to restore the older GRUB policy.' >&2
+        exit 1
+    fi
+    install -d -m 0700 "$menu_probe"
+    printf '%s\n' "$version" > "$menu_probe/version"
+    printf '%s\n' "$plan" > "$menu_probe/plan"
+    dropin=/etc/systemd/system/bbh-system-update.service.d
+    install -d -m 0755 "$dropin"
+    cat > "$dropin/99-bbh-ci-verify-menu.conf" <<'UNIT'
+[Service]
+ExecStartPost=/usr/lib/bbhyper/bbh-ci-boot-update --check-boot-menu
+UNIT
+    keep_trust=true
+    exit 0
+fi
 revision=$(observe)
 cancel=$(< /proc/sys/kernel/random/uuid)
 request --data-binary "$(printf '{"jobId":"%s","planId":"%s","revision":"%s"}' "$cancel" "$plan" "$revision")" \

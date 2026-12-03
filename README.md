@@ -12,6 +12,8 @@ En administrator kan vælge **Genstart vært** under **Værtstilslutning**. Agen
 
 Driftsoversigten viser onlineværter, VM’er, containere, lager og ressourceforbrug. Klik på en VM for at åbne dens arbejdsflade med overblik, konsol, statistik, indstillinger, netværk og lager. Statistik viser historik for CPU, RAM, diskaktivitet og netværkstrafik. Højreklik og menuen med tre prikker åbner handlinger for den valgte ressource, hvor rollen og værten understøtter dem. [VM-konsol og zoom](INSTALLATION.md#åbn-en-vm-konsol-i-browseren) [Forbrugshistorik](INSTALLATION.md#se-forbrugshistorik)
 
+**Indstillinger**, **Netværk** og **Lager** bruger hele arbejdsområdet i VM-vinduet. Når du redigerer VM’en, vises felterne i to kolonner på brede skærme og én kolonne på mobil.
+
 Under **Infrastruktur → Lager** viser BBHyper det lokale ISO-lager og de ZFS-puljer, som OpenZFS har indlæst på hver vært. Værtsagenten læser puljernes GUID, sundhed og kapacitet gennem OpenZFS. Værten skal have en indlæst ZFS-driver og værktøjet `zpool`. Panelet viser tidspunktet for seneste kontakt og markerer sundhedsstatus som ukendt for ældre observationer. [ZFS-kravet](FEATURE-REGISTRY.md#021--zfs) [Test af ZFS-inventar](TESTING.md#test-af-zfs-inventar)
 
 På samme lageroversigt viser **SAN-multipath** én række pr. indlæst Linux device-mapper LUN med WWID, kapacitet og de tilhørende stier. Lageradministratorer kan tage en sti ud af drift eller genaktivere den. Værtsagenten kontrollerer stiens identitet og beskytter den sidste brugbare sti. ISO’en indeholder Debian-pakken `multipath-tools`. På ældre installationer kræver administrationen en kørende `multipathd` og allerede konfigurerede SAN-forbindelser. [Multipath-kravet](FEATURE-REGISTRY.md#028--multipath)
@@ -79,6 +81,8 @@ Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet sig
 Opdateringscenteret gemmer den første bekræftede kontakt, når en opdateret vært svarer over mTLS med sin installationskvittering og den nye version. Historikken viser værten, versionsskiftet, kanalen og den kørende kernel. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
 
 Hvis forbindelsen afbrydes under en godkendt opstartshandling, kan et senere inventarsvar fra den samme vært afslutte opgaven. Svaret skal matche det registrerede job og opdateringsplanen.
+
+Når opdatereren understøtter det, genereres værtens GRUB-menu fra den installerede version efter den signerede opdatering og før genstarten tilbage til normal drift. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
 
 Med `bbhyper-release schedule-node` kan en administrator godkende en klargjort plan til installation på værtens egen systemdisk ved næste genstart. BBHyper genkontrollerer den signerede plan og systemfilerne i systemds opdateringstilstand. [Installér under værtens opstart](CONTRIBUTING.md#installér-under-værtens-opstart)
 

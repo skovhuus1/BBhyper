@@ -108,7 +108,7 @@ fi
 
 refresh_host_boot_menu() {
     local policy=/etc/default/grub.d/60-bbhyper.cfg config=/boot/grub/grub.cfg
-    local directory=/usr/share/bbhyper/boot version candidate backup pending stock legacy settings
+    local directory=/usr/share/bbhyper/boot version candidate backup pending replacement stock legacy settings
     [[ -f $policy && ! -L $policy && -f $config && ! -L $config ]] || return 0
     legacy=$(printf '%s\n' 'GRUB_DISTRIBUTOR=BBHyper' \
         "GRUB_BACKGROUND=$directory/uefi.png" 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet} splash"')
@@ -152,12 +152,14 @@ POLICY
 
     backup=$(mktemp "${policy%/*}/.host-boot-policy.XXXXXX") || return 1
     candidate=$(mktemp "${config%/*}/.host-boot-config.XXXXXX") || { rm -f -- "$backup"; return 1; }
-    if ! cp -p -- "$policy" "$backup"; then
-        rm -f -- "$backup" "$candidate"
+    replacement=$(mktemp "${policy%/*}/.host-boot-policy.XXXXXX") || { rm -f -- "$backup" "$candidate"; return 1; }
+    if ! cp -p -- "$policy" "$backup" || ! cp -p -- "$policy" "$replacement" ||
+            ! printf '%s\n' "$stock" "$settings" > "$replacement" ||
+            ! sync -f "$replacement" || ! mv -T -- "$replacement" "$policy"; then
+        rm -f -- "$backup" "$candidate" "$replacement"
         return 1
     fi
-    if ! printf '%s\n' "$stock" "$settings" > "$policy" ||
-            ! timeout 45 /usr/sbin/grub-mkconfig -o "$candidate" ||
+    if ! timeout 45 /usr/sbin/grub-mkconfig -o "$candidate" ||
             ! grep -Fq "$directory/host-menu.txt" "$candidate" ||
             ! /usr/bin/grub-script-check "$candidate" ||
             ! chmod --reference="$config" "$candidate" ||
@@ -170,6 +172,12 @@ POLICY
     rm -f -- "$backup"
     sync -f "$config"
 }
+
+if [[ ${1:-} == --refresh-host-boot-menu ]]; then
+    [[ $# == 1 ]] || exit 2
+    refresh_host_boot_menu
+    exit
+fi
 
 management_address() {
     if [[ -s /etc/bbhyper/management-address ]]; then

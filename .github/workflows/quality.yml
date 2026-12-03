@@ -151,9 +151,21 @@ jobs:
           (cd compute-engine && sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeZFSVMColdCopies$' -test.timeout 4m)
           go test -c -o "$RUNNER_TEMP/agent-zfs-policy.test" ./backend/agent
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
+      - name: Afprøv VM-overtagelse efter fencing med quorum og OpenZFS
+        run: |
+          version=v3.6.16
+          archive="etcd-$version-linux-amd64.tar.gz"
+          url="https://github.com/etcd-io/etcd/releases/download/$version/$archive"
+          curl --fail --silent --show-error --location --retry 2 --output "$RUNNER_TEMP/$archive" "$url"
+          printf '%s  %s\n' c8c0d96d8292ef085deabbf735e9561d3d396768e4d606df005aa25964f21911 "$RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" --directory "$RUNNER_TEMP" --strip-components=1 "etcd-$version-linux-amd64/etcd"
+          go test -c -o "$RUNNER_TEMP/cluster-failover.test" ./cluster-engine
+          (cd cluster-engine && sudo env BBHYPER_TEST_ZFS_FAILOVER=1 BBHYPER_TEST_ETCD_BINARY="$RUNNER_TEMP/etcd" \
+            BBHYPER_TEST_CLUSTER_COMPUTE="$RUNNER_TEMP/bbhyper-compute" "$RUNNER_TEMP/cluster-failover.test" \
+            -test.v -test.run '^TestNativeClusterVMFailover$' -test.timeout 3m)
       - name: Afprøv automatisk balancering med native OpenZFS og PostgreSQL
         env:
-          BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
+          BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
         run: |
           go test -c -o "$RUNNER_TEMP/jobs-native.test" ./backend/jobs
           sudo --preserve-env=BBHYPER_TEST_VM_POWER_DB env BBHYPER_TEST_ZFS_BALANCE=1 "$RUNNER_TEMP/jobs-native.test" -test.v -test.run '^TestNativeAutomaticStorageBalancing$' -test.timeout 3m

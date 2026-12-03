@@ -182,6 +182,8 @@ I **Klyngequorum** kan man vælge en tilsluttet vært og følge stemmer, den bek
 
 Et reserveret medlem kan klargøres fra den afsluttede medlemsopgave. Destinationsværten danner sine egne nøgler, og certifikatadministratoren underskriver de offentlige anmodninger på sin signeringsmaskine. BBHyper afslutter opgaven, når den kørende tjeneste bekræfter det reserverede medlems-id. [Klargør et reserveret medlem](INSTALLATION.md#klargør-et-reserveret-medlem-fra-panelet)
 
+Efter bekræftet fencing kan destinationsværten starte en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen. Aktiveringen kontrollerer definitionens revision, lageridentitet og quorumets ejerskab og bekræfter resultatet gennem QEMU. [Start den overtagne VM](INSTALLATION.md#start-den-overtagne-vm)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

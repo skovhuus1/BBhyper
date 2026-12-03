@@ -171,6 +171,15 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 		if err := AuthorizeNodeClaim(ctx, authority, destination, next); err != nil {
 			t.Fatalf("the destination host's startup check rejected the committed claim: %v", err)
 		}
+		proof, adopted, err := ReadCompletedHostHandoff(ctx, authority, vm, destination, move.ID)
+		if err != nil || proof != move || adopted != next {
+			t.Fatalf("the destination could not recover its fencing proof and ownership: %+v, %+v, %v", proof, adopted, err)
+		}
+		otherBoot := destination
+		otherBoot.BootID = fixtureID(20)
+		if _, _, err := ReadCompletedHostHandoff(ctx, authority, vm, otherBoot, move.ID); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("a new boot reused the completed operation: %v", err)
+		}
 	}
 	if resumed, err := store.Transfer(ctx, move, rejectCall); err != nil || resumed != next {
 		t.Fatalf("completed handoff replay = %+v, %v", resumed, err)

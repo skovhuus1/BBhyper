@@ -1593,9 +1593,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Manuel aktivering efter afsluttet ejerskabsoverdragelse er implementeret. Automatisk overvågning, valg af destination og fysisk fencing afventer.",
+      "validationEvidence": [
+        "TestFailoverAdoptsOnlyTheOriginalDefinition kontrollerer at genforsøg bruger samme definition og at ændret volumen eller tidligere boot afvises."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Quorum, verificerbar fencing, redundant lager og kompatibel destination",
       "acceptanceCriteria": [

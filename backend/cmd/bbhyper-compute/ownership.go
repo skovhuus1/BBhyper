@@ -55,3 +55,23 @@ func runVMOwnershipHandoff(ctx context.Context, args []string) error {
 	}
 	return json.NewEncoder(os.Stdout).Encode(claim)
 }
+
+func runVMOwnershipActivate(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("vm-ownership-activate", flag.ContinueOnError)
+	var input compute.FailoverActivation
+	flags.StringVar(&input.VM.ClusterID, "cluster", "", "Cluster UUID")
+	flags.StringVar(&input.VM.ID, "vm", "", "VM UUID")
+	flags.StringVar(&input.HandoffID, "handoff", "", "Completed fencing and ownership handoff UUID")
+	flags.StringVar(&input.PreviousRevision, "previous-revision", "", "SHA-256 revision of the trusted source definition")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || !input.Valid() {
+		return compute.ErrFailoverDefinition
+	}
+	result, err := compute.ActivateTransferredVM(ctx, input)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}

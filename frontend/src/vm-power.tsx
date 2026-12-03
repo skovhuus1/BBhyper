@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, RequestError, type Resource, type VMPowerAction, type VMPowerJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 
@@ -15,7 +15,7 @@ export function powerActionName(action: VMPowerAction, t: Translate) {
   return t(...labels[action]);
 }
 
-function actionsFor(vm: Resource): VMPowerAction[] {
+export function powerActionsFor(vm: Resource): VMPowerAction[] {
   if (vm.stale) return [];
   if (vm.paused) return ["resume", "force-stop"];
   switch (vm.status) {
@@ -38,21 +38,30 @@ function active(job: VMPowerJob | undefined) {
 
 type Submission = { id: string; action: VMPowerAction; confirmed?: boolean };
 
-export function VMPower({ vm, csrf, t, onJob, onSettled }: {
+export function VMPower({ vm, csrf, initialRequest, t, onJob, onSettled }: {
   vm: Resource;
   csrf?: string;
+  initialRequest?: Submission;
   t: Translate;
   onJob: (id: string) => void;
   onSettled: () => void;
 }) {
-  const [confirm, setConfirm] = useState<VMPowerAction>();
+  const [confirm, setConfirm] = useState(() => initialRequest && confirmPower(initialRequest.action) ? initialRequest.action : undefined);
   const [repeat, setRepeat] = useState<Submission>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<VMPowerJob>();
   const jobID = job?.id;
   const pending = active(job);
-  const available = actionsFor(vm);
+  const available = powerActionsFor(vm);
+  const initialSubmitted = useRef(false);
+
+  const submitInitial = useEffectEvent(() => {
+    if (!initialRequest || initialSubmitted.current || confirmPower(initialRequest.action) || !available.includes(initialRequest.action)) return;
+    initialSubmitted.current = true;
+    void submit(initialRequest);
+  });
+  useEffect(() => { submitInitial(); }, []);
 
   useEffect(() => {
     if (!jobID || !pending) return;

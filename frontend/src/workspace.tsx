@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { api, type Host, type Feature, type Inventory, type Resource, type Session } from "./api";
+import { api, type Host, type Feature, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
 import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
 import { GuestNetworks } from "./network";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
-import { VMPower } from "./vm-power";
+import { powerActionName, powerActionsFor, VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
@@ -31,6 +31,8 @@ type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
 type VMView = "details" | "power" | "console" | "configuration" | "history";
+type PowerRequest = { id: string; action: VMPowerAction };
+type VMMenuItem = { id: string; label: string; icon: string; run: () => void };
 
 const all: Scope = { kind: "all" };
 const empty: Inventory = { hosts: [], resources: [] };
@@ -143,14 +145,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [kind, setKind] = useState("");
   const [query, setQuery] = useState("");
   const [selectedID, setSelectedID] = useState("");
-  const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView }>();
+  const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView; power?: PowerRequest }>();
   const [vmMenu, setVMMenu] = useState<{ id: string; x: number; y: number; trigger: HTMLElement }>();
   const [showForm, setShowForm] = useState(false);
   const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string }>(false);
   const vmExportSource = typeof showVM === "object" ? showVM : undefined;
   const [showContainer, setShowContainer] = useState(false);
   const [jobID, setJobID] = useState("");
-  const [importHostID, setImportHostID] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const refreshPowerInventory = useCallback(() => {
     void api<Inventory>("/inventory").then(setData, setFailure);
@@ -226,7 +227,6 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setShowVM(false);
     setShowContainer(false);
     setJobID("");
-    setImportHostID("");
   }
 
   function connect() {
@@ -239,14 +239,17 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setJobID(id);
   }
 
-  function openVM(id: string, view: VMView = "details") {
+  function openVM(id: string, view: VMView = "details", power?: PowerRequest) {
     setVMMenu(undefined);
-    setVMWindow({ id, view });
+    setVMWindow({ id, view, power });
   }
 
   function openVMMenu(event: MouseEvent, vm: Resource, anchored = false) {
     event.preventDefault();
-    const trigger = event.currentTarget as HTMLElement;
+    event.stopPropagation();
+    const area = event.currentTarget as HTMLElement;
+    const clicked = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null;
+    const trigger = clicked ?? area.querySelector<HTMLElement>("button") ?? area;
     const rect = trigger.getBoundingClientRect();
     setVMMenu({
       id: vm.id, trigger,
@@ -305,7 +308,6 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const selected = filtered.find(resource => resource.id === selectedID) ?? filtered[0];
   const windowVM = inventory.resources.find(resource => resource.id === vmWindow?.id && resource.kind === "vm");
   const menuVM = inventory.resources.find(resource => resource.id === vmMenu?.id && resource.kind === "vm");
-  const menuHost = menuVM ? byID.get(menuVM.hostId) : undefined;
   const siteCount = new Set(hosts.map(host => host.datacenterId)).size;
   const clusterCount = new Set(hosts.flatMap(host => host.clusterId ? [host.clusterId] : [])).size;
   const scopeName = scope.kind === "all" ? t("Alle datacentre", "All datacenters") :
@@ -341,13 +343,14 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     </TreeBranch>;
   }
 
-  function renderDetails(selected?: Resource, mode: VMView = "details") {
+  function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest) {
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
-    return <ResourceDetails key={selected?.id} resource={selected} host={selectedHost} t={t} language={language} mode={mode}
+    return <ResourceDetails key={selected?.id + "/" + mode} resource={selected} host={selectedHost} t={t} language={language} mode={mode}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
-                <VMPower vm={selected} csrf={csrf} t={t} onJob={showJob} onSettled={refreshPowerInventory} /> : null}
+                <VMPower key={power?.id} vm={selected} csrf={csrf} initialRequest={power} t={t}
+                  onJob={showJob} onSettled={refreshPowerInventory} /> : null}
               containerActions={canManageContainers && selected?.containerManaged && selectedHost?.status === "reachable" &&
                 selectedHost.capabilities.containerManagement && (!selected.containerPrivileged || canUsePrivilegedContainers) ?
                 <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
@@ -376,11 +379,33 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
             exportSource={vmExportSource}
             isoSources={inventory.hosts.filter(host => host.status === "reachable" && (host.capabilities.isoShared || host.capabilities.isoPeer))}
-            csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob}
-            onImport={canImport ? id => { navigate("media"); setImportHostID(id); } : undefined} />}
+            csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob} canImport={canImport} />}
           {showContainer && canManageContainers && <ContainerCreation hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.containerManagement)}
             csrf={csrf} t={t} canPrivileged={canUsePrivilegedContainers} onClose={() => setShowContainer(false)} onQueued={showJob} />}
   </>;
+
+  function vmMenuItems(vm: Resource): VMMenuItem[] {
+    const item = (view: VMView, label: string, icon: string) => ({ id: view, label, icon, run: () => openVM(vm.id, view) });
+    const items: VMMenuItem[] = [item("details", t("Åbn VM", "Open VM"), "vm")];
+    const host = byID.get(vm.hostId);
+    if (canPowerVM && csrf && host?.status === "reachable" && host.capabilities.vmPower) {
+      for (const action of powerActionsFor(vm)) {
+        items.push({ id: action, label: powerActionName(action, t), icon: "bolt",
+          run: () => openVM(vm.id, "power", { id: crypto.randomUUID(), action }) });
+      }
+    }
+    if (canOpenConsole && !vm.stale && vm.status === "running") {
+      items.push(item("console", t("Åbn grafisk konsol", "Open graphical console"), "remote"));
+    }
+    if (canEditVM && host?.capabilities.vmEdit) {
+      items.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
+    }
+    if (canReadMetrics) items.push(item("history", t("Forbrugshistorik", "Usage history"), "pulse"));
+    return items;
+  }
+
+  const contextMenu = vmMenu && menuVM && <VMContextMenu key={menuVM.id + "/" + vmMenu.x + "/" + vmMenu.y}
+    name={menuVM.name} x={vmMenu.x} y={vmMenu.y} close={closeVMMenu} choices={vmMenuItems(menuVM)} />;
 
   return <div className="shell">
     <header className="global-bar platform-bar">
@@ -531,7 +556,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <PhysicalDisks language={language} t={t} />
           </Suspense> :
           view === "media" && (canImport || canDeleteISO) ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable")}
-            initialHost={importHostID} canImport={canImport} canDelete={canDeleteISO} csrf={csrf} t={t} onQueued={showJob} /> :
+            initialHost="" canImport={canImport} canDelete={canDeleteISO} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "backups" && canReadBackups ? <Suspense fallback={<p className="empty" role="status">{t("Henter backup…", "Loading backups…")}</p>}>
             <Backups language={language} t={t} csrf={csrf} canVerify={user.permissions.includes("backups.verify")}
               canCreate={user.permissions.includes("backups.create")} canRestore={user.permissions.includes("backups.restore")}
@@ -565,29 +590,24 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
       </main>
     </div>
-    {vmMenu && menuVM && <VMContextMenu key={menuVM.id + "/" + vmMenu.x + "/" + vmMenu.y} name={menuVM.name} x={vmMenu.x} y={vmMenu.y}
-      close={closeVMMenu} choices={[
-        ["details", t("Åbn VM", "Open VM"), "vm"],
-        ...(canPowerVM && menuHost?.capabilities.vmPower ? [["power", t("Strømstyring", "Power controls"), "bolt"] as const] : []),
-        ...(canOpenConsole && !menuVM.stale && menuVM.status === "running" ? [["console", t("Åbn grafisk konsol", "Open graphical console"), "remote"] as const] : []),
-        ...(canEditVM && menuHost?.capabilities.vmEdit ? [["configuration", t("Redigér konfiguration", "Edit configuration"), "list"] as const] : []),
-        ...(canReadMetrics ? [["history", t("Forbrugshistorik", "Usage history"), "pulse"] as const] : []),
-      ]} open={mode => openVM(menuVM.id, mode)} />}
+    {!vmWindow && contextMenu}
     {vmWindow && <VMWindow key={vmWindow.id} title={windowVM?.name ?? t("Virtuel maskine", "Virtual machine")}
-      t={t} onClose={() => setVMWindow(undefined)}>
-      {windowVM ? renderDetails(windowVM, vmWindow.view) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
+      t={t} onClose={() => { setVMMenu(undefined); setVMWindow(undefined); }}
+      onMenu={windowVM ? (event, anchored) => openVMMenu(event, windowVM, anchored) : undefined}>
+      {windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
+      {contextMenu}
     </VMWindow>}
   </div>;
 }
 
-function VMContextMenu({ name, x, y, close, choices, open }: {
-  name: string; x: number; y: number; close: (restoreFocus?: boolean) => void; open: (mode: VMView) => void;
-  choices: readonly (readonly [VMView, string, string])[];
+function VMContextMenu({ name, x, y, close, choices }: {
+  name: string; x: number; y: number; close: (restoreFocus?: boolean) => void; choices: VMMenuItem[];
 }) {
   const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = menu.current;
     if (!element) return;
+    element.showPopover?.();
     const margin = 8;
     element.style.left = Math.max(margin, Math.min(x, innerWidth - element.offsetWidth - margin)) + "px";
     element.style.top = Math.max(margin, Math.min(y, innerHeight - element.offsetHeight - margin)) + "px";
@@ -599,13 +619,14 @@ function VMContextMenu({ name, x, y, close, choices, open }: {
     document.addEventListener("pointerdown", dismiss);
     window.addEventListener("resize", resize);
     return () => {
+      element.hidePopover?.();
       document.removeEventListener("pointerdown", dismiss);
       window.removeEventListener("resize", resize);
     };
   }, [x, y, close]);
-  return <div ref={menu} className="surface vm-context-menu" role="menu" aria-label={name}
+  return <div ref={menu} popover="manual" className="surface vm-context-menu" role="menu" aria-label={name}
     onKeyDown={event => {
-      if (event.key === "Escape") { event.preventDefault(); close(true); return; }
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); return; }
       if (event.key === "Tab") { close(); return; }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
@@ -615,26 +636,39 @@ function VMContextMenu({ name, x, y, close, choices, open }: {
       buttons[next]?.focus();
     }}>
     <p role="presentation">{name}</p>
-    {choices.map(([mode, label, icon]) => <button key={mode} type="button" role="menuitem" onClick={() => open(mode)}>{glyph(icon)}{label}</button>)}
+    {choices.map(({ id, label, icon, run }) => <button key={id} type="button" role="menuitem" onClick={run}>{glyph(icon)}{label}</button>)}
   </div>;
 }
 
-function VMWindow({ title, children, t, onClose }: { title: string; children: ReactNode; t: Translate; onClose: () => void }) {
+function VMWindow({ title, children, t, onClose, onMenu }: {
+  title: string; children: ReactNode; t: Translate; onClose: () => void;
+  onMenu?: (event: MouseEvent, anchored?: boolean) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => { element?.close(); };
   }, []);
+  function contextMenu(event: MouseEvent) {
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest("dialog") !== dialog.current ||
+      target.closest("input, textarea, select, [contenteditable], a")) return;
+    onMenu?.(event);
+  }
   return <dialog ref={dialog} className="surface vm-window" aria-labelledby="vm-window-title" onCancel={event => {
     event.preventDefault();
     onClose();
   }}>
-    <header className="vm-window-heading">
+    <header className="vm-window-heading" onContextMenu={contextMenu}>
       {glyph("vm")}<h2 id="vm-window-title">{title}</h2>
-      <button className="secondary" type="button" onClick={onClose}>{t("Luk", "Close")}</button>
+      <div className="vm-heading-actions">
+        {onMenu && <button className="vm-menu-trigger" type="button" aria-haspopup="menu"
+          aria-label={t("Handlinger for ", "Actions for ") + title} onClick={event => onMenu(event, true)}>···</button>}
+        <button className="secondary" type="button" onClick={onClose}>{t("Luk", "Close")}</button>
+      </div>
     </header>
-    <div className="vm-window-content">{children}</div>
+    <div className="vm-window-content" onContextMenu={contextMenu}>{children}</div>
   </dialog>;
 }
 

@@ -1,5 +1,10 @@
 # Versionshistorik
 
+## 0.1.0-dev.93
+
+- **Hent ISO’er** åbner OS-kataloget og HTTPS-valget i VM-guiden. Navn, ressourcer og andre indtastninger bevares. VM-opgaven venter på den valgte ISO og starter med ISO’en monteret, når automatisk opstart er valgt.
+- Højreklik og menuen med tre prikker viser handlinger til den valgte VM. Menuen kan bruges i oversigten, inventaret og i VM-vinduet. Hårdt stop og hård genstart kræver bekræftelse.
+
 ## 0.1.0-dev.92
 
 - Den lokale værtskonsol åbner et centreret BBHyper-panel med konfigurationsmenu til venstre og status eller handlinger til højre. Netværk, tjenester, gatewaykontrol og lokalt login kan betjenes med mus og tastatur. Konsollen husker sprogvalget mellem dansk og engelsk. Værter uden understøttet grafik bruger terminalkonsollen.

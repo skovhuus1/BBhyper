@@ -172,12 +172,12 @@
 .vm-window::backdrop { background: #020b17b3; }
 .vm-window-heading { position: sticky; z-index: 1; top: 0; padding: .7rem 1rem; display: flex; align-items: center; gap: .6rem; background: var(--panel); border-bottom: 1px solid var(--line); }
 .vm-window-heading h2 { min-width: 0; overflow-wrap: anywhere; }
-.vm-window-heading > button { margin-left: auto; }
+.vm-window-heading > .vm-heading-actions { margin-left: auto; flex: none; }
 .vm-window-content > .detail { position: static; border: 0; border-radius: 0; }
 .vm-window-content > .detail > .section-heading { display: none; }
 .vm-menu-trigger { min-width: 1.65rem; min-height: 1.65rem; font-weight: 750; padding: 0 .3rem; border-radius: .26rem; }
 .vm-menu-trigger:hover { color: var(--selection-ink); background: var(--selection); }
-.vm-context-menu { position: fixed; z-index: 10; width: min(15.5rem, calc(100vw - 1rem)); max-height: min(22rem, 80vh); overflow: auto; padding: .34rem; box-shadow: 0 10px 24px #0006; }
+.vm-context-menu { position: fixed; inset: auto; margin: 0; color: var(--ink); z-index: 10; width: min(15.5rem, calc(100vw - 1rem)); max-height: min(22rem, 80vh); overflow: auto; padding: .34rem; box-shadow: 0 10px 24px #0006; }
 .vm-context-menu > p { font-size: .72rem; padding: .3rem .45rem; color: var(--muted); overflow-wrap: anywhere; }
 .vm-context-menu button { display: flex; gap: .52rem; align-items: center; width: 100%; padding: .45rem .48rem; text-align: left; border-radius: .3rem; }
 .vm-context-menu button:hover, .vm-context-menu button:focus-visible { background: var(--selection); }

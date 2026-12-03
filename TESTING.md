@@ -110,6 +110,11 @@
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
+## Test af ZFS-inventar
+
+- `go test ./storage-engine -run '^TestZFSPoolInventory$'` dækker tomt inventar, puljenavne med mellemrum, usignerede 64-bit GUID’er, manglende værdier fra fejlramte puljer og dublerede identiteter.
+- På en disponibel Linux-testvært med indlæst ZFS-driver og `zpool` køres `BBHYPER_TEST_ZFS=1 go test -v ./storage-engine -run '^TestNativeZFSPoolInventory$'` med de nødvendige systemrettigheder. Prøven opretter et spejl af to midlertidige filer, aflæser puljens GUID og kapacitet og følger sundhedsskiftet, når en komponent tages offline og bringes tilbage. GitHub kører prøven i jobbet `zfs-inventory`.
+
 ## Verificeret på udviklingsgrenen
 
 - To isolerede QEMU/KVM-testværter, én med BIOS og én med OVMF UEFI, kørte den opdaterede BBHyper-guide fra et installer-initramfs oven på dev.91-mediet. Begge valgte XFS, installerede uden netværkskort og startede fra systemdisken med `findmnt -no FSTYPE /` lig med `xfs`. BIOS-prøven afviste først bekræftelse med den forkerte disk. På begge værter var den ekstra datadisk skrivebeskyttet under installationen og havde samme SHA-256 før og efter.

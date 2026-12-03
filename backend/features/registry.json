@@ -656,8 +656,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Skrivebeskyttet puljeinventar er tilgængeligt. Puljeoprettelse, komprimering, snapshots og scrub med fejlinjektion afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "OpenZFS og kompatibel redundant diskopsætning",

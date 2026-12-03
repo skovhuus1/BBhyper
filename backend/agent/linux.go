@@ -18,6 +18,7 @@ import (
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 	"virtualization-platform/update-engine"
 )
 
@@ -51,10 +52,12 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	virtualMachines := make(chan observations, 1)
 	storagePools := make(chan observations, 1)
 	containers := make(chan observations, 1)
+	zfsPools := make(chan storage.ZFSInventory, 1)
 	clock := readMetricClock()
 	go func() { virtualMachines <- readQEMU(ctx, hostname, clock) }()
 	go func() { storagePools <- readStorage(l.AgentID, hostname) }()
 	go func() { containers <- readLXC(ctx, hostname, clock) }()
+	go func() { zfsPools <- storage.ObserveZFS(ctx) }()
 
 	cores := float64(runtime.NumCPU())
 	device, err := os.Stat("/dev/kvm")
@@ -64,10 +67,11 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		host.MemoryPressure = memoryStallAverage(string(pressure))
 	}
 	host.Metrics = hostCounters(clock, host.MemoryBytes)
-	qemu, storage, lxc := <-virtualMachines, <-storagePools, <-containers
+	qemu, localStorage, lxc := <-virtualMachines, <-storagePools, <-containers
+	zfs := <-zfsPools
 	result := Snapshot{
 		Protocol: ProtocolVersion, AgentID: l.AgentID, Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
-		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: storage.runtime, LXC: lxc.runtime},
+		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: localStorage.runtime, LXC: lxc.runtime, ZFS: &zfs},
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
 	}
 	if l.BootUpdates {
@@ -109,7 +113,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMFinishInstallation = result.Capabilities.VMCreate
 	result.Capabilities.UbuntuAutoinstall = result.Capabilities.VMCreate && result.Capabilities.KVMDevice &&
 		compute.UbuntuToolReady() && directoryWritable(compute.UbuntuCredentialsDir)
-	result.Capabilities.ISOImport = storage.resources[0].Status == "available" && directoryWritable(compute.MediaDir)
+	result.Capabilities.ISOImport = localStorage.resources[0].Status == "available" && directoryWritable(compute.MediaDir)
 	result.Capabilities.ISOUpload = result.Capabilities.ISOImport
 	result.Capabilities.ISOURL = result.Capabilities.ISOImport
 	result.Capabilities.ISOSHA512 = result.Capabilities.ISOImport
@@ -135,7 +139,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Resources = append(result.Resources, qemu.resources...)
 	result.Resources = append(result.Resources, lxc.resources...)
-	result.Resources = append(result.Resources, storage.resources...)
+	result.Resources = append(result.Resources, localStorage.resources...)
 	return result, ctx.Err()
 }
 

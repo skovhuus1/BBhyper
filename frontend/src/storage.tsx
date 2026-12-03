@@ -1,0 +1,102 @@
+import { useState } from "react";
+import type { Host, Resource } from "./api";
+import type { Language, Translate } from "./i18n";
+
+const poolHealth: Record<string, [string, string]> = {
+  ONLINE: ["Online", "Online"],
+  DEGRADED: ["Forringet", "Degraded"],
+  FAULTED: ["Fejl", "Faulted"],
+  OFFLINE: ["Offline", "Offline"],
+  REMOVED: ["Fjernet", "Removed"],
+  SPLIT: ["Opdelt", "Split"],
+  SUSPENDED: ["Suspenderet", "Suspended"],
+  UNAVAIL: ["Utilgængelig", "Unavailable"],
+};
+
+function PoolStatus({ health, t }: { health?: string; t: Translate }) {
+  const label = health ? poolHealth[health] : undefined;
+  return <span className="status" data-state={health === "ONLINE" ? "available" : label ? "unavailable" : "unknown"}>
+    {label ? t(...label) : t("Ukendt", "Unknown")}
+  </span>;
+}
+
+export default function Storage({ hosts, resources, loaded, language, t }: {
+  hosts: Host[]; resources: Resource[]; loaded: boolean; language: Language; t: Translate;
+}) {
+  const [hostId, setHostId] = useState("");
+  const selected = hosts.some(host => host.id === hostId) ? hostId : "";
+  const shown = hosts.filter(host => !selected || host.id === selected);
+  const storageByHost = new Map<string, Resource[]>();
+  for (const resource of resources) {
+    if (resource.kind !== "storage") continue;
+    const local = storageByHost.get(resource.hostId) ?? [];
+    local.push(resource);
+    storageByHost.set(resource.hostId, local);
+  }
+  const amount = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 2 });
+  const capacity = (bytes?: number) => bytes != null ? amount.format(bytes / 2 ** 30) + " GiB" : "—";
+  const observed = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+  const now = Date.now();
+
+  return <>
+    <header className="page-heading"><h1>{t("Lager", "Storage")}</h1></header>
+    {!loaded && <p className="empty" role="status">{t("Henter lagerinventar…", "Loading storage inventory…")}</p>}
+    {loaded && hosts.length === 0 && <p className="empty">{t("Ingen værter tilsluttet.", "No hosts connected.")}</p>}
+    {hosts.length > 1 && <div className="filters">
+      <label>{t("Vært", "Host")} <select value={selected} onChange={event => setHostId(event.target.value)}>
+        <option value="">{t("Alle værter", "All hosts")}</option>
+        {hosts.map(host => <option key={host.id} value={host.id}>{host.datacenter} / {host.name}</option>)}
+      </select></label>
+    </div>}
+    {shown.map(host => {
+      const local = storageByHost.get(host.id) ?? [];
+      const zfs = host.capabilities.zfs;
+      const lastContact = host.lastContact ? Date.parse(host.lastContact) : NaN;
+      const current = host.status === "reachable" && Number.isFinite(lastContact) && now - lastContact < 120_000;
+      const pools = zfs?.pools ?? [];
+      return <section key={host.id} className="surface">
+        <header className="section-heading">
+          <h2>{host.datacenter} / {host.name}</h2>
+          {host.lastContact && Number.isFinite(lastContact) &&
+            <span>{t("Seneste kontakt", "Last contact")} <time dateTime={host.lastContact}>{observed.format(lastContact)}</time></span>}
+        </header>
+        {!current && <p className="empty">{t("Viser senest kendte lagerinventar. Den aktuelle sundhed er ukendt.",
+          "Showing the last known storage inventory. Current health is unknown.")}</p>}
+        {(local.length > 0 || pools.length > 0) && <div className="table-wrap">
+          <table className="resource-table" aria-label={t("Lager på ", "Storage on ") + host.name}>
+            <thead><tr>
+              <th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Type", "Type")}</th><th scope="col">Status</th>
+              <th scope="col">{t("Kapacitet", "Capacity")}</th><th scope="col">{t("Allokeret", "Allocated")}</th>
+              <th scope="col">{t("Ledigt", "Free")}</th>
+            </tr></thead>
+            <tbody>
+              {local.map(resource => {
+                const state = !current || resource.stale ? "unknown" : resource.status;
+                const free = resource.totalDisk != null && resource.diskBytes != null ? resource.totalDisk - resource.diskBytes : undefined;
+                return <tr key={resource.id}>
+                  <th scope="row">{resource.name}</th><td>{t("Lokal mappe", "Local directory")}</td>
+                  <td><span className="status" data-state={state}>{state === "available" ? t("Tilgængelig", "Available") :
+                    state === "unavailable" ? t("Utilgængelig", "Unavailable") : t("Ukendt", "Unknown")}</span></td>
+                  <td>{capacity(resource.totalDisk)}</td><td>{capacity(resource.diskBytes)}</td><td>{capacity(free)}</td>
+                </tr>;
+              })}
+              {pools.map(pool => <tr key={pool.guid ?? pool.name}>
+                <th scope="row"><code>{pool.name}</code>{pool.guid && <small>{pool.guid}</small>}</th><td>{t("ZFS-pulje", "ZFS pool")}</td>
+                <td><PoolStatus health={current ? pool.health : undefined} t={t} /></td>
+                <td>{capacity(pool.sizeBytes)}</td><td>{capacity(pool.allocatedBytes)}</td><td>{capacity(pool.freeBytes)}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>}
+        {current && (zfs?.state === "unsupported" ?
+          <p className="empty">{t("OpenZFS er ikke tilgængelig på værten.", "OpenZFS is unavailable on this host.")}</p> :
+          zfs?.state === "unavailable" ?
+            <p className="empty">{t("OpenZFS-puljerne kunne ikke aflæses.", "OpenZFS pools could not be read.")}</p> :
+            !zfs ?
+              <p className="empty">{t("Værtsagenten har endnu ikke leveret ZFS-inventar.", "The host agent has not reported its ZFS inventory yet.")}</p> :
+              pools.length === 0 ?
+                <p className="empty">{t("Ingen ZFS-puljer indlæst på værten.", "No ZFS pools are loaded on the host.")}</p> : null)}
+      </section>;
+    })}
+  </>;
+}

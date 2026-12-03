@@ -4,6 +4,7 @@ import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
 import { GuestNetworks } from "./network";
+import Storage from "./storage";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 import { powerActionName, powerActionsFor, VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
@@ -25,7 +26,7 @@ const NodePreflight = lazy(() => import("./node-preflight"));
 const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
 
-type View = "overview" | "hosts" | "network" | "disks" | "media" | "backups" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
+type View = "overview" | "hosts" | "network" | "storage" | "disks" | "media" | "backups" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -443,6 +444,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {(canRead || canInspectNodes) && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
+          {canRead && <button className="nav-item" aria-current={view === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
           {canReadDisks && <button className="nav-item" aria-current={view === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
           {(canImport || canDeleteISO) && <button className="nav-item" aria-current={view === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
@@ -552,6 +554,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "storage" && canRead ? <Storage hosts={inventory.hosts} resources={inventory.resources} loaded={data !== null} language={language} t={t} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks language={language} t={t} />
           </Suspense> :

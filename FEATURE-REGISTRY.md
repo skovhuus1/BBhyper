@@ -909,7 +909,7 @@ Konsolidering, standby og automatisk opvågning.
 Automatisk sikker genstart ved hostnedbrud.
 
 - Implementering — In development
-- Test — Værtsheartbeat, vedvarende VM-politik, quorumaflæsning af udfald og manuel aktivering efter afsluttet ejerskabsoverdragelse er afprøvet. Automatisk valg af destination og fysisk fencing afventer.
+- Test — Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. Automatisk valg af destination, kapacitetsreservation og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
@@ -918,6 +918,7 @@ Automatisk sikker genstart ved hostnedbrud.
 - Verifikationsbevis — TestNativeHostPresence anvendte tre etcd-stemmer med mTLS og aktive roller. Testen bekræftede afslag ved tab af quorum og på en anden værts heartbeat eller VM-ejerskab. På buildbærbaren udløb heartbeaten for en suspenderet systemd-proces, og tjenesten registrerede samme boot igen efter genstart.
 - Verifikationsbevis — TestNativeHAProtection bekræftede revisionskontrol, samtidige genforsøg, oplistning på tværs af sider og afslag under pågående fencing. CLI-prøven på buildbærbaren registrerede og deaktiverede beskyttelse gennem de lokale quorumcertifikater.
 - Verifikationsbevis — TestNativeHAOutages aflæste et faktisk leaseudløb og godkendte destinationsværter ved samme revision på tre etcd-medlemmer. En ny kildeopstart og et igangværende handoff blev udeladt. Uden quorum returnerede prøven ingen gyldig observation.
+- Verifikationsbevis — TestNativeHAFencingGate bestod på buildbærbaren med tre etcd 3.6.16-medlemmer. Én af to samtidige destinationer fik reservationen. Kildeopstart og ændret destinationsboot stoppede overdragelsen, og genforsøg bekræftede samme afsluttede ejerskifte.
 
 **Acceptkriterier**
 

@@ -123,12 +123,15 @@ func (f *redfishFencer) Fence(ctx context.Context, move Handoff) (FenceProof, er
 }
 
 func (f *redfishFencer) authorize(ctx context.Context, move Handoff) error {
-	current, err := f.store.Observe(ctx, move.Previous.VM)
+	current, revision, err := f.store.read(ctx, move.Previous.VM)
 	if err != nil {
 		return err
 	}
 	if current.Claim != move.Previous || current.Pending == nil || *current.Pending != move {
 		return ErrOwnershipConflict
+	}
+	if move.HAApproval != "" {
+		return f.store.authorizeHAHandoff(ctx, move, revision)
 	}
 	return nil
 }

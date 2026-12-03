@@ -49,6 +49,11 @@ func TransferRedfishClaim(ctx context.Context, ownershipDir, fencingDir string, 
 		return Claim{}, err
 	}
 	defer fencer.client.CloseIdleConnections()
+	if move.HAApproval != "" {
+		if err := store.reserveHAHandoff(ctx, move); err != nil {
+			return Claim{}, err
+		}
+	}
 	return store.Transfer(ctx, move, fencer)
 }
 

@@ -7,6 +7,7 @@
 - Værter kan registrere deres aktuelle Linux-boot-id i quorum med en lease, så HA kan skelne tab af heartbeat fra tab af quorum.
 - Quorum gemmer de HA-beskyttede VM’er, deres godkendte disk og listen over destinationsværter sammen med revisionskontrol og kvitteringer for ændringer.
 - En tilsluttet vært kan aflæse udfald for HA-beskyttede VM’er og se, hvilke godkendte destinationer der har en aktiv heartbeat.
+- En godkendt destinationsvært kan gennemføre HA-overtagelse med én konsolkommando. Quorum kontrollerer politikken, den fraværende kilde og destinationens aktuelle Linux-opstart før fencing og ejerskifte.
 
 ## 0.1.0-dev.110
 

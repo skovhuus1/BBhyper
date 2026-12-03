@@ -1,0 +1,120 @@
+package cluster
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	clientv3 "go.etcd.io/etcd/client/v3"
+)
+
+var (
+	ErrHAHandoffBlocked         = errors.New("quorum did not confirm HA approval, source absence and destination boot")
+	ErrHADestinationUnconfirmed = errors.New("quorum could not confirm the approved destination's current boot")
+)
+
+// A read-only outage report is informational. The transaction that starts an
+// HA handoff must independently authorize the current policy and both hosts.
+func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) error {
+	if !move.valid() || move.HAApproval == "" {
+		return ErrHAProtectionInvalid
+	}
+	current, revision, err := s.read(ctx, move.Previous.VM)
+	if err != nil {
+		return err
+	}
+	if current.completed(move) {
+		return nil
+	}
+	if current.Claim != move.Previous || (current.Pending != nil && *current.Pending != move) ||
+		(current.Fenced != nil && current.Fenced.Handoff.ID == move.ID) {
+		return ErrOwnershipConflict
+	}
+	if current.Pending != nil {
+		return s.authorizeHAHandoff(ctx, move, revision)
+	}
+	checks, err := s.haHandoffConditions(ctx, move)
+	if err != nil {
+		return err
+	}
+	current.Pending = &move
+	committed, err := s.write(ctx, current, revision, checks...)
+	if err != nil {
+		return err
+	}
+	if committed {
+		return nil
+	}
+	// A concurrent retry of the same operation can already have reserved or
+	// finished it. Never adopt another destination or a different approval.
+	current, revision, err = s.read(ctx, move.Previous.VM)
+	if err != nil {
+		return err
+	}
+	if current.completed(move) {
+		return nil
+	}
+	if current.Claim == move.Previous && current.Pending != nil && *current.Pending == move {
+		return s.authorizeHAHandoff(ctx, move, revision)
+	}
+	return ErrHAHandoffBlocked
+}
+
+func (s *OwnershipStore) haHandoffConditions(ctx context.Context, move Handoff) ([]clientv3.Cmp, error) {
+	vm := move.Previous.VM
+	key := haProtectionKey(vm)
+	policy, revision, err := s.readHAProtection(ctx, vm, key)
+	if err != nil {
+		return nil, err
+	}
+	if policy.OperationID != move.HAApproval || policy.Plan == nil || policy.Plan.Source != move.Previous ||
+		!slices.Contains(policy.Plan.Destinations, move.Destination.NodeID) {
+		return nil, ErrHAProtectionConflict
+	}
+	destination := hostPresenceKey(vm.ClusterID, move.Destination.NodeID)
+	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
+	defer cancel()
+	boot, lease, err := readHostPresence(probe, s.kv, s.clusterID, destination, move.Destination.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	if boot != move.Destination || lease == clientv3.NoLease {
+		return nil, ErrHADestinationUnconfirmed
+	}
+	value, err := json.Marshal(boot)
+	if err != nil {
+		return nil, err
+	}
+	source := hostPresenceKey(vm.ClusterID, move.Previous.Owner.NodeID)
+	return []clientv3.Cmp{
+		clientv3.Compare(clientv3.ModRevision(key), "=", revision),
+		clientv3.Compare(clientv3.Version(source), "=", 0),
+		clientv3.Compare(clientv3.LeaseValue(destination), "=", int64(lease)),
+		clientv3.Compare(clientv3.Value(destination), "=", string(value)),
+	}, nil
+}
+
+func (s *OwnershipStore) authorizeHAHandoff(ctx context.Context, move Handoff, revision int64) error {
+	checks, err := s.haHandoffConditions(ctx, move)
+	if err != nil {
+		return err
+	}
+	key := move.Previous.VM.key()
+	checks = append(checks, clientv3.Compare(clientv3.ModRevision(key), "=", revision))
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	result, err := s.kv.Txn(probe).If(checks...).Then(clientv3.OpGet(key)).Commit()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+	}
+	if result.Header == nil || result.Header.ClusterId != s.clusterID {
+		return ErrConsensusIdentity
+	}
+	if !result.Succeeded {
+		return ErrHAHandoffBlocked
+	}
+	return nil
+}

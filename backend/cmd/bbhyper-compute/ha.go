@@ -13,7 +13,7 @@ import (
 
 func runClusterHA(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages>")
+		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|recover>")
 	}
 	var result any
 	var err error
@@ -28,6 +28,8 @@ func runClusterHA(ctx context.Context, args []string) error {
 		result, err = cluster.ListHostHAProtection(ctx, args[1])
 	case len(args) == 2 && args[0] == "outages":
 		result, err = cluster.ObserveHostHAOutages(ctx, args[1])
+	case args[0] == "recover":
+		result, err = recoverHA(ctx, args[1:])
 	case args[0] == "protect", args[0] == "unprotect":
 		result, err = changeHAProtection(ctx, args)
 	default:
@@ -73,4 +75,21 @@ func changeHAProtection(ctx context.Context, args []string) (cluster.HAProtectio
 		request.VM, request.Plan = plan.Source.VM, &plan
 	}
 	return compute.ChangeLocalHAProtection(ctx, request)
+}
+
+func recoverHA(ctx context.Context, args []string) (compute.FailoverActivationResult, error) {
+	flags := flag.NewFlagSet("cluster-ha recover", flag.ContinueOnError)
+	var request compute.HAFailoverRecovery
+	flags.StringVar(&request.VM.ClusterID, "cluster", "", "BBHyper cluster UUID")
+	flags.StringVar(&request.VM.ID, "vm", "", "VM UUID")
+	flags.StringVar(&request.ApprovalID, "approval", "", "The active HA policy operation UUID")
+	flags.StringVar(&request.HandoffID, "handoff", "", "Persistent UUID for this handoff")
+	confirm := flags.Bool("confirm-power-off", false, "Allow forced power-off of the previous physical host")
+	if err := flags.Parse(args); err != nil {
+		return compute.FailoverActivationResult{}, err
+	}
+	if flags.NArg() != 0 || !request.Valid() || !*confirm {
+		return compute.FailoverActivationResult{}, errors.New("provide the cluster, VM, HA approval, handoff id and --confirm-power-off")
+	}
+	return compute.RecoverApprovedVM(ctx, request)
 }

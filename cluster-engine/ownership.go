@@ -47,6 +47,7 @@ type Handoff struct {
 	ID          string   `json:"id"`
 	Previous    Claim    `json:"previous"`
 	Destination NodeBoot `json:"destination"`
+	HAApproval  string   `json:"haApproval,omitempty"`
 }
 
 // FenceProof belongs to one handoff, including the previous owner's Linux boot.
@@ -144,6 +145,9 @@ func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer F
 		return Claim{}, ErrOwnershipConflict
 	}
 	if current.Pending == nil {
+		if handoff.HAApproval != "" {
+			return Claim{}, ErrHAHandoffBlocked
+		}
 		current.Pending = &handoff
 		_, err := s.write(ctx, current, revision)
 		if err != nil {
@@ -160,6 +164,11 @@ func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer F
 			return Claim{}, ErrOwnershipConflict
 		}
 	}
+	if handoff.HAApproval != "" {
+		if err := s.authorizeHAHandoff(ctx, handoff, revision); err != nil {
+			return Claim{}, err
+		}
+	}
 	proof, err := fencer.Fence(ctx, handoff)
 	if err != nil {
 		return Claim{}, fmt.Errorf("%w: %w", ErrFencingUnconfirmed, err)
@@ -168,7 +177,14 @@ func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer F
 		return Claim{}, ErrFencingUnconfirmed
 	}
 	claim := handoff.nextClaim()
-	committed, err := s.write(ctx, Ownership{Claim: claim, Fenced: &proof}, revision)
+	var checks []clientv3.Cmp
+	if handoff.HAApproval != "" {
+		checks, err = s.haHandoffConditions(ctx, handoff)
+		if err != nil {
+			return Claim{}, err
+		}
+	}
+	committed, err := s.write(ctx, Ownership{Claim: claim, Fenced: &proof}, revision, checks...)
 	if err != nil {
 		return Claim{}, err
 	}
@@ -180,6 +196,9 @@ func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer F
 		return Claim{}, err
 	}
 	if !current.completed(handoff) {
+		if handoff.HAApproval != "" {
+			return Claim{}, ErrHAHandoffBlocked
+		}
 		return Claim{}, ErrOwnershipConflict
 	}
 	return current.Claim, nil
@@ -214,7 +233,7 @@ func decodeOwnership(vm VM, records []*mvccpb.KeyValue) (Ownership, int64, error
 	return entry, kv.ModRevision, nil
 }
 
-func (s *OwnershipStore) write(ctx context.Context, entry Ownership, revision int64) (bool, error) {
+func (s *OwnershipStore) write(ctx context.Context, entry Ownership, revision int64, conditions ...clientv3.Cmp) (bool, error) {
 	body, err := json.Marshal(entry)
 	if err != nil {
 		return false, err
@@ -222,8 +241,8 @@ func (s *OwnershipStore) write(ctx context.Context, entry Ownership, revision in
 	key := entry.Claim.VM.key()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	result, err := s.kv.Txn(ctx).If(clientv3.Compare(clientv3.ModRevision(key), "=", revision)).
-		Then(clientv3.OpPut(key, string(body))).Commit()
+	conditions = append(conditions, clientv3.Compare(clientv3.ModRevision(key), "=", revision))
+	result, err := s.kv.Txn(ctx).If(conditions...).Then(clientv3.OpPut(key, string(body))).Commit()
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
@@ -248,7 +267,8 @@ func (claim Claim) Valid() bool {
 
 func (move Handoff) valid() bool {
 	return uuidPattern.MatchString(move.ID) && move.Previous.Valid() && move.Previous.Generation < math.MaxUint64 &&
-		move.Destination.valid() && move.Destination != move.Previous.Owner
+		move.Destination.valid() && move.Destination != move.Previous.Owner &&
+		(move.HAApproval == "" || (uuidPattern.MatchString(move.HAApproval) && move.Destination.NodeID != move.Previous.Owner.NodeID))
 }
 
 func (move Handoff) nextClaim() Claim {

@@ -6,6 +6,7 @@
 - En destinationsvært kan aktivere en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen efter bekræftet fencing og ejerskab i quorum.
 - Værter kan registrere deres aktuelle Linux-boot-id i quorum med en lease, så HA kan skelne tab af heartbeat fra tab af quorum.
 - Quorum gemmer de HA-beskyttede VM’er, deres godkendte disk og listen over destinationsværter sammen med revisionskontrol og kvitteringer for ændringer.
+- En tilsluttet vært kan aflæse udfald for HA-beskyttede VM’er og se, hvilke godkendte destinationer der har en aktiv heartbeat.
 
 ## 0.1.0-dev.110
 

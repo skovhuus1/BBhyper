@@ -50,11 +50,13 @@ func TestNativeHAProtection(t *testing.T) {
 	if _, err := store.changeHAProtection(ctx, request); !errors.Is(err, ErrHASourceUnconfirmed) {
 		t.Fatalf("protection was enabled without a confirmed source boot: %v", err)
 	}
-	scope := haProtectionPrefix + clusterID + "/"
 	_, err = admin.RoleAdd(ctx, "ha-policy-reader")
 	check(err)
-	_, err = admin.RoleGrantPermission(ctx, "ha-policy-reader", scope, clientv3.GetPrefixRangeEnd(scope), clientv3.PermissionType(clientv3.PermRead))
-	check(err)
+	for _, root := range []string{haProtectionPrefix, hostPresencePrefix} {
+		scope := root + clusterID + "/"
+		_, err = admin.RoleGrantPermission(ctx, "ha-policy-reader", scope, clientv3.GetPrefixRangeEnd(scope), clientv3.PermissionType(clientv3.PermRead))
+		check(err)
+	}
 	_, err = admin.UserGrantRole(ctx, node.NodeID, "ha-policy-reader")
 	check(err)
 	readerConfig := config
@@ -210,11 +212,30 @@ func testHAProtectionCLI(t *testing.T, store *OwnershipStore, authority string, 
 	if observed := run(nil, "protection", vm.ClusterID, vm.ID); !observed.matches(protection) {
 		t.Fatalf("the observer's CLI did not recover the policy: %+v", observed)
 	}
+	presenceKey := hostPresenceKey(clusterID, node.NodeID)
+	sourcePresence, err := store.kv.Get(t.Context(), presenceKey)
+	if err != nil || len(sourcePresence.Kvs) != 1 {
+		t.Fatalf("the CLI fixture source is missing: %v", err)
+	}
+	entry := sourcePresence.Kvs[0]
+	if _, err := store.kv.Delete(t.Context(), presenceKey); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := quorumFixtureCommand(t.Context(), nil, compute, "cluster-ha", "outages", clusterID)
+	var outages HAOutageSnapshot
+	if err != nil || json.Unmarshal(raw, &outages) != nil || outages.QuorumRevision <= 0 ||
+		len(outages.Outages) != 1 || !outages.Outages[0].Protection.matches(protection) ||
+		len(outages.Outages[0].PresentDestinations) != 0 {
+		t.Fatalf("the CLI did not report the outage for the expected VM: %v: %s", err, raw)
+	}
+	if _, err := store.kv.Put(t.Context(), presenceKey, string(entry.Value), clientv3.WithLease(clientv3.LeaseID(entry.Lease))); err != nil {
+		t.Fatal(err)
+	}
 	if disabled := run(nil, "unprotect", "--operation", fixtureID(100), "--expect-generation", "1",
 		"--cluster", vm.ClusterID, "--vm", vm.ID); disabled.Plan != nil || disabled.Generation != 2 {
 		t.Fatalf("the CLI did not disable protection: %+v", disabled)
 	}
-	t.Log("administrator CLI stored, read and disabled the protected VM after quorum validation")
+	t.Log("administrator CLI stored, observed an outage, then disabled the protected VM after quorum validation")
 }
 
 func testHAProtectionPages(t *testing.T, reader *OwnershipStore, admin *clientv3.Client, clusterID string, source HAPlan) {

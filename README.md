@@ -188,6 +188,8 @@ HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder 
 
 En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diskidentitet og godkendte destinationsværter. Quorum gemmer politikken og dens kvitteringer, så registreringen kan læses ved afbrudt forbindelse til management. [Registrér en VM til HA](INSTALLATION.md#registrér-en-vm-til-ha)
 
+En tilsluttet vært kan opdage en manglende heartbeat for HA-beskyttede VM’er ved at læse politik, ejerskab og leases ved samme quorumrevision. Resultatet viser, hvilke godkendte destinationsværter der havde en aktiv heartbeat ved aflæsningen. [Se udfald for HA-beskyttede VM’er](INSTALLATION.md#se-udfald-for-ha-beskyttede-vmer)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

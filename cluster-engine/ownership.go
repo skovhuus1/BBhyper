@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"go.etcd.io/etcd/api/v3/mvccpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
@@ -197,12 +198,16 @@ func (s *OwnershipStore) read(ctx context.Context, vm VM) (Ownership, int64, err
 	if result.Header == nil || result.Header.ClusterId != s.clusterID {
 		return Ownership{}, 0, ErrConsensusIdentity
 	}
-	if len(result.Kvs) == 0 {
+	return decodeOwnership(vm, result.Kvs)
+}
+
+func decodeOwnership(vm VM, records []*mvccpb.KeyValue) (Ownership, int64, error) {
+	if len(records) == 0 {
 		return Ownership{}, 0, ErrOwnershipMissing
 	}
 	var entry Ownership
-	kv := result.Kvs[0]
-	if len(result.Kvs) != 1 || kv.ModRevision <= 0 || kv.Lease != 0 || len(kv.Value) > 4096 ||
+	kv := records[0]
+	if len(records) != 1 || kv == nil || string(kv.Key) != vm.key() || kv.ModRevision <= 0 || kv.Lease != 0 || len(kv.Value) > 4096 ||
 		json.Unmarshal(kv.Value, &entry) != nil || !entry.valid(vm) {
 		return Ownership{}, 0, ErrOwnershipConflict
 	}

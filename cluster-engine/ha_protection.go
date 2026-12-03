@@ -226,8 +226,13 @@ func decodeHAProtection(entry *mvccpb.KeyValue, vm VM, key string) (HAProtection
 }
 
 func (s *OwnershipStore) listHAProtection(ctx context.Context, clusterID string) ([]HAProtection, error) {
+	policies, _, err := s.readHAProtectionSnapshot(ctx, clusterID)
+	return policies, err
+}
+
+func (s *OwnershipStore) readHAProtectionSnapshot(ctx context.Context, clusterID string) ([]HAProtection, int64, error) {
 	if !uuidPattern.MatchString(clusterID) {
-		return nil, ErrHAProtectionInvalid
+		return nil, 0, ErrHAProtectionInvalid
 	}
 	prefix := haProtectionPrefix + clusterID + "/"
 	start, end := prefix, clientv3.GetPrefixRangeEnd(prefix)
@@ -243,10 +248,10 @@ func (s *OwnershipStore) listHAProtection(ctx context.Context, clusterID string)
 		}
 		result, err := s.kv.Get(probe, start, options...)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+			return nil, 0, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 		}
 		if result.Header == nil || result.Header.ClusterId != s.clusterID || result.Header.Revision <= 0 {
-			return nil, ErrConsensusIdentity
+			return nil, 0, ErrConsensusIdentity
 		}
 		if revision == 0 {
 			revision = result.Header.Revision
@@ -254,16 +259,16 @@ func (s *OwnershipStore) listHAProtection(ctx context.Context, clusterID string)
 		last := ""
 		for _, entry := range result.Kvs {
 			if entry == nil {
-				return nil, ErrHAProtectionConflict
+				return nil, 0, ErrHAProtectionConflict
 			}
 			key := string(entry.Key)
 			id, ok := strings.CutPrefix(key, prefix)
 			if !ok || !uuidPattern.MatchString(id) || key < start || key <= last {
-				return nil, ErrHAProtectionConflict
+				return nil, 0, ErrHAProtectionConflict
 			}
 			policy, err := decodeHAProtection(entry, VM{ClusterID: clusterID, ID: id}, key)
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			if policy.Plan != nil {
 				policies = append(policies, policy)
@@ -271,10 +276,10 @@ func (s *OwnershipStore) listHAProtection(ctx context.Context, clusterID string)
 			last = key
 		}
 		if !result.More {
-			return policies, nil
+			return policies, revision, nil
 		}
 		if last == "" {
-			return nil, ErrHAProtectionConflict
+			return nil, 0, ErrHAProtectionConflict
 		}
 		start = last + "\x00"
 	}

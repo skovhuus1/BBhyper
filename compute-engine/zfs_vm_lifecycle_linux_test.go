@@ -312,7 +312,9 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 			}
 		})
 		beforeLive := destination + "/bbhyper-vm-" + id + "@before-move"
-		run("zfs", "hold", "bbhyper-test", beforeLive)
+		if holds := run("zfs", "holds", "-H", beforeLive); !strings.Contains(holds, "\tbbhyper-test\t") {
+			t.Fatalf("the cold move did not preserve the snapshot hold: %s", holds)
+		}
 		if pending, err := DispatchVMStorageMove(ctx, live.OperationID, live); err != nil || pending.State != "pending" {
 			t.Fatalf("start live disk move: %+v, %v", pending, err)
 		}
@@ -347,6 +349,9 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		verifyMirrorDisk(t, active, 3, payload, offset)
 		if snapshot := run("zfs", "get", "-Hp", "-o", "value", "guid", pool+"/bbhyper-vm-"+id+"@before-move"); snapshot != sourceSnapshotGUID {
 			t.Fatalf("live move changed the user's snapshot GUID: %s", snapshot)
+		}
+		if holds := run("zfs", "holds", "-H", pool+"/bbhyper-vm-"+id+"@before-move"); !strings.Contains(holds, "\tbbhyper-test\t") {
+			t.Fatalf("the live move did not preserve the snapshot hold: %s", holds)
 		}
 	})
 }

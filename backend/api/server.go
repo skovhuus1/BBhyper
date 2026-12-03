@@ -125,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/restart", s.submitHostRestart)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/ssh-access", s.hostSSHAccess)
+	mux.HandleFunc("GET /api/v1/hosts/{id}/quorum", s.getQuorumObservation)
 	mux.HandleFunc("PUT /api/v1/hosts/{id}/ssh-access", s.hostSSHAccess)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)
 	mux.HandleFunc("GET /api/v1/storage-policies", s.listVMStoragePolicies)

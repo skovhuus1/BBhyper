@@ -292,7 +292,7 @@ func newMembershipTestNode(t *testing.T, index int) membershipTestNode {
 func (n membershipTestNode) peerURL() string   { return "https://" + n.peer.Addr().String() }
 func (n membershipTestNode) clientURL() string { return "https://" + n.client.Addr().String() }
 
-func (n membershipTestNode) start(t *testing.T, binary string, clientTLS []string, members []membershipTestNode, state string) {
+func (n membershipTestNode) start(t *testing.T, binary string, clientTLS []string, members []membershipTestNode, state string) *os.Process {
 	t.Helper()
 	seeds := make([]string, 0, len(members))
 	for _, member := range members {
@@ -332,6 +332,7 @@ func (n membershipTestNode) start(t *testing.T, binary string, clientTLS []strin
 			}
 		}
 	})
+	return cmd.Process
 }
 
 func runMembershipAdd(t *testing.T, compute, authority, clusterID string, action MembershipAction) MembershipReceipt {

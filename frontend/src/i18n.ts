@@ -15,6 +15,8 @@ export function errorText(error: unknown, t: Translate) {
     case "host_identity": return t("Forbindelsen svarede med en anden værtsidentitet.", "The connection returned a different host identity.");
     case "host_protocol": return t("Værtsagentens inventar kunne ikke læses. Kontrollér agentens version.", "The host agent returned an unsupported inventory. Check the agent version.");
     case "host_timeout": return t("Værtsagenten svarede ikke inden tidsgrænsen.", "The host agent did not respond before the deadline.");
+    case "quorum_status_unsupported": return t("Værtsagenten understøtter endnu ikke quorumstatus.", "This host agent does not support quorum status yet.");
+    case "quorum_host_unavailable": return t("Værtsagentens quorumstatus kunne ikke hentes.", "The host agent could not provide its quorum status.");
     case "node_target": return t("Kontrollér nodens adresse og SSH-port.", "Check the node address and SSH port.");
     case "node_fingerprint_confirmation": return t("Bekræft SSH-fingeraftrykket før indtastning af adgangsoplysninger.", "Confirm the SSH host key before providing credentials.");
     case "node_fingerprint": return t("SSH-fingeraftrykket er ændret. Hent det igen, og kontrollér det på serveren.", "The SSH host key changed. Retrieve it again and verify it on the server.");

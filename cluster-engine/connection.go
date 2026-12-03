@@ -10,6 +10,7 @@ import (
 	"time"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
+	"go.uber.org/zap"
 )
 
 type OwnershipConnection struct {
@@ -17,6 +18,7 @@ type OwnershipConnection struct {
 	ClusterID  uint64
 	Trust      *x509.CertPool
 	ClientCert tls.Certificate
+	logger     *zap.Logger
 }
 
 // OpenOwnershipStore opens the configured quorum over mutually authenticated
@@ -57,6 +59,7 @@ func newQuorumClient(config OwnershipConnection) (*clientv3.Client, error) {
 	client, err := clientv3.New(clientv3.Config{
 		Endpoints:   config.Endpoints,
 		DialTimeout: 4 * time.Second,
+		Logger:      config.logger,
 		TLS: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: config.Trust,
 			Certificates: []tls.Certificate{config.ClientCert}},
 	})

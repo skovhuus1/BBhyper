@@ -43,43 +43,49 @@ func AuthorizeNodeClaim(ctx context.Context, directory string, node NodeBoot, cl
 }
 
 func readHostOwnership(directory, clusterID string) (OwnershipConnection, error) {
+	_, conn, err := loadHostOwnership(directory, clusterID)
+	return conn, err
+}
+
+func loadHostOwnership(directory, clusterID string) (string, OwnershipConnection, error) {
 	fd, err := openOwnershipDirectory(directory)
 	if err != nil {
-		return OwnershipConnection{}, err
+		return "", OwnershipConnection{}, err
 	}
 	defer unix.Close(fd)
 	raw, err := readOwnershipFile(fd, "quorum.json", 8<<10)
 	if err != nil {
-		return OwnershipConnection{}, err
+		return "", OwnershipConnection{}, err
 	}
 	var config hostOwnershipConfig
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&config); err != nil || dec.Decode(new(any)) != io.EOF || config.ClusterID != clusterID {
-		return OwnershipConnection{}, ErrOwnershipConfiguration
+	if err := dec.Decode(&config); err != nil || dec.Decode(new(any)) != io.EOF ||
+		!uuidPattern.MatchString(config.ClusterID) || (clusterID != "" && config.ClusterID != clusterID) {
+		return "", OwnershipConnection{}, ErrOwnershipConfiguration
 	}
 	ca, err := readOwnershipFile(fd, "ca.pem", 64<<10)
 	if err != nil {
-		return OwnershipConnection{}, err
+		return "", OwnershipConnection{}, err
 	}
 	trust := x509.NewCertPool()
 	if !trust.AppendCertsFromPEM(ca) {
-		return OwnershipConnection{}, ErrOwnershipConfiguration
+		return "", OwnershipConnection{}, ErrOwnershipConfiguration
 	}
 	cert, err := readOwnershipFile(fd, "client.pem", 64<<10)
 	if err != nil {
-		return OwnershipConnection{}, err
+		return "", OwnershipConnection{}, err
 	}
 	key, err := readOwnershipFile(fd, "client-key.pem", 64<<10)
 	if err != nil {
-		return OwnershipConnection{}, err
+		return "", OwnershipConnection{}, err
 	}
 	defer clear(key)
 	identity, err := tls.X509KeyPair(cert, key)
 	if err != nil {
-		return OwnershipConnection{}, ErrOwnershipConfiguration
+		return "", OwnershipConnection{}, ErrOwnershipConfiguration
 	}
-	return OwnershipConnection{Endpoints: config.Endpoints, ClusterID: config.EtcdClusterID, Trust: trust, ClientCert: identity}, nil
+	return config.ClusterID, OwnershipConnection{Endpoints: config.Endpoints, ClusterID: config.EtcdClusterID, Trust: trust, ClientCert: identity}, nil
 }
 
 func openOwnershipDirectory(directory string) (int, error) {

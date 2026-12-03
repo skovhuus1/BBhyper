@@ -263,6 +263,11 @@ grep -q '"kind":"host"' "$temp/inventory"
 
 host=$(sed -n 's/^{"hosts":\[{"id":"\([0-9a-f-]*\)".*/\1/p' "$temp/inventory")
 test "${#host}" -eq 36
+quorum_url="$origin/api/v1/hosts/$host/quorum"
+request -b "$cookiejar" "$quorum_url" > "$temp/quorum"
+grep -q '"state":"unconfigured"' "$temp/quorum"
+test "$(request --no-fail -o /dev/null -w '%{http_code}' "$quorum_url")" = 401
+echo BBHYPER_QUORUM_STATUS_API_OK
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
 if [[ $(< /etc/bbhyper/version) == *-dev.* ]]; then

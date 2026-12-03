@@ -53,10 +53,12 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	storagePools := make(chan observations, 1)
 	containers := make(chan observations, 1)
 	zfsPools := make(chan storage.ZFSInventory, 1)
+	multipathLUNs := make(chan storage.MultipathInventory, 1)
 	clock := readMetricClock()
 	go func() { virtualMachines <- readQEMU(ctx, hostname, clock) }()
 	go func() { storagePools <- readStorage(l.AgentID, hostname) }()
 	go func() { containers <- readLXC(ctx, hostname, clock) }()
+	go func() { multipathLUNs <- storage.ObserveMultipath(ctx) }()
 	go func() {
 		pools := storage.ObserveZFS(ctx)
 		if compute.ZFSSystemDiskReady() {
@@ -75,11 +77,13 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	host.Metrics = hostCounters(clock, host.MemoryBytes)
 	qemu, localStorage, lxc := <-virtualMachines, <-storagePools, <-containers
 	zfs := <-zfsPools
+	multipath := <-multipathLUNs
 	result := Snapshot{
 		Protocol: ProtocolVersion, AgentID: l.AgentID, Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
 		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: localStorage.runtime, LXC: lxc.runtime, ZFS: &zfs},
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
 	}
+	result.Capabilities.Multipath = &multipath
 	if l.BootUpdates {
 		result.Capabilities.BootUpdates = true
 		result.Capabilities.BootReboot = l.BootReboot

@@ -139,6 +139,10 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - `TestVMStoragePolicyQueue` afprøver også tilknytning til eksisterende VM’er, afvisning på en inkompatibel pulje, genafsendelse af samme politikrevision og fjernelse af tilknytning. `TestNativeZFSPoolInventory` dækker genoptagelse mellem reservation og diskudvidelse. `TestNativeZFSVMColdCopies` måler diskudvidelse med pladskrav gennem den normale kørende VM.
 - `TestNativeZFSVMStorageEdit` bruger den rigtige værtsagent og en disponibel spejlet pulje. Den genoptager tildelingen, afviser et krav puljen ikke opfylder, skifter til en kompatibel politik og læser de samme bytes tilbage fra systemdisken. Chrome prøvede tildeling og fjernelse gennem redigeringsvinduet med et isoleret API.
 
+## Test af SAN-multipath
+
+- Jobbet `san-multipath` bruger en disponibel Linux-vært med `multipathd` og to SCSI-stier til samme test-LUN. Begge stier kontrolleres før prøven. Den afprøver frakobling og genaktivering, afviser frakobling af sidste brugbare sti og fjerner derefter én SCSI-sti, mens der skrives og læses gennem den samme LUN.
+
 ## Verificeret på udviklingsgrenen
 
 - To isolerede QEMU/KVM-testværter, én med BIOS og én med OVMF UEFI, kørte den opdaterede BBHyper-guide fra et installer-initramfs oven på dev.91-mediet. Begge valgte XFS, installerede uden netværkskort og startede fra systemdisken med `findmnt -no FSTYPE /` lig med `xfs`. BIOS-prøven afviste først bekræftelse med den forkerte disk. På begge værter var den ekstra datadisk skrivebeskyttet under installationen og havde samme SHA-256 før og efter.

@@ -875,8 +875,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Kernel- og daemoninventar er under afprøvning. Job og visning i webpanelet er under udvikling.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Understøttede SAN-paths og Linux device-mapper multipath",

@@ -499,8 +499,8 @@ Model, serienummer, placering og SMART-status.
 
 Administration og overvågning af SAN-forbindelser.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Kernel- og daemoninventar er under afprøvning. Job og visning i webpanelet er under udvikling.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, SAN, multipath
 - Kompatibilitet — Understøttede SAN-paths og Linux device-mapper multipath
 - Rolle — Storage Administrator

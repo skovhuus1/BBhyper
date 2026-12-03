@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.102
+
+- Værtsagenten registrerer en device-mapper multipath-LUN én gang med kapacitet og status for hver SAN-sti. Det fysiske diskinventar viser ikke LUN’ens aktive stier som separate diske.
+
 ## 0.1.0-dev.100
 
 - Lageradministratorer kan oprette, redigere og arkivere navngivne lagerpolitikker for nye VM’er. En politik kan angive redundans, SSD, tilladte OpenZFS-puljer og minimum ledig plads efter oprettelsen.

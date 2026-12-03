@@ -556,7 +556,7 @@ bbhyper-compute cluster-membership add-learner --cluster "$CLUSTER_UUID" \
   --operation "$ADD_UUID" --peer "https://quorum-node4.example.test:2380"
 ```
 
-En tilføjet node starter som medlem uden stemmeret. [Klargør dens lokale quorumtjeneste](#klargør-en-nodes-quorumtjeneste), og brug medlems-id'et fra kvitteringen til næste trin. etcd afgør, hvornår noden har indhentet den aktive leder og er klar til at stemme.
+En tilføjet node starter som medlem uden stemmeret. [Klargør medlemmet fra Opgaver](#klargør-et-reserveret-medlem-fra-panelet), eller start det med den [lokale kommando](#klargør-en-nodes-quorumtjeneste). Brug medlems-id'et fra kvitteringen til næste trin. etcd afgør, hvornår noden har indhentet den aktive leder og er klar til at stemme.
 
 ```sh
 bbhyper-compute cluster-membership promote-learner --cluster "$CLUSTER_UUID" \
@@ -567,9 +567,32 @@ bbhyper-compute cluster-membership remove --cluster "$CLUSTER_UUID" \
 
 Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medlemmer. Ved et afbrudt svar kan listen vise en ventende ændring. Genoptag den samme kommando med samme operations-id og mål. Klyngen gemmer en kvittering for den accepterede ændring.
 
+## Klargør et reserveret medlem fra panelet
+
+Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke.
+
+Vælg en privat JSON-fil med to felter. `node` er nodekonfigurationen med `state` sat til `existing`. `ownership` er [tilslutningsfilen til quorum](#tilslut-værten-til-et-eksisterende-quorum). Begge skal leveres af klyngens certifikatadministrator og referere til samme klynge og destinationsvært. `node.peerUrl` skal matche adressen i reservationen. `ownership` bruger værtens egen læseidentitet. Læg `node` og `ownership` i én fil med rettighed 0600:
+
+```sh
+umask 077
+python3 - <<'PY' > /root/bbhyper-quorum-provision.json
+import json
+import sys
+from pathlib import Path
+
+node = json.loads(Path("/root/bbhyper-quorum-node.json").read_text())
+ownership = json.loads(Path("/root/bbhyper-ownership-enrollment.json").read_text())
+json.dump({"node": node, "ownership": ownership}, sys.stdout)
+PY
+```
+
+Management gemmer kun den private fil krypteret, mens opgaven kan genoptages. Værtsagenten kontrollerer den reserverede medlemsidentitet over mTLS, opretter tilslutningen og starter systemd-tjenesten. **Klar og bekræftet** betyder, at den kørende tjeneste svarede med samme medlem og quorum. Management sletter den krypterede kopi ved afslutning eller endeligt afslag. Genoptagelse bevarer det oprindelige opgave-id. Brug den leverede proxyopsætning eller slå buffering af forespørgslen fra for uploadruten i din egen proxyopsætning.
+
+API-klienter med `clusters.quorum.manage` kan sende `id`, `hostId` og `bundle` til `POST /api/v1/jobs/{medlemsopgave}/provision-quorum-member`. `bundle` har de samme to felter som uploadfilen. `POST /api/v1/jobs/{klargøringsopgave}/resume-quorum-provision` genoptager en opgave, der kræver kontrol.
+
 ## Klargør en nodes quorumtjeneste
 
-BBHypers ISO indeholder Debians `etcd-server`. En installeret vært starter quorumtjenesten, når klyngeadministratoren har klargjort den lokalt. Værter, der er opdateret fra et ældre image og mangler etcd, kan importere eksekverbaren fra en særskilt signeret offlinepakke.
+BBHypers ISO indeholder Debians `etcd-server`. Værten starter quorumtjenesten efter klargøring. Værter, der er opdateret fra et ældre image og mangler etcd, kan importere eksekverbaren fra en særskilt signeret offlinepakke. Brug den lokale procedure til en klynges første medlemmer eller til en reservation oprettet fra kommandolinjen.
 
 Byg pakkesættet på en Debian 13 amd64-buildvært med den betroede private udgivelsesnøgle.
 

@@ -20,6 +20,10 @@ func ConfigureLocalQuorumNode(context.Context, cluster.QuorumNodeBundle) error {
 	return ErrVMOwnership
 }
 
+func ProvisionLocalQuorumNode(context.Context, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error) {
+	return cluster.QuorumProvisionResult{}, ErrVMOwnership
+}
+
 func CheckVMOwnership(_ context.Context, d Definition) error {
 	if d.Version == ClusterVersion {
 		return ErrVMOwnership

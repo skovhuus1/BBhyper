@@ -128,6 +128,7 @@ func readOwnershipQuorum(ctx context.Context, client *clientv3.Client, config Ow
 type quorumRead struct {
 	state string
 	term  uint64
+	admin bool
 }
 
 func confirmQuorumRead(ctx context.Context, config OwnershipConnection) quorumRead {
@@ -190,7 +191,7 @@ func confirmQuorumEndpoint(ctx context.Context, config OwnershipConnection) quor
 	if !authorization.Enabled {
 		return quorumRead{state: QuorumAuthorizationDisabled}
 	}
-	return quorumRead{state: QuorumConfirmed, term: read.Header.RaftTerm}
+	return quorumRead{state: QuorumConfirmed, term: read.Header.RaftTerm, admin: true}
 }
 
 type quorumContact struct {

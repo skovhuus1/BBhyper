@@ -176,9 +176,11 @@ Lokale QCOW2-systemdiske allokerer fysisk plads efter behov. Inventaret viser di
 
 BBHyper kan oprette, starte, stoppe, fryse, fortsætte, klone og slette LXC-containere fra webpanelet og værtskonsollen. En normal container får sit eget UID- og GID-område. Webpanelet viser de lokale rootfs-skabeloner på den valgte vært. **Opgaver** følger værtsagentens arbejde og tilbyder genoptagelse med samme opgave-id, hvis resultatet er uafklaret. [Styr LXC-containere](INSTALLATION.md#styr-lxc-containere)
 
-Lokale kommandoer kan klargøre en quorumtjeneste med mTLS og overdrage klyngebeskyttet VM-ejerskab efter bekræftet Redfish-fencing. Quorumtjenestens eksekverbare fil følger med ISO’en og kan importeres fra en signeret offlinepakke på eksisterende værter. Værtsklargøring fra panelet, automatisk failover og fysisk BMC-validering er under udvikling. [Klargøring af quorumtjenesten](INSTALLATION.md#klargør-en-nodes-quorumtjeneste) · [Redfish-fencing](INSTALLATION.md#manuel-overtagelse-med-redfish-fencing)
+Lokale kommandoer kan starte en ny quorumtjeneste med mTLS og overdrage klyngebeskyttet VM-ejerskab efter bekræftet Redfish-fencing. Quorumtjenestens eksekverbare fil følger med ISO’en og kan importeres fra en signeret offlinepakke på eksisterende værter. Automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering er under udvikling. [Klargøring af quorumtjenesten](INSTALLATION.md#klargør-en-nodes-quorumtjeneste) · [Redfish-fencing](INSTALLATION.md#manuel-overtagelse-med-redfish-fencing)
 
 I **Klyngequorum** kan man vælge en tilsluttet vært og følge stemmer, den bekræftede leder og kontakt til hvert medlem. Administratorer kan tilføje medlemmer, give stemmeret og fjerne medlemmer via den vedvarende opgavekø. Ved tab af quorum skjuler panelet den hidtidige medlemsstatus. [Læs quorumstatus](INSTALLATION.md#læs-quorumstatus) · [Medlemsadministration](INSTALLATION.md#administrér-quorumets-stemmer)
+
+Et reserveret medlem kan klargøres fra den afsluttede medlemsopgave. Management afleverer den private konfiguration over mTLS, og opgaven bliver først færdig, når tjenesten svarer med det forventede medlems-id. [Klargør et reserveret medlem](INSTALLATION.md#klargør-et-reserveret-medlem-fra-panelet)
 
 ## Start udviklingsmiljøet
 

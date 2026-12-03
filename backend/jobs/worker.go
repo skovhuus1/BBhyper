@@ -230,6 +230,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		if err := event(record, tx, job.ID, status, reason); err != nil {
 			return err
 		}
+		if job.Kind == ProvisionQuorumMember && (status == "completed" || status == "failed") {
+			_, err := tx.Exec(record, "UPDATE quorum_provision_credentials SET ciphertext=NULL WHERE job_id=$1", job.ID)
+			return err
+		}
 		if job.Kind == ChangeVXLAN && (status == "completed" || status == "failed") {
 			if _, err := tx.Exec(record, "DELETE FROM vxlan_endpoint_reservations WHERE job_id=$1", job.ID); err != nil {
 				return err
@@ -308,6 +312,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == ChangeQuorumMembership {
 		return s.runQuorumMembership(ctx, job)
+	}
+	if job.Kind == ProvisionQuorumMember {
+		return s.runQuorumProvision(ctx, job, lease)
 	}
 	if mediaJob(job.Kind) {
 		work, cancel := context.WithTimeout(ctx, 12*time.Hour+30*time.Second)
@@ -411,6 +418,9 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 }
 
 func unknownResult(kind string) string {
+	if kind == ProvisionQuorumMember {
+		return "quorum_provision_unconfirmed"
+	}
 	if kind == ChangeQuorumMembership {
 		return "quorum_membership_unconfirmed"
 	}
@@ -496,6 +506,9 @@ func unknownResult(kind string) string {
 }
 
 func failure(kind string, err error) (code string, retry bool) {
+	if kind == ProvisionQuorumMember {
+		return quorumProvisionFailure(err)
+	}
 	if kind == ChangeQuorumMembership {
 		return quorumMembershipFailure(err)
 	}

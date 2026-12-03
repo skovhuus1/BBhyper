@@ -16,6 +16,7 @@ const formatVersion = 1
 type Vault struct {
 	aead          cipher.AEAD
 	ubuntuSaltKey [sha256.Size]byte
+	quorumJobKey  [sha256.Size]byte
 }
 
 func New(key []byte) (*Vault, error) {
@@ -34,7 +35,18 @@ func New(key []byte) (*Vault, error) {
 	_, _ = derive.Write([]byte("bbhyper/ubuntu/password-salt/v1"))
 	vault := &Vault{aead: aead}
 	copy(vault.ubuntuSaltKey[:], derive.Sum(nil))
+	derive.Reset()
+	_, _ = derive.Write([]byte("bbhyper/quorum/provision-job/v1"))
+	copy(vault.quorumJobKey[:], derive.Sum(nil))
 	return vault, nil
+}
+
+// QuorumJobFingerprint preserves idempotency after the credentials are purged.
+func (v *Vault) QuorumJobFingerprint(jobID string, private []byte) [sha256.Size]byte {
+	tag := hmac.New(sha256.New, v.quorumJobKey[:])
+	_, _ = tag.Write([]byte(jobID))
+	_, _ = tag.Write(private)
+	return [sha256.Size]byte(tag.Sum(nil))
 }
 
 // UbuntuPasswordSalt gives each operation a stable, unpredictable crypt salt.

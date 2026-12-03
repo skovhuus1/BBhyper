@@ -21,6 +21,15 @@ func (s *Service) ChangeQuorumMembership(ctx context.Context, organizationID, ho
 	return client.ChangeQuorumMembership(ctx, expected, command)
 }
 
+func (s *Service) ProvisionQuorum(ctx context.Context, organizationID, host string, command cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organizationID, host)
+	if err != nil {
+		return cluster.QuorumProvisionResult{}, err
+	}
+	defer client.Close()
+	return client.ProvisionQuorum(ctx, expected, command)
+}
+
 func (s *Service) QuorumObservation(ctx context.Context, organizationID, host string) (HostQuorum, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organizationID, host)
 	if err != nil {

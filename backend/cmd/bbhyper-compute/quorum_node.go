@@ -20,7 +20,7 @@ func runQuorumNodeCommand(ctx context.Context, args []string) error {
 		return errors.New("quorum node provisioning requires root")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute quorum-node <configure|import-runtime> [options]")
+		return errors.New("usage: bbhyper-compute quorum-node <configure|provision|import-runtime> [options]")
 	}
 	switch args[0] {
 	case "configure":
@@ -40,6 +40,27 @@ func runQuorumNodeCommand(ctx context.Context, args []string) error {
 			return cluster.ErrQuorumNodeConfiguration
 		}
 		return compute.ConfigureLocalQuorumNode(ctx, bundle)
+	case "provision":
+		if len(args) != 1 {
+			return errors.New("quorum-node provision reads the private request from standard input")
+		}
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, cluster.MaxQuorumProvision+1))
+		if err != nil || len(raw) > cluster.MaxQuorumProvision {
+			return cluster.ErrQuorumNodeConfiguration
+		}
+		defer clear(raw)
+		var command cluster.QuorumProvisionRequest
+		defer command.Bundle.Clear()
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&command); err != nil || decoder.Decode(new(any)) != io.EOF {
+			return cluster.ErrQuorumNodeConfiguration
+		}
+		result, err := compute.ProvisionLocalQuorumNode(ctx, command)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
 	case "import-runtime":
 		flags := flag.NewFlagSet("quorum-node import-runtime", flag.ContinueOnError)
 		bundle := flags.String("bundle", "", "Absolute path to the signed etcd-server dependency repository")

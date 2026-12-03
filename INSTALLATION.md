@@ -683,6 +683,31 @@ Den uprivilegerede systemd-tjeneste registrerer værtens aktuelle Linux-boot-id.
 
 Genstart `bbh-ha-heartbeat.service` efter rotation af værtens certifikat, så systemd indlæser de nye legitimationsoplysninger.
 
+## Registrér en VM til HA
+
+Gem VM’ens aktuelle, klyngebeskyttede definition fra kildeværten. Den skal beskrive den oprindelige OpenZFS-disk og den aktive ejer. Quorum kontrollerer kildens heartbeat for samme Linux-opstart, når en godkendelse gemmes. Medtag mindst én destinationsvært, og angiv dem i den ønskede rækkefølge.
+
+En læser af politikken skal have etcd-læserettigheder under `/bbhyper/v1/ha-protection/CLUSTER-UUID/`. Selve godkendelsen bruger [administrationsværtens separate quorumidentitet](#administrér-quorumets-stemmer). Kør kommandoerne som root på en tilsluttet vært med den relevante rolle.
+
+```sh
+bbhyper-compute cluster-ha protection "$CLUSTER_UUID" "$VM_UUID"
+bbhyper-compute cluster-ha protect --operation "$APPROVAL_UUID" \
+  --expect-generation 0 --destination "$PRIMARY_DESTINATION_UUID" \
+  --destination "$SECONDARY_DESTINATION_UUID" < /root/trusted-vm-definition.json
+bbhyper-compute cluster-ha protections "$CLUSTER_UUID"
+```
+
+Generation 0 betyder, at VM’en endnu ikke har en politik. Brug generationen fra `protection`, når listen over destinationsværter eller VM-definitionen ændres. Status viser den godkendte kilde, definitionens revision, diskens identitet og de godkendte destinationer. `protections` viser de aktive godkendelser i klyngen.
+
+Brug et nyt operations-id til at slå beskyttelsen fra. En igangværende ejerskabsoverdragelse skal afklares først.
+
+```sh
+bbhyper-compute cluster-ha unprotect --operation "$DISABLE_UUID" \
+  --cluster "$CLUSTER_UUID" --vm "$VM_UUID" --expect-generation "$CURRENT_GENERATION"
+```
+
+Genbrug samme operations-id og parametre ved et afbrudt svar. Quorum gemmer en kvittering, så et genforsøg kan afklares efter senere ændringer.
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

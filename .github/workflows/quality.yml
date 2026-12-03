@@ -61,7 +61,7 @@ jobs:
             --output "$workspace/$archive" "https://github.com/etcd-io/etcd/releases/download/$version/$archive"
           printf '%s  %s\n' c8c0d96d8292ef085deabbf735e9561d3d396768e4d606df005aa25964f21911 "$workspace/$archive" | sha256sum --check
           tar -xzf "$workspace/$archive" --directory "$workspace" --strip-components=1 "etcd-$version-linux-amd64/etcd"
-          BBHYPER_TEST_ETCD_BINARY="$workspace/etcd" go test -v ./cluster-engine -run '^TestNative(OwnershipQuorum|RedfishFencing|OwnershipEnrollment|QuorumMembership|QuorumObservation|HostPresence)$' -timeout 2m
+          BBHYPER_TEST_ETCD_BINARY="$workspace/etcd" go test -v ./cluster-engine -run '^TestNative(OwnershipQuorum|RedfishFencing|OwnershipEnrollment|QuorumMembership|QuorumObservation|HostPresence|HAProtection)$' -timeout 2m
       - name: Afprøv Go-afhængigheder mod Go Vulnerability Database
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 

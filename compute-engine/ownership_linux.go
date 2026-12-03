@@ -32,6 +32,14 @@ func EnableLocalHostHeartbeat(ctx context.Context) (cluster.HostPresence, error)
 	return cluster.EnableHostHeartbeat(ctx, node)
 }
 
+func ChangeLocalHAProtection(ctx context.Context, request cluster.HAProtectionChange) (cluster.HAProtection, error) {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.HAProtection{}, err
+	}
+	return cluster.ChangeHostHAProtection(ctx, node.NodeID, request)
+}
+
 var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func CheckVMOwnership(ctx context.Context, d Definition) error {

@@ -12,6 +12,10 @@ func EnableLocalHostHeartbeat(context.Context) (cluster.HostPresence, error) {
 	return cluster.HostPresence{}, ErrVMOwnership
 }
 
+func ChangeLocalHAProtection(context.Context, cluster.HAProtectionChange) (cluster.HAProtection, error) {
+	return cluster.HAProtection{}, ErrVMOwnership
+}
+
 func TransferVMOwnership(context.Context, string, cluster.Claim) (cluster.Claim, error) {
 	return cluster.Claim{}, ErrVMOwnership
 }

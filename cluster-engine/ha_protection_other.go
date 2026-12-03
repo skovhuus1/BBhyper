@@ -1,0 +1,17 @@
+//go:build !linux
+
+package cluster
+
+import "context"
+
+func ChangeHostHAProtection(context.Context, string, HAProtectionChange) (HAProtection, error) {
+	return HAProtection{}, errQuorumHostPlatform
+}
+
+func ReadHostHAProtection(context.Context, VM) (HAProtection, error) {
+	return HAProtection{}, errQuorumHostPlatform
+}
+
+func ListHostHAProtection(context.Context, string) ([]HAProtection, error) {
+	return nil, errQuorumHostPlatform
+}

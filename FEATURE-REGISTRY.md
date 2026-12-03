@@ -909,13 +909,14 @@ Konsolidering, standby og automatisk opvågning.
 Automatisk sikker genstart ved hostnedbrud.
 
 - Implementering — In development
-- Test — Værtsheartbeat og manuel aktivering efter afsluttet ejerskabsoverdragelse er afprøvet. Automatisk valg af destination og fysisk fencing afventer.
+- Test — Værtsheartbeat, vedvarende VM-politik og manuel aktivering efter afsluttet ejerskabsoverdragelse er afprøvet. Automatisk valg af destination og fysisk fencing afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/52)
 - Verifikationsbevis — TestFailoverAdoptsOnlyTheOriginalDefinition kontrollerer at genforsøg bruger samme definition og at ændret volumen eller tidligere boot afvises.
 - Verifikationsbevis — TestNativeHostPresence anvendte tre etcd-stemmer med mTLS og aktive roller. Testen bekræftede afslag ved tab af quorum og på en anden værts heartbeat eller VM-ejerskab. På buildbærbaren udløb heartbeaten for en suspenderet systemd-proces, og tjenesten registrerede samme boot igen efter genstart.
+- Verifikationsbevis — TestNativeHAProtection bekræftede revisionskontrol, samtidige genforsøg, oplistning på tværs af sider og afslag under pågående fencing. CLI-prøven på buildbærbaren registrerede og deaktiverede beskyttelse gennem de lokale quorumcertifikater.
 
 **Acceptkriterier**
 

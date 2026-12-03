@@ -10,6 +10,7 @@ import { powerActionName, powerActionsFor, VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
+import { VMStorageMove } from "./vm-storage-move";
 import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
 import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
@@ -31,7 +32,7 @@ type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: st
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
-type VMView = "details" | "power" | "console" | "configuration" | "history";
+type VMView = "details" | "power" | "console" | "configuration" | "storage" | "history";
 type PowerRequest = { id: string; action: VMPowerAction };
 type VMMenuItem = { id: string; label: string; icon: string; run: () => void };
 
@@ -121,6 +122,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canEditVM = user.permissions.includes("vms.edit");
   const canExportVM = user.permissions.includes("vms.export");
   const canResizeVMDisk = user.permissions.includes("vms.disk.resize");
+  const canMoveVMStorage = user.permissions.includes("vms.storage.move");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
   const canManageZFS = user.permissions.includes("storage.zfs.manage");
   const canManageMultipath = user.permissions.includes("storage.multipath.manage");
@@ -364,6 +366,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
                 <VMDiskResize vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              storageMoveAction={canMoveVMStorage && selected?.kind === "vm" && selected.systemDiskZfsPoolGuid &&
+                selectedHost?.status === "reachable" && selectedHost.capabilities.vmStorageMove ?
+                <VMStorageMove vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "storage"} /> : null}
               diskLimitsAction={canSetVMDiskLimits && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskLimits ?
                 <VMDiskLimits vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
@@ -403,6 +408,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     }
     if (canEditVM && host?.capabilities.vmEdit) {
       items.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
+    }
+    if (canMoveVMStorage && host?.status === "reachable" && host.capabilities.vmStorageMove && vm.systemDiskZfsPoolGuid &&
+      !vm.stale && (vm.status === "stopped" || vm.status === "failed")) {
+      items.push(item("storage", t("Flyt systemdisk", "Move system disk"), "storage"));
     }
     if (canReadMetrics) items.push(item("history", t("Forbrugshistorik", "Usage history"), "pulse"));
     return items;
@@ -589,7 +598,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "jobs" && canReadJobs ? <Jobs hosts={inventory.hosts} resources={inventory.resources} initialID={jobID} language={language} t={t}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
-            canSetVMDiskLimits={canSetVMDiskLimits} canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
+            canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);
@@ -721,7 +730,7 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, mode }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, mode }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -729,6 +738,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   editAction?: ReactNode;
   exportAction?: ReactNode;
   resizeDiskAction?: ReactNode;
+  storageMoveAction?: ReactNode;
   diskLimitsAction?: ReactNode;
   deleteAction?: ReactNode;
   canOpenConsole: boolean;
@@ -782,6 +792,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     {editAction}
     {exportAction}
     {resizeDiskAction}
+    {storageMoveAction}
     {diskLimitsAction}
     <dl className="properties">
       {resource.kind === "vm" && <><dt>UUID</dt><dd className="mono">{resource.externalId}</dd></>}

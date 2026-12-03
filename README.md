@@ -30,6 +30,10 @@ Under **Lager → Lagerpolitikker** kan lageradministratorer oprette, redigere o
 
 På en stoppet VM med OpenZFS-systemdisk kan du tildele, skifte eller fjerne en politik via **Redigér VM**. Værten kontrollerer reglerne mod VM’ens nuværende pulje. En eventuel flytning til en anden pulje er en særskilt lageroperation. Ved udvidelse beregner OpenZFS den nye reservation, og BBHyper reserverer pladsen, før den virtuelle disk vokser.
 
+Med **Flyt systemdisk** kan lageradministratorer flytte en stoppet VM mellem OpenZFS-puljer på samme vært. Vælg en målpulje, eller lad BBHyper vælge en pulje efter lagerpolitik og plads. Værten kopierer og kontrollerer systemdisken og dens snapshots, før den skifter VM’ens aktive volumen og frigiver pladsen i kildepuljen. Hvis kilden stadig har beskyttede snapshots, bogmærker eller afhængige kloner, bevarer BBHyper den og viser en pause i opgaven. Den samme opgave kan genoptages, når spærringen er væk.
+
+VM’er med en tildelt politik fra før den historiske revisionstabel kan kræve, at en administrator tildeler en eksisterende politikrevision igen før flytning. Så kan BBHyper slå de tilladte puljer op.
+
 Redundansen måles på de synlige OpenZFS-enheder i de holdbare vdevs. SSD-kravet bygger på Linux’ observation af ikke-roterende blokmedier. Ved oprettelse kontrollerer værten den faktiske resterende kapacitet, efter at OpenZFS har reserveret systemdisken. [Lagerpolitikkens acceptkriterier](FEATURE-REGISTRY.md#025--storage-policies)
 
 Management har lokal administration, HTTPS, krypteret opbevaring af agentcredentials og organisationsbaseret adgangskontrol. Værtsagenten læser BBHyper-VM’er via QMP og opdager LXC og det lokale ISO-lager. Compute-motoren kan definere en VM, oprette dens QCOW2-disk og styre den gennem en lokal systemd-enhed. Udviklings-ISO'en er installeret offline på en tom QEMU-testdisk med KVM. På det installerede system er HTTPS, første login, lokal værtsregistrering og genstart af management verificeret. [Installationsguide](INSTALLATION.md) [Offline-installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46522396631)

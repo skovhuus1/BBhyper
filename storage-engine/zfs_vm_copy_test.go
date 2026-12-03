@@ -1,0 +1,112 @@
+package storage
+
+import (
+	"crypto/rand"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestNativeZFSVolumeCopy(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_ZFS") != "1" {
+		t.Skip("requires OpenZFS on a disposable Linux host")
+	}
+	ctx := t.Context()
+	run := func(tool string, args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, tool, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s: %v: %s", tool, args[0], err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	base := t.TempDir()
+	suffix := strings.ToLower(rand.Text()[:8])
+	sourceName, targetName := "bbh-copy-src-"+suffix, "bbh-copy-dst-"+suffix
+	newPool := func(name, diskPrefix string) string {
+		t.Helper()
+		disks := []string{filepath.Join(base, diskPrefix+"-a"), filepath.Join(base, diskPrefix+"-b")}
+		for _, path := range disks {
+			if err := os.WriteFile(path, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(path, 256<<20); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run("zpool", "create", "-o", "cachefile=none", "-m", "none", name, "mirror", disks[0], disks[1])
+		t.Cleanup(func() {
+			if out, err := exec.Command("zpool", "destroy", name).CombinedOutput(); err != nil {
+				t.Errorf("remove private test pool %s: %v: %s", name, err, out)
+			}
+		})
+		return run("zpool", "get", "-Hp", "-o", "value", "guid", name)
+	}
+	sourceGUID, targetGUID := newPool(sourceName, "src"), newPool(targetName, "dst")
+	if placement := observeZFSVMPlacement(ctx, []string{targetName})[targetName]; placement == nil || placement.VdevFailures != 1 {
+		t.Fatalf("destination mirror was not recognized: %+v\n%s", placement, run("zpool", "status", "-LPp", targetName))
+	}
+	const vm = "dd72d548-a130-4016-a951-3ccd8e3f6ad3"
+	const operation = "7e50c38f-3ef0-400e-8e37-75b4f58841f3"
+	const other = "20c9c91d-9662-494a-a284-b639649823e7"
+	const size = 16 << 20
+	source, err := CreateVMVolume(ctx, vm, sourceGUID, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSource := func(contents string) {
+		t.Helper()
+		disk, err := OpenVMVolumeDevice(ctx, vm, source.Ref, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, writeErr := disk.WriteAt([]byte(contents), 4096)
+		if err := errors.Join(writeErr, disk.Sync(), disk.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSource("before checkpoint")
+	run("zfs", "snapshot", source.Dataset+"@checkpoint")
+	writeSource("after checkpoint ")
+	rules := VMStorageRequirements{VMStorageConstraints: VMStorageConstraints{Media: VMStorageAny, VdevFailures: 1}}
+	blocked := rules
+	blocked.VdevFailures = 2
+	if _, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, blocked); !errors.Is(err, ErrVMStoragePolicyMismatch) {
+		t.Fatalf("destination without the required redundancy was accepted: %v", err)
+	}
+	blocked = rules
+	blocked.MinimumFreeGiB = 1
+	if _, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, blocked); !errors.Is(err, ErrVMVolumeCapacity) {
+		t.Fatalf("destination without the required capacity was accepted: %v", err)
+	}
+	if got := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", source.Dataset); got != source.Dataset+"@checkpoint" {
+		t.Fatalf("a rejected destination mutated the original snapshots: %s", got)
+	}
+	target, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.Ref.PoolGUID != targetGUID || target.SizeBytes != size || target.Dataset != targetName+"/bbhyper-vm-"+vm {
+		t.Fatalf("copy has the wrong identity: %+v", target)
+	}
+	if got := run("zfs", "get", "-Hp", "-o", "value", "guid", target.Dataset+"@checkpoint"); got !=
+		run("zfs", "get", "-Hp", "-o", "value", "guid", source.Dataset+"@checkpoint") {
+		t.Fatalf("the copied user snapshot does not match the source: %s", got)
+	}
+	if again, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, rules); err != nil || again.Ref != target.Ref {
+		t.Fatalf("replayed copy did not preserve the target identity: %+v, %v", again, err)
+	}
+	if _, err := CopyVMVolume(ctx, vm, other, source.Ref, targetGUID, size, rules); !errors.Is(err, ErrVMVolumeChanged) {
+		t.Fatalf("a different operation reused an occupied destination: %v", err)
+	}
+	writeSource("changed source   ")
+	if _, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, rules); !errors.Is(err, ErrVMVolumeCopyVerification) {
+		t.Fatalf("copy was accepted after the source changed: %v", err)
+	}
+	if original, err := ReadVMVolume(ctx, vm, source.Ref); err != nil || original.Ref != source.Ref {
+		t.Fatalf("the original disk disappeared: %+v, %v", original, err)
+	}
+}

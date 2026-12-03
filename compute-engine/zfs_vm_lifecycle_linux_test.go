@@ -31,17 +31,22 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	base := t.TempDir()
-	left, right := filepath.Join(base, "left.img"), filepath.Join(base, "right.img")
 	id := NewID()
 	pool := "bbh-vm-test-" + id[:8]
-	run("truncate", "-s", "4G", left, right)
-	run("zpool", "create", "-o", "cachefile=none", "-m", "none", pool, "mirror", left, right)
-	t.Cleanup(func() {
-		if out, err := exec.Command("zpool", "destroy", pool).CombinedOutput(); err != nil {
-			t.Errorf("remove the disposable mirror: %v: %s", err, out)
-		}
-	})
-	guid := run("zpool", "get", "-Hp", "-o", "value", "guid", pool)
+	destination := "bbh-vm-dst-" + id[:8]
+	poolWithDisks := func(name, prefix string) string {
+		t.Helper()
+		left, right := filepath.Join(base, prefix+"-a"), filepath.Join(base, prefix+"-b")
+		run("truncate", "-s", "4G", left, right)
+		run("zpool", "create", "-o", "cachefile=none", "-m", "none", name, "mirror", left, right)
+		t.Cleanup(func() {
+			if out, err := exec.Command("zpool", "destroy", name).CombinedOutput(); err != nil {
+				t.Errorf("remove the disposable mirror: %v: %s", err, out)
+			}
+		})
+		return run("zpool", "get", "-Hp", "-o", "value", "guid", name)
+	}
+	guid, destinationGUID := poolWithDisks(pool, "src"), poolWithDisks(destination, "dst")
 	pools := storage.WithVMVolumeCapacity(ctx, storage.ObserveZFS(ctx))
 	advertised := false
 	for _, current := range pools.Pools {
@@ -161,4 +166,84 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 			t.Fatalf("restored guest %s differs from the native source: %v: %s", child.ID, err, output)
 		}
 	}
+	if err := original.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	move := StorageMoveSpec{VMID: id, StorageMoveInput: StorageMoveInput{
+		OperationID: NewID(), Revision: vm.Revision(), DestinationPoolGUID: destinationGUID,
+		Requirements: storage.VMStorageRequirements{VMStorageConstraints: vm.StoragePolicy.Constraints, PoolGUIDs: []string{guid, destinationGUID}},
+	}}
+	moveUnit := storageMoveJobUnit + move.OperationID + ".service"
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "stop", moveUnit).Run()
+		if err := os.RemoveAll(filepath.Join(storageMoveJobs, move.OperationID)); err != nil {
+			t.Errorf("remove private test job: %v", err)
+		}
+	})
+	awaitMove := func(spec StorageMoveSpec) StorageMoveStatus {
+		t.Helper()
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			status, err := DispatchVMStorageMove(ctx, spec.OperationID, spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status.State != "pending" {
+				return status
+			}
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				t.Fatalf("wait for host storage job: %v", ctx.Err())
+			}
+		}
+	}
+	run("zfs", "create", "-V", "1G", destination+"/capacity-test")
+	if paused := awaitMove(move); paused.State != "paused" || paused.ErrorCode != storage.VMStorageCapacity {
+		t.Fatalf("disk move should wait when the destination is below the policy's space reserve: %+v", paused)
+	}
+	if current, err := Load(DefinitionsDir, id); err != nil || current.Revision() != move.Revision || current.ZFSVolume != vol.Ref {
+		t.Fatalf("a refused move changed the VM or its disk: %+v, %v", current, err)
+	}
+	run("zfs", "destroy", destination+"/capacity-test")
+	if paused := awaitMove(move); paused.State != "paused" {
+		t.Fatalf("polling a paused move should wait for an explicit relaunch: %+v", paused)
+	}
+	checkpoint := vol.Dataset + "@before-move"
+	run("zfs", "snapshot", checkpoint)
+	run("zfs", "hold", "bbhyper-test", checkpoint)
+	sourceSnapshotGUID := run("zfs", "get", "-Hp", "-o", "value", "guid", checkpoint)
+	move.Generation++
+	held := awaitMove(move)
+	if held.State != "paused" || held.ErrorCode != "vm_storage_move_source_in_use" ||
+		held.Move.Source != vol.Ref || held.Move.Destination.PoolGUID != destinationGUID || held.Move.SourceReleased {
+		t.Fatalf("the held source should be retained after cutover: %+v", held)
+	}
+	run("zfs", "release", "bbhyper-test", checkpoint)
+	move.Generation++
+	result := awaitMove(move)
+	moved, err := Load(DefinitionsDir, id)
+	if err != nil || result.State != "completed" || moved.ZFSVolume.PoolGUID != destinationGUID || moved.StoragePolicy != vm.StoragePolicy ||
+		moved.StorageMove != result.Move || moved.StorageMove.Source != vol.Ref || !result.Move.SourceReleased {
+		t.Fatalf("VM was not cut over to the verified disk: %+v, %v", moved, err)
+	}
+	if _, err := storage.ReadVMVolume(ctx, id, vol.Ref); !errors.Is(err, storage.ErrVMVolumeNotFound) {
+		t.Fatalf("the source capacity should be released after resumption: %v", err)
+	}
+	if guid := run("zfs", "get", "-Hp", "-o", "value", "guid", destination+"/bbhyper-vm-"+id+"@before-move"); guid != sourceSnapshotGUID {
+		t.Fatalf("retiring the source did not preserve the original snapshot GUID at the destination: %s", guid)
+	}
+	if snapshots := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", destination+"/bbhyper-vm-"+id); snapshots != destination+"/bbhyper-vm-"+id+"@before-move" {
+		t.Fatalf("the migration checkpoint was left on the destination: %s", snapshots)
+	}
+	if again := awaitMove(move); again != result {
+		t.Fatalf("retry changed the committed move: %+v", again)
+	}
+	if err := Start(ctx, id); err != nil {
+		t.Log(run("journalctl", "--no-pager", "-u", unit, "-u", "bbhyper-vm-disk.socket", "-u", "bbhyper-vm-disk@*.service"))
+		t.Fatal(err)
+	}
+	awaitGuestSerial(t, ctx, SerialSocketPath(id))
 }

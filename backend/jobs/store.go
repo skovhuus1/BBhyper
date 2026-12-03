@@ -73,6 +73,7 @@ type Service struct {
 	createVM           func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
 	importVM           func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	exportVM           func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
+	moveVMStorage      func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	downloadISO        func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
 	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error)
 	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
@@ -104,6 +105,7 @@ type NativeWorkerOperations struct {
 	VerifyBackup      func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	ImportVM          func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM          func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
+	MoveVMStorage     func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	CopyPeerISO       PeerISOCopy
 	DeleteISO         DeleteISOOperation
 	VXLAN             VXLANWorkerOperations
@@ -142,6 +144,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.verifyBackup = native[0].VerifyBackup
 		s.importVM = native[0].ImportVM
 		s.exportVM = native[0].ExportVM
+		s.moveVMStorage = native[0].MoveVMStorage
 		s.applyVXLAN, s.inspectVXLAN = native[0].VXLAN.Apply, native[0].VXLAN.Inspect
 		s.powerVM = native[0].PowerVM
 		s.editVM = native[0].EditVM

@@ -100,6 +100,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM, ResizeVMDisk: inventoryService.ResizeVMDisk,
 			ImportVM:        inventoryService.ImportVM,
 			ExportVM:        inventoryService.ExportVM,
+			MoveVMStorage:   inventoryService.MoveVMStorage,
 			VerifyBackup:    inventoryService.VerifyBackup,
 			CreateBackup:    inventoryService.CreateBackup,
 			RestoreBackup:   inventoryService.RestoreBackup,
@@ -134,7 +135,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { notificationService.Run(pollContext, logger) })
 	workers.Go(func() {
 		jobService.Run(pollContext, logger,
-			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.DeleteVM, jobs.ChangeContainer,
+			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.MoveVMStorage, jobs.DeleteVM, jobs.ChangeContainer,
 			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
 			jobs.BootUpdate, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup,
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath)

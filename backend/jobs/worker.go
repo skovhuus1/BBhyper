@@ -133,7 +133,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 			return err
 		}
 		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
-			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost &&
+			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != storageMoveOnHost &&
 			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost &&
 			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost {
 			return event(ctx, tx, job.ID, "running", "")
@@ -168,6 +168,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	var pendingHostJob hostJobPending
 	if errors.As(err, &pendingHostJob) {
 		return s.deferHostJob(record, job, lease, pendingHostJob.phase)
+	}
+	var moveWaiting storageMoveWait
+	if errors.As(err, &moveWaiting) {
+		return s.pauseStorageMove(record, job, lease, moveWaiting)
 	}
 	var pendingScrub zfsScrubPending
 	if errors.As(err, &pendingScrub) {
@@ -253,6 +257,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == ExportVM {
 		return s.runVMExport(ctx, job)
+	}
+	if job.Kind == MoveVMStorage {
+		return s.runVMStorageMove(ctx, job)
 	}
 	if job.Kind == VerifyBackup {
 		return s.runBackupVerification(ctx, job)
@@ -392,6 +399,9 @@ func unknownResult(kind string) string {
 	if kind == ExportVM {
 		return "vm_export_unknown"
 	}
+	if kind == MoveVMStorage {
+		return "vm_storage_move_unknown"
+	}
 	if kind == VerifyBackup {
 		return "backup_verify_unknown"
 	}
@@ -515,6 +525,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == ExportVM && compute.ValidVMExportError(input.Code) {
 			return input.Code, false
 		}
+		if kind == MoveVMStorage && compute.ValidStorageMoveError(input.Code) {
+			return input.Code, false
+		}
 		if kind == ChangeContainer && container.ValidJobError(input.Code) {
 			return input.Code, false
 		}
@@ -542,7 +555,8 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout",
 			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout",
 			"invalid_vm_edit", "vm_edit_conflict", "vm_revision_changed", "vm_edit_active",
-			"invalid_vm_delete", "vm_delete_storage", "vm_delete_active", "vm_delete_conflict", "vm_retired":
+			"invalid_vm_delete", "vm_delete_storage", "vm_delete_active", "vm_delete_conflict", "vm_retired",
+			"vm_storage_move_release_unconfirmed":
 			return input.Code, false
 		case "invalid_vm_disk_resize", "vm_disk_resize_conflict", "vm_disk_resize_size", "vm_disk_resize_running", "vm_disk_resize_unsupported":
 			return input.Code, false

@@ -1,0 +1,33 @@
+package agent
+
+import (
+	"context"
+	"errors"
+
+	"virtualization-platform/compute-engine"
+)
+
+func (l Linux) MoveVMStorage(ctx context.Context, id string, input compute.StorageMoveSpec) (compute.StorageMoveStatus, error) {
+	result, err := compute.DispatchVMStorageMove(ctx, id, input)
+	switch {
+	case errors.Is(err, compute.ErrStorageMoveUnavailable):
+		err = VMError{Code: "vm_storage_move_unavailable"}
+	case errors.Is(err, compute.ErrStorageMoveConflict):
+		err = VMError{Code: "vm_storage_move_conflict"}
+	}
+	return result, err
+}
+
+func (c *Client) MoveVMStorage(ctx context.Context, agentID, id string, input compute.StorageMoveSpec) (compute.StorageMoveStatus, error) {
+	var result compute.StorageMoveStatus
+	if !input.Valid(id) {
+		return result, VMError{Code: "invalid_vm_storage_move"}
+	}
+	if err := c.jsonOperation(ctx, agentID, "/v1/vm-storage-moves/"+id, input, &result); err != nil {
+		return result, err
+	}
+	if !result.Valid(input) {
+		return compute.StorageMoveStatus{}, ErrProtocol
+	}
+	return result, nil
+}

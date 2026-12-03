@@ -54,6 +54,10 @@ func (s *Service) SaveVMStoragePolicy(ctx context.Context, actor auth.User, poli
 		if err := row.Scan(&policy.Revision); err != nil {
 			return storagePolicyWriteError(err)
 		}
+		if _, err := tx.Exec(ctx, `INSERT INTO vm_storage_policy_revisions (policy_id,revision,name,requirements)
+			VALUES ($1,$2,$3,$4)`, policy.ID, policy.Revision, policy.Name, policy.Requirements); err != nil {
+			return err
+		}
 		return auditStoragePolicy(ctx, tx, actor, policy.ID, action)
 	})
 	return policy, err
@@ -140,8 +144,10 @@ func lockVMStorageRequest(ctx context.Context, tx pgx.Tx, id string) error {
 
 func readVMStoragePolicy(ctx context.Context, tx pgx.Tx, organization, id string, revision int64) (VMStoragePolicy, error) {
 	policy := VMStoragePolicy{ID: id}
-	err := tx.QueryRow(ctx, `SELECT revision,name,requirements FROM vm_storage_policies
-		WHERE id=$1 AND organization_id=$2 AND archived_at IS NULL FOR SHARE`,
+	err := tx.QueryRow(ctx, `SELECT version.revision,version.name,version.requirements
+		FROM vm_storage_policies policy JOIN vm_storage_policy_revisions version
+			ON version.policy_id=policy.id AND version.revision=policy.revision
+		WHERE policy.id=$1 AND policy.organization_id=$2 AND policy.archived_at IS NULL FOR SHARE OF policy`,
 		id, organization).Scan(&policy.Revision, &policy.Name, &policy.Requirements)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return VMStoragePolicy{}, agent.VMError{Code: "vm_storage_policy_missing"}

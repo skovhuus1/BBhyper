@@ -4,6 +4,7 @@
 
 - VM-guiden kan reservere en native systemdisk i en skrivbar OpenZFS-pulje. Valget følger med ved download eller overførsel af installationsmedier. Værten kontrollerer puljens og volumenets identitet ved opstart og udvidelse.
 - En stoppet VM med en OpenZFS-systemdisk kan sikkerhedskopieres eller eksporteres til et selvstændigt format. VM-sletning kan bevare volumenet eller fjerne det efter kontrol af snapshots og afhængigheder.
+- Efter opdatering installerer den signerede værtssoftware systemtjenesterne til OpenZFS-diske ved første start. Det gør pakken kompatibel med den installerede updater.
 
 ## 0.1.0-dev.98
 

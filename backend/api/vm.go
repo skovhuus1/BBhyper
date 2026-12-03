@@ -88,6 +88,10 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, vmError.Code, "Both hosts must support a direct ISO transfer to the destination.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_firmware_unavailable":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the requested virtual firmware.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_zfs_pool_unavailable":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected OpenZFS pool is unavailable for new VM volumes.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_disk_capacity":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected pool cannot reserve the requested system disk capacity.")
 	case errors.As(err, &vmError) && vmError.Code == "iso_library_hidden":
 		replyISOLibraryError(w, vmError)
 	case errors.Is(err, jobs.ErrUbuntuProfile):

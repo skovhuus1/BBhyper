@@ -104,7 +104,7 @@ func (c *Client) Inventory(ctx context.Context) (Snapshot, error) {
 }
 
 func (c *Client) CreateVM(ctx context.Context, agentID, id string, input VMRequest) (VMResult, error) {
-	if !ValidID(agentID) || input.Definition(id).Validate() != nil {
+	if !ValidID(agentID) || !input.Valid(id) {
 		return VMResult{}, VMError{"invalid_vm"}
 	}
 	return c.vmOperation(ctx, agentID, id, "/v1/vms/"+id, input, input.UbuntuProfile != nil)

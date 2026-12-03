@@ -10,6 +10,7 @@ import (
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 type VMRequest struct {
@@ -17,6 +18,7 @@ type VMRequest struct {
 	VCPUs             uint                   `json:"vcpus"`
 	MemoryMiB         uint64                 `json:"memoryMiB"`
 	DiskGiB           uint64                 `json:"diskGiB"`
+	ZFSPoolGUID       string                 `json:"zfsPoolGuid,omitempty"`
 	ISO               string                 `json:"iso,omitempty"`
 	ExternalISO       compute.ExternalISO    `json:"externalISO,omitzero"`
 	ISOSHA256         string                 `json:"isoSha256,omitempty"`
@@ -27,6 +29,11 @@ type VMRequest struct {
 	NetworkVLAN       uint16                 `json:"networkVlan,omitempty"`
 	NetworkGeneration string                 `json:"networkGeneration,omitempty"`
 	GuestFirmware     compute.GuestFirmware  `json:"guestFirmware,omitzero"`
+}
+
+func (request VMRequest) Valid(id string) bool {
+	return (request.ZFSPoolGUID == "" || storage.ValidZFSGUID(request.ZFSPoolGUID)) &&
+		request.Definition(id).Validate() == nil
 }
 
 func (request VMRequest) Definition(id string) compute.Definition {
@@ -55,7 +62,7 @@ func (e VMError) Error() string { return e.Code }
 
 func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMResult, error) {
 	machine := request.Definition(id)
-	if machine.Validate() != nil {
+	if !request.Valid(id) {
 		return VMResult{}, VMError{"invalid_vm"}
 	}
 	if request.UbuntuProfile != nil && !request.Start {
@@ -66,6 +73,9 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	}
 	if _, err := os.Stat(compute.QEMU); err != nil {
 		return VMResult{}, VMError{"compute_unavailable"}
+	}
+	if request.ZFSPoolGUID != "" && !compute.ZFSSystemDiskReady() {
+		return VMResult{}, VMError{"vm_zfs_pool_unavailable"}
 	}
 	if machine.GuestFirmware.NeedsHostSupport() && !compute.AvailableGuestFirmware().Supports(machine.GuestFirmware) {
 		return VMResult{}, VMError{"vm_firmware_unavailable"}
@@ -104,7 +114,7 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 					return VMError{"vm_autoinstall_profile"}
 				}
 			}
-			return persistVM(compute.DefinitionsDir, machine)
+			return persistVMWithStorage(ctx, compute.DefinitionsDir, machine, request.ZFSPoolGUID)
 		})
 	}
 	var err error
@@ -189,6 +199,68 @@ func persistVM(directory string, machine compute.Definition) error {
 		return VMError{"vm_definition_conflict"}
 	}
 	return nil
+}
+
+// The caller holds the definition lock. A retry of a persisted definition never
+// creates a blank disk if the original storage is missing.
+func persistVMWithStorage(ctx context.Context, directory string, machine compute.Definition, poolGUID string) error {
+	if poolGUID == "" {
+		return persistVM(directory, machine)
+	}
+	retired, err := compute.DefinitionRetired(directory, machine.ID)
+	if err != nil {
+		return err
+	}
+	if retired {
+		return VMError{"vm_retired"}
+	}
+	existing, err := compute.Load(directory, machine.ID)
+	switch {
+	case err == nil:
+		machine.ZFSVolume = existing.ZFSVolume
+		machine.Version = compute.ZFSVolumeVersion
+		if !machine.ZFSVolume.Valid() || machine.ZFSVolume.PoolGUID != poolGUID || machine != existing {
+			return VMError{"vm_definition_conflict"}
+		}
+		volume, err := storage.ReadVMVolume(ctx, machine.ID, machine.ZFSVolume)
+		if err != nil {
+			return vmStorageError(err)
+		}
+		if volume.SizeBytes != machine.SystemDiskBytes() || volume.ReadOnly {
+			return VMError{"vm_zfs_volume_changed"}
+		}
+		return compute.SyncDefinitions(directory)
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	volume, err := storage.CreateVMVolume(ctx, machine.ID, poolGUID, machine.SystemDiskBytes())
+	if err != nil {
+		return vmStorageError(err)
+	}
+	machine.ZFSVolume = volume.Ref
+	machine.Version = compute.ZFSVolumeVersion
+	device, err := storage.OpenVMVolumeDevice(ctx, machine.ID, machine.ZFSVolume, machine.SystemDiskBytes())
+	if err != nil {
+		return vmStorageError(err)
+	}
+	if err := device.Close(); err != nil {
+		return err
+	}
+	return persistVM(directory, machine)
+}
+
+func vmStorageError(err error) error {
+	switch {
+	case errors.Is(err, storage.ErrVMVolumeCapacity):
+		return VMError{"vm_disk_capacity"}
+	case errors.Is(err, storage.ErrVMVolumeNotFound), errors.Is(err, storage.ErrVMVolumeChanged):
+		return VMError{"vm_zfs_volume_changed"}
+	case errors.Is(err, storage.ErrZFSPoolNotFound), errors.Is(err, storage.ErrZFSUnavailable),
+		errors.Is(err, storage.ErrZFSChangeBlocked):
+		return VMError{"vm_zfs_pool_unavailable"}
+	default:
+		return err
+	}
 }
 
 func listISOMedia() []string {

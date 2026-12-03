@@ -1,0 +1,18 @@
+[Unit]
+Description=BBHyper OpenZFS disk broker connection
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/lib/bbhyper/bbhyper-compute serve-zfs-disk
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RuntimeMaxSec=20s
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX

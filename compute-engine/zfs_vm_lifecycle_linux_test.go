@@ -1,0 +1,150 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"virtualization-platform/backup-engine"
+	"virtualization-platform/storage-engine"
+)
+
+func TestNativeZFSVMColdCopies(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_ZFS_VM") != "1" || os.Geteuid() != 0 {
+		t.Skip("requires a disposable Linux node with OpenZFS, BBHyper units and QEMU")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	run := func(tool string, arguments ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, tool, arguments...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s: %v: %s", tool, arguments[0], err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	base := t.TempDir()
+	left, right := filepath.Join(base, "left.img"), filepath.Join(base, "right.img")
+	id := NewID()
+	pool := "bbh-vm-test-" + id[:8]
+	run("truncate", "-s", "2G", left, right)
+	run("zpool", "create", "-o", "cachefile=none", "-m", "none", pool, "mirror", left, right)
+	t.Cleanup(func() {
+		if out, err := exec.Command("zpool", "destroy", pool).CombinedOutput(); err != nil {
+			t.Errorf("remove the disposable mirror: %v: %s", err, out)
+		}
+	})
+	guid := run("zpool", "get", "-Hp", "-o", "value", "guid", pool)
+	pools := storage.WithVMVolumeCapacity(ctx, storage.ObserveZFS(ctx))
+	advertised := false
+	for _, current := range pools.Pools {
+		if current.GUID == guid && current.VMVolumeAvailableBytes != nil && *current.VMVolumeAvailableBytes >= 1<<30 {
+			advertised = true
+			break
+		}
+	}
+	if !advertised {
+		t.Fatalf("the writable mirror did not advertise VM disk capacity: %+v", pools)
+	}
+	vol, err := storage.CreateVMVolume(ctx, id, guid, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := Definition{Version: ZFSVolumeVersion, ID: id, Name: "OpenZFS cold copy", VCPUs: 1, MemoryMiB: 192, DiskGiB: 1, ZFSVolume: vol.Ref}
+	if err := Save(DefinitionsDir, vm); err != nil {
+		t.Fatal(err)
+	}
+	unit := "bbhyper-vm@" + id + ".service"
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "stop", unit).Run()
+		_ = exec.Command("systemctl", "clean", "--what=state", unit).Run()
+		if err := os.Remove(filepath.Join(DefinitionsDir, id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("remove disposable VM definition: %v", err)
+		}
+	})
+	boot := filepath.Join(base, "boot.raw")
+	buildGuestBoot(t, boot)
+	code, err := os.ReadFile(boot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := storage.OpenVMVolumeDevice(ctx, id, vol.Ref, vm.SystemDiskBytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := device.WriteAt(code, 0); err != nil {
+		device.Close()
+		t.Fatal(err)
+	}
+	if err := device.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Start(ctx, id); err != nil {
+		t.Log(run("journalctl", "--no-pager", "-u", unit, "-u", "bbhyper-vm-disk.socket", "-u", "bbhyper-vm-disk@*.service"))
+		t.Fatal(err)
+	}
+	awaitGuestSerial(t, ctx, SerialSocketPath(id))
+	run("systemctl", "stop", unit)
+	if _, err := os.Stat(SystemDiskPath(id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a zvol boot should have no QCOW2 side file: %v", err)
+	}
+
+	repositoryPath := t.TempDir()
+	if err := os.Chmod(repositoryPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := backup.Initialize(repositoryPath); err != nil {
+		t.Fatal(err)
+	}
+	repository, err := backup.OpenRepository(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	pointID := NewID()
+	first, err := backupLocalVMRevision(ctx, repository, id, pointID, DefinitionsDir, "/var/lib", vm.Revision())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := backupLocalVMRevision(ctx, repository, id, pointID, DefinitionsDir, "/var/lib", vm.Revision()); err != nil || again.SHA256 != first.SHA256 {
+		t.Fatalf("replayed backup changed the recovery point: %+v, %v", again, err)
+	}
+	point := backupRestorePoint(t, repository, pointID)
+	definitions, states := t.TempDir(), t.TempDir()
+	restored, err := restoreLocalVMBackup(ctx, point, BackupRestoreOptions{VMID: NewID()}, definitions, states, "")
+	if err != nil || restored.ZFSVolume.Valid() || restored.SystemDiskBytes() != vm.SystemDiskBytes() {
+		t.Fatalf("restore native source to standalone QCOW2: %+v, %v", restored, err)
+	}
+	ova := filepath.Join(base, "portable.ova")
+	if _, err := exportVMRevision(ctx, VMExportSpec{VMID: id, Revision: vm.Revision()}, ova, DefinitionsDir, "/var/lib", ""); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := importLocalVM(ctx, Definition{Version: Version, ID: NewID(), Name: vm.Name, VCPUs: 1, MemoryMiB: 192},
+		ova, "ova", definitions, states, "")
+	if err != nil || imported.ZFSVolume.Valid() || imported.SystemDiskBytes() != vm.SystemDiskBytes() {
+		t.Fatalf("restore exported disk to standalone QCOW2: %+v, %v", imported, err)
+	}
+	original, err := storage.OpenVMVolumeForRead(ctx, id, vol.Ref, vm.SystemDiskBytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	for _, child := range []Definition{restored, imported} {
+		layout, err := InspectVMState(states, child.ID)
+		if err != nil || !layout.Disk {
+			t.Fatalf("missing restored VM state: %+v, %v", layout, err)
+		}
+		cmp := exec.CommandContext(ctx, imageTool, "compare", "-f", "raw", "-F", "qcow2", importSource, layout.diskPath)
+		cmp.ExtraFiles = []*os.File{original}
+		if output, err := cmp.CombinedOutput(); err != nil {
+			t.Fatalf("restored guest %s differs from the native source: %v: %s", child.ID, err, output)
+		}
+	}
+}

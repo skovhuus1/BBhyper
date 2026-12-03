@@ -57,7 +57,13 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	go func() { virtualMachines <- readQEMU(ctx, hostname, clock) }()
 	go func() { storagePools <- readStorage(l.AgentID, hostname) }()
 	go func() { containers <- readLXC(ctx, hostname, clock) }()
-	go func() { zfsPools <- storage.ObserveZFS(ctx) }()
+	go func() {
+		pools := storage.ObserveZFS(ctx)
+		if compute.ZFSSystemDiskReady() {
+			pools = storage.WithVMVolumeCapacity(ctx, pools)
+		}
+		zfsPools <- pools
+	}()
 
 	cores := float64(runtime.NumCPU())
 	device, err := os.Stat("/dev/kvm")
@@ -215,6 +221,13 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 	if len(machines) > 0 {
 		failed = failedVMServices(ctx)
 	}
+	expectedVolumes := make(map[string]storage.VMVolumeRef)
+	for _, machine := range machines {
+		if machine.ZFSVolume.Valid() {
+			expectedVolumes[machine.ID] = machine.ZFSVolume
+		}
+	}
+	nativeAllocation := storage.ObserveVMVolumeAllocation(ctx, expectedVolumes)
 	for _, machine := range machines {
 		state, _ := compute.StateWithSystemDisk(ctx, compute.SocketPath(machine.ID))
 		if ctx.Err() != nil {
@@ -233,9 +246,13 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			metrics = vmCounters(clock, machine)
 		}
 		var allocated *int64
-		if storage, err := compute.InspectVMState("/var/lib", machine.ID); err == nil {
-			allocated = storage.DiskAllocatedBytes
-			if !storage.Disk {
+		if machine.ZFSVolume.Valid() {
+			if used, ok := nativeAllocation[machine.ID]; ok {
+				allocated = sizeBytes(used, 1)
+			}
+		} else if layout, err := compute.InspectVMState("/var/lib", machine.ID); err == nil {
+			allocated = layout.DiskAllocatedBytes
+			if !layout.Disk {
 				allocated = new(int64)
 			}
 		}

@@ -1,0 +1,65 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"errors"
+	"os"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/storage-engine"
+)
+
+// openColdSystemDisk pins the disk while a stopped guest's state is copied.
+// The volume lease also prevents a managed start from writing to a zvol during
+// conversion. The caller holds the shared definition lock while checking power.
+func openColdSystemDisk(ctx context.Context, vm Definition, layout ManagedVMState) (openDiskImport, error) {
+	if !vm.ZFSVolume.Valid() {
+		if !layout.Disk {
+			return openDiskImport{}, ErrExportSource
+		}
+		if err := validateImportedDisk(layout.directoryPath, vm); err != nil {
+			return openDiskImport{}, err
+		}
+		file, info, err := openImportDisk(layout.diskPath)
+		if err != nil {
+			return openDiskImport{}, err
+		}
+		return diskConverterInput(file, info), nil
+	}
+	if layout.Disk {
+		return openDiskImport{}, ErrVMStateLayout
+	}
+	file, err := storage.OpenVMVolumeForRead(ctx, vm.ID, vm.ZFSVolume, vm.SystemDiskBytes())
+	if errors.Is(err, storage.ErrVMVolumeNotFound) || errors.Is(err, storage.ErrVMVolumeChanged) {
+		return openDiskImport{}, ErrExportSource
+	}
+	if err != nil {
+		return openDiskImport{}, err
+	}
+	if err := lockZFSSystemDisk(ctx, file); err != nil {
+		file.Close()
+		return openDiskImport{}, err
+	}
+	var info unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &info); err != nil {
+		file.Close()
+		return openDiskImport{}, err
+	}
+	return openDiskImport{
+		file: file, info: info, format: "raw", driver: "raw",
+		argument: importSource, extent: importSource, size: int64(vm.SystemDiskBytes()),
+	}, nil
+}
+
+func verifyColdZFSSystemDisk(ctx context.Context, vm Definition, file *os.File) error {
+	volume, err := storage.ReadVMVolume(ctx, vm.ID, vm.ZFSVolume)
+	if err != nil {
+		return err
+	}
+	if volume.SizeBytes != vm.SystemDiskBytes() {
+		return storage.ErrVMVolumeChanged
+	}
+	return storage.CheckVMVolumeReadHandle(file, vm.SystemDiskBytes())
+}

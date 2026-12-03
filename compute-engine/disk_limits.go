@@ -64,7 +64,11 @@ func SetSystemDiskLimits(ctx context.Context, d Definition, limits DiskLimits) e
 	case "stopped", "failed":
 		return nil
 	case "running", "paused":
-		return setLiveDiskLimits(ctx, SocketPath(d.ID), SystemDiskPath(d.ID), limits, false)
+		path := SystemDiskPath(d.ID)
+		if d.ZFSVolume.Valid() {
+			path = zfsSystemDiskPath
+		}
+		return setLiveDiskLimits(ctx, SocketPath(d.ID), path, limits, false)
 	default:
 		return ErrDiskLimitsTransition
 	}
@@ -114,19 +118,21 @@ func setLiveDiskLimits(ctx context.Context, socket, path string, limits DiskLimi
 	})
 }
 
-func runWithDiskLimits(ctx context.Context, args []string, socket, path string, limits DiskLimits, external *os.File) error {
-	if limits == (DiskLimits{}) {
-		command, err := startQEMU(ctx, args, external)
-		if err != nil {
-			return err
-		}
-		return command.Wait()
-	}
+func runWithDiskLimits(ctx context.Context, args []string, socket, path string, limits DiskLimits, files ...*os.File) error {
 	guest, stopGuest := context.WithCancel(ctx)
 	defer stopGuest()
-	command, err := startQEMU(guest, append(args, "-S"), external)
+	if limits != (DiskLimits{}) {
+		args = append(args, "-S")
+	}
+	command, err := startQEMU(guest, args, files...)
+	for _, file := range files {
+		file.Close()
+	}
 	if err != nil {
 		return err
+	}
+	if limits == (DiskLimits{}) {
+		return command.Wait()
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- command.Wait() }()

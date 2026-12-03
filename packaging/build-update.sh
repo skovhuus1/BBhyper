@@ -23,9 +23,11 @@ stage="$work/rootfs"
 install -d -m 0755 "$stage/usr/share/bbhyper/web" "$stage/usr/lib/bbhyper"
 cp -a -- "$root/host-os/rootfs/." "$stage/"
 # The signed compute binary provisions these additive runtime files. Keep the
-# archive readable by the updater on nodes that predate VM transfer services.
+# archive readable by the updater on nodes that predate these runtime services.
 rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-export@.service" \
+    "$stage/etc/systemd/system/bbhyper-vm-disk.socket" \
+    "$stage/etc/systemd/system/bbhyper-vm-disk@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-verify@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-create@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-restore@.service" \

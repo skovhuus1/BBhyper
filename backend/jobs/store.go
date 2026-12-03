@@ -181,7 +181,7 @@ func (j *Job) destinations() []any {
 func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id string, request agent.VMRequest) (Job, error) {
 	request.Name = strings.TrimSpace(request.Name)
 	if !agent.ValidID(hostID) || request.ISOSHA256 != "" || request.ISOTemporary || request.ISOCacheID != "" ||
-		request.UbuntuProfile != nil || request.Definition(id).Validate() != nil {
+		request.UbuntuProfile != nil || !request.Valid(id) {
 		return Job{}, ErrInvalid
 	}
 	var job Job
@@ -203,12 +203,40 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 		if err != nil || !created {
 			return err
 		}
-		if err := requireGuestFirmware(ctx, tx, hostID, request.GuestFirmware); err != nil {
+		if err := requireVMPlacement(ctx, tx, hostID, request); err != nil {
 			return err
 		}
 		return CheckExternalISOVisible(ctx, tx, actor.OrganizationID, hostID, request.ExternalISO)
 	})
 	return job, err
+}
+
+func requireVMPlacement(ctx context.Context, tx pgx.Tx, host string, request agent.VMRequest) error {
+	if err := requireGuestFirmware(ctx, tx, host, request.GuestFirmware); err != nil {
+		return err
+	}
+	if request.ZFSPoolGUID == "" {
+		return nil
+	}
+	var available *string
+	err := tx.QueryRow(ctx, `SELECT pool->>'vmVolumeAvailableBytes'
+		FROM host_connections, jsonb_array_elements(COALESCE(capabilities#>'{zfs,pools}', '[]'::jsonb)) pool
+		WHERE id=$1 AND status='reachable' AND capabilities @> '{"vmCreate":true,"zfs":{"state":"available"}}'::jsonb
+		AND pool->>'guid'=$2 AND pool->>'health'='ONLINE'`, host, request.ZFSPoolGUID).Scan(&available)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && available == nil) {
+		return agent.VMError{Code: "vm_zfs_pool_unavailable"}
+	}
+	if err != nil {
+		return err
+	}
+	bytes, err := strconv.ParseUint(*available, 10, 64)
+	if err != nil {
+		return agent.VMError{Code: "vm_zfs_pool_unavailable"}
+	}
+	if bytes < request.DiskGiB<<30 {
+		return agent.VMError{Code: "vm_disk_capacity"}
+	}
+	return nil
 }
 
 func requireGuestFirmware(ctx context.Context, tx pgx.Tx, host string, firmware compute.GuestFirmware) error {

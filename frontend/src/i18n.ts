@@ -101,6 +101,8 @@ export function errorText(error: unknown, t: Translate) {
     case "compute_unavailable": return t("Den valgte vært understøtter ikke VM-oprettelse endnu.", "The selected host does not support VM creation yet.");
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
     case "vm_disk_capacity": return t("Værtens lager har for lidt ledig plads til at oprette systemdisken.", "The host storage has insufficient free space to create the system disk.");
+    case "vm_zfs_pool_unavailable": return t("Den valgte OpenZFS-pulje kan ikke oprette VM-diske. Opdatér lagerinventaret, og vælg en tilgængelig pulje.", "The selected OpenZFS pool cannot create VM disks. Refresh storage inventory and choose an available pool.");
+    case "vm_zfs_volume_changed": return t("VM’ens OpenZFS-volumen mangler, er skrivebeskyttet eller har ændret identitet eller størrelse.", "The VM’s OpenZFS volume is missing, read-only, or has changed identity or capacity.");
     case "vm_iso_missing": return t("ISO’en er ikke længere tilgængelig på værten.", "The ISO is no longer available on the host.");
     case "iso_library_invalid": return t("Vælg en ISO fra et registreret lager på værten.", "Choose an ISO from a registered store on the host.");
     case "iso_store_unavailable": return t("Det valgte ISO-lager er utilgængeligt på værten.", "The selected ISO store is unavailable on the host.");
@@ -193,6 +195,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_delete_disk_forbidden": return t("Din rolle har ikke ret til at slette systemdisken.", "Your role cannot delete the system disk.");
     case "vm_delete_active": return t("Stop VM’en før sletning.", "Stop the VM before deleting it.");
     case "vm_delete_storage": return t("Værtens lokale VM-lager stemmer ikke med den forventede konfiguration.", "The host VM storage does not match the expected layout.");
+    case "vm_delete_zfs_dependents": return t("OpenZFS-volumenet har snapshots eller afhængige kloner. Behold disken, eller fjern afhængighederne før sletning.", "The OpenZFS volume has snapshots or dependent clones. Keep the disk or remove its dependencies before deleting it.");
     case "vm_delete_conflict": return t("En anden sletteopgave er knyttet til VM’en.", "Another deletion job is bound to the VM.");
     case "vm_delete_unknown": return t("Sletningen kunne ikke bekræftes. Genoptag den samme opgave.", "The deletion could not be confirmed. Resume the same job.");
     case "vm_deletion_not_found": return t("Sletteopgaven blev ikke fundet.", "The deletion job was not found.");

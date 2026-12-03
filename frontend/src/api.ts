@@ -23,6 +23,7 @@ export interface ZFSPool {
   sizeBytes?: number;
   allocatedBytes?: number;
   freeBytes?: number;
+  vmVolumeAvailableBytes?: number;
 }
 
 export interface ZFSDatasetInventory {
@@ -212,6 +213,7 @@ export interface VMRequest {
   vcpus: number;
   memoryMiB: number;
   diskGiB: number;
+  zfsPoolGuid?: string;
   iso?: string;
   isoUrl?: ISOURLRequest;
   externalISO?: ExternalISO;
@@ -318,7 +320,8 @@ export interface VMDiskLimitsJob extends JobBase {
 export interface VMDeleteJob extends JobBase {
   kind: "vm.delete";
   request: { vmId: string; revision: string; name: string; diskPolicy: "keep" | "delete" };
-  result?: { id: string; disk: "retained" | "removed" | "absent"; diskPath?: string };
+  result?: { id: string; disk: "retained" | "removed" | "absent"; diskPath?: string; diskDataset?: string;
+    diskVolume?: { poolGuid: string; volumeGuid: string } };
 }
 
 export type ContainerAction = "create" | "clone" | "start" | "stop" | "freeze" | "thaw" | "delete";

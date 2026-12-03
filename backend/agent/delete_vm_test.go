@@ -9,7 +9,84 @@ import (
 	"testing"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
+
+func TestDeleteNativeVMBlocksDependentsAndKeepsReceipts(t *testing.T) {
+	for _, policy := range []string{"delete", "keep"} {
+		t.Run(policy, func(t *testing.T) {
+			dir := t.TempDir()
+			id := compute.NewID()
+			ref := storage.VMVolumeRef{PoolGUID: "51", VolumeGUID: "52"}
+			vm := compute.Definition{Version: compute.ZFSVolumeVersion, ID: id, Name: "ZFS deletion",
+				VCPUs: 1, MemoryMiB: 128, DiskGiB: 1, ZFSVolume: ref}
+			if err := compute.Save(dir, vm); err != nil {
+				t.Fatal(err)
+			}
+			var deletes, cleanups int
+			hasSnapshots, diskExists := true, true
+			volume := storage.VMVolume{Ref: ref, Dataset: "testpool/bbhyper-vm-" + id, SizeBytes: 1 << 30}
+			ops := vmDeletionOperations{
+				state:   func(context.Context, string) (string, error) { return "stopped", nil },
+				inspect: func(string) (compute.ManagedVMState, error) { return compute.ManagedVMState{}, nil },
+				inspectVolume: func(_ context.Context, vmID string, actual storage.VMVolumeRef) (storage.VMVolume, error) {
+					if !diskExists || vmID != id || actual != ref {
+						return storage.VMVolume{}, storage.ErrVMVolumeChanged
+					}
+					return volume, nil
+				},
+				checkVolume: func(context.Context, compute.Definition) error {
+					if hasSnapshots {
+						return storage.ErrVMVolumeDependents
+					}
+					return nil
+				},
+				removeVolume: func(_ context.Context, vmID string, actual storage.VMVolumeRef) error {
+					if vmID != id || actual != ref {
+						t.Fatalf("attempted to delete another disk: %s %+v", vmID, actual)
+					}
+					deletes++
+					diskExists = false
+					if deletes == 1 {
+						return storage.ErrZFSUnconfirmed
+					}
+					return nil
+				},
+				validateCleanup: func(context.Context, string) error { return nil },
+				cleanup: func(context.Context, string) error {
+					cleanups++
+					return nil
+				},
+			}
+			request := VMDeleteInput{OperationID: compute.NewID(), VMDelete: VMDelete{Name: vm.Name, Revision: vm.Revision(), DiskPolicy: policy}}
+			if policy == "delete" {
+				if _, err := deleteVM(t.Context(), dir, id, request, ops); err != (VMError{"vm_delete_zfs_dependents"}) {
+					t.Fatalf("snapshot dependency was accepted: %v", err)
+				}
+				if archived, err := compute.DefinitionRetired(dir, id); archived || err != nil {
+					t.Fatalf("preflight failure retired the VM: %v, %v", archived, err)
+				}
+				hasSnapshots = false
+				if _, err := deleteVM(t.Context(), dir, id, request, ops); err != (VMError{"vm_delete_unknown"}) {
+					t.Fatalf("interrupted native deletion returned %v", err)
+				}
+			}
+			result, err := deleteVM(t.Context(), dir, id, request, ops)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if policy == "keep" && (!diskExists || result.Disk != "retained" || result.DiskDataset != volume.Dataset || result.DiskVolume != ref || deletes != 0 || cleanups != 0) {
+				t.Fatalf("retaining a volume changed storage or lost its identity: %+v", result)
+			}
+			if policy == "delete" && (diskExists || result.Disk != "removed" || result.DiskDataset != "" || result.DiskVolume.Valid() || deletes != 2 || cleanups != 1) {
+				t.Fatalf("incorrect native deletion receipt: %+v", result)
+			}
+			if replay, err := deleteVM(t.Context(), dir, id, request, ops); err != nil || replay != result {
+				t.Fatalf("native deletion did not replay the same receipt: %+v, %v", replay, err)
+			}
+		})
+	}
+}
 
 func TestDeleteVMResumesWithTheOriginalDiskPolicy(t *testing.T) {
 	dir, state := t.TempDir(), t.TempDir()

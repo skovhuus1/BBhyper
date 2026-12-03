@@ -214,6 +214,9 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 	if err != nil || !bytes.Equal(original, payload) {
 		t.Fatalf("could not read original data from snapshot: %v", err)
 	}
+	t.Run("managed VM volume", func(t *testing.T) {
+		testNativeVMVolume(t, run, name, guid)
+	})
 }
 
 func TestZFSDatasetsStayInsideSelectedPool(t *testing.T) {

@@ -1,0 +1,271 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	vmVolumeOwner     = "org.bbhyper:vm-disk"
+	vmVolumeBlockSize = 16 << 10
+)
+
+var (
+	ErrVMVolumeNotFound   = errors.New("VM system volume not found")
+	ErrVMVolumeChanged    = errors.New("VM system volume has a different identity or configuration")
+	ErrVMVolumeCapacity   = errors.New("OpenZFS cannot reserve the requested capacity")
+	ErrVMVolumeDependents = errors.New("the VM volume has snapshots or dependent clones")
+)
+
+// VMVolumeRef survives a pool rename and identifies the original volume if a name is reused.
+type VMVolumeRef struct {
+	PoolGUID   string `json:"poolGuid"`
+	VolumeGUID string `json:"volumeGuid"`
+}
+
+func (r VMVolumeRef) Valid() bool {
+	return ValidZFSGUID(r.PoolGUID) && ValidZFSGUID(r.VolumeGUID)
+}
+
+func ValidVMVolumeDataset(dataset, vmID string) bool {
+	pool, volume, found := strings.Cut(dataset, "/")
+	return found && operationID.MatchString(vmID) && zfsPoolName.MatchString(pool) &&
+		zfsDatasetName.MatchString(dataset) && volume == "bbhyper-vm-"+vmID
+}
+
+type VMVolume struct {
+	Ref            VMVolumeRef
+	Dataset        string
+	SizeBytes      uint64
+	AllocatedBytes uint64
+	ReadOnly       bool
+}
+
+type vmVolumeTarget struct {
+	pool ZFSPool
+	tool string
+	name string
+	vmID string
+}
+
+func findVMVolumeTarget(ctx context.Context, poolGUID, vmID string) (vmVolumeTarget, error) {
+	if !ValidZFSGUID(poolGUID) || !operationID.MatchString(vmID) {
+		return vmVolumeTarget{}, ErrZFSChangeBlocked
+	}
+	pool, err := zfsPool(ctx, poolGUID)
+	if err != nil {
+		return vmVolumeTarget{}, err
+	}
+	name := pool.Name + "/bbhyper-vm-" + vmID
+	if !ValidVMVolumeDataset(name, vmID) {
+		return vmVolumeTarget{}, ErrZFSChangeBlocked
+	}
+	tool, err := exec.LookPath("zfs")
+	if err != nil {
+		return vmVolumeTarget{}, ErrZFSUnavailable
+	}
+	return vmVolumeTarget{pool: pool, tool: tool, name: name, vmID: vmID}, nil
+}
+
+// CheckVMVolumeDeletion performs an OpenZFS dry run before the caller retires
+// the VM definition. The real destroy command still checks for dependents.
+func CheckVMVolumeDeletion(ctx context.Context, vmID string, ref VMVolumeRef, bytes uint64) error {
+	if !ref.Valid() {
+		return ErrVMVolumeChanged
+	}
+	target, err := findVMVolumeTarget(ctx, ref.PoolGUID, vmID)
+	if err != nil {
+		return err
+	}
+	volume, err := target.read(ctx, ref.VolumeGUID)
+	if err != nil {
+		return err
+	}
+	if volume.ReadOnly || volume.SizeBytes != bytes || len(zfsWritableOptions(ctx, target.pool.Name)) == 0 {
+		return ErrZFSChangeBlocked
+	}
+	_, err = runZFSQuery(ctx, 10*time.Second, target.tool, "destroy", "-n", target.name)
+	if err != nil {
+		var failure *exec.ExitError
+		if errors.As(err, &failure) {
+			diagnosis := string(failure.Stderr)
+			if strings.Contains(diagnosis, "has children") || strings.Contains(diagnosis, "has dependent clones") {
+				return ErrVMVolumeDependents
+			}
+		}
+		return ErrZFSUnconfirmed
+	}
+	return target.checkPool(ctx)
+}
+
+func (target vmVolumeTarget) checkPool(ctx context.Context) error {
+	pool, err := zfsPool(ctx, target.pool.GUID)
+	if err != nil || pool.Name != target.pool.Name {
+		return ErrZFSUnconfirmed
+	}
+	return nil
+}
+
+func (target vmVolumeTarget) read(ctx context.Context, expectedGUID string) (VMVolume, error) {
+	output, err := runZFSQuery(ctx, 3*time.Second, target.tool, "get", "-Hp", "-o", "property,value,source",
+		"guid,type,volsize,volblocksize,volmode,readonly,usedbydataset,"+vmVolumeOwner, target.name)
+	if poolErr := target.checkPool(ctx); poolErr != nil {
+		return VMVolume{}, poolErr
+	}
+	if err != nil {
+		if zfsMissing(err) {
+			return VMVolume{}, ErrVMVolumeNotFound
+		}
+		return VMVolume{}, ErrZFSUnavailable
+	}
+	return target.parse(string(output), expectedGUID)
+}
+
+func (target vmVolumeTarget) parse(output, expectedGUID string) (VMVolume, error) {
+	type property struct{ value, source string }
+	props := make(map[string]property, 8)
+	for line := range strings.SplitSeq(strings.TrimSuffix(output, "\n"), "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 3 {
+			return VMVolume{}, ErrZFSUnavailable
+		}
+		if _, exists := props[fields[0]]; exists {
+			return VMVolume{}, ErrZFSUnavailable
+		}
+		props[fields[0]] = property{fields[1], fields[2]}
+	}
+	guid := props["guid"].value
+	if props["type"].value != "volume" || props[vmVolumeOwner] != (property{target.vmID, "local"}) ||
+		!ValidZFSGUID(guid) || (expectedGUID != "" && guid != expectedGUID) ||
+		props["volmode"].value != "dev" || props["volblocksize"].value != strconv.Itoa(vmVolumeBlockSize) {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	size, sizeErr := strconv.ParseUint(props["volsize"].value, 10, 64)
+	allocated, allocationErr := strconv.ParseUint(props["usedbydataset"].value, 10, 64)
+	readOnly := props["readonly"].value
+	if sizeErr != nil || !validVMVolumeSize(size) || allocationErr != nil || (readOnly != "on" && readOnly != "off") {
+		return VMVolume{}, ErrZFSUnavailable
+	}
+	return VMVolume{
+		Ref: VMVolumeRef{PoolGUID: target.pool.GUID, VolumeGUID: guid}, Dataset: target.name,
+		SizeBytes: size, AllocatedBytes: allocated, ReadOnly: readOnly == "on",
+	}, nil
+}
+
+func validVMVolumeSize(bytes uint64) bool {
+	return bytes != 0 && bytes%vmVolumeBlockSize == 0
+}
+
+// ReadVMVolume verifies the locally assigned owner and the persisted pool and volume GUIDs.
+func ReadVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) (VMVolume, error) {
+	if !ref.Valid() {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	target, err := findVMVolumeTarget(ctx, ref.PoolGUID, vmID)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	return target.read(ctx, ref.VolumeGUID)
+}
+
+// CreateVMVolume provisions reserved capacity. A retry can recover a volume with
+// the same owner and size when the native create succeeded before its reply arrived.
+// The caller holds the VM definition lock and only calls this before recording a volume.
+func CreateVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64) (VMVolume, error) {
+	if !validVMVolumeSize(bytes) {
+		return VMVolume{}, ErrZFSChangeBlocked
+	}
+	target, err := findVMVolumeTarget(ctx, poolGUID, vmID)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	volume, err := target.read(ctx, "")
+	if errors.Is(err, ErrVMVolumeNotFound) {
+		available, writable := zfsVMVolumeCapacity(ctx, []string{target.pool.Name})[target.pool.Name]
+		if target.pool.Health != "ONLINE" || !writable {
+			return VMVolume{}, ErrZFSChangeBlocked
+		}
+		if available < bytes {
+			return VMVolume{}, ErrVMVolumeCapacity
+		}
+		if err := target.checkPool(ctx); err != nil {
+			return VMVolume{}, err
+		}
+		_, createErr := runZFSQuery(ctx, 30*time.Second, target.tool, "create", "-b", strconv.Itoa(vmVolumeBlockSize),
+			"-o", "volmode=dev", "-o", vmVolumeOwner+"="+vmID, "-V", strconv.FormatUint(bytes, 10), target.name)
+		volume, err = target.read(ctx, "")
+		if errors.Is(err, ErrVMVolumeNotFound) && createErr != nil {
+			var failure *exec.ExitError
+			if errors.As(createErr, &failure) && strings.Contains(string(failure.Stderr), "out of space") {
+				return VMVolume{}, ErrVMVolumeCapacity
+			}
+			return VMVolume{}, ErrZFSUnconfirmed
+		}
+	}
+	if err != nil {
+		return VMVolume{}, err
+	}
+	if volume.SizeBytes != bytes || volume.ReadOnly {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	return volume, nil
+}
+
+// GrowVMVolume accepts either the expected starting size or an already completed
+// grow to the same target. The caller serializes changes to this VM's system disk.
+func GrowVMVolume(ctx context.Context, vmID string, ref VMVolumeRef, from, to uint64) (VMVolume, error) {
+	if !ref.Valid() || !validVMVolumeSize(from) || !validVMVolumeSize(to) || to <= from {
+		return VMVolume{}, ErrZFSChangeBlocked
+	}
+	target, err := findVMVolumeTarget(ctx, ref.PoolGUID, vmID)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	volume, err := target.read(ctx, ref.VolumeGUID)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	if volume.ReadOnly || (volume.SizeBytes != from && volume.SizeBytes != to) {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	if volume.SizeBytes == to {
+		return volume, nil
+	}
+	_, _ = runZFSQuery(ctx, 30*time.Second, target.tool, "set", "volsize="+strconv.FormatUint(to, 10), target.name)
+	volume, err = target.read(ctx, ref.VolumeGUID)
+	if err != nil || volume.SizeBytes != to {
+		return VMVolume{}, ErrZFSUnconfirmed
+	}
+	return volume, nil
+}
+
+// DestroyVMVolume removes only the named volume. OpenZFS refuses the operation
+// while snapshots or clones depend on it. The caller holds the VM definition lock.
+func DestroyVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) error {
+	if !ref.Valid() {
+		return ErrVMVolumeChanged
+	}
+	target, err := findVMVolumeTarget(ctx, ref.PoolGUID, vmID)
+	if err != nil {
+		return err
+	}
+	volume, err := target.read(ctx, ref.VolumeGUID)
+	if errors.Is(err, ErrVMVolumeNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if volume.ReadOnly {
+		return ErrZFSChangeBlocked
+	}
+	_, _ = runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.name)
+	if _, err := target.read(ctx, ref.VolumeGUID); errors.Is(err, ErrVMVolumeNotFound) {
+		return nil
+	}
+	return ErrZFSUnconfirmed
+}

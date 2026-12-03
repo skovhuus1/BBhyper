@@ -38,7 +38,7 @@ func (s *Service) SubmitUbuntuVM(ctx context.Context, actor auth.User, host, id 
 func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, iso ISOInput, profile *compute.UbuntuProfile) (Job, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
 	if !agent.ValidID(host) || vm.ISO != "" || vm.ExternalISO != (compute.ExternalISO{}) || vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" ||
-		vm.UbuntuProfile != nil || vm.Definition(id).Validate() != nil ||
+		vm.UbuntuProfile != nil || !vm.Valid(id) ||
 		(iso.Catalog == nil && (iso.Temporary || profile != nil || iso.Signature != nil)) ||
 		(iso.Catalog != nil && (!media.ValidChecksum(iso.SHA256) || iso.Auth != nil)) {
 		return Job{}, ErrInvalid
@@ -51,7 +51,7 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 	if profile != nil {
 		boot := vm
 		boot.ISO, boot.ISOSHA256, boot.UbuntuProfile = request.Name, request.SHA256, profile
-		if boot.Definition(id).Validate() != nil {
+		if !boot.Valid(id) {
 			return Job{}, ErrUbuntuProfile
 		}
 	}
@@ -87,7 +87,7 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 			return err
 		}
 		if created {
-			if err := requireGuestFirmware(ctx, tx, host, vm.GuestFirmware); err != nil {
+			if err := requireVMPlacement(ctx, tx, host, vm); err != nil {
 				return err
 			}
 		}

@@ -161,7 +161,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if createVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}", operationHandler(agentID, vmSlot, "invalid_vm", createVM,
-			func(id string, input VMRequest) bool { return input.Definition(id).Validate() == nil }))
+			func(id string, input VMRequest) bool { return input.Valid(id) }))
 	}
 	if operations.SSHAccess != nil {
 		mux.HandleFunc("PUT /v1/ssh-access/{id}", sshAccessHandler(agentID, operations.SSHAccess))

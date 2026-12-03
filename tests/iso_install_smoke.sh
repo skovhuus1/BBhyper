@@ -38,7 +38,7 @@ IFS=. read -r major minor patch <<< "${installed_version%%[-+]*}"
 next_version="$major.$minor.$((patch + 1))"
 if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
-tar --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" "${update_files[@]}"
+tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
 if [[ -n $cache_probe ]]; then
     install -m 0755 -- "$cache_probe" "$work/overlay/bbh-ci-media"

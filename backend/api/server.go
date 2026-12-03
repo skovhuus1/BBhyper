@@ -124,6 +124,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/preflights/{id}/dependencies", s.installNodeDependencies)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/refresh", s.refreshHost)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/restart", s.submitHostRestart)
+	mux.HandleFunc("GET /api/v1/hosts/{id}/console", s.hostConsole)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/ssh-access", s.hostSSHAccess)
 	mux.HandleFunc("PUT /api/v1/hosts/{id}/ssh-access", s.hostSSHAccess)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms", s.submitVM)

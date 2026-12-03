@@ -172,6 +172,12 @@ Stop eller evakuér aktive gæster i vedligeholdelsesvinduet. Vælg **Opdatering
 
 Værten kontrollerer aktive QEMU- og LXC-processer samt igangværende eller aktive gæsteenheder i systemd. En afvisning på grund af gæster vises i **Opstartopgaver** og kræver en ny godkendelse, når gæsterne er stoppet eller flyttet. Under en godkendt genstart spærrer værten for nye gæstestarter i BBHypers VM- og containerenheder. Efter opstart viser panelet versionen og installationskvitteringen. [Systemd-job](https://www.freedesktop.org/software/systemd/man/257/systemctl.html#list-jobs)
 
+### Åbn værtskonsollen
+
+Vælg en vært, og klik **Åbn værtskonsol** i værtens oversigt eller handlingsmenu. Under **Værtstilslutning** kan du også vælge **Konsol** ved værten. Din aktive session som superadministrator åbner en terminal som root. En vært skal være tilsluttet og køre en agent med understøttelse af værtskonsol.
+
+Management verificerer sessionsrettighed og værtens identitet. Agenten bruger en privat systemd-socket til at starte terminalen på værten. BBHyper logger bruger, vært og tidspunkt ved åbning og lukning. Forbindelsen lukkes ved logout, udløb eller tilbagekaldt adgang. Terminalen bruger agentforbindelsen og fungerer uafhængigt af værtens SSH-indstilling.
+
 ### Genstart en vært
 
 Vælg **Værtstilslutning → Genstart vært** ved den ønskede vært, og bekræft værtsnavnet. Handlingen kræver adgang til værtsadministration. Værten kontrollerer igangværende gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter under godkendelsen. Når en opdatering allerede har reserveret næste opstart, håndteres den under **Opdateringer**.

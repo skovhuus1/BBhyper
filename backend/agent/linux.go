@@ -29,6 +29,7 @@ type Linux struct {
 	BootUpdates   bool
 	BootReboot    bool
 	HostRestart   bool
+	HostConsole   bool
 	ISOPeer       bool
 	Disks         *DiskMonitor
 }
@@ -85,6 +86,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
 	}
 	result.Capabilities.Multipath = &multipath
+	result.Capabilities.HostConsole = l.HostConsole
 	if l.HostRestart {
 		bootID := update.HostRestartBootID()
 		if ValidID(bootID) {

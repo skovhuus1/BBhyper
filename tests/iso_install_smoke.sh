@@ -152,6 +152,7 @@ for ((waited=0; waited<510; waited+=2)); do
         fi
         if [[ -n $console_probe ]]; then
             grep -F 'BBHYPER_METRIC_HISTORY_OK' "$work/installed.log"
+            grep -F 'BBHYPER_HOST_ROOT_CONSOLE_OK' "$work/installed.log"
         fi
         if [[ -n $console_probe && $acceleration == kvm ]]; then
             grep -F 'BBHYPER_SERIAL_CONSOLE_OK' "$work/installed.log"

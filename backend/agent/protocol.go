@@ -25,6 +25,7 @@ type Runtime struct {
 type Capabilities struct {
 	BootUpdates           bool                `json:"bootUpdates,omitempty"`
 	BootReboot            bool                `json:"bootReboot,omitempty"`
+	HostConsole           bool                `json:"hostConsole,omitempty"`
 	HostRestartBootID     string              `json:"hostRestartBootId,omitempty"`
 	VMFinishInstallation  bool                `json:"vmFinishInstallation,omitempty"`
 	UbuntuAutoinstall     bool                `json:"ubuntuAutoinstall,omitempty"`

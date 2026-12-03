@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.104
+
+- Opdateringscentret viser opgaverne i læsbare rækker med feltoverskrifter på mobil. Ved opstartopgaver vises værtens seneste status, versionen for den bekræftede plan og observationens tidspunkt.
+
 ## 0.1.0-dev.103
 
 - Lageradministratorer kan aktivere **Automatisk balancering** pr. OpenZFS-lagerpolitik. BBHyper køsætter flytning af en stoppet VM, når kildepuljen kommer under den tildelte revisions pladskrav. Opgaven vises i **Opgaver** og sættes på pause, hvis de andre puljer mangler kompatibel kapacitet.

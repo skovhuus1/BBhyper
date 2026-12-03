@@ -162,7 +162,7 @@ Gennemgå planen, og vælg **Godkend og klargør plan**. Noden genberegner plan-
 
 Åbn **Opdateringer → Nodeplaner** som superadministrator. Vælg **Planlæg til næste genstart** ved en færdig klargøring på en vært, der rapporterer understøttelse af opstartsopdateringer. Gennemgå eventuelle lokale konfigurationsfiler og godkend deres udskiftning i samme dialog, før du reserverer opstarten.
 
-**Opstartopgaver** viser, om værten har bekræftet handlingen. Under **Værternes opstartopdateringer** kan du se seneste observation og annullere en reservation, der afventer genstart. En ny værtsobservation kan blive nødvendig, hvis status er ændret siden godkendelsen.
+**Opstartopgaver** viser opgavestatus ved siden af værtens seneste observation. Hvis panelet mistede svaret ved planlægning, kan værten stadig have gemt planen. Se efter **Afventer genstart** for den ønskede version og tidspunktet for observationen. Under **Værternes opstartopdateringer** kan du styre en bekræftet reservation eller annullere den.
 
 Værten skal have en BBHyper-agent med opstartsstyring, systemd og de offentlige signeringsnøgler i `/etc/bbhyper/update-keys`. Under genstart viser panelet seneste bekræftede observation med dens tidspunkt.
 

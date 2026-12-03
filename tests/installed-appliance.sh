@@ -19,6 +19,7 @@ finish() {
         done < <(systemctl --no-pager --plain --no-legend list-units --state=failed 'bbhyper-vm@*.service')
         journalctl --boot --unit bbh-agent.service --grep 'VM deletion failed' --no-pager --lines 12 || true
         journalctl --boot --unit bbh-agent.service --grep 'OpenSSH state could not be confirmed' --no-pager --lines 12 || true
+        journalctl --boot --unit bbh-agent.service --grep 'host console' --no-pager --lines 12 || true
         printf '\nBBHYPER_INSTALLED_SMOKE_FAILED\n'
     fi
 }

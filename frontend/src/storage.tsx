@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Host, Resource } from "./api";
 import type { Language, Translate } from "./i18n";
+import ZFSDatasets from "./zfs-datasets";
 
 const poolHealth: Record<string, [string, string]> = {
   ONLINE: ["Online", "Online"],
@@ -24,6 +25,7 @@ export default function Storage({ hosts, resources, loaded, language, t }: {
   hosts: Host[]; resources: Resource[]; loaded: boolean; language: Language; t: Translate;
 }) {
   const [hostId, setHostId] = useState("");
+  const [detail, setDetail] = useState<{ hostId: string; poolGUID: string }>();
   const selected = hosts.some(host => host.id === hostId) ? hostId : "";
   const shown = hosts.filter(host => !selected || host.id === selected);
   const storageByHost = new Map<string, Resource[]>();
@@ -54,6 +56,8 @@ export default function Storage({ hosts, resources, loaded, language, t }: {
       const lastContact = host.lastContact ? Date.parse(host.lastContact) : NaN;
       const current = host.status === "reachable" && Number.isFinite(lastContact) && now - lastContact < 120_000;
       const pools = zfs?.pools ?? [];
+      const expandedPool = current && zfs?.datasets && detail?.hostId === host.id ?
+        pools.find(pool => pool.guid === detail.poolGUID) : undefined;
       return <section key={host.id} className="surface">
         <header className="section-heading">
           <h2>{host.datacenter} / {host.name}</h2>
@@ -80,14 +84,25 @@ export default function Storage({ hosts, resources, loaded, language, t }: {
                   <td>{capacity(resource.totalDisk)}</td><td>{capacity(resource.diskBytes)}</td><td>{capacity(free)}</td>
                 </tr>;
               })}
-              {pools.map(pool => <tr key={pool.guid ?? pool.name}>
-                <th scope="row"><code>{pool.name}</code>{pool.guid && <small>{pool.guid}</small>}</th><td>{t("ZFS-pulje", "ZFS pool")}</td>
+              {pools.map(pool => {
+                const guid = pool.guid;
+                return <tr key={guid ?? pool.name}>
+                <th scope="row"><code>{pool.name}</code>{pool.guid && <small>{pool.guid}</small>}
+                  {current && zfs?.datasets && guid && <button className="secondary" type="button"
+                    aria-label={t("Datasæt i ", "Datasets in ") + pool.name} aria-expanded={expandedPool === pool}
+                    aria-controls={expandedPool === pool ? "zfs-datasets" : undefined}
+                    onClick={() => setDetail(expandedPool === pool ? undefined : { hostId: host.id, poolGUID: guid })}>
+                    {t("Datasæt", "Datasets")}
+                  </button>}</th><td>{t("ZFS-pulje", "ZFS pool")}</td>
                 <td><PoolStatus health={current ? pool.health : undefined} t={t} /></td>
                 <td>{capacity(pool.sizeBytes)}</td><td>{capacity(pool.allocatedBytes)}</td><td>{capacity(pool.freeBytes)}</td>
-              </tr>)}
+              </tr>;
+              })}
             </tbody>
           </table>
         </div>}
+        {expandedPool?.guid && <ZFSDatasets key={host.id + "/" + expandedPool.guid} hostId={host.id}
+          poolGUID={expandedPool.guid} poolName={expandedPool.name} capacity={capacity} t={t} />}
         {current && (zfs?.state === "unsupported" ?
           <p className="empty">{t("OpenZFS er ikke tilgængelig på værten.", "OpenZFS is unavailable on this host.")}</p> :
           zfs?.state === "unavailable" ?

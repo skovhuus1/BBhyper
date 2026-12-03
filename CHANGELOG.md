@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.95
+
+- **Datasæt** under **Infrastruktur → Lager** viser filsystemer, volumener, snapshots, komprimering og pladsforbrug for en valgt OpenZFS-pulje.
+
 ## 0.1.0-dev.94
 
 - **Infrastruktur → Lager** viser indlæste OpenZFS-puljer pr. vært med GUID, sundhed, kapacitet, allokeret plads og ledig plads. Værtsagenten bruger en skrivebeskyttet aflæsning.

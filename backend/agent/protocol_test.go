@@ -70,7 +70,11 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 			return VMResult{ID: id, State: "running"}, nil
 		}, func(_ context.Context, id string, _ UbuntuVerification) (UbuntuResult, error) {
 			return UbuntuResult{Phase: compute.UbuntuBooting, VMResult: VMResult{ID: id, State: "starting"}}, nil
-		}, nil, nil, nil)
+		}, nil, nil, nil, NativeOperations{ReadZFSDatasets: func(_ context.Context, _ string, query ZFSDatasetQuery) (storage.ZFSDatasetInventory, error) {
+			return storage.ZFSDatasetInventory{Pool: "CI pool", PoolGUID: query.PoolGUID, Datasets: []storage.ZFSDataset{
+				{Name: "CI pool/docs", GUID: "2", Type: "filesystem", Compression: "lz4"},
+			}}, nil
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +104,14 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 		zfs.Pools[0].Name != "CI pool" || zfs.Pools[0].Health != "DEGRADED" ||
 		zfs.Pools[0].SizeBytes == nil || *zfs.Pools[0].SizeBytes != poolSize || zfs.Pools[0].FreeBytes != nil {
 		t.Fatalf("ZFS pool inventory did not survive mTLS transport: %+v", zfs)
+	}
+	datasets, err := client.ReadZFSDatasets(t.Context(), id, poolGUID)
+	if err != nil || len(datasets.Datasets) != 1 || datasets.Datasets[0].Name != "CI pool/docs" ||
+		datasets.Datasets[0].Compression != "lz4" {
+		t.Fatalf("unexpected ZFS datasets over mTLS: %+v, %v", datasets, err)
+	}
+	if _, err := withoutIdentity.ReadZFSDatasets(t.Context(), id, poolGUID); err == nil {
+		t.Fatal("expected mTLS rejection of dataset inventory with a token alone")
 	}
 	zfs.Pools[0].GUID = "not-a-guid"
 	if err := observed.Validate(); !errors.Is(err, ErrProtocol) {

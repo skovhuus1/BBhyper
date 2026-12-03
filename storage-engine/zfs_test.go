@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,12 +48,12 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_ZFS") != "1" {
 		t.Skip("requires OpenZFS on a disposable Linux host")
 	}
-	run := func(args ...string) string {
+	run := func(tool string, args ...string) string {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "zpool", args...)
+		cmd := exec.CommandContext(t.Context(), tool, args...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("zpool %s: %v: %s", args[0], err, out)
+			t.Fatalf("%s %s: %v: %s", tool, args[0], err, out)
 		}
 		return strings.TrimSpace(string(out))
 	}
@@ -72,13 +73,13 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 		}
 	}
 	name := "bbh-ci-" + strings.ToLower(rand.Text())
-	run("create", "-o", "cachefile=none", "-m", "none", name, "mirror", disks[0], disks[1])
+	run("zpool", "create", "-o", "cachefile=none", "-m", "none", name, "mirror", disks[0], disks[1])
 	t.Cleanup(func() {
 		if out, err := exec.Command("zpool", "destroy", name).CombinedOutput(); err != nil {
 			t.Errorf("clean up isolated pool: %v: %s", err, out)
 		}
 	})
-	guid := run("get", "-H", "-o", "value", "guid", name)
+	guid := run("zpool", "get", "-H", "-o", "value", "guid", name)
 	find := func(ctx context.Context, health string) {
 		t.Helper()
 		info := ObserveZFS(ctx)
@@ -95,9 +96,56 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 		t.Fatalf("native pool missing from %s inventory", info.State)
 	}
 	find(t.Context(), "ONLINE")
-	run("offline", name, disks[0])
+	run("zpool", "offline", name, disks[0])
 	find(t.Context(), "DEGRADED")
-	run("online", name, disks[0])
-	run("wait", "-t", "resilver", name)
+	run("zpool", "online", name, disks[0])
+	run("zpool", "wait", "-t", "resilver", name)
 	find(t.Context(), "ONLINE")
+
+	filesystem, volume := name+"/Data share", name+"/vol"
+	snapshot := filesystem + "@before-maintenance"
+	run("zfs", "create", "-o", "compression=lz4", filesystem)
+	run("zfs", "create", "-s", "-V", "16M", "-o", "volmode=none", volume)
+	run("zfs", "snapshot", snapshot)
+	list, err := ReadZFSDatasets(t.Context(), guid)
+	if err != nil || list.Pool != name || !list.Valid(guid) {
+		t.Fatalf("read native datasets: %#v, %v", list, err)
+	}
+	byName := make(map[string]ZFSDataset, len(list.Datasets))
+	for _, dataset := range list.Datasets {
+		byName[dataset.Name] = dataset
+	}
+	if data := byName[filesystem]; data.Type != "filesystem" || data.Compression != "lz4" || data.AvailableBytes == nil {
+		t.Fatalf("unexpected filesystem: %#v", data)
+	}
+	if data := byName[volume]; data.Type != "volume" || data.VolumeBytes == nil || *data.VolumeBytes != 16<<20 {
+		t.Fatalf("unexpected volume: %#v", data)
+	}
+	if data := byName[snapshot]; data.Type != "snapshot" || data.ReferencedBytes == nil {
+		t.Fatalf("unexpected snapshot: %#v", data)
+	}
+	if _, err := ReadZFSDatasets(t.Context(), "not-a-guid"); !errors.Is(err, ErrZFSPoolNotFound) {
+		t.Fatalf("unknown pool returned %v", err)
+	}
+}
+
+func TestZFSDatasetsStayInsideSelectedPool(t *testing.T) {
+	pool := ZFSPool{Name: "source", GUID: "99"}
+	rows := "source\t1\tfilesystem\tlz4\t8\t16\t8\t-\n" +
+		"source/sub@backup\t2\tsnapshot\t-\t0\t-\t4\t-\n"
+	result, err := parseZFSDatasets(rows, pool)
+	if err != nil || !result.Valid("99") || result.Valid("100") || len(result.Datasets) != 2 ||
+		result.Datasets[1].Compression != "" || result.Datasets[1].AvailableBytes != nil {
+		t.Fatalf("unexpected dataset inventory: %#v, %v", result, err)
+	}
+	for _, invalid := range []string{
+		"sourceX/sub\t1\tfilesystem\tlz4\t8\t16\t8\t-",
+		"source/sub//etc\t1\tfilesystem\tlz4\t8\t16\t8\t-",
+		"source/sub@bad/snapshot\t1\tsnapshot\t-\t0\t-\t0\t-",
+		"source/sub\t1\tfilesystem\tlz4\t8\t16\t8\t-\nsource/sub\t2\tfilesystem\tlz4\t8\t16\t8\t-",
+	} {
+		if _, err := parseZFSDatasets(invalid, pool); !errors.Is(err, ErrZFSUnavailable) {
+			t.Errorf("accepted invalid dataset response %q: %v", invalid, err)
+		}
+	}
 }

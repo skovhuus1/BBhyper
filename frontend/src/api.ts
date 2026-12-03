@@ -25,6 +25,21 @@ export interface ZFSPool {
   freeBytes?: number;
 }
 
+export interface ZFSDatasetInventory {
+  pool: string;
+  poolGuid: string;
+  datasets: {
+    name: string;
+    guid: string;
+    type: "filesystem" | "volume" | "snapshot";
+    compression?: string;
+    usedBytes?: number;
+    availableBytes?: number;
+    referencedBytes?: number;
+    volumeBytes?: number;
+  }[];
+}
+
 export interface Host {
   id: string;
   name: string;
@@ -75,7 +90,7 @@ export interface Host {
     containerManagement?: boolean;
     containerTemplates?: string[];
     storage: RuntimeCapability;
-    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[] };
+    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean };
   };
   status: string;
   lastContact: string | null;

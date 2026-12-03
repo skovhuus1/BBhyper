@@ -27,9 +27,9 @@ type HostDisks = {
   devices: Disk[];
 };
 
-export default function PhysicalDisks({ language, t }: { language: Language; t: Translate }) {
+export default function PhysicalDisks({ initialHost = "", language, t }: { initialHost?: string; language: Language; t: Translate }) {
   const [hosts, setHosts] = useState<HostDisks[]>();
-  const [hostId, setHostId] = useState("");
+  const [hostId, setHostId] = useState(initialHost);
   const [failure, setFailure] = useState<unknown>(null);
 
   useEffect(() => {

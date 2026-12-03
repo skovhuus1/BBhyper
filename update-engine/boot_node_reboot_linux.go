@@ -154,7 +154,14 @@ func RunApprovedBootNodeReboot(ctx context.Context, operation string) error {
 	if err := checkRebootGuests(check); err != nil {
 		return errors.Join(err, markRebootFailed(system, *request, err.Error()))
 	}
-	if err := exec.CommandContext(check, "/usr/bin/systemctl", "--no-block", "--check-inhibitors=yes", "reboot").Run(); err != nil {
+	if err := requestSystemReboot(check); err != nil {
+		return errors.Join(err, markRebootFailed(system, *request, "systemd did not accept the requested host restart"))
+	}
+	return nil
+}
+
+func requestSystemReboot(ctx context.Context) error {
+	if err := exec.CommandContext(ctx, "/usr/bin/systemctl", "--no-block", "--check-inhibitors=yes", "reboot").Run(); err != nil {
 		// PID 1 can stop this service as it accepts the shutdown transaction.
 		// When the request is still observable in the job queue, keep the guard.
 		reconcile, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -163,7 +170,7 @@ func RunApprovedBootNodeReboot(ctx context.Context, operation string) error {
 		if probeErr == nil && len(strings.TrimSpace(string(output))) != 0 {
 			return nil
 		}
-		return errors.Join(err, markRebootFailed(system, *request, "systemd did not accept the requested host restart"))
+		return err
 	}
 	return nil
 }

@@ -4,7 +4,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { ConsoleDialog, consoleConnectionClosed, openConsoleSocket, type ConsoleConnection, type ConsoleProps } from "./console-dialog";
 
-export default function SerialConsole({ resource, t, onClose }: ConsoleProps) {
+export default function SerialConsole({ resource, t, onClose, embedded }: ConsoleProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [connection, setConnection] = useState<ConsoleConnection>("connecting");
@@ -68,7 +68,7 @@ export default function SerialConsole({ resource, t, onClose }: ConsoleProps) {
   }, [attempt, resource.externalId, resource.hostId]);
 
   return <ConsoleDialog title={t("Seriel konsol", "Serial console") + " · " + resource.name} kind="serial"
-    connection={connection} t={t} onClose={onClose} onReconnect={() => {
+    connection={connection} t={t} onClose={onClose} embedded={embedded} onReconnect={() => {
       setConnection("connecting");
       setAttempt(attempt + 1);
     }}>

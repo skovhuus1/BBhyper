@@ -38,6 +38,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 
 type NativeOperations struct {
 	SSHAccess             func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
+	HostRestart           HostRestartControl
 	RestoreBackup         func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
 	CheckBackup           func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
 	CopyBackup            func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
@@ -171,6 +172,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.SSHAccess != nil {
 		mux.HandleFunc("PUT /v1/ssh-access/{id}", sshAccessHandler(agentID, operations.SSHAccess))
+	}
+	if operations.HostRestart != nil {
+		mux.HandleFunc("PUT /v1/host-restarts/{id}", hostRestartHandler(agentID, operations.HostRestart))
 	}
 	if operations.PowerVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/power", operationHandler(agentID, vmSlot, "invalid_vm_power", operations.PowerVM,

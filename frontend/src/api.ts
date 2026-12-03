@@ -70,6 +70,7 @@ export interface VMStoragePolicy {
   revision: number;
   name: string;
   requirements: VMStorageConstraints & { poolGuids?: string[] };
+  automaticBalancing?: boolean;
 }
 
 interface VMStorageAssignment {
@@ -107,6 +108,7 @@ export interface Host {
   hostname: string;
   kernel: string;
   capabilities: {
+    hostRestartBootId?: string;
     multipath?: MultipathInventory;
     kvmDevice: boolean;
     vmCreate?: boolean;
@@ -238,6 +240,7 @@ export interface HiddenISOPage {
 export interface MetricPoint {
   at: string;
   cpuPercent: number | null;
+  ioWaitPercent?: number | null;
   memoryBytes: number | null;
   diskReadBytesPerSecond: number | null;
   diskWriteBytesPerSecond: number | null;
@@ -321,6 +324,13 @@ interface JobBase {
   createdAt: string;
 }
 
+export interface HostRestartJob extends JobBase {
+  kind: "host.restart";
+  request: { operationId: string; bootId: string };
+  phase?: "host_restart_waiting";
+  result?: { state: "completed" | "failed"; newBootId?: string; code?: string };
+}
+
 export interface ISODeleteJob extends JobBase {
   kind: "iso.delete";
   request: ExternalISO;
@@ -368,7 +378,7 @@ export interface VMDiskResizeJob extends JobBase {
 }
 export interface VMStorageMoveJob extends JobBase {
   kind: "vm.storage.move";
-  request: { vmId: string; revision: string; sourcePoolGuid: string; destinationPoolGuid?: string };
+  request: { vmId: string; revision: string; sourcePoolGuid: string; destinationPoolGuid?: string; automaticPolicyRevision?: number };
   phase?: "vm_storage_move_on_host" | "vm_storage_move_paused";
   result?: { operationId: string; source: { poolGuid: string; volumeGuid: string };
     destination: { poolGuid: string; volumeGuid: string }; sourceReleased?: boolean };
@@ -873,7 +883,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -162,7 +162,7 @@ Gennemgå planen, og vælg **Godkend og klargør plan**. Noden genberegner plan-
 
 Åbn **Opdateringer → Nodeplaner** som superadministrator. Vælg **Planlæg til næste genstart** ved en færdig klargøring på en vært, der rapporterer understøttelse af opstartsopdateringer. Gennemgå eventuelle lokale konfigurationsfiler og godkend deres udskiftning i samme dialog, før du reserverer opstarten.
 
-**Opstartopgaver** viser, om værten har bekræftet handlingen. Under **Værternes opstartopdateringer** kan du se seneste observation og annullere en reservation, der afventer genstart. En ny værtsobservation kan blive nødvendig, hvis status er ændret siden godkendelsen.
+**Opstartopgaver** viser opgavestatus ved siden af værtens seneste observation. Hvis panelet mistede svaret ved planlægning, kan værten stadig have gemt planen. Se efter **Afventer genstart** for den ønskede version og tidspunktet for observationen. Under **Værternes opstartopdateringer** kan du styre en bekræftet reservation eller annullere den.
 
 Værten skal have en BBHyper-agent med opstartsstyring, systemd og de offentlige signeringsnøgler i `/etc/bbhyper/update-keys`. Under genstart viser panelet seneste bekræftede observation med dens tidspunkt.
 
@@ -171,6 +171,12 @@ Værten skal have en BBHyper-agent med opstartsstyring, systemd og de offentlige
 Stop eller evakuér aktive gæster i vedligeholdelsesvinduet. Vælg **Opdateringer → Værternes opstartopdateringer → Genstart og installér** ved den valgte vært, og vælg derefter **Bekræft genstart af vært**. Handlingen vises, når værten rapporterer understøttelse af genstart med gæstespærring.
 
 Værten kontrollerer aktive QEMU- og LXC-processer samt igangværende eller aktive gæsteenheder i systemd. En afvisning på grund af gæster vises i **Opstartopgaver** og kræver en ny godkendelse, når gæsterne er stoppet eller flyttet. Under en godkendt genstart spærrer værten for nye gæstestarter i BBHypers VM- og containerenheder. Efter opstart viser panelet versionen og installationskvitteringen. [Systemd-job](https://www.freedesktop.org/software/systemd/man/257/systemctl.html#list-jobs)
+
+### Genstart en vært
+
+Vælg **Værtstilslutning → Genstart vært** ved den ønskede vært, og bekræft værtsnavnet. Handlingen kræver adgang til værtsadministration. Værten kontrollerer igangværende gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter under godkendelsen. Når en opdatering allerede har reserveret næste opstart, håndteres den under **Opdateringer**.
+
+Følg genstarten i **Opgaver**. Værtsagenten bekræfter en ny Linux-opstart for samme opgave, også når management midlertidigt var nede sammen med værten.
 
 ### Bekræft den installerede version
 
@@ -363,10 +369,10 @@ På en aktiv VM frakobler værten mediet gennem QMP under drift. Hvis gæsten ha
 
 ## Åbn en VM-konsol i browseren
 
-Vælg en kørende VM i **Inventar**.
+Klik på en kørende VM i **Inventar** eller i driftsoversigten, og åbn fanen **Konsol**. Fra **Overblik** kan du også trykke **Åbn konsol**.
 
-- **Åbn grafisk konsol** viser VM’ens skærm i noVNC. Klik i skærmen for at bruge gæstens tastatur og mus. **Send Ctrl+Alt+Del** sender tastekombinationen til gæsten. En VM, der allerede kørte ved opgraderingen, får den grafiske port næste gang dens QEMU-proces startes.
-- **Åbn seriel konsol** læser opstartsoutput og sender tastetryk til COM1. Gæsten skal være konfigureret til at bruge serieporten, eksempelvis som `ttyS0` på Linux.
+- **Grafisk** viser VM’ens skærm i noVNC. **Udvid konsol** bruger hele browserens visningsområde, **+** zoomer, og **Tilpas** viser hele gæsteskærmen. Klik i skærmen for at bruge gæstens tastatur og mus. **Send Ctrl+Alt+Del** sender tastekombinationen til gæsten. En VM, der allerede kørte ved opgraderingen, får den grafiske port næste gang dens QEMU-proces startes.
+- **Seriel** læser opstartsoutput og sender tastetryk til COM1. Gæsten skal være konfigureret til at bruge serieporten, eksempelvis som `ttyS0` på Linux.
 
 Begge konsoller virker uden netkort i gæsten. Management bruger en mTLS-forbindelse til værtsagenten. QEMU lytter på private Unix-sokler på værten.
 
@@ -374,7 +380,7 @@ Superadministratorer, infrastrukturoperatører og supportteknikere kan åbne kon
 
 ## Se forbrugshistorik
 
-Vælg en vært, VM eller LXC-container i **Inventar** og tryk **Se forbrugshistorik**. Vælg perioden og brug tidsvælgeren eller peg på en graf for at se de fire målinger for det valgte interval. Panelet viser datoen for seneste måling. Utilgængelige ressourcer og observationer ældre end 90 sekunder markeres som forældede. Der er huller, hvor målinger mangler, eller hvor et tællerskift gør ændringen ukendt.
+Vælg en VM og åbn **Statistik**. For en vært eller LXC-container skal du vælge ressourcen i **Inventar** og trykke **Se forbrugshistorik**. Vælg perioden og brug tidsvælgeren eller peg på en graf for at se CPU, RAM, diskaktivitet og netværkstrafik for det valgte interval. Panelet viser datoen for seneste måling. Utilgængelige ressourcer og observationer ældre end 90 sekunder markeres som forældede. Der er huller, hvor målinger mangler, eller hvor et tællerskift gør ændringen ukendt.
 
 Værtsagenten læser Linux’ CPU- og hukommelsestal, disk I/O fra værtsdiske og netværkstrafik fra værtsporte. VM’ers RAM og disk I/O er forbrug på værten målt gennem cgroups. VM-netværk måles set fra gæstens side af TAP-porten. For LXC aflæses containerens cgroup og dens eget netværksnavnerum. En serie vises, når den tilsvarende kilde er tilgængelig. VM’er, der allerede kørte ved opgraderingen, får den eksplicitte diskregistrering ved næste start.
 

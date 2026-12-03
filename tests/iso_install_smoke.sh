@@ -27,8 +27,19 @@ cp -- "$initrd" "$work/initrd"
 mkdir "$work/overlay"
 install -m 0755 "$tests/installer-late-check.sh" "$work/overlay/bbh-ci-install-check"
 install -m 0755 "$tests/installed-appliance.sh" "$work/overlay/bbh-ci-test"
+install -m 0755 "$tests/installed-boot-update.sh" "$work/overlay/bbh-ci-boot-update"
 install -m 0600 "$tests/installer-preseed.cfg" "$work/overlay/preseed.cfg"
-overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-guest.iso bbh-ci-login)
+update_files=(etc/bbhyper/version usr/share/bbhyper/web/index.html usr/lib/bbhyper/bbhyper
+    usr/lib/bbhyper/bbhyper-agent usr/lib/bbhyper/bbhyper-compute usr/lib/bbhyper/bbhyper-release)
+unsquashfs -no-progress -dest "$work/update-fixture" "$work/media/live/filesystem.squashfs" "${update_files[@]}" >/dev/null
+installed_version=$(< "$work/update-fixture/etc/bbhyper/version")
+installed_version=${installed_version#BBHyper }
+IFS=. read -r major minor patch <<< "${installed_version%%[-+]*}"
+next_version="$major.$minor.$((patch + 1))"
+if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
+printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
+tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
+overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
 if [[ -n $cache_probe ]]; then
     install -m 0755 -- "$cache_probe" "$work/overlay/bbh-ci-media"
     overlay+=(bbh-ci-media)
@@ -60,14 +71,14 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
     acceleration=kvm
 fi
 # VirtIO block devices expose at most 20 bytes of each serial to the installer.
-common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -vga std -display none -monitor none -no-reboot
+common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -vga std -display none -monitor none
     -drive "file=$work/empty-system.qcow2,if=none,format=qcow2,id=systemdisk"
     -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
 if [[ $acceleration == kvm ]]; then
     common+=(-cpu host)
 fi
 
-if ! timeout 780 qemu-system-x86_64 "${common[@]}" -serial "file:$work/install.log" -cdrom "$image" \
+if ! timeout 780 qemu-system-x86_64 "${common[@]}" -no-reboot -serial "file:$work/install.log" -cdrom "$image" \
     -drive "file=$work/existing-storage.raw,if=none,format=raw,id=existingstorage" \
     -device virtio-blk-pci,drive=existingstorage,serial=bbh-ci-existing \
     -kernel "$kernel" -initrd "$work/initrd" -append 'auto=true priority=critical console=ttyS0,115200'; then
@@ -112,7 +123,7 @@ PYTHON
 }
 first_f2_sent=false
 second_f2_sent=false
-for ((waited=0; waited<320; waited+=2)); do
+for ((waited=0; waited<440; waited+=2)); do
     if [[ $first_f2_sent == false ]] && grep -Fq 'BBHYPER_LOCAL_GUI_F2_FIRST' "$work/installed.log" 2>/dev/null; then
         send_console_f2
         first_f2_sent=true
@@ -129,6 +140,9 @@ for ((waited=0; waited<320; waited+=2)); do
         grep -F 'BBHYPER_VXLAN_AGENT_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
+        grep -F 'BBHYPER_HOST_RESTART_GUEST_GUARD_OK' "$work/installed.log"
+        grep -F 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log"
+        grep -F 'BBHYPER_BOOT_UPDATE_WITHOUT_DBUS_OK' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_LANGUAGE_OK' "$work/installed.log"

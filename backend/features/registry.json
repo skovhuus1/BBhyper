@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "specificationSHA256": "44931550cd2767ce6376861f7eb45cf9a8aeef27f99a3bbcbd170d87462918d2",
+  "specificationSHA256": "a8d51b0538a254cadf5d6b291d174818d0522994c6ee9c2c3c8e5aa08190df92",
   "features": [
     {
       "id": "001",
@@ -874,12 +874,14 @@
         "providerPrivileges": [],
         "providerPrivilegesVerified": false
       },
-      "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Den første native Linux-prøve har bestået. Jobkø, webpanel og versionsbyg afprøves.",
+      "supportedVersions": [
+        "0.1.0-dev.102"
+      ],
+      "status": "Implemented",
+      "testStatus": "Værtsagentens mTLS, native Linux-failover, PostgreSQL-job og webflow er verificeret med disponible SAN-stier.",
       "validationEvidence": [
-        "I GitHub-kørsel 47057778774 viste den native prøve én LUN med to scsi_debug-stier. Den afviste frakobling af sidste brugbare sti og bekræftede fortsat I/O efter fysisk fjernelse af den ene teststi.",
-        "På buildbærbaren bekræftede Go-prøverne, at den opsamlede sti skal matche kernelinventaret og ændre revision ved genbrug af enhedens navn."
+        "GitHub-kørsel 47066247231 kontrollerede frakobling, genaktivering, den sidste brugbare sti og fortsat direkte læsning og skrivning gennem den tilbageværende sti på én LUN.",
+        "PostgreSQL afprøvede køen og genoptagelse af samme job. Chrome afprøvede lagerpanelets handlinger og status med et isoleret API."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttede SAN-paths og Linux device-mapper multipath",
@@ -905,14 +907,16 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [
-        "0.1.0-dev.101"
+        "0.1.0-dev.103"
       ],
       "status": "Implemented",
-      "testStatus": "Verificeret for stoppede VM’er mellem administrerede OpenZFS-puljer på samme vært.",
+      "testStatus": "Automatisk køsætning og datavalideret flytning af stoppede VM’er mellem administrerede OpenZFS-puljer på samme vært er verificeret samlet.",
       "validationEvidence": [
         "Native OpenZFS- og QEMU-prøve i GitHub-kørsel 47054946004 afprøvede kapacitetspause, en beskyttet kilde, snapshot-GUID ved frigivelse af kilden og gæsteopstart fra målvolumenet.",
         "PostgreSQL 17 på buildbærbaren afviste puljer med forkert redundans eller for lidt plads, fastholdt den tildelte politikrevision og genoptog samme opgave efter både lokal pause og værtspause.",
-        "Chrome-prøven med et isoleret API viste automatisk puljevalg, pause og en kvittering efter genoptagelse fra VM’ens højrekliksmenu."
+        "Chrome-prøven med et isoleret API viste automatisk puljevalg, pause og en kvittering efter genoptagelse fra VM’ens højrekliksmenu.",
+        "PostgreSQL 17 afprøvede opt-in, kapacitetsgrænsen for den tildelte politikrevision, samtidige planlæggere, pause og genoptagelse samt bortfald af adgang før flytning.",
+        "GitHub-kørsel 47064414619 satte automatisk en native diskflytning på pause og genoptog samme job gennem systemd. Snapshot-GUID og diskbytes stemte efter flytningen, og kildepladsen blev frigivet."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Flere kompatible puljer med målbar kapacitet og dataflytning",
@@ -2739,7 +2743,7 @@
     {
       "id": "092",
       "name": "Historical metrics",
-      "requirement": "Historiske CPU-, RAM-, disk- og netværksgrafer.",
+      "requirement": "Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser værternes I/O-ventetid i procent.",
       "area": "observability",
       "dependencies": [
         "inventory",
@@ -2757,7 +2761,8 @@
       "validationEvidence": [
         "TestMetricHistoryDatabase verificerede fire måletyper, nulstillede tællere, forældelse, deduplikering, retention og organisationsafgrænsning i PGlite.",
         "En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten.",
-        "TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa."
+        "TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa.",
+        "PGlite beregnede 12,5 % og 0 % fra Linux-tællere i testdata. Chrome viste den CPU-vægtede værdi i begge sprog og en tankestreg ved manglende eller forældede data."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelige node-, gæste-, disk- og netværksmålinger",
@@ -2846,7 +2851,8 @@
       "validationEvidence": [
         "CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.",
         "CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.",
-        "PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen."
+        "PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen.",
+        "TestHostRestartQueue i PGlite afviste forældet boot-id og adgang fra en fremmed organisation, og afsluttede den ventende opgave med agentens kvittering for en ny opstart. Debian 13-prøven afviste bekræftelse på samme boot og respekterede en offline-opdateringsreservation."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Persistent jobmotor og understøttet realtime-forbindelse",

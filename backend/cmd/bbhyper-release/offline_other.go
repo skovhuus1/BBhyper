@@ -15,6 +15,10 @@ func bootNodeUpdateCommand(*flag.FlagSet, []string) error {
 	return errors.New("boot updates require a Linux BBHyper node")
 }
 
+func hostRestartCommand(*flag.FlagSet, []string) error {
+	return errors.New("host restarts require a Linux BBHyper node")
+}
+
 func installBootstrap(*flag.FlagSet, []string) error {
 	return errors.New("bootstrap application installation requires Linux")
 }

@@ -676,6 +676,7 @@ const states: Record<string, [string, string]> = {
   backup_restore_on_host: ["Gendannes på værten", "Restoring on host"],
   backup_check_on_host: ["Testes på værten", "Checking on host"],
   backup_copy_on_host: ["Kopieres på værten", "Copying on host"],
+  host_restart_waiting: ["Afventer værtsopstart", "Waiting for host startup"],
   zfs_scrub_on_host: ["Scrub på værten", "Scrubbing on host"],
   removed: ["Slettet", "Deleted"],
 };
@@ -685,6 +686,7 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
+  if (job.kind === "host.restart" && job.phase && ["queued", "running", "retrying"].includes(job.status)) return job.phase;
   if (job.kind === "vm.storage.move") {
     if (job.status === "recovery_required") return "vm_storage_move_paused";
     if (job.phase === "vm_storage_move_on_host" && (job.status === "queued" || job.status === "running")) return job.phase;
@@ -705,6 +707,7 @@ function jobState(job: Job) {
 }
 
 function jobLabel(job: Job, t: Translate) {
+  if (job.kind === "host.restart") return t("Genstart vært", "Restart host");
   if (job.kind === "network.vxlan.change") return job.request.remove ? t("Fjern VXLAN", "Remove VXLAN") : t("Forbind portgrupper", "Connect port groups");
   if (job.kind === "network.portgroup.create") return t("Opret portgruppe", "Create port group");
   if (job.kind === "network.portgroup.rename") return t("Omdøb portgruppe", "Rename port group");
@@ -723,7 +726,8 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
-  if (job.kind === "vm.storage.move") return t("Flyt systemdisk", "Move system disk");
+  if (job.kind === "vm.storage.move") return job.request.automaticPolicyRevision ?
+    t("Automatisk lagerbalancering", "Automatic storage balancing") : t("Flyt systemdisk", "Move system disk");
   if (job.kind === "vm.disk.limits") return t("Indstil diskens I/O-grænser", "Set disk I/O limits");
   if (job.kind === "storage.zfs.dataset.change") return job.request.action === "snapshot" ?
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
@@ -812,6 +816,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   const containerNames = new Map(resources.filter(resource => resource.containerManaged)
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
+    if (job.kind === "host.restart") return byID.get(job.hostId) ?? job.hostId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
     if (job.kind === "backup.create") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;
@@ -1150,7 +1155,10 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           <dt>{t("Kopimål", "Copy destination")}</dt><dd className="mono">{detail.request.destinationRepositoryId}</dd>
           {detail.result && <><dt>{t("Verificerede filer", "Verified files")}</dt><dd>{detail.result.files}</dd></>}
         </dl>}
-        {detail.kind !== "backup.copy" && detail.kind !== "backup.check" && detail.kind !== "backup.restore" && detail.kind !== "backup.create" && detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
+        {detail.kind === "host.restart" && detail.result?.newBootId && <dl className="properties">
+          <dt>{t("Bekræftet ny opstart", "Confirmed new boot")}</dt><dd className="mono">{detail.result.newBootId}</dd>
+        </dl>}
+        {detail.kind !== "host.restart" && detail.kind !== "backup.copy" && detail.kind !== "backup.check" && detail.kind !== "backup.restore" && detail.kind !== "backup.create" && detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
           detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "vm.storage.move" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && detail.kind !== "storage.zfs.scrub" && detail.kind !== "storage.zfs.pool.create" && detail.kind !== "storage.multipath.path" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>

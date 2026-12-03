@@ -118,6 +118,8 @@ func run(args []string) error {
 		return offlineNodeUpdate(flags, args[1:], args[0] == "recover-node")
 	case "schedule-node", "scheduled-node", "cancel-scheduled-node", "apply-system-update", "control-boot-update", "run-boot-reboot":
 		return bootNodeUpdateCommand(flags, args[1:])
+	case "control-host-restart", "run-host-restart":
+		return hostRestartCommand(flags, args[1:])
 	case "check", "fetch":
 		return gitHubUpdate(flags, args[1:], args[0] == "fetch")
 	case "split-iso", "assemble-iso":

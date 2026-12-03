@@ -36,6 +36,15 @@ func (s *Service) ControlBootUpdate(ctx context.Context, organizationID, hostID 
 	return client.ControlBootUpdate(ctx, expectedID, input)
 }
 
+func (s *Service) ControlHostRestart(ctx context.Context, organizationID, hostID string, input update.HostRestartCommand) (update.HostRestartReceipt, error) {
+	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
+	if err != nil {
+		return update.HostRestartReceipt{}, err
+	}
+	defer client.Close()
+	return client.ControlHostRestart(ctx, expectedID, input)
+}
+
 type HostBootUpdate struct {
 	HostID     string                     `json:"hostId"`
 	Host       string                     `json:"host"`

@@ -499,14 +499,15 @@ Model, serienummer, placering og SMART-status.
 
 Administration og overvågning af SAN-forbindelser.
 
-- Implementering — In development
-- Test — Den første native Linux-prøve har bestået. Jobkø, webpanel og versionsbyg afprøves.
+- Implementering — Implemented
+- Test — Værtsagentens mTLS, native Linux-failover, PostgreSQL-job og webflow er verificeret med disponible SAN-stier.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, SAN, multipath
 - Kompatibilitet — Understøttede SAN-paths og Linux device-mapper multipath
 - Rolle — Storage Administrator
+- Verificerede versioner — 0.1.0-dev.102
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/29)
-- Verifikationsbevis — I GitHub-kørsel 47057778774 viste den native prøve én LUN med to scsi_debug-stier. Den afviste frakobling af sidste brugbare sti og bekræftede fortsat I/O efter fysisk fjernelse af den ene teststi.
-- Verifikationsbevis — På buildbærbaren bekræftede Go-prøverne, at den opsamlede sti skal matche kernelinventaret og ændre revision ved genbrug af enhedens navn.
+- Verifikationsbevis — GitHub-kørsel 47066247231 kontrollerede frakobling, genaktivering, den sidste brugbare sti og fortsat direkte læsning og skrivning gennem den tilbageværende sti på én LUN.
+- Verifikationsbevis — PostgreSQL afprøvede køen og genoptagelse af samme job. Chrome afprøvede lagerpanelets handlinger og status med et isoleret API.
 
 **Acceptkriterier**
 
@@ -517,15 +518,17 @@ Administration og overvågning af SAN-forbindelser.
 Automatisk placering og flytning efter politikker og kapacitet.
 
 - Implementering — Implemented
-- Test — Verificeret for stoppede VM’er mellem administrerede OpenZFS-puljer på samme vært.
+- Test — Automatisk køsætning og datavalideret flytning af stoppede VM’er mellem administrerede OpenZFS-puljer på samme vært er verificeret samlet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Flere kompatible puljer med målbar kapacitet og dataflytning
 - Rolle — Storage Administrator
-- Verificerede versioner — 0.1.0-dev.101
+- Verificerede versioner — 0.1.0-dev.103
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/30)
 - Verifikationsbevis — Native OpenZFS- og QEMU-prøve i GitHub-kørsel 47054946004 afprøvede kapacitetspause, en beskyttet kilde, snapshot-GUID ved frigivelse af kilden og gæsteopstart fra målvolumenet.
 - Verifikationsbevis — PostgreSQL 17 på buildbærbaren afviste puljer med forkert redundans eller for lidt plads, fastholdt den tildelte politikrevision og genoptog samme opgave efter både lokal pause og værtspause.
 - Verifikationsbevis — Chrome-prøven med et isoleret API viste automatisk puljevalg, pause og en kvittering efter genoptagelse fra VM’ens højrekliksmenu.
+- Verifikationsbevis — PostgreSQL 17 afprøvede opt-in, kapacitetsgrænsen for den tildelte politikrevision, samtidige planlæggere, pause og genoptagelse samt bortfald af adgang før flytning.
+- Verifikationsbevis — GitHub-kørsel 47064414619 satte automatisk en native diskflytning på pause og genoptog samme job gennem systemd. Snapshot-GUID og diskbytes stemte efter flytningen, og kildepladsen blev frigivet.
 
 **Acceptkriterier**
 
@@ -1548,7 +1551,7 @@ HTML5-konsol med tastatur og mus.
 
 ## 092 · Historical metrics
 
-Historiske CPU-, RAM-, disk- og netværksgrafer.
+Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser værternes I/O-ventetid i procent.
 
 - Implementering — In development
 - Test — Tidsserier og retention verificeret i PGlite og Chrome. Den installerede KVM-prøve observerede kendt værtsbelastning og sammenlignede VM-målinger med QEMU-cgroup.
@@ -1559,6 +1562,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer.
 - Verifikationsbevis — TestMetricHistoryDatabase verificerede fire måletyper, nulstillede tællere, forældelse, deduplikering, retention og organisationsafgrænsning i PGlite.
 - Verifikationsbevis — En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten.
 - Verifikationsbevis — TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa.
+- Verifikationsbevis — PGlite beregnede 12,5 % og 0 % fra Linux-tællere i testdata. Chrome viste den CPU-vægtede værdi i begge sprog og en tankestreg ved manglende eller forældede data.
 
 **Acceptkriterier**
 
@@ -1613,6 +1617,7 @@ Samlet opgavehistorik og realtime-status.
 - Verifikationsbevis — CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.
 - Verifikationsbevis — CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.
 - Verifikationsbevis — PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen.
+- Verifikationsbevis — TestHostRestartQueue i PGlite afviste forældet boot-id og adgang fra en fremmed organisation, og afsluttede den ventende opgave med agentens kvittering for en ny opstart. Debian 13-prøven afviste bekræftelse på samme boot og respekterede en offline-opdateringsreservation.
 
 **Acceptkriterier**
 

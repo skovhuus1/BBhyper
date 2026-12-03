@@ -594,7 +594,7 @@ Alle handlinger skal anvende reelle backendfunktioner.
 | ID | Funktion | Krav |
 |---|---|---|
 | 091 | Browser console | HTML5-konsol med tastatur og mus. |
-| 092 | Historical metrics | Historiske CPU-, RAM-, disk- og netværksgrafer. |
+| 092 | Historical metrics | Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser værternes I/O-ventetid i procent. |
 | 093 | Notifications | Alarmer via e-mail, webhooks og webinterface. |
 | 094 | Tag-based backups | Automatisk backup baseret på VM-tags. |
 | 095 | Task Manager | Samlet opgavehistorik og realtime-status. |

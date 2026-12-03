@@ -1,6 +1,6 @@
 # Versionshistorik
 
-## Under udvikling
+## 0.1.0-dev.111
 
 - **Opgaver** har en tilbageknap til opgavelisten eller det arbejdsområde, opgaven blev åbnet fra. Browserens Tilbage og Frem virker også. På mobil vises opgavens detaljer alene med tilbageknappen øverst.
 

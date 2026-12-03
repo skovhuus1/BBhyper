@@ -189,12 +189,37 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 			t.Fatalf("unusable storage changed ownership: %+v, %v", untouched, err)
 		}
 
+		readinessArgs := []string{"cluster-ha", "report-readiness", vm.ClusterID, vm.ID}
+		out, err = exec.CommandContext(ctx, compute, readinessArgs...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "verify OpenZFS volume before fencing") {
+			t.Fatalf("a read-only staged VM reported readiness: %v %s", err, out)
+		}
 		run("zfs", "set", "readonly=off", volume.Dataset)
+		handoff.HAPlacement = true
+		activateArgs = append(activateArgs, "--require-placement")
+		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), ErrHAPlacementChanged.Error()) || posts.Load() != 0 {
+			t.Fatalf("a host without readiness could request fencing: %v %s", err, out)
+		}
+		run(compute, readinessArgs...)
+		var placement HAPlacement
+		if err := json.Unmarshal(run(compute, "cluster-ha", "placement", vm.ClusterID, vm.ID), &placement); err != nil ||
+			placement.Destination == nil || *placement.Destination != handoff.Destination || placement.ApprovalID != handoff.HAApproval {
+			t.Fatalf("the placement command did not select the validated boot: %+v, %v", placement, err)
+		}
 		old := handoff
 		old.Destination.BootID = fixtureID(79)
 		destinationKey := hostPresenceKey(vm.ClusterID, handoff.Destination.NodeID)
 		_, err = client.Put(ctx, destinationKey, string(quorumFixtureJSON(t, old.Destination)), clientv3.WithIgnoreLease())
 		if err != nil {
+			t.Fatal(err)
+		}
+		lease, err := client.Grant(ctx, 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.recordHAReadiness(ctx, HAReadiness{VM: vm, Destination: old.Destination,
+			ApprovalID: old.HAApproval, DefinitionRevision: before}, lease.ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.reserveHAHandoff(ctx, old); err != nil {
@@ -203,6 +228,15 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 		_, err = client.Put(ctx, destinationKey, string(quorumFixtureJSON(t, handoff.Destination)), clientv3.WithIgnoreLease())
 		if err != nil {
 			t.Fatal(err)
+		}
+		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), ErrHAReadinessUnconfirmed.Error()) || posts.Load() != 0 {
+			t.Fatalf("the reserved host's outdated readiness reached Redfish: %v %s", err, out)
+		}
+		var ready HAReadiness
+		if err := json.Unmarshal(run(compute, readinessArgs...), &ready); err != nil ||
+			ready.Destination != handoff.Destination || ready.VM != vm || ready.DefinitionRevision != before {
+			t.Fatalf("the current boot could not report validated readiness: %+v, %v", ready, err)
 		}
 		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "requires the original verified writable OpenZFS volume") ||
@@ -349,12 +383,15 @@ func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *Ownership
 	_, err := admin.RoleAdd(ctx, role)
 	check(err)
 	vm := move.Previous.VM
-	for _, root := range []string{haProtectionPrefix, hostPresencePrefix} {
+	for _, root := range []string{haProtectionPrefix, hostPresencePrefix, haReadinessPrefix} {
 		key := root + vm.ClusterID + "/"
 		_, err = admin.RoleGrantPermission(ctx, role, key, clientv3.GetPrefixRangeEnd(key), clientv3.PermissionType(clientv3.PermRead))
 		check(err)
 	}
 	_, err = admin.RoleGrantPermission(ctx, role, vm.key(), "", clientv3.PermissionType(clientv3.PermReadWrite))
+	check(err)
+	ownReadiness := haReadinessPrefix + vm.ClusterID + "/" + move.Destination.NodeID + "/"
+	_, err = admin.RoleGrantPermission(ctx, role, ownReadiness, clientv3.GetPrefixRangeEnd(ownReadiness), clientv3.PermissionType(clientv3.PermReadWrite))
 	check(err)
 	_, err = admin.UserGrantRole(ctx, move.Destination.NodeID, role)
 	check(err)

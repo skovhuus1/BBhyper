@@ -11,6 +11,8 @@
 
 - Efter godkendt fencing og ejerskifte kan en værtstimer genoptage en VM-opstart. Quorum gemmer den bekræftede opstart, så et senere genforsøg respekterer en bevidst nedlukning.
 
+- Godkendte destinationsværter kan afgive tidsbegrænsede parathedsmeldinger. Quorum kan vælge den første validerede destination efter rækkefølgen i HA-politikken og håndhæve valget ved fencing.
+
 ## 0.1.0-dev.113
 
 - Superadministratorer kan åbne **Værtskonsol** som root på den valgte vært med deres aktive BBHyper-login. BBHyper registrerer åbning og lukning i revisionsloggen.

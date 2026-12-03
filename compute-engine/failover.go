@@ -31,9 +31,10 @@ type FailoverActivationResult struct {
 }
 
 type HAFailoverRecovery struct {
-	VM         cluster.VM
-	ApprovalID string
-	HandoffID  string
+	VM               cluster.VM
+	ApprovalID       string
+	HandoffID        string
+	RequirePlacement bool
 }
 
 func (r HAFailoverRecovery) Valid() bool {

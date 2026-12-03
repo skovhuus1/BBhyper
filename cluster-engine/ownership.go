@@ -48,6 +48,7 @@ type Handoff struct {
 	Previous    Claim    `json:"previous"`
 	Destination NodeBoot `json:"destination"`
 	HAApproval  string   `json:"haApproval,omitempty"`
+	HAPlacement bool     `json:"haPlacement,omitempty"`
 }
 
 // FenceProof belongs to one handoff, including the previous owner's Linux boot.
@@ -268,7 +269,7 @@ func (claim Claim) Valid() bool {
 
 func (move Handoff) valid() bool {
 	return uuidPattern.MatchString(move.ID) && move.Previous.Valid() && move.Previous.Generation < math.MaxUint64 &&
-		move.Destination.valid() && move.Destination != move.Previous.Owner &&
+		move.Destination.valid() && move.Destination != move.Previous.Owner && (!move.HAPlacement || move.HAApproval != "") &&
 		(move.HAApproval == "" || (uuidPattern.MatchString(move.HAApproval) && move.Destination.NodeID != move.Previous.Owner.NodeID))
 }
 

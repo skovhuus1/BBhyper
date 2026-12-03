@@ -95,34 +95,36 @@ type Service struct {
 	deliverUpdate      func(context.Context, string, string, string, string) (update.StagedUpdate, error)
 	planUpdate         func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
 	controlBootUpdate  func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
+	controlHostRestart func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
 }
 
 type NativeWorkerOperations struct {
-	RestoreBackup     func(context.Context, string, string, string, backup.RestoreRequest) (backup.RestoreStatus, error)
-	CheckBackup       func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
-	CopyBackup        func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
-	CreateBackup      func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
-	VerifyBackup      func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
-	ImportVM          func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
-	ExportVM          func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
-	MoveVMStorage     func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
-	CopyPeerISO       PeerISOCopy
-	DeleteISO         DeleteISOOperation
-	VXLAN             VXLANWorkerOperations
-	PowerVM           func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
-	EditVM            func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
-	ResizeVMDisk      func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
-	SetVMDiskLimits   func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
-	ChangeZFSDataset  func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
-	ChangeMultipath   func(context.Context, string, string, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
-	ScrubZFS          func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
-	CreateZFSPool     func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
-	DeleteVM          func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
-	ContainerJob      func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
-	DownloadUpdate    func(context.Context, string, string) (*update.StagedUpdate, error)
-	DeliverUpdate     func(context.Context, string, string, string, string) (update.StagedUpdate, error)
-	PlanUpdate        func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
-	ControlBootUpdate func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
+	RestoreBackup      func(context.Context, string, string, string, backup.RestoreRequest) (backup.RestoreStatus, error)
+	CheckBackup        func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
+	CopyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
+	CreateBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
+	VerifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
+	ImportVM           func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
+	ExportVM           func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
+	MoveVMStorage      func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
+	CopyPeerISO        PeerISOCopy
+	DeleteISO          DeleteISOOperation
+	VXLAN              VXLANWorkerOperations
+	PowerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
+	EditVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
+	ResizeVMDisk       func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
+	SetVMDiskLimits    func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
+	ChangeZFSDataset   func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	ChangeMultipath    func(context.Context, string, string, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
+	ScrubZFS           func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
+	CreateZFSPool      func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
+	DeleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
+	ContainerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
+	DownloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
+	DeliverUpdate      func(context.Context, string, string, string, string) (update.StagedUpdate, error)
+	PlanUpdate         func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
+	ControlBootUpdate  func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
+	ControlHostRestart func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -160,6 +162,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.deliverUpdate = native[0].DeliverUpdate
 		s.planUpdate = native[0].PlanUpdate
 		s.controlBootUpdate = native[0].ControlBootUpdate
+		s.controlHostRestart = native[0].ControlHostRestart
 		s.copyPeerISO = native[0].CopyPeerISO
 		s.deleteISO = native[0].DeleteISO
 	}

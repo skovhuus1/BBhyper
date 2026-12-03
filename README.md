@@ -8,6 +8,8 @@ BBHypers BIOS- og UEFI-menu starter en guidet offlineinstallation med netværk, 
 
 OpenSSH starter som standard efter ISO-installation. En superadministrator kan ændre og kontrollere SSH-adgangen under **Værtstilslutning → SSH**. BBHyper gemmer indstillingen til næste opstart og registrerer ændringen i revisionsloggen. [SSH i webpanelet](INSTALLATION.md#ssh-i-webpanelet)
 
+En administrator kan vælge **Genstart vært** under **Værtstilslutning**. Agenten reserverer gæstestart, kontrollerer aktive gæster og bekræfter genstarten i den samme opgave efter en ny Linux-opstart. [Genstart en vært](INSTALLATION.md#genstart-en-vært)
+
 Driftsoversigten viser onlineværter, VM’er, containere, lager og registrerede ressourceforbrug. Klik på en VM for at åbne dens vindue. Brug højreklik eller menuen med tre prikker for at åbne strømstyring, konsol, konfiguration og historik, hvor rollen og værten understøtter funktionen.
 
 Under **Infrastruktur → Lager** viser BBHyper det lokale ISO-lager og de ZFS-puljer, som OpenZFS har indlæst på hver vært. Værtsagenten læser puljernes GUID, sundhed og kapacitet gennem OpenZFS. Værten skal have en indlæst ZFS-driver og værktøjet `zpool`. Panelet viser tidspunktet for seneste kontakt og markerer sundhedsstatus som ukendt for ældre observationer. [ZFS-kravet](FEATURE-REGISTRY.md#021--zfs) [Test af ZFS-inventar](TESTING.md#test-af-zfs-inventar)

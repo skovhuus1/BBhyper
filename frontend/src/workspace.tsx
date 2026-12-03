@@ -15,6 +15,7 @@ import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
 import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
 import { HostSSHAccess } from "./host-ssh-access";
+import { HostRestartAction } from "./host-restart";
 import { Dashboard } from "./dashboard";
 
 const SerialConsole = lazy(() => import("./console"));
@@ -564,7 +565,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
-            clearScope={scope.kind === "all" ? undefined : () => setScope(all)} t={t} language={language} /> :
+            clearScope={scope.kind === "all" ? undefined : () => setScope(all)} openJob={canReadJobs ? showJob : undefined} t={t} language={language} /> :
           view === "network" && canRead ? <GuestNetworks hosts={inventory.hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={inventory.hosts} resources={inventory.resources} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
@@ -872,9 +873,10 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   </aside>;
 }
 
-function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, csrf, showForm, setShowForm, busy, change, clearScope, t, language }: {
+function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, csrf, showForm, setShowForm, busy, change, clearScope, openJob, t, language }: {
   hosts: Host[]; loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
   canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
+  openJob?: (id: string) => void;
 }) {
   const [showPreflight, setShowPreflight] = useState(!canRead);
   async function addHost(event: FormEvent<HTMLFormElement>) {
@@ -925,7 +927,10 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
           <td>{host.status === "reachable" ? [host.capabilities.qemu.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"), host.capabilities.lxc.available && "LXC"].filter(Boolean).join(" · ") || "—" : "—"}</td><td>{host.version}</td>
           <td><Status value={host.status} t={t} /></td><td>{formatTime(host.lastContact,language)}</td>
           {canManageSSH && <td><HostSSHAccess host={host.id} csrf={csrf} t={t} /></td>}
-          {canManage && <td><button className="secondary" disabled={Boolean(busy)} onClick={() => change("/hosts/" + host.id + "/refresh")}>{busy.endsWith(host.id + "/refresh") ? t("Opdaterer…", "Refreshing…") : t("Opdatér", "Refresh")}</button></td>}
+          {canManage && <td><div className="form-actions">
+            <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => change("/hosts/" + host.id + "/refresh")}>{busy.endsWith(host.id + "/refresh") ? t("Opdaterer…", "Refreshing…") : t("Opdatér", "Refresh")}</button>
+            <HostRestartAction host={host} csrf={csrf} t={t} openJob={openJob} />
+          </div></td>}
         </tr>)}</tbody>
       </table></div>
       {!hosts.length && <p className="empty">{loaded ? t("Ingen værter er tilsluttet.", "No hosts are connected.") : t("Indlæser værter…", "Loading hosts…")}</p>}

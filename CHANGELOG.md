@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.109
+
+- **Genstart vært** starter en bekræftet vedligeholdelsesgenstart fra værtstilslutningen. BBHyper spærrer nye gæstestarter, kontrollerer aktive gæster og bekræfter en ny Linux-opstart i **Opgaver**.
+
 ## 0.1.0-dev.103
 
 - Lageradministratorer kan aktivere **Automatisk balancering** pr. OpenZFS-lagerpolitik. BBHyper køsætter flytning af en stoppet VM, når kildepuljen kommer under den tildelte revisions pladskrav. Opgaven vises i **Opgaver** og sættes på pause, hvis de andre puljer mangler kompatibel kapacitet.

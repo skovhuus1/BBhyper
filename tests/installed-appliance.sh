@@ -47,6 +47,33 @@ for ((waited=0; waited<60; waited++)); do
 done
 grep -q '"status":"ready"' "$temp/ready"
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
+restart_probe=/var/lib/bbhyper/bbh-ci-host-restart
+if [[ -f $restart_probe/operation ]]; then
+    boot=$(< /proc/sys/kernel/random/boot_id)
+    test "$boot" != "$(< "$restart_probe/previous-boot")"
+    operation=$(< "$restart_probe/operation")
+    host=$(< "$restart_probe/host")
+    for ((waited=0; waited<80; waited++)); do
+        if request -b "$restart_probe/session" "$origin/api/v1/jobs/$operation" > "$temp/restarted-job" &&
+            grep -Fq '"status":"completed"' "$temp/restarted-job"; then
+            break
+        fi
+        sleep 1
+    done
+    grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-job"
+    test ! -e /run/bbh-update-reboot
+    csrf=$(request -b "$restart_probe/session" "$origin/api/v1/session" |
+        sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
+    request -b "$restart_probe/session" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "@$restart_probe/request" "$origin/api/v1/hosts/$host/restart" > "$temp/restarted-replay"
+    grep -Fq '"status":"completed"' "$temp/restarted-replay"
+    grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-replay"
+    test ! -e /run/bbh-update-reboot
+    rm -f -- "$restart_probe/session" "$restart_probe/request" "$restart_probe/operation" "$restart_probe/previous-boot" "$restart_probe/host"
+    rmdir -- "$restart_probe"
+    printf '\nBBHYPER_HOST_RESTART_RECONCILED\nBBHYPER_INSTALLED_SMOKE_OK\n'
+    exit 0
+fi
 gui_ready() {
     local invocation
     invocation=$(systemctl show --property=InvocationID --value bbh-local-console.service)
@@ -1102,4 +1129,38 @@ fi
 if ((graphical_failure != 0)); then
     exit 1
 fi
-printf '\nBBHYPER_INSTALLED_SMOKE_OK\n'
+
+restart_request() {
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' "$@"
+}
+boot=$(< /proc/sys/kernel/random/boot_id)
+request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/pre-restart-inventory"
+grep -Fq "\"hostRestartBootId\":\"$boot\"" "$temp/pre-restart-inventory"
+systemctl stop 'bbhyper-vm@*.service' 'bbhyper-container@*.service'
+systemd-run --quiet --collect --unit=bbh-ci-restart-blocker --property=Type=exec --property=RuntimeMaxSec=90s \
+    /usr/bin/qemu-system-x86_64 -S -display none -nic none -machine accel=tcg -m 32
+blocked_restart=$(< /proc/sys/kernel/random/uuid)
+restart_url="$origin/api/v1/hosts/$host/restart"
+printf '{"operationId":"%s","bootId":"%s","confirmed":true}' "$blocked_restart" "$boot" > "$temp/blocked-restart"
+restart_request --data-binary "@$temp/blocked-restart" "$restart_url" > "$temp/accepted-blocked-restart"
+for ((waited=0; waited<40; waited++)); do
+    request -b "$cookiejar" "$origin/api/v1/jobs/$blocked_restart" > "$temp/blocked-restart-job"
+    if grep -Fq '"status":"failed"' "$temp/blocked-restart-job"; then break; fi
+    sleep 1
+done
+grep -Fq '"errorCode":"host_restart_workloads_active"' "$temp/blocked-restart-job"
+test "$(< /proc/sys/kernel/random/boot_id)" = "$boot"
+test ! -e /run/bbh-update-reboot
+systemctl stop bbh-ci-restart-blocker.service
+echo BBHYPER_HOST_RESTART_GUEST_GUARD_OK
+
+install -d -m 0700 "$restart_probe"
+install -m 0600 "$cookiejar" "$restart_probe/session"
+operation=$(< /proc/sys/kernel/random/uuid)
+printf '%s\n' "$boot" > "$restart_probe/previous-boot"
+printf '%s\n' "$host" > "$restart_probe/host"
+printf '%s\n' "$operation" > "$restart_probe/operation"
+printf '{"operationId":"%s","bootId":"%s","confirmed":true}' "$operation" "$boot" > "$restart_probe/request"
+restart_request --data-binary "@$restart_probe/request" "$restart_url" > "$temp/accepted-restart"
+grep -Fq "\"id\":\"$operation\"" "$temp/accepted-restart"
+echo BBHYPER_HOST_RESTART_QUEUED

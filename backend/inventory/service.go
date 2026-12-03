@@ -243,6 +243,11 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 			return err
 		}
 	}
+	if receipt := snapshot.HostRestart; receipt != nil {
+		if err := jobs.ReconcileObservedHostRestart(ctx, tx, id, *receipt); err != nil {
+			return err
+		}
+	}
 	if receipt := snapshot.UpdateInstall; receipt != nil {
 		if _, err := tx.Exec(ctx, `INSERT INTO host_update_installations
 			(host_id,plan_id,manifest_id,channel,previous_version,version,kernel,observed_at)

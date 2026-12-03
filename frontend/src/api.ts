@@ -108,6 +108,7 @@ export interface Host {
   hostname: string;
   kernel: string;
   capabilities: {
+    hostRestartBootId?: string;
     multipath?: MultipathInventory;
     kvmDevice: boolean;
     vmCreate?: boolean;
@@ -320,6 +321,13 @@ interface JobBase {
   errorCode?: string;
   attempts: number;
   createdAt: string;
+}
+
+export interface HostRestartJob extends JobBase {
+  kind: "host.restart";
+  request: { operationId: string; bootId: string };
+  phase?: "host_restart_waiting";
+  result?: { state: "completed" | "failed"; newBootId?: string; code?: string };
 }
 
 export interface ISODeleteJob extends JobBase {
@@ -874,7 +882,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

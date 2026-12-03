@@ -1616,6 +1616,7 @@ Samlet opgavehistorik og realtime-status.
 - Verifikationsbevis — CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.
 - Verifikationsbevis — CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.
 - Verifikationsbevis — PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen.
+- Verifikationsbevis — TestHostRestartQueue i PGlite afviste forældet boot-id og adgang fra en fremmed organisation, og afsluttede den ventende opgave med agentens kvittering for en ny opstart. Debian 13-prøven afviste bekræftelse på samme boot og respekterede en offline-opdateringsreservation.
 
 **Acceptkriterier**
 

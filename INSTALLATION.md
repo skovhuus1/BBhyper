@@ -184,6 +184,8 @@ En lokal administrator kan godkende den klargjorte plan til næste planlagte gen
 
 Start værten efter en godkendt offline-opdatering. Når management får en inventarkvittering over mTLS fra den opdaterede agent, viser **Opdateringer → Bekræftede nodeopdateringer** tidligere og ny version, kanal, kørende kernel og tidspunktet for første kontakt med den nye version. **Se godkendt plan** åbner den tilsvarende opgave, hvis planen blev klargjort fra panelet og stadig er i opgavevisningen.
 
+Den installerede BBHyper-menu i GRUB læser versionsfilen fra værtsdisken. Med den opdaterede opdateringsmotor genbygges menuen mellem installationen af den signerede pakke og genstarten tilbage til normal drift. Ved opgradering fra en ældre motor opdateres menuen under normal Linux-opstart, hvorefter den vises ved næste genstart.
+
 Både installationsværktøjet og agenten i den nye pakke skal understøtte kvitteringen. Kørsel af `install-node` og gendannelse af afbrudte skrivninger er beskrevet i vejledningen til offlineinstallation. [Installér en godkendt opdatering på en nedlukket node](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
 
 ## Se værtens fysiske diske

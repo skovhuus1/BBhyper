@@ -123,7 +123,7 @@ PYTHON
 }
 first_f2_sent=false
 second_f2_sent=false
-for ((waited=0; waited<440; waited+=2)); do
+for ((waited=0; waited<510; waited+=2)); do
     if [[ $first_f2_sent == false ]] && grep -Fq 'BBHYPER_LOCAL_GUI_F2_FIRST' "$work/installed.log" 2>/dev/null; then
         send_console_f2
         first_f2_sent=true
@@ -143,6 +143,7 @@ for ((waited=0; waited<440; waited+=2)); do
         grep -F 'BBHYPER_HOST_RESTART_GUEST_GUARD_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log"
         grep -F 'BBHYPER_BOOT_UPDATE_WITHOUT_DBUS_OK' "$work/installed.log"
+        grep -F 'BBHYPER_BOOT_MENU_UPDATED_BEFORE_RESTART' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_LANGUAGE_OK' "$work/installed.log"

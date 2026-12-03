@@ -47,6 +47,20 @@ for ((waited=0; waited<60; waited++)); do
     sleep 1
 done
 grep -q '"status":"ready"' "$temp/ready"
+menu_probe=/var/lib/bbhyper/bbh-ci-boot-menu
+if [[ -f $menu_probe/version ]]; then
+    expected=$(< "$menu_probe/version")
+    test "$(< /etc/bbhyper/version)" = "BBHyper $expected"
+    test "$(< "$menu_probe/before-restart")" = "$expected"
+    test ! -L /system-update
+    /usr/lib/bbhyper/bbhyper-release scheduled-node | python3 -c \
+        'import json,sys; update=json.load(sys.stdin); assert update["state"] == "installed" and update["planId"] == sys.argv[1] and update["version"] == sys.argv[2]' \
+        "$(< "$menu_probe/plan")" "$expected"
+    rm -f -- /etc/bbhyper/update-keys/bbh-ci-boot-test.pem \
+        /etc/systemd/system/bbh-system-update.service.d/99-bbh-ci-verify-menu.conf
+    printf '\nBBHYPER_BOOT_MENU_UPDATED_BEFORE_RESTART\nBBHYPER_INSTALLED_SMOKE_OK\n'
+    exit 0
+fi
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
 restart_probe=/var/lib/bbhyper/bbh-ci-host-restart
 if [[ -f $restart_probe/operation ]]; then
@@ -70,9 +84,11 @@ if [[ -f $restart_probe/operation ]]; then
     grep -Fq '"status":"completed"' "$temp/restarted-replay"
     grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-replay"
     test ! -e /run/bbh-update-reboot
+    /usr/lib/bbhyper/bbh-ci-boot-update "$origin" "$restart_probe/session" "$csrf" "$host" apply
     rm -f -- "$restart_probe/session" "$restart_probe/request" "$restart_probe/operation" "$restart_probe/previous-boot" "$restart_probe/host"
     rmdir -- "$restart_probe"
-    printf '\nBBHYPER_HOST_RESTART_RECONCILED\nBBHYPER_INSTALLED_SMOKE_OK\n'
+    printf '\nBBHYPER_HOST_RESTART_RECONCILED\n'
+    systemctl reboot
     exit 0
 fi
 theme=/usr/share/bbhyper/boot/host-menu.txt

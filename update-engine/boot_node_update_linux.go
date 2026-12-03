@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -194,10 +195,30 @@ func ApplyBootNodeUpdate(ctx context.Context) error {
 		if marker, err := pendingOfflinePlan(system); err != nil || marker != "" {
 			request.State = "recovery_required"
 		}
+	} else {
+		// Run the helper from the installed, verified release. Start it before
+		// systemd clears the offline reservation and reboots into GRUB.
+		refresh, cancel := context.WithTimeout(ctx, 60*time.Second)
+		cmd := exec.CommandContext(refresh, "/usr/lib/bbhyper/bbhyper-release", "refresh-host-boot-menu")
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			slog.Warn("host boot menu refresh will be retried on normal startup", "error", err)
+		}
+		cancel()
 	}
 	// system-update-cleanup.service runs after this unit. It clears the trigger
 	// and reboots once the result has been recorded, even if installation fails.
 	return errors.Join(applyErr, saveBootUpdate(system, *request))
+}
+
+// RefreshHostBootMenu only updates the installed GRUB presentation.
+func RefreshHostBootMenu(ctx context.Context) error {
+	if os.Geteuid() != 0 {
+		return errors.New("refreshing the host boot menu requires root")
+	}
+	cmd := exec.CommandContext(ctx, "/usr/lib/bbhyper/bbhyper-init", "--refresh-host-boot-menu")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
 }
 
 func requireSystemUpdateBoot(ctx context.Context, scheduledBoot string) error {

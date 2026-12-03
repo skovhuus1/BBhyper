@@ -100,3 +100,5 @@ jobs:
           sudo install -m 0644 "${units[@]}" /etc/systemd/system/
           sudo systemctl daemon-reload
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeZFSVMColdCopies$' -test.timeout 4m
+          go test -c -o "$RUNNER_TEMP/agent-zfs-policy.test" ./backend/agent
+          sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m

@@ -443,14 +443,17 @@ Dynamisk fysisk allokering.
 
 Krav til redundans, ydelse og placering pr. VM.
 
-- Implementering — In development
-- Test — Navngivne OpenZFS-politikker dækker oprettelse, tilknytning til eksisterende VM’er og diskudvidelse. PostgreSQL- og OpenZFS-prøverne dækker placering, kapacitet, redundans og genoptagelse.
+- Implementering — Implemented
+- Test — Verificeret med navngivne OpenZFS-politikker ved oprettelse, tilknytning til eksisterende VM’er og diskudvidelse.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Storage med kendt redundans, ydelse og placeringsstatus
 - Rolle — Storage Administrator
+- Verificerede versioner — 0.1.0-dev.100
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/26)
 - Verifikationsbevis — Chrome-prøven med et isoleret API placerede to VM-opgaver på forskellige puljer og dokumenterede afvisning, når 4 GiB af puljen skulle forblive ledig.
-- Verifikationsbevis — Native OpenZFS-prøven afviste for høje redundans- og kapacitetskrav og oprettede et volumen, da spejlet opfyldte politikken.
+- Verifikationsbevis — Chrome-prøven på en eksisterende VM deaktiverede et krav om tre diskfejl på et tovejs spejl, gemte revision 3 og fjernede derefter tilknytningen.
+- Verifikationsbevis — PostgreSQL 17 på buildbærbaren afviste en uforenelig politik på en eksisterende VM og bevarede puljen og politikrevisionen ved genafsendelse efter arkivering.
+- Verifikationsbevis — CI 47047368864 afviste onlineudvidelse, når den ville bruge den krævede reserve. En mindre udvidelse bevarede diskens data gennem backup, gendannelse og OVA-import.
 
 **Acceptkriterier**
 

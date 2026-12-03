@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -20,7 +21,8 @@ var ErrVMVolumeCopyVerification = errors.New("the OpenZFS volume copy differs fr
 
 // CopyVMVolume copies an offline VM system disk and its snapshots to an empty
 // destination. The source remains available until the caller switches the VM
-// definition. The caller holds the VM definition and exclusive disk locks.
+// definition. The caller holds the source disk lock and guards cutover with
+// the VM definition lock.
 func CopyVMVolume(ctx context.Context, vmID, operation string, source VMVolumeRef, destination string,
 	size uint64, requirements VMStorageRequirements,
 ) (VMVolume, error) {
@@ -68,8 +70,8 @@ func CopyVMVolume(ctx context.Context, vmID, operation string, source VMVolumeRe
 		}
 		failed := copyZFSStream(ctx, from.tool, from.copySnapshot(operation), to.name, vmID, operation)
 		replica, err = to.read(ctx, "")
-		if failed != nil || err != nil {
-			return VMVolume{}, ErrZFSUnconfirmed
+		if transferErr := errors.Join(failed, err); transferErr != nil {
+			return VMVolume{}, fmt.Errorf("%w: %v", ErrZFSUnconfirmed, transferErr)
 		}
 	case err != nil:
 		return VMVolume{}, err
@@ -203,6 +205,8 @@ func copyZFSStream(ctx context.Context, tool, snapshot, target, vmID, operation 
 	receive := exec.CommandContext(ctx, tool, "receive", "-u",
 		"-o", "volmode=dev", "-o", vmVolumeOwner+"="+vmID, "-o", vmVolumeCopyOwner+"="+operation, target)
 	receive.Stdin = reader
+	var sendLog, receiveLog bytes.Buffer
+	send.Stderr, receive.Stderr = &sendLog, &receiveLog
 	if err := receive.Start(); err != nil {
 		return err
 	}
@@ -212,7 +216,10 @@ func copyZFSStream(ctx context.Context, tool, snapshot, target, vmID, operation 
 	if sendErr == nil {
 		sendErr = send.Wait()
 	}
-	return errors.Join(sendErr, receive.Wait())
+	if err := errors.Join(sendErr, receive.Wait()); err != nil {
+		return fmt.Errorf("%w: send %s; receive %s", err, strings.TrimSpace(sendLog.String()), strings.TrimSpace(receiveLog.String()))
+	}
+	return nil
 }
 
 func verifyVMVolumeCopy(ctx context.Context, id string, source, destination VMVolumeRef, size uint64) error {

@@ -46,6 +46,9 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		return run("zpool", "get", "-Hp", "-o", "value", "guid", name)
 	}
 	sourceGUID, targetGUID := newPool(sourceName), newPool(targetName)
+	if placement := observeZFSVMPlacement(ctx, []string{targetName})[targetName]; placement == nil || placement.VdevFailures != 1 {
+		t.Fatalf("destination mirror was not recognized: %+v\n%s", placement, run("zpool", "status", "-LPp", targetName))
+	}
 	const vm = "dd72d548-a130-4016-a951-3ccd8e3f6ad3"
 	const operation = "7e50c38f-3ef0-400e-8e37-75b4f58841f3"
 	const other = "20c9c91d-9662-494a-a284-b639649823e7"

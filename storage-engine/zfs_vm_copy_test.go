@@ -103,6 +103,10 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		t.Fatalf("a different operation reused an occupied destination: %v", err)
 	}
 	writeSource("changed source   ")
+	if staged, err := StageVMVolumeHistory(ctx, vm, operation, source.Ref, targetGUID, size, rules); err != nil ||
+		staged.Ref != target.Ref || staged.CheckpointGUID != target.CheckpointGUID {
+		t.Fatalf("checkpoint staging did not preserve the replica while the source head changed: %+v, %v", staged, err)
+	}
 	if _, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, rules); !errors.Is(err, ErrVMVolumeCopyVerification) {
 		t.Fatalf("copy was accepted after the source changed: %v", err)
 	}

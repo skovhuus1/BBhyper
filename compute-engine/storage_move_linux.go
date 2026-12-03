@@ -69,15 +69,26 @@ func MoveStoppedVMStorage(ctx context.Context, definitions, id string, input Sto
 		if err := storage.CheckVMVolumeStoragePolicy(ctx, id, replica.Ref, current.SystemDiskBytes(), input.Requirements.VMStorageConstraints); err != nil {
 			return err
 		}
-		after = current
-		after.StorageMove = StorageMoveReceipt{
+		receipt := StorageMoveReceipt{
 			OperationID: input.OperationID, PreviousRevision: input.Revision,
 			Source: current.ZFSVolume, Destination: replica.Ref, CheckpointGUID: replica.CheckpointGUID,
 		}
-		after.ZFSVolume = replica.Ref
-		return CommitEdit(definitions, after)
+		after, err = commitStorageMove(definitions, current, receipt)
+		return err
 	})
 	return after, err
+}
+
+// The caller holds the exclusive definition lock and has verified the target
+// volume. Keep the durable update identical for a stopped and a paused VM.
+func commitStorageMove(definitions string, current Definition, receipt StorageMoveReceipt) (Definition, error) {
+	if !receipt.valid(receipt.Destination) || !receipt.Destination.Valid() || receipt.SourceReleased ||
+		current.ZFSVolume != receipt.Source || current.Revision() != receipt.PreviousRevision {
+		return Definition{}, ErrStorageMoveConflict
+	}
+	current.StorageMove = receipt
+	current.ZFSVolume = receipt.Destination
+	return current, CommitEdit(definitions, current)
 }
 
 func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Definition, input StorageMoveInput) error {

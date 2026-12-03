@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"virtualization-platform/storage-engine"
 )
 
 func TestNativeDiskMirror(t *testing.T) {
@@ -78,8 +81,8 @@ func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) 
 	cmd, err := startQEMU(ctx, []string{
 		"-machine", "q35", "-accel", "tcg", "-m", "96", "-nodefaults", "-display", "none", "-monitor", "none", "-S",
 		"-serial", "unix:" + serial + ",server=on,wait=off", "-qmp", "unix:" + socket + ",server=on,wait=off",
-		"-add-fd", "fd=3,set=3,opaque=source", "-blockdev", sourceBlock,
-		"-device", "ide-hd,bus=ide.0,drive=disk0,id=bootdisk,bootindex=1",
+		"-add-fd", "fd=3,set=3,opaque=51", "-blockdev", sourceBlock,
+		"-device", "ide-hd,bus=ide.0,drive=disk0,id=" + systemDiskDevice + ",bootindex=1",
 	}, source)
 	if err != nil {
 		t.Fatal(err)
@@ -117,16 +120,12 @@ func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) 
 		}
 		recv(value)
 	}
-	const jobID = "live-disk-test"
-	type mirrorJob struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
-		Error  string `json:"error"`
-	}
-	waitForJob := func(status string) mirrorJob {
+	const operation = "7e50c38f-3ef0-400e-8e37-75b4f58841f3"
+	jobID := mirrorJobID(operation)
+	waitForJob := func(status string) diskMirrorJob {
 		t.Helper()
 		for {
-			var jobs []mirrorJob
+			var jobs []diskMirrorJob
 			call("query-jobs", nil, &jobs)
 			if len(jobs) != 1 || jobs[0].ID != jobID {
 				t.Fatalf("unexpected block jobs %+v", jobs)
@@ -153,7 +152,7 @@ func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) 
 	recv('B')
 	write(1)
 	if err := withMonitor(ctx, socket, func(m *qmp) error {
-		return m.addFileToFDSet(target, 4, "destination")
+		return m.addFileToFDSet(target, 4, "52")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -178,12 +177,61 @@ func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) 
 	verifyNode(systemDiskNode)
 	jobArgs := map[string]string{"id": jobID}
 	if cutover {
+		mirror := systemDiskMirror{
+			Job:    operation,
+			Source: mirrorDisk{Node: systemDiskNode, Set: 3, Volume: "51"},
+			Target: mirrorDisk{Node: "move-dst", Set: 4, Volume: "52"},
+		}
+		definitions := filepath.Join(dir, "definitions")
+		before := Definition{
+			Version: ZFSVolumeVersion, ID: NewID(), Name: "Live disk mirror fixture", VCPUs: 1, MemoryMiB: 96, DiskGiB: 1,
+			ZFSVolume: storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "51"},
+		}
+		if err := Save(definitions, before); err != nil {
+			t.Fatal(err)
+		}
+		receipt := StorageMoveReceipt{
+			OperationID: operation, PreviousRevision: before.Revision(), CheckpointGUID: "80",
+			Source: before.ZFSVolume, Destination: storage.VMVolumeRef{PoolGUID: "2", VolumeGUID: "52"},
+		}
+		if err := mirror.pivotPaused(ctx, socket); !errors.Is(err, errDiskMirrorUnconfirmed) {
+			t.Fatalf("the running guest allowed pivot: %v", err)
+		}
 		call("stop", nil, nil)
-		call("job-complete", jobArgs, nil)
-		if job := waitForJob("concluded"); job.Error != "" {
-			t.Fatalf("mirror failed: %s", job.Error)
+		stale := receipt
+		stale.PreviousRevision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		if _, err := mirror.commitPausedSwitch(ctx, socket, definitions, before.ID, stale); !errors.Is(err, ErrStorageMoveConflict) {
+			t.Fatalf("a stale VM revision allowed pivot: %v", err)
+		}
+		wrongTarget := mirror
+		wrongTarget.Target.Volume = "unrelated-volume"
+		if err := wrongTarget.pivotPaused(ctx, socket); !errors.Is(err, errDiskMirrorUnconfirmed) {
+			t.Fatalf("the wrong target volume allowed pivot: %v", err)
+		}
+		verifyNode(systemDiskNode)
+		if err := mirror.pivotPaused(ctx, socket); err != nil {
+			t.Fatal(err)
+		}
+		// Reconnect before any persistent assignment, as the worker would after
+		// losing the acknowledgement or exiting immediately after pivot.
+		if saved, err := Load(definitions, before.ID); err != nil || saved.Revision() != before.Revision() {
+			t.Fatalf("pivot changed the disk assignment before commit: %+v, %v", saved, err)
+		}
+		for range 2 {
+			committed, err := mirror.commitPausedSwitch(ctx, socket, definitions, before.ID, receipt)
+			if err != nil || committed.ZFSVolume != receipt.Destination || committed.StorageMove != receipt {
+				t.Fatalf("completed pivot could not be durably acknowledged: %+v, %v", committed, err)
+			}
+		}
+		if saved, err := Load(definitions, before.ID); err != nil || saved.ZFSVolume != receipt.Destination || saved.StorageMove != receipt {
+			t.Fatalf("disk assignment was not persisted: %+v, %v", saved, err)
 		}
 		verifyNode("move-dst")
+		var paused Status
+		call("query-status", nil, &paused)
+		if paused.State != "paused" || paused.Running {
+			t.Fatalf("QEMU continued before the disk assignment was durable: %+v", paused)
+		}
 		call("cont", nil, nil)
 	} else {
 		call("job-cancel", jobArgs, nil)

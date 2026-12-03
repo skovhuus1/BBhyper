@@ -44,6 +44,26 @@ type qmpRequest struct {
 	ID        int    `json:"id"`
 }
 
+type qmpFD struct {
+	Opaque string `json:"opaque"`
+}
+
+func (m *qmp) fdSet(id int) ([]qmpFD, bool, error) {
+	var sets []struct {
+		ID  int     `json:"fdset-id"`
+		FDs []qmpFD `json:"fds"`
+	}
+	if err := m.call("query-fdsets", &sets); err != nil {
+		return nil, false, err
+	}
+	for _, set := range sets {
+		if set.ID == id {
+			return set.FDs, true, nil
+		}
+	}
+	return nil, false, nil
+}
+
 func State(ctx context.Context, socket string) (Status, error) {
 	return readState(ctx, socket, false)
 }

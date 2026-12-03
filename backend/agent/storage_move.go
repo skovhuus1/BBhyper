@@ -22,6 +22,8 @@ func (l Linux) MoveVMStorage(ctx context.Context, id string, input compute.Stora
 		err = VMError{Code: "vm_storage_move_unavailable"}
 	case errors.Is(err, compute.ErrStorageMoveConflict):
 		err = VMError{Code: "vm_storage_move_conflict"}
+	case errors.Is(err, compute.ErrLiveStorageMoveCommitted):
+		err = VMError{Code: "vm_storage_live_cancel_committed"}
 	}
 	return result, err
 }

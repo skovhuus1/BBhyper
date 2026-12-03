@@ -168,6 +168,23 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		if current, err := ReadVMVolume(ctx, vm, original.Ref); err != nil || current.ReadOnly {
 			t.Fatalf("a refused retirement changed the source: %+v, %v", current, err)
 		}
+		if err := DiscardStagedVMVolume(ctx, vm, other, original.Ref, targetGUID, copied.Ref.VolumeGUID); !errors.Is(err, ErrVMVolumeChanged) {
+			t.Fatalf("normal cancellation was allowed after sealing: %v", err)
+		}
+		if err := DiscardStoppedLiveMove(ctx, vm, other, original.Ref, copied.Ref, "1"); !errors.Is(err, ErrVMVolumeChanged) {
+			t.Fatalf("stopped guest cleanup accepted a different seal: %v", err)
+		}
+		for range 2 {
+			if err := DiscardStoppedLiveMove(ctx, vm, other, original.Ref, copied.Ref, seal); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := ReadVMVolume(ctx, vm, copied.Ref); !errors.Is(err, ErrVMVolumeNotFound) {
+			t.Fatalf("the staged replica still exists after rollback: %v", err)
+		}
+		if current, err := ReadVMVolume(ctx, vm, original.Ref); err != nil || current.ReadOnly {
+			t.Fatalf("stopped guest cleanup changed the source: %+v, %v", current, err)
+		}
 	})
 
 	t.Run("discard-staged-copy", func(t *testing.T) {

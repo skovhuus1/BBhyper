@@ -248,7 +248,10 @@ func (target vmVolumeTarget) verifyUnchangedSince(ctx context.Context, tag strin
 }
 
 func (target vmVolumeTarget) releaseMoveCheckpoint(ctx context.Context, operation, expectedGUID string) error {
-	tag := copySnapshotTag(operation)
+	return target.releaseOwnedSnapshot(ctx, copySnapshotTag(operation), expectedGUID)
+}
+
+func (target vmVolumeTarget) releaseOwnedSnapshot(ctx context.Context, tag, expectedGUID string) error {
 	snapshots, err := target.copySnapshotGUIDs(ctx)
 	if err != nil {
 		return err
@@ -259,7 +262,7 @@ func (target vmVolumeTarget) releaseMoveCheckpoint(ctx context.Context, operatio
 	if snapshots[tag] != expectedGUID {
 		return ErrVMVolumeChanged
 	}
-	_, destroyErr := runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.copySnapshot(operation))
+	_, destroyErr := runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.name+"@"+tag)
 	if current, err := target.copySnapshotGUIDs(ctx); err != nil || current[tag] != "" {
 		return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, destroyErr)
 	}

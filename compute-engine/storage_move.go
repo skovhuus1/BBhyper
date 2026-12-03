@@ -8,13 +8,14 @@ import (
 )
 
 var (
-	ErrStorageMoveActive       = errors.New("stop the VM before moving its system disk")
-	ErrStorageMoveConflict     = errors.New("the VM or storage move changed")
-	ErrStorageMoveUnsupported  = errors.New("the VM does not have a managed OpenZFS volume")
-	ErrStorageMoveUnavailable  = errors.New("the VM storage move service is unavailable")
-	ErrVMStorageMoveInProgress = errors.New("a live system disk move is in progress")
-	ErrLiveStorageMoveStopped  = errors.New("the VM stopped before the live system disk move completed")
-	ErrLiveStorageMoveInactive = errors.New("start the VM before requesting a live system disk move")
+	ErrStorageMoveActive        = errors.New("stop the VM before moving its system disk")
+	ErrStorageMoveConflict      = errors.New("the VM or storage move changed")
+	ErrStorageMoveUnsupported   = errors.New("the VM does not have a managed OpenZFS volume")
+	ErrStorageMoveUnavailable   = errors.New("the VM storage move service is unavailable")
+	ErrVMStorageMoveInProgress  = errors.New("a live system disk move is in progress")
+	ErrLiveStorageMoveStopped   = errors.New("the VM stopped before the live system disk move completed")
+	ErrLiveStorageMoveInactive  = errors.New("start the VM before requesting a live system disk move")
+	ErrLiveStorageMoveCommitted = errors.New("the live system disk move reached cutover")
 )
 
 type StorageMoveInput struct {
@@ -33,11 +34,12 @@ type StorageMoveSpec struct {
 	VMID       string `json:"vmId"`
 	Generation uint32 `json:"generation,omitempty"`
 	Live       bool   `json:"live,omitempty"`
+	Cancel     bool   `json:"cancel,omitempty"`
 	StorageMoveInput
 }
 
 func (input StorageMoveSpec) Valid(operation string) bool {
-	return input.OperationID == operation && input.StorageMoveInput.Valid(input.VMID)
+	return input.OperationID == operation && input.StorageMoveInput.Valid(input.VMID) && (!input.Cancel || input.Live)
 }
 
 func (input StorageMoveSpec) sameMove(other StorageMoveSpec) bool {
@@ -57,6 +59,8 @@ func (status StorageMoveStatus) Valid(spec StorageMoveSpec) bool {
 	switch status.State {
 	case "pending":
 		return empty && status.ErrorCode == ""
+	case "canceled":
+		return spec.Live && empty && status.ErrorCode == ""
 	case "completed":
 		return status.ErrorCode == "" && status.matchesMove(spec) && status.Move.SourceReleased
 	case "paused":

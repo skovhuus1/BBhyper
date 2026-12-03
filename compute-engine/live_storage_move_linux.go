@@ -72,10 +72,10 @@ func clearLiveStorageMove(definitions, id string) error {
 	return SyncDefinitions(definitions)
 }
 
-// MoveLiveVMStorage keeps the source attached until QEMU confirms a paused
+// moveLiveVMStorage keeps the source attached until QEMU confirms a paused
 // pivot. A durable journal fences native startup until the new disk assignment
 // and the QEMU attachment agree. This runs under the host storage-job lock.
-func MoveLiveVMStorage(ctx context.Context, definitions, id string, input StorageMoveInput) (Definition, error) {
+func moveLiveVMStorage(ctx context.Context, definitions, id string, input StorageMoveInput, markSwitching func(liveStorageMove) error) (Definition, error) {
 	if !input.Valid(id) {
 		return Definition{}, ErrStorageMoveConflict
 	}
@@ -86,13 +86,13 @@ func MoveLiveVMStorage(ctx context.Context, definitions, id string, input Storag
 	if move == (liveStorageMove{}) {
 		return before, nil
 	}
-	if !move.Switching {
+	if before.StorageMove.OperationID != input.OperationID {
 		state, err := PowerState(ctx, id)
 		if err != nil {
 			return Definition{}, err
 		}
 		if state == "stopped" || state == "failed" {
-			if err := discardUncommittedLiveMove(ctx, definitions, before, input, move); err != nil {
+			if err := discardUncommittedLiveMove(ctx, definitions, before, input, move, true); err != nil {
 				return Definition{}, err
 			}
 			return Definition{}, ErrLiveStorageMoveStopped
@@ -100,7 +100,7 @@ func MoveLiveVMStorage(ctx context.Context, definitions, id string, input Storag
 	}
 	socket := SocketPath(id)
 	if !move.Switching {
-		move, err = mirrorLiveStorage(ctx, socket, definitions, before, input, move)
+		move, err = mirrorLiveStorage(ctx, socket, definitions, before, input, move, markSwitching)
 		if err != nil {
 			return Definition{}, err
 		}
@@ -146,21 +146,28 @@ func prepareLiveStorageMove(ctx context.Context, definitions, id string, input S
 	return current, move, err
 }
 
-func discardUncommittedLiveMove(ctx context.Context, definitions string, before Definition, input StorageMoveInput, move liveStorageMove) error {
-	if move.Switching || before.ZFSVolume != move.Receipt.Source {
+func discardUncommittedLiveMove(ctx context.Context, definitions string, before Definition, input StorageMoveInput, move liveStorageMove, stopped bool) error {
+	if (move.Switching && !stopped) || before.ZFSVolume != move.Receipt.Source {
 		return ErrStorageMoveConflict
 	}
 	if err := verifyStorageMoveDefinition(definitions, before, input); err != nil {
 		return err
 	}
-	if err := storage.DiscardStagedVMVolume(ctx, before.ID, input.OperationID, before.ZFSVolume,
-		input.DestinationPoolGUID, move.Receipt.Destination.VolumeGUID); err != nil {
+	var err error
+	if move.Switching {
+		err = storage.DiscardStoppedLiveMove(ctx, before.ID, input.OperationID, before.ZFSVolume, move.Receipt.Destination, move.Receipt.SourceSealGUID)
+	} else {
+		err = storage.DiscardStagedVMVolume(ctx, before.ID, input.OperationID, before.ZFSVolume, input.DestinationPoolGUID, move.Receipt.Destination.VolumeGUID)
+	}
+	if err != nil {
 		return err
 	}
 	return clearLiveStorageMove(definitions, before.ID)
 }
 
-func mirrorLiveStorage(ctx context.Context, socket, definitions string, before Definition, input StorageMoveInput, move liveStorageMove) (liveStorageMove, error) {
+func mirrorLiveStorage(ctx context.Context, socket, definitions string, before Definition, input StorageMoveInput, move liveStorageMove,
+	markSwitching func(liveStorageMove) error,
+) (liveStorageMove, error) {
 	if err := verifyStorageMoveDefinition(definitions, before, input); err != nil {
 		return move, err
 	}
@@ -204,7 +211,7 @@ func mirrorLiveStorage(ctx context.Context, socket, definitions string, before D
 		return move, err
 	}
 	move.Switching = true
-	return move, writeLiveStorageMove(definitions, before.ID, move)
+	return move, markSwitching(move)
 }
 
 func finishLiveStorageSwitch(ctx context.Context, socket, definitions, id string, input StorageMoveInput, move liveStorageMove) (Definition, error) {

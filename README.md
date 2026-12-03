@@ -90,6 +90,8 @@ Opdateringscentret viser værtens seneste observation og dens tidspunkt ved hver
 
 I **Opdateringer** kan en superadministrator se management- og agentversioner, vælge kanal, søge efter en signeret udgivelse og køsætte hentning. **Downloadhistorik** og **Opgaver** viser status og fejl. Ventende hentninger kan annulleres, og en tidligere hentning kan prøves igen med samme manifest. [Konfigurér og brug opdateringscentret](INSTALLATION.md#find-og-hent-opdateringer-fra-webpanelet)
 
+Brug **Tilbage til opgaver** fra en opgaves detaljer for at vende tilbage til listen. Med **Se opgave** fra Opdateringscentret giver **Tilbage til opdateringer** adgang til samme visning igen. Browserens Tilbage og Frem følger opgavens detaljer. På mobil åbner detaljerne øverst og fylder arbejdsområdet.
+
 Management kan sende en signeret pakke fra sin cache til en valgt node via mTLS. Noden genverificerer pakken og returnerer en kvittering til opgavehistorikken. [Distribuér pakken til en node](INSTALLATION.md#distribuér-pakken-til-en-node)
 
 Efter levering kan Opdateringscenteret forhåndsvise kompatibilitet og systemfilændringer på noden. En særskilt godkendelse gemmer pakken, kandidatfilerne og backup på noden. Hvis filerne har ændret sig, kræver noden en ny plan. [Forhåndsvis og klargør på noden](INSTALLATION.md#forhåndsvis-og-klargør-på-noden)

@@ -5,6 +5,7 @@
 | Kravregister | `python3 scripts/sync-feature-registry.py --check` | Specifikationens hash, krav 001–100 og genereret oversigt |
 | Go | `go test ./...` | Blandt andet TLS, agenttoken, VM-definitioner, sessioner og krypterede credentials |
 | Web | `npm run build` i `frontend` | TypeScript og versionsbuild |
+| Navigation fra opgavernes detaljer | Chrome ved 1370 og 390 px mod produktionsbuild, management-API og isoleret database | Afprøver tilbageknappen, browserens Tilbage og Frem, bevaret opdateringsvisning og flytning af tastaturfokus. På mobil afprøves den fulde detaljevisning og lukning mens detaljeanmodningen afventer. |
 | Kode og afhængigheder | GitHub Actions `go-quality` og `web-quality` | Go-formatering, modulintegritet, tests, statisk analyse og sårbarhedsscanning af Go- og npm-afhængigheder |
 | Management | `tests/deployment_smoke.py` efter Compose-opstart | HTTPS, adminopsætning, lokal værtsregistrering via mTLS, session, CSRF, adgangskontrol og persistens efter genstart. CI kontrollerer også deduplikering af VM-job, journal og en afvisning fra værten uden QEMU. |
 | Første administrator på ISO-værten | `tests/installed-appliance.sh` | Afprøver installationens brugernavn og otte tegn lange adgangskode i panelet og via SSH. Første login virker fra et routet privat net. Testen afviser forkert login og proxyheadere og kontrollerer, at første opsætning derefter er lukket. |

@@ -91,6 +91,19 @@ jobs:
   zfs-inventory:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: local-ci-fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U fixture"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,3 +137,9 @@ jobs:
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeZFSVMColdCopies$' -test.timeout 4m
           go test -c -o "$RUNNER_TEMP/agent-zfs-policy.test" ./backend/agent
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
+      - name: Afprøv automatisk balancering med native OpenZFS og PostgreSQL
+        env:
+          BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
+        run: |
+          go test -c -o "$RUNNER_TEMP/jobs-native.test" ./backend/jobs
+          sudo --preserve-env=BBHYPER_TEST_VM_POWER_DB env BBHYPER_TEST_ZFS_BALANCE=1 "$RUNNER_TEMP/jobs-native.test" -test.v -test.run '^TestNativeAutomaticStorageBalancing$' -test.timeout 3m

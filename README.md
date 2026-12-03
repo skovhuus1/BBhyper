@@ -32,6 +32,8 @@ På en stoppet VM med OpenZFS-systemdisk kan du tildele, skifte eller fjerne en 
 
 Med **Flyt systemdisk** kan lageradministratorer flytte en stoppet VM mellem OpenZFS-puljer på samme vært. Vælg en målpulje, eller lad BBHyper vælge en pulje efter lagerpolitik og plads. Værten kopierer og kontrollerer systemdisken og dens snapshots, før den skifter VM’ens aktive volumen og frigiver pladsen i kildepuljen. Hvis kilden stadig har beskyttede snapshots, bogmærker eller afhængige kloner, bevarer BBHyper den og viser en pause i opgaven. Den samme opgave kan genoptages, når spærringen er væk.
 
+Med **Automatisk balancering** i en lagerpolitik kan BBHyper selv køsætte den samme flytning for stoppede VM’er. Funktionen starter slået fra. Når kildepuljen er under den ledige plads, som VM’ens tildelte politikrevision kræver, vælger køen en anden pulje på samme vært. Valget skal opfylde revisionens redundans, medietype, puljeliste og plads efter flytningen. Hvis kapaciteten mangler, viser **Opgaver** pausen og kan genoptage samme flytning. Før arbejdet startes på værten, kontrollerer management det friske inventar og rettigheden hos den administrator, der aktiverede politikken.
+
 VM’er med en tildelt politik fra før den historiske revisionstabel kan kræve, at en administrator tildeler en eksisterende politikrevision igen før flytning. Så kan BBHyper slå de tilladte puljer op.
 
 Redundansen måles på de synlige OpenZFS-enheder i de holdbare vdevs. SSD-kravet bygger på Linux’ observation af ikke-roterende blokmedier. Ved oprettelse kontrollerer værten den faktiske resterende kapacitet, efter at OpenZFS har reserveret systemdisken. [Lagerpolitikkens acceptkriterier](FEATURE-REGISTRY.md#025--storage-policies)

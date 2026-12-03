@@ -170,26 +170,59 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	move := StorageMoveInput{OperationID: NewID(), Revision: vm.Revision(), DestinationPoolGUID: destinationGUID,
-		Requirements: storage.VMStorageRequirements{VMStorageConstraints: vm.StoragePolicy.Constraints, PoolGUIDs: []string{guid, destinationGUID}}}
+	move := StorageMoveSpec{VMID: id, StorageMoveInput: StorageMoveInput{
+		OperationID: NewID(), Revision: vm.Revision(), DestinationPoolGUID: destinationGUID,
+		Requirements: storage.VMStorageRequirements{VMStorageConstraints: vm.StoragePolicy.Constraints, PoolGUIDs: []string{guid, destinationGUID}},
+	}}
+	moveUnit := storageMoveJobUnit + move.OperationID + ".service"
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "stop", moveUnit).Run()
+		if err := os.RemoveAll(filepath.Join(storageMoveJobs, move.OperationID)); err != nil {
+			t.Errorf("remove private test job: %v", err)
+		}
+	})
+	awaitMove := func(spec StorageMoveSpec) StorageMoveStatus {
+		t.Helper()
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			status, err := DispatchVMStorageMove(ctx, spec.OperationID, spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status.State != "pending" {
+				return status
+			}
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				t.Fatalf("wait for host storage job: %v", ctx.Err())
+			}
+		}
+	}
 	run("zfs", "create", "-V", "1G", destination+"/capacity-test")
-	if _, err := MoveStoppedVMStorage(ctx, DefinitionsDir, id, move); !errors.Is(err, storage.ErrVMVolumeCapacity) {
-		t.Fatalf("disk move should wait when the destination is below the policy's space reserve: %v", err)
+	if paused := awaitMove(move); paused.State != "paused" || paused.ErrorCode != storage.VMStorageCapacity {
+		t.Fatalf("disk move should wait when the destination is below the policy's space reserve: %+v", paused)
 	}
 	if current, err := Load(DefinitionsDir, id); err != nil || current.Revision() != move.Revision || current.ZFSVolume != vol.Ref {
 		t.Fatalf("a refused move changed the VM or its disk: %+v, %v", current, err)
 	}
 	run("zfs", "destroy", destination+"/capacity-test")
-	moved, err := MoveStoppedVMStorage(ctx, DefinitionsDir, id, move)
-	if err != nil || moved.ZFSVolume.PoolGUID != destinationGUID || moved.StoragePolicy != vm.StoragePolicy ||
-		moved.StorageMove.OperationID != move.OperationID || moved.StorageMove.Source != vol.Ref {
+	if paused := awaitMove(move); paused.State != "paused" {
+		t.Fatalf("polling a paused move should wait for an explicit relaunch: %+v", paused)
+	}
+	move.Generation++
+	result := awaitMove(move)
+	moved, err := Load(DefinitionsDir, id)
+	if err != nil || result.State != "completed" || moved.ZFSVolume.PoolGUID != destinationGUID || moved.StoragePolicy != vm.StoragePolicy ||
+		moved.StorageMove != result.Move || moved.StorageMove.Source != vol.Ref {
 		t.Fatalf("VM was not cut over to the verified disk: %+v, %v", moved, err)
 	}
 	if _, err := storage.ReadVMVolume(ctx, id, vol.Ref); err != nil {
 		t.Fatalf("the source should be retained after cutover: %v", err)
 	}
-	if again, err := MoveStoppedVMStorage(ctx, DefinitionsDir, id, move); err != nil || again.Revision() != moved.Revision() {
-		t.Fatalf("retry changed the committed move: %+v, %v", again, err)
+	if again := awaitMove(move); again != result {
+		t.Fatalf("retry changed the committed move: %+v", again)
 	}
 	if err := Start(ctx, id); err != nil {
 		t.Log(run("journalctl", "--no-pager", "-u", unit, "-u", "bbhyper-vm-disk.socket", "-u", "bbhyper-vm-disk@*.service"))

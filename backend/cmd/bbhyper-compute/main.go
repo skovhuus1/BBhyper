@@ -96,6 +96,11 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a valid VM export identifier")
 		}
 		return compute.RunVMExportJob(ctx, args[1])
+	case "vm-storage-move-job":
+		if len(args) != 2 || !compute.ValidID(args[1]) {
+			return errors.New("provide a valid VM storage move identifier")
+		}
+		return compute.RunVMStorageMoveJob(ctx, args[1])
 	case "vm-import-job":
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("provide a valid VM import identifier")

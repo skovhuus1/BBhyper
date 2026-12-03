@@ -48,6 +48,7 @@ type NativeOperations struct {
 	ImportVM              func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM              func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
 	OpenVMExport          func(string) (*os.File, compute.VMExportArtifact, error)
+	MoveVMStorage         func(context.Context, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	PowerVM               func(context.Context, string, PowerInput) (VMResult, error)
 	EditVM                func(context.Context, string, VMEditInput) (VMEditResult, error)
 	ResizeVMDisk          func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
@@ -150,6 +151,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.OpenVMExport != nil {
 		mux.HandleFunc("GET /v1/vm-exports/{id}", exportArchiveHandler(agentID, operations.OpenVMExport))
+	}
+	if operations.MoveVMStorage != nil {
+		mux.HandleFunc("PUT /v1/vm-storage-moves/{id}", operationHandler(agentID, make(chan struct{}, 2), "invalid_vm_storage_move",
+			operations.MoveVMStorage, func(id string, input compute.StorageMoveSpec) bool { return input.Valid(id) }))
 	}
 	if operations.BrowseISO != nil {
 		mux.HandleFunc("PUT /v1/iso-library/{id}", operationHandler(agentID, make(chan struct{}, 2), "iso_library_invalid",

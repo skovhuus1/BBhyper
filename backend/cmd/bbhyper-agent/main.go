@@ -96,6 +96,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
 			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare, ISOPeer: peer,
 			ReadZFSDatasets:       provider.ReadZFSDatasets,
+			ChangeMultipathPath:   provider.ChangeMultipathPath,
 			ChangeZFSDataset:      provider.ChangeZFSDataset,
 			ReadZFSScrub:          provider.ReadZFSScrub,
 			ScrubZFS:              provider.ScrubZFS,

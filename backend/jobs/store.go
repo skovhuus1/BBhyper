@@ -86,6 +86,7 @@ type Service struct {
 	resizeVMDisk       func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
 	setVMDiskLimits    func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
 	changeZFSDataset   func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	changeMultipath    func(context.Context, string, string, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
 	scrubZFS           func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
 	createZFSPool      func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
 	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
@@ -113,6 +114,7 @@ type NativeWorkerOperations struct {
 	ResizeVMDisk      func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
 	SetVMDiskLimits   func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
 	ChangeZFSDataset  func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	ChangeMultipath   func(context.Context, string, string, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
 	ScrubZFS          func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
 	CreateZFSPool     func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
 	DeleteVM          func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
@@ -149,6 +151,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.resizeVMDisk = native[0].ResizeVMDisk
 		s.setVMDiskLimits = native[0].SetVMDiskLimits
 		s.changeZFSDataset = native[0].ChangeZFSDataset
+		s.changeMultipath = native[0].ChangeMultipath
 		s.scrubZFS = native[0].ScrubZFS
 		s.createZFSPool = native[0].CreateZFSPool
 		s.deleteVM = native[0].DeleteVM

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"virtualization-platform/storage-engine"
 )
 
 type linuxBlockDevice struct {
@@ -64,7 +66,8 @@ func readDisks(ctx context.Context) ([]Disk, error) {
 		}
 		block := filepath.Join("/sys/class/block", device.KName)
 		identity, err := filepath.EvalSymlinks(block)
-		if err != nil || strings.HasPrefix(identity, "/sys/devices/virtual/") || logicalRAIDDevice(block, device.HCTL) {
+		if err != nil || strings.HasPrefix(identity, "/sys/devices/virtual/") || logicalRAIDDevice(block, device.HCTL) ||
+			storage.IsMultipathMember(device.KName) {
 			continue
 		}
 		disk := Disk{Device: device.Path, Model: diskLabel(device.Model), Serial: diskLabel(device.Serial),

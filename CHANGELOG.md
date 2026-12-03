@@ -4,6 +4,11 @@
 
 - Opdateringscentret viser opgaverne i læsbare rækker med feltoverskrifter på mobil. Ved opstartopgaver vises værtens seneste status, versionen for den bekræftede plan og observationens tidspunkt.
 
+## 0.1.0-dev.102
+
+- **SAN-multipath** viser hver device-mapper LUN én gang med kapacitet og status for de tilhørende SAN-stier. Lageradministratorer kan tage en sti ud af drift og genaktivere den. Værten beskytter den sidste brugbare sti og bekræfter ændringen i opgaven.
+- Installations-ISO’en indeholder Debian-pakken `multipath-tools`.
+
 ## 0.1.0-dev.101
 
 - **Flyt systemdisk** flytter en stoppet VM mellem kompatible OpenZFS-puljer på samme vært. Opgaven bruger VM’ens lagerpolitik, verificerer diskdata og snapshots før skiftet og frigiver pladsen i kildepuljen. Opgaven kan genoptages efter kapacitetsmangel eller en afhængighed på kildevolumenet.

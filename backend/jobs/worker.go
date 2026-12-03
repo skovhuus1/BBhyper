@@ -243,6 +243,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if job.Kind == ChangeZFSDataset {
 		return s.runZFSChange(ctx, job)
 	}
+	if job.Kind == ChangeMultipath {
+		return s.runMultipathChange(ctx, job)
+	}
 	if job.Kind == ScrubZFS {
 		return s.runZFSScrub(ctx, job)
 	}
@@ -450,6 +453,9 @@ func unknownResult(kind string) string {
 	if kind == ChangeZFSDataset {
 		return "zfs_change_unconfirmed"
 	}
+	if kind == ChangeMultipath {
+		return "multipath_unconfirmed"
+	}
 	if kind == ScrubZFS {
 		return "zfs_scrub_unconfirmed"
 	}
@@ -562,6 +568,10 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_zfs_pool_create", "zfs_pool_disk_changed", "zfs_pool_name_in_use", "zfs_pool_create_conflict", "zfs_pool_create_unsupported":
 			return input.Code, false
+		case "invalid_multipath_change", "multipath_last_path", "multipath_path_changed", "multipath_path_offline":
+			return input.Code, false
+		case "multipath_unavailable", "multipath_unconfirmed":
+			return input.Code, true
 		case "zfs_change_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_unavailable", "zfs_pool_create_unconfirmed":
 			return input.Code, true
 		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown":
@@ -585,6 +595,9 @@ func failure(kind string, err error) (code string, retry bool) {
 			}
 			if kind == ChangeZFSDataset {
 				return "zfs_change_unsupported", false
+			}
+			if kind == ChangeMultipath {
+				return "multipath_unavailable", false
 			}
 			if kind == ScrubZFS {
 				return "zfs_scrub_unconfirmed", true

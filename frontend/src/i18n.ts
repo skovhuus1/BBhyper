@@ -101,6 +101,15 @@ export function errorText(error: unknown, t: Translate) {
     case "compute_unavailable": return t("Den valgte vært understøtter ikke VM-oprettelse endnu.", "The selected host does not support VM creation yet.");
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
     case "vm_disk_capacity": return t("Puljen har for lidt ledig plads til den valgte systemdisk eller lagerpolitik.", "The pool has insufficient capacity for the selected system disk or storage policy.");
+    case "invalid_multipath_change": return t("Vælg og bekræft den nøjagtige SAN-sti.", "Select and confirm the exact SAN path.");
+    case "multipath_job_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
+    case "multipath_busy": return t("LUN’en har allerede en aktiv eller ubekræftet ændring.", "The LUN already has an active or unconfirmed change.");
+    case "multipath_path_changed": return t("Værten kunne ikke bekræfte den valgte sti. Åbn lagerinventaret igen.", "The host could not verify the selected path. Reopen storage inventory.");
+    case "multipath_last_path": return t("LUN’ens sidste brugbare sti skal forblive aktiv.", "The LUN’s last usable path must remain active.");
+    case "multipath_path_offline": return t("Forbindelsen skal være tilbage, før stien kan genaktiveres.", "The transport must be online before the path can be reinstated.");
+    case "multipath_unavailable": return t("Værten kunne ikke ændre SAN-stien.", "The host could not change the SAN path.");
+    case "multipath_unconfirmed": return t("Værten kunne ikke bekræfte ændringen. Genoptag den samme opgave.", "The host could not confirm the change. Resume the same job.");
+    case "multipath_resume_unavailable": return t("Ændringen af SAN-stien afventer ikke genoptagelse.", "The SAN path change is not awaiting recovery.");
     case "invalid_vm_storage_move": return t("Vælg en anden OpenZFS-pulje, og kontrollér VM’ens revision.", "Select another OpenZFS pool and check the VM revision.");
     case "vm_storage_move_active": return t("Stop VM’en før diskflytning.", "Stop the VM before moving its disk.");
     case "vm_storage_move_unsupported": return t("Denne VM har ingen administreret OpenZFS-systemdisk.", "This VM has no managed OpenZFS system disk.");

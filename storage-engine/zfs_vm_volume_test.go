@@ -86,6 +86,14 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 	if err != nil || replayed.Ref != first.Ref {
 		t.Fatalf("replayed create changed the GUID: %+v, %v", replayed, err)
 	}
+	changed := constraints
+	changed.VdevFailures = 2
+	if _, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, changed); !errors.Is(err, ErrVMStoragePolicyMismatch) {
+		t.Fatalf("replayed volume under an incompatible policy: %v", err)
+	}
+	if preserved, err := ReadVMVolume(ctx, vmID, first.Ref); err != nil || preserved.Ref != first.Ref {
+		t.Fatalf("the refused policy replay removed an existing volume: %+v, %v", preserved, err)
+	}
 	wrong := first.Ref
 	wrong.VolumeGUID = "1"
 	if first.Ref.VolumeGUID == wrong.VolumeGUID {

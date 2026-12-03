@@ -194,6 +194,7 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 	if err != nil {
 		return VMVolume{}, err
 	}
+	created := false
 	volume, err := target.read(ctx, "")
 	if errors.Is(err, ErrVMVolumeNotFound) {
 		available, writable := zfsVMVolumeCapacity(ctx, []string{target.pool.Name})[target.pool.Name]
@@ -213,6 +214,7 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 		}
 		_, createErr := runZFSQuery(ctx, 30*time.Second, target.tool, "create", "-b", strconv.Itoa(vmVolumeBlockSize),
 			"-o", "volmode=dev", "-o", vmVolumeOwner+"="+vmID, "-V", strconv.FormatUint(bytes, 10), target.name)
+		created = createErr == nil
 		volume, err = target.read(ctx, "")
 		if errors.Is(err, ErrVMVolumeNotFound) && createErr != nil {
 			var failure *exec.ExitError
@@ -234,7 +236,8 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 			return VMVolume{}, ErrZFSChangeBlocked
 		}
 		if err := target.checkStoragePolicy(ctx, *constraints, available, 0); err != nil {
-			if errors.Is(err, ErrVMVolumeCapacity) || errors.Is(err, ErrVMStoragePolicyMismatch) {
+			// A volume from a previous attempt may already contain VM data.
+			if created && (errors.Is(err, ErrVMVolumeCapacity) || errors.Is(err, ErrVMStoragePolicyMismatch)) {
 				if cleanup := DestroyVMVolume(ctx, vmID, volume.Ref); cleanup != nil {
 					return VMVolume{}, cleanup
 				}

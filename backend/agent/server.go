@@ -18,6 +18,7 @@ import (
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
@@ -38,6 +39,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 
 type NativeOperations struct {
 	SSHAccess             func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
+	QuorumObservation     func(context.Context, string) cluster.QuorumObservation
 	HostRestart           HostRestartControl
 	RestoreBackup         func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
 	CheckBackup           func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
@@ -172,6 +174,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.SSHAccess != nil {
 		mux.HandleFunc("PUT /v1/ssh-access/{id}", sshAccessHandler(agentID, operations.SSHAccess))
+	}
+	if operations.QuorumObservation != nil {
+		mux.HandleFunc("GET /v1/quorum/{id}", quorumObservationHandler(agentID, operations.QuorumObservation))
 	}
 	if operations.HostRestart != nil {
 		mux.HandleFunc("PUT /v1/host-restarts/{id}", hostRestartHandler(agentID, operations.HostRestart))

@@ -530,6 +530,14 @@ bbhyper-compute vm-ownership-enroll < /root/bbhyper-ownership-enrollment.json
 
 Kommandoen kontrollerer det forventede etcd-id gennem mTLS og læser gennem quorum før publicering. Den udskifter den private konfiguration som én generation. En gentaget kommando kan opdatere certifikater og adresser for samme klynge. En ændring til et andet klynge-id afvises.
 
+## Læs quorumstatus
+
+Åbn **Infrastruktur → Klyngequorum**, og vælg, hvilken vært der skal læse quorumet. Visningen viser klynge-id, antal stemmeberettigede medlemmer, nødvendig majoritet og den leder, værten har kunnet bekræfte. Medlemstabellen viser desuden medlemmer uden stemmeret og direkte kontakt fra den valgte vært. En tidlig opstart eller et lederskifte kan betyde, at lederen først bliver synlig ved en senere aflæsning.
+
+Værten verificerer quorum via mTLS med identiteten fra den private tilslutningsfil. Direkte kontakt måles på de klientadresser, som værten er tilmeldt med. **Ukendt** betyder, at den valgte vært ikke kunne bekræfte direkte kontakt til det pågældende medlem i aflæsningen. Hvis quorum ikke kan bekræftes, skjules medlemslisten og lederen, indtil en ny aflæsning lykkes. En opdateret standalone-vært viser, at quorumtilslutning mangler.
+
+API-klienter med `inventory.read` kan bruge `GET /api/v1/hosts/{id}/quorum`. Management finder værten og medlemmers visningsnavne inden for den aktuelle organisation.
+
 ## Administrér quorumets stemmer
 
 Brug `bbhyper-compute cluster-membership` som root på en administrationsvært. Klyngen skal have autentificerede HTTPS-peerforbindelser, aktiv etcd-rollebaseret adgangskontrol og en fungerende majoritet. Kommandoen bruger et administratorklientcertifikat og en privat nøgle fra `/etc/bbhyper/quorum-admin`. Brug samme filstruktur som `/etc/bbhyper/ownership` med `quorum.json`, `ca.pem`, `client.pem` og `client-key.pem`. Registrér klientadresser for alle stemmeberettigede medlemmer, så kommandoen kan finde den aktive leder. Giv kun medlemsadministratoren adgang til denne rolle og beskyt mappen med 0700 og filerne med 0600.

@@ -178,6 +178,8 @@ BBHyper kan oprette, starte, stoppe, fryse, fortsætte, klone og slette LXC-cont
 
 Lokale kommandoer kan klargøre en quorumtjeneste med mTLS, administrere stemmeberettigede medlemmer og overdrage klyngebeskyttet VM-ejerskab efter bekræftet Redfish-fencing. Quorumtjenestens eksekverbare fil følger med ISO’en og kan importeres fra en signeret offlinepakke på eksisterende værter. Central klargøring, automatisk failover og fysisk BMC-validering er under udvikling. [Klargøring af quorumtjenesten](INSTALLATION.md#klargør-en-nodes-quorumtjeneste) · [Medlemsadministration](INSTALLATION.md#administrér-quorumets-stemmer) · [Redfish-fencing](INSTALLATION.md#manuel-overtagelse-med-redfish-fencing)
 
+I **Klyngequorum** kan man vælge en tilsluttet vært og følge stemmer, den bekræftede leder og kontakt til hvert medlem. Ved tab af quorum skjuler panelet den hidtidige medlemsstatus. [Læs quorumstatus](INSTALLATION.md#læs-quorumstatus)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

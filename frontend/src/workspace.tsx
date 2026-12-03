@@ -27,8 +27,9 @@ const UpdateCenter = lazy(() => import("./update-center"));
 const NodePreflight = lazy(() => import("./node-preflight"));
 const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
+const Quorum = lazy(() => import("./quorum"));
 
-type View = "overview" | "hosts" | "network" | "storage" | "disks" | "media" | "backups" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
+type View = "overview" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -477,6 +478,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       { id: "overview", label: t("Værtsstatus", "Host status"), icon: "host",
         run: () => { closeResourceMenu(); chooseScope(hostScope, roots.get(host.id)?.id); } },
       page("hosts", t("Værtstilslutning", "Host connections"), "link"),
+      page("quorum", t("Klyngequorum", "Cluster quorum"), "cluster"),
       page("storage", t("Lager", "Storage"), "storage"),
       page("network", t("Gæstenetværk", "Guest networks"), "link"),
       ...(canReadDisks ? [page("disks", t("Fysiske diske", "Physical disks"), "storage")] : []),
@@ -523,6 +525,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <div className="nav-group">
           <h2>{t("Infrastruktur", "Infrastructure")}</h2>
           {(canRead || canInspectNodes) && <button className="nav-item" aria-current={view === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {canRead && <button className="nav-item" aria-current={view === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
           {canRead && <button className="nav-item" aria-current={view === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
@@ -641,6 +644,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         </> : view === "hosts" && (canRead || canInspectNodes) ?
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} openJob={canReadJobs ? showJob : undefined} t={t} language={language} /> :
+          view === "quorum" && canRead ? <Suspense fallback={<p className="empty" role="status">{t("Henter klynger…", "Loading clusters…")}</p>}>
+            <Quorum hosts={hosts} loaded={data !== null} language={language} t={t} />
+          </Suspense> :
           view === "network" && canRead ? <GuestNetworks hosts={hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}

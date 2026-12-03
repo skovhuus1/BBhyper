@@ -10,6 +10,24 @@ export interface RuntimeCapability {
   version?: string;
 }
 
+export interface QuorumMember {
+  id: string;
+  name?: string;
+  learner: boolean;
+  contactConfirmed: boolean;
+}
+
+export interface QuorumObservation {
+  state: "unconfigured" | "configuration_error" | "unavailable" | "authorization_disabled" | "confirmed";
+  observedAt: string;
+  clusterId?: string;
+  leaderId?: string;
+  voters?: number;
+  votesRequired?: number;
+  members?: QuorumMember[];
+  hostNames?: Record<string, string>;
+}
+
 export interface GuestFirmware {
   mode?: "bios" | "uefi";
   secureBoot?: boolean;

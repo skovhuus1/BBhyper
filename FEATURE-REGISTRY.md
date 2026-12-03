@@ -999,7 +999,7 @@ Testbare failover-planer med opstartsafhængigheder.
 Forebyg split-brain og samtidige writes.
 
 - Implementering — In development
-- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumets medlemskab og lokal klargøring med signeret offlinepakke er afprøvet. Central klargøring, automatisk failover og fysisk BMC-validering afventer.
+- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumets medlemskab, quorumstatus i panelet og lokal klargøring med signeret offlinepakke er afprøvet. Central klargøring, automatisk failover og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator
@@ -1010,6 +1010,7 @@ Forebyg split-brain og samtidige writes.
 - Verifikationsbevis — TestNativeOwnershipEnrollment på buildbærbaren afprøvede en privat mTLS-konfiguration mod tre etcd-medlemmer, rotation for samme quorum, afvisning af forkert node eller quorum og en efterfølgende VM-ejerskabskontrol.
 - Verifikationsbevis — TestNativeQuorumMembership på buildbærbaren brugte fire etcd-processer med mTLS og rollebaseret adgangskontrol. En observatør og en samtidig ændring blev afvist. En indhentet node fik stemmeret, en eksisterende stemme blev erstattet, og et afbrudt medlemsskifte bevarede VM-ejerskabet. Efter lederskifte kunne den nye leder genfinde kvitteringen.
 - Verifikationsbevis — TestNativeQuorumNodeService anvendte buildbærbarens Debian 13-systemd og den faktiske Debian-pakke med etcd 3.5.16. En signeret import uden netværk afviste forkert manifest-id. En uprivilegeret tjeneste beholdt medlems-id'et efter genstart og fik stemmeret. Et separat quorum blev startet med den angivne første stemme.
+- Verifikationsbevis — TestNativeQuorumObservation bestod med etcd 3.5.16 og 3.6.16 på buildbærbaren. Den viste bekræftet leder og majoritet med værtens læserolle og fjernede medlemslisten, mens to af tre medlemmer var afbrudt. Chrome og PGlite afprøvede dansk og engelsk over management og mTLS-agent, skjulte en fremmed organisations værtsnavn og fjernede en tidligere leder og medlemsliste ved næste observation efter quorumtab.
 
 **Acceptkriterier**
 

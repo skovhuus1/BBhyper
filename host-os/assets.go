@@ -21,3 +21,9 @@ var QuorumService []byte
 //
 //go:embed rootfs/etc/systemd/system/bbh-ha-heartbeat.service
 var HostHeartbeatService []byte
+
+//go:embed rootfs/etc/systemd/system/bbh-ha-activation.service
+var HAActivationService []byte
+
+//go:embed rootfs/etc/systemd/system/bbh-ha-activation.timer
+var HAActivationTimer []byte

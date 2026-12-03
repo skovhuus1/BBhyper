@@ -4,6 +4,10 @@ package cluster
 
 import "context"
 
+func EnableHostHAActivation(context.Context, string) error {
+	return errQuorumHostPlatform
+}
+
 func ChangeHostHAProtection(context.Context, string, HAProtectionChange) (HAProtection, error) {
 	return HAProtection{}, errQuorumHostPlatform
 }

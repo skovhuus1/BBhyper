@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for pending BBHyper HA VM starts
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnActiveSec=2s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -139,7 +139,8 @@ func (s *OwnershipStore) changeHAProtection(ctx context.Context, request HAProte
 	if err != nil {
 		return HAProtection{}, err
 	}
-	if current.Pending != nil {
+	if current.Pending != nil || (current.Fenced != nil && current.Fenced.Handoff.HAApproval == latest.OperationID &&
+		latest.Plan != nil && !current.HAStartConfirmed) {
 		return reconcile(ErrOwnershipInHandoff)
 	}
 	checks := []clientv3.Cmp{

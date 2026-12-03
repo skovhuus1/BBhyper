@@ -16,6 +16,37 @@ var (
 	ErrHADestinationUnconfirmed = errors.New("quorum could not confirm the approved destination's current boot")
 )
 
+// confirmHAStart records that the destination observed its guest running. A
+// subsequent retry must not start a guest that has since been shut down.
+func (s *OwnershipStore) confirmHAStart(ctx context.Context, move Handoff) error {
+	if !move.valid() || move.HAApproval == "" {
+		return ErrOwnershipConflict
+	}
+	current, revision, err := s.read(ctx, move.Previous.VM)
+	if err != nil {
+		return err
+	}
+	if !current.completed(move) {
+		return ErrOwnershipConflict
+	}
+	if current.HAStartConfirmed {
+		return nil
+	}
+	current.HAStartConfirmed = true
+	confirmed, err := s.write(ctx, current, revision)
+	if err != nil || confirmed {
+		return err
+	}
+	current, err = s.Observe(ctx, move.Previous.VM)
+	if err != nil {
+		return err
+	}
+	if !current.completed(move) || !current.HAStartConfirmed {
+		return ErrOwnershipConflict
+	}
+	return nil
+}
+
 // A reserved HA handoff can resume on the same host's current boot while the
 // source still owns the VM. The new boot must independently confirm fencing.
 func (move Handoff) matchesPending(pending Handoff) bool {

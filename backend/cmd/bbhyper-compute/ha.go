@@ -13,7 +13,7 @@ import (
 
 func runClusterHA(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|recover>")
+		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|recover|enable-activation|resume-activations>")
 	}
 	var result any
 	var err error
@@ -28,6 +28,11 @@ func runClusterHA(ctx context.Context, args []string) error {
 		result, err = cluster.ListHostHAProtection(ctx, args[1])
 	case len(args) == 2 && args[0] == "outages":
 		result, err = cluster.ObserveHostHAOutages(ctx, args[1])
+	case len(args) == 1 && args[0] == "enable-activation":
+		err = compute.EnableLocalHAActivation(ctx)
+		result = err == nil
+	case len(args) == 1 && args[0] == "resume-activations":
+		result, err = compute.ResumeHAActivations(ctx)
 	case args[0] == "recover":
 		result, err = recoverHA(ctx, args[1:])
 	case args[0] == "protect", args[0] == "unprotect":

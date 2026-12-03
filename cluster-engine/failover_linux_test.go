@@ -210,12 +210,54 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 			t.Fatalf("HA accepted a read-only volume or skipped confirmed fencing: %v\n%s", err, out)
 		}
 		current, err := store.Observe(ctx, vm)
-		if err != nil || !current.completed(handoff) {
-			t.Fatalf("the fenced recovery was not retained: %+v, %v", current, err)
+		if err != nil || !current.completed(handoff) || current.HAStartConfirmed {
+			t.Fatalf("the fenced recovery did not remain pending startup: %+v, %v", current, err)
 		}
 		claim = current.Claim
 		reject("does not match the recorded source revision", strings.Repeat("0", 64))
 		run("zfs", "set", "readonly=off", volume.Dataset)
+		activationService := strings.TrimSuffix(haActivationTimer, ".timer") + ".service"
+		for _, name := range []string{haActivationTimer, activationService} {
+			path := filepath.Join("/etc/systemd/system", name)
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("HA activation fixture requires an unused unit path %s: %v", path, err)
+			}
+			t.Cleanup(func() {
+				if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("remove disposable HA activation unit: %v", err)
+				}
+			})
+		}
+		t.Cleanup(func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			if output, err := exec.CommandContext(cleanup, "systemctl", "disable", "--now", haActivationTimer).CombinedOutput(); err != nil {
+				t.Errorf("disable disposable HA timer: %v: %s", err, output)
+			}
+			if output, err := exec.CommandContext(cleanup, "systemctl", "stop", activationService).CombinedOutput(); err != nil {
+				t.Errorf("stop disposable HA worker: %v: %s", err, output)
+			}
+		})
+		run(compute, "cluster-ha", "enable-activation")
+		run("systemctl", "is-active", "--quiet", haActivationTimer)
+		deadline := time.Now().Add(20 * time.Second)
+		for {
+			current, err = store.Observe(ctx, vm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if current.HAStartConfirmed {
+				break
+			}
+			if time.Now().After(deadline) {
+				journal, _ := exec.CommandContext(ctx, "journalctl", "--no-pager", "-n", "25", "-u", activationService).CombinedOutput()
+				t.Fatalf("the host worker did not confirm the VM start: %s", journal)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if current.Claim != claim || posts.Load() != 1 {
+			t.Fatalf("host worker changed the fenced claim or requested a second fence: %+v, posts=%d", current, posts.Load())
+		}
 		t.Cleanup(func() {
 			if posts.Load() != 1 {
 				t.Errorf("retry sent another physical fencing request: %d", posts.Load())
@@ -240,7 +282,7 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 		reject("requires the original verified writable OpenZFS volume", before)
 		run("zfs", "set", "readonly=off", volume.Dataset)
 	}
-	activate := func() {
+	activate := func(expectedState string) {
 		t.Helper()
 		var result struct {
 			HandoffID string
@@ -249,13 +291,13 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 			State     string
 		}
 		if err := json.Unmarshal(run(compute, activateArgs...), &result); err != nil ||
-			result.HandoffID != handoff.ID || result.Ownership != claim || result.State != "running" || result.Revision != revision() {
+			result.HandoffID != handoff.ID || result.Ownership != claim || result.State != expectedState || result.Revision != revision() {
 			t.Fatalf("unexpected failover result %+v: %v", result, err)
 		}
 	}
-	activate()
+	activate("running")
 	pid := string(run("systemctl", "show", "-p", "MainPID", "--value", unit))
-	activate()
+	activate("running")
 	if replay := string(run("systemctl", "show", "-p", "MainPID", "--value", unit)); pid == "0\n" || pid != replay {
 		t.Fatalf("retry restarted or failed to start the VM: %s -> %s", pid, replay)
 	}
@@ -279,6 +321,16 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 	}
 	if err := AuthorizeNodeClaim(ctx, ownership, source, previous); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the source claim regained write access: %v", err)
+	}
+	if ha {
+		run("systemctl", "stop", unit)
+		activate("stopped")
+		if out := strings.TrimSpace(string(run(compute, "cluster-ha", "resume-activations"))); out != "[]" {
+			t.Fatalf("a stopped guest was still eligible for automated activation: %s", out)
+		}
+		if actual := string(run("systemctl", "show", "-p", "MainPID", "--value", unit)); actual != "0\n" {
+			t.Fatalf("retry restarted a deliberately stopped HA guest: %s", actual)
+		}
 	}
 }
 

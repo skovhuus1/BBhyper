@@ -67,6 +67,9 @@ test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --v
 /usr/bin/etcd --version
 test "$(systemctl is-enabled etcd.service || true)" = masked
 test "$(systemctl is-enabled bbh-quorum.service || true)" = disabled
+test "$(systemctl is-enabled bbh-ha-activation.timer || true)" = disabled
+test -f /etc/systemd/system/bbh-ha-activation.service
+! systemctl is-active --quiet bbh-ha-activation.timer
 if systemctl is-active --quiet etcd.service || systemctl is-active --quiet bbh-quorum.service; then
     echo 'An unconfigured appliance started an etcd service.' >&2
     exit 1

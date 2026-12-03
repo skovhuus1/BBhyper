@@ -77,6 +77,15 @@ func TestMultipathCorrelatesKernelMapAndDaemonPaths(t *testing.T) {
 		t.Fatalf("kernel and daemon did not agree on the real paths: %+v", lun)
 	}
 	changed := MultipathPathChange{WWID: lun.WWID, Path: "sda", Revision: lun.Paths[0].Revision, Action: "fail"}
+	put("sda/device/dh_state", "alua")
+	put("sda/device/access_state", "standby")
+	if path := read().Maps[0].Paths[0]; path.Usable() || path.Checker != "standby" {
+		t.Fatalf("a TUR-ready ALUA standby path was reported as usable: %+v", path)
+	}
+	put("sda/device/access_state", "active/non-optimized")
+	if path := read().Maps[0].Paths[0]; !path.Usable() {
+		t.Fatalf("an active non-optimized ALUA path was reported as unusable: %+v", path)
+	}
 	put("sda/diskseq", "11")
 	if _, _, err := findMultipathTarget(read(), changed); !errors.Is(err, ErrMultipathChanged) {
 		t.Fatalf("an old request targeted a reused Linux block device: %v", err)
@@ -126,16 +135,16 @@ func TestMultipathGuardsLastPathAndRecoversLostReply(t *testing.T) {
 	}
 
 	change.Action = "reinstate"
-	path := &inventory.Maps[0].Paths[0]
-	path.DMState, path.Checker = "active", "faulty"
-	if change.observed(*path) {
+	changedPath := &inventory.Maps[0].Paths[0]
+	changedPath.DMState, changedPath.Checker = "active", "faulty"
+	if change.observed(*changedPath) {
 		t.Fatal("an active device-mapper path with a faulty checker was reported as reinstated")
 	}
 	reinstated, err := applyMultipathChange(t.Context(), change, observe, func(_ context.Context, command string) error {
 		if command != "reinstate path sda" {
 			t.Fatalf("unexpected command %q", command)
 		}
-		path.Checker = "ready"
+		changedPath.Checker = "ready"
 		return nil
 	})
 	if err != nil || !reinstated.Matches(change) {

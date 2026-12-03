@@ -194,7 +194,7 @@ func mergeMultipath(inventory *MultipathInventory, base, boot string, data []byt
 				if path.DeviceState == "unknown" {
 					path.DeviceState = multipathDeviceState(entry.Device)
 				}
-				path.Checker = multipathChecker(entry.Checker)
+				path.Checker = multipathPathChecker(filepath.Join(base, path.Name, "device"), entry.Checker)
 				path.Revision = multipathRevision(base, boot, *lun, *path)
 			}
 		}
@@ -247,6 +247,28 @@ func multipathChecker(value string) string {
 		return "timeout"
 	case "shaky":
 		return "unstable"
+	default:
+		return "unknown"
+	}
+}
+
+func multipathPathChecker(device, value string) string {
+	checker := multipathChecker(value)
+	if readBlockValue(filepath.Join(device, "dh_state")) != "alua" {
+		return checker
+	}
+	switch readBlockValue(filepath.Join(device, "access_state")) {
+	case "active/optimized", "active/non-optimized":
+		return checker
+	case "standby":
+		if checker == "ready" {
+			return "standby"
+		}
+		return checker
+	case "unavailable", "offline":
+		return "faulty"
+	case "transitioning":
+		return "checking"
 	default:
 		return "unknown"
 	}

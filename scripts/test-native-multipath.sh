@@ -38,18 +38,38 @@ trap cleanup EXIT
 
 systemctl stop multipathd.socket multipathd.service
 modprobe dm_multipath
-modprobe scsi_debug add_host=2 num_tgts=1 max_luns=1 vpd_use_hostno=0 dev_size_mb=16
+modprobe scsi_dh_alua
+modprobe scsi_debug add_host=3 num_tgts=1 max_luns=1 vpd_use_hostno=0 dev_size_mb=16
 udevadm settle --timeout=10
 
-paths=()
+devices=()
 for model in /sys/class/block/sd*/device/model; do
     [[ -r "$model" ]] && [[ "$(cat "$model")" == scsi_debug* ]] || continue
     path=${model%/device/model}
     path=${path##*/}
     [[ "$path" =~ ^sd[a-z]+$ ]] || exit 1
-    paths+=("$path")
+    devices+=("$path")
 done
-[[ "${#paths[@]}" == 2 ]]
+[[ "${#devices[@]}" == 3 ]]
+
+# scsi_debug cycles the ALUA access state by host number. Use both active paths.
+for attempt in {1..50}; do
+    paths=()
+    standby=()
+    for path in "${devices[@]}"; do
+        access=$(cat "/sys/class/block/$path/device/access_state" 2>/dev/null || true)
+        case "$access" in
+            active/optimized|active/non-optimized) paths+=("$path") ;;
+            standby) standby+=("$path") ;;
+        esac
+    done
+    if [[ "${#paths[@]}" == 2 && "${#standby[@]}" == 1 ]]; then break; fi
+    sleep 0.2
+done
+[[ "${#paths[@]}" == 2 && "${#standby[@]}" == 1 ]]
+printf 'Active ALUA fixture paths: %s %s\n' "${paths[0]}" "${paths[1]}"
+printf '1\n' > "/sys/class/block/${standby[0]}/device/delete"
+udevadm settle --timeout=10
 
 cat > /etc/multipath.conf <<CONFIG
 defaults {
@@ -57,7 +77,6 @@ defaults {
     user_friendly_names no
     path_grouping_policy multibus
     path_checker tur
-    force_sync yes
     polling_interval 1
     no_path_retry fail
 }

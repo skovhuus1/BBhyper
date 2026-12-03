@@ -778,7 +778,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Manuelt valg af en skrivbar OpenZFS-pulje med pladsreservation indgår i VM-guiden. Tildeling og håndhævelse af navngivne redundans- og ydelsespolitikker afventer.",
+      "testStatus": "Navngivne OpenZFS-politikker og automatisk valg af pulje til nye VM-systemdiske er under verifikation. PostgreSQL-prøven og den native OpenZFS-prøve dækker placering, kapacitet og redundans.",
       "validationEvidence": [
         "Chrome-prøven viste kun den skrivbare pulje med 42 GiB ledig, afviste 64 GiB og sendte derefter puljens GUID, den valgte Debian-ISO og 20 GiB i én VM-opgave."
       ],

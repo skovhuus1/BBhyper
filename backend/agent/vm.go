@@ -14,25 +14,39 @@ import (
 )
 
 type VMRequest struct {
-	Name              string                 `json:"name"`
-	VCPUs             uint                   `json:"vcpus"`
-	MemoryMiB         uint64                 `json:"memoryMiB"`
-	DiskGiB           uint64                 `json:"diskGiB"`
-	ZFSPoolGUID       string                 `json:"zfsPoolGuid,omitempty"`
-	ISO               string                 `json:"iso,omitempty"`
-	ExternalISO       compute.ExternalISO    `json:"externalISO,omitzero"`
-	ISOSHA256         string                 `json:"isoSha256,omitempty"`
-	ISOTemporary      bool                   `json:"isoTemporary,omitempty"`
-	ISOCacheID        string                 `json:"isoCacheId,omitempty"`
-	Start             bool                   `json:"start"`
-	UbuntuProfile     *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
-	NetworkVLAN       uint16                 `json:"networkVlan,omitempty"`
-	NetworkGeneration string                 `json:"networkGeneration,omitempty"`
-	GuestFirmware     compute.GuestFirmware  `json:"guestFirmware,omitzero"`
+	Name                  string                 `json:"name"`
+	VCPUs                 uint                   `json:"vcpus"`
+	MemoryMiB             uint64                 `json:"memoryMiB"`
+	DiskGiB               uint64                 `json:"diskGiB"`
+	ZFSPoolGUID           string                 `json:"zfsPoolGuid,omitempty"`
+	StoragePolicyID       string                 `json:"storagePolicyId,omitempty"`
+	StoragePolicyRevision int64                  `json:"storagePolicyRevision,omitempty"`
+	StoragePlacement      *VMStoragePlacement    `json:"storagePlacement,omitempty"`
+	ISO                   string                 `json:"iso,omitempty"`
+	ExternalISO           compute.ExternalISO    `json:"externalISO,omitzero"`
+	ISOSHA256             string                 `json:"isoSha256,omitempty"`
+	ISOTemporary          bool                   `json:"isoTemporary,omitempty"`
+	ISOCacheID            string                 `json:"isoCacheId,omitempty"`
+	Start                 bool                   `json:"start"`
+	UbuntuProfile         *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
+	NetworkVLAN           uint16                 `json:"networkVlan,omitempty"`
+	NetworkGeneration     string                 `json:"networkGeneration,omitempty"`
+	GuestFirmware         compute.GuestFirmware  `json:"guestFirmware,omitzero"`
+}
+
+type VMStoragePlacement struct {
+	Policy   compute.StoragePolicyAssignment `json:"policy"`
+	PoolGUID string                          `json:"poolGuid"`
 }
 
 func (request VMRequest) Valid(id string) bool {
 	return (request.ZFSPoolGUID == "" || storage.ValidZFSGUID(request.ZFSPoolGUID)) &&
+		(request.StoragePolicyID == "" || ValidID(request.StoragePolicyID)) &&
+		(request.StoragePolicyRevision == 0 || request.StoragePolicyRevision > 0 && request.StoragePolicyID != "") &&
+		(request.StoragePlacement == nil || request.StoragePlacement.Policy.Valid() &&
+			request.StoragePlacement.Policy.ID == request.StoragePolicyID && storage.ValidZFSGUID(request.StoragePlacement.PoolGUID) &&
+			(request.StoragePolicyRevision == 0 || request.StoragePlacement.Policy.Revision == request.StoragePolicyRevision) &&
+			(request.ZFSPoolGUID == "" || request.StoragePlacement.PoolGUID == request.ZFSPoolGUID)) &&
 		request.Definition(id).Validate() == nil
 }
 
@@ -62,8 +76,13 @@ func (e VMError) Error() string { return e.Code }
 
 func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMResult, error) {
 	machine := request.Definition(id)
-	if !request.Valid(id) {
+	if !request.Valid(id) || (request.StoragePolicyID != "" && request.StoragePlacement == nil) {
 		return VMResult{}, VMError{"invalid_vm"}
+	}
+	poolGUID := request.ZFSPoolGUID
+	if request.StoragePlacement != nil {
+		poolGUID = request.StoragePlacement.PoolGUID
+		machine.StoragePolicy = request.StoragePlacement.Policy
 	}
 	if request.UbuntuProfile != nil && !request.Start {
 		return VMResult{}, VMError{"invalid_vm"}
@@ -74,7 +93,7 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	if _, err := os.Stat(compute.QEMU); err != nil {
 		return VMResult{}, VMError{"compute_unavailable"}
 	}
-	if request.ZFSPoolGUID != "" && !compute.ZFSSystemDiskReady() {
+	if poolGUID != "" && !compute.ZFSSystemDiskReady() {
 		return VMResult{}, VMError{"vm_zfs_pool_unavailable"}
 	}
 	if machine.GuestFirmware.NeedsHostSupport() && !compute.AvailableGuestFirmware().Supports(machine.GuestFirmware) {
@@ -114,7 +133,7 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 					return VMError{"vm_autoinstall_profile"}
 				}
 			}
-			return persistVMWithStorage(ctx, compute.DefinitionsDir, machine, request.ZFSPoolGUID)
+			return persistVMWithStorage(ctx, compute.DefinitionsDir, machine, poolGUID)
 		})
 	}
 	var err error
@@ -233,7 +252,12 @@ func persistVMWithStorage(ctx context.Context, directory string, machine compute
 	case !errors.Is(err, os.ErrNotExist):
 		return err
 	}
-	volume, err := storage.CreateVMVolume(ctx, machine.ID, poolGUID, machine.SystemDiskBytes())
+	var volume storage.VMVolume
+	if machine.StoragePolicy.Valid() {
+		volume, err = storage.CreateVMVolumeForPolicy(ctx, machine.ID, poolGUID, machine.SystemDiskBytes(), machine.StoragePolicy.Constraints)
+	} else {
+		volume, err = storage.CreateVMVolume(ctx, machine.ID, poolGUID, machine.SystemDiskBytes())
+	}
 	if err != nil {
 		return vmStorageError(err)
 	}
@@ -251,6 +275,8 @@ func persistVMWithStorage(ctx context.Context, directory string, machine compute
 
 func vmStorageError(err error) error {
 	switch {
+	case errors.Is(err, storage.ErrVMStoragePolicyMismatch):
+		return VMError{storage.VMStoragePolicyMismatch}
 	case errors.Is(err, storage.ErrVMVolumeCapacity):
 		return VMError{"vm_disk_capacity"}
 	case errors.Is(err, storage.ErrVMVolumeNotFound), errors.Is(err, storage.ErrVMVolumeChanged):

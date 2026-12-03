@@ -133,6 +133,7 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - Kør `BBHYPER_TEST_ZVOL_QEMU_LOOP=1 go test -v ./compute-engine -run '^TestNativeQEMURawDiskWithExternalISO$'` som root på en disponibel Linux-testvært med QEMU og `losetup`. Prøven starter fra en ISO med en separat rå blokdisk, kontrollerer disklåsen og udvider testdisken gennem QMP.
 - Jobbet `zfs-inventory` installerer VM-enhederne og kører `TestNativeZFSVMColdCopies`. Prøven starter en BIOS-gæst på en zvol gennem systemd og kontrollerer, at den gendannede backup og den importerede OVA indeholder de samme diskdata som kilden.
 - `TestNativeZFSPoolInventory` afprøver også et reserveret volumen, genoptagelse uden ændret GUID, bevarelse af data ved kapacitetsændring og afvisning af sletning, mens volumenet har et snapshot. `TestDeleteNativeVMBlocksDependentsAndKeepsReceipts` dækker afbrudt sletning og kvittering for et bevaret volumen.
+- `TestVMStoragePolicyQueue` bruger en disponibel PostgreSQL-database via `BBHYPER_TEST_VM_POWER_DB`. Den afprøver placering under to politikker, afvisning af forkert redundans og kapacitet, organisationsadskillelse og bevarelse af den køede revision efter redigering og arkivering. `TestNativeZFSPoolInventory` kontrollerer agentens placeringsregler mod et rigtigt, filbaseret OpenZFS-spejl.
 
 ## Verificeret på udviklingsgrenen
 

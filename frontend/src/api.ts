@@ -24,6 +24,27 @@ export interface ZFSPool {
   allocatedBytes?: number;
   freeBytes?: number;
   vmVolumeAvailableBytes?: number;
+  vmPlacement?: { vdevFailures: number; solidState: boolean };
+}
+
+export interface VMStorageConstraints {
+  vdevFailures: number;
+  media: "any" | "solid-state";
+  minimumFreeGiB: number;
+}
+
+export interface VMStoragePolicy {
+  id: string;
+  revision: number;
+  name: string;
+  requirements: VMStorageConstraints & { poolGuids?: string[] };
+}
+
+interface VMStorageAssignment {
+  id: string;
+  revision: number;
+  name: string;
+  constraints: VMStorageConstraints;
 }
 
 export interface ZFSDatasetInventory {
@@ -92,7 +113,7 @@ export interface Host {
     containerManagement?: boolean;
     containerTemplates?: string[];
     storage: RuntimeCapability;
-    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean; datasetChanges?: boolean; scrub?: boolean; poolCreation?: boolean };
+    zfs?: { state: "available" | "unsupported" | "unavailable"; pools?: ZFSPool[]; datasets?: boolean; datasetChanges?: boolean; scrub?: boolean; poolCreation?: boolean; vmPolicies?: boolean };
   };
   status: string;
   lastContact: string | null;
@@ -116,6 +137,7 @@ export interface Resource {
   totalDisk?: number;
   diskAllocatedBytes?: number;
   systemDiskDiscard?: boolean;
+  storagePolicy?: VMStorageAssignment;
   iso?: string;
   externalISO?: ExternalISO;
   isoSha256?: string;
@@ -214,6 +236,8 @@ export interface VMRequest {
   memoryMiB: number;
   diskGiB: number;
   zfsPoolGuid?: string;
+  storagePolicyId?: string;
+  storagePolicyRevision?: number;
   iso?: string;
   isoUrl?: ISOURLRequest;
   externalISO?: ExternalISO;
@@ -270,7 +294,7 @@ export interface ISODeleteJob extends JobBase {
 
 export interface VMJob extends JobBase {
   kind: "vm.create";
-  request: VMRequest;
+  request: VMRequest & { storagePlacement?: { policy: VMStorageAssignment; poolGuid: string } };
   result?: { id: string; state: string };
 }
 
@@ -373,7 +397,7 @@ export interface ISOJob extends JobBase {
 
 export interface CatalogVMJob extends JobBase {
   kind: "vm.create-with-media";
-  request: Omit<VMRequest,"autoinstall" | "peerISO"> & { installation: ISORequest; autoinstall?: boolean; peer?: PeerISOSource };
+  request: Omit<VMJob["request"],"autoinstall" | "peerISO"> & { installation: ISORequest; autoinstall?: boolean; peer?: PeerISOSource };
   phase?: "downloading" | "creating" | "ubuntu_ready" | "ubuntu_installing" | "ubuntu_booting";
   installationMedia?: ISOResult;
   progress?: ISOProgress;

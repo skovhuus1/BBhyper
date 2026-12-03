@@ -53,7 +53,16 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 		t.Fatalf("accepted a foreign volume: %v", err)
 	}
 	run("zfs", "destroy", dataset)
-	first, err := CreateVMVolume(ctx, vmID, poolGUID, originalSize)
+	constraints := VMStorageConstraints{Media: VMStorageAny, VdevFailures: 2}
+	if _, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, constraints); !errors.Is(err, ErrVMStoragePolicyMismatch) {
+		t.Fatalf("two-way mirror accepted a policy requiring two failures: %v", err)
+	}
+	constraints.VdevFailures, constraints.MinimumFreeGiB = 1, 1
+	if _, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, constraints); !errors.Is(err, ErrVMVolumeCapacity) {
+		t.Fatalf("small pool accepted a policy requiring 1 GiB headroom: %v", err)
+	}
+	constraints.MinimumFreeGiB = 0
+	first, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, constraints)
 	if err != nil || first.Dataset != dataset || !first.Ref.Valid() || first.SizeBytes != originalSize {
 		t.Fatalf("create managed volume: %+v, %v", first, err)
 	}
@@ -73,7 +82,7 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 	if reserved == "0" || reserved == "none" || reserved == "-" {
 		t.Fatalf("capacity was not reserved: %q", reserved)
 	}
-	replayed, err := CreateVMVolume(ctx, vmID, poolGUID, originalSize)
+	replayed, err := CreateVMVolumeForPolicy(ctx, vmID, poolGUID, originalSize, constraints)
 	if err != nil || replayed.Ref != first.Ref {
 		t.Fatalf("replayed create changed the GUID: %+v, %v", replayed, err)
 	}

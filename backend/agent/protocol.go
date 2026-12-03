@@ -104,7 +104,8 @@ type Resource struct {
 	ContainerPrivileged   bool                `json:"containerPrivileged,omitempty"`
 	Metrics               *MetricCounters     `json:"metrics,omitempty"`
 
-	GuestFirmware compute.GuestFirmware `json:"guestFirmware,omitzero"`
+	GuestFirmware compute.GuestFirmware           `json:"guestFirmware,omitzero"`
+	StoragePolicy compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
 }
 
 type Snapshot struct {
@@ -273,6 +274,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if !r.GuestFirmware.Valid() || !r.GuestFirmware.IsZero() && r.Kind != "vm" {
+			return ErrProtocol
+		}
+		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {
 			return ErrProtocol
 		}
 		if (r.DiskAllocatedBytes != nil && (r.Kind != "vm" || r.TotalDisk == nil || *r.DiskAllocatedBytes < 0)) ||

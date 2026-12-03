@@ -15,6 +15,7 @@ func WithVMVolumeCapacity(ctx context.Context, inventory ZFSInventory) ZFSInvent
 	if inventory.State != "available" || !inventory.Datasets {
 		return inventory
 	}
+	inventory.VMPolicies = true
 	var names []string
 	for _, pool := range inventory.Pools {
 		if ValidZFSGUID(pool.GUID) && pool.Health == "ONLINE" && zfsPoolName.MatchString(pool.Name) {
@@ -25,11 +26,13 @@ func WithVMVolumeCapacity(ctx context.Context, inventory ZFSInventory) ZFSInvent
 		return inventory
 	}
 	capacity := zfsVMVolumeCapacity(ctx, names)
+	placement := observeZFSVMPlacement(ctx, names)
 	inventory.Pools = slices.Clone(inventory.Pools)
 	for i := range inventory.Pools {
 		pool := &inventory.Pools[i]
 		if available, eligible := capacity[pool.Name]; eligible && pool.Health == "ONLINE" && ValidZFSGUID(pool.GUID) {
 			pool.VMVolumeAvailableBytes = &available
+			pool.VMPlacement = placement[pool.Name]
 		}
 	}
 	return inventory

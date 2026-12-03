@@ -90,6 +90,12 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the requested virtual firmware.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_zfs_pool_unavailable":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected OpenZFS pool is unavailable for new VM volumes.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_mismatch":
+		writeError(w, http.StatusConflict, vmError.Code, "No selected pool meets the VM storage policy.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_missing":
+		writeError(w, http.StatusNotFound, vmError.Code, "The storage policy is unavailable.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_changed":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected storage policy was updated. Refresh it before creating the VM.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_disk_capacity":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected pool cannot reserve the requested system disk capacity.")
 	case errors.As(err, &vmError) && vmError.Code == "iso_library_hidden":

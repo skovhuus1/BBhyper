@@ -176,6 +176,17 @@ func ReadVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) (VMVolume, 
 // the same owner and size when the native create succeeded before its reply arrived.
 // The caller holds the VM definition lock and only calls this before recording a volume.
 func CreateVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64) (VMVolume, error) {
+	return createVMVolume(ctx, vmID, poolGUID, bytes, nil)
+}
+
+func CreateVMVolumeForPolicy(ctx context.Context, vmID, poolGUID string, bytes uint64, constraints VMStorageConstraints) (VMVolume, error) {
+	if !constraints.Valid() {
+		return VMVolume{}, ErrZFSChangeBlocked
+	}
+	return createVMVolume(ctx, vmID, poolGUID, bytes, &constraints)
+}
+
+func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, constraints *VMStorageConstraints) (VMVolume, error) {
 	if !validVMVolumeSize(bytes) {
 		return VMVolume{}, ErrZFSChangeBlocked
 	}
@@ -191,6 +202,11 @@ func CreateVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64) (V
 		}
 		if available < bytes {
 			return VMVolume{}, ErrVMVolumeCapacity
+		}
+		if constraints != nil {
+			if err := target.checkStoragePolicy(ctx, *constraints, available, bytes); err != nil {
+				return VMVolume{}, err
+			}
 		}
 		if err := target.checkPool(ctx); err != nil {
 			return VMVolume{}, err
@@ -212,7 +228,44 @@ func CreateVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64) (V
 	if volume.SizeBytes != bytes || volume.ReadOnly {
 		return VMVolume{}, ErrVMVolumeChanged
 	}
+	if constraints != nil {
+		available, writable := zfsVMVolumeCapacity(ctx, []string{target.pool.Name})[target.pool.Name]
+		if !writable {
+			return VMVolume{}, ErrZFSChangeBlocked
+		}
+		if err := target.checkStoragePolicy(ctx, *constraints, available, 0); err != nil {
+			if errors.Is(err, ErrVMVolumeCapacity) || errors.Is(err, ErrVMStoragePolicyMismatch) {
+				if cleanup := DestroyVMVolume(ctx, vmID, volume.Ref); cleanup != nil {
+					return VMVolume{}, cleanup
+				}
+			}
+			return VMVolume{}, err
+		}
+	}
 	return volume, nil
+}
+
+var ErrVMStoragePolicyMismatch = errors.New("the ZFS pool does not meet the VM storage policy")
+
+func (target vmVolumeTarget) checkStoragePolicy(ctx context.Context, constraints VMStorageConstraints, available, allocation uint64) error {
+	pool := target.pool
+	pool.VMVolumeAvailableBytes = &available
+	if constraints.VdevFailures != 0 || constraints.Media == VMStorageSolidState {
+		pool.VMPlacement = observeZFSVMPlacement(ctx, []string{pool.Name})[pool.Name]
+	}
+	if err := target.checkPool(ctx); err != nil {
+		return err
+	}
+	switch constraints.CheckPool(pool, allocation) {
+	case "":
+		return nil
+	case VMStorageCapacity:
+		return ErrVMVolumeCapacity
+	case VMStoragePolicyMismatch:
+		return ErrVMStoragePolicyMismatch
+	default:
+		return ErrZFSChangeBlocked
+	}
 }
 
 // GrowVMVolume accepts either the expected starting size or an already completed

@@ -102,6 +102,11 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
     case "vm_disk_capacity": return t("Værtens lager har for lidt ledig plads til at oprette systemdisken.", "The host storage has insufficient free space to create the system disk.");
     case "vm_zfs_pool_unavailable": return t("Den valgte OpenZFS-pulje kan ikke oprette VM-diske. Opdatér lagerinventaret, og vælg en tilgængelig pulje.", "The selected OpenZFS pool cannot create VM disks. Refresh storage inventory and choose an available pool.");
+    case "vm_storage_policy_mismatch": return t("Ingen valgt pulje opfylder lagerpolitikkens krav til placering, redundans og diskmedie.", "No selected pool meets the storage policy requirements for placement, redundancy and disk media.");
+    case "vm_storage_policy_missing": return t("Den valgte lagerpolitik er utilgængelig. Vælg en aktiv politik.", "The selected storage policy is unavailable. Choose an active policy.");
+    case "vm_storage_policy_changed": return t("Lagerpolitikken er ændret. Vælg den igen for at bruge den nyeste revision.", "The storage policy changed. Select it again to use the latest revision.");
+    case "invalid_storage_policy": return t("Kontrollér lagerpolitikkens navn, regler og revision.", "Check the storage policy name, rules and revision.");
+    case "storage_policy_conflict": return t("Politikken er ændret, eller navnet er allerede i brug. Opdatér listen, og prøv igen.", "The policy changed or its name is already in use. Refresh the list and try again.");
     case "vm_zfs_volume_changed": return t("VM’ens OpenZFS-volumen mangler, er skrivebeskyttet eller har ændret identitet eller størrelse.", "The VM’s OpenZFS volume is missing, read-only, or has changed identity or capacity.");
     case "vm_iso_missing": return t("ISO’en er ikke længere tilgængelig på værten.", "The ISO is no longer available on the host.");
     case "iso_library_invalid": return t("Vælg en ISO fra et registreret lager på værten.", "Choose an ISO from a registered store on the host.");

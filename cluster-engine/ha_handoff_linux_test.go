@@ -112,10 +112,28 @@ func TestNativeHAFencingGate(t *testing.T) {
 		t.Fatalf("the competing reservations did not retain one previous owner: %+v, successes=%d", pending, successes)
 	}
 	winner := *pending.Pending
+	observePending := func(want Handoff, boot NodeBoot, sourcePresent bool) {
+		t.Helper()
+		snapshot, err := store.observeHAOutages(ctx, vm.ClusterID)
+		check(err)
+		if len(snapshot.Outages) != 0 || len(snapshot.PendingHandoffs) != 1 {
+			t.Fatalf("the reserved VM appeared as a new outage or the reservation was lost: %+v", snapshot)
+		}
+		item := snapshot.PendingHandoffs[0]
+		var present NodeBoot
+		if item.DestinationBoot != nil {
+			present = *item.DestinationBoot
+		}
+		if item.Handoff != want || item.SourcePresent != sourcePresent || present != boot {
+			t.Fatalf("unexpected boot or source state in pending handoff: %+v", item)
+		}
+	}
+	observePending(winner, winner.Destination, false)
 	check(store.reserveHAHandoff(ctx, winner))
 	restartedSource := source
 	restartedSource.BootID = fixtureID(153)
 	restartedSourceLease := publish(restartedSource)
+	observePending(winner, winner.Destination, true)
 	redfish := &redfishFencer{store: store}
 	if err := redfish.authorize(ctx, winner); !errors.Is(err, ErrHAHandoffBlocked) {
 		t.Fatalf("the physical fencing guard accepted a restarted source: %v", err)
@@ -124,11 +142,15 @@ func TestNativeHAFencingGate(t *testing.T) {
 		t.Fatalf("a restarted source reached fencing: %v, calls=%d", err, called)
 	}
 	revoke(restartedSourceLease)
+	_, err = client.Delete(ctx, hostPresenceKey(vm.ClusterID, winner.Destination.NodeID))
+	check(err)
+	observePending(winner, NodeBoot{}, false)
+	publish(winner.Destination)
 
+	restarted := winner
+	restarted.Destination.BootID = fixtureID(154)
 	lostDestination := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
-		restarted := move.Destination
-		restarted.BootID = fixtureID(154)
-		publish(restarted)
+		publish(restarted.Destination)
 		return FenceProof{Handoff: move, Evidence: "disposable source isolated before destination restart"}, nil
 	})
 	if _, err := store.Transfer(ctx, winner, lostDestination); !errors.Is(err, ErrHADestinationUnconfirmed) {
@@ -140,20 +162,55 @@ func TestNativeHAFencingGate(t *testing.T) {
 		t.Fatalf("the rejected final commit changed ownership: %+v", stillPending)
 	}
 
-	publish(winner.Destination)
-	claim, err := store.Transfer(ctx, winner, fencer)
+	observePending(winner, restarted.Destination, false)
+	wrong := restarted
+	wrong.ID = fixtureID(155)
+	if err := store.reserveHAHandoff(ctx, wrong); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("a new operation replaced the pending handoff: %v", err)
+	}
+	wrong = restarted
+	for _, move := range moves {
+		if move.Destination.NodeID != winner.Destination.NodeID {
+			wrong.Destination = move.Destination
+		}
+	}
+	if err := store.reserveHAHandoff(ctx, wrong); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("another approved host replaced the pending handoff: %v", err)
+	}
+	newSourceLease := publish(restartedSource)
+	if err := store.reserveHAHandoff(ctx, restarted); !errors.Is(err, ErrHAHandoffBlocked) {
+		t.Fatalf("the new destination boot ignored a returned source: %v", err)
+	}
+	revoke(newSourceLease)
+	check(store.reserveHAHandoff(ctx, restarted))
+	observePending(restarted, restarted.Destination, false)
+	if _, err := store.Transfer(ctx, winner, fencer); !errors.Is(err, ErrOwnershipConflict) || called != 0 {
+		t.Fatalf("the old destination still reached fencing: %v, calls=%d", err, called)
+	}
+	claim, err := store.Transfer(ctx, restarted, fencer)
 	check(err)
-	if claim != winner.nextClaim() || called != 1 {
+	if claim != restarted.nextClaim() || called != 1 {
 		t.Fatalf("unexpected completed handoff: %+v, calls=%d", claim, called)
 	}
-	replay, err := store.Transfer(ctx, winner, fencer)
+	newBoot := restarted
+	newBoot.Destination.BootID = fixtureID(156)
+	publish(newBoot.Destination)
+	if err := store.reserveHAHandoff(ctx, newBoot); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("an already assigned writer was rebound without fencing: %v", err)
+	}
+	replay, err := store.Transfer(ctx, restarted, fencer)
 	check(err)
 	if replay != claim || called != 1 {
 		t.Fatalf("a completed replay performed another fence: %+v, calls=%d", replay, called)
+	}
+	snapshot, err := store.observeHAOutages(ctx, vm.ClusterID)
+	check(err)
+	if len(snapshot.Outages) != 0 || len(snapshot.PendingHandoffs) != 0 {
+		t.Fatalf("an assigned write owner remained a pending handoff: %+v", snapshot)
 	}
 	check(store.Authorize(ctx, claim))
 	if err := store.Authorize(ctx, previous); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the previous owner was admitted after handoff: %v", err)
 	}
-	t.Log("quorum admitted one destination and rejected a renewed source lease and the destination reboot before committing ownership")
+	t.Log("quorum admitted one destination, safely resumed its reservation on a new boot and refused to reassign an already committed writer")
 }

@@ -190,6 +190,20 @@ func testNativeVMFailover(t *testing.T, ha bool) {
 		}
 
 		run("zfs", "set", "readonly=off", volume.Dataset)
+		old := handoff
+		old.Destination.BootID = fixtureID(79)
+		destinationKey := hostPresenceKey(vm.ClusterID, handoff.Destination.NodeID)
+		_, err = client.Put(ctx, destinationKey, string(quorumFixtureJSON(t, old.Destination)), clientv3.WithIgnoreLease())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.reserveHAHandoff(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		_, err = client.Put(ctx, destinationKey, string(quorumFixtureJSON(t, handoff.Destination)), clientv3.WithIgnoreLease())
+		if err != nil {
+			t.Fatal(err)
+		}
 		out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "requires the original verified writable OpenZFS volume") ||
 			posts.Load() != 1 || revision() != before {

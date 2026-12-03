@@ -41,7 +41,7 @@ func TransferRedfishClaim(ctx context.Context, ownershipDir, fencingDir string, 
 	if current.completed(move) {
 		return current.Claim, nil
 	}
-	if current.Claim != move.Previous || (current.Pending != nil && *current.Pending != move) {
+	if current.Claim != move.Previous || (current.Pending != nil && !move.matchesPending(*current.Pending)) {
 		return Claim{}, ErrOwnershipConflict
 	}
 	fencer, err := readRedfishFencer(fencingDir, store, move)

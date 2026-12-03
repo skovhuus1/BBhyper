@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
 type HAOutageSnapshot struct {
-	QuorumRevision int64      `json:"quorumRevision"`
-	Outages        []HAOutage `json:"outages"`
+	QuorumRevision  int64              `json:"quorumRevision"`
+	Outages         []HAOutage         `json:"outages"`
+	PendingHandoffs []HAPendingHandoff `json:"pendingHandoffs"`
 }
 
 type HAOutage struct {
@@ -19,27 +21,36 @@ type HAOutage struct {
 	PresentDestinations []NodeBoot   `json:"presentDestinations"`
 }
 
-// Use a single linearizable snapshot for policy, ownership and leases. An
-// outage describes a missing heartbeat, and cannot authorize a disk writer.
+type HAPendingHandoff struct {
+	Handoff         Handoff   `json:"handoff"`
+	SourcePresent   bool      `json:"sourcePresent"`
+	DestinationBoot *NodeBoot `json:"destinationBoot,omitempty"`
+}
+
+// Read policy, ownership and leases at one quorum revision. The observations
+// describe candidates and reservations. They do not authorize a disk writer.
 func (s *OwnershipStore) observeHAOutages(ctx context.Context, clusterID string) (HAOutageSnapshot, error) {
 	policies, revision, err := s.readHAProtectionSnapshot(ctx, clusterID)
 	if err != nil {
 		return HAOutageSnapshot{}, err
 	}
-	snapshot := HAOutageSnapshot{QuorumRevision: revision, Outages: make([]HAOutage, 0)}
+	snapshot := HAOutageSnapshot{QuorumRevision: revision, Outages: make([]HAOutage, 0), PendingHandoffs: make([]HAPendingHandoff, 0)}
 	for _, policy := range policies {
-		outage, err := s.observeHAOutage(ctx, policy, revision)
+		outage, pending, err := s.observeHAOutage(ctx, policy, revision)
 		if err != nil {
 			return HAOutageSnapshot{}, err
 		}
 		if outage != nil {
 			snapshot.Outages = append(snapshot.Outages, *outage)
 		}
+		if pending != nil {
+			snapshot.PendingHandoffs = append(snapshot.PendingHandoffs, *pending)
+		}
 	}
 	return snapshot, nil
 }
 
-func (s *OwnershipStore) observeHAOutage(ctx context.Context, policy HAProtection, revision int64) (*HAOutage, error) {
+func (s *OwnershipStore) observeHAOutage(ctx context.Context, policy HAProtection, revision int64) (*HAOutage, *HAPendingHandoff, error) {
 	vm, plan := policy.VM, policy.Plan
 	source := plan.Source.Owner.NodeID
 	hosts := make([]string, 0, len(plan.Destinations)+1)
@@ -55,44 +66,60 @@ func (s *OwnershipStore) observeHAOutage(ctx context.Context, policy HAProtectio
 	defer cancel()
 	result, err := s.kv.Txn(probe).Then(operations...).Commit()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
 	if result.Header == nil || result.Header.ClusterId != s.clusterID || result.Header.Revision < revision ||
 		!result.Succeeded || len(result.Responses) != len(operations) {
-		return nil, ErrConsensusIdentity
+		return nil, nil, ErrConsensusIdentity
 	}
 	ownership := result.Responses[0].GetResponseRange()
 	if ownership == nil {
-		return nil, ErrConsensusIdentity
+		return nil, nil, ErrConsensusIdentity
 	}
 	current, _, err := decodeOwnership(vm, ownership.Kvs)
 	if errors.Is(err, ErrOwnershipMissing) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if current.Claim != plan.Source || current.Pending != nil {
-		return nil, nil
+	if current.Claim != plan.Source {
+		return nil, nil, nil
+	}
+
+	var pending *HAPendingHandoff
+	if current.Pending != nil {
+		if current.Pending.HAApproval != policy.OperationID || !slices.Contains(plan.Destinations, current.Pending.Destination.NodeID) {
+			return nil, nil, nil
+		}
+		pending = &HAPendingHandoff{Handoff: *current.Pending}
 	}
 	outage := HAOutage{Protection: policy, PresentDestinations: make([]NodeBoot, 0, len(plan.Destinations))}
 	for index, id := range hosts {
 		presence := result.Responses[index+1].GetResponseRange()
 		if presence == nil {
-			return nil, ErrConsensusIdentity
+			return nil, nil, ErrConsensusIdentity
 		}
 		boot, lease, err := decodeHostPresence(presence.Kvs, hostPresenceKey(vm.ClusterID, id), id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if lease == clientv3.NoLease {
 			continue
 		}
 		if id == source {
-			// A newly booted source also prevents automatic consideration.
-			return nil, nil
+			if pending == nil {
+				return nil, nil, nil
+			}
+			pending.SourcePresent = true
+		} else if pending == nil {
+			outage.PresentDestinations = append(outage.PresentDestinations, boot)
+		} else if id == pending.Handoff.Destination.NodeID {
+			pending.DestinationBoot = &boot
 		}
-		outage.PresentDestinations = append(outage.PresentDestinations, boot)
 	}
-	return &outage, nil
+	if pending != nil {
+		return nil, pending, nil
+	}
+	return &outage, nil, nil
 }

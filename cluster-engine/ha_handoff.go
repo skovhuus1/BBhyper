@@ -16,8 +16,16 @@ var (
 	ErrHADestinationUnconfirmed = errors.New("quorum could not confirm the approved destination's current boot")
 )
 
-// A read-only outage report is informational. The transaction that starts an
-// HA handoff must independently authorize the current policy and both hosts.
+// A reserved HA handoff can resume on the same host's current boot while the
+// source still owns the VM. The new boot must independently confirm fencing.
+func (move Handoff) matchesPending(pending Handoff) bool {
+	return move == pending || (move.HAApproval != "" && pending.HAApproval == move.HAApproval &&
+		pending.ID == move.ID && pending.Previous == move.Previous &&
+		pending.Destination.NodeID == move.Destination.NodeID)
+}
+
+// A read-only outage report is informational. The transaction that starts or
+// resumes an HA handoff must independently authorize policy and both hosts.
 func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) error {
 	if !move.valid() || move.HAApproval == "" {
 		return ErrHAProtectionInvalid
@@ -29,11 +37,11 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 	if current.completed(move) {
 		return nil
 	}
-	if current.Claim != move.Previous || (current.Pending != nil && *current.Pending != move) ||
+	if current.Claim != move.Previous || (current.Pending != nil && !move.matchesPending(*current.Pending)) ||
 		(current.Fenced != nil && current.Fenced.Handoff.ID == move.ID) {
 		return ErrOwnershipConflict
 	}
-	if current.Pending != nil {
+	if current.Pending != nil && *current.Pending == move {
 		return s.authorizeHAHandoff(ctx, move, revision)
 	}
 	checks, err := s.haHandoffConditions(ctx, move)

@@ -81,8 +81,8 @@ func TestNativeHAOutages(t *testing.T) {
 		t.Helper()
 		snapshot, err := reader.observeHAOutages(ctx, clusterID)
 		check(err)
-		if snapshot.QuorumRevision <= 0 {
-			t.Fatal("snapshot has no quorum revision")
+		if snapshot.QuorumRevision <= 0 || len(snapshot.PendingHandoffs) != 0 {
+			t.Fatalf("unexpected snapshot revision or pending HA handoffs: %+v", snapshot)
 		}
 		if destinations == nil {
 			if len(snapshot.Outages) != 0 {
@@ -100,7 +100,7 @@ func TestNativeHAOutages(t *testing.T) {
 	if outage.QuorumRevision <= healthy.QuorumRevision {
 		t.Fatal("the outage did not come from a newer quorum revision")
 	}
-	if old, err := reader.observeHAOutage(ctx, policy, healthy.QuorumRevision); old != nil || err != nil {
+	if old, pending, err := reader.observeHAOutage(ctx, policy, healthy.QuorumRevision); old != nil || pending != nil || err != nil {
 		t.Fatalf("a historical snapshot mixed in a later lease expiry: %+v, %v", old, err)
 	}
 	publish(preferred, destinationLease.ID)

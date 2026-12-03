@@ -718,6 +718,20 @@ bbhyper-compute cluster-ha outages "$CLUSTER_UUID"
 
 Resultatet viser quorumrevisionen og de godkendte VM’er, hvor kilden manglede en heartbeat, ejeren svarede til politikken, og der var ingen igangværende overdragelse. En kilde med en aktiv heartbeat efter genstart bliver udeladt. Hvert udfald viser godkendte destinationer med en aktiv heartbeat i godkendelsens rækkefølge. Listen kan være tom, hvis alle destinationer er utilgængelige. Utilgængeligt quorum giver en fejl. En overtagelse kræver særskilt bekræftelse af fencing, diskadgang, destinationens egnethed og skriveejerskab.
 
+## Overtag en HA-beskyttet VM
+
+Kør som root på en godkendt destinationsvært med den nøjagtige kilde-definition og kildens [Redfish-konfiguration](#manuel-overtagelse-med-redfish-fencing). Værtens quorumidentitet skal kunne læse klyngens HA-politikker og heartbeat-nøgler samt læse og opdatere den valgte VM’s ejerskabspost. En overtagelse kan afbryde alle gæster på kildeværten.
+
+```sh
+bbhyper-compute cluster-ha recover --cluster "$CLUSTER_UUID" --vm "$VM_UUID" \
+    --approval "$HA_APPROVAL_UUID" --handoff "$HANDOFF_UUID" --confirm-power-off
+```
+
+Brug politikkens `operationId` som `--approval` og et vedvarende, særskilt id til `--handoff`. Quorum kontrollerer den aktive politik, fravær af heartbeat fra kilden og en aktiv lease for destinationens aktuelle boot. Hvis en af betingelserne ændres, stopper operationen ved den gældende ejerskabspost. En bekræftet reservation kan genoptages med samme parametre på samme destinationsopstart.
+
+Efter bekræftet isolering og ejerskifte skal det oprindelige OpenZFS-volumen være tilgængeligt og skrivbart på destinationen. Hvis volumenet endnu ikke kan åbnes, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
+
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

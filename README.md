@@ -190,6 +190,8 @@ En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diski
 
 En tilsluttet vært kan opdage en manglende heartbeat for HA-beskyttede VM’er ved at læse politik, ejerskab og leases ved samme quorumrevision. Resultatet viser, hvilke godkendte destinationsværter der havde en aktiv heartbeat ved aflæsningen. [Se udfald for HA-beskyttede VM’er](INSTALLATION.md#se-udfald-for-ha-beskyttede-vmer)
 
+En godkendt destinationsvært kan gennemføre en HA-overtagelse med én konsolkommando. Quorum afstemmer kilde, destination og politik, før Redfish må isolere kilden. Efter bekræftet isolering kontrollerer værten det oprindelige OpenZFS-volumen og starter VM’en med dens nye ejerskab. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

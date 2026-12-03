@@ -30,6 +30,16 @@ type FailoverActivationResult struct {
 	State     string        `json:"state"`
 }
 
+type HAFailoverRecovery struct {
+	VM         cluster.VM
+	ApprovalID string
+	HandoffID  string
+}
+
+func (r HAFailoverRecovery) Valid() bool {
+	return ValidID(r.VM.ClusterID) && ValidID(r.VM.ID) && ValidID(r.ApprovalID) && ValidID(r.HandoffID)
+}
+
 func failoverDefinition(staged Definition, move cluster.Handoff, claim cluster.Claim, revision string) (Definition, error) {
 	if staged.Version != ClusterVersion || staged.ID != move.Previous.VM.ID || claim.VM != move.Previous.VM ||
 		(staged.Ownership != move.Previous && staged.Ownership != claim) {

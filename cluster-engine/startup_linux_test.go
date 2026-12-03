@@ -22,7 +22,7 @@ func TestNativeClusterStartup(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Fatal("the isolated startup fixture requires root")
 	}
-	store, _, _, authority := newOwnershipTestCluster(t, etcd)
+	store, _, _, authority, _ := newOwnershipTestCluster(t, etcd)
 	ctx := t.Context()
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {

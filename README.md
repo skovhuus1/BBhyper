@@ -176,7 +176,7 @@ Lokale QCOW2-systemdiske allokerer fysisk plads efter behov. Inventaret viser di
 
 BBHyper kan oprette, starte, stoppe, fryse, fortsætte, klone og slette LXC-containere fra webpanelet og værtskonsollen. En normal container får sit eget UID- og GID-område. Webpanelet viser de lokale rootfs-skabeloner på den valgte vært. **Opgaver** følger værtsagentens arbejde og tilbyder genoptagelse med samme opgave-id, hvis resultatet er uafklaret. [Styr LXC-containere](INSTALLATION.md#styr-lxc-containere)
 
-Den lokale gendannelseskommando kan overdrage klyngebeskyttet VM-ejerskab efter bekræftet Redfish-fencing. Klyngeklargøring, automatisk failover og validering på fysiske BMC’er er under udvikling. [Redfish-fencing](INSTALLATION.md#manuel-overtagelse-med-redfish-fencing)
+Lokale kommandoer kan tilslutte en vært til et eksisterende quorum og overdrage klyngebeskyttet VM-ejerskab efter bekræftet Redfish-fencing. Automatisk medlemsadministration, automatisk failover og validering på fysiske BMC’er er under udvikling. [Quorumtilslutning](INSTALLATION.md#tilslut-værten-til-et-eksisterende-quorum) · [Redfish-fencing](INSTALLATION.md#manuel-overtagelse-med-redfish-fencing)
 
 ## Start udviklingsmiljøet
 

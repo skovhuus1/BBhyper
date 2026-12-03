@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -20,8 +21,7 @@ import (
 
 const (
 	zfsDiskSocket     = "bbh-zfs-system-disk"
-	zfsDiskListener   = "bbh-zfs-disk-listener"
-	zfsDiskSocketDir  = "/run/bbhyper-vm-disks/"
+	zfsDiskSocketPath = "/run/bbhyper-vm-disks/broker.sock"
 	zfsDiskTimeout    = 16 * time.Second
 	zfsDiskDescriptor = byte('D')
 )
@@ -31,13 +31,13 @@ func ZFSSystemDiskReady() bool {
 		return false
 	}
 	const services = "/etc/systemd/system/"
-	for _, name := range []string{"bbhyper-vm-disk@.socket", "bbhyper-vm-disk@.service", "bbhyper-vm@.service"} {
+	for _, name := range []string{"bbhyper-vm-disk.socket", "bbhyper-vm-disk@.service", "bbhyper-vm@.service"} {
 		if runtimeFile(services+name) != nil {
 			return false
 		}
 	}
 	data, err := os.ReadFile(services + "bbhyper-vm@.service")
-	return err == nil && strings.Contains(string(data), "\nOpenFile="+zfsDiskSocketDir+"%i.sock:"+zfsDiskSocket+":graceful\n")
+	return err == nil && strings.Contains(string(data), "\nOpenFile="+zfsDiskSocketPath+":"+zfsDiskSocket+":graceful\n")
 }
 
 func systemdDiskFD(name string) (*os.File, error) {
@@ -54,41 +54,30 @@ func zfsDiskRequest(d Definition) [sha256.Size]byte {
 		"/" + strconv.FormatUint(d.SystemDiskBytes(), 10)))
 }
 
-// ServeZFSSystemDisk receives a socket from PID 1 and hands out one verified
-// volume. The VM service has a closed device policy and never opens a zvol path.
-func ServeZFSSystemDisk(ctx context.Context, id string) error {
-	if !ValidID(id) || os.Geteuid() != 0 {
-		return errors.New("the VM disk listener requires a valid VM and root")
+// ServeZFSSystemDisk receives a connection from PID 1. The connecting VM unit
+// is derived from kernel peer credentials before its disk can be requested.
+func ServeZFSSystemDisk(ctx context.Context) error {
+	if os.Geteuid() != 0 {
+		return errors.New("the VM disk listener requires root")
 	}
-	descriptor, err := systemdDiskFD(zfsDiskListener)
+	connection, err := net.FileConn(os.Stdin)
+	os.Stdin.Close()
 	if err != nil {
 		return err
 	}
-	listener, err := net.FileListener(descriptor)
-	descriptor.Close()
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	socket, ok := listener.(*net.UnixListener)
-	if !ok || socket.Addr().String() != zfsDiskSocketDir+id+".sock" {
-		return errors.New("the VM disk listener does not match the definition")
+	defer connection.Close()
+	conn, ok := connection.(*net.UnixConn)
+	if !ok || conn.LocalAddr().String() != zfsDiskSocketPath {
+		return errors.New("systemd supplied a different VM disk socket")
 	}
 	ctx, cancel := context.WithTimeout(ctx, zfsDiskTimeout)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
-	if err := socket.SetDeadline(deadline); err != nil {
-		return err
-	}
-	conn, err := socket.AcceptUnix()
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
 	if err := conn.SetDeadline(deadline); err != nil {
 		return err
 	}
-	if err := ensureRootDiskPeer(conn); err != nil {
+	id, err := zfsDiskPeerVM(conn)
+	if err != nil {
 		return err
 	}
 	var request [sha256.Size]byte
@@ -169,22 +158,52 @@ func growStoppedZFSSystemDisk(ctx context.Context, d Definition, target uint64) 
 	return storage.CheckVMVolumeReadHandle(file, target)
 }
 
-func ensureRootDiskPeer(conn *net.UnixConn) error {
+func rootDiskPeer(conn *net.UnixConn) (*unix.Ucred, error) {
 	raw, err := conn.SyscallConn()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var peer *unix.Ucred
 	var sockErr error
 	if err := raw.Control(func(fd uintptr) {
 		peer, sockErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	if sockErr != nil || peer == nil || peer.Uid != 0 {
-		return errors.New("the VM disk socket peer is not privileged")
+		return nil, errors.New("the VM disk socket peer is not privileged")
 	}
-	return nil
+	return peer, nil
+}
+
+func zfsDiskPeerVM(conn *net.UnixConn) (string, error) {
+	peer, err := rootDiskPeer(conn)
+	if err != nil {
+		return "", err
+	}
+	if peer.Pid <= 1 {
+		return "", errors.New("the VM disk socket has no launcher process")
+	}
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(int(peer.Pid)) + "/cgroup")
+	if err != nil {
+		return "", err
+	}
+	return zfsDiskVMFromCgroup(string(data))
+}
+
+func zfsDiskVMFromCgroup(value string) (string, error) {
+	for line := range strings.SplitSeq(value, "\n") {
+		group, unified := strings.CutPrefix(line, "0::")
+		if !unified {
+			continue
+		}
+		unit, service := strings.CutSuffix(path.Base(group), ".service")
+		id, vm := strings.CutPrefix(unit, "bbhyper-vm@")
+		if service && vm && ValidID(id) {
+			return id, nil
+		}
+	}
+	return "", errors.New("the VM disk socket peer is outside a BBHyper VM unit")
 }
 
 func sendZFSSystemDisk(conn *net.UnixConn, device *os.File) error {
@@ -246,10 +265,10 @@ func openZFSSystemDisk(ctx context.Context, d Definition) (*os.File, error) {
 	}
 	defer connection.Close()
 	conn, ok := connection.(*net.UnixConn)
-	if !ok || conn.RemoteAddr().String() != zfsDiskSocketDir+d.ID+".sock" {
+	if !ok || conn.RemoteAddr().String() != zfsDiskSocketPath {
 		return nil, errors.New("systemd supplied a different VM disk socket")
 	}
-	if err := ensureRootDiskPeer(conn); err != nil {
+	if _, err := rootDiskPeer(conn); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, zfsDiskTimeout)

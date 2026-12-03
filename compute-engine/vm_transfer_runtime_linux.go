@@ -18,7 +18,7 @@ const transferRuntimeMarker = "/var/lib/bbhyper/content/.vm-transfer-v1"
 var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-vm-import@.service",
 	"/etc/systemd/system/bbhyper-vm-export@.service",
-	"/etc/systemd/system/bbhyper-vm-disk@.socket",
+	"/etc/systemd/system/bbhyper-vm-disk.socket",
 	"/etc/systemd/system/bbhyper-vm-disk@.service",
 	"/etc/systemd/system/bbhyper-backup-verify@.service",
 	"/etc/systemd/system/bbhyper-backup-create@.service",

@@ -2,8 +2,8 @@
 Description=BBHyper virtual machine %i
 AssertPathExists=/etc/bbhyper/vms/%i.json
 AssertPathExists=!/run/bbh-update-reboot
-Wants=bbhyper-vm-disk@%i.socket
-After=local-fs.target openvswitch-switch.service bbhyper-vm-disk@%i.socket
+Wants=bbhyper-vm-disk.socket
+After=local-fs.target openvswitch-switch.service bbhyper-vm-disk.socket
 
 [Service]
 Type=simple
@@ -18,7 +18,7 @@ RuntimeDirectory=bbhyper-guest-%i
 RuntimeDirectoryMode=0700
 UMask=0077
 LoadCredential=bbhyper-ubuntu-autoinstall:bbhyper-ubuntu-%i
-OpenFile=/run/bbhyper-vm-disks/%i.sock:bbh-zfs-system-disk:graceful
+OpenFile=/run/bbhyper-vm-disks/broker.sock:bbh-zfs-system-disk:graceful
 ExecStartPre=+/usr/lib/bbhyper/bbhyper-compute network-up %i
 ExecStart=/usr/lib/bbhyper/bbhyper-compute run %i
 ExecStopPost=+/usr/lib/bbhyper/bbhyper-compute network-down %i

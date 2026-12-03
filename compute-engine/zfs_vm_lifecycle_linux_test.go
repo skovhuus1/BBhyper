@@ -87,7 +87,7 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := Start(ctx, id); err != nil {
-		t.Log(run("journalctl", "--no-pager", "-u", unit, "-u", "bbhyper-vm-disk@"+id+".service"))
+		t.Log(run("journalctl", "--no-pager", "-u", unit, "-u", "bbhyper-vm-disk.socket", "-u", "bbhyper-vm-disk@*.service"))
 		t.Fatal(err)
 	}
 	awaitGuestSerial(t, ctx, SerialSocketPath(id))

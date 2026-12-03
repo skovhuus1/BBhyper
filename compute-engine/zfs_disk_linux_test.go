@@ -17,6 +17,24 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+func TestZFSSystemDiskAuthenticatesTheVMUnit(t *testing.T) {
+	const id = "40f01c7a-14f8-45df-8ee8-365d8dfca102"
+	group := "0::/system.slice/system-bbhyper\\x2dvm.slice/bbhyper-vm@" + id + ".service\n"
+	if got, err := zfsDiskVMFromCgroup(group); err != nil || got != id {
+		t.Fatalf("read a managed VM cgroup: %q, %v", got, err)
+	}
+	for _, invalid := range []string{
+		"0::/system.slice/other@" + id + ".service\n",
+		"0::/system.slice/bbhyper-vm@bad.service\n",
+		"0::/system.slice/bbhyper-vm@" + id + ".service/child.scope\n",
+		"1:cpu:/system.slice/bbhyper-vm@" + id + ".service\n",
+	} {
+		if got, err := zfsDiskVMFromCgroup(invalid); err == nil || got != "" {
+			t.Fatalf("accepted a different VM caller %q: %q, %v", invalid, got, err)
+		}
+	}
+}
+
 func TestZFSSystemDiskTransfersWithoutAPath(t *testing.T) {
 	left, right := zfsTestSocket(t)
 	source, err := os.CreateTemp(t.TempDir(), "descriptor-")

@@ -1,10 +1,12 @@
 [Unit]
-Description=BBHyper OpenZFS disk broker for VM %i
-PartOf=bbhyper-vm@%i.service
-AssertPathExists=/etc/bbhyper/vms/%i.json
+Description=BBHyper OpenZFS disk broker connection
+CollectMode=inactive-or-failed
 
 [Service]
-ExecStart=/usr/lib/bbhyper/bbhyper-compute serve-zfs-disk %i
+ExecStart=/usr/lib/bbhyper/bbhyper-compute serve-zfs-disk
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
 RuntimeMaxSec=20s
 ProtectHome=yes
 ProtectSystem=strict

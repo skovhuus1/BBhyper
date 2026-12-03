@@ -9,7 +9,7 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
-func ServeZFSSystemDisk(context.Context, string) error { return storage.ErrZFSUnavailable }
+func ServeZFSSystemDisk(context.Context) error { return storage.ErrZFSUnavailable }
 
 func ZFSSystemDiskReady() bool { return false }
 

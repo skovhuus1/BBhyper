@@ -63,7 +63,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 20rem; background: var(--canvas); color: var(--ink); font-size: .9rem; }
+body { margin: 0; min-width: min(20rem, 100%); background: var(--canvas); color: var(--ink); font-size: .9rem; }
 button, input, select, textarea { font: inherit; }
 button { color: inherit; cursor: pointer; }
 button:disabled { cursor: wait; opacity: .65; }
@@ -169,6 +169,8 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .tree { display: grid; gap: .11rem; }
 .tree-row { display: flex; gap: .08rem; align-items: stretch; min-width: 0; border-radius: .3rem; }
 .tree-row[data-active], .tree-select[aria-current] { background: var(--selection); color: var(--selection-ink); }
+.nav-job-count { color: var(--selection-ink); font-variant-numeric: tabular-nums; }
+.nav-job-count:empty { display: none; }
 .tree-toggle { flex: 0 0 .91rem; border-radius: .22rem; color: var(--muted); font-size: .8rem; }
 .tree-select { display: flex; align-items: center; gap: .41rem; min-width: 0; padding: .28rem .3rem; flex: 1 1 auto; text-align: left; border-radius: .3rem; min-height: 1.82rem; font-size: .8rem; line-height: 1.13rem; }
 .tree-select span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -183,16 +185,32 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .workspace { min-width: 0; align-content: start; display: grid; gap: 1rem; padding: 1.2rem clamp(1rem,2.4vw,2.1rem) 2rem; }
 .page-heading { display: flex; align-items: end; justify-content: space-between; gap: .95rem; min-height: 3.9rem; }
 .page-heading .primary { margin-bottom: .15rem; }
-.update-layout { display: grid; gap: .9rem; }
+.update-layout { display: grid; gap: .9rem; min-width: 0; container-type: inline-size; }
+.update-layout > .surface { min-width: 0; }
 .update-panel { display: grid; gap: .8rem; padding: .8rem; }
 .update-summary { display: flex; flex-wrap: wrap; gap: .8rem 2rem; margin: 0; }
 .update-summary dt, .update-job-error { color: var(--muted); font-size: .82rem; }
 .update-summary dd { margin: .2rem 0 0; overflow-wrap: anywhere; font-weight: 650; }
 .update-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
-.update-controls label { display: grid; gap: .2rem; }
+.update-controls label { display: grid; gap: .2rem; min-width: 0; max-width: 100%; }
+.update-controls button { max-width: 100%; white-space: normal; }
 .update-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 .update-panel p { margin: 0; }
 .update-job-error { display: block; margin-top: .18rem; white-space: normal; }
+.update-table .update-job-error, .update-cell-value { overflow-wrap: break-word; }
+.update-cell-label { display: none; }
+.update-cell-value { min-width: 0; }
+@container (max-width: 39rem) {
+  .update-table { overflow: visible; }
+  .update-table table, .update-table tbody { display: block; }
+  .update-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .update-table tbody tr { display: grid; gap: .62rem; padding: .75rem .85rem; border-bottom: 1px solid var(--line); }
+  .update-table tbody tr:last-child { border-bottom: 0; }
+  .update-table td { display: grid; gap: .14rem; min-width: 0; padding: 0; border: 0; }
+  .update-table td[data-empty="true"] { display: none; }
+  .update-cell-label { display: block; color: var(--muted); font-size: .72rem; font-weight: 690; }
+  .update-panel form.update-controls > label { flex: 1 1 11rem; }
+}
 .breadcrumb { font-size: .76rem; color: var(--muted); margin-bottom: .28rem; overflow-wrap: anywhere; }
 .breadcrumb span { padding-inline: .25rem; color: var(--line-strong); }
 .scope-summary { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; color: var(--muted); font-size: .79rem; }
@@ -243,10 +261,18 @@ tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--se
 .status:is([data-state="offline"],[data-state="unreachable"],[data-state="unavailable"]) { color: var(--negative); background: var(--negative-bg); }
 .status:is([data-state="paused"],[data-state="suspended"]) { color: var(--warning); background: var(--warning-bg); }
 .detail { position: sticky; top: 4.65rem; }
-.detail-object { display: flex; align-items: center; gap: .56rem; padding: .7rem .8rem .34rem; min-width: 0; }
+.detail-identity { display: flex; align-items: center; justify-content: space-between; gap: .55rem; padding: .85rem; }
+.detail-object { display: flex; align-items: center; gap: .56rem; min-width: 0; }
 .detail-object h3 { font-size: .97rem; line-height: 1.24; overflow-wrap: anywhere; }
 .detail-object small { font-size: .71rem; }
-.detail-status { padding: 0 .8rem .55rem; }
+.detail-status { flex: 0 0 auto; }
+.detail-console-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; padding: 0 .85rem .75rem; }
+.detail-console-actions .primary { display: inline-flex; align-items: center; gap: .42rem; }
+.detail-vm-tools { margin: 0 .85rem .8rem; border: 1px solid var(--line); border-radius: .4rem; }
+.detail-vm-tools summary { color: var(--ink); cursor: pointer; font-size: .79rem; padding: .55rem .65rem; }
+.detail-vm-tools-body { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .42rem; padding: .55rem .65rem; border-top: 1px solid var(--line); }
+.detail-vm-tools-body > .vm-edit-controls { padding: 0; }
+.detail-vm-tools-body form, .detail-vm-tools-body .installation-confirmation { width: 100%; }
 .properties { margin: 0; padding: .57rem .8rem; border-block: 1px solid var(--line); display: grid; grid-template-columns: minmax(4.5rem,auto) minmax(0,1fr); gap: .47rem .6rem; font-size: .77rem; }
 .properties dt { color: var(--muted); }
 .properties dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -261,7 +287,6 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .stale { margin: .55rem .8rem; color: var(--warning); font-size: .78rem; }
 .detail-footer { padding: .67rem .8rem; border-top: 1px solid var(--line); }
 .detail-footer .secondary { width: 100%; min-height: 1.94rem; font-size: .78rem; justify-content: space-between; }
-.console-launch { display: grid; gap: .45rem; }
 .vm-console {
   width: min(62rem, calc(100vw - 2rem));
   max-width: none;
@@ -277,7 +302,10 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-console-heading p { margin: 0; color: var(--muted); font-size: .83rem; }
 .vm-console-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .serial-console-terminal { width: 100%; height: min(60dvh, 35rem); min-height: 8rem; background: #101823; padding: .5rem; }
-.graphical-console-screen { width: 100%; height: min(74dvh, 52rem); min-height: 9rem; background: #101823; overflow: hidden; }
+.graphical-console-scroll { position: relative; width: 100%; height: min(74dvh, 52rem); min-height: 9rem; background: #101823; overflow: auto; }
+.graphical-console-screen { position: absolute; inset: 0 auto auto 0; overflow: hidden; }
+.console-zoom { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.console-zoom output { min-width: 3.25rem; text-align: center; font-variant-numeric: tabular-nums; }
 .metrics-dialog { width: min(69rem, calc(100vw - 1.5rem)); max-width: none; max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; color: var(--ink); }
 .metrics-dialog::backdrop { background: rgb(7 13 22 / 65%); }
 .metrics-history-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; padding: 1rem; border-bottom: 1px solid var(--line); }
@@ -329,7 +357,9 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .installation-confirmation { display: grid; gap: .55rem; }
 .vm-power-controls { display: grid; gap: .55rem; padding: 0 .85rem .65rem; }
 .vm-power-controls:empty { display: none; }
+.vm-power-controls h3 { margin: 0; font-size: .76rem; font-weight: 650; color: var(--muted); }
 .vm-power-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.vm-power-actions [data-force] { color: var(--negative); }
 .vm-power-actions [role="status"], .vm-power-controls .installation-confirmation p { color: var(--muted); font-size: .79rem; }
 .vm-edit-controls { padding: 0 .85rem .65rem; }
 .vm-edit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin: 0; padding: 0; border: 0; }

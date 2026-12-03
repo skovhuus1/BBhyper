@@ -1,0 +1,37 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNativeBootControlWithoutSystemBus(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_BOOT_CONTROL") != "1" || os.Geteuid() != 0 {
+		t.Skip("requires root on a disposable Linux host with systemd")
+	}
+	dir := t.TempDir()
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path="+filepath.Join(dir, "no-system-bus"))
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	legacy := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect", "/usr/bin/true")
+	if output, err := legacy.CombinedOutput(); err == nil || !strings.Contains(string(output), "Failed to connect") {
+		t.Fatalf("the legacy launcher unexpectedly used a system bus: %s (%v)", output, err)
+	}
+	input := []byte("{\"approved\":true}\n")
+	result, diagnostic, err := runSystemBootService(ctx, dir, input, "/usr/bin/cat")
+	if err != nil || string(result) != string(input) || diagnostic != "" {
+		t.Fatalf("oneshot did not return its full response: %q, %q, %v", result, diagnostic, err)
+	}
+	_, diagnostic, err = runSystemBootService(ctx, dir, nil, "/usr/bin/sh", "-c", "echo 'test failure' >&2; exit 7")
+	if err == nil || diagnostic != "test failure" {
+		t.Fatalf("oneshot did not preserve the failure diagnostic: %q, %v", diagnostic, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("oneshot transport left staging files: %v, %v", entries, err)
+	}
+}

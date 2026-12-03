@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type HostBootUpdate, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { bootActionName, stateText } from "./vms";
 
@@ -23,6 +23,51 @@ const bootLabels: Record<BootNodeUpdate["state"], [string, string]> = {
   canceled: ["Annulleret", "Canceled"],
   not_scheduled: ["Ingen aktiv reservation", "No active reservation"],
 };
+
+function UpdateTable({ labelledBy, headers, rows }: {
+  labelledBy: string;
+  headers: string[];
+  rows: { id: string; cells: ReactNode[] }[];
+}) {
+  return <div className="table-wrap update-table">
+    <table role="table" aria-labelledby={labelledBy}>
+      <thead role="rowgroup"><tr role="row">{headers.map(header =>
+        <th key={header} scope="col" role="columnheader">{header}</th>)}</tr></thead>
+      <tbody role="rowgroup">{rows.map(({ id, cells }) => <tr key={id} role="row">
+        {headers.map((header, index) => {
+          const value = cells[index];
+          return <td key={header} role="cell" data-empty={value == null || value === false ? "true" : undefined}>
+            <span className="update-cell-label" aria-hidden="true">{header}</span>
+            <div className="update-cell-value">{value}</div>
+          </td>;
+        })}
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+function BootObservation({ job, observation, locale, t }: {
+  job: BootUpdateJob;
+  observation?: HostBootUpdate;
+  locale: string;
+  t: Translate;
+}) {
+  if (!observation) {
+    return <span>{t("Afventer første værtsstatus", "Waiting for the first host status")}</span>;
+  }
+  const update = observation.boot.update;
+  const observed = new Date(observation.observedAt);
+  const predatesJob = observed.getTime() < Date.parse(job.createdAt);
+  return <>
+    <span>{!update ? t("Ingen aktiv reservation", "No active reservation") :
+      update.planId === job.request.planId ? `${t(...bootLabels[update.state])} · ${update.version}` :
+        t("Værten rapporterer en anden plan", "The host reports a different plan")}</span>
+    <small className="update-job-error">
+      {predatesJob ? t("Målt før opgaven", "Observed before this job") : t("Senest observeret", "Last observed")}{" "}
+      <time dateTime={observation.observedAt}>{observed.toLocaleString(locale)}</time>
+    </small>
+  </>;
+}
 
 export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   csrf?: string;
@@ -208,30 +253,26 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
         </div>
       </section>}
       <section className="surface">
-        <header className="section-heading"><h2>{t("Downloadhistorik", "Download history")}</h2></header>
-        {snapshot?.downloads.length ? <div className="table-wrap">
-          <table>
-            <thead><tr><th scope="col">{t("Udgivelse", "Release")}</th><th scope="col">{t("Kanal", "Channel")}</th>
-              <th scope="col">Status</th><th scope="col">{t("Oprettet", "Created")}</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
-            <tbody>{snapshot.downloads.map(job => <tr key={job.id}>
-              <td>{job.result?.manifest.version ?? job.request.manifestId.slice(0, 12)}</td>
-              <td>{t(...channels[job.request.channel])}</td>
-              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(job.status, t)}</span>
-                {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
-              <td>{new Date(job.createdAt).toLocaleString(locale)}</td>
-              <td><div className="update-controls">
+        <header className="section-heading"><h2 id="update-downloads-heading">{t("Downloadhistorik", "Download history")}</h2></header>
+        {snapshot?.downloads.length ? <UpdateTable labelledBy="update-downloads-heading"
+          headers={[t("Udgivelse", "Release"), t("Kanal", "Channel"), "Status", t("Oprettet", "Created"), t("Handlinger", "Actions")]}
+          rows={snapshot.downloads.map(job => ({ id: job.id, cells: [
+              job.result?.manifest.version ?? job.request.manifestId.slice(0, 12),
+              t(...channels[job.request.channel]),
+              <><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(job.status, t)}</span>
+                {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</>,
+              <time dateTime={job.createdAt}>{new Date(job.createdAt).toLocaleString(locale)}</time>,
+              <div className="update-controls">
                 {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
                 {isPending(job) && <button type="button" className="secondary" disabled={!!busy}
                   onClick={() => void change("/updates/jobs/" + job.id + "/cancel")}>{t("Annuller", "Cancel")}</button>}
                 {["failed", "recovery_required", "canceled"].includes(job.status) && <button type="button" className="secondary"
                   disabled={!snapshot.ready || !!busy} onClick={() => void change("/updates/jobs/" + job.id + "/retry")}>{t("Prøv igen", "Retry")}</button>}
-              </div></td>
-            </tr>)}</tbody>
-          </table>
-        </div> : <p className="empty">{snapshot ? t("Ingen hentninger endnu.", "No downloads yet.") : t("Indlæser hentninger…", "Loading downloads…")}</p>}
+              </div>,
+            ] }))} /> : <p className="empty">{snapshot ? t("Ingen hentninger endnu.", "No downloads yet.") : t("Indlæser hentninger…", "Loading downloads…")}</p>}
       </section>
       <section className="surface">
-        <header className="section-heading"><h2>{t("Distribuér opdateringspakke", "Distribute update package")}</h2></header>
+        <header className="section-heading"><h2 id="update-distribution-heading">{t("Distribuér opdateringspakke", "Distribute update package")}</h2></header>
         <div className="update-panel">
           <form className="update-controls" onSubmit={event => { event.preventDefault(); void sendPackage(); }}>
             <label><span id="update-destination-label">{t("Destinationsnode", "Destination node")}</span>
@@ -261,15 +302,14 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
             <button type="submit" className="primary" disabled={!canSend}>{t("Send pakke", "Send package")}</button>
           </form>
         </div>
-        {!!snapshot?.distributions?.length && <div className="table-wrap"><table>
-          <thead><tr><th scope="col">{t("Node", "Node")}</th><th scope="col">{t("Udgivelse", "Release")}</th>
-            <th scope="col">Status</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
-          <tbody>{snapshot.distributions.map(job => <tr key={job.id}>
-            <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
-            <td>{job.result?.manifest.version ?? job.request.manifestId.slice(0, 12)}</td>
-            <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(job.status, t)}</span>
-              {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
-            <td><div className="update-controls">
+        {!!snapshot?.distributions?.length && <UpdateTable labelledBy="update-distribution-heading"
+          headers={[t("Node", "Node"), t("Udgivelse", "Release"), "Status", t("Handlinger", "Actions")]}
+          rows={snapshot.distributions.map(job => ({ id: job.id, cells: [
+            hostNames.get(job.hostId) ?? job.hostId,
+            job.result?.manifest.version ?? job.request.manifestId.slice(0, 12),
+            <><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(job.status, t)}</span>
+              {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</>,
+            <div className="update-controls">
               {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
               {job.status === "completed" && <button type="button" className="secondary" disabled={!!busy || !snapshot.distributionReady || planUnavailable(job.id, false)}
                 onClick={() => void submitNodePlan("/updates/distributions/" + job.id + "/plan")}>{t("Forhåndsvis på noden", "Preview on node")}</button>}
@@ -277,16 +317,14 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
                 onClick={() => void change("/updates/distributions/" + job.id + "/cancel")}>{t("Annuller", "Cancel")}</button>}
               {["failed", "recovery_required", "canceled"].includes(job.status) && <button type="button" className="secondary"
                 disabled={!snapshot.distributionReady || !!busy} onClick={() => void change("/updates/distributions/" + job.id + "/retry")}>{t("Prøv igen", "Retry")}</button>}
-            </div></td>
-          </tr>)}</tbody>
-        </table></div>}
+            </div>,
+          ] }))} />}
       </section>
       {!!snapshot?.plans?.length && <section className="surface">
-        <header className="section-heading"><h2>{t("Nodeplaner", "Node update plans")}</h2></header>
-        <div className="table-wrap"><table>
-          <thead><tr><th scope="col">{t("Node", "Node")}</th><th scope="col">{t("Versioner", "Versions")}</th>
-            <th scope="col">{t("Filændringer", "File changes")}</th><th scope="col">Status</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
-          <tbody>{snapshot.plans.map(job => {
+        <header className="section-heading"><h2 id="update-plans-heading">{t("Nodeplaner", "Node update plans")}</h2></header>
+        <UpdateTable labelledBy="update-plans-heading"
+          headers={[t("Node", "Node"), t("Versioner", "Versions"), t("Filændringer", "File changes"), "Status", t("Handlinger", "Actions")]}
+          rows={snapshot.plans.map(job => {
             const result = job.status === "completed" ? job.result : undefined;
             const preparing = job.kind === "update.prepare";
             const path = `/updates/${preparing ? "preparations" : "plans"}/${job.id}`;
@@ -295,19 +333,19 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
             const canSchedule = observation?.ready && !pendingBootHosts.has(job.hostId) &&
               (!reservation || !["scheduled", "rebooting", "reboot_failed"].includes(reservation.state)) &&
               !(reservation?.state === "installed" && reservation.planId === result?.planId);
-            return <tr key={job.id}>
-              <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
-              <td>{result ? `${result.installedVersion} → ${result.version}` : "—"}</td>
-              <td>{result && <>
+            return { id: job.id, cells: [
+              hostNames.get(job.hostId) ?? job.hostId,
+              result ? `${result.installedVersion} → ${result.version}` : "—",
+              result && <>
                 <span>{result.add} {t("tilføjes", "added")} · {result.replace} {t("udskiftes", "replaced")} · {result.keep} {t("beholdes", "kept")}</span>
                 {!!result.reviewConfig.length && <details><summary>{t("Konfiguration til gennemgang", "Configuration to review")}</summary>
                   <ul>{result.reviewConfig.map(file => <li className="mono" key={file}>{file}</li>)}</ul>
                 </details>}
-              </>}</td>
-              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{job.status === "completed" ?
+              </>,
+              <><span className="status" data-state={job.status}><i aria-hidden="true" />{job.status === "completed" ?
                 (preparing ? t("Klargjort", "Prepared") : t("Kompatibel", "Compatible")) : stateText(job.status, t)}</span>
-                {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
-              <td><div className="update-controls">
+                {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</>,
+              <div className="update-controls">
                 {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
                 {!preparing && job.status === "completed" && result && <button type="button" className="primary"
                   disabled={!!busy || !snapshot.distributionReady || planUnavailable(job.id, true)}
@@ -333,27 +371,26 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
                 {["failed", "recovery_required", "canceled"].includes(job.status) && job.errorCode !== "update_plan_changed" &&
                   <button type="button" className="secondary" disabled={!!busy || !snapshot.distributionReady}
                     onClick={() => void change(path + "/retry")}>{t("Prøv igen", "Retry")}</button>}
-              </div></td>
-            </tr>;
-          })}</tbody>
-        </table></div>
+              </div>,
+            ] };
+          })} />
       </section>}
       {!!snapshot?.bootHosts?.some(host => host.boot.update) && <section className="surface">
-        <header className="section-heading"><h2>{t("Værternes opstartopdateringer", "Host boot updates")}</h2></header>
-        <div className="table-wrap"><table>
-          <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">{t("Version", "Version")}</th>
-            <th scope="col">Status</th><th scope="col">{t("Observeret", "Observed")}</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
-          <tbody>{snapshot.bootHosts.flatMap(host => {
+        <header className="section-heading"><h2 id="update-boot-hosts-heading">{t("Værternes opstartopdateringer", "Host boot updates")}</h2></header>
+        <UpdateTable labelledBy="update-boot-hosts-heading"
+          headers={[t("Vært", "Host"), t("Version", "Version"), "Status", t("Observeret", "Observed"), t("Handlinger", "Actions")]}
+          rows={snapshot.bootHosts.flatMap(host => {
             const update = host.boot.update;
             if (!update) return [];
             const pending = update.state === "scheduled" || update.state === "reboot_failed";
             const blocked = !!busy || pendingBootHosts.has(host.hostId);
             const approving = restartApproval?.hostId === host.hostId;
-            return [<tr key={host.hostId}>
-              <td>{host.host}</td><td>{update.version}</td>
-              <td>{t(...bootLabels[update.state])}{update.error && <small className="update-job-error">{update.error}</small>}</td>
-              <td><time dateTime={host.observedAt}>{new Date(host.observedAt).toLocaleString(locale)}</time></td>
-              <td>{pending && host.ready && <div className="update-controls">
+            return [{ id: host.hostId, cells: [
+              host.host,
+              update.version,
+              <>{t(...bootLabels[update.state])}{update.error && <small className="update-job-error">{update.error}</small>}</>,
+              <time dateTime={host.observedAt}>{new Date(host.observedAt).toLocaleString(locale)}</time>,
+              pending && host.ready && <div className="update-controls">
                 {host.canReboot && !approving && <button type="button" className="primary" disabled={blocked}
                   onClick={() => setRestartApproval({ hostId: host.hostId, revision: host.boot.revision })}>{bootActionName("reboot", t)}</button>}
                 <button type="button" className="secondary" disabled={blocked}
@@ -368,62 +405,60 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
                     <button type="button" className="secondary" onClick={() => setRestartApproval(null)}>{t("Luk", "Close")}</button>
                   </div>
                 </div>}
-              </div>}</td>
-            </tr>];
-          })}</tbody>
-        </table></div>
+              </div>,
+            ] }];
+          })} />
       </section>}
       {!!snapshot?.bootJobs?.length && <section className="surface">
-        <header className="section-heading"><h2>{t("Opstartopgaver", "Boot update jobs")}</h2></header>
-        <div className="table-wrap"><table>
-          <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">{t("Handling", "Action")}</th>
-            <th scope="col">Status</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
-          <tbody>{snapshot.bootJobs.map(job => {
+        <header className="section-heading"><h2 id="update-boot-jobs-heading">{t("Opstartopgaver", "Boot update jobs")}</h2></header>
+        <UpdateTable labelledBy="update-boot-jobs-heading"
+          headers={[t("Vært", "Host"), t("Handling", "Action"), t("Opgavestatus", "Job status"),
+            t("Seneste værtsstatus", "Last host status"), t("Handlinger", "Actions")]}
+          rows={snapshot.bootJobs.map(job => {
             const path = `/updates/boot-jobs/${job.id}`;
-            return <tr key={job.id}>
-              <td>{hostNames.get(job.hostId) ?? job.hostId}</td>
-              <td>{bootActionName(job.request.action, t)}</td>
-              <td>{stateText(job.status, t)}{job.status === "completed" && job.result && bootLabels[job.result.state] &&
-                <small className="update-job-error">{t(...bootLabels[job.result.state])}</small>}
-                {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</td>
-              <td><div className="update-controls">
+            return { id: job.id, cells: [
+              hostNames.get(job.hostId) ?? job.hostId,
+              bootActionName(job.request.action, t),
+              <><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(job.status, t)}</span>
+                {job.status === "completed" && job.result && bootLabels[job.result.state] &&
+                  <small className="update-job-error">{t(...bootLabels[job.result.state])}</small>}
+                {job.errorCode && <small className="update-job-error">{errorText(new RequestError(0, job.errorCode), t)}</small>}</>,
+              <BootObservation job={job} observation={bootHosts.get(job.hostId)} locale={locale} t={t} />,
+              <div className="update-controls">
                 {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
                 {isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
                   {t("Annullér opgave", "Cancel job")}</button>}
                 {["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active"].includes(job.errorCode ?? "") &&
                   <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/retry")}>
                     {t("Prøv igen", "Retry")}</button>}
-              </div></td>
-            </tr>;
-          })}</tbody>
-        </table></div>
+              </div>,
+            ] };
+          })} />
       </section>}
       {!!snapshot?.installations?.length && <section className="surface">
-        <header className="section-heading"><h2>{t("Bekræftede nodeopdateringer", "Confirmed node updates")}</h2></header>
-        <div className="table-wrap"><table>
-          <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">{t("Versioner", "Versions")}</th>
-            <th scope="col">{t("Kanal", "Channel")}</th><th scope="col">{t("Kørende kernel", "Running kernel")}</th>
-            <th scope="col">{t("Første kontakt med ny version", "First contact on new version")}</th></tr></thead>
-          <tbody>{snapshot.installations.map(item => {
+        <header className="section-heading"><h2 id="update-installed-heading">{t("Bekræftede nodeopdateringer", "Confirmed node updates")}</h2></header>
+        <UpdateTable labelledBy="update-installed-heading"
+          headers={[t("Vært", "Host"), t("Versioner", "Versions"), t("Kanal", "Channel"),
+            t("Kørende kernel", "Running kernel"), t("Første kontakt med ny version", "First contact on new version")]}
+          rows={snapshot.installations.map(item => {
             const preparation = snapshot.plans?.find(job => job.kind === "update.prepare" && job.status === "completed" &&
               job.hostId === item.hostId && job.result?.planId === item.planId && job.result.manifestId === item.manifestId);
-            return <tr key={`${item.hostId}/${item.planId}`}>
-              <td>{item.host}</td><td>{item.previousVersion} → {item.version}
+            return { id: `${item.hostId}/${item.planId}`, cells: [
+              item.host,
+              <>{item.previousVersion} → {item.version}
                 {preparation && openJob && <div><button type="button" className="secondary" onClick={() => openJob(preparation.id)}>
                   {t("Se godkendt plan", "View approved plan")}
-                </button></div>}</td>
-              <td>{t(...channels[item.channel])}</td><td>{item.kernel}</td>
-              <td><time dateTime={item.observedAt}>{new Date(item.observedAt).toLocaleString(locale)}</time></td>
-            </tr>;
-          })}</tbody>
-        </table></div>
+                </button></div>}</>,
+              t(...channels[item.channel]),
+              item.kernel,
+              <time dateTime={item.observedAt}>{new Date(item.observedAt).toLocaleString(locale)}</time>,
+            ] };
+          })} />
       </section>}
       {hosts.length > 0 && <section className="surface">
-        <header className="section-heading"><h2>{t("Agentversion pr. vært", "Agent version by host")}</h2></header>
-        <div className="table-wrap"><table>
-          <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">{t("Agentversion", "Agent version")}</th></tr></thead>
-          <tbody>{hosts.map(host => <tr key={host.id}><td>{host.name}</td><td>{host.version || "—"}</td></tr>)}</tbody>
-        </table></div>
+        <header className="section-heading"><h2 id="update-agent-heading">{t("Agentversion pr. vært", "Agent version by host")}</h2></header>
+        <UpdateTable labelledBy="update-agent-heading" headers={[t("Vært", "Host"), t("Agentversion", "Agent version")]}
+          rows={hosts.map(host => ({ id: host.id, cells: [host.name, host.version || "—"] }))} />
       </section>}
     </div>
   </>;

@@ -1551,7 +1551,7 @@ HTML5-konsol med tastatur og mus.
 
 ## 092 · Historical metrics
 
-Historiske CPU-, RAM-, disk- og netværksgrafer.
+Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser værternes I/O-ventetid i procent.
 
 - Implementering — In development
 - Test — Tidsserier og retention verificeret i PGlite og Chrome. Den installerede KVM-prøve observerede kendt værtsbelastning og sammenlignede VM-målinger med QEMU-cgroup.
@@ -1562,6 +1562,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer.
 - Verifikationsbevis — TestMetricHistoryDatabase verificerede fire måletyper, nulstillede tællere, forældelse, deduplikering, retention og organisationsafgrænsning i PGlite.
 - Verifikationsbevis — En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten.
 - Verifikationsbevis — TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa.
+- Verifikationsbevis — PGlite beregnede 12,5 % og 0 % fra Linux-tællere i testdata. Chrome viste den CPU-vægtede værdi i begge sprog og en tankestreg ved manglende eller forældede data.
 
 **Acceptkriterier**
 

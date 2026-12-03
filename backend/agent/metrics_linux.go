@@ -189,6 +189,9 @@ func readHostCPU(data string) *ProcessorCounters {
 			return nil
 		}
 		result.Total += *value
+		if index == 4 {
+			result.IOWait = value
+		}
 		// Idle, I/O wait and stolen time do not represent work on this host.
 		if index != 3 && index != 4 && index != 7 {
 			result.Busy += *value

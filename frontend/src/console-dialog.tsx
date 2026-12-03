@@ -4,7 +4,7 @@ import type { Translate } from "./i18n";
 
 export type ConsoleKind = "serial" | "graphical";
 export type ConsoleConnection = "connecting" | "ready" | "disconnected" | "denied" | "missing" | "busy" | "unavailable";
-export type ConsoleProps = { resource: Resource; t: Translate; onClose: () => void };
+export type ConsoleProps = { resource: Resource; t: Translate; onClose?: () => void; embedded?: boolean };
 
 const connectionLabels: Record<ConsoleConnection, [string, string]> = {
   connecting: ["Forbinder til værten…", "Connecting to the host…"],
@@ -35,9 +35,9 @@ export function openConsoleSocket(resource: Resource, kind: ConsoleKind) {
   return new WebSocket(url);
 }
 
-export function ConsoleDialog({ title, kind, connection, t, onClose, onReconnect, actions, children }: {
+export function ConsoleDialog({ title, kind, connection, t, onClose, onReconnect, actions, children, embedded, expanded }: {
   title: string; kind: ConsoleKind; connection: ConsoleConnection; t: Translate;
-  onClose: () => void; onReconnect: () => void; actions?: ReactNode; children: ReactNode;
+  onClose?: () => void; onReconnect: () => void; actions?: ReactNode; children: ReactNode; embedded?: boolean; expanded?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -46,22 +46,25 @@ export function ConsoleDialog({ title, kind, connection, t, onClose, onReconnect
     return () => { element?.close(); };
   }, []);
 
-  return <dialog ref={dialog} className="vm-console surface" data-console={kind} aria-labelledby="vm-console-title" onCancel={event => {
-    event.preventDefault();
-    onClose();
-  }}>
+  const content = <>
     <header className="vm-console-heading">
       <div>
         <h2 id="vm-console-title">{title}</h2>
         <p role="status">{t(...connectionLabels[connection])}</p>
       </div>
       <div className="vm-console-actions">
-        {connection === "ready" && actions}
+        {actions}
         {connection !== "connecting" && connection !== "ready" &&
           <button type="button" className="secondary" onClick={onReconnect}>{t("Forbind igen", "Reconnect")}</button>}
-        <button type="button" className="secondary" onClick={onClose}>{t("Luk", "Close")}</button>
+        {onClose && <button type="button" className="secondary" onClick={onClose}>{t("Luk", "Close")}</button>}
       </div>
     </header>
     {children}
-  </dialog>;
+  </>;
+  const className = "vm-console surface" + (embedded ? " vm-console-embedded" : "") + (expanded ? " vm-console-expanded" : "");
+  if (embedded) return <section className={className} data-console={kind} aria-labelledby="vm-console-title">{content}</section>;
+  return <dialog ref={dialog} className={className} data-console={kind} aria-labelledby="vm-console-title" onCancel={event => {
+    event.preventDefault();
+    onClose?.();
+  }}>{content}</dialog>;
 }

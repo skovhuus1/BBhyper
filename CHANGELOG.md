@@ -1,5 +1,16 @@
 # Versionshistorik
 
+## 0.1.0-dev.108
+
+- Opdateringscentret viser opgaverne i læsbare rækker med feltoverskrifter på mobil. Ved opstartopgaver vises værtens seneste status, versionen for den bekræftede plan og observationens tidspunkt.
+- Højreklik og trepunktsmenuen giver adgang til den valgte værts status, forbindelse, lager og gæstenetværk.
+- **Opgaver** viser det aktuelle antal kørende opgaver.
+- Klik på en VM for at åbne dens arbejdsflade med **Overblik**, **Konsol**, **Statistik**, **Indstillinger**, **Netværk** og **Lager**. Den grafiske konsol kan udvides og zoomes. Statistik viser historik for CPU, RAM, disk og netværk. Klik på baggrunden for at lukke VM-vinduet.
+- Værter installeret fra denne ISO holder den lokale grafiske konsol synlig ved inaktivitet.
+- Installerede værter har en egen BBHyper-menu i GRUB med adskilte felter til navn, version og opstartsvalg. Menuen aflæser den installerede version efter opdatering.
+- Forsidens **I/O** viser værternes I/O-ventetid i procent fra Linux’ CPU-tællere.
+- Værtsagenten kan planlægge og annullere en opdatering ved genstart på en installation uden D-Bus-systembussen.
+
 ## 0.1.0-dev.103
 
 - Lageradministratorer kan aktivere **Automatisk balancering** pr. OpenZFS-lagerpolitik. BBHyper køsætter flytning af en stoppet VM, når kildepuljen kommer under den tildelte revisions pladskrav. Opgaven vises i **Opgaver** og sættes på pause, hvis de andre puljer mangler kompatibel kapacitet.

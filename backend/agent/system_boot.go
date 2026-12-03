@@ -1,0 +1,63 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+func runSystemBootCommand(ctx context.Context, command string, input any) ([]byte, string, error) {
+	data, err := json.Marshal(input)
+	if err != nil {
+		return nil, "", err
+	}
+	return runSystemBootService(ctx, defaultNodeUpdateTransactions, data, "/usr/lib/bbhyper/bbhyper-release", command)
+}
+
+func runSystemBootService(ctx context.Context, stateDir string, input []byte, program string, args ...string) ([]byte, string, error) {
+	work, err := os.MkdirTemp(stateDir, ".boot-control-")
+	if err != nil {
+		return nil, "", err
+	}
+	defer os.RemoveAll(work)
+	request, result, diagnostics := filepath.Join(work, "request"), filepath.Join(work, "result"), filepath.Join(work, "error")
+	for _, file := range []struct {
+		path string
+		data []byte
+	}{{request, input}, {result, nil}, {diagnostics, nil}} {
+		if err := os.WriteFile(file.path, file.data, 0600); err != nil {
+			return nil, "", err
+		}
+	}
+	// A oneshot start completes when the process exits, which lets the root agent
+	// use systemd's private connection even on an offline host without D-Bus.
+	dispatch := []string{"--quiet", "--collect", "--no-ask-password", "--service-type=oneshot",
+		"--property=PrivateNetwork=yes", "--property=TimeoutStartSec=12min",
+		"--property=StandardInput=file:" + request, "--property=StandardOutput=file:" + result,
+		"--property=StandardError=file:" + diagnostics, "--", program}
+	output, runErr := exec.CommandContext(ctx, "/usr/bin/systemd-run", append(dispatch, args...)...).CombinedOutput()
+	stderr, logErr := readBootServiceFile(diagnostics, 1024)
+	reason := strings.TrimSpace(string(stderr))
+	if reason == "" && runErr != nil {
+		reason = strings.TrimSpace(string(output[:min(1024, len(output))]))
+	}
+	if runErr != nil || logErr != nil {
+		return nil, reason, errors.Join(runErr, logErr)
+	}
+	body, err := readBootServiceFile(result, 8193)
+	return body, reason, err
+}
+
+func readBootServiceFile(name string, limit int64) ([]byte, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(io.LimitReader(file, limit))
+}

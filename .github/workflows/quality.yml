@@ -84,7 +84,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends zfsutils-linux qemu-system-x86 qemu-utils bubblewrap
           sudo modprobe zfs
           go test -c -o "$RUNNER_TEMP/storage-inventory.test" ./storage-engine
-          sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFS(PoolInventory|ScrubRepairsAFileBackedMirror)$' -test.timeout 1m
+          sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFS(PoolInventory|ScrubRepairsAFileBackedMirror|VolumeCopy)$' -test.timeout 2m
       - name: Start en VM på en zvol og afprøv backup, restore og OVA
         run: |
           go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute

@@ -138,6 +138,7 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - På buildbærbaren gennemførte `TestVMStoragePolicyQueue` forløbet i en midlertidig PostgreSQL 17-instans i Debian. Prøven bevarede puljen og den oprindelige politikrevision, når et VM-job med ventende ISO blev sendt igen efter arkivering af politikken.
 - `TestVMStoragePolicyQueue` afprøver også tilknytning til eksisterende VM’er, afvisning på en inkompatibel pulje, genafsendelse af samme politikrevision og fjernelse af tilknytning. `TestNativeZFSPoolInventory` dækker genoptagelse mellem reservation og diskudvidelse. `TestNativeZFSVMColdCopies` måler diskudvidelse med pladskrav gennem den normale kørende VM.
 - `TestNativeZFSVMStorageEdit` bruger den rigtige værtsagent og en disponibel spejlet pulje. Den genoptager tildelingen, afviser et krav puljen ikke opfylder, skifter til en kompatibel politik og læser de samme bytes tilbage fra systemdisken. Chrome prøvede tildeling og fjernelse gennem redigeringsvinduet med et isoleret API.
+- `TestNativeZFSVolumeCopy` bruger to disponible spejlede OpenZFS-puljer. Prøven dækker afslag før kopiering, kontrol af snapshots og diskbytes, genbrug af samme destinationsvolumen og afvisning ved ændring af kildedisken.
 
 ## Verificeret på udviklingsgrenen
 

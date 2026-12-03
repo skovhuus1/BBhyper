@@ -514,8 +514,8 @@ Administration og overvågning af SAN-forbindelser.
 
 Automatisk placering og flytning efter politikker og kapacitet.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — OpenZFS-kopiering af systemdisk og snapshots samt historik for politikrevisioner er under verifikation. Skift af den aktive disk indgår i migreringsjobbet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Flere kompatible puljer med målbar kapacitet og dataflytning
 - Rolle — Storage Administrator

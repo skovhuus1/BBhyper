@@ -1,0 +1,247 @@
+package storage
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"maps"
+	"math"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const vmVolumeCopyOwner = "org.bbhyper:vm-copy"
+
+var ErrVMVolumeCopyVerification = errors.New("the OpenZFS volume copy differs from its source")
+
+// CopyVMVolume copies an offline VM system disk and its snapshots to an empty
+// destination. The source remains available until the caller switches the VM
+// definition. The caller holds the VM definition and exclusive disk locks.
+func CopyVMVolume(ctx context.Context, vmID, operation string, source VMVolumeRef, destination string,
+	size uint64, requirements VMStorageRequirements,
+) (VMVolume, error) {
+	if !operationID.MatchString(operation) || !source.Valid() || source.PoolGUID == destination ||
+		!validVMVolumeSize(size) || !requirements.Valid() {
+		return VMVolume{}, ErrZFSChangeBlocked
+	}
+	from, err := findVMVolumeTarget(ctx, source.PoolGUID, vmID)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	to, err := findVMVolumeTarget(ctx, destination, vmID)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	original, err := from.read(ctx, source.VolumeGUID)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	if original.SizeBytes != size || original.ReadOnly {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	if !requirements.allowsPool(destination) {
+		return VMVolume{}, ErrVMStoragePolicyMismatch
+	}
+	reserved, err := to.plannedRefreservation(ctx, size)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	replica, err := to.read(ctx, "")
+	switch {
+	case errors.Is(err, ErrVMVolumeNotFound):
+		snapshots, err := from.copySnapshotBytes(ctx)
+		if err != nil {
+			return VMVolume{}, err
+		}
+		if snapshots > math.MaxUint64-reserved {
+			return VMVolume{}, ErrVMVolumeCapacity
+		}
+		if err := to.checkCurrentStoragePolicy(ctx, requirements.VMStorageConstraints, reserved+snapshots); err != nil {
+			return VMVolume{}, err
+		}
+		if err := from.ensureCopySnapshot(ctx, operation); err != nil {
+			return VMVolume{}, err
+		}
+		failed := copyZFSStream(ctx, from.tool, from.copySnapshot(operation), to.name, vmID, operation)
+		replica, err = to.read(ctx, "")
+		if failed != nil || err != nil {
+			return VMVolume{}, ErrZFSUnconfirmed
+		}
+	case err != nil:
+		return VMVolume{}, err
+	}
+	if replica.SizeBytes != size || replica.ReadOnly {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	if owned, err := to.copyProperty(ctx, to.name); err != nil {
+		return VMVolume{}, err
+	} else if owned != operation {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	if owned, err := from.copyProperty(ctx, from.copySnapshot(operation)); err != nil {
+		return VMVolume{}, err
+	} else if owned != operation {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	reservation, err := to.refreservation(ctx)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	if reservation < reserved {
+		if err := to.checkCurrentStoragePolicy(ctx, requirements.VMStorageConstraints, reserved-reservation); err != nil {
+			return VMVolume{}, err
+		}
+		if err := to.setRefreservation(ctx, reserved); err != nil {
+			return VMVolume{}, err
+		}
+	}
+	if err := to.checkCurrentStoragePolicy(ctx, requirements.VMStorageConstraints, 0); err != nil {
+		return VMVolume{}, err
+	}
+	fromSnaps, err := from.copySnapshotGUIDs(ctx)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	toSnaps, err := to.copySnapshotGUIDs(ctx)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	if fromSnaps[copySnapshotTag(operation)] == "" || !maps.Equal(fromSnaps, toSnaps) {
+		return VMVolume{}, ErrVMVolumeCopyVerification
+	}
+	if err := verifyVMVolumeCopy(ctx, vmID, source, replica.Ref, size); err != nil {
+		return VMVolume{}, err
+	}
+	return replica, nil
+}
+
+func copySnapshotTag(operation string) string { return "bbhyper-copy-" + operation }
+
+func (target vmVolumeTarget) copySnapshotBytes(ctx context.Context) (uint64, error) {
+	raw, err := runZFSQuery(ctx, 3*time.Second, target.tool, "get", "-Hp", "-o", "value", "usedbysnapshots", target.name)
+	if err != nil || target.checkPool(ctx) != nil {
+		return 0, ErrZFSUnavailable
+	}
+	used, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil {
+		return 0, ErrZFSUnavailable
+	}
+	return used, nil
+}
+
+func (target vmVolumeTarget) copySnapshot(operation string) string {
+	return target.name + "@" + copySnapshotTag(operation)
+}
+
+func (target vmVolumeTarget) ensureCopySnapshot(ctx context.Context, operation string) error {
+	snapshot := target.copySnapshot(operation)
+	found, err := target.copyProperty(ctx, snapshot)
+	if errors.Is(err, ErrVMVolumeNotFound) {
+		_, _ = runZFSQuery(ctx, 10*time.Second, target.tool, "snapshot", "-o", vmVolumeCopyOwner+"="+operation, snapshot)
+		found, err = target.copyProperty(ctx, snapshot)
+	}
+	if err != nil {
+		return err
+	}
+	if found != operation {
+		return ErrVMVolumeChanged
+	}
+	return nil
+}
+
+func (target vmVolumeTarget) copyProperty(ctx context.Context, name string) (string, error) {
+	data, err := runZFSQuery(ctx, 3*time.Second, target.tool, "get", "-Hp", "-o", "value,source", vmVolumeCopyOwner, name)
+	if verify := target.checkPool(ctx); verify != nil {
+		return "", verify
+	}
+	if err != nil {
+		if zfsMissing(err) {
+			return "", ErrVMVolumeNotFound
+		}
+		return "", ErrZFSUnavailable
+	}
+	value, source, ok := strings.Cut(strings.TrimSuffix(string(data), "\n"), "\t")
+	if !ok || source != "local" || !operationID.MatchString(value) {
+		return "", ErrVMVolumeChanged
+	}
+	return value, nil
+}
+
+func (target vmVolumeTarget) copySnapshotGUIDs(ctx context.Context) (map[string]string, error) {
+	data, err := runZFSQuery(ctx, 5*time.Second, target.tool, "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name,guid", target.name)
+	if err != nil || target.checkPool(ctx) != nil {
+		return nil, ErrZFSUnavailable
+	}
+	result := make(map[string]string)
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		if line == "" {
+			continue
+		}
+		name, guid, ok := strings.Cut(line, "\t")
+		tag, belongs := strings.CutPrefix(name, target.name+"@")
+		if !ok || !belongs || tag == "" || !ValidZFSGUID(guid) || result[tag] != "" {
+			return nil, ErrZFSUnavailable
+		}
+		result[tag] = guid
+	}
+	return result, nil
+}
+
+func copyZFSStream(ctx context.Context, tool, snapshot, target, vmID, operation string) error {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	defer writer.Close()
+	send := exec.CommandContext(ctx, tool, "send", "-Rwh", snapshot)
+	send.Stdout = writer
+	receive := exec.CommandContext(ctx, tool, "receive", "-u",
+		"-o", "volmode=dev", "-o", vmVolumeOwner+"="+vmID, "-o", vmVolumeCopyOwner+"="+operation, target)
+	receive.Stdin = reader
+	if err := receive.Start(); err != nil {
+		return err
+	}
+	reader.Close()
+	sendErr := send.Start()
+	writer.Close()
+	if sendErr == nil {
+		sendErr = send.Wait()
+	}
+	return errors.Join(sendErr, receive.Wait())
+}
+
+func verifyVMVolumeCopy(ctx context.Context, id string, source, destination VMVolumeRef, size uint64) error {
+	left, err := OpenVMVolumeForRead(ctx, id, source, size)
+	if err != nil {
+		return err
+	}
+	defer left.Close()
+	right, err := OpenVMVolumeForRead(ctx, id, destination, size)
+	if err != nil {
+		return err
+	}
+	defer right.Close()
+	original, copied := make([]byte, 1<<20), make([]byte, 1<<20)
+	for remaining := size; remaining > 0; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		length := min(remaining, uint64(len(original)))
+		if _, err := io.ReadFull(left, original[:length]); err != nil {
+			return err
+		}
+		if _, err := io.ReadFull(right, copied[:length]); err != nil {
+			return err
+		}
+		if !bytes.Equal(original[:length], copied[:length]) {
+			return ErrVMVolumeCopyVerification
+		}
+		remaining -= length
+	}
+	return nil
+}

@@ -158,6 +158,10 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 	if updated.Revision != fast.Revision+1 {
 		t.Fatal("editing did not create a new revision")
 	}
+	if name := value("SELECT name FROM vm_storage_policy_revisions WHERE policy_id=$1 AND revision=$2",
+		fast.ID, fast.Revision); name != "Fast" {
+		t.Fatalf("the old policy revision did not keep its original name: %q", name)
+	}
 	var failure agent.VMError
 	if _, err := s.SubmitVM(ctx, actor, host, compute.NewID(), fastVM); !errors.As(err, &failure) || failure.Code != "vm_storage_policy_changed" {
 		t.Fatalf("an unseen policy revision was assigned: %v", err)

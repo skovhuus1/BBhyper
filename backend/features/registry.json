@@ -902,8 +902,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "OpenZFS-kopiering af systemdisk og snapshots samt historik for politikrevisioner er under verifikation. Skift af den aktive disk indgår i migreringsjobbet.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Flere kompatible puljer med målbar kapacitet og dataflytning",

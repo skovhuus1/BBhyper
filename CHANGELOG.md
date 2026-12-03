@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Under udvikling
+
+- **VM-indstillinger** bruger hele VM-vinduet. Felterne flugter i to kolonner på brede skærme og én kolonne på mobil, hvor alle faner er synlige.
+
 ## 0.1.0-dev.111
 
 - **Opgaver** har en tilbageknap til opgavelisten eller det arbejdsområde, opgaven blev åbnet fra. Browserens Tilbage og Frem virker også. På mobil vises opgavens detaljer alene med tilbageknappen øverst.

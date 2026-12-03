@@ -173,17 +173,32 @@
 .vm-window::backdrop { background: #020b17b3; }
 .vm-window-heading { padding: .8rem 1rem; display: flex; align-items: center; gap: .6rem; background: var(--panel); border-bottom: 1px solid var(--line); }
 .vm-window-heading h2 { min-width: 0; overflow-wrap: anywhere; }
-.vm-window-heading > .vm-heading-actions { margin-left: auto; flex: none; }
+.vm-window-heading > .vm-heading-actions { margin-left: auto; flex: none; align-items: center; }
+.vm-window-heading > .vm-heading-actions button { min-height: 2.2rem; }
 .vm-workspace-tabs { display: flex; align-items: stretch; gap: .2rem; padding: 0 .65rem; border-bottom: 1px solid var(--line); background: var(--panel); overflow-x: auto; }
 .vm-workspace-tabs button { display: inline-flex; align-items: center; flex: none; gap: .5rem; padding: .66rem .82rem; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); white-space: nowrap; }
 .vm-workspace-tabs button:hover, .vm-workspace-tabs button:focus-visible { background: var(--soft); }
 .vm-workspace-tabs button[aria-selected="true"] { border-color: var(--selection-ink); color: var(--selection-ink); }
 .vm-window-content { min-height: 0; min-width: 0; padding: .75rem; background: var(--bg); overflow: auto; }
-.vm-window-content > .detail { position: static; width: min(100%, 56rem); margin: 0 auto; }
+.vm-window-content > .detail { position: static; width: 100%; margin: 0; }
 .vm-window-content > .detail > .section-heading { display: none; }
-.vm-workspace-panel { width: min(100%, 56rem); margin: 0 auto; }
-.vm-workspace-panel > h3 { padding: .85rem 1rem .35rem; }
-.vm-workspace-panel > .form-actions { padding: 0 1rem 1rem; }
+.vm-workspace-panel { --vm-panel-pad: clamp(.85rem, 2vw, 1.5rem); display: flex; flex-direction: column; min-width: 0; min-height: 100%; }
+.vm-workspace-panel > .section-heading { padding-inline: var(--vm-panel-pad); }
+.vm-workspace-panel-body { display: grid; align-content: start; gap: 1.15rem; flex: 1; min-width: 0; padding: var(--vm-panel-pad); }
+.vm-workspace-panel-body > .properties { padding-inline: 0; border-block: 0; grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr); }
+.vm-settings-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; margin: 0; font-size: .82rem; }
+.vm-settings-facts > div { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .4rem; border-bottom: 1px solid var(--line); padding-block: .58rem; }
+.vm-settings-facts dt { color: var(--muted); }
+.vm-settings-facts dd { margin: 0; overflow-wrap: anywhere; }
+.vm-workspace-editor { border-top: 1px solid var(--line); padding-top: 1.15rem; }
+.vm-workspace-editor > .vm-edit-controls { padding: 0; }
+.vm-workspace-editor .vm-edit-fields { column-gap: 1.5rem; }
+.vm-workspace-actions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .7rem; border-top: 1px solid var(--line); padding: .85rem var(--vm-panel-pad); }
+.vm-workspace-actions > section { min-width: 0; padding: 0; border: 0; }
+.vm-workspace-actions > .vm-delete-controls { margin-inline-start: auto; }
+.vm-workspace-actions > .vm-delete-controls:has(form) { flex: 1 1 100%; }
+.vm-workspace-tools { display: grid; align-items: start; gap: .8rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.vm-workspace-tools > .vm-edit-controls { padding: 0; }
 .vm-workspace-console { display: flex; flex-direction: column; min-height: 100%; gap: .5rem; }
 .vm-console-modes { display: flex; gap: .35rem; }
 .vm-console-modes button[aria-pressed="true"] { color: var(--selection-ink); background: var(--selection); border-color: var(--line-strong); }
@@ -222,6 +237,12 @@
   .vm-window { width: calc(100vw - .85rem); height: calc(100dvh - .85rem); }
   .vm-window-heading { padding: .55rem .65rem; }
   .vm-window-content { padding: .4rem; }
+  .vm-workspace-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 0; overflow-x: hidden; }
+  .vm-workspace-tabs button { justify-content: center; min-width: 0; min-height: 2.4rem; padding: .4rem .25rem; font-size: .78rem; white-space: normal; overflow-wrap: anywhere; }
+  .vm-workspace-tabs .symbol { display: none; }
+  .vm-edit-form .vm-edit-fields, .vm-settings-facts > div { grid-template-columns: minmax(0, 1fr); }
+  .vm-settings-facts > div { gap: .2rem; padding-block: .4rem; }
+  .vm-workspace-panel-body > .properties { grid-template-columns: minmax(6rem, 40%) minmax(0, 1fr); }
   .dashboard-hero, .dashboard-side { grid-template-columns: minmax(0, 1fr); }
   .dashboard-hero::before { opacity: .63; }
   .dashboard-clock { border: 0; justify-items: start; text-align: left; padding-left: 0; }

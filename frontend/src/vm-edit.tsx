@@ -108,7 +108,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
   }
 
   return <section className="vm-edit-controls" aria-label={t("VM-konfiguration", "VM configuration")}>
-    {base ? <form className="installation-confirmation" onSubmit={save}>
+    {base ? <form className="vm-edit-form" onSubmit={save}>
       <fieldset className="vm-edit-fields" disabled={busy || Boolean(repeat)}>
         <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
         <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>

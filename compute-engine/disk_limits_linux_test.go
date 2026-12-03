@@ -33,16 +33,16 @@ func TestNativeDiskLimits(t *testing.T) {
 		baselineWrite, baselineRead := measureGuestIO(t, serial, scanner, 'W'), measureGuestIO(t, serial, scanner, 'R')
 		baselineWriteIOPS, baselineReadIOPS := measureGuestIO(t, serial, scanner, 'w'), measureGuestIO(t, serial, scanner, 'r')
 
-		if err := setLiveDiskLimits(ctx, socket, disk+".unmanaged", bandwidth, false); !errors.Is(err, ErrDiskLimitsUnsupported) {
+		if err := setLiveDiskLimits(ctx, socket, systemDiskLocation{file: disk + ".unmanaged"}, bandwidth, false); !errors.Is(err, ErrDiskLimitsUnsupported) {
 			t.Fatalf("QEMU accepted a non-matching disk: %v", err)
 		}
-		if err := setLiveDiskLimits(ctx, socket, disk, bandwidth, false); err != nil {
+		if err := setLiveDiskLimits(ctx, socket, systemDiskLocation{file: disk}, bandwidth, false); err != nil {
 			t.Fatal(err)
 		}
 		checkLimitedRate(t, "read bandwidth (bytes/s)", baselineRead, measureGuestIO(t, serial, scanner, 'R'), bandwidth.ReadBytesPerSecond)
 		checkLimitedRate(t, "write bandwidth (bytes/s)", baselineWrite, measureGuestIO(t, serial, scanner, 'W'), bandwidth.WriteBytesPerSecond)
 
-		if err := setLiveDiskLimits(ctx, socket, disk, operations, false); err != nil {
+		if err := setLiveDiskLimits(ctx, socket, systemDiskLocation{file: disk}, operations, false); err != nil {
 			t.Fatal(err)
 		}
 		limitedReadIOPS := measureGuestIO(t, serial, scanner, 'r')
@@ -50,7 +50,7 @@ func TestNativeDiskLimits(t *testing.T) {
 		checkLimitedRate(t, "read IOPS", baselineReadIOPS, limitedReadIOPS, operations.ReadIOPS)
 		checkLimitedRate(t, "write IOPS", baselineWriteIOPS, limitedWriteIOPS, operations.WriteIOPS)
 
-		if err := setLiveDiskLimits(ctx, socket, disk, DiskLimits{}, false); err != nil {
+		if err := setLiveDiskLimits(ctx, socket, systemDiskLocation{file: disk}, DiskLimits{}, false); err != nil {
 			t.Fatal(err)
 		}
 		if read, write := measureGuestIO(t, serial, scanner, 'r'), measureGuestIO(t, serial, scanner, 'w'); read < 2*limitedReadIOPS || write < 2*limitedWriteIOPS {
@@ -66,7 +66,7 @@ func TestNativeDiskLimits(t *testing.T) {
 		scanner := bufio.NewScanner(io.LimitReader(serial, 1024*1024))
 		awaitDiskIOReady(t, scanner)
 		if err := withMonitor(ctx, socket, func(monitor *qmp) error {
-			_, medium, err := managedSystemDisk(monitor, disk)
+			_, medium, err := managedSystemDisk(monitor, systemDiskLocation{file: disk})
 			if err == nil && medium.diskThrottle != throttleFor(bandwidth) {
 				err = fmt.Errorf("unexpected launch limits: %+v", medium.diskThrottle)
 			}

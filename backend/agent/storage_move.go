@@ -7,6 +7,14 @@ import (
 	"virtualization-platform/compute-engine"
 )
 
+func ensureVMStorageMoveIdle(dir, id string) error {
+	err := compute.EnsureVMStorageMoveIdle(dir, id)
+	if errors.Is(err, compute.ErrVMStorageMoveInProgress) {
+		return VMError{Code: "vm_storage_move_in_progress"}
+	}
+	return err
+}
+
 func (l Linux) MoveVMStorage(ctx context.Context, id string, input compute.StorageMoveSpec) (compute.StorageMoveStatus, error) {
 	result, err := compute.DispatchVMStorageMove(ctx, id, input)
 	switch {

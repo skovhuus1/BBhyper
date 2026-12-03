@@ -23,7 +23,7 @@ func MoveStoppedVMStorage(ctx context.Context, definitions, id string, input Sto
 		}
 		if before.StorageMove.OperationID == input.OperationID {
 			if before.StorageMove.PreviousRevision != input.Revision ||
-				before.StorageMove.Destination.PoolGUID != input.DestinationPoolGUID {
+				before.StorageMove.Destination.PoolGUID != input.DestinationPoolGUID || before.StorageMove.SourceSealGUID != "" {
 				return ErrStorageMoveConflict
 			}
 			return SyncDefinitions(definitions)
@@ -92,6 +92,23 @@ func commitStorageMove(definitions string, current Definition, receipt StorageMo
 }
 
 func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Definition, input StorageMoveInput) error {
+	if err := EnsureVMStorageMoveIdle(definitions, vm.ID); err != nil {
+		return err
+	}
+	if err := verifyStorageMoveDefinition(definitions, vm, input); err != nil {
+		return err
+	}
+	state, err := PowerState(ctx, vm.ID)
+	if err != nil {
+		return err
+	}
+	if state != "stopped" && state != "failed" {
+		return ErrStorageMoveActive
+	}
+	return nil
+}
+
+func verifyStorageMoveDefinition(definitions string, vm Definition, input StorageMoveInput) error {
 	retired, err := DefinitionRetired(definitions, vm.ID)
 	if err != nil {
 		return err
@@ -107,13 +124,6 @@ func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Defini
 	}
 	if vm.StoragePolicy.Valid() && vm.StoragePolicy.Constraints != input.Requirements.VMStorageConstraints {
 		return ErrStorageMoveConflict
-	}
-	state, err := PowerState(ctx, vm.ID)
-	if err != nil {
-		return err
-	}
-	if state != "stopped" && state != "failed" {
-		return ErrStorageMoveActive
 	}
 	return nil
 }

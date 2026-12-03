@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-const mirrorSpareFDSet = 4
-
 func systemDiskMirrorPlan(ctx context.Context, socket, operation, source, target string) (systemDiskMirror, error) {
 	if !ValidID(operation) || source == "" || target == "" || source == target {
 		return systemDiskMirror{}, ErrStorageMoveConflict

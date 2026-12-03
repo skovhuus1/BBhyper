@@ -92,6 +92,19 @@ func ChangePower(ctx context.Context, id string, action PowerAction) (string, er
 	if action.Target() == "" || !ValidID(id) {
 		return "", ErrPowerState
 	}
+	var state string
+	err := WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
+		if err := EnsureVMStorageMoveIdle(DefinitionsDir, id); err != nil {
+			return err
+		}
+		var err error
+		state, err = changePower(ctx, id, action)
+		return err
+	})
+	return state, err
+}
+
+func changePower(ctx context.Context, id string, action PowerAction) (string, error) {
 	state, err := PowerState(ctx, id)
 	if err != nil && action != PowerForceStop {
 		return "", ErrPowerUnknown

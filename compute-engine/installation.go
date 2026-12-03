@@ -30,6 +30,11 @@ type blockDevice struct {
 	Inserted  *blockMedium `json:"inserted"`
 }
 
+func isSystemDiskDevice(qdev string) bool {
+	const path = "/machine/peripheral/" + systemDiskDevice
+	return qdev == path || qdev == path+"/virtio-backend" || qdev == systemDiskDevice
+}
+
 // EjectInstallation detaches the read-only installation ISO without restarting the VM.
 func EjectInstallation(ctx context.Context, d Definition) (Status, error) {
 	if err := d.Validate(); err != nil {

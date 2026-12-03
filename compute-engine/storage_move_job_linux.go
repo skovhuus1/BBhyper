@@ -128,13 +128,23 @@ func RunVMStorageMoveJob(ctx context.Context, operation string) error {
 		if prior.State != "" && prior.Generation == input.Generation {
 			return nil
 		}
-		moved, err := MoveStoppedVMStorage(ctx, DefinitionsDir, input.VMID, input.StorageMoveInput)
+		move := MoveStoppedVMStorage
+		if input.Live {
+			move = MoveLiveVMStorage
+		}
+		moved, err := move(ctx, DefinitionsDir, input.VMID, input.StorageMoveInput)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		var status StorageMoveStatus
 		if err != nil {
 			status = storageMoveFailure(err)
+			if status.State == "failed" && input.Live {
+				if _, recoveryErr := readLiveStorageMove(DefinitionsDir, input.VMID, input.StorageMoveInput); recoveryErr == nil {
+					fmt.Fprintln(os.Stderr, err)
+					status = StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}
+				}
+			}
 		} else {
 			released, err := releaseVMStorageSource(ctx, DefinitionsDir, input.VMID, moved.StorageMove)
 			if ctx.Err() != nil {
@@ -171,6 +181,12 @@ func storageMoveFailure(err error) StorageMoveStatus {
 		return StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}
 	case errors.Is(err, ErrStorageMoveActive):
 		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_move_active"}
+	case errors.Is(err, ErrLiveStorageMoveInactive):
+		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_live_inactive"}
+	case errors.Is(err, ErrLiveStorageMoveStopped):
+		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_live_guest_stopped"}
+	case errors.Is(err, ErrVMStorageMoveInProgress):
+		return StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}
 	case errors.Is(err, ErrStorageMoveConflict), errors.Is(err, storage.ErrVMVolumeChanged):
 		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_move_conflict"}
 	case errors.Is(err, ErrStorageMoveUnsupported):

@@ -203,15 +203,8 @@ func releaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 	}
 	// Delete the validated source snapshots as one group. Snapshot protection
 	// and any newly acquired clone still make OpenZFS refuse this command.
-	if len(fromSnapshots) != 0 {
-		tags := make([]string, 0, len(fromSnapshots))
-		for tag := range fromSnapshots {
-			tags = append(tags, tag)
-		}
-		slices.Sort(tags)
-		if _, err := runZFSQuery(ctx, 30*time.Second, from.tool, "destroy", from.name+"@"+strings.Join(tags, ",")); err != nil {
-			return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, err)
-		}
+	if err := from.destroyMoveSnapshots(ctx, fromSnapshots); err != nil {
+		return err
 	}
 	// This command has no recursive flag. If another snapshot or dependent
 	// appeared after validation it leaves the exact source volume in place.
@@ -223,6 +216,24 @@ func releaseCopiedVMVolume(ctx context.Context, vmID, operation string, source, 
 		return to.releaseMoveCheckpoint(ctx, operation, checkpointGUID)
 	}
 	return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, destroyErr)
+}
+
+func (target vmVolumeTarget) destroyMoveSnapshots(ctx context.Context, snapshots map[string]string) error {
+	if len(snapshots) == 0 {
+		return nil
+	}
+	tags := make([]string, 0, len(snapshots))
+	for tag := range snapshots {
+		if strings.ContainsAny(tag, ",%") {
+			return ErrVMVolumeCopyVerification
+		}
+		tags = append(tags, tag)
+	}
+	slices.Sort(tags)
+	if _, err := runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.name+"@"+strings.Join(tags, ",")); err != nil {
+		return fmt.Errorf("%w: %v", ErrZFSUnconfirmed, err)
+	}
+	return nil
 }
 
 func (target vmVolumeTarget) verifyUnchangedSince(ctx context.Context, tag string) error {

@@ -169,4 +169,45 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 			t.Fatalf("a refused retirement changed the source: %+v, %v", current, err)
 		}
 	})
+
+	t.Run("discard-staged-copy", func(t *testing.T) {
+		const vm = "ce05cc43-b35d-4446-bc75-f2c755cfd864"
+		original, err := CreateVMVolume(ctx, vm, sourceGUID, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const contents = "guest-write-after-staging"
+		run("zfs", "snapshot", original.Dataset+"@user-snapshot")
+		copied, err := StageVMVolumeHistory(ctx, vm, operation, original.Ref, targetGUID, size, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeVolume(vm, original.Ref, contents)
+		if err := DiscardStagedVMVolume(ctx, vm, other, original.Ref, targetGUID, copied.Ref.VolumeGUID); !errors.Is(err, ErrVMVolumeChanged) {
+			t.Fatalf("a different operation was allowed to discard the replica: %v", err)
+		}
+		if err := DiscardStagedVMVolume(ctx, vm, operation, original.Ref, targetGUID, original.Ref.VolumeGUID); !errors.Is(err, ErrVMVolumeChanged) {
+			t.Fatalf("a different volume GUID was allowed to discard the replica: %v", err)
+		}
+		for range 2 {
+			if err := DiscardStagedVMVolume(ctx, vm, operation, original.Ref, targetGUID, copied.Ref.VolumeGUID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := ReadVMVolume(ctx, vm, copied.Ref); !errors.Is(err, ErrVMVolumeNotFound) {
+			t.Fatalf("the staged replica still exists: %v", err)
+		}
+		if got := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", original.Dataset); got != original.Dataset+"@user-snapshot" {
+			t.Fatalf("discard changed the user's source snapshot: %s", got)
+		}
+		disk, err := OpenVMVolumeForRead(ctx, vm, original.Ref, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer disk.Close()
+		actual := make([]byte, len(contents))
+		if _, err := disk.ReadAt(actual, 4096); err != nil || string(actual) != contents {
+			t.Fatalf("source write after staging = %q, %v", actual, err)
+		}
+	})
 }

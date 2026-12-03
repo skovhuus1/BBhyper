@@ -138,10 +138,9 @@ func qmpSystemDisk(m *qmp) (blockMedium, error) {
 	if err := m.call("query-block", &devices); err != nil {
 		return blockMedium{}, err
 	}
-	const path = "/machine/peripheral/" + systemDiskDevice
 	var found *blockMedium
 	for _, device := range devices {
-		if device.QDev != path && device.QDev != path+"/virtio-backend" && device.QDev != systemDiskDevice {
+		if !isSystemDiskDevice(device.QDev) {
 			continue
 		}
 		if found != nil || device.Removable || device.Inserted == nil || device.Inserted.ReadOnly {

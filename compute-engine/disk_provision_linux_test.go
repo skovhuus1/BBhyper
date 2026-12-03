@@ -31,7 +31,7 @@ func TestNativeThinSystemDisk(t *testing.T) {
 		}
 		const logical = 1 << 30
 		if err := withMonitor(ctx, socket, func(monitor *qmp) error {
-			_, medium, err := managedSystemDisk(monitor, disk)
+			_, medium, err := managedSystemDisk(monitor, systemDiskLocation{file: disk})
 			if err == nil && medium.Image.VirtualSize != logical {
 				err = fmt.Errorf("unexpected virtual capacity %d", medium.Image.VirtualSize)
 			}

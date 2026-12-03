@@ -139,7 +139,8 @@ func CleanVMState(ctx context.Context, id string) error {
 			return err
 		}
 		if power == "failed" {
-			power, err = ChangePower(ctx, id, PowerForceStop)
+			// The deletion caller already holds the exclusive definition lock.
+			power, err = changePower(ctx, id, PowerForceStop)
 			if err != nil {
 				return err
 			}

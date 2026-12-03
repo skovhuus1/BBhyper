@@ -240,6 +240,17 @@ func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) 
 			t.Fatalf("QEMU continued before the disk assignment was durable: %+v", paused)
 		}
 		call("cont", nil, nil)
+		location := systemDiskLocation{volume: receipt.Destination.VolumeGUID}
+		limits := DiskLimits{ReadIOPS: 128, WriteIOPS: 96}
+		if err := setLiveDiskLimits(ctx, socket, systemDiskLocation{volume: receipt.Source.VolumeGUID}, limits, false); !errors.Is(err, ErrDiskLimitsUnsupported) {
+			t.Fatalf("limits could be applied using the old disk identity: %v", err)
+		}
+		if err := setLiveDiskLimits(ctx, socket, location, limits, false); err != nil {
+			t.Fatalf("set limits on the new disk: %v", err)
+		}
+		if err := resizeLiveDisk(ctx, socket, location, 32<<20, 48<<20); err != nil {
+			t.Fatalf("grow the newly attached disk: %v", err)
+		}
 	} else {
 		for range 2 {
 			if err := mirror.cancelTransfer(ctx, socket); err != nil {

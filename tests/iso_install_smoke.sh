@@ -27,8 +27,19 @@ cp -- "$initrd" "$work/initrd"
 mkdir "$work/overlay"
 install -m 0755 "$tests/installer-late-check.sh" "$work/overlay/bbh-ci-install-check"
 install -m 0755 "$tests/installed-appliance.sh" "$work/overlay/bbh-ci-test"
+install -m 0755 "$tests/installed-boot-update.sh" "$work/overlay/bbh-ci-boot-update"
 install -m 0600 "$tests/installer-preseed.cfg" "$work/overlay/preseed.cfg"
-overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-guest.iso bbh-ci-login)
+update_files=(etc/bbhyper/version usr/share/bbhyper/web/index.html usr/lib/bbhyper/bbhyper
+    usr/lib/bbhyper/bbhyper-agent usr/lib/bbhyper/bbhyper-compute usr/lib/bbhyper/bbhyper-release)
+unsquashfs -no-progress -dest "$work/update-fixture" "$work/media/live/filesystem.squashfs" "${update_files[@]}" >/dev/null
+installed_version=$(< "$work/update-fixture/etc/bbhyper/version")
+installed_version=${installed_version#BBHyper }
+IFS=. read -r major minor patch <<< "${installed_version%%[-+]*}"
+next_version="$major.$minor.$((patch + 1))"
+if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
+printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
+tar --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" "${update_files[@]}"
+overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
 if [[ -n $cache_probe ]]; then
     install -m 0755 -- "$cache_probe" "$work/overlay/bbh-ci-media"
     overlay+=(bbh-ci-media)
@@ -131,6 +142,7 @@ for ((waited=0; waited<440; waited+=2)); do
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_GUEST_GUARD_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log"
+        grep -F 'BBHYPER_BOOT_UPDATE_WITHOUT_DBUS_OK' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_LANGUAGE_OK' "$work/installed.log"

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,8 +9,6 @@ import (
 	"mime"
 	"net/http"
 	"os"
-	"os/exec"
-	"strings"
 
 	"virtualization-platform/update-engine"
 )
@@ -50,21 +47,6 @@ func (r *UpdateReceiver) EnableBootUpdates(logger *slog.Logger) {
 		}
 		return *response.Update, nil
 	}
-}
-
-func runSystemBootCommand(ctx context.Context, command string, input any) ([]byte, string, error) {
-	data, err := json.Marshal(input)
-	if err != nil {
-		return nil, "", err
-	}
-	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-		"--no-ask-password", "--service-type=exec", "--property=PrivateNetwork=yes", "--property=RuntimeMaxSec=12min",
-		"/usr/lib/bbhyper/bbhyper-release", command)
-	cmd.Stdin = bytes.NewReader(data)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	output, err := cmd.Output()
-	return output, strings.TrimSpace(string(stderr.Bytes()[:min(1024, stderr.Len())])), err
 }
 
 func (r *UpdateReceiver) BootUpdatesAvailable() bool { return r != nil && r.bootControl != nil }

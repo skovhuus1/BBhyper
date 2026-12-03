@@ -6,8 +6,8 @@ type Channel = Exclude<keyof MetricPoint, "at">;
 type Slot = { at: number; point?: MetricPoint };
 type Series = { channel: Channel; label: string };
 
-export default function MetricHistory({ resource, language, t, onClose }: {
-  resource: Resource; language: Language; t: Translate; onClose: () => void;
+export default function MetricHistory({ resource, language, t, onClose, embedded }: {
+  resource: Resource; language: Language; t: Translate; onClose?: () => void; embedded?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [period, setPeriod] = useState("1h");
@@ -63,10 +63,7 @@ export default function MetricHistory({ resource, language, t, onClose }: {
     return number.format(size) + " " + units[unit] + (rate ? "/s" : "");
   }
 
-  return <dialog ref={dialog} className="metrics-dialog surface" aria-labelledby="metrics-history-title" onCancel={event => {
-    event.preventDefault();
-    onClose();
-  }}>
+  const content = <>
     <header className="metrics-history-heading">
       <div>
         <h2 id="metrics-history-title">{t("Forbrugshistorik", "Usage history")} · {resource.name}</h2>
@@ -86,7 +83,7 @@ export default function MetricHistory({ resource, language, t, onClose }: {
             <option value="retained">{t("Hele historikken", "All retained history")}</option>
           </select>
         </label>
-        <button type="button" className="secondary" onClick={onClose}>{t("Luk", "Close")}</button>
+        {onClose && <button type="button" className="secondary" onClick={onClose}>{t("Luk", "Close")}</button>}
       </div>
     </header>
     {history?.lastSampleAt && notCurrent && <p className="metrics-stale" role="status">{t("Forældede målinger", "Stale measurements")}</p>}
@@ -117,7 +114,12 @@ export default function MetricHistory({ resource, language, t, onClose }: {
         <div><time>{timestamp.format(slots[0].at)}</time><time>{timestamp.format(Date.parse(history.to))}</time></div>
       </div>
     </>}
-  </dialog>;
+  </>;
+  if (embedded) return <section className="metrics-dialog surface metrics-embedded" aria-labelledby="metrics-history-title">{content}</section>;
+  return <dialog ref={dialog} className="metrics-dialog surface" aria-labelledby="metrics-history-title" onCancel={event => {
+    event.preventDefault();
+    onClose?.();
+  }}>{content}</dialog>;
 }
 
 function metricSlots(history: History): Slot[] {

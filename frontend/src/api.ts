@@ -240,6 +240,7 @@ export interface HiddenISOPage {
 export interface MetricPoint {
   at: string;
   cpuPercent: number | null;
+  ioWaitPercent?: number | null;
   memoryBytes: number | null;
   diskReadBytesPerSecond: number | null;
   diskWriteBytesPerSecond: number | null;

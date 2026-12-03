@@ -345,6 +345,13 @@ func (s *Service) List(ctx context.Context, organizationID string) ([]Job, error
 	return s.list(ctx, organizationID)
 }
 
+func (s *Service) CountRunning(ctx context.Context, organizationID string) (int64, error) {
+	var count int64
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE organization_id=$1 AND status='running'`,
+		organizationID).Scan(&count)
+	return count, err
+}
+
 func (s *Service) list(ctx context.Context, organizationID string, kinds ...string) ([]Job, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+columns+` FROM jobs
 		WHERE organization_id=$1 AND ($2::text[] IS NULL OR kind=ANY($2)) ORDER BY created_at DESC,id LIMIT 30`, organizationID, kinds)

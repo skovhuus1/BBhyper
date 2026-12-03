@@ -14,8 +14,9 @@ type MetricCounters struct {
 }
 
 type ProcessorCounters struct {
-	Busy  int64 `json:"busy"`
-	Total int64 `json:"total"`
+	Busy   int64  `json:"busy"`
+	Total  int64  `json:"total"`
+	IOWait *int64 `json:"ioWait,omitempty"`
 }
 
 type ByteCounters struct {
@@ -31,6 +32,9 @@ func (m MetricCounters) Valid() bool {
 	}
 	if (m.CPU != nil && (m.CPU.Busy < 0 || m.CPU.Total <= 0)) ||
 		(m.MemoryBytes != nil && *m.MemoryBytes < 0) {
+		return false
+	}
+	if m.CPU != nil && m.CPU.IOWait != nil && (*m.CPU.IOWait < 0 || *m.CPU.IOWait > m.CPU.Total) {
 		return false
 	}
 	for _, counter := range []*ByteCounters{m.Disk, m.Network} {

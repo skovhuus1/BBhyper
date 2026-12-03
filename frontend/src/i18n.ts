@@ -83,7 +83,7 @@ export function errorText(error: unknown, t: Translate) {
     case "update_plan_interrupted": return t("Arbejdet med nodeplanen blev afbrudt.", "The node plan operation was interrupted.");
     case "update_boot_changed": return t("Værtens opstartsplan er ændret. Gennemgå den aktuelle status, før du godkender igen.", "The host boot reservation changed. Review the current status before approving again.");
     case "update_boot_rejected": return t("Værten afviste opstartsplanen. Kontrollér kanal, godkendt konfiguration og værtens systemlog.", "The host declined the boot reservation. Check the channel, approved configuration and host journal.");
-    case "update_boot_interrupted": return t("Svaret fra værten blev afbrudt. Se værtens senest bekræftede status.", "The reply from the host was interrupted. Check the last confirmed host status.");
+    case "update_boot_interrupted": return t("Svaret fra værten blev afbrudt. Se seneste værtsstatus før genstart.", "The host reply was interrupted. Check the last host status before rebooting.");
     case "host_restart_changed": return t("Værtens opstart eller forbindelse har ændret sig. Opdatér værtens status før en ny genstart.", "The host boot or connection changed. Refresh its status before a new restart.");
     case "host_restart_pending": return t("Værten har allerede en genstart eller opstartsopgave i gang.", "The host already has a restart or boot operation in progress.");
     case "host_restart_update_pending": return t("En opdatering har reserveret næste opstart. Åbn Opdateringer for at håndtere den.", "An update has reserved the next boot. Open Updates to manage it.");

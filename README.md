@@ -10,7 +10,7 @@ OpenSSH starter som standard efter ISO-installation. En superadministrator kan �
 
 En administrator kan vælge **Genstart vært** under **Værtstilslutning**. Agenten reserverer gæstestart, kontrollerer aktive gæster og bekræfter genstarten i den samme opgave efter en ny Linux-opstart. [Genstart en vært](INSTALLATION.md#genstart-en-vært)
 
-Driftsoversigten viser onlineværter, VM’er, containere, lager og registrerede ressourceforbrug. Klik på en VM for at åbne dens vindue. Brug højreklik eller menuen med tre prikker for at åbne strømstyring, konsol, konfiguration og historik, hvor rollen og værten understøtter funktionen.
+Driftsoversigten viser onlineværter, VM’er, containere, lager og ressourceforbrug. Klik på en VM for at åbne dens arbejdsflade med overblik, konsol, statistik, indstillinger, netværk og lager. Statistik viser historik for CPU, RAM, diskaktivitet og netværkstrafik. Højreklik og menuen med tre prikker åbner handlinger for den valgte ressource, hvor rollen og værten understøtter dem. [VM-konsol og zoom](INSTALLATION.md#åbn-en-vm-konsol-i-browseren) [Forbrugshistorik](INSTALLATION.md#se-forbrugshistorik)
 
 Under **Infrastruktur → Lager** viser BBHyper det lokale ISO-lager og de ZFS-puljer, som OpenZFS har indlæst på hver vært. Værtsagenten læser puljernes GUID, sundhed og kapacitet gennem OpenZFS. Værten skal have en indlæst ZFS-driver og værktøjet `zpool`. Panelet viser tidspunktet for seneste kontakt og markerer sundhedsstatus som ukendt for ældre observationer. [ZFS-kravet](FEATURE-REGISTRY.md#021--zfs) [Test af ZFS-inventar](TESTING.md#test-af-zfs-inventar)
 
@@ -83,6 +83,8 @@ Med `bbhyper-release schedule-node` kan en administrator godkende en klargjort p
 Med **Planlæg til næste genstart** kan en administrator reservere en allerede klargjort plan fra webpanelet. Planlægning og annullering køres som jobs over mTLS. Panelet viser den seneste reservation rapporteret af værten og det efterfølgende installationsresultat. [Planlæg opdatering fra webpanelet](INSTALLATION.md#planlæg-opdatering-fra-webpanelet)
 
 Med **Genstart og installér** kan en administrator godkende genstart af den valgte vært i panelet. Værten kontrollerer sine gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter, mens genstarten behandles. [Godkend genstart fra webpanelet](INSTALLATION.md#godkend-genstart-fra-webpanelet)
+
+Opdateringscentret viser værtens seneste observation og dens tidspunkt ved hver opstartopgave. Administratoren kan følge opgaven og den aktive reservation på mobil, hvor hver tabelrække vises med sine feltoverskrifter. [Planlæg opdatering fra webpanelet](INSTALLATION.md#planlæg-opdatering-fra-webpanelet)
 
 I **Opdateringer** kan en superadministrator se management- og agentversioner, vælge kanal, søge efter en signeret udgivelse og køsætte hentning. **Downloadhistorik** og **Opgaver** viser status og fejl. Ventende hentninger kan annulleres, og en tidligere hentning kan prøves igen med samme manifest. [Konfigurér og brug opdateringscentret](INSTALLATION.md#find-og-hent-opdateringer-fra-webpanelet)
 

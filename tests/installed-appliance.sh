@@ -11,6 +11,7 @@ finish() {
         systemctl --no-pager --plain --failed || true
         systemctl show -p Id -p ActiveState -p Result -p ExecMainStatus \
             bbh-state.service bbh-init.service bbh-manager.service bbh-web.service bbh-local-console.service || true
+        journalctl --boot --unit bbh-init.service --no-pager --lines 24 || true
         journalctl --boot --unit bbh-local-console.service --no-pager --lines 24 || true
         while read -r unit _; do
             systemctl show -p Id -p Result -p ExecStartPre -p ExecMainStatus "$unit" || true
@@ -74,6 +75,16 @@ if [[ -f $restart_probe/operation ]]; then
     printf '\nBBHYPER_HOST_RESTART_RECONCILED\nBBHYPER_INSTALLED_SMOKE_OK\n'
     exit 0
 fi
+theme=/usr/share/bbhyper/boot/host-menu.txt
+if ! grep -Eq '^set theme=.*/usr/share/bbhyper/boot/host-menu\.txt$' /boot/grub/grub.cfg ||
+        ! grep -Fq "text = \"$(/usr/lib/bbhyper/bbhyper-agent --version)\"" "$theme" ||
+        grep -Fq 'Install or recover' "$theme"; then
+    echo 'The installed GRUB menu did not load the theme for the current BBHyper version.' >&2
+    grep -hE 'GRUB_(THEME|TERMINAL)|^terminal_(input|output)|^set theme=' \
+        /etc/default/grub /etc/default/grub.d/60-bbhyper.cfg /boot/grub/grub.cfg >&2 || true
+    ls -l "$theme" >&2 || true
+    exit 1
+fi
 gui_ready() {
     local invocation
     invocation=$(systemctl show --property=InvocationID --value bbh-local-console.service)
@@ -92,6 +103,47 @@ wait_console() {
 }
 wait_console
 test -z "$(ss -H -ltn 'sport = :6000')"
+python3 - <<'PYTHON'
+import ctypes
+import os
+from pathlib import Path
+
+for process in Path("/proc").glob("[0-9]*/cmdline"):
+    try:
+        args = process.read_bytes().split(b"\0")
+    except FileNotFoundError:
+        continue
+    if args[:2] == [b"/usr/lib/xorg/Xorg", b":0"] and b"-auth" in args:
+        os.environb[b"XAUTHORITY"] = args[args.index(b"-auth") + 1]
+        break
+else:
+    raise SystemExit("BBHyper's Xorg server was not found")
+
+x11 = ctypes.CDLL("libX11.so.6")
+x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+x11.XGetScreenSaver.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(ctypes.c_int)] * 4
+display = x11.XOpenDisplay(b":0")
+if not display:
+    raise SystemExit("Could not query the active BBHyper display")
+try:
+    timeout, interval, blanking, exposures = (ctypes.c_int() for _ in range(4))
+    x11.XGetScreenSaver(display, timeout, interval, blanking, exposures)
+    if timeout.value:
+        raise SystemExit(f"BBHyper screen saver is enabled ({timeout.value}s)")
+    xext = ctypes.CDLL("libXext.so.6")
+    xext.DPMSCapable.argtypes = [ctypes.c_void_p]
+    xext.DPMSInfo.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_ushort), ctypes.POINTER(ctypes.c_int),
+    ]
+    if xext.DPMSCapable(display):
+        level, enabled = ctypes.c_ushort(), ctypes.c_int()
+        if not xext.DPMSInfo(display, level, enabled) or enabled.value:
+            raise SystemExit("BBHyper display power saving is enabled or unconfirmed")
+finally:
+    x11.XCloseDisplay(display)
+PYTHON
 language_file=/var/lib/bbhyper/console-language
 test ! -e "$language_file"
 initial_language=$(python3 - <<'PYTHON'
@@ -210,6 +262,7 @@ if [[ $(< /etc/bbhyper/version) == *-dev.* ]]; then
     grep -q '"distributionReady":true' "$temp/update-readiness"
     echo BBHYPER_UPDATE_TRUST_OK
 fi
+/usr/lib/bbhyper/bbh-ci-boot-update "$origin" "$cookiejar" "$csrf" "$host"
 
 ssh_url="$origin/api/v1/hosts/$host/ssh-access"
 ssh_request() {

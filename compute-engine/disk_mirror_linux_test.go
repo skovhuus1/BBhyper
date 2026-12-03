@@ -22,20 +22,7 @@ func TestNativeDiskMirror(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_QEMU") != "1" {
 		t.Skip("run with BBHYPER_TEST_QEMU=1 on Linux with QEMU and binutils")
 	}
-	dir := t.TempDir()
-	object, sector := filepath.Join(dir, "boot.o"), filepath.Join(dir, "boot.bin")
-	for _, step := range [][]string{
-		{"as", "--32", "-o", object, "testdata/live-disk-guest.s"},
-		{"ld", "-m", "elf_i386", "-Ttext", "0x7c00", "--oformat", "binary", "-o", sector, object},
-	} {
-		if output, err := exec.CommandContext(t.Context(), step[0], step[1:]...).CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v\n%s", step[0], err, output)
-		}
-	}
-	boot, err := os.ReadFile(sector)
-	if err != nil || len(boot) != 512 {
-		t.Fatalf("invalid guest boot sector (%d bytes): %v", len(boot), err)
-	}
+	boot := buildDiskMirrorGuest(t)
 	cases := []struct {
 		name        string
 		awaitMirror bool
@@ -50,6 +37,25 @@ func TestNativeDiskMirror(t *testing.T) {
 			testNativeDiskMirror(t, boot, scenario.awaitMirror, scenario.cutover)
 		})
 	}
+}
+
+func buildDiskMirrorGuest(t *testing.T) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	object, sector := filepath.Join(dir, "boot.o"), filepath.Join(dir, "boot.bin")
+	for _, step := range [][]string{
+		{"as", "--32", "-o", object, "testdata/live-disk-guest.s"},
+		{"ld", "-m", "elf_i386", "-Ttext", "0x7c00", "--oformat", "binary", "-o", sector, object},
+	} {
+		if output, err := exec.CommandContext(t.Context(), step[0], step[1:]...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", step[0], err, output)
+		}
+	}
+	boot, err := os.ReadFile(sector)
+	if err != nil || len(boot) != 512 {
+		t.Fatalf("invalid guest boot sector (%d bytes): %v", len(boot), err)
+	}
+	return boot
 }
 
 func testNativeDiskMirror(t *testing.T, boot []byte, awaitMirror, cutover bool) {

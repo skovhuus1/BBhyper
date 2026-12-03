@@ -119,7 +119,7 @@ jobs:
           sudo modprobe zfs
           go test -c -o "$RUNNER_TEMP/storage-inventory.test" ./storage-engine
           sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFS(PoolInventory|ScrubRepairsAFileBackedMirror|VolumeCopy)$' -test.timeout 2m
-      - name: Start en VM på en zvol og afprøv backup, OVA og diskflytning
+      - name: Start en VM på en zvol og afprøv backup, OVA og kold og live diskflytning
         run: |
           go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
           go test -c -o "$RUNNER_TEMP/compute-native.test" ./compute-engine
@@ -135,7 +135,7 @@ jobs:
           )
           sudo install -m 0644 "${units[@]}" /etc/systemd/system/
           sudo systemctl daemon-reload
-          sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeZFSVMColdCopies$' -test.timeout 4m
+          (cd compute-engine && sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeZFSVMColdCopies$' -test.timeout 4m)
           go test -c -o "$RUNNER_TEMP/agent-zfs-policy.test" ./backend/agent
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
       - name: Afprøv automatisk balancering med native OpenZFS og PostgreSQL

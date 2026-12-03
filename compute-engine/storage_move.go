@@ -54,16 +54,22 @@ func (status StorageMoveStatus) Valid(spec StorageMoveSpec) bool {
 	case "pending":
 		return empty && status.ErrorCode == ""
 	case "completed":
-		return status.ErrorCode == "" && status.Move.valid(status.Move.Destination) && status.Move.OperationID == spec.OperationID &&
-			status.Move.PreviousRevision == spec.Revision && status.Move.Destination.PoolGUID == spec.DestinationPoolGUID
+		return status.ErrorCode == "" && status.matchesMove(spec) && status.Move.SourceReleased
 	case "paused":
-		return empty && (status.ErrorCode == "vm_disk_capacity" || status.ErrorCode == "vm_storage_policy_mismatch" ||
-			status.ErrorCode == "vm_storage_move_unknown")
+		if status.ErrorCode == "vm_storage_move_source_in_use" || status.ErrorCode == "vm_storage_move_release_unconfirmed" {
+			return status.matchesMove(spec) && !status.Move.SourceReleased
+		}
+		return empty && (status.ErrorCode == "vm_disk_capacity" || status.ErrorCode == "vm_storage_policy_mismatch" || status.ErrorCode == "vm_storage_move_unknown")
 	case "failed":
 		return empty && ValidStorageMoveError(status.ErrorCode)
 	default:
 		return false
 	}
+}
+
+func (status StorageMoveStatus) matchesMove(spec StorageMoveSpec) bool {
+	return status.Move.valid(status.Move.Destination) && status.Move.OperationID == spec.OperationID &&
+		status.Move.PreviousRevision == spec.Revision && status.Move.Destination.PoolGUID == spec.DestinationPoolGUID
 }
 
 func ValidStorageMoveError(code string) bool {
@@ -76,12 +82,13 @@ func ValidStorageMoveError(code string) bool {
 	}
 }
 
-// StorageMoveReceipt identifies the source that was retained after cutover.
+// StorageMoveReceipt records cutover before the source is released.
 type StorageMoveReceipt struct {
 	OperationID      string              `json:"operationId"`
 	PreviousRevision string              `json:"previousRevision"`
 	Source           storage.VMVolumeRef `json:"source"`
 	Destination      storage.VMVolumeRef `json:"destination"`
+	SourceReleased   bool                `json:"sourceReleased,omitempty"`
 }
 
 func (receipt StorageMoveReceipt) valid(active storage.VMVolumeRef) bool {

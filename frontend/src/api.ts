@@ -83,6 +83,7 @@ export interface Host {
     vmPower?: boolean;
     vmEdit?: boolean;
     vmDiskResize?: boolean;
+    vmStorageMove?: boolean;
     vmExport?: boolean;
     vmExportImport?: boolean;
     vmImportTransfer?: boolean;
@@ -331,6 +332,13 @@ export interface VMDiskResizeJob extends JobBase {
   kind: "vm.disk.resize";
   request: { vmId: string; revision: string; diskGiB: number };
   result?: { id: string; revision: string; diskGiB: number };
+}
+export interface VMStorageMoveJob extends JobBase {
+  kind: "vm.storage.move";
+  request: { vmId: string; revision: string; sourcePoolGuid: string; destinationPoolGuid?: string };
+  phase?: "vm_storage_move_on_host" | "vm_storage_move_paused";
+  result?: { operationId: string; source: { poolGuid: string; volumeGuid: string };
+    destination: { poolGuid: string; volumeGuid: string }; sourceReleased?: boolean };
 }
 export interface DiskLimits {
   readBytesPerSecond: number;
@@ -826,7 +834,7 @@ export interface ZFSPoolCreateJob extends JobBase {
   result?: { pool: string; poolGuid: string; layout: ZFSPoolLayout; memberCount: number };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | BackupVerificationJob | BackupCreationJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -132,9 +132,24 @@ func RunVMStorageMoveJob(ctx context.Context, operation string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		status := StorageMoveStatus{State: "completed", Move: moved.StorageMove}
+		var status StorageMoveStatus
 		if err != nil {
 			status = storageMoveFailure(err)
+		} else {
+			released, err := releaseVMStorageSource(ctx, DefinitionsDir, input.VMID, moved.StorageMove)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err == nil {
+				status = StorageMoveStatus{State: "completed", Move: released}
+			} else {
+				fmt.Fprintln(os.Stderr, err)
+				code := "vm_storage_move_release_unconfirmed"
+				if errors.Is(err, storage.ErrVMVolumeDependents) {
+					code = "vm_storage_move_source_in_use"
+				}
+				status = StorageMoveStatus{State: "paused", Move: moved.StorageMove, ErrorCode: code}
+			}
 		}
 		if !status.Valid(input) {
 			return ErrStorageMoveConflict

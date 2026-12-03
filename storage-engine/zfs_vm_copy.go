@@ -156,7 +156,11 @@ func (target vmVolumeTarget) ensureCopySnapshot(ctx context.Context, operation s
 }
 
 func (target vmVolumeTarget) copyProperty(ctx context.Context, name string) (string, error) {
-	data, err := runZFSQuery(ctx, 3*time.Second, target.tool, "get", "-Hp", "-o", "value,source", vmVolumeCopyOwner, name)
+	return target.moveProperty(ctx, vmVolumeCopyOwner, name)
+}
+
+func (target vmVolumeTarget) moveProperty(ctx context.Context, property, name string) (string, error) {
+	data, err := runZFSQuery(ctx, 3*time.Second, target.tool, "get", "-Hp", "-o", "value,source", property, name)
 	if verify := target.checkPool(ctx); verify != nil {
 		return "", verify
 	}
@@ -167,6 +171,9 @@ func (target vmVolumeTarget) copyProperty(ctx context.Context, name string) (str
 		return "", ErrZFSUnavailable
 	}
 	value, source, ok := strings.Cut(strings.TrimSuffix(string(data), "\n"), "\t")
+	if ok && value == "-" && source == "-" {
+		return "", nil
+	}
 	if !ok || source != "local" || !operationID.MatchString(value) {
 		return "", ErrVMVolumeChanged
 	}

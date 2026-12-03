@@ -91,6 +91,9 @@ func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Defini
 	if !vm.ZFSVolume.Valid() {
 		return ErrStorageMoveUnsupported
 	}
+	if vm.StorageMove.OperationID != "" && !vm.StorageMove.SourceReleased {
+		return ErrStorageMoveConflict
+	}
 	if vm.StoragePolicy.Valid() && vm.StoragePolicy.Constraints != input.Requirements.VMStorageConstraints {
 		return ErrStorageMoveConflict
 	}
@@ -102,4 +105,32 @@ func verifyStoppedStorageMove(ctx context.Context, definitions string, vm Defini
 		return ErrStorageMoveActive
 	}
 	return nil
+}
+
+func releaseVMStorageSource(ctx context.Context, definitions, id string, receipt StorageMoveReceipt) (StorageMoveReceipt, error) {
+	var released StorageMoveReceipt
+	err := WithDefinitionLock(ctx, definitions, true, func() error {
+		current, err := Load(definitions, id)
+		if err != nil {
+			return err
+		}
+		if current.StorageMove != receipt || current.ZFSVolume != receipt.Destination {
+			return ErrStorageMoveConflict
+		}
+		if err := SyncDefinitions(definitions); err != nil {
+			return err
+		}
+		if !receipt.SourceReleased {
+			if err := storage.ReleaseCopiedVMVolume(ctx, id, receipt.OperationID, receipt.Source, receipt.Destination); err != nil {
+				return err
+			}
+			current.StorageMove.SourceReleased = true
+			if err := CommitEdit(definitions, current); err != nil {
+				return err
+			}
+		}
+		released = current.StorageMove
+		return nil
+	})
+	return released, err
 }

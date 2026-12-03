@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Under udvikling
+
+- **Flyt systemdisk** kopierer en stoppet VM mellem kompatible OpenZFS-puljer på samme vært. Opgaven bruger VM’ens lagerpolitik, verificerer diskdata og snapshots før skiftet og kan genoptages, når målpuljen har ledig plads.
+
 ## 0.1.0-dev.100
 
 - Lageradministratorer kan oprette, redigere og arkivere navngivne lagerpolitikker for nye VM’er. En politik kan angive redundans, SSD, tilladte OpenZFS-puljer og minimum ledig plads efter oprettelsen.

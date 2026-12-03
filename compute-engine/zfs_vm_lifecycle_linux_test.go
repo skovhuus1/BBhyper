@@ -211,15 +211,29 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 	if paused := awaitMove(move); paused.State != "paused" {
 		t.Fatalf("polling a paused move should wait for an explicit relaunch: %+v", paused)
 	}
+	checkpoint := vol.Dataset + "@before-move"
+	run("zfs", "snapshot", checkpoint)
+	run("zfs", "hold", "bbhyper-test", checkpoint)
+	sourceSnapshotGUID := run("zfs", "get", "-Hp", "-o", "value", "guid", checkpoint)
+	move.Generation++
+	held := awaitMove(move)
+	if held.State != "paused" || held.ErrorCode != "vm_storage_move_source_in_use" ||
+		held.Move.Source != vol.Ref || held.Move.Destination.PoolGUID != destinationGUID || held.Move.SourceReleased {
+		t.Fatalf("the held source should be retained after cutover: %+v", held)
+	}
+	run("zfs", "release", "bbhyper-test", checkpoint)
 	move.Generation++
 	result := awaitMove(move)
 	moved, err := Load(DefinitionsDir, id)
 	if err != nil || result.State != "completed" || moved.ZFSVolume.PoolGUID != destinationGUID || moved.StoragePolicy != vm.StoragePolicy ||
-		moved.StorageMove != result.Move || moved.StorageMove.Source != vol.Ref {
+		moved.StorageMove != result.Move || moved.StorageMove.Source != vol.Ref || !result.Move.SourceReleased {
 		t.Fatalf("VM was not cut over to the verified disk: %+v, %v", moved, err)
 	}
-	if _, err := storage.ReadVMVolume(ctx, id, vol.Ref); err != nil {
-		t.Fatalf("the source should be retained after cutover: %v", err)
+	if _, err := storage.ReadVMVolume(ctx, id, vol.Ref); !errors.Is(err, storage.ErrVMVolumeNotFound) {
+		t.Fatalf("the source capacity should be released after resumption: %v", err)
+	}
+	if guid := run("zfs", "get", "-Hp", "-o", "value", "guid", destination+"/bbhyper-vm-"+id+"@before-move"); guid != sourceSnapshotGUID {
+		t.Fatalf("retiring the source did not preserve the original snapshot GUID at the destination: %s", guid)
 	}
 	if again := awaitMove(move); again != result {
 		t.Fatalf("retry changed the committed move: %+v", again)

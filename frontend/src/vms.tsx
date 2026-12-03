@@ -669,6 +669,8 @@ const states: Record<string, [string, string]> = {
   vm_import_transfer: ["Overfører VM-arkiv", "Transferring VM archive"],
   vm_import_on_host: ["Importeres på værten", "Importing on host"],
   vm_export_on_host: ["Eksporteres på værten", "Exporting on host"],
+  vm_storage_move_on_host: ["Kopierer og kontrollerer systemdisk", "Copying and verifying the system disk"],
+  vm_storage_move_paused: ["Flytning sat på pause", "Move paused"],
   backup_verify_on_host: ["Kontrolleres på værten", "Verifying on host"],
   backup_create_on_host: ["Sikkerhedskopieres på værten", "Creating backup on host"],
   backup_restore_on_host: ["Gendannes på værten", "Restoring on host"],
@@ -683,6 +685,10 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
+  if (job.kind === "vm.storage.move") {
+    if (job.status === "recovery_required") return "vm_storage_move_paused";
+    if (job.phase === "vm_storage_move_on_host" && (job.status === "queued" || job.status === "running")) return job.phase;
+  }
   if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {
     return job.result?.state === "paused" ? "paused" : job.phase;
   }
@@ -717,6 +723,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
+  if (job.kind === "vm.storage.move") return t("Flyt systemdisk", "Move system disk");
   if (job.kind === "vm.disk.limits") return t("Indstil diskens I/O-grænser", "Set disk I/O limits");
   if (job.kind === "storage.zfs.dataset.change") return job.request.action === "snapshot" ?
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
@@ -744,7 +751,7 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canManageZFS, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canManageZFS, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
@@ -757,6 +764,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   canDeleteDisk: boolean;
   canDeleteISO: boolean;
   canResizeVMDisk: boolean;
+  canMoveVMStorage: boolean;
   canSetVMDiskLimits: boolean;
   canManageZFS: boolean;
   canManageContainers: boolean;
@@ -813,7 +821,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     if (job.kind === "storage.zfs.scrub") return job.result?.pool ??
       hosts.find(host => host.id === job.hostId)?.capabilities.zfs?.pools?.find(pool => pool.guid === job.request.poolGuid)?.name ??
       job.request.poolGuid;
-    if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export")
+    if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export" || job.kind === "vm.storage.move")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
@@ -827,6 +835,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
+        detail?.kind === "vm.storage.move" ? "/jobs/" + id + "/resume-vm-storage-move" :
         detail?.kind === "storage.zfs.dataset.change" ? "/jobs/" + id + "/resume-zfs-change" :
         detail?.kind === "storage.zfs.scrub" ? "/jobs/" + id + "/resume-zfs-scrub" :
         detail?.kind === "storage.zfs.pool.create" ? "/jobs/" + id + "/resume-zfs-pool-create" :
@@ -858,6 +867,8 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     }
   }
   const format = (value: string) => new Date(value).toLocaleString(language === "da" ? "da-DK" : "en-GB");
+  const poolName = (hostID: string, guid: string) =>
+    hosts.find(host => host.id === hostID)?.capabilities.zfs?.pools?.find(pool => pool.guid === guid)?.name ?? guid;
   return <>
     <header className="page-heading"><h1>{t("Opgaver", "Jobs")}</h1></header>
     {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
@@ -985,6 +996,24 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag ændring af I/O-grænser", "Resume disk I/O limit change")}
             </button>}
         </>}
+        {detail.kind === "vm.storage.move" && <>
+          <dl className="properties">
+            <dt>{t("Kildepulje", "Source pool")}</dt><dd>{poolName(detail.hostId, detail.request.sourcePoolGuid)}</dd>
+            <dt>{t("Målpulje", "Destination pool")}</dt>
+            <dd>{detail.result ? poolName(detail.hostId, detail.result.destination.poolGuid) :
+              detail.request.destinationPoolGuid ? poolName(detail.hostId, detail.request.destinationPoolGuid) :
+              t("Automatisk valg", "Automatic selection")}</dd>
+            {detail.result && <>
+              <dt>{t("Kildevolumen", "Source volume")}</dt>
+              <dd>{detail.result.sourceReleased ? t("Pladsen er frigivet", "Capacity released") : t("Bevaret", "Retained")}</dd>
+            </>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canMoveVMStorage && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" onClick={resume} disabled={!csrf || resuming}>
+              {t("Genoptag diskflytning", "Resume disk move")}
+            </button>}
+        </>}
         {detail.kind === "container.change" && <>
           <dl className="properties">
             <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
@@ -1102,7 +1131,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           {detail.result && <><dt>{t("Verificerede filer", "Verified files")}</dt><dd>{detail.result.files}</dd></>}
         </dl>}
         {detail.kind !== "backup.copy" && detail.kind !== "backup.check" && detail.kind !== "backup.restore" && detail.kind !== "backup.create" && detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
-          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && detail.kind !== "storage.zfs.scrub" && detail.kind !== "storage.zfs.pool.create" && !portGroupJob(detail) && detail.result && <dl className="properties">
+          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "vm.storage.move" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && detail.kind !== "storage.zfs.scrub" && detail.kind !== "storage.zfs.pool.create" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

@@ -15,6 +15,8 @@
 
 - Værter kan gennemføre på forhånd godkendt HA-failover uden managementserveren. Quorum reserverer en valideret destination, Redfish bekræfter isoleringen, og værten starter VM’en med det bekræftede skriveejerskab.
 
+- Klyngen kan kontrollere N+1- og N+2-reserven for godkendte HA-VM’er. Quorum afviser en ny HA-godkendelse, hvis et af de tilladte udfald ikke kan dækkes af de godkendte destinationsværter.
+
 ## 0.1.0-dev.113
 
 - Superadministratorer kan åbne **Værtskonsol** som root på den valgte vært med deres aktive BBHyper-login. BBHyper registrerer åbning og lukning i revisionsloggen.

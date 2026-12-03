@@ -13,7 +13,7 @@ import (
 
 func runClusterHA(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|report-readiness|placement|recover|enable-activation|resume-activations|enable-failover|run-failover>")
+		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|report-readiness|placement|admission|set-admission|recover|enable-activation|resume-activations|enable-failover|run-failover>")
 	}
 	var result any
 	var err error
@@ -42,6 +42,10 @@ func runClusterHA(ctx context.Context, args []string) error {
 		result, err = compute.ReportLocalHAReadiness(ctx, cluster.VM{ClusterID: args[1], ID: args[2]})
 	case len(args) == 3 && args[0] == "placement":
 		result, err = cluster.ReadHostHAPlacement(ctx, cluster.VM{ClusterID: args[1], ID: args[2]})
+	case len(args) == 2 && args[0] == "admission":
+		result, err = compute.ObserveLocalHAAdmission(ctx, args[1])
+	case args[0] == "set-admission":
+		result, err = changeHAAdmission(ctx, args[1:])
 	case args[0] == "recover":
 		result, err = recoverHA(ctx, args[1:])
 	case args[0] == "protect", args[0] == "unprotect":
@@ -93,6 +97,29 @@ func changeHAProtection(ctx context.Context, args []string) (cluster.HAProtectio
 		request.VM, request.Plan = plan.Source.VM, &plan
 	}
 	return compute.ChangeLocalHAProtection(ctx, request)
+}
+
+func changeHAAdmission(ctx context.Context, args []string) (cluster.HAAdmission, error) {
+	flags := flag.NewFlagSet("cluster-ha set-admission", flag.ContinueOnError)
+	var request cluster.HAAdmissionChange
+	flags.StringVar(&request.ClusterID, "cluster", "", "BBHyper cluster UUID")
+	flags.StringVar(&request.OperationID, "operation", "", "Persistent operation UUID")
+	flags.Uint64Var(&request.ExpectedGeneration, "expect-generation", 0, "Current admission policy generation")
+	disable := flags.Bool("disable", false, "Disable the active reserve policy")
+	if err := flags.Parse(args); err != nil {
+		return cluster.HAAdmission{}, err
+	}
+	if flags.NArg() != 0 || !request.Valid() || os.Geteuid() != 0 {
+		return cluster.HAAdmission{}, cluster.ErrHAAdmissionInvalid
+	}
+	if !*disable {
+		var plan cluster.HAAdmissionPlan
+		if err := decodeQuorumCommand(os.Stdin, &plan, 128<<10); err != nil {
+			return cluster.HAAdmission{}, err
+		}
+		request.Plan = &plan
+	}
+	return compute.ChangeLocalHAAdmission(ctx, request)
 }
 
 func recoverHA(ctx context.Context, args []string) (compute.FailoverActivationResult, error) {

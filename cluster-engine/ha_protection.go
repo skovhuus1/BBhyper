@@ -37,6 +37,7 @@ type HAPlan struct {
 	DiskBytes          uint64              `json:"diskBytes"`
 	Destinations       []string            `json:"destinations"`
 	Automatic          bool                `json:"automatic,omitempty"`
+	Resources          HAResources         `json:"resources,omitzero"`
 }
 
 type HAProtection struct {
@@ -60,6 +61,7 @@ func (request HAProtectionChange) Valid() bool {
 
 func (plan HAPlan) valid(vm VM) bool {
 	if !plan.Source.Valid() || plan.Source.VM != vm || plan.Source.Generation == math.MaxUint64 ||
+		(plan.Resources != (HAResources{}) && !plan.Resources.valid()) ||
 		!haDefinitionRevision.MatchString(plan.DefinitionRevision) || !plan.Volume.Valid() ||
 		plan.DiskBytes == 0 || plan.DiskBytes > math.MaxInt64 || plan.DiskBytes%512 != 0 ||
 		len(plan.Destinations) == 0 || len(plan.Destinations) > maxHADestinations {
@@ -89,7 +91,7 @@ func (policy HAProtection) matches(other HAProtection) bool {
 		return a == b
 	}
 	return a.Source == b.Source && a.DefinitionRevision == b.DefinitionRevision && a.Volume == b.Volume &&
-		a.DiskBytes == b.DiskBytes && a.Automatic == b.Automatic && slices.Equal(a.Destinations, b.Destinations)
+		a.DiskBytes == b.DiskBytes && a.Automatic == b.Automatic && a.Resources == b.Resources && slices.Equal(a.Destinations, b.Destinations)
 }
 
 func haProtectionKey(vm VM) string { return haProtectionPrefix + vm.ClusterID + "/" + vm.ID }
@@ -97,6 +99,16 @@ func haProtectionKey(vm VM) string { return haProtectionPrefix + vm.ClusterID + 
 // Commit the latest policy and the operation receipt in the same quorum
 // transaction. A lost response can be recovered after later policy changes.
 func (s *OwnershipStore) changeHAProtection(ctx context.Context, request HAProtectionChange) (HAProtection, error) {
+	for attempt := 0; attempt < 4; attempt++ {
+		result, err := s.applyHAProtection(ctx, request)
+		if !errors.Is(err, errHAAdmissionChanged) {
+			return result, err
+		}
+	}
+	return HAProtection{}, ErrHAAdmissionConflict
+}
+
+func (s *OwnershipStore) applyHAProtection(ctx context.Context, request HAProtectionChange) (HAProtection, error) {
 	if !request.Valid() {
 		return HAProtection{}, ErrHAProtectionInvalid
 	}
@@ -107,7 +119,18 @@ func (s *OwnershipStore) changeHAProtection(ctx context.Context, request HAProte
 	readReceipt := func() (HAProtection, bool, error) {
 		receipt, revision, err := s.readHAProtection(ctx, vm, receiptKey)
 		if err == nil && revision != 0 && !receipt.matches(pending) {
-			return HAProtection{}, false, ErrHAProtectionConflict
+			if pending.Plan == nil || receipt.Plan == nil || receipt.Plan.Resources != (HAResources{}) {
+				return HAProtection{}, false, ErrHAProtectionConflict
+			}
+			// A receipt created before resource measurement still identifies
+			// the original approval. A new approval can supply its workload.
+			legacy := pending
+			plan := *legacy.Plan
+			plan.Resources = HAResources{}
+			legacy.Plan = &plan
+			if !receipt.matches(legacy) {
+				return HAProtection{}, false, ErrHAProtectionConflict
+			}
 		}
 		return receipt, revision != 0, err
 	}
@@ -171,6 +194,12 @@ func (s *OwnershipStore) changeHAProtection(ctx context.Context, request HAProte
 		checks = append(checks, clientv3.Compare(clientv3.LeaseValue(key), "=", int64(lease)),
 			clientv3.Compare(clientv3.Value(key), "=", string(value)))
 	}
+	admission, admissionBody, err := s.guardHAApproval(ctx, pending)
+	if err != nil {
+		return reconcile(err)
+	}
+	admissionKey := haAdmissionPrefix + vm.ClusterID
+	checks = append(checks, clientv3.Compare(clientv3.ModRevision(admissionKey), "=", admission.revision))
 	body, err := json.Marshal(pending)
 	if err != nil {
 		return HAProtection{}, err
@@ -178,7 +207,8 @@ func (s *OwnershipStore) changeHAProtection(ctx context.Context, request HAProte
 	write, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	result, err := s.kv.Txn(write).If(checks...).Then(
-		clientv3.OpPut(policyKey, string(body)), clientv3.OpPut(receiptKey, string(body))).Commit()
+		clientv3.OpPut(policyKey, string(body)), clientv3.OpPut(receiptKey, string(body)),
+		clientv3.OpPut(admissionKey, string(admissionBody))).Commit()
 	if err != nil {
 		return HAProtection{}, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
@@ -186,6 +216,13 @@ func (s *OwnershipStore) changeHAProtection(ctx context.Context, request HAProte
 		return HAProtection{}, ErrConsensusIdentity
 	}
 	if !result.Succeeded {
+		current, err := s.readHAAdmission(ctx, vm.ClusterID)
+		if err != nil {
+			return reconcile(err)
+		}
+		if current.revision != admission.revision {
+			return reconcile(errHAAdmissionChanged)
+		}
 		return reconcile(ErrHAProtectionConflict)
 	}
 	return pending, nil
@@ -233,6 +270,10 @@ func (s *OwnershipStore) listHAProtection(ctx context.Context, clusterID string)
 }
 
 func (s *OwnershipStore) readHAProtectionSnapshot(ctx context.Context, clusterID string) ([]HAProtection, int64, error) {
+	return s.readHAProtectionsAt(ctx, clusterID, 0)
+}
+
+func (s *OwnershipStore) readHAProtectionsAt(ctx context.Context, clusterID string, revision int64) ([]HAProtection, int64, error) {
 	if !uuidPattern.MatchString(clusterID) {
 		return nil, 0, ErrHAProtectionInvalid
 	}
@@ -241,7 +282,6 @@ func (s *OwnershipStore) readHAProtectionSnapshot(ctx context.Context, clusterID
 	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	policies := make([]HAProtection, 0)
-	var revision int64
 	for {
 		options := []clientv3.OpOption{clientv3.WithRange(end), clientv3.WithLimit(haPolicyPageSize),
 			clientv3.WithSort(clientv3.SortByKey, clientv3.SortAscend)}

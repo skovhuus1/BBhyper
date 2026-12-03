@@ -15,6 +15,7 @@ var ErrMetricPeriod = errors.New("invalid metric history period")
 type MetricPoint struct {
 	At               time.Time `json:"at"`
 	CPUPercent       *float64  `json:"cpuPercent"`
+	IOWaitPercent    *float64  `json:"ioWaitPercent"`
 	MemoryBytes      *float64  `json:"memoryBytes"`
 	DiskReadBytesPS  *float64  `json:"diskReadBytesPerSecond"`
 	DiskWriteBytesPS *float64  `json:"diskWriteBytesPerSecond"`
@@ -71,7 +72,7 @@ func (s *Service) MetricHistory(ctx context.Context, organizationID, resourceID,
 		defer rows.Close()
 		for rows.Next() {
 			var point MetricPoint
-			if err := rows.Scan(&point.At, &point.CPUPercent, &point.MemoryBytes, &point.DiskReadBytesPS, &point.DiskWriteBytesPS,
+			if err := rows.Scan(&point.At, &point.CPUPercent, &point.IOWaitPercent, &point.MemoryBytes, &point.DiskReadBytesPS, &point.DiskWriteBytesPS,
 				&point.ReceiveBytesPS, &point.SendBytesPS); err != nil {
 				return err
 			}
@@ -120,6 +121,7 @@ const metricSeriesSQL = `WITH samples AS (
 	SELECT observed_at,microseconds,(counters->>'memoryBytes')::bigint AS memory,
 		(counters->'cpu'->>'busy')::bigint-(prior->'cpu'->>'busy')::bigint AS cpu_busy,
 		(counters->'cpu'->>'total')::bigint-(prior->'cpu'->>'total')::bigint AS cpu_total,
+		(counters->'cpu'->>'ioWait')::bigint-(prior->'cpu'->>'ioWait')::bigint AS cpu_iowait,
 		CASE WHEN counters->'disk'->>'source'=prior->'disk'->>'source'
 			THEN (counters->'disk'->>'input')::bigint-(prior->'disk'->>'input')::bigint END AS disk_read,
 		CASE WHEN counters->'disk'->>'source'=prior->'disk'->>'source'
@@ -133,6 +135,8 @@ const metricSeriesSQL = `WITH samples AS (
 SELECT date_bin($4::interval,observed_at,timestamptz '2000-01-01 UTC'),
 	100.0*sum(least(cpu_busy,cpu_total)::float8) FILTER(WHERE cpu_total>0 AND cpu_busy>=0)
 		/sum(cpu_total::float8) FILTER(WHERE cpu_total>0 AND cpu_busy>=0),
+	100.0*sum(cpu_iowait::float8) FILTER(WHERE cpu_total>0 AND cpu_iowait BETWEEN 0 AND cpu_total)
+		/sum(cpu_total::float8) FILTER(WHERE cpu_total>0 AND cpu_iowait BETWEEN 0 AND cpu_total),
 	avg(memory::float8),
 	1000000.0*sum(disk_read::float8) FILTER(WHERE disk_read>=0 AND disk_write>=0)
 		/sum(microseconds::float8) FILTER(WHERE disk_read>=0 AND disk_write>=0),

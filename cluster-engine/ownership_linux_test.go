@@ -134,13 +134,26 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 	for _, relay := range relays {
 		relay.setConnected(true)
 	}
-	store = reopenOwnershipAfterPartition(t, config, vm, move)
-	if err := store.Authorize(ctx, move.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
-		t.Fatalf("an interrupted cutover assigned the destination: %v", err)
-	}
-	confirmed := testFencer(func(_ context.Context, handoff Handoff) (FenceProof, error) {
+	store, recovered := reopenOwnershipAfterPartition(t, config, move)
+	var confirmed Fencer = testFencer(func(_ context.Context, handoff Handoff) (FenceProof, error) {
 		return FenceProof{Handoff: handoff, Evidence: "verified-test-fence"}, nil
 	})
+	if recovered.completed(move) {
+		if err := store.Authorize(ctx, move.nextClaim()); err != nil {
+			t.Fatalf("the recovered ownership commit did not authorize the destination: %v", err)
+		}
+		if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the source could still write after the recovered commit: %v", err)
+		}
+		confirmed = rejectCall
+	} else {
+		if err := store.Authorize(ctx, move.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the pending cutover assigned the destination: %v", err)
+		}
+		if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipInHandoff) {
+			t.Fatalf("the pending cutover allowed the source to start: %v", err)
+		}
+	}
 	next, err := store.Transfer(ctx, move, confirmed)
 	if err != nil || next != move.nextClaim() {
 		t.Fatalf("verified cutover = %+v, %v", next, err)
@@ -164,9 +177,9 @@ func TestNativeOwnershipQuorum(t *testing.T) {
 	}
 }
 
-// Recovery may be run from another controller and uses a fresh TLS connection.
-// The pending record must have survived the partition for a retry to continue.
-func reopenOwnershipAfterPartition(t *testing.T, config OwnershipConnection, vm VM, pending Handoff) *OwnershipStore {
+// A transaction can commit after the original client has lost its response.
+// A fresh controller must recover the same reservation or its committed proof.
+func reopenOwnershipAfterPartition(t *testing.T, config OwnershipConnection, move Handoff) (*OwnershipStore, Ownership) {
 	t.Helper()
 	deadline, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
@@ -178,15 +191,16 @@ func reopenOwnershipAfterPartition(t *testing.T, config OwnershipConnection, vm 
 			probe, stop := context.WithTimeout(deadline, 2*time.Second)
 			store, closeStore, err := OpenOwnershipStore(probe, one)
 			if err == nil {
-				record, err := store.Observe(probe, vm)
+				record, err := store.Observe(probe, move.Previous.VM)
 				if err == nil {
 					stop()
-					if record.Pending == nil || *record.Pending != pending {
+					pending := record.Pending != nil && *record.Pending == move && record.Claim == move.Previous
+					if !pending && !record.completed(move) {
 						_ = closeStore()
-						t.Fatalf("quorum recovered without its pending handoff: %+v", record)
+						t.Fatalf("quorum recovered a different handoff: %+v", record)
 					}
 					t.Cleanup(func() { _ = closeStore() })
-					return store
+					return store, record
 				}
 				last = err
 				_ = closeStore()
@@ -197,8 +211,8 @@ func reopenOwnershipAfterPartition(t *testing.T, config OwnershipConnection, vm 
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("none of the restored voters confirmed the pending handoff: %v", last)
-	return nil
+	t.Fatalf("none of the restored voters confirmed the handoff: %v", last)
+	return nil, Ownership{}
 }
 
 func waitForVoteLoss(t *testing.T, store *OwnershipStore, vm VM) {

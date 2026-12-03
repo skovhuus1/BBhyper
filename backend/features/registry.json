@@ -901,10 +901,16 @@
         "providerPrivileges": [],
         "providerPrivilegesVerified": false
       },
-      "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "supportedVersions": [
+        "0.1.0-dev.101"
+      ],
+      "status": "Implemented",
+      "testStatus": "Verificeret for stoppede VM’er mellem administrerede OpenZFS-puljer på samme vært.",
+      "validationEvidence": [
+        "Native OpenZFS- og QEMU-prøve i GitHub-kørsel 47054946004 afprøvede kapacitetspause, en beskyttet kilde, snapshot-GUID ved frigivelse af kilden og gæsteopstart fra målvolumenet.",
+        "PostgreSQL 17 på buildbærbaren afviste puljer med forkert redundans eller for lidt plads, fastholdt den tildelte politikrevision og genoptog samme opgave efter både lokal pause og værtspause.",
+        "Chrome-prøven med et isoleret API viste automatisk puljevalg, pause og en kvittering efter genoptagelse fra VM’ens højrekliksmenu."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Flere kompatible puljer med målbar kapacitet og dataflytning",
       "acceptanceCriteria": [

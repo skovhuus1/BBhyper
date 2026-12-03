@@ -101,6 +101,17 @@ export function errorText(error: unknown, t: Translate) {
     case "compute_unavailable": return t("Den valgte vært understøtter ikke VM-oprettelse endnu.", "The selected host does not support VM creation yet.");
     case "vm_capacity": return t("VM’ens CPU eller RAM overstiger værtens kapacitet.", "The requested CPU or RAM exceeds the host capacity.");
     case "vm_disk_capacity": return t("Puljen har for lidt ledig plads til den valgte systemdisk eller lagerpolitik.", "The pool has insufficient capacity for the selected system disk or storage policy.");
+    case "invalid_vm_storage_move": return t("Vælg en anden OpenZFS-pulje, og kontrollér VM’ens revision.", "Select another OpenZFS pool and check the VM revision.");
+    case "vm_storage_move_active": return t("Stop VM’en før diskflytning.", "Stop the VM before moving its disk.");
+    case "vm_storage_move_unsupported": return t("Denne VM har ingen administreret OpenZFS-systemdisk.", "This VM has no managed OpenZFS system disk.");
+    case "vm_storage_move_unavailable": return t("Værten understøtter ikke denne diskflytning.", "The host does not support this disk move.");
+    case "vm_storage_move_conflict": return t("VM’en eller det valgte volumen har ændret sig.", "The VM or selected volume has changed.");
+    case "vm_storage_move_unknown": return t("Værten kunne ikke bekræfte flytningen. Genoptag den samme opgave.", "The host could not confirm the move. Resume the same job.");
+    case "vm_storage_move_source_in_use": return t("VM’en bruger målpuljen. Kildevolumenet har en afhængighed og er bevaret.", "The VM uses the destination pool. The source volume has a dependency and was retained.");
+    case "vm_storage_move_release_unconfirmed": return t("VM’en bruger målpuljen. Frigivelse af kildeplads kunne ikke bekræftes.", "The VM uses the destination pool. Release of the source capacity could not be verified.");
+    case "vm_storage_move_verification": return t("Kontrollen af kopien fejlede. VM’en bruger stadig sin oprindelige disk.", "The copy failed verification. The VM still uses its original disk.");
+    case "vm_storage_move_failed": return t("Værten kunne ikke gennemføre diskflytningen.", "The host could not complete the disk move.");
+    case "vm_storage_move_resume_unavailable": return t("Diskflytningen afventer ikke genoptagelse.", "The disk move is not awaiting recovery.");
     case "vm_zfs_pool_unavailable": return t("Den valgte OpenZFS-pulje kan ikke oprette VM-diske. Opdatér lagerinventaret, og vælg en tilgængelig pulje.", "The selected OpenZFS pool cannot create VM disks. Refresh storage inventory and choose an available pool.");
     case "vm_storage_policy_mismatch": return t("Ingen valgt pulje opfylder lagerpolitikkens krav til placering, redundans og diskmedie.", "No selected pool meets the storage policy requirements for placement, redundancy and disk media.");
     case "vm_storage_policy_missing": return t("Den valgte lagerpolitik er utilgængelig. Vælg en aktiv politik.", "The selected storage policy is unavailable. Choose an active policy.");

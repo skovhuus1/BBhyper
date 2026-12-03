@@ -134,6 +134,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-vm-import", s.resumeVMImport)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms/{vm}/exports", s.submitVMExport)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-vm-export", s.resumeVMExport)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/vms/{vm}/storage-moves", s.submitVMStorageMove)
+	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-vm-storage-move", s.resumeVMStorageMove)
 	mux.HandleFunc("GET /api/v1/jobs/{id}/export.ova", s.downloadVMExport)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-library", s.browseISO)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/iso-library/shared", s.resolveSharedISO)

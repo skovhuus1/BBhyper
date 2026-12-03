@@ -53,6 +53,7 @@ type Definition struct {
 	ImportedDisk         ImportedDisk            `json:"importedDisk,omitzero"`
 	ZFSVolume            storage.VMVolumeRef     `json:"zfsVolume,omitzero"`
 	StoragePolicy        StoragePolicyAssignment `json:"storagePolicy,omitzero"`
+	StorageMove          StorageMoveReceipt      `json:"storageMove,omitzero"`
 }
 
 type ISOAttachment struct {
@@ -127,6 +128,9 @@ func (d Definition) Validate() error {
 	}
 	if d.StoragePolicy != (StoragePolicyAssignment{}) && (!hasZFSVolume || !d.StoragePolicy.Valid()) {
 		return errors.New("invalid VM storage policy assignment")
+	}
+	if d.StorageMove != (StorageMoveReceipt{}) && (!hasZFSVolume || !d.StorageMove.valid(d.ZFSVolume)) {
+		return errors.New("invalid VM storage move receipt")
 	}
 	if d.NetworkVLAN > network.MaxVLAN ||
 		(d.NetworkGeneration != "" && (d.NetworkVLAN == 0 || !network.ValidRevision(d.NetworkGeneration))) {

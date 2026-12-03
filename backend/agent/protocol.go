@@ -64,6 +64,7 @@ type Capabilities struct {
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
 	VMXVAImport           bool                         `json:"vmXvaImport,omitempty"`
 	VMExport              bool                         `json:"vmExport,omitempty"`
+	VMStorageMove         bool                         `json:"vmStorageMove,omitempty"`
 	VMBackup              bool                         `json:"vmBackup,omitempty"`
 	VMRestore             bool                         `json:"vmRestore,omitempty"`
 	VMBackupCheck         bool                         `json:"vmBackupCheck,omitempty"`
@@ -167,6 +168,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMDiskImport || s.Capabilities.VMExport || s.Capabilities.VMBackup || s.Capabilities.VMRestore || s.Capabilities.VMBackupCheck) && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMStorageMove && (!s.Capabilities.VMCreate || s.Capabilities.ZFS == nil || !s.Capabilities.ZFS.Datasets) {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMBackupCheckSchedule || s.Capabilities.VMBackupRemoteCheck) && !s.Capabilities.VMBackupCheck {

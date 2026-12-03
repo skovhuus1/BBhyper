@@ -28,6 +28,7 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-export@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-disk.socket" \
     "$stage/etc/systemd/system/bbhyper-vm-disk@.service" \
+    "$stage/etc/systemd/system/bbhyper-vm-storage-move@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-verify@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-create@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-restore@.service" \

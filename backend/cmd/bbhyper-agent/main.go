@@ -93,7 +93,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			RestoreBackup: provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
 			PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 			PreviewDiskImport: provider.PreviewDiskImport, ImportVM: provider.ImportVM,
-			ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport,
+			ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
 			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare, ISOPeer: peer,
 			ReadZFSDatasets:       provider.ReadZFSDatasets,
 			ChangeZFSDataset:      provider.ChangeZFSDataset,

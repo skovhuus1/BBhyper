@@ -47,6 +47,10 @@ func (r VMStorageRequirements) Valid() bool {
 	return true
 }
 
+func (r VMStorageRequirements) allowsPool(guid string) bool {
+	return len(r.PoolGUIDs) == 0 || slices.Contains(r.PoolGUIDs, guid)
+}
+
 const (
 	VMStoragePoolUnavailable = "vm_zfs_pool_unavailable"
 	VMStoragePolicyMismatch  = "vm_storage_policy_mismatch"
@@ -84,7 +88,7 @@ func (r VMStorageRequirements) SelectPool(pools []ZFSPool, requested string, all
 			continue
 		}
 		blocked := r.VMStorageConstraints.CheckPool(pool, allocation)
-		if len(r.PoolGUIDs) != 0 && !slices.Contains(r.PoolGUIDs, pool.GUID) {
+		if !r.allowsPool(pool.GUID) {
 			blocked = VMStoragePolicyMismatch
 		}
 		if requested != "" {

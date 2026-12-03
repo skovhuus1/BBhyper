@@ -42,29 +42,17 @@ modprobe scsi_dh_alua
 modprobe scsi_debug add_host=3 num_tgts=1 max_luns=1 vpd_use_hostno=0 dev_size_mb=16
 udevadm settle --timeout=10
 
-devices=()
+paths=()
+standby=()
+# scsi_debug assigns optimized, non-optimized and standby states using host_no % 3.
 for model in /sys/class/block/sd*/device/model; do
     [[ -r "$model" ]] && [[ "$(cat "$model")" == scsi_debug* ]] || continue
     path=${model%/device/model}
     path=${path##*/}
     [[ "$path" =~ ^sd[a-z]+$ ]] || exit 1
-    devices+=("$path")
-done
-[[ "${#devices[@]}" == 3 ]]
-
-# scsi_debug cycles the ALUA access state by host number. Use both active paths.
-for attempt in {1..50}; do
-    paths=()
-    standby=()
-    for path in "${devices[@]}"; do
-        access=$(cat "/sys/class/block/$path/device/access_state" 2>/dev/null || true)
-        case "$access" in
-            active/optimized|active/non-optimized) paths+=("$path") ;;
-            standby) standby+=("$path") ;;
-        esac
-    done
-    if [[ "${#paths[@]}" == 2 && "${#standby[@]}" == 1 ]]; then break; fi
-    sleep 0.2
+    address=$(basename "$(readlink -f "/sys/class/block/$path/device")")
+    [[ "$address" =~ ^([0-9]+):[0-9]+:[0-9]+:[0-9]+$ ]]
+    if (( 10#${BASH_REMATCH[1]} % 3 == 2 )); then standby+=("$path"); else paths+=("$path"); fi
 done
 [[ "${#paths[@]}" == 2 && "${#standby[@]}" == 1 ]]
 printf 'Active ALUA fixture paths: %s %s\n' "${paths[0]}" "${paths[1]}"

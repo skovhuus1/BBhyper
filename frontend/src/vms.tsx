@@ -8,6 +8,7 @@ import { ISOBrowser } from "./iso-library";
 import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { catalogHostError, catalogImageName } from "./catalog";
+import { ScrubProperties } from "./zfs-scrub";
 
 export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, onCreated, canImport }: {
   hosts: Host[];
@@ -577,6 +578,7 @@ const states: Record<string, [string, string]> = {
   backup_restore_on_host: ["Gendannes på værten", "Restoring on host"],
   backup_check_on_host: ["Testes på værten", "Checking on host"],
   backup_copy_on_host: ["Kopieres på værten", "Copying on host"],
+  zfs_scrub_on_host: ["Scrub på værten", "Scrubbing on host"],
   removed: ["Slettet", "Deleted"],
 };
 
@@ -585,6 +587,9 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
+  if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {
+    return job.result?.state === "paused" ? "paused" : job.phase;
+  }
   if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "backup.restore" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
@@ -619,6 +624,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.disk.limits") return t("Indstil diskens I/O-grænser", "Set disk I/O limits");
   if (job.kind === "storage.zfs.dataset.change") return job.request.action === "snapshot" ?
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
+  if (job.kind === "storage.zfs.scrub") return "ZFS-scrub";
   if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
   if (job.kind === "container.change") return containerActionName(job.request.action,t);
   if (job.kind === "update.download") return t("Hent opdatering", "Download update");
@@ -705,6 +711,9 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
     if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
     if (job.kind === "iso.delete") return job.request.path;
     if (job.kind === "storage.zfs.dataset.change") return job.request.dataset;
+    if (job.kind === "storage.zfs.scrub") return job.result?.pool ??
+      hosts.find(host => host.id === job.hostId)?.capabilities.zfs?.pools?.find(pool => pool.guid === job.request.poolGuid)?.name ??
+      job.request.poolGuid;
     if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
@@ -720,6 +729,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
         detail?.kind === "storage.zfs.dataset.change" ? "/jobs/" + id + "/resume-zfs-change" :
+        detail?.kind === "storage.zfs.scrub" ? "/jobs/" + id + "/resume-zfs-scrub" :
         detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
         detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
@@ -874,6 +884,18 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               {t("Genoptag ZFS-opgaven", "Resume ZFS job")}
             </button>}
         </>}
+        {detail.kind === "storage.zfs.scrub" && <>
+          <dl className="properties">
+            <dt>{t("ZFS-pulje", "ZFS pool")}</dt><dd className="mono">{title(detail)}</dd>
+            <dt>{t("Puljens GUID", "Pool GUID")}</dt><dd className="mono">{detail.request.poolGuid}</dd>
+          </dl>
+          {detail.result && <ScrubProperties status={detail.result} language={language} t={t} />}
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canManageZFS && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
+              {t("Genoptag scrubopgaven", "Resume scrub job")}
+            </button>}
+        </>}
         {(detail.kind === "update.download" || detail.kind === "update.deliver") && <dl className="properties">
           <dt>{t("Manifest-id", "Manifest ID")}</dt><dd className="mono digest">{detail.request.manifestId}</dd>
           {detail.result && <>
@@ -924,7 +946,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
           {detail.result && <><dt>{t("Verificerede filer", "Verified files")}</dt><dd>{detail.result.files}</dd></>}
         </dl>}
         {detail.kind !== "backup.copy" && detail.kind !== "backup.check" && detail.kind !== "backup.restore" && detail.kind !== "backup.create" && detail.kind !== "backup.verify" && detail.kind !== "update.download" && detail.kind !== "update.deliver" && detail.kind !== "update.plan" && detail.kind !== "update.prepare" && detail.kind !== "update.boot" && detail.kind !== "vm.delete" && detail.kind !== "vm.edit" && detail.kind !== "vm.disk.resize" && detail.kind !== "vm.disk.limits" && detail.kind !== "container.change" && detail.kind !== "iso.download" &&
-          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && !portGroupJob(detail) && detail.result && <dl className="properties">
+          detail.kind !== "iso.delete" && detail.kind !== "vm.import" && detail.kind !== "vm.export" && detail.kind !== "network.vxlan.change" && detail.kind !== "storage.zfs.dataset.change" && detail.kind !== "storage.zfs.scrub" && !portGroupJob(detail) && detail.result && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.result.id}</dd>
           <dt>{t("VM-tilstand", "VM state")}</dt><dd>{stateText(detail.result.state,t)}</dd>
         </dl>}

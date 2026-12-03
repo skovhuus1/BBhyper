@@ -120,6 +120,9 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - Den samme OpenZFS-prøve ændrer komprimering til Zstandard, skriver komprimerbare data og kontrollerer det opnåede komprimeringsforhold. Den afviser et forkert datasæt-GUID og en forældet komprimeringsværdi, opretter et snapshot og læser de oprindelige bytes efter en ændring i filsystemet. En gentaget opgave får samme snapshot-GUID, og et eksisterende snapshot med et andet ejerskab genbruges ikke.
 - `TestZFSChangeQueue` bruger en disponibel PostgreSQL-database via `BBHYPER_TEST_VM_POWER_DB`. Den afprøver organisationsgrænser, genbrug af opgave-ID, samtidige ændringer, genoptagelse af en ubekræftet handling og lagring af resultat og revision.
 - Det Chromium-baserede testpanel med et isoleret API viste en afsluttet komprimeringsopgave og et snapshot, der krævede genoptagelse. Testen sammenlignede job-ID'er i de afsendte anmodninger og kontrollerede, at en læserrolle kunne se datasættet, mens skrivehandlinger var skjult.
+- `TestNativeZFSScrubRepairsAFileBackedMirror` skriver en kendt blok til et disponibelt OpenZFS-spejl, eksporterer puljen og ændrer en byte i netop den ene midlertidige spejlfil. Prøven importerer puljen og starter en scrub med BBHypers storage-motor. Den kontrollerer checksumfejlen på den ændrede side, det rapporterede resultat og de rekonstruerede bytes både i filsystemet og direkte på spejlfilen.
+- `TestScrubReceiptObservesTheSameScanAfterLostReply` kontrollerer, at mistet svar og efterfølgende genoptagelse følger samme scanstart. PostgreSQL-prøven kontrollerer puljelås, vedvarende fremskridt, genoptagelse og afsluttet rapport.
+- Browsertesten med simuleret værts-API viste 26 % fremskridt, estimeret tid, genoptagelse med samme ID og en afsluttet rapport med 4K repareret. En læserrolle kunne åbne rapporten med skjult startknap.
 
 ## Verificeret på udviklingsgrenen
 

@@ -85,6 +85,7 @@ type Service struct {
 	resizeVMDisk       func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
 	setVMDiskLimits    func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
 	changeZFSDataset   func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	scrubZFS           func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
 	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
@@ -109,6 +110,7 @@ type NativeWorkerOperations struct {
 	ResizeVMDisk      func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
 	SetVMDiskLimits   func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
 	ChangeZFSDataset  func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	ScrubZFS          func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
 	DeleteVM          func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
 	ContainerJob      func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
 	DownloadUpdate    func(context.Context, string, string) (*update.StagedUpdate, error)
@@ -142,6 +144,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.resizeVMDisk = native[0].ResizeVMDisk
 		s.setVMDiskLimits = native[0].SetVMDiskLimits
 		s.changeZFSDataset = native[0].ChangeZFSDataset
+		s.scrubZFS = native[0].ScrubZFS
 		s.deleteVM = native[0].DeleteVM
 		s.containerJob = native[0].ContainerJob
 		s.downloadUpdate = native[0].DownloadUpdate

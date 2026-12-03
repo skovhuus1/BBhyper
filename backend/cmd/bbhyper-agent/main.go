@@ -97,6 +97,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare, ISOPeer: peer,
 			ReadZFSDatasets:  provider.ReadZFSDatasets,
 			ChangeZFSDataset: provider.ChangeZFSDataset,
+			ReadZFSScrub:     provider.ReadZFSScrub,
+			ScrubZFS:         provider.ScrubZFS,
 			UpdateReceiver:   receiver,
 			VXLAN:            agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}})
 	if err != nil {

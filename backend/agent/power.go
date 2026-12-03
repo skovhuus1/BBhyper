@@ -81,7 +81,7 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 				return VMResult{}, VMError{"vm_power_unknown"}
 			}
 			receipt.State = state
-			if err := saveVMRecord(filename, receipt); err != nil {
+			if err := saveOperationRecord(filename, receipt); err != nil {
 				return VMResult{}, VMError{"vm_power_unknown"}
 			}
 		}
@@ -89,7 +89,7 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 		if ctx.Err() != nil {
 			return VMResult{}, ctx.Err()
 		}
-		if err := saveVMRecord(filename, receipt); err != nil {
+		if err := saveOperationRecord(filename, receipt); err != nil {
 			return VMResult{}, err
 		}
 		state, err := change(ctx, id, input.Action)
@@ -105,7 +105,7 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 		default:
 			receipt.State = state
 		}
-		if err := saveVMRecord(filename, receipt); err != nil {
+		if err := saveOperationRecord(filename, receipt); err != nil {
 			return VMResult{}, VMError{"vm_power_unknown"}
 		}
 		if receipt.ErrorCode != "" {
@@ -120,7 +120,7 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 	return VMResult{ID: id, State: domainState(receipt.State)}, nil
 }
 
-func saveVMRecord(path string, receipt any) error {
+func saveOperationRecord(path string, receipt any) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".operation-*")
 	if err != nil {

@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.97
+
+- **Infrastruktur → Lager → Scrub** viser seneste scrub og kan starte en checksumkontrol i en skrivbar OpenZFS-pulje. Jobhistorikken viser fremskridt, repareret datamængde og eventuelle fejl.
+
 ## 0.1.0-dev.96
 
 - **Datasæt** kan ændre komprimering og oprette snapshots for filsystemer og volumener i skrivbare OpenZFS-puljer. Opgaven viser resultatet og kan genoptages med samme identitet, hvis værten ikke kunne bekræfte ændringen.

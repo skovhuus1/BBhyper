@@ -160,6 +160,15 @@ export function errorText(error: unknown, t: Translate) {
     case "zfs_change_conflict": return t("Opgavens id er allerede i brug.", "The job ID is already in use.");
     case "zfs_change_unconfirmed": return t("Ændringen kunne ikke bekræftes. Genoptag den samme opgave under Opgaver.", "The change could not be confirmed. Resume the same job from Jobs.");
     case "zfs_change_resume_unavailable": return t("ZFS-opgaven afventer ikke genoptagelse.", "The ZFS job is not awaiting recovery.");
+    case "zfs_scrub_unavailable": return t("Scrubstatus kunne ikke hentes fra værten.", "Scrub status could not be read from the host.");
+    case "zfs_scrub_unsupported": return t("Værtsagenten understøtter endnu ikke ZFS-scrub.", "The host agent does not support ZFS scrub yet.");
+    case "zfs_scrub_conflict": return t("Opgavens id er allerede i brug.", "The job ID is already in use.");
+    case "zfs_scrub_busy": return t("Puljen har allerede en aktiv scrubopgave. Tjek Opgaver.", "The pool already has an active scrub job. Check Jobs.");
+    case "zfs_scrub_blocked": return t("Puljens aktuelle tilstand tillader ikke start af scrub.", "The current pool state prevents starting a scrub.");
+    case "zfs_scrub_canceled": return t("Værten rapporterede, at scrub blev annulleret.", "The host reported that the scrub was canceled.");
+    case "zfs_scrub_data_errors": return t("Scrub er afsluttet med registrerede fejl. Se opgavens resultat.", "The scrub finished with reported errors. See the job result.");
+    case "zfs_scrub_not_observed": return t("Værtens scrubhistorik har intet resultat for denne opgave. Puljen kan kontrolleres med en ny opgave.", "The host scrub history has no result for this job. You can scan the pool with a new job.");
+    case "zfs_scrub_unconfirmed": return t("Scrubforløbet kunne ikke bekræftes. Genoptag den samme opgave under Opgaver.", "The scrub could not be confirmed. Resume the same job from Jobs.");
     case "vm_disk_resize_conflict": return t("Opgave-id’et er allerede knyttet til en anden størrelse.", "The job ID is already bound to another capacity.");
     case "vm_disk_resize_unknown": return t("Størrelsen kunne ikke bekræftes. Genoptag den samme opgave.", "The capacity could not be verified. Resume the same job.");
     case "vm_disk_resize_not_found": return t("Diskudvidelsen blev ikke fundet.", "The disk resize job was not found.");

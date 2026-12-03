@@ -16,6 +16,8 @@ import (
 const (
 	ChangeZFSDataset    = "storage.zfs.dataset.change"
 	ChangeZFSPermission = "storage.zfs.manage"
+	ScrubZFS            = "storage.zfs.scrub"
+	zfsScrubOnHost      = "zfs_scrub_on_host"
 )
 
 var (
@@ -28,11 +30,24 @@ func (s *Service) SubmitZFSChange(ctx context.Context, actor auth.User, hostID, 
 	if !agent.ValidID(hostID) || !agent.ValidID(id) || !change.Valid() {
 		return Job{}, ErrInvalid
 	}
+	return s.submitZFSJob(ctx, actor, hostID, id, ChangeZFSDataset,
+		`{"zfs":{"datasetChanges":true}}`, "jobs_active_zfs_change", change)
+}
+
+func (s *Service) SubmitZFSScrub(ctx context.Context, actor auth.User, hostID, id, poolGUID string) (Job, error) {
+	if !agent.ValidID(hostID) || !agent.ValidID(id) || !storage.ValidZFSGUID(poolGUID) {
+		return Job{}, ErrInvalid
+	}
+	return s.submitZFSJob(ctx, actor, hostID, id, ScrubZFS,
+		`{"zfs":{"scrub":true}}`, "jobs_active_zfs_scrub", agent.ZFSPoolQuery{PoolGUID: poolGUID})
+}
+
+func (s *Service) submitZFSJob(ctx context.Context, actor auth.User, hostID, id, kind, capability, activeIndex string, input any) (Job, error) {
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var supported bool
-		err := tx.QueryRow(ctx, `SELECT capabilities @> '{"zfs":{"datasetChanges":true}}'::jsonb
-			FROM host_connections WHERE id=$1 AND organization_id=$2`, hostID, actor.OrganizationID).Scan(&supported)
+		err := tx.QueryRow(ctx, `SELECT capabilities @> $3::jsonb
+			FROM host_connections WHERE id=$1 AND organization_id=$2`, hostID, actor.OrganizationID, capability).Scan(&supported)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -40,27 +55,35 @@ func (s *Service) SubmitZFSChange(ctx context.Context, actor auth.User, hostID, 
 			return err
 		}
 		var created bool
-		job, created, err = enqueue(ctx, tx, actor, hostID, id, ChangeZFSDataset, change)
+		job, created, err = enqueue(ctx, tx, actor, hostID, id, kind, input)
 		if err == nil && created && !supported {
 			return ErrZFSChangeUnsupported
 		}
 		return err
 	})
 	var constraint *pgconn.PgError
-	if errors.As(err, &constraint) && constraint.ConstraintName == "jobs_active_zfs_change" {
+	if errors.As(err, &constraint) && constraint.ConstraintName == activeIndex {
 		return Job{}, ErrZFSChangeBusy
 	}
 	return job, err
 }
 
 func (s *Service) ResumeZFSChange(ctx context.Context, actor auth.User, id string) error {
+	return s.resumeZFSJob(ctx, actor, id, ChangeZFSDataset)
+}
+
+func (s *Service) ResumeZFSScrub(ctx context.Context, actor auth.User, id string) error {
+	return s.resumeZFSJob(ctx, actor, id, ScrubZFS)
+}
+
+func (s *Service) resumeZFSJob(ctx context.Context, actor auth.User, id, kind string) error {
 	if !agent.ValidID(id) {
 		return ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var state string
 		err := tx.QueryRow(ctx, `SELECT status FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3 FOR UPDATE`,
-			id, actor.OrganizationID, ChangeZFSDataset).Scan(&state)
+			id, actor.OrganizationID, kind).Scan(&state)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -77,8 +100,56 @@ func (s *Service) ResumeZFSChange(ctx context.Context, actor auth.User, id strin
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO audit_logs (organization_id,actor_id,subject_id,action,result)
-			VALUES ($1,$2,$3,$4,'queued')`, actor.OrganizationID, actor.ID, id, ChangeZFSDataset+".resume")
+			VALUES ($1,$2,$3,$4,'queued')`, actor.OrganizationID, actor.ID, id, kind+".resume")
 		return err
+	})
+}
+
+type zfsScrubPending struct{ status *storage.ZFSScrubStatus }
+
+func (zfsScrubPending) Error() string { return "ZFS scrub continues on its host" }
+
+func (s *Service) runZFSScrub(ctx context.Context, job Job) (*storage.ZFSScrubStatus, error) {
+	var input agent.ZFSPoolQuery
+	if err := json.Unmarshal(job.Request, &input); err != nil || !storage.ValidZFSGUID(input.PoolGUID) {
+		return nil, agent.VMError{Code: "invalid_zfs_pool"}
+	}
+	if s.scrubZFS == nil {
+		return nil, agent.VMError{Code: "zfs_scrub_unavailable"}
+	}
+	work, cancel := context.WithTimeout(ctx, 43*time.Second)
+	defer cancel()
+	run, err := s.scrubZFS(work, job.OrganizationID, job.HostID, job.ID, input.PoolGUID)
+	if err != nil {
+		return nil, err
+	}
+	if !run.Valid(input.PoolGUID) {
+		return nil, agent.VMError{Code: "zfs_scrub_unconfirmed"}
+	}
+	if run.Status != nil {
+		switch run.Status.State {
+		case "completed":
+			if (run.Status.ScanErrors != nil && *run.Status.ScanErrors > 0) ||
+				(run.Status.DataErrors != nil && *run.Status.DataErrors > 0) {
+				return run.Status, agent.VMError{Code: "zfs_scrub_data_errors"}
+			}
+			return run.Status, nil
+		case "canceled":
+			return run.Status, agent.VMError{Code: "zfs_scrub_canceled"}
+		}
+	}
+	return nil, zfsScrubPending{run.Status}
+}
+
+func (s *Service) deferZFSScrub(ctx context.Context, job Job, lease string, status *storage.ZFSScrubStatus) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		row, err := tx.Exec(ctx, `UPDATE jobs SET status='queued',phase=$3,error_code='',attempts=0,result=$4,
+			available_at=now()+interval '15 seconds',lease_token=NULL,lease_until=NULL
+			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, zfsScrubOnHost, status)
+		if err != nil || row.RowsAffected() == 0 || job.Phase == zfsScrubOnHost {
+			return err
+		}
+		return event(ctx, tx, job.ID, zfsScrubOnHost, "")
 	})
 }
 

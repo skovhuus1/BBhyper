@@ -197,7 +197,7 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 			return VMDeleteResult{}, err
 		}
 		record = deletedVM{Input: input, Definition: current, HadDisk: state.Disk}
-		if err := saveVMRecord(file, record); err != nil {
+		if err := saveOperationRecord(file, record); err != nil {
 			return VMDeleteResult{}, err
 		}
 	}
@@ -223,7 +223,7 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 		}
 	}
 	record.Completed = true
-	if err := saveVMRecord(file, record); err != nil {
+	if err := saveOperationRecord(file, record); err != nil {
 		return VMDeleteResult{}, err
 	}
 	return record.result(), nil

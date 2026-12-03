@@ -10,7 +10,39 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestZFSScrubStatus(t *testing.T) {
+	pool := ZFSPool{Name: "CI pool", GUID: "12", Health: "ONLINE"}
+	header := "pool: CI pool\nstate: ONLINE\n"
+	result, err := parseZFSScrubStatus(header+"scan: scrub in progress since Fri Feb  2 09:00:00 2024\n"+
+		"  4K repaired, 32.5% done, 1 days 00:01:06 to go\nerrors: No known data errors\n", pool)
+	if err != nil || result.State != "running" || result.Progress == nil || *result.Progress != 32.5 ||
+		result.ETASeconds == nil || *result.ETASeconds != 86466 || result.DataErrors == nil || *result.DataErrors != 0 ||
+		result.StartedAt == nil || result.StartedAt.Hour() != 9 || result.CanStart {
+		t.Fatalf("unexpected running scrub: %+v, %v", result, err)
+	}
+	result, err = parseZFSScrubStatus(header+"scan: scrub repaired 4K in 00:00:03 with 1 errors on Fri Feb  2 09:00:03 2024\n"+
+		"errors: 2 data errors, use '-v' for a list\n", pool)
+	if err != nil || result.State != "completed" || result.RepairSize != "4K" ||
+		result.ScanErrors == nil || *result.ScanErrors != 1 || result.DataErrors == nil || *result.DataErrors != 2 ||
+		result.FinishedAt.Sub(*result.StartedAt) != 3*time.Second {
+		t.Fatalf("unexpected scrub result: %+v, %v", result, err)
+	}
+	result, err = parseZFSScrubStatus(header, pool)
+	if err != nil || result.State != "idle" || result.DataErrors != nil {
+		t.Fatalf("a pool without scan statistics was misrepresented: %+v, %v", result, err)
+	}
+	result, err = parseZFSScrubStatus(header+"scan: resilver (mirror-0) in progress since Fri Feb  2 09:00:00 2024\n",
+		pool)
+	if err != nil || result.State != "busy" || result.CanStart {
+		t.Fatalf("resilvering pool was not blocked: %+v, %v", result, err)
+	}
+	if _, err := parseZFSScrubStatus("pool: different\nstate: ONLINE\n", pool); err == nil {
+		t.Fatal("scrub status was accepted for a different pool")
+	}
+}
 
 func TestNativeZFSScrubRepairsAFileBackedMirror(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_ZFS") != "1" {
@@ -72,11 +104,22 @@ func TestNativeZFSScrubRepairsAFileBackedMirror(t *testing.T) {
 	}
 
 	run("import", "-d", dir, "-o", "cachefile=none", pool)
-	run("scrub", "-w", pool)
-	status := run("status", "-pP", pool)
-	if !strings.Contains(status, "scan: scrub repaired") || !strings.Contains(status, "errors: No known data errors") {
-		t.Fatalf("scrub did not finish without permanent data errors:\n%s", status)
+	guid := strings.TrimSpace(run("get", "-H", "-o", "value", "guid", pool))
+	before, err := ReadZFSScrubStatus(t.Context(), guid)
+	if err != nil || before.State != "idle" || !before.CanStart {
+		t.Fatalf("cannot scrub the newly imported pool: %+v, %v", before, err)
 	}
+	if err := StartZFSScrub(t.Context(), guid); err != nil {
+		t.Fatal(err)
+	}
+	run("wait", "-t", "scrub", pool)
+	run("sync", pool)
+	result, err := ReadZFSScrubStatus(t.Context(), guid)
+	if err != nil || result.State != "completed" || result.RepairSize == "0B" || result.RepairSize == "0" ||
+		result.ScanErrors == nil || *result.ScanErrors != 0 || result.DataErrors == nil || *result.DataErrors != 0 {
+		t.Fatalf("scrub did not report completed repair without permanent data errors: %+v, %v", result, err)
+	}
+	status := run("status", "-pP", pool)
 	var detected bool
 	for line := range strings.SplitSeq(status, "\n") {
 		device, found := strings.CutPrefix(strings.TrimSpace(line), left)

@@ -97,6 +97,9 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 	}
 
 	repositoryPath := t.TempDir()
+	if err := os.Chmod(repositoryPath, 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err := backup.Initialize(repositoryPath); err != nil {
 		t.Fatal(err)
 	}

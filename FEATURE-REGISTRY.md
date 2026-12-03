@@ -374,13 +374,15 @@ Automatisk opstarts- og nedlukningsrækkefølge.
 
 Lokal storage med checksums, komprimering og redundans.
 
-- Implementering — In development
-- Test — Puljeoprettelse, komprimering, snapshots og scrub har prøver for diskidentitet, cacheimport, datagenlæsning og reparation af en korrumperet spejlblok. Den samlede udgivelsesprøve afventer.
+- Implementering — Implemented
+- Test — Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. Den signerede dev.98-udgivelse bestod versionsbundet ISO-installation og opdatering fra dev.97.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OpenZFS og kompatibel redundant diskopsætning
 - Rolle — Storage Administrator
+- Verificerede versioner — 0.1.0-dev.98
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/22)
-- Verifikationsbevis — CI 47009269024 aflæste et OpenZFS-spejl med to midlertidige filer og bekræftede puljens GUID, kapacitet og sundhedsskift fra ONLINE til DEGRADED og tilbage.
+- Verifikationsbevis — CI 47031894105 afprøvede oprettelse og cacheimport af et OpenZFS-spejl, komprimering og data fra et snapshot. Scrub fandt og reparerede en korrumperet blok og bekræftede de reparerede bytes.
+- Verifikationsbevis — Den versionsbundne ISO-prøve i 47032343590 bestod for commit 1dc1c129d0644dfc57002445a19c6dec9a8bd1fb. Den signerede dev.97 til dev.98-opdatering blev installeret og verificeret på en disponibel Debian-systemrod.
 - Verifikationsbevis — Agentens mTLS-prøve bevarede puljens GUID og kapacitet og afprøvede en gyldig ældre agentbesked uden ZFS-felt.
 - Verifikationsbevis — Chrome-prøven mod et isoleret API-fixture viste pulje-GUID og kapacitet, bevarede ukendt kapacitet for en fejlramt pulje, skiftede sundhed til ukendt ved forældet værtskontakt og verificerede værtsfilter, dansk og engelsk samt skjult navigation for en rolle uden inventaradgang.
 
@@ -441,12 +443,13 @@ Dynamisk fysisk allokering.
 
 Krav til redundans, ydelse og placering pr. VM.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Manuelt valg af en skrivbar OpenZFS-pulje med pladsreservation indgår i VM-guiden. Tildeling og håndhævelse af navngivne redundans- og ydelsespolitikker afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Storage med kendt redundans, ydelse og placeringsstatus
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/26)
+- Verifikationsbevis — Chrome-prøven viste kun den skrivbare pulje med 42 GiB ledig, afviste 64 GiB og sendte derefter puljens GUID, den valgte Debian-ISO og 20 GiB i én VM-opgave.
 
 **Acceptkriterier**
 

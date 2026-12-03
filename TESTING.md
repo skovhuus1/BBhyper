@@ -127,6 +127,13 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 - Puljeprøverne afviser ændrede diskrevisioner, eksisterende signaturer og reserverede navne. Agenten genbruger den verificerede kvittering efter et mistet svar. Køprøven kontrollerer den eksplicitte navnebekræftelse og det gemte pulje-GUID.
 - Det isolerede webpanel viste utilgængelig systemdisk og arkivdisk med signatur. Efter afvisning af en ændret diskrevision krævede guiden et nyt diskvalg og en ny navnebekræftelse. Opgavevisningen viste spejlets GUID. En læserrolle kunne se lagerinventaret.
 
+## Test af ZFS-systemdiske
+
+- Chrome-prøven med et isoleret API viste den skrivbare pulje med 42 GiB ledig. Skrivebeskyttede og degraderede puljer kunne ikke vælges. En disk på 64 GiB blev afvist, og efter rettelse sendte guiden én anmodning med 20 GiB, puljens GUID og den tidligere valgte Debian-ISO. Opgaven viste **Afventer ISO**.
+- Kør `BBHYPER_TEST_ZVOL_QEMU_LOOP=1 go test -v ./compute-engine -run '^TestNativeQEMURawDiskWithExternalISO$'` som root på en disponibel Linux-testvært med QEMU og `losetup`. Prøven starter fra en ISO med en separat rå blokdisk, kontrollerer disklåsen og udvider testdisken gennem QMP.
+- Jobbet `zfs-inventory` installerer VM-enhederne og kører `TestNativeZFSVMColdCopies`. Prøven starter en BIOS-gæst på en zvol gennem systemd og kontrollerer, at den gendannede backup og den importerede OVA indeholder de samme diskdata som kilden.
+- `TestNativeZFSPoolInventory` afprøver også et reserveret volumen, genoptagelse uden ændret GUID, bevarelse af data ved kapacitetsændring og afvisning af sletning, mens volumenet har et snapshot. `TestDeleteNativeVMBlocksDependentsAndKeepsReceipts` dækker afbrudt sletning og kvittering for et bevaret volumen.
+
 ## Verificeret på udviklingsgrenen
 
 - To isolerede QEMU/KVM-testværter, én med BIOS og én med OVMF UEFI, kørte den opdaterede BBHyper-guide fra et installer-initramfs oven på dev.91-mediet. Begge valgte XFS, installerede uden netværkskort og startede fra systemdisken med `findmnt -no FSTYPE /` lig med `xfs`. BIOS-prøven afviste først bekræftelse med den forkerte disk. På begge værter var den ekstra datadisk skrivebeskyttet under installationen og havde samme SHA-256 før og efter.

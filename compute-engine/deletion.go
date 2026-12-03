@@ -33,6 +33,7 @@ type ManagedVMState struct {
 	Directory          bool
 	Disk               bool
 	DiskAllocatedBytes *int64
+	directoryPath      string
 	diskPath           string
 }
 
@@ -94,7 +95,7 @@ func InspectVMState(directory, id string) (ManagedVMState, error) {
 	if disk != nil && !disk.Mode().IsRegular() {
 		return ManagedVMState{}, ErrVMStateLayout
 	}
-	result := ManagedVMState{Directory: true, Disk: disk != nil}
+	result := ManagedVMState{Directory: true, Disk: disk != nil, directoryPath: filepath.Join(directory, target)}
 	if disk != nil {
 		result.DiskAllocatedBytes = allocatedDiskBytes(disk)
 		result.diskPath = filepath.Join(directory, diskPath)

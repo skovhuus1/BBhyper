@@ -19,6 +19,8 @@ const QEMU = "/usr/bin/qemu-system-x86_64"
 const imageTool = "/usr/bin/qemu-img"
 const systemDiskNode = "disk0"
 const systemDiskDevice = "bbh-system-disk"
+const zfsSystemDiskFDSet = 3
+const zfsSystemDiskPath = "/dev/fdset/3"
 
 // Start runs the definition in its own systemd service and waits for QMP.
 func Start(ctx context.Context, id string) error {
@@ -115,15 +117,23 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err := d.Validate(); err != nil {
 		return err
 	}
+	native, err := openZFSSystemDisk(ctx, d)
+	if err != nil {
+		return err
+	}
+	if native != nil {
+		defer native.Close()
+	}
 	var iso string
 	var external *os.File
-	var err error
+	var files []*os.File
 	if d.ExternalISO.Valid() {
 		external, err = OpenExternalISO(d.ExternalISO)
 		if err != nil {
 			return err
 		}
 		defer external.Close()
+		files = append(files, external)
 		iso = externalISODevicePath
 	} else {
 		iso, err = d.ISOFile(media)
@@ -138,7 +148,7 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err := prepareGuestFirmware(state, d.GuestFirmware); err != nil {
 		return err
 	}
-	if d.ImportedDisk == (ImportedDisk{}) {
+	if d.ImportedDisk == (ImportedDisk{}) && native == nil {
 		if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
 			return err
 		}
@@ -148,25 +158,31 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err != nil {
 		return err
 	}
+	monitorPath := disk
+	if native != nil {
+		files = append(files, native)
+		monitorPath = zfsSystemDiskPath
+	}
 	if d.GuestFirmware.TPM2 {
 		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {
-			return runWithDiskLimits(ctx, args, socket, disk, d.DiskLimits, external)
+			return runWithDiskLimits(ctx, args, socket, monitorPath, d.DiskLimits, files...)
 		})
 	}
-	return runWithDiskLimits(ctx, args, socket, disk, d.DiskLimits, external)
+	return runWithDiskLimits(ctx, args, socket, monitorPath, d.DiskLimits, files...)
 }
 
-func startQEMU(ctx context.Context, args []string, external *os.File) (*exec.Cmd, error) {
+func startQEMU(ctx context.Context, args []string, files ...*os.File) (*exec.Cmd, error) {
 	command := qemuCommand(ctx, args)
-	if external != nil {
-		command.ExtraFiles = []*os.File{external}
-		defer external.Close()
-	}
+	command.ExtraFiles = files
 	return command, command.Start()
 }
 
-func runQEMU(ctx context.Context, args []string) error {
-	return qemuCommand(ctx, args).Run()
+func runQEMU(ctx context.Context, args []string, files ...*os.File) error {
+	command, err := startQEMU(ctx, args, files...)
+	if err != nil {
+		return err
+	}
+	return command.Wait()
 }
 
 func qemuCommand(ctx context.Context, args []string) *exec.Cmd {
@@ -178,11 +194,17 @@ func qemuCommand(ctx context.Context, args []string) *exec.Cmd {
 }
 
 func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]string, error) {
-	discard := "off"
-	if diskSupportsDiscard(disk) {
-		discard = "on"
+	var diskJSON string
+	var err error
+	discard := "on"
+	if d.ZFSVolume.Valid() {
+		diskJSON, err = qemuBlock(systemDiskNode, "raw", "host_device", zfsSystemDiskPath, false, true)
+	} else {
+		if !diskSupportsDiscard(disk) {
+			discard = "off"
+		}
+		diskJSON, err = fileBlock(systemDiskNode, "qcow2", disk, false, discard == "on")
 	}
-	diskJSON, err := fileBlock(systemDiskNode, "qcow2", disk, false, discard == "on")
 	if err != nil {
 		return nil, err
 	}
@@ -248,14 +270,23 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		}
 		args = append(args, "-blockdev", mediaJSON, "-device", "ide-cd,bus=ide.1,drive="+installationBlockNode+",bootindex=1")
 	}
+	nextFD := 3
 	if d.ExternalISO.Valid() {
 		args = append(args, "-add-fd", "fd=3,set="+strconv.Itoa(externalISOFDSet)+",opaque="+d.ExternalISO.Revision)
+		nextFD++
+	}
+	if d.ZFSVolume.Valid() {
+		args = append(args, "-add-fd", "fd="+strconv.Itoa(nextFD)+",set="+strconv.Itoa(zfsSystemDiskFDSet)+",opaque="+d.ZFSVolume.VolumeGUID)
 	}
 	return args, nil
 }
 
 func fileBlock(name, driver, path string, readOnly, discard bool) (string, error) {
-	file := map[string]string{"driver": "file", "filename": path}
+	return qemuBlock(name, driver, "file", path, readOnly, discard)
+}
+
+func qemuBlock(name, driver, fileDriver, path string, readOnly, discard bool) (string, error) {
+	file := map[string]string{"driver": fileDriver, "filename": path}
 	options := map[string]any{
 		"node-name": name,
 		"driver":    driver,

@@ -1,0 +1,10 @@
+[Unit]
+Description=BBHyper OpenZFS disk socket for VM %i
+PartOf=bbhyper-vm@%i.service
+
+[Socket]
+ListenStream=/run/bbhyper-vm-disks/%i.sock
+FileDescriptorName=bbh-zfs-disk-listener
+SocketMode=0600
+DirectoryMode=0700
+RemoveOnStop=yes

@@ -1,0 +1,131 @@
+package storage
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestVMVolumeRequiresLocalOwnerAndMatchingGUID(t *testing.T) {
+	const id = "40f01c7a-14f8-45df-8ee8-365d8dfca102"
+	target := vmVolumeTarget{pool: ZFSPool{GUID: "100"}, name: "test/bbhyper-vm-" + id, vmID: id}
+	output := "guid\t200\t-\n" +
+		"type\tvolume\t-\n" +
+		"volsize\t16777216\tlocal\n" +
+		"volblocksize\t16384\tlocal\n" +
+		"volmode\tdev\tlocal\n" +
+		"readonly\toff\tdefault\n" +
+		"usedbydataset\t48000\t-\n" +
+		"org.bbhyper:vm-disk\t" + id + "\tlocal\n"
+	got, err := target.parse(output, "200")
+	if err != nil || got.Ref != (VMVolumeRef{PoolGUID: "100", VolumeGUID: "200"}) ||
+		got.Dataset != target.name || got.SizeBytes != 16<<20 || got.AllocatedBytes != 48000 || got.ReadOnly {
+		t.Fatalf("read a managed volume: %+v, %v", got, err)
+	}
+	for _, row := range []struct {
+		name string
+		from string
+		to   string
+	}{
+		{"different GUID", "guid\t200", "guid\t201"},
+		{"inherited owner", id + "\tlocal", id + "\tinherited from test"},
+		{"incorrect owner", id + "\tlocal", "40f01c7a-14f8-45df-8ee8-365d8dfca103\tlocal"},
+		{"filesystem", "type\tvolume", "type\tfilesystem"},
+		{"volume mode changed", "volmode\tdev", "volmode\tnone"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			_, err := target.parse(strings.Replace(output, row.from, row.to, 1), "200")
+			if !errors.Is(err, ErrVMVolumeChanged) {
+				t.Fatalf("unexpected result: %v", err)
+			}
+		})
+	}
+}
+
+func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, poolGUID string) {
+	const vmID = "dd72d548-a130-4016-a951-3ccd8e3f6ad3"
+	const originalSize, grownSize = 16 << 20, 32 << 20
+	ctx := t.Context()
+	dataset := name + "/bbhyper-vm-" + vmID
+	run("zfs", "create", "-s", "-V", "16M", "-o", "volmode=none", dataset)
+	if _, err := CreateVMVolume(ctx, vmID, poolGUID, originalSize); !errors.Is(err, ErrVMVolumeChanged) {
+		t.Fatalf("accepted a foreign volume: %v", err)
+	}
+	run("zfs", "destroy", dataset)
+	first, err := CreateVMVolume(ctx, vmID, poolGUID, originalSize)
+	if err != nil || first.Dataset != dataset || !first.Ref.Valid() || first.SizeBytes != originalSize {
+		t.Fatalf("create managed volume: %+v, %v", first, err)
+	}
+	file, err := OpenVMVolumeDevice(ctx, vmID, first.Ref, originalSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("BBHyper native disk contents")
+	if _, err := file.WriteAt(data, 4096); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reserved := run("zfs", "get", "-Hp", "-o", "value", "refreservation", dataset)
+	if reserved == "0" || reserved == "none" || reserved == "-" {
+		t.Fatalf("capacity was not reserved: %q", reserved)
+	}
+	replayed, err := CreateVMVolume(ctx, vmID, poolGUID, originalSize)
+	if err != nil || replayed.Ref != first.Ref {
+		t.Fatalf("replayed create changed the GUID: %+v, %v", replayed, err)
+	}
+	wrong := first.Ref
+	wrong.VolumeGUID = "1"
+	if first.Ref.VolumeGUID == wrong.VolumeGUID {
+		wrong.VolumeGUID = "2"
+	}
+	if _, err := GrowVMVolume(ctx, vmID, wrong, originalSize, grownSize); !errors.Is(err, ErrVMVolumeChanged) {
+		t.Fatalf("wrong volume GUID allowed a grow: %v", err)
+	}
+	for range 2 {
+		grown, err := GrowVMVolume(ctx, vmID, first.Ref, originalSize, grownSize)
+		if err != nil || grown.Ref != first.Ref || grown.SizeBytes != grownSize {
+			t.Fatalf("grow or replay failed: %+v, %v", grown, err)
+		}
+	}
+	file, err = OpenVMVolumeDevice(ctx, vmID, first.Ref, grownSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := make([]byte, len(data))
+	_, readErr := file.ReadAt(stored, 4096)
+	file.Close()
+	if readErr != nil || !bytes.Equal(stored, data) {
+		t.Fatalf("native resize did not preserve written data: %q, %v", stored, readErr)
+	}
+	snapshot := first.Dataset + "@keep"
+	run("zfs", "snapshot", snapshot)
+	if err := CheckVMVolumeDeletion(ctx, vmID, first.Ref, grownSize); !errors.Is(err, ErrVMVolumeDependents) {
+		t.Fatalf("dry run accepted a volume with a snapshot: %v", err)
+	}
+	if err := DestroyVMVolume(ctx, vmID, first.Ref); !errors.Is(err, ErrZFSUnconfirmed) {
+		t.Fatalf("a volume with a snapshot was not protected: %v", err)
+	}
+	run("zfs", "destroy", snapshot)
+	if err := CheckVMVolumeDeletion(ctx, vmID, first.Ref, grownSize); err != nil {
+		t.Fatalf("dry run rejected the exact volume without snapshots: %v", err)
+	}
+	for range 2 {
+		if err := DestroyVMVolume(ctx, vmID, first.Ref); err != nil {
+			t.Fatalf("destroy or replay failed: %v", err)
+		}
+	}
+	newVolume, err := CreateVMVolume(ctx, vmID, poolGUID, originalSize)
+	if err != nil || newVolume.Ref == first.Ref {
+		t.Fatalf("replacement has invalid identity: %+v, %v", newVolume, err)
+	}
+	if err := DestroyVMVolume(ctx, vmID, first.Ref); !errors.Is(err, ErrVMVolumeChanged) {
+		t.Fatalf("stale GUID allowed deletion of a replacement volume: %v", err)
+	}
+	if err := DestroyVMVolume(ctx, vmID, newVolume.Ref); err != nil {
+		t.Fatal(err)
+	}
+}

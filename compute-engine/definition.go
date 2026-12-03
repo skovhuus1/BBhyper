@@ -16,39 +16,42 @@ import (
 	"unicode"
 
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const (
-	DefinitionsDir = "/etc/bbhyper/vms"
-	MediaDir       = "/var/lib/bbhyper/content/iso"
-	MediaCacheName = ".catalog"
-	Version        = 1
+	DefinitionsDir   = "/etc/bbhyper/vms"
+	MediaDir         = "/var/lib/bbhyper/content/iso"
+	MediaCacheName   = ".catalog"
+	Version          = 1
+	ZFSVolumeVersion = 2
 )
 
 type Definition struct {
-	Version              int           `json:"version"`
-	ID                   string        `json:"id"`
-	Name                 string        `json:"name"`
-	VCPUs                uint          `json:"vcpus"`
-	MemoryMiB            uint64        `json:"memoryMiB"`
-	DiskGiB              uint64        `json:"diskGiB"`
-	ISO                  string        `json:"iso,omitempty"`
-	ExternalISO          ExternalISO   `json:"externalISO,omitzero"`
-	ISOSHA256            string        `json:"isoSha256,omitempty"`
-	ISOTemporary         bool          `json:"isoTemporary,omitempty"`
-	FinishedInstallation ISOAttachment `json:"finishedInstallation,omitzero"`
-	ISOCacheID           string        `json:"isoCacheId,omitempty"`
-	FinishedCacheID      string        `json:"finishedCacheId,omitempty"`
-	UbuntuAutoinstall    bool          `json:"ubuntuAutoinstall,omitempty"`
-	NetworkVLAN          uint16        `json:"networkVlan,omitempty"`
-	NetworkGeneration    string        `json:"networkGeneration,omitempty"`
-	LastEditID           string        `json:"lastEditId,omitempty"`
-	LastDiskResizeID     string        `json:"lastDiskResizeId,omitempty"`
-	DiskLimits           DiskLimits    `json:"diskLimits,omitzero"`
-	LastDiskLimitsID     string        `json:"lastDiskLimitsId,omitempty"`
-	GuestFirmware        GuestFirmware `json:"guestFirmware,omitzero"`
-	DiskBus              string        `json:"diskBus,omitempty"`
-	ImportedDisk         ImportedDisk  `json:"importedDisk,omitzero"`
+	Version              int                 `json:"version"`
+	ID                   string              `json:"id"`
+	Name                 string              `json:"name"`
+	VCPUs                uint                `json:"vcpus"`
+	MemoryMiB            uint64              `json:"memoryMiB"`
+	DiskGiB              uint64              `json:"diskGiB"`
+	ISO                  string              `json:"iso,omitempty"`
+	ExternalISO          ExternalISO         `json:"externalISO,omitzero"`
+	ISOSHA256            string              `json:"isoSha256,omitempty"`
+	ISOTemporary         bool                `json:"isoTemporary,omitempty"`
+	FinishedInstallation ISOAttachment       `json:"finishedInstallation,omitzero"`
+	ISOCacheID           string              `json:"isoCacheId,omitempty"`
+	FinishedCacheID      string              `json:"finishedCacheId,omitempty"`
+	UbuntuAutoinstall    bool                `json:"ubuntuAutoinstall,omitempty"`
+	NetworkVLAN          uint16              `json:"networkVlan,omitempty"`
+	NetworkGeneration    string              `json:"networkGeneration,omitempty"`
+	LastEditID           string              `json:"lastEditId,omitempty"`
+	LastDiskResizeID     string              `json:"lastDiskResizeId,omitempty"`
+	DiskLimits           DiskLimits          `json:"diskLimits,omitzero"`
+	LastDiskLimitsID     string              `json:"lastDiskLimitsId,omitempty"`
+	GuestFirmware        GuestFirmware       `json:"guestFirmware,omitzero"`
+	DiskBus              string              `json:"diskBus,omitempty"`
+	ImportedDisk         ImportedDisk        `json:"importedDisk,omitzero"`
+	ZFSVolume            storage.VMVolumeRef `json:"zfsVolume,omitzero"`
 }
 
 type ISOAttachment struct {
@@ -91,7 +94,7 @@ func NewID() string {
 }
 
 func (d Definition) Validate() error {
-	if d.Version != Version || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
+	if (d.Version != Version && d.Version != ZFSVolumeVersion) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
 		(d.LastDiskResizeID != "" && !ValidID(d.LastDiskResizeID)) ||
 		(d.LastDiskLimitsID != "" && !ValidID(d.LastDiskLimitsID)) {
 		return errors.New("invalid VM identifier or definition version")
@@ -115,6 +118,11 @@ func (d Definition) Validate() error {
 			(d.LastDiskResizeID == "" && d.DiskGiB != minimum) {
 			return errors.New("invalid imported system disk")
 		}
+	}
+	hasZFSVolume := d.ZFSVolume != (storage.VMVolumeRef{})
+	if (d.Version == ZFSVolumeVersion) != hasZFSVolume ||
+		(hasZFSVolume && (!d.ZFSVolume.Valid() || d.ImportedDisk != (ImportedDisk{}))) {
+		return errors.New("invalid OpenZFS system disk")
 	}
 	if d.NetworkVLAN > network.MaxVLAN ||
 		(d.NetworkGeneration != "" && (d.NetworkVLAN == 0 || !network.ValidRevision(d.NetworkGeneration))) {

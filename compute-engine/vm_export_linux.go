@@ -54,8 +54,7 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 	defer directory.Close()
 
 	var vm Definition
-	var source *os.File
-	var before unix.Stat_t
+	var source openDiskImport
 	err = WithDefinitionLock(ctx, definitions, false, func() error {
 		var err error
 		vm, err = stoppedExportVM(ctx, definitions, id)
@@ -69,26 +68,20 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 		if err != nil {
 			return err
 		}
-		if !layout.Disk {
-			return ErrExportSource
-		}
-		if err := validateImportedDisk(filepath.Dir(layout.diskPath), vm); err != nil {
-			return err
-		}
-		source, before, err = openImportDisk(layout.diskPath)
+		source, err = openColdSystemDisk(ctx, vm, layout)
 		return err
 	})
 	if err != nil {
 		return VMExport{}, err
 	}
-	defer source.Close()
+	defer source.file.Close()
 
 	disk, err := newUnpublishedFile(directory, "unpublished VMDK")
 	if err != nil {
 		return VMExport{}, err
 	}
 	defer disk.Close()
-	capacity, err := exportSystemDisk(ctx, vm, source, disk)
+	capacity, err := exportSystemDisk(ctx, vm, source.file, disk)
 	if err != nil {
 		return VMExport{}, err
 	}
@@ -125,10 +118,13 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 			return err
 		}
 		var after unix.Stat_t
-		if err := unix.Fstat(int(source.Fd()), &after); err != nil {
+		if err := unix.Fstat(int(source.file.Fd()), &after); err != nil {
 			return err
 		}
-		if current.Revision() != vm.Revision() || importDiskRevision(after) != importDiskRevision(before) {
+		if current.Revision() != vm.Revision() || importDiskRevision(after) != importDiskRevision(source.info) {
+			return ErrExportChanged
+		}
+		if vm.ZFSVolume.Valid() && verifyColdZFSSystemDisk(ctx, vm, source.file) != nil {
 			return ErrExportChanged
 		}
 		if err := ctx.Err(); err != nil {
@@ -174,14 +170,18 @@ func newUnpublishedFile(directory *os.File, name string) (*os.File, error) {
 
 func exportSystemDisk(ctx context.Context, vm Definition, source, destination *os.File) (uint64, error) {
 	files := []*os.File{source, destination}
-	input, err := inspectImportDisk(ctx, files, "qcow2", importSource, importSource)
+	format := "qcow2"
+	if vm.ZFSVolume.Valid() {
+		format = "raw"
+	}
+	input, err := inspectImportDisk(ctx, files, format, importSource, importSource)
 	if err != nil {
 		return 0, err
 	}
 	if input.VirtualSize != vm.SystemDiskBytes() {
 		return 0, errors.New("system disk capacity differs from the VM definition")
 	}
-	if _, err := runDiskImport(ctx, files, "convert", "-f", "qcow2", "-O", "vmdk",
+	if _, err := runDiskImport(ctx, files, "convert", "-f", format, "-O", "vmdk",
 		"-o", "subformat=streamOptimized", "-c", importSource, importTarget); err != nil {
 		return 0, err
 	}
@@ -192,7 +192,7 @@ func exportSystemDisk(ctx context.Context, vm Definition, source, destination *o
 	if output.VirtualSize != input.VirtualSize {
 		return 0, errors.New("exported disk capacity differs from the source disk")
 	}
-	if _, err := runDiskImport(ctx, files, "compare", "-f", "qcow2", "-F", "vmdk", importSource, importTarget); err != nil {
+	if _, err := runDiskImport(ctx, files, "compare", "-f", format, "-F", "vmdk", importSource, importTarget); err != nil {
 		return 0, err
 	}
 	return output.VirtualSize, nil

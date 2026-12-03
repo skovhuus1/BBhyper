@@ -11,6 +11,7 @@ import (
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
 
 type VMDelete struct {
@@ -37,14 +38,17 @@ type VMDeleteResult struct {
 	ID           string                `json:"id"`
 	Disk         string                `json:"disk"`
 	DiskPath     string                `json:"diskPath,omitempty"`
+	DiskVolume   storage.VMVolumeRef   `json:"diskVolume,omitzero"`
+	DiskDataset  string                `json:"diskDataset,omitempty"`
 	TemporaryISO *media.CacheReference `json:"temporaryISO,omitempty"`
 }
 
 type deletedVM struct {
-	Input      VMDeleteInput      `json:"request"`
-	Definition compute.Definition `json:"definition"`
-	HadDisk    bool               `json:"hadDisk"`
-	Completed  bool               `json:"completed"`
+	Input       VMDeleteInput      `json:"request"`
+	Definition  compute.Definition `json:"definition"`
+	HadDisk     bool               `json:"hadDisk"`
+	DiskDataset string             `json:"diskDataset,omitempty"`
+	Completed   bool               `json:"completed"`
 }
 
 func (record deletedVM) temporaryISO() *media.CacheReference {
@@ -62,7 +66,12 @@ func (record deletedVM) result() VMDeleteResult {
 	result := VMDeleteResult{ID: record.Definition.ID, Disk: "absent", TemporaryISO: record.temporaryISO()}
 	if record.HadDisk {
 		if record.Input.DiskPolicy == "keep" {
-			result.Disk, result.DiskPath = "retained", compute.SystemDiskPath(result.ID)
+			result.Disk = "retained"
+			if record.Definition.ZFSVolume.Valid() {
+				result.DiskVolume, result.DiskDataset = record.Definition.ZFSVolume, record.DiskDataset
+			} else {
+				result.DiskPath = compute.SystemDiskPath(result.ID)
+			}
 		} else {
 			result.Disk = "removed"
 		}
@@ -96,12 +105,18 @@ func loadDeletedVM(dir, id string) (deletedVM, error) {
 		record.Definition.ID != id || record.Definition.Revision() != record.Input.Revision || record.Definition.Name != record.Input.Name {
 		return record, compute.ErrVMStateLayout
 	}
+	if record.Definition.ZFSVolume.Valid() && (!record.HadDisk || !storage.ValidVMVolumeDataset(record.DiskDataset, id)) {
+		return record, compute.ErrVMStateLayout
+	}
 	return record, nil
 }
 
 type vmDeletionOperations struct {
 	state            func(context.Context, string) (string, error)
 	inspect          func(string) (compute.ManagedVMState, error)
+	inspectVolume    func(context.Context, string, storage.VMVolumeRef) (storage.VMVolume, error)
+	checkVolume      func(context.Context, compute.Definition) error
+	removeVolume     func(context.Context, string, storage.VMVolumeRef) error
 	validateCleanup  func(context.Context, string) error
 	cleanup          func(context.Context, string) error
 	removeCredential func(string) error
@@ -120,7 +135,8 @@ func (l Linux) DeleteVM(ctx context.Context, id string, input VMDeleteInput) (VM
 		var err error
 		result, err = deleteVM(ctx, dir, id, input, vmDeletionOperations{
 			state: compute.PowerState, validateCleanup: compute.VMStateCleanable, cleanup: compute.CleanVMState,
-			inspect:          func(id string) (compute.ManagedVMState, error) { return compute.InspectVMState("/var/lib", id) },
+			inspect:       func(id string) (compute.ManagedVMState, error) { return compute.InspectVMState("/var/lib", id) },
+			inspectVolume: storage.ReadVMVolume, checkVolume: compute.CheckZFSSystemDiskDeletion, removeVolume: storage.DestroyVMVolume,
 			removeCredential: func(id string) error { return compute.RemoveUbuntuCredential(compute.UbuntuCredentialsDir, id) },
 		})
 		return err
@@ -180,11 +196,33 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 		if err != nil {
 			return VMDeleteResult{}, err
 		}
+		record = deletedVM{Input: input, Definition: current, HadDisk: state.Disk}
+		if current.ZFSVolume.Valid() {
+			if state.Disk {
+				return VMDeleteResult{}, VMError{"vm_delete_storage"}
+			}
+			volume, err := ops.inspectVolume(ctx, id, current.ZFSVolume)
+			if err != nil || volume.SizeBytes != current.SystemDiskBytes() {
+				return VMDeleteResult{}, VMError{"vm_delete_storage"}
+			}
+			record.HadDisk, record.DiskDataset = true, volume.Dataset
+		}
 		if input.DiskPolicy == "delete" {
 			if err := ops.validateCleanup(ctx, id); errors.Is(err, compute.ErrVMStateLayout) {
 				return VMDeleteResult{}, VMError{"vm_delete_storage"}
 			} else if err != nil {
 				return VMDeleteResult{}, err
+			}
+			if current.ZFSVolume.Valid() {
+				err := ops.checkVolume(ctx, current)
+				switch {
+				case errors.Is(err, storage.ErrVMVolumeDependents):
+					return VMDeleteResult{}, VMError{"vm_delete_zfs_dependents"}
+				case errors.Is(err, compute.ErrPowerState):
+					return VMDeleteResult{}, VMError{"vm_delete_active"}
+				case err != nil:
+					return VMDeleteResult{}, VMError{"vm_delete_storage"}
+				}
 			}
 		}
 		if err := os.Mkdir(archive, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -196,7 +234,6 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 		if err := compute.SyncDefinitions(dir); err != nil {
 			return VMDeleteResult{}, err
 		}
-		record = deletedVM{Input: input, Definition: current, HadDisk: state.Disk}
 		if err := saveOperationRecord(file, record); err != nil {
 			return VMDeleteResult{}, err
 		}
@@ -211,9 +248,20 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 		return VMDeleteResult{}, err
 	}
 	if input.DiskPolicy == "delete" {
+		if record.Definition.ZFSVolume.Valid() {
+			if err := ops.removeVolume(ctx, id, record.Definition.ZFSVolume); err != nil {
+				return VMDeleteResult{}, VMError{"vm_delete_unknown"}
+			}
+		}
 		if err := ops.cleanup(ctx, id); err != nil {
 			return VMDeleteResult{}, err
 		}
+	} else if record.Definition.ZFSVolume.Valid() {
+		volume, err := ops.inspectVolume(ctx, id, record.Definition.ZFSVolume)
+		if err != nil || volume.SizeBytes != record.Definition.SystemDiskBytes() {
+			return VMDeleteResult{}, VMError{"vm_delete_unknown"}
+		}
+		record.DiskDataset = volume.Dataset
 	} else if state, err := ops.inspect(id); err != nil || state.Disk != record.HadDisk {
 		return VMDeleteResult{}, VMError{"vm_delete_unknown"}
 	}
@@ -241,9 +289,13 @@ func (c *Client) DeleteVM(ctx context.Context, agentID, id string, input VMDelet
 		return VMDeleteResult{}, ErrProtocol
 	}
 	switch {
-	case result.Disk == "absent" && result.DiskPath == "":
-	case input.DiskPolicy == "delete" && result.Disk == "removed" && result.DiskPath == "":
-	case input.DiskPolicy == "keep" && result.Disk == "retained" && result.DiskPath == compute.SystemDiskPath(id):
+	case result.Disk == "absent" && result.DiskPath == "" && result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "":
+	case input.DiskPolicy == "delete" && result.Disk == "removed" && result.DiskPath == "" &&
+		result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "":
+	case input.DiskPolicy == "keep" && result.Disk == "retained" && result.DiskPath == compute.SystemDiskPath(id) &&
+		result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "":
+	case input.DiskPolicy == "keep" && result.Disk == "retained" && result.DiskPath == "" &&
+		result.DiskVolume.Valid() && storage.ValidVMVolumeDataset(result.DiskDataset, id):
 	default:
 		return VMDeleteResult{}, ErrProtocol
 	}

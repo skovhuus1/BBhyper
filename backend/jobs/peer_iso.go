@@ -18,7 +18,7 @@ type PeerISOCopy func(context.Context, string, string, string, string, agent.Pee
 func (s *Service) SubmitVMWithPeerISO(ctx context.Context, actor auth.User, host, id string, vm agent.VMRequest, source agent.PeerISOSource) (Job, error) {
 	vm.Name = strings.TrimSpace(vm.Name)
 	if !agent.ValidID(host) || !source.Valid() || source.HostID == host || vm.ISO != "" || vm.ExternalISO != (compute.ExternalISO{}) ||
-		vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" || vm.UbuntuProfile != nil || vm.Definition(id).Validate() != nil {
+		vm.ISOSHA256 != "" || vm.ISOTemporary || vm.ISOCacheID != "" || vm.UbuntuProfile != nil || !vm.Valid(id) {
 		return Job{}, ErrInvalid
 	}
 	name := path.Base(source.File.Path)
@@ -48,7 +48,7 @@ func (s *Service) SubmitVMWithPeerISO(ctx context.Context, actor auth.User, host
 		if err != nil || !created {
 			return err
 		}
-		if err := requireGuestFirmware(ctx, tx, host, vm.GuestFirmware); err != nil {
+		if err := requireVMPlacement(ctx, tx, host, vm); err != nil {
 			return err
 		}
 		if err := CheckExternalISOVisible(ctx, tx, actor.OrganizationID, source.HostID, source.File); err != nil {

@@ -81,7 +81,17 @@ jobs:
       - name: Afprøv en lokal ZFS-pulje med spejlede testfiler
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends zfsutils-linux
+          sudo apt-get install -y --no-install-recommends zfsutils-linux qemu-system-x86 qemu-utils bubblewrap
           sudo modprobe zfs
           go test -c -o "$RUNNER_TEMP/storage-inventory.test" ./storage-engine
           sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFS(PoolInventory|ScrubRepairsAFileBackedMirror)$' -test.timeout 1m
+      - name: Start en VM på en zvol og afprøv backup, restore og OVA
+        run: |
+          go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
+          go test -c -o "$RUNNER_TEMP/compute-native.test" ./compute-engine
+          sudo groupadd --force kvm
+          sudo install -d /etc/bbhyper/vms /usr/lib/bbhyper
+          sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
+          sudo install -m 0644 host-os/rootfs/etc/systemd/system/bbhyper-vm@.service +            host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.socket +            host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.service /etc/systemd/system/
+          sudo systemctl daemon-reload
+          sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeZFSVMColdCopies$' -test.timeout 4m

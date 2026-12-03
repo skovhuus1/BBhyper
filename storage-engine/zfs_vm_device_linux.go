@@ -1,0 +1,117 @@
+//go:build linux && (amd64 || arm64)
+
+package storage
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
+
+// BLKZNAME is OpenZFS's _IOR(0x12, 125, char[256]) on Linux amd64 and arm64.
+const zvolNameRequest = 0x8100127d
+
+var zvolDevice = regexp.MustCompile(`^/dev/zd[0-9]+$`)
+
+// OpenVMVolumeDevice pins the verified volume. The kernel identity is checked
+// on the descriptor before relying on its path or returning it to a guest.
+func OpenVMVolumeDevice(ctx context.Context, vmID string, ref VMVolumeRef, bytes uint64) (*os.File, error) {
+	return openVMVolumeDevice(ctx, vmID, ref, bytes, true)
+}
+
+func OpenVMVolumeForRead(ctx context.Context, vmID string, ref VMVolumeRef, bytes uint64) (*os.File, error) {
+	return openVMVolumeDevice(ctx, vmID, ref, bytes, false)
+}
+
+func openVMVolumeDevice(ctx context.Context, vmID string, ref VMVolumeRef, bytes uint64, writable bool) (*os.File, error) {
+	volume, err := ReadVMVolume(ctx, vmID, ref)
+	if err != nil {
+		return nil, err
+	}
+	if (writable && volume.ReadOnly) || volume.SizeBytes != bytes {
+		return nil, ErrVMVolumeChanged
+	}
+	link := "/dev/zvol/" + strings.ReplaceAll(volume.Dataset, " ", "+")
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	var path string
+	for {
+		path, err = filepath.EvalSymlinks(link)
+		if !errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		select {
+		case <-probe.Done():
+			return nil, ErrZFSUnavailable
+		case <-ticker.C:
+		}
+	}
+	if err != nil || !zvolDevice.MatchString(path) {
+		return nil, ErrZFSUnavailable
+	}
+	mode := unix.O_RDONLY
+	if writable {
+		mode = unix.O_RDWR
+	}
+	fd, err := unix.Open(path, mode|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), volume.Dataset)
+	if err := checkVMVolumeDevice(file, bytes, mode); err != nil {
+		file.Close()
+		return nil, err
+	}
+	var dataset [256]byte
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), zvolNameRequest, uintptr(unsafe.Pointer(&dataset[0])))
+	if errno != 0 || unix.ByteSliceToString(dataset[:]) != volume.Dataset {
+		file.Close()
+		return nil, ErrVMVolumeChanged
+	}
+	if err := unix.SetNonblock(fd, false); err != nil {
+		file.Close()
+		return nil, err
+	}
+	current, err := ReadVMVolume(ctx, vmID, ref)
+	if err != nil || current.Dataset != volume.Dataset || current.SizeBytes != bytes || (writable && current.ReadOnly) {
+		file.Close()
+		return nil, ErrVMVolumeChanged
+	}
+	return file, nil
+}
+
+// CheckVMVolumeDevice also validates descriptors received across the VM sandbox.
+func CheckVMVolumeDevice(file *os.File, expectedBytes uint64) error {
+	return checkVMVolumeDevice(file, expectedBytes, unix.O_RDWR)
+}
+
+func CheckVMVolumeReadHandle(file *os.File, expectedBytes uint64) error {
+	return checkVMVolumeDevice(file, expectedBytes, unix.O_RDONLY)
+}
+
+func checkVMVolumeDevice(file *os.File, expectedBytes uint64, mode int) error {
+	fd := int(file.Fd())
+	var device unix.Stat_t
+	if err := unix.Fstat(fd, &device); err != nil || device.Mode&unix.S_IFMT != unix.S_IFBLK {
+		return ErrVMVolumeChanged
+	}
+	flags, err := unix.FcntlInt(file.Fd(), unix.F_GETFL, 0)
+	if err != nil || flags&unix.O_ACCMODE != mode {
+		return ErrVMVolumeChanged
+	}
+	var bytes uint64
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), unix.BLKGETSIZE64, uintptr(unsafe.Pointer(&bytes)))
+	if errno != 0 || bytes != expectedBytes {
+		return ErrVMVolumeChanged
+	}
+	return nil
+}

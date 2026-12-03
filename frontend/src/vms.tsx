@@ -38,6 +38,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [autoinstall, setAutoinstall] = useState(false);
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
   const [importing, setImporting] = useState(Boolean(exportSource));
+  const [zfsPoolGuid, setZFSPoolGuid] = useState("");
   const [diskName, setDiskName] = useState("");
   const [diskSource, setDiskSource] = useState<DiskImportSource>();
   const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
@@ -52,6 +53,9 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ id: string; path: string; request: VMRequest | VMImportRequest } | null>(null);
   const host = hosts.find(item => item.id === hostID);
+  const writableZFS = (host?.capabilities.zfs?.pools ?? []).filter(pool =>
+    pool.health === "ONLINE" && pool.guid && pool.vmVolumeAvailableBytes !== undefined);
+  const selectedZFSPool = writableZFS.find(pool => pool.guid === zfsPoolGuid);
   const exportHost = hosts.find(item => item.id === exportSource?.hostID);
   const destinations = exportSource ? hosts.filter(item => item.id === exportSource.hostID ?
     item.capabilities.vmExportImport : item.capabilities.vmImportTransfer) : hosts;
@@ -175,6 +179,16 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       setError(new RequestError(409, diskImportAvailable ? "vm_import_changed" : "vm_import_unavailable"));
       return;
     }
+    if (!pending.current && !importing && zfsPoolGuid) {
+      if (!selectedZFSPool) {
+        setError(new RequestError(409, "vm_zfs_pool_unavailable"));
+        return;
+      }
+      if (Number(resources.diskGiB) * 2 ** 30 > (selectedZFSPool.vmVolumeAvailableBytes ?? 0)) {
+        setError(new RequestError(409, "vm_disk_capacity"));
+        return;
+      }
+    }
     if (!pending.current && iso.startsWith("catalog:") && (!catalogAvailable || !selectedImage)) {
       setError(new RequestError(404,"catalog_image_missing"));
       return;
@@ -223,6 +237,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       request: importing && diskSource ? { ...hardware, source: diskSource, diskBus } : {
         ...hardware,
         diskGiB: Number(form.get("disk")),
+        zfsPoolGuid: zfsPoolGuid || undefined,
         start: automatic || startVM,
         iso: selectedImage || externalISO || peerISO || useURL ? undefined : iso || undefined,
         isoUrl: useURL ? {
@@ -277,6 +292,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
           firmwareEdited.current = false;
           diskBusEdited.current = false;
           setImporting(Boolean(exportSource));
+          setZFSPoolGuid("");
           setDiskName("");
           setDiskSource(undefined);
           setDiskBus("sata");
@@ -290,19 +306,33 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         }} /></label>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
-        {!exportSource && (host?.capabilities.vmDiskImport || importing) && <label>{t("Systemdisk", "System disk")}
-          <select name="disk-mode" value={importing ? "import" : "new"} disabled={browse || upload} onChange={event => {
-            setImporting(event.target.value === "import");
-            setDiskSource(undefined);
-            chooseISO("");
-            setStart(undefined);
+        {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || zfsPoolGuid) && <label>{t("Systemdisk", "System disk")}
+          <select name="disk-mode" value={importing ? "import" : zfsPoolGuid || "new"} disabled={browse || upload} onChange={event => {
+            const choice = event.target.value;
+            const nextImport = choice === "import";
+            setImporting(nextImport);
+            setZFSPoolGuid(choice === "new" || nextImport ? "" : choice);
+            if (nextImport !== importing) {
+              setDiskSource(undefined);
+              chooseISO("");
+              setStart(undefined);
+            }
             setError(null);
           }}>
             <option value="new">{t("Ny QCOW2-disk", "New QCOW2 disk")}</option>
-            <option value="import" disabled={!host?.capabilities.vmDiskImport}>{t("Importér eksisterende disk", "Import an existing disk")}</option>
+            {(host?.capabilities.vmDiskImport || importing) &&
+              <option value="import" disabled={!host?.capabilities.vmDiskImport}>{t("Importér eksisterende disk", "Import an existing disk")}</option>}
+            {zfsPoolGuid && !selectedZFSPool &&
+              <option value={zfsPoolGuid} disabled>{t("Valgt OpenZFS-pulje er utilgængelig", "Selected OpenZFS pool is unavailable")}</option>}
+            {writableZFS.length > 0 && <optgroup label={t("OpenZFS-puljer", "OpenZFS pools")}>
+              {writableZFS.map(pool => <option key={pool.guid} value={pool.guid}>
+                {pool.name} · {(Math.floor((pool.vmVolumeAvailableBytes ?? 0) / 2 ** 30)).toLocaleString(t("da-DK", "en-GB"))} GiB {t("ledig", "available")}
+              </option>)}
+            </optgroup>}
           </select>
         </label>}
-        {!importing && <label>{t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
+        {!importing && <label>{zfsPoolGuid ? t("OpenZFS-volumen (GiB)", "OpenZFS volume (GiB)") :
+          t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
         {importing && <>
           <label>{t("Diskcontroller", "Disk controller")}<select name="disk-bus" value={diskBus}
             onChange={event => {
@@ -846,6 +876,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               <dd>{detail.result.disk === "retained" ? t("Bevaret", "Retained") : detail.result.disk === "removed" ?
                 t("Slettet", "Deleted") : t("Ingen disk fundet", "No disk found")}</dd>
               {detail.result.diskPath && <><dt>{t("Sti på værten", "Path on host")}</dt><dd className="mono digest">{detail.result.diskPath}</dd></>}
+              {detail.result.diskDataset && <><dt>OpenZFS</dt><dd className="mono digest">{detail.result.diskDataset}</dd></>}
             </>}
           </dl>
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}

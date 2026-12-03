@@ -1,5 +1,10 @@
 # Versionshistorik
 
+## 0.1.0-dev.99
+
+- VM-guiden kan reservere en native systemdisk i en skrivbar OpenZFS-pulje. Valget følger med ved download eller overførsel af installationsmedier. Værten kontrollerer puljens og volumenets identitet ved opstart og udvidelse.
+- En stoppet VM med en OpenZFS-systemdisk kan sikkerhedskopieres eller eksporteres til et selvstændigt format. VM-sletning kan bevare volumenet eller fjerne det efter kontrol af snapshots og afhængigheder.
+
 ## 0.1.0-dev.98
 
 - **Infrastruktur → Lager** kan oprette en ZFS-pulje på valgte lokale diske med bekræftelse af puljens navn. Jobbet kontrollerer diskrevisioner, viser den nye puljes GUID og verificerer dens konfiguration i OpenZFS’ startcache.

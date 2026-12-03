@@ -13,12 +13,13 @@ import (
 )
 
 type ZFSPool struct {
-	Name           string  `json:"name"`
-	GUID           string  `json:"guid,omitempty"`
-	Health         string  `json:"health"`
-	SizeBytes      *uint64 `json:"sizeBytes,omitempty"`
-	AllocatedBytes *uint64 `json:"allocatedBytes,omitempty"`
-	FreeBytes      *uint64 `json:"freeBytes,omitempty"`
+	Name                   string  `json:"name"`
+	GUID                   string  `json:"guid,omitempty"`
+	Health                 string  `json:"health"`
+	SizeBytes              *uint64 `json:"sizeBytes,omitempty"`
+	AllocatedBytes         *uint64 `json:"allocatedBytes,omitempty"`
+	FreeBytes              *uint64 `json:"freeBytes,omitempty"`
+	VMVolumeAvailableBytes *uint64 `json:"vmVolumeAvailableBytes,omitempty"`
 }
 
 type ZFSInventory struct {
@@ -51,6 +52,9 @@ func (i ZFSInventory) Valid() bool {
 	ids := make(map[string]bool, len(i.Pools))
 	for _, p := range i.Pools {
 		if !zfsPoolName.MatchString(p.Name) || !zfsPoolHealth.MatchString(p.Health) || names[p.Name] {
+			return false
+		}
+		if p.VMVolumeAvailableBytes != nil && (!i.Datasets || p.GUID == "" || p.Health != "ONLINE") {
 			return false
 		}
 		names[p.Name] = true

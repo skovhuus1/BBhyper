@@ -7,6 +7,8 @@ import (
 	"math"
 	"os"
 	"os/exec"
+
+	"virtualization-platform/storage-engine"
 )
 
 var (
@@ -52,6 +54,9 @@ func ResizeSystemDisk(ctx context.Context, d Definition, targetGiB uint64) error
 	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
 		return ErrDiskResizeUnsupported
 	}
+	if d.ZFSVolume.Valid() {
+		return growZFSSystemDisk(ctx, d, targetGiB<<30)
+	}
 	storage, err := InspectVMState("/var/lib", d.ID)
 	if errors.Is(err, ErrVMStateLayout) {
 		return ErrDiskResizeUnsupported
@@ -87,42 +92,50 @@ func ResizeSystemDisk(ctx context.Context, d Definition, targetGiB uint64) error
 	return file.Sync()
 }
 
+func growZFSSystemDisk(ctx context.Context, d Definition, target uint64) error {
+	state, err := PowerState(ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	socket := SocketPath(d.ID)
+	switch state {
+	case "running":
+		if err := withMonitor(ctx, socket, func(monitor *qmp) error {
+			ready, err := inspectLiveDiskForGrowth(monitor, zfsSystemDiskPath, d.SystemDiskBytes(), target)
+			if err != nil || ready {
+				return err
+			}
+			return ensureNoBlockJobs(monitor)
+		}); err != nil {
+			return err
+		}
+	case "stopped", "failed":
+		return growStoppedZFSSystemDisk(ctx, d, target)
+	default:
+		return ErrDiskResizeRunning
+	}
+	if _, err := storage.GrowVMVolume(ctx, d.ID, d.ZFSVolume, d.SystemDiskBytes(), target); err != nil {
+		return err
+	}
+	return resizeLiveDisk(ctx, socket, zfsSystemDiskPath, d.SystemDiskBytes(), target)
+}
+
 func resizeLiveDisk(ctx context.Context, socket, path string, current, target uint64) error {
 	if target <= current {
 		return ErrDiskResizeSize
 	}
 	return withMonitor(ctx, socket, func(monitor *qmp) error {
-		var status Status
-		if err := monitor.call("query-status", &status); err != nil {
+		ready, err := inspectLiveDiskForGrowth(monitor, path, current, target)
+		if err != nil || ready {
 			return err
 		}
-		if !status.Running || status.State != "running" {
-			return ErrDiskResizeRunning
-		}
-		image, err := liveSystemDisk(monitor, path)
-		if err != nil {
+		if err := ensureNoBlockJobs(monitor); err != nil {
 			return err
-		}
-		if image.VirtualSize < current {
-			return ErrDiskResizeUnsupported
-		}
-		if image.VirtualSize > target {
-			return ErrDiskResizeSize
-		}
-		if image.VirtualSize == target {
-			return nil
-		}
-		var jobs []json.RawMessage
-		if err := monitor.call("query-block-jobs", &jobs); err != nil {
-			return err
-		}
-		if len(jobs) > 0 {
-			return ErrDiskResizeUnsupported
 		}
 		if err := monitor.callWith("block_resize", map[string]any{"node-name": systemDiskNode, "size": target}, nil); err != nil {
 			return err
 		}
-		image, err = liveSystemDisk(monitor, path)
+		image, err := liveSystemDisk(monitor, path)
 		if err != nil {
 			return err
 		}
@@ -131,6 +144,38 @@ func resizeLiveDisk(ctx context.Context, socket, path string, current, target ui
 		}
 		return nil
 	})
+}
+
+func inspectLiveDiskForGrowth(monitor *qmp, path string, current, target uint64) (bool, error) {
+	var status Status
+	if err := monitor.call("query-status", &status); err != nil {
+		return false, err
+	}
+	if !status.Running || status.State != "running" {
+		return false, ErrDiskResizeRunning
+	}
+	image, err := liveSystemDisk(monitor, path)
+	if err != nil {
+		return false, err
+	}
+	if image.VirtualSize < current {
+		return false, ErrDiskResizeUnsupported
+	}
+	if image.VirtualSize > target {
+		return false, ErrDiskResizeSize
+	}
+	return image.VirtualSize == target, nil
+}
+
+func ensureNoBlockJobs(monitor *qmp) error {
+	var jobs []json.RawMessage
+	if err := monitor.call("query-block-jobs", &jobs); err != nil {
+		return err
+	}
+	if len(jobs) > 0 {
+		return ErrDiskResizeUnsupported
+	}
+	return nil
 }
 
 type systemDiskMedium struct {
@@ -150,7 +195,16 @@ func liveSystemDisk(monitor *qmp, path string) (diskImage, error) {
 	if err != nil {
 		return diskImage{}, err
 	}
-	if medium.Encrypted || medium.BackingDepth != 0 || !medium.Image.supportsGrowth() {
+	if medium.Encrypted || medium.BackingDepth != 0 {
+		return diskImage{}, ErrDiskResizeUnsupported
+	}
+	if path == zfsSystemDiskPath {
+		if medium.Image.Format == "raw" && medium.Image.VirtualSize > 0 && medium.Image.BackingFilename == "" {
+			return medium.Image, nil
+		}
+		return diskImage{}, ErrDiskResizeUnsupported
+	}
+	if !medium.Image.supportsGrowth() {
 		return diskImage{}, ErrDiskResizeUnsupported
 	}
 	return medium.Image, nil
@@ -159,6 +213,10 @@ func liveSystemDisk(monitor *qmp, path string) (diskImage, error) {
 var errSystemDiskUnmatched = errors.New("QEMU does not expose the expected managed system disk")
 
 func managedSystemDisk(monitor *qmp, path string) (string, systemDiskMedium, error) {
+	driver := "qcow2"
+	if path == zfsSystemDiskPath {
+		driver = "raw"
+	}
 	var devices []struct {
 		QDev      string            `json:"qdev"`
 		Removable bool              `json:"removable"`
@@ -172,7 +230,7 @@ func managedSystemDisk(monitor *qmp, path string) (string, systemDiskMedium, err
 		if medium == nil || medium.Name != systemDiskNode {
 			continue
 		}
-		if device.QDev == "" || device.Removable || medium.ReadOnly || medium.File != path || medium.Driver != "qcow2" {
+		if device.QDev == "" || device.Removable || medium.ReadOnly || medium.File != path || medium.Driver != driver {
 			break
 		}
 		return device.QDev, *medium, nil

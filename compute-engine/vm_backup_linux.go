@@ -25,18 +25,24 @@ type backupSourceFile struct {
 }
 
 type backupSource struct {
-	vm    Definition
-	files []backupSourceFile
+	vm       Definition
+	disk     openDiskImport
+	ownsDisk bool
+	files    []backupSourceFile
 }
 
 func (s *backupSource) close() {
+	if s.ownsDisk {
+		s.disk.file.Close()
+	}
 	for _, file := range s.files {
 		file.file.Close()
 	}
 }
 
 func (s *backupSource) matches(current *backupSource) bool {
-	if s.vm.Revision() != current.vm.Revision() || len(s.files) != len(current.files) {
+	if s.vm.Revision() != current.vm.Revision() || len(s.files) != len(current.files) ||
+		importDiskRevision(s.disk.info) != importDiskRevision(current.disk.info) {
 		return false
 	}
 	for i, file := range s.files {
@@ -87,7 +93,7 @@ func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, v
 	var source *backupSource
 	if err := WithDefinitionLock(ctx, definitions, false, func() error {
 		var err error
-		source, err = captureBackupSource(ctx, definitions, state, vmID)
+		source, err = captureBackupSource(ctx, definitions, state, vmID, nil)
 		return err
 	}); err != nil {
 		return backup.RecoveryPoint{}, err
@@ -97,8 +103,7 @@ func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, v
 		return backup.RecoveryPoint{}, ErrBackupSourceChanged
 	}
 
-	disk := source.files[0]
-	converted, err := convertOpenDisk(ctx, diskConverterInput(disk.file, disk.info), source.vm.SystemDiskBytes(), stage.DiskPath())
+	converted, err := convertOpenDisk(ctx, source.disk, source.vm.SystemDiskBytes(), stage.DiskPath())
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
@@ -107,12 +112,14 @@ func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, v
 			return backup.RecoveryPoint{}, err
 		}
 	}
-	files := make([]backup.File, 0, len(source.files))
+	diskEntry, err := stage.Fingerprint(ctx, backup.DiskName)
+	if err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	files := []backup.File{diskEntry}
 	for _, file := range source.files {
-		if file.name != backup.DiskName {
-			if err := copyBackupFile(ctx, stage.Root(), file.name, file.file, file.info.Size); err != nil {
-				return backup.RecoveryPoint{}, err
-			}
+		if err := copyBackupFile(ctx, stage.Root(), file.name, file.file, file.info.Size); err != nil {
+			return backup.RecoveryPoint{}, err
 		}
 		entry, err := stage.Fingerprint(ctx, file.name)
 		if err != nil {
@@ -137,7 +144,7 @@ func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, v
 		return backup.RecoveryPoint{}, err
 	}
 	err = WithDefinitionLock(ctx, definitions, true, func() error {
-		current, err := captureBackupSource(ctx, definitions, state, vmID)
+		current, err := captureBackupSource(ctx, definitions, state, vmID, source)
 		if err != nil {
 			return err
 		}
@@ -156,10 +163,13 @@ func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, v
 	return point, nil
 }
 
-func captureBackupSource(ctx context.Context, definitions, state, vmID string) (_ *backupSource, err error) {
+func captureBackupSource(ctx context.Context, definitions, state, vmID string, previous *backupSource) (_ *backupSource, err error) {
 	vm, err := Load(definitions, vmID)
 	if err != nil {
 		return nil, err
+	}
+	if previous != nil && previous.vm.Revision() != vm.Revision() {
+		return nil, ErrBackupSourceChanged
 	}
 	power, err := PowerState(ctx, vmID)
 	if err != nil {
@@ -175,25 +185,39 @@ func captureBackupSource(ctx context.Context, definitions, state, vmID string) (
 	if err != nil {
 		return nil, err
 	}
-	if !layout.Disk {
-		return nil, ErrExportSource
-	}
-	path := filepath.Dir(layout.diskPath)
-	if err := validateImportedDisk(path, vm); err != nil {
-		return nil, err
-	}
-	root, err := os.OpenRoot(path)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
 	snapshot := &backupSource{vm: vm}
 	defer func() {
 		if err != nil {
 			snapshot.close()
 		}
 	}()
-	names := []string{backup.DiskName}
+	if previous != nil && vm.ZFSVolume.Valid() {
+		if layout.Disk || verifyColdZFSSystemDisk(ctx, vm, previous.disk.file) != nil {
+			return nil, ErrBackupSourceChanged
+		}
+		snapshot.disk = previous.disk
+		if err := unix.Fstat(int(snapshot.disk.file.Fd()), &snapshot.disk.info); err != nil {
+			return nil, err
+		}
+	} else {
+		snapshot.disk, err = openColdSystemDisk(ctx, vm, layout)
+		if err != nil {
+			return nil, err
+		}
+		snapshot.ownsDisk = true
+	}
+	if vm.GuestFirmware.Mode != FirmwareUEFI && !vm.GuestFirmware.TPM2 {
+		return snapshot, nil
+	}
+	if !layout.Directory {
+		return nil, ErrVMStateLayout
+	}
+	root, err := os.OpenRoot(layout.directoryPath)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var names []string
 	if vm.GuestFirmware.Mode == FirmwareUEFI {
 		names = append(names, backup.EFIName)
 	}
@@ -215,8 +239,7 @@ func captureBackupSource(ctx context.Context, definitions, state, vmID string) (
 			return nil, err
 		}
 		// swtpm can create group-readable files inside its private state directory.
-		if info.Mode&unix.S_IFMT != unix.S_IFREG || (name == backup.DiskName && info.Size == 0) ||
-			(name != backup.DiskName && (info.Mode&0022 != 0 || info.Size > 16<<20)) {
+		if info.Mode&unix.S_IFMT != unix.S_IFREG || info.Mode&0022 != 0 || info.Size > 16<<20 {
 			file.Close()
 			return nil, fmt.Errorf("%w: invalid backup source %s (mode %o, size %d)", ErrVMStateLayout, name, info.Mode, info.Size)
 		}

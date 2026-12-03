@@ -86,6 +86,11 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("VM transfer runtime preparation takes no arguments")
 		}
 		return compute.PrepareVMTransferRuntime(ctx)
+	case "serve-zfs-disk":
+		if len(args) != 2 {
+			return errors.New("provide a VM identifier")
+		}
+		return compute.ServeZFSSystemDisk(ctx, args[1])
 	case "vm-export-job":
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("provide a valid VM export identifier")

@@ -1,0 +1,16 @@
+[Unit]
+Description=BBHyper OpenZFS disk broker for VM %i
+PartOf=bbhyper-vm@%i.service
+AssertPathExists=/etc/bbhyper/vms/%i.json
+
+[Service]
+ExecStart=/usr/lib/bbhyper/bbhyper-compute serve-zfs-disk %i
+RuntimeMaxSec=20s
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX

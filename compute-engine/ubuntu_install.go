@@ -150,6 +150,15 @@ func writeUbuntuReceipt(state, name, proof string) error {
 }
 
 func launchUbuntu(ctx context.Context, d Definition, credential ubuntuCredentialData, state, runtime, media, acceleration string) error {
+	native, err := openZFSSystemDisk(ctx, d)
+	if err != nil {
+		return err
+	}
+	var files []*os.File
+	if native != nil {
+		defer native.Close()
+		files = append(files, native)
+	}
 	phase, err := ubuntuProgress(state, credential.Proof)
 	if err != nil {
 		return err
@@ -162,7 +171,7 @@ func launchUbuntu(ctx context.Context, d Definition, credential ubuntuCredential
 		if _, err := os.Lstat(disk); !errors.Is(err, os.ErrNotExist) {
 			return errors.New("Ubuntu Autoinstall requires a new guest disk")
 		}
-		if err := bootUbuntuInstaller(ctx, d, credential, state, runtime, disk, media, acceleration); err != nil {
+		if err := bootUbuntuInstaller(ctx, d, credential, state, runtime, disk, media, acceleration, files...); err != nil {
 			return err
 		}
 		phase, err = ubuntuProgress(state, credential.Proof)
@@ -173,21 +182,23 @@ func launchUbuntu(ctx context.Context, d Definition, credential ubuntuCredential
 			return errors.New("Ubuntu installer exited before sending an authenticated installation receipt")
 		}
 	}
-	info, err := os.Lstat(disk)
-	if err != nil || !info.Mode().IsRegular() || info.Size() < 4 {
-		return errors.New("the installed Ubuntu disk is unavailable")
+	if native == nil {
+		info, err := os.Lstat(disk)
+		if err != nil || !info.Mode().IsRegular() || info.Size() < 4 {
+			return errors.New("the installed Ubuntu disk is unavailable")
+		}
 	}
 	args, err := qemuArguments(d, disk, filepath.Join(runtime, "qmp.sock"), "", acceleration)
 	if err != nil {
 		return err
 	}
 	if phase == UbuntuVerified {
-		return runQEMU(ctx, args)
+		return runQEMU(ctx, args, files...)
 	}
-	return runUbuntuProof(ctx, args, state, runtime, ubuntuBoot, credential.Proof)
+	return runUbuntuProof(ctx, args, state, runtime, ubuntuBoot, credential.Proof, files...)
 }
 
-func bootUbuntuInstaller(ctx context.Context, d Definition, credential ubuntuCredentialData, state, runtime, disk, media, acceleration string) error {
+func bootUbuntuInstaller(ctx context.Context, d Definition, credential ubuntuCredentialData, state, runtime, disk, media, acceleration string, files ...*os.File) error {
 	iso, err := d.ISOFile(media)
 	if err != nil {
 		return err
@@ -209,8 +220,10 @@ func bootUbuntuInstaller(ctx context.Context, d Definition, credential ubuntuCre
 	if err != nil {
 		return err
 	}
-	if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
-		return err
+	if !d.ZFSVolume.Valid() {
+		if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
+			return err
+		}
 	}
 	args, err := qemuArguments(d, disk, filepath.Join(runtime, "qmp.sock"), iso, acceleration)
 	if err != nil {
@@ -226,7 +239,7 @@ func bootUbuntuInstaller(ctx context.Context, d Definition, credential ubuntuCre
 	if err := writeUbuntuReceipt(state, ubuntuAttempt, credential.Proof); err != nil {
 		return err
 	}
-	return runUbuntuProof(ctx, args, state, runtime, ubuntuInstall, credential.Proof)
+	return runUbuntuProof(ctx, args, state, runtime, ubuntuInstall, credential.Proof, files...)
 }
 
 func verifyUbuntuISO(ctx context.Context, path, digest string) error {
@@ -259,7 +272,7 @@ func verifyUbuntuISO(ctx context.Context, path, digest string) error {
 	return nil
 }
 
-func runUbuntuProof(ctx context.Context, args []string, state, runtime, receipt, proof string) error {
+func runUbuntuProof(ctx context.Context, args []string, state, runtime, receipt, proof string, files ...*os.File) error {
 	socket := filepath.Join(runtime, "ubuntu-proof.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -280,7 +293,7 @@ func runUbuntuProof(ctx context.Context, args []string, state, runtime, receipt,
 	args = append(args, "-chardev", "socket,id=ubuntu-proof,server=off,path="+socket,
 		"-device", "virtio-serial-pci,id=ubuntu-ports",
 		"-device", "virtserialport,bus=ubuntu-ports.0,nr=1,chardev=ubuntu-proof,name="+ubuntuPort)
-	err = runQEMU(ctx, args)
+	err = runQEMU(ctx, args, files...)
 	_ = listener.Close()
 	proofErr := <-done
 	if err != nil {

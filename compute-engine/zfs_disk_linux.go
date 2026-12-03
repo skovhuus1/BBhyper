@@ -99,6 +99,9 @@ func ServeZFSSystemDisk(ctx context.Context) error {
 		if retired {
 			return ErrVMRetired
 		}
+		if err := EnsureVMStorageMoveIdle(DefinitionsDir, id); err != nil {
+			return err
+		}
 		d, err := Load(DefinitionsDir, id)
 		if err != nil {
 			return err

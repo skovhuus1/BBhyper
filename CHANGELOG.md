@@ -1,5 +1,10 @@
 # Versionshistorik
 
+## 0.1.0-dev.110
+
+- **Flyt systemdisk under drift** flytter en kørende VM mellem kompatible OpenZFS-puljer på samme vært. Klyngeadministratorer vælger en målpulje fra VM’ens lagervisning eller højrekliksmenu og kan annullere fra **Opgaver** indtil diskskiftet.
+- BBHyper bekræfter den aktive disktilknytning og oprydningen på værten. Opgaven skelner mellem en anmodning om annullering og en bekræftet annullering. Gæsten kan fortsætte med at skrive, og brugerens snapshots og snapshotbeskyttelse bevares.
+
 ## 0.1.0-dev.109
 
 - **Genstart vært** starter en bekræftet vedligeholdelsesgenstart fra værtstilslutningen. BBHyper spærrer nye gæstestarter, kontrollerer aktive gæster og bekræfter en ny Linux-opstart i **Opgaver**.

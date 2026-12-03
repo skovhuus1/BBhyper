@@ -110,7 +110,7 @@ func TestNativeVMImport(t *testing.T) {
 		}
 	}
 	awaitGuestSerial(t, ctx, serialSocketForMonitor(socket))
-	if err := resizeLiveDisk(ctx, socket, disk, machine.SystemDiskBytes(), 1<<30); err != nil {
+	if err := resizeLiveDisk(ctx, socket, systemDiskLocation{file: disk}, machine.SystemDiskBytes(), 1<<30); err != nil {
 		t.Fatal(err)
 	}
 	if err := withMonitor(ctx, socket, func(m *qmp) error {

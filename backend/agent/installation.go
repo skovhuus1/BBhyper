@@ -20,12 +20,18 @@ func (input FinishInstallationInput) Valid() bool {
 }
 
 func (l Linux) FinishInstallation(ctx context.Context, id string, input FinishInstallationInput) (VMResult, error) {
-	return finishInstallation(ctx, id, input, compute.DefinitionsDir, func(ref media.CacheReference) error {
-		return ref.Pin(filepath.Join(compute.MediaDir, compute.MediaCacheName, ref.SHA256+".iso"))
-	}, compute.EjectInstallation,
-		func(ctx context.Context, id string) (compute.Status, error) {
-			return compute.State(ctx, compute.SocketPath(id))
-		})
+	var result VMResult
+	err := compute.WithDefinitionLock(ctx, compute.DefinitionsDir, true, func() error {
+		var err error
+		result, err = finishInstallation(ctx, id, input, compute.DefinitionsDir, func(ref media.CacheReference) error {
+			return ref.Pin(filepath.Join(compute.MediaDir, compute.MediaCacheName, ref.SHA256+".iso"))
+		}, compute.EjectInstallation,
+			func(ctx context.Context, id string) (compute.Status, error) {
+				return compute.State(ctx, compute.SocketPath(id))
+			})
+		return err
+	})
+	return result, err
 }
 
 func finishInstallation(ctx context.Context, id string, input FinishInstallationInput, dir string,
@@ -47,6 +53,11 @@ func finishInstallation(ctx context.Context, id string, input FinishInstallation
 	finished := machine.FinishedInstallation == attachment
 	if !finished && machine.AttachedISO() != attachment {
 		return VMResult{}, VMError{"vm_iso_changed"}
+	}
+	if !finished {
+		if err := ensureVMStorageMoveIdle(dir, id); err != nil {
+			return VMResult{}, err
+		}
 	}
 	if machine.UbuntuAutoinstall && !finished {
 		phase, err := compute.UbuntuInstallation(machine.ID)

@@ -21,6 +21,8 @@ const systemDiskNode = "disk0"
 const systemDiskDevice = "bbh-system-disk"
 const zfsSystemDiskFDSet = 3
 const zfsSystemDiskPath = "/dev/fdset/3"
+const mirrorSpareFDSet = 4
+const mirrorSpareDiskPath = "/dev/fdset/4"
 
 // Start runs the definition in its own systemd service and waits for QMP.
 func Start(ctx context.Context, id string) error {
@@ -161,17 +163,16 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err != nil {
 		return err
 	}
-	monitorPath := disk
 	if native != nil {
 		files = append(files, native)
-		monitorPath = zfsSystemDiskPath
 	}
+	systemDisk := systemDiskLocation{file: disk, volume: d.ZFSVolume.VolumeGUID}
 	if d.GuestFirmware.TPM2 {
 		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {
-			return runWithDiskLimits(ctx, args, socket, monitorPath, d.DiskLimits, files...)
+			return runWithDiskLimits(ctx, args, socket, systemDisk, d.DiskLimits, files...)
 		})
 	}
-	return runWithDiskLimits(ctx, args, socket, monitorPath, d.DiskLimits, files...)
+	return runWithDiskLimits(ctx, args, socket, systemDisk, d.DiskLimits, files...)
 }
 
 func startQEMU(ctx context.Context, args []string, files ...*os.File) (*exec.Cmd, error) {

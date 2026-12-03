@@ -174,7 +174,8 @@ func TestNativeQEMURawDiskWithExternalISO(t *testing.T) {
 		}
 	}
 	limits := DiskLimits{ReadIOPS: 128}
-	if err := setLiveDiskLimits(ctx, socket, zfsSystemDiskPath, limits, true); err != nil {
+	location := systemDiskLocation{volume: d.ZFSVolume.VolumeGUID}
+	if err := setLiveDiskLimits(ctx, socket, location, limits, true); err != nil {
 		t.Fatal(err)
 	}
 	awaitGuestSerial(t, ctx, serialSocketForMonitor(socket))
@@ -184,7 +185,7 @@ func TestNativeQEMURawDiskWithExternalISO(t *testing.T) {
 	if output, err := exec.CommandContext(ctx, "losetup", "-c", loop).CombinedOutput(); err != nil {
 		t.Fatalf("grow disposable loop device: %v: %s", err, output)
 	}
-	if err := resizeLiveDisk(ctx, socket, zfsSystemDiskPath, 1<<30, 2<<30); err != nil {
+	if err := resizeLiveDisk(ctx, socket, location, 1<<30, 2<<30); err != nil {
 		t.Fatal(err)
 	}
 	if err := withMonitor(ctx, socket, func(monitor *qmp) error { return monitor.call("quit", nil) }); err != nil {

@@ -734,12 +734,17 @@ Flyt aktive VM'er mellem kompatible hosts.
 
 Flyt virtuelle diske mellem storage under drift.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Liveflytning og annullering er verificeret med en skrivende QEMU-gæst på administrerede OpenZFS-puljer på samme vært.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Understøttede lagerpar og QEMU block jobs
 - Rolle — Cluster Administrator
+- Verificerede versioner — 0.1.0-dev.110
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/43)
+- Verifikationsbevis — GitHub-kørsel 47116375646 flyttede en kørende gæst mellem disponible OpenZFS-puljer. Samme VM-proces skrev videre, og SHA-256, snapshot-GUID samt snapshotbeskyttelse stemte.
+- Verifikationsbevis — QEMU- og OpenZFS-prøver kontrollerede fortsatte skrivninger på kilden ved annullering, oprydning af replikaen og bevarelse af brugerens snapshotbeskyttelse.
+- Verifikationsbevis — PostgreSQL 17 på buildbærbaren afprøvede kø, annullering, genoptaget oprydning og en annullering modtaget efter diskskiftets start.
+- Verifikationsbevis — Chrome med et isoleret API afprøvede start via højreklik, puljevalg og bekræftet annullering i opgavevisningen.
 
 **Acceptkriterier**
 

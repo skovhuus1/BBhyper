@@ -77,7 +77,7 @@ func ResizeSystemDisk(ctx context.Context, d Definition, targetGiB uint64) error
 	path := SystemDiskPath(d.ID)
 	switch state {
 	case "running":
-		err = resizeLiveDisk(ctx, SocketPath(d.ID), path, d.SystemDiskBytes(), targetGiB<<30)
+		err = resizeLiveDisk(ctx, SocketPath(d.ID), systemDiskLocation{file: path}, d.SystemDiskBytes(), targetGiB<<30)
 	case "stopped", "failed":
 		// A retry can verify an already completed growth after the guest stops.
 		err = verifyStoppedDiskCapacity(ctx, path, targetGiB<<30)
@@ -101,11 +101,12 @@ func growZFSSystemDisk(ctx context.Context, d Definition, target uint64) error {
 		return err
 	}
 	socket := SocketPath(d.ID)
+	disk := systemDiskLocation{volume: d.ZFSVolume.VolumeGUID}
 	switch state {
 	case "running":
 		if err := withMonitor(ctx, socket, func(monitor *qmp) error {
-			ready, err := inspectLiveDiskForGrowth(monitor, zfsSystemDiskPath, d.SystemDiskBytes(), target)
-			if err != nil || ready {
+			medium, err := inspectLiveDiskForGrowth(monitor, disk, d.SystemDiskBytes(), target)
+			if err != nil || medium.Image.VirtualSize == target {
 				return err
 			}
 			return ensureNoBlockJobs(monitor)
@@ -120,7 +121,7 @@ func growZFSSystemDisk(ctx context.Context, d Definition, target uint64) error {
 	if err := growManagedZFSVolume(ctx, d, target); err != nil {
 		return err
 	}
-	return resizeLiveDisk(ctx, socket, zfsSystemDiskPath, d.SystemDiskBytes(), target)
+	return resizeLiveDisk(ctx, socket, disk, d.SystemDiskBytes(), target)
 }
 
 func growManagedZFSVolume(ctx context.Context, d Definition, target uint64) error {
@@ -132,51 +133,51 @@ func growManagedZFSVolume(ctx context.Context, d Definition, target uint64) erro
 	return err
 }
 
-func resizeLiveDisk(ctx context.Context, socket, path string, current, target uint64) error {
+func resizeLiveDisk(ctx context.Context, socket string, disk systemDiskLocation, current, target uint64) error {
 	if target <= current {
 		return ErrDiskResizeSize
 	}
 	return withMonitor(ctx, socket, func(monitor *qmp) error {
-		ready, err := inspectLiveDiskForGrowth(monitor, path, current, target)
-		if err != nil || ready {
+		medium, err := inspectLiveDiskForGrowth(monitor, disk, current, target)
+		if err != nil || medium.Image.VirtualSize == target {
 			return err
 		}
 		if err := ensureNoBlockJobs(monitor); err != nil {
 			return err
 		}
-		if err := monitor.callWith("block_resize", map[string]any{"node-name": systemDiskNode, "size": target}, nil); err != nil {
+		if err := monitor.callWith("block_resize", map[string]any{"node-name": medium.Name, "size": target}, nil); err != nil {
 			return err
 		}
-		image, err := liveSystemDisk(monitor, path)
+		changed, err := liveSystemDisk(monitor, disk)
 		if err != nil {
 			return err
 		}
-		if image.VirtualSize != target {
+		if changed.Name != medium.Name || changed.Image.VirtualSize != target {
 			return ErrDiskResizeUnverified
 		}
 		return nil
 	})
 }
 
-func inspectLiveDiskForGrowth(monitor *qmp, path string, current, target uint64) (bool, error) {
+func inspectLiveDiskForGrowth(monitor *qmp, disk systemDiskLocation, current, target uint64) (systemDiskMedium, error) {
 	var status Status
 	if err := monitor.call("query-status", &status); err != nil {
-		return false, err
+		return systemDiskMedium{}, err
 	}
 	if !status.Running || status.State != "running" {
-		return false, ErrDiskResizeRunning
+		return systemDiskMedium{}, ErrDiskResizeRunning
 	}
-	image, err := liveSystemDisk(monitor, path)
+	medium, err := liveSystemDisk(monitor, disk)
 	if err != nil {
-		return false, err
+		return systemDiskMedium{}, err
 	}
-	if image.VirtualSize < current {
-		return false, ErrDiskResizeUnsupported
+	if medium.Image.VirtualSize < current {
+		return systemDiskMedium{}, ErrDiskResizeUnsupported
 	}
-	if image.VirtualSize > target {
-		return false, ErrDiskResizeSize
+	if medium.Image.VirtualSize > target {
+		return systemDiskMedium{}, ErrDiskResizeSize
 	}
-	return image.VirtualSize == target, nil
+	return medium, nil
 }
 
 func ensureNoBlockJobs(monitor *qmp) error {
@@ -199,36 +200,37 @@ type systemDiskMedium struct {
 	diskThrottle
 }
 
-func liveSystemDisk(monitor *qmp, path string) (diskImage, error) {
-	_, medium, err := managedSystemDisk(monitor, path)
+func liveSystemDisk(monitor *qmp, disk systemDiskLocation) (systemDiskMedium, error) {
+	_, medium, err := managedSystemDisk(monitor, disk)
 	if errors.Is(err, errSystemDiskUnmatched) {
-		return diskImage{}, ErrDiskResizeUnsupported
+		return systemDiskMedium{}, ErrDiskResizeUnsupported
 	}
 	if err != nil {
-		return diskImage{}, err
+		return systemDiskMedium{}, err
 	}
 	if medium.Encrypted || medium.BackingDepth != 0 {
-		return diskImage{}, ErrDiskResizeUnsupported
+		return systemDiskMedium{}, ErrDiskResizeUnsupported
 	}
-	if path == zfsSystemDiskPath {
+	if disk.volume != "" {
 		if medium.Image.Format == "raw" && medium.Image.VirtualSize > 0 && medium.Image.BackingFilename == "" {
-			return medium.Image, nil
+			return medium, nil
 		}
-		return diskImage{}, ErrDiskResizeUnsupported
+		return systemDiskMedium{}, ErrDiskResizeUnsupported
 	}
 	if !medium.Image.supportsGrowth() {
-		return diskImage{}, ErrDiskResizeUnsupported
+		return systemDiskMedium{}, ErrDiskResizeUnsupported
 	}
-	return medium.Image, nil
+	return medium, nil
 }
 
 var errSystemDiskUnmatched = errors.New("QEMU does not expose the expected managed system disk")
 
-func managedSystemDisk(monitor *qmp, path string) (string, systemDiskMedium, error) {
-	driver := "qcow2"
-	if path == zfsSystemDiskPath {
-		driver = "raw"
-	}
+type systemDiskLocation struct {
+	file   string
+	volume string
+}
+
+func managedSystemDisk(monitor *qmp, disk systemDiskLocation) (string, systemDiskMedium, error) {
 	var devices []struct {
 		QDev      string            `json:"qdev"`
 		Removable bool              `json:"removable"`
@@ -237,17 +239,49 @@ func managedSystemDisk(monitor *qmp, path string) (string, systemDiskMedium, err
 	if err := monitor.call("query-block", &devices); err != nil {
 		return "", systemDiskMedium{}, err
 	}
+	var qdev string
+	var attached systemDiskMedium
 	for _, device := range devices {
 		medium := device.Inserted
-		if medium == nil || medium.Name != systemDiskNode {
+		if !isSystemDiskDevice(device.QDev) {
 			continue
 		}
-		if device.QDev == "" || device.Removable || medium.ReadOnly || medium.File != path || medium.Driver != driver {
-			break
+		if qdev != "" || medium == nil || medium.Name == "" || device.Removable || medium.ReadOnly {
+			return "", systemDiskMedium{}, errSystemDiskUnmatched
 		}
-		return device.QDev, *medium, nil
+		matched, err := disk.matches(monitor, *medium)
+		if err != nil {
+			return "", systemDiskMedium{}, err
+		}
+		if !matched {
+			return "", systemDiskMedium{}, errSystemDiskUnmatched
+		}
+		qdev, attached = device.QDev, *medium
 	}
-	return "", systemDiskMedium{}, errSystemDiskUnmatched
+	if qdev == "" {
+		return "", systemDiskMedium{}, errSystemDiskUnmatched
+	}
+	return qdev, attached, nil
+}
+
+func (disk systemDiskLocation) matches(monitor *qmp, medium systemDiskMedium) (bool, error) {
+	if disk.volume == "" {
+		return medium.Name == systemDiskNode && medium.File == disk.file && medium.Driver == "qcow2", nil
+	}
+	if medium.Driver != "raw" {
+		return false, nil
+	}
+	var set int
+	switch medium.File {
+	case zfsSystemDiskPath:
+		set = zfsSystemDiskFDSet
+	case mirrorSpareDiskPath:
+		set = mirrorSpareFDSet
+	default:
+		return false, nil
+	}
+	fds, present, err := monitor.fdSet(set)
+	return present && len(fds) == 1 && fds[0].Opaque == disk.volume, err
 }
 
 func verifyStoppedDiskCapacity(ctx context.Context, path string, target uint64) error {

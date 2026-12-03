@@ -64,17 +64,14 @@ func SetSystemDiskLimits(ctx context.Context, d Definition, limits DiskLimits) e
 	case "stopped", "failed":
 		return nil
 	case "running", "paused":
-		path := SystemDiskPath(d.ID)
-		if d.ZFSVolume.Valid() {
-			path = zfsSystemDiskPath
-		}
-		return setLiveDiskLimits(ctx, SocketPath(d.ID), path, limits, false)
+		disk := systemDiskLocation{file: SystemDiskPath(d.ID), volume: d.ZFSVolume.VolumeGUID}
+		return setLiveDiskLimits(ctx, SocketPath(d.ID), disk, limits, false)
 	default:
 		return ErrDiskLimitsTransition
 	}
 }
 
-func setLiveDiskLimits(ctx context.Context, socket, path string, limits DiskLimits, beforeBoot bool) error {
+func setLiveDiskLimits(ctx context.Context, socket string, disk systemDiskLocation, limits DiskLimits, beforeBoot bool) error {
 	return withMonitor(ctx, socket, func(monitor *qmp) error {
 		var status Status
 		if err := monitor.call("query-status", &status); err != nil {
@@ -87,7 +84,7 @@ func setLiveDiskLimits(ctx context.Context, socket, path string, limits DiskLimi
 		} else if status.State != "running" && status.State != "paused" {
 			return ErrDiskLimitsTransition
 		}
-		device, medium, err := managedSystemDisk(monitor, path)
+		device, medium, err := managedSystemDisk(monitor, disk)
 		if errors.Is(err, errSystemDiskUnmatched) {
 			return ErrDiskLimitsUnsupported
 		}
@@ -103,7 +100,7 @@ func setLiveDiskLimits(ctx context.Context, socket, path string, limits DiskLimi
 			if err := monitor.callWith("block_set_io_throttle", arguments, nil); err != nil {
 				return err
 			}
-			deviceAfter, medium, err := managedSystemDisk(monitor, path)
+			deviceAfter, medium, err := managedSystemDisk(monitor, disk)
 			if err != nil {
 				return err
 			}
@@ -118,7 +115,7 @@ func setLiveDiskLimits(ctx context.Context, socket, path string, limits DiskLimi
 	})
 }
 
-func runWithDiskLimits(ctx context.Context, args []string, socket, path string, limits DiskLimits, files ...*os.File) error {
+func runWithDiskLimits(ctx context.Context, args []string, socket string, disk systemDiskLocation, limits DiskLimits, files ...*os.File) error {
 	guest, stopGuest := context.WithCancel(ctx)
 	defer stopGuest()
 	if limits != (DiskLimits{}) {
@@ -142,7 +139,7 @@ func runWithDiskLimits(ctx context.Context, args []string, socket, path string, 
 	defer ticker.Stop()
 	for {
 		if _, err := os.Lstat(socket); err == nil {
-			if err := setLiveDiskLimits(startup, socket, path, limits, true); err != nil {
+			if err := setLiveDiskLimits(startup, socket, disk, limits, true); err != nil {
 				stopGuest()
 				<-exited
 				return err

@@ -178,7 +178,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		return s.deferZFSScrub(record, job, lease, pendingScrub.status)
 	}
 	status, reason := "completed", ""
-	if err != nil {
+	if errors.Is(err, errStorageMoveCanceled) {
+		status = "canceled"
+		result = nil
+	} else if err != nil {
 		var retry bool
 		reason, retry = failure(job.Kind, err)
 		status = "failed"
@@ -209,6 +212,11 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
 			return err
+		}
+		if status == "completed" && job.Kind == MoveVMStorage {
+			if err := recordStorageMoveCutover(record, tx, job.ID); err != nil {
+				return err
+			}
 		}
 		ubuntuVerified := status == "completed" && job.Kind == CreateVMWithMedia && job.InstallationDeadline != nil
 		if ubuntuVerified {
@@ -566,7 +574,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout", "vm_ownership_unconfirmed",
 			"invalid_vm_edit", "vm_edit_conflict", "vm_revision_changed", "vm_edit_active",
 			"invalid_vm_delete", "vm_delete_storage", "vm_delete_active", "vm_delete_conflict", "vm_retired",
-			"vm_storage_move_release_unconfirmed", storageBalanceChanged:
+			"vm_storage_move_in_progress", "vm_storage_move_release_unconfirmed", storageBalanceChanged:
 			return input.Code, false
 		case "invalid_vm_disk_resize", "vm_disk_resize_conflict", "vm_disk_resize_size", "vm_disk_resize_running", "vm_disk_resize_unsupported":
 			return input.Code, false

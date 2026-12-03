@@ -155,6 +155,9 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	if existing.Revision() != input.Revision {
 		return VMEditResult{}, VMError{"vm_revision_changed"}
 	}
+	if err := ensureVMStorageMoveIdle(dir, id); err != nil {
+		return VMEditResult{}, err
+	}
 	if next.Validate() != nil {
 		return VMEditResult{}, VMError{"invalid_vm_edit"}
 	}

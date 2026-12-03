@@ -75,6 +75,9 @@ func resizeVMDefinition(ctx context.Context, dir, id string, input DiskResizeInp
 	if disk.Revision() != input.Revision {
 		return DiskResizeResult{}, VMError{"vm_revision_changed"}
 	}
+	if err := ensureVMStorageMoveIdle(dir, id); err != nil {
+		return DiskResizeResult{}, err
+	}
 	err = resize(ctx, disk, input.DiskGiB)
 	switch {
 	case errors.Is(err, compute.ErrDiskResizeSize):

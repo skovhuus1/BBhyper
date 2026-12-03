@@ -262,4 +262,106 @@ func TestVMStoragePolicyQueue(t *testing.T) {
 			t.Fatalf("submitting the same request did not return the saved result: %+v, %v", replay, err)
 		}
 	})
+
+	t.Run("live moves preserve the job until the host confirms cancellation", func(t *testing.T) {
+		vm, id := compute.NewID(), compute.NewID()
+		revision := strings.Repeat("c", 64)
+		capacity := int64(4 << 30)
+		observation := agent.Resource{Kind: "vm", ExternalID: vm, Status: "running", ConfigurationRevision: revision,
+			TotalDisk: &capacity, SystemDiskZFSPoolGUID: "1"}
+		_, err := db.Exec(ctx, `INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
+			VALUES ($1,'vm',$2,$3,now())`, host, vm, observation)
+		must(err)
+		input := VMStorageMoveRequest{VMID: vm, Live: true, Revision: revision, DestinationPoolGUID: "2"}
+		if _, err := s.SubmitVMStorageMove(ctx, actor, host, id, input); !errors.Is(err, ErrPowerUnavailable) {
+			t.Fatalf("host without the live capability accepted a move: %v", err)
+		}
+		_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities||'{"vmStorageLiveMove":true}' WHERE id=$1`, host)
+		must(err)
+		_, err = s.SubmitVMStorageMove(ctx, actor, host, id, input)
+		must(err)
+		if err := s.CancelLiveVMStorageMove(ctx, auth.User{OrganizationID: other}, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("another organization could cancel the live move: %v", err)
+		}
+		var calls []compute.StorageMoveSpec
+		s.moveVMStorage = func(_ context.Context, gotOrg, gotHost, gotID string, spec compute.StorageMoveSpec) (compute.StorageMoveStatus, error) {
+			if gotOrg != org || gotHost != host || gotID != id || !spec.Live || spec.DestinationPoolGUID != "2" {
+				t.Fatalf("unexpected live storage request: %+v", spec)
+			}
+			calls = append(calls, spec)
+			if len(calls) == 1 {
+				// The cancellation arrives while a worker is recording a host pause.
+				must(s.CancelLiveVMStorageMove(ctx, actor, id))
+				return compute.StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}, nil
+			}
+			if !spec.Cancel {
+				t.Fatalf("management lost the request to cancel: %+v", spec)
+			}
+			if len(calls) == 2 {
+				return compute.StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}, nil
+			}
+			return compute.StorageMoveStatus{State: "canceled"}, nil
+		}
+		next := func(expected string) Detail {
+			t.Helper()
+			job, lease, err := s.claim(ctx, MoveVMStorage)
+			must(err)
+			if job.ID != id {
+				t.Fatalf("claim selected a different move: %s", job.ID)
+			}
+			must(s.execute(ctx, job, lease))
+			detail, err := s.Get(ctx, org, id)
+			must(err)
+			if detail.Status != expected {
+				t.Fatalf("job status %s, expected %s", detail.Status, expected)
+			}
+			return detail
+		}
+		next("queued")
+		next("recovery_required")
+		if err := s.ResumeVMStorageMove(ctx, actor, id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("the offline route could resume the live job: %v", err)
+		}
+		if _, err := s.SubmitPower(ctx, actor, host, compute.NewID(), PowerRequest{VMID: vm, Action: "reboot"}, true); !errors.Is(err, ErrPowerBusy) {
+			t.Fatalf("a guest action bypassed unresolved cleanup: %v", err)
+		}
+		must(s.ResumeLiveVMStorageMove(ctx, actor, id))
+		final := next("canceled")
+		if len(calls) != 3 || calls[0].Cancel || calls[1].Generation != 0 || calls[2].Generation != 1 ||
+			final.Events[len(final.Events)-1].Status != "canceled" {
+			t.Fatalf("unexpected cancel and confirmation flow: calls %+v, events %+v", calls, final.Events)
+		}
+		must(s.CancelLiveVMStorageMove(ctx, actor, id))
+
+		t.Run("late cancellation keeps the committed result", func(t *testing.T) {
+			id = compute.NewID()
+			_, err := s.SubmitVMStorageMove(ctx, actor, host, id, input)
+			must(err)
+			calls = nil
+			s.moveVMStorage = func(_ context.Context, _, _, _ string, spec compute.StorageMoveSpec) (compute.StorageMoveStatus, error) {
+				calls = append(calls, spec)
+				if len(calls) == 1 {
+					return compute.StorageMoveStatus{State: "pending"}, nil
+				}
+				if spec.Cancel {
+					return compute.StorageMoveStatus{}, agent.VMError{Code: "vm_storage_live_cancel_committed"}
+				}
+				return compute.StorageMoveStatus{State: "completed", Move: compute.StorageMoveReceipt{
+					OperationID: id, PreviousRevision: revision,
+					Source: storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "10"}, Destination: storage.VMVolumeRef{PoolGUID: "2", VolumeGUID: "20"},
+					CheckpointGUID: "51", SourceSealGUID: "52", SourceReleased: true,
+				}}, nil
+			}
+			next("queued")
+			must(s.CancelLiveVMStorageMove(ctx, actor, id))
+			final := next("completed")
+			if len(calls) != 3 || !calls[1].Cancel || calls[2].Cancel ||
+				final.Events[len(final.Events)-2].Status != "cancel_rejected" {
+				t.Fatalf("cutover was not reconciled: calls %+v, events %+v", calls, final.Events)
+			}
+			if err := s.CancelLiveVMStorageMove(ctx, actor, id); !errors.Is(err, ErrStorageMoveCannotCancel) {
+				t.Fatalf("the completed move could still be canceled: %v", err)
+			}
+		})
+	})
 }

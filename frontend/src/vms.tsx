@@ -650,6 +650,8 @@ const states: Record<string, [string, string]> = {
   queued: ["I kø", "Queued"], running: ["Kører", "Running"], retrying: ["Prøver igen", "Retrying"],
   completed: ["Fuldført", "Completed"], failed: ["Fejlet", "Failed"], recovery_required: ["Kræver kontrol", "Needs review"],
   canceled: ["Annulleret", "Canceled"],
+  cancel_requested: ["Annullering anmodet", "Cancellation requested"],
+  cancel_rejected: ["Diskskiftet var allerede begyndt", "Disk cutover had already started"],
   stopped: ["Stoppet", "Stopped"], suspended: ["Sat på pause", "Paused"], stopping: ["Lukker ned", "Shutting down"],
   crashed: ["Styrtet", "Crashed"], unknown: ["Ukendt", "Unknown"],
   downloading: ["Henter ISO", "Downloading ISO"], creating: ["Opretter VM", "Creating VM"],
@@ -727,7 +729,8 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
   if (job.kind === "vm.storage.move") return job.request.automaticPolicyRevision ?
-    t("Automatisk lagerbalancering", "Automatic storage balancing") : t("Flyt systemdisk", "Move system disk");
+    t("Automatisk lagerbalancering", "Automatic storage balancing") : job.request.live ?
+      t("Flyt systemdisk under drift", "Move system disk live") : t("Flyt systemdisk", "Move system disk");
   if (job.kind === "vm.disk.limits") return t("Indstil diskens I/O-grænser", "Set disk I/O limits");
   if (job.kind === "storage.zfs.dataset.change") return job.request.action === "snapshot" ?
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
@@ -757,7 +760,7 @@ function portGroupJob(job: Job): job is PortGroupJob {
   return job.kind === "network.portgroup.create" || job.kind === "network.portgroup.rename" || job.kind === "network.portgroup.remove";
 }
 
-export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: {
+export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, csrf, onImportExport }: {
   hosts: Host[];
   resources: Resource[];
   initialID: string;
@@ -771,6 +774,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
   canDeleteISO: boolean;
   canResizeVMDisk: boolean;
   canMoveVMStorage: boolean;
+  canMoveLiveVMStorage: boolean;
   canSetVMDiskLimits: boolean;
   canManageZFS: boolean;
   canManageMultipath: boolean;
@@ -836,6 +840,8 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
     return job.request.name;
   };
+  const cancelEvent = detail?.events.filter(entry => entry.status === "cancel_requested" || entry.status === "cancel_rejected").at(-1);
+  const storageCancelRequested = cancelEvent?.status === "cancel_requested";
   async function resume() {
     setResuming(true);
     setResumeFailure(null);
@@ -844,7 +850,7 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
-        detail?.kind === "vm.storage.move" ? "/jobs/" + id + "/resume-vm-storage-move" :
+        detail?.kind === "vm.storage.move" ? "/jobs/" + id + (detail.request.live ? "/resume-vm-live-storage-move" : "/resume-vm-storage-move") :
         detail?.kind === "storage.zfs.dataset.change" ? "/jobs/" + id + "/resume-zfs-change" :
         detail?.kind === "storage.zfs.scrub" ? "/jobs/" + id + "/resume-zfs-scrub" :
         detail?.kind === "storage.zfs.pool.create" ? "/jobs/" + id + "/resume-zfs-pool-create" :
@@ -854,6 +860,21 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", undefined, csrf);
       setDetail(await api<JobDetail>("/jobs/" + id));
+    } catch (error) {
+      setResumeFailure(error);
+    } finally {
+      setResuming(false);
+    }
+  }
+  async function cancelLiveStorageMove() {
+    if (resuming || !csrf || detail?.kind !== "vm.storage.move" || !detail.request.live) return;
+    const path = "/jobs/" + detail.id;
+    setResuming(true);
+    setResumeFailure(null);
+    try {
+      await api(path + "/cancel-vm-live-storage-move", "POST", undefined, csrf);
+      const current = await api<JobDetail>(path);
+      setDetail(previous => previous?.id === current.id ? current : previous);
     } catch (error) {
       setResumeFailure(error);
     } finally {
@@ -1018,11 +1039,20 @@ export function Jobs({ hosts, resources, initialID, language, t, canManageVXLAN,
               <dd>{detail.result.sourceReleased ? t("Pladsen er frigivet", "Capacity released") : t("Bevaret", "Retained")}</dd>
             </>}
           </dl>
+          {detail.request.live && storageCancelRequested && !["completed", "canceled", "failed"].includes(detail.status) &&
+            <p role="status">{t("Annullering afventer værtens bekræftelse.", "Cancellation is awaiting confirmation from the host.")}</p>}
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
-          {canMoveVMStorage && detail.status === "recovery_required" &&
-            <button type="button" className="secondary" onClick={resume} disabled={!csrf || resuming}>
-              {t("Genoptag diskflytning", "Resume disk move")}
-            </button>}
+          <div className="vm-power-actions">
+            {(detail.request.live ? canMoveLiveVMStorage : canMoveVMStorage) && detail.status === "recovery_required" &&
+              <button type="button" className="secondary" onClick={resume} disabled={!csrf || resuming}>
+                {storageCancelRequested ? t("Genoptag oprydning", "Resume cleanup") : t("Genoptag diskflytning", "Resume disk move")}
+              </button>}
+            {canMoveLiveVMStorage && detail.request.live && !storageCancelRequested && cancelEvent?.status !== "cancel_rejected" && !detail.result &&
+              ["queued", "running", "retrying", "recovery_required"].includes(detail.status) &&
+              <button type="button" className="secondary" onClick={cancelLiveStorageMove} disabled={!csrf || resuming}>
+                {t("Annullér liveflytning", "Cancel live move")}
+              </button>}
+          </div>
         </>}
         {detail.kind === "container.change" && <>
           <dl className="properties">

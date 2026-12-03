@@ -30,11 +30,38 @@ type reply struct {
 }
 
 type qmp struct {
+	conn       net.Conn
 	request    *json.Encoder
 	reply      *json.Decoder
 	nextID     int
 	watchReset bool
 	sawReset   bool
+}
+
+type qmpRequest struct {
+	Command   string `json:"execute"`
+	Arguments any    `json:"arguments,omitempty"`
+	ID        int    `json:"id"`
+}
+
+type qmpFD struct {
+	Opaque string `json:"opaque"`
+}
+
+func (m *qmp) fdSet(id int) ([]qmpFD, bool, error) {
+	var sets []struct {
+		ID  int     `json:"fdset-id"`
+		FDs []qmpFD `json:"fds"`
+	}
+	if err := m.call("query-fdsets", &sets); err != nil {
+		return nil, false, err
+	}
+	for _, set := range sets {
+		if set.ID == id {
+			return set.FDs, true, nil
+		}
+	}
+	return nil, false, nil
 }
 
 func State(ctx context.Context, socket string) (Status, error) {
@@ -118,6 +145,7 @@ func withMonitor(ctx context.Context, socket string, operation func(*qmp) error)
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	monitor := &qmp{
+		conn:    conn,
 		request: json.NewEncoder(conn),
 		reply:   json.NewDecoder(io.LimitReader(conn, 1024*1024)),
 	}
@@ -139,14 +167,18 @@ func (m *qmp) call(command string, result any) error {
 }
 
 func (m *qmp) callWith(command string, arguments any, result any) error {
-	m.nextID++
-	if err := m.request.Encode(struct {
-		Command   string `json:"execute"`
-		Arguments any    `json:"arguments,omitempty"`
-		ID        int    `json:"id"`
-	}{command, arguments, m.nextID}); err != nil {
+	if err := m.request.Encode(m.nextRequest(command, arguments)); err != nil {
 		return err
 	}
+	return m.awaitResult(command, result)
+}
+
+func (m *qmp) nextRequest(command string, arguments any) qmpRequest {
+	m.nextID++
+	return qmpRequest{command, arguments, m.nextID}
+}
+
+func (m *qmp) awaitResult(command string, result any) error {
 	for {
 		response, err := m.readReply()
 		if err != nil {

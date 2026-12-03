@@ -4,32 +4,34 @@ import { errorText, type Translate } from "./i18n";
 
 type Request = { id: string; revision: string; destinationPoolGuid?: string };
 
-export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen }: {
+export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen, live }: {
   vm: Resource;
   host: Host;
   csrf?: string;
   t: Translate;
   onQueued: (jobId: string) => void;
   initiallyOpen: boolean;
+  live: boolean;
 }) {
   const [revision, setRevision] = useState(initiallyOpen ? vm.configurationRevision : undefined);
   const [repeat, setRepeat] = useState<Request>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
-  const available = !vm.stale && vm.configurationRevision && (vm.status === "stopped" || vm.status === "failed");
+  const available = !vm.stale && vm.configurationRevision && (live ? vm.status === "running" : vm.status === "stopped" || vm.status === "failed");
   const obsolete = revision !== undefined && vm.configurationRevision !== revision;
   const pools = host.capabilities.zfs?.pools ?? [];
   const source = pools.find(pool => pool.guid === vm.systemDiskZfsPoolGuid);
   const destinations = pools.filter(pool => pool.guid && pool.guid !== vm.systemDiskZfsPoolGuid);
   const number = new Intl.NumberFormat(t("da-DK", "en-GB"), { maximumFractionDigits: 1 });
-  const label = t("Flyt systemdisk", "Move system disk");
+  const label = live ? t("Flyt systemdisk under drift", "Move system disk live") : t("Flyt systemdisk", "Move system disk");
 
   async function send(request: Request) {
     if (busy || !csrf) return;
     setBusy(true);
     setFailure(null);
     try {
-      const job = await api<VMStorageMoveJob>("/hosts/" + host.id + "/vms/" + vm.externalId + "/storage-moves", "POST", request, csrf);
+      const path = live ? "/live-storage-moves" : "/storage-moves";
+      const job = await api<VMStorageMoveJob>("/hosts/" + host.id + "/vms/" + vm.externalId + path, "POST", request, csrf);
       setRevision(undefined);
       setRepeat(undefined);
       onQueued(job.id);
@@ -50,7 +52,8 @@ export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen }: {
   }
 
   if (!revision) return <button type="button" className="secondary" disabled={!available || !csrf}
-    title={!available ? t("Stop VM’en før diskflytning", "Stop the VM before moving its disk") : undefined}
+    title={!available ? live ? t("Start VM’en før liveflytning", "Start the VM before moving its disk live") :
+      t("Stop VM’en før diskflytning", "Stop the VM before moving its disk") : undefined}
     onClick={() => {setRevision(vm.configurationRevision); setFailure(null);}}>{label}</button>;
 
   return <form className="installation-confirmation" onSubmit={submit}>
@@ -64,10 +67,12 @@ export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen }: {
         </option>)}
       </select>
     </label>
-    <p>{t("Flytningen sættes på pause, hvis der mangler en kompatibel pulje med ledig plads.",
-      "The move pauses if no compatible pool has enough free capacity.")}</p>
+    <p>{live ? t("VM’en kører under kopieringen. Diskvalget skiftes under en kort pause.",
+      "The VM runs during copying. It pauses briefly while the disk changes.") :
+      t("Flytningen sættes på pause, hvis der mangler en kompatibel pulje med ledig plads.",
+        "The move pauses if no compatible pool has enough free capacity.")}</p>
     {(obsolete || !available) && !repeat &&
-      <p className="error" role="alert">{t("Genåbn handlingen fra den aktuelle, stoppede VM.", "Reopen the action from the current, stopped VM.")}</p>}
+      <p className="error" role="alert">{t("Genåbn handlingen fra den opdaterede VM-visning.", "Reopen the action from the updated VM view.")}</p>}
     {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}
     <div className="vm-power-actions">
       <button type="button" className="secondary" disabled={busy}

@@ -246,6 +246,9 @@ func run(ctx context.Context, args []string) error {
 					if retired {
 						return compute.ErrVMRetired
 					}
+					if err := compute.EnsureVMStorageMoveIdle(compute.DefinitionsDir, args[1]); err != nil {
+						return err
+					}
 				}
 				if err := load(); err != nil {
 					return err
@@ -260,11 +263,6 @@ func run(ctx context.Context, args []string) error {
 		}
 		if err != nil {
 			return err
-		}
-		if args[0] == "resume" {
-			if err := compute.CheckVMOwnership(ctx, definition); err != nil {
-				return err
-			}
 		}
 		switch args[0] {
 		case "network-up":
@@ -303,7 +301,8 @@ func run(ctx context.Context, args []string) error {
 			}
 			return json.NewEncoder(os.Stdout).Encode(map[string]string{"phase": phase})
 		default:
-			return compute.Apply(ctx, compute.SocketPath(definition.ID), args[0])
+			_, err := compute.ChangePower(ctx, definition.ID, compute.PowerAction(args[0]))
+			return err
 		}
 	default:
 		return errors.New("unknown compute command")

@@ -300,7 +300,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.VMBackupTracking != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/backup-tracking",
 			timedOperationHandler(agentID, make(chan struct{}, 4), "vm_not_found", operations.VMBackupTracking,
-				func(_ string, _ struct{}) bool { return true }, 5*time.Second))
+				func(_ string, _ struct{}) bool { return true }, 8*time.Second))
 	}
 	if operations.VXLAN.Inspect != nil {
 		statusSlots := make(chan struct{}, 2)

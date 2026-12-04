@@ -903,6 +903,9 @@ if [[ $start == true ]]; then
     power_job "$vm" reboot running
     power_job "$vm" force-stop stopped
     test "$(systemctl show -p ActiveState --value "$test_unit")" = inactive
+    request -b "$cookiejar" "$origin/api/v1/hosts/$host/vms/$vm/backup-tracking" > "$temp/backup-tracking"
+    grep -Fq "\"vmId\":\"$vm\",\"state\":\"unconfigured\"" "$temp/backup-tracking"
+    echo BBHYPER_VM_BACKUP_TRACKING_OK
     power_job "$vm" start running
     echo BBHYPER_VM_POWER_OK
     systemctl kill --kill-whom=main --signal=KILL "$test_unit"

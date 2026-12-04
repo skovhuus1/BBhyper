@@ -8,6 +8,7 @@ if [[ -n $(exportfs -s) ]]; then
     exit 1
 fi
 work=$(mktemp -d /srv/bbh-ci-nfs.XXXXXX)
+started=$(date --iso-8601=seconds)
 id=${work##*/}
 exports="/etc/exports.d/$id.exports"
 config="/etc/nfs.conf.d/$id.conf"
@@ -20,6 +21,7 @@ cleanup() {
     if (( status != 0 )); then
         journalctl --no-pager -u "$unit" -u nfs-server.service --lines 50 >&2 || true
         journalctl --no-pager --unit='mnt-bbhyper*.mount' --lines 30 >&2 || true
+        journalctl --no-pager --since "$started" --priority warning --lines 50 >&2 || true
         findmnt -t nfs,nfs4 >&2 || true
     fi
     rm -f -- "$exports" "$config"

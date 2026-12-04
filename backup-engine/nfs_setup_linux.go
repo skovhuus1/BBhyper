@@ -138,7 +138,7 @@ func nfsMountOptions(profile mountedRepositoryProfile) string {
 }
 
 func startNFSMount(ctx context.Context, profile mountedRepositoryProfile, wait bool) error {
-	args := []string{"--collect", "--automount=no", "--type=nfs4", "--options=" + nfsMountOptions(profile),
+	args := []string{"--collect", "--automount=no", "--fsck=no", "--type=nfs4", "--options=" + nfsMountOptions(profile),
 		"--property=TimeoutSec=8s"}
 	if !wait {
 		args = append(args, "--no-block")

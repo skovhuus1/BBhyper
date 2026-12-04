@@ -205,12 +205,12 @@ func testManagedS3Backup(t *testing.T, endpoint, ca string, versioned bool) {
 	}
 	if versioned && os.Getenv("BBHYPER_TEST_S3_INSTALLED") == "1" {
 		t.Run("installed", func(t *testing.T) {
-			checkInstalledS3Commands(t, profile, filepath.Join(root, "source"), point)
+			checkInstalledS3Commands(t, profile, source, filepath.Join(root, "source"), point)
 		})
 	}
 }
 
-func checkInstalledS3Commands(t *testing.T, profile s3RepositoryProfile, sourcePath string, point RecoveryPoint) {
+func checkInstalledS3Commands(t *testing.T, profile s3RepositoryProfile, source, sourcePath string, point RecoveryPoint) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
 	defer cancel()
@@ -249,7 +249,6 @@ func checkInstalledS3Commands(t *testing.T, profile s3RepositoryProfile, sourceP
 	run(compute, "backup", "s3-register", "--file", config)
 	t.Cleanup(func() { _ = os.Remove(filepath.Join(ManagedRepositoriesDir, profile.ID+s3ProfileSuffix)) })
 
-	source := "83be7dd9-9dad-4e88-9fa2-7f969dd4bd34"
 	target := "da8b70f8-fde0-4632-8035-8a5fb8027f2e"
 	targetPath := filepath.Join(work, "recovered")
 	must(os.Mkdir(targetPath, 0700))

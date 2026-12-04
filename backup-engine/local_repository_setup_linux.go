@@ -80,7 +80,7 @@ func readLocalBackupStorage(location, name string) (localBackupStorage, error) {
 		return localBackupStorage{}, err
 	}
 	defer file.Close()
-	identity, stat, err := localFilesystem(file)
+	identity, stat, err := localFilesystem(file, false)
 	if err != nil {
 		return localBackupStorage{}, err
 	}
@@ -103,7 +103,7 @@ func openLocalStorageDirectory(location string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), location), nil
 }
 
-func localFilesystem(directory *os.File) (string, unix.Statfs_t, error) {
+func localFilesystem(directory *os.File, allowReadOnly bool) (string, unix.Statfs_t, error) {
 	var stat unix.Statfs_t
 	if err := unix.Fstatfs(int(directory.Fd()), &stat); err != nil {
 		return "", stat, err
@@ -113,7 +113,7 @@ func localFilesystem(directory *os.File) (string, unix.Statfs_t, error) {
 	default:
 		return "", stat, ErrLocalBackupStorage
 	}
-	if stat.Bsize <= 0 || stat.Flags&unix.ST_RDONLY != 0 {
+	if stat.Bsize <= 0 || (!allowReadOnly && stat.Flags&unix.ST_RDONLY != 0) {
 		return "", stat, ErrLocalBackupStorage
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%v", stat.Type, stat.Fsid))
@@ -144,7 +144,7 @@ func (storage localBackupStorage) open() (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	fingerprint, _, err := localFilesystem(directory)
+	fingerprint, _, err := localFilesystem(directory, false)
 	if err != nil || fingerprint != storage.fingerprint {
 		directory.Close()
 		return nil, errors.Join(ErrLocalBackupStorage, err)
@@ -230,7 +230,7 @@ func probeLocalBackupStorage(directory *os.File, maximum uint64) (LocalRepositor
 	if err := errors.Join(readErr, removeErr, directory.Sync()); err != nil || string(read) != string(nonce[:]) {
 		return LocalRepositoryCheck{}, errors.Join(ErrLocalBackupStorage, err)
 	}
-	_, stat, err := localFilesystem(directory)
+	_, stat, err := localFilesystem(directory, false)
 	if err != nil {
 		return LocalRepositoryCheck{}, err
 	}

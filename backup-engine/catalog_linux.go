@@ -127,7 +127,9 @@ func (r ManagedRepository) open() (*Repository, error) {
 		return nil, fmt.Errorf("%w: %w", ErrManagedRepository, err)
 	}
 	if r.StorageFingerprint != "" {
-		fingerprint, _, err := localFilesystem(repository.dir)
+		// Verification and restore can read the original repository from a
+		// read-only service namespace without changing its storage identity.
+		fingerprint, _, err := localFilesystem(repository.dir, true)
 		if err != nil || fingerprint != r.StorageFingerprint {
 			repository.Close()
 			return nil, errors.Join(ErrManagedRepository, ErrLocalBackupStorage, err)

@@ -2325,12 +2325,13 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Planer kan køre backup, verifikation, kopiering til et lokalt mål eller krypteret kopiering til SFTP, NFS eller SMB og efterfølgende isoleret gendannelsestest fra kopien.",
+      "testStatus": "Planer kan køre backup, verifikation, ordnet kopiering til flere registrerede lokale mål, SFTP, NFS eller SMB og efterfølgende isoleret gendannelsestest fra det valgte mål. Management afbryder kæden ved fejl i verifikation eller kopiering og registrerer kvittering og status for hvert mål.",
       "validationEvidence": [
         "Managementprøven med PGlite og en mTLS-testagent bekræftede backup, verifikation og gendannelsestest i jobkøen samt at en verifikationsfejl afbrød kæden før gendannelsestesten. Prøven afviste et ugyldigt cronudtryk, kontrollerede adgang og sprang en aktiv VM over.",
         "Chrome-prøven oprettede og pauserede en plan med testdata og viste den fejlede verifikation.",
         "To native prøver på Debian 13 afprøvede backupkopi med uændret manifest og checksums, disk- og firmwarefiler, afbrud, beskadiget kilde, konflikt på destinationen og genbrug efter mistet kvittering.",
-        "Managementprøven over mTLS afprøvede, at fejl i verifikation stopper kopiering, fejl i kopiering stopper gendannelsestest, og at et gennemført job sender destinationens id og manifestets SHA-256 til gendannelsestesten. Den er kørt med SFTP-, NFS- og SMB-testdestinationer. Chrome afprøvede alle tre som planlagte kopimål og viste trinnene i den manuelle rapport med testdata."
+        "Managementprøven over mTLS afprøvede, at fejl i verifikation stopper kopiering, fejl i kopiering stopper gendannelsestest, og at et gennemført job sender destinationens id og manifestets SHA-256 til gendannelsestesten. Den er kørt med SFTP-, NFS- og SMB-testdestinationer. Chrome afprøvede alle tre som planlagte kopimål og viste trinnene i den manuelle rapport med testdata.",
+        "Managementprøven med PostgreSQL og mTLS afprøvede tre ordnede kopimål og en gendannelsestest fra det valgte mål. En fejl på det andet mål bevarede den første kopis kvittering og afsluttede de efterfølgende trin. Chromium viste udfaldet pr. mål og gemte en ændret rækkefølge og et valgt testmål mod et simuleret API."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Persistent jobmotor med afhængigheder og idempotency",

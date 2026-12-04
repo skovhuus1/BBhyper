@@ -164,7 +164,7 @@ En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontro
 
 **Backup og gendannelse** viser værtens registrerede backupmål, fri plads, gendannelsespunkter og gemte testrapporter. En backupadministrator kan sætte lokal backup, integritetskontrol, gendannelse som ny VM og en isoleret opstartstest i kø på samme vært. En testplan kan løbende vælge det seneste læsbare gendannelsespunkt for en VM på et bestemt backupmål. [Registrér og vis et backupmål](INSTALLATION.md#vis-lokale-backupmål-i-management)
 
-En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk. Planen verificerer punktet, kan kopiere det til et andet lokalt backupmål og kan derefter køre en isoleret gendannelsestest fra kopien. [Konfigurér en backupplan](INSTALLATION.md#planlæg-lokal-vm-backup)
+En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk. Planen verificerer punktet, kopierer det til de valgte lokale eller eksterne backupmål i rækkefølge og kan derefter køre en isoleret gendannelsestest fra det valgte mål. [Konfigurér en backupplan](INSTALLATION.md#planlæg-lokal-vm-backup)
 
 Et registreret SFTP-mål kan bruges til en krypteret ekstern kopi fra webpanelet eller en backupplan. En gendannelsestest kan starte fra den hentede og verificerede SFTP-kopi. BBHyper kan også gemme punktet på et lokalt backupmål til gendannelse. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
 

@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Planlagte backups kan kopiere det verificerede punkt til flere backupmål i rækkefølge. Panelet viser resultatet for hvert mål, og gendannelsestesten kan bruge den oprindelige backup eller en valgt kopi.
+
 ## 0.1.0-dev.116
 
 - Backupjob for stoppede VM’er med lokal QCOW2 bruger QEMUs vedvarende ændringskort, når det seneste gendannelsespunkt kan genbruges. Værten tager automatisk en fuld backup, hvis ændringskortet mangler eller er ugyldigt, og gemmer komprimerede blokke, som gendannelsespunkter kan dele.

@@ -902,13 +902,14 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(json.Unmarshal(mutate(http.MethodPut, planURL+vmID, backupSession, nextPlan, true, http.StatusOK), &edited))
 	pendingPlanCopyTarget.Store(nil)
 
-	planWorker, stopPlans = context.WithCancel(worker)
-	planDone = make(chan struct{})
+	resumedPlans, stopResumedPlans := context.WithCancel(worker)
+	resumedDone := make(chan struct{})
 	go func() {
-		defer close(planDone)
-		jobService.RunBackupPlans(planWorker, log)
+		defer close(resumedDone)
+		jobService.RunBackupPlans(resumedPlans, log)
 	}()
-	parallel, stopParallel := context.WithCancel(planWorker)
+	defer func() { stopResumedPlans(); <-resumedDone }()
+	parallel, stopParallel := context.WithCancel(resumedPlans)
 	parallelDone := make(chan struct{})
 	go func() {
 		defer close(parallelDone)

@@ -69,6 +69,15 @@ func (s *Service) BackupCatalog(ctx context.Context, organization, host string, 
 	return client.BackupCatalog(ctx, expected, query)
 }
 
+func (s *Service) TestS3Connection(ctx context.Context, organization, host string, input backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.S3RepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestS3Connection(ctx, expected, input)
+}
+
 func (s *Service) VerifyBackup(ctx context.Context, organization, host, job string, input backup.VerificationRequest) (backup.VerificationStatus, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {

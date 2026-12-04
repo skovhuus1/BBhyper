@@ -88,6 +88,17 @@ func testManagedS3Backup(t *testing.T, endpoint, ca string, versioned bool) {
 			VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled}})
 		must(s3OperationError("version the disposable test bucket", err))
 	}
+	pem, err := os.ReadFile(ca)
+	must(err)
+	verifiedConnection, err := TestS3Connection(ctx, S3ConnectionRequest{
+		RepositoryID: profile.ID, Endpoint: profile.Endpoint, Bucket: profile.Bucket, Region: profile.Region, Prefix: profile.Prefix,
+		CertificateAuthority: string(pem), S3Credentials: S3Credentials{AccessKey: os.Getenv("BBHYPER_TEST_S3_ACCESS_KEY"),
+			SecretKey: os.Getenv("BBHYPER_TEST_S3_SECRET_KEY")},
+	})
+	must(err)
+	if !verifiedConnection.Ready || !verifiedConnection.ProbeCleaned {
+		t.Fatalf("the in-memory connection test failed: %+v", verifiedConnection)
+	}
 	config := filepath.Join(root, "registry")
 	check, err := configureS3Repository(ctx, config, profile, false)
 	must(err)

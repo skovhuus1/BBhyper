@@ -251,6 +251,7 @@ for ((waited=0; waited<510; waited+=2)); do
             grep -F 'BBHYPER_VM_CRASH_ALERT_OK' "$work/installed.log"
             grep -F 'BBHYPER_VM_POWER_OK' "$work/installed.log"
             grep -F 'BBHYPER_VM_BACKUP_TRACKING_OK' "$work/installed.log"
+            grep -F 'BBHYPER_VM_BACKUP_TRACKING_RESET_OK' "$work/installed.log"
             grep -F 'BBHYPER_VM_EDIT_OK' "$work/installed.log"
             grep -F 'BBHYPER_VM_DISK_RESIZE_OK' "$work/installed.log"
             grep -F 'BBHYPER_VM_DISK_LIMITS_OK' "$work/installed.log"

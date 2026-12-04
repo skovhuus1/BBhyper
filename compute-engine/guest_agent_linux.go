@@ -11,10 +11,10 @@ import (
 var activeGuestAgentProbes sync.Map
 
 func ReadGuestAgent(ctx context.Context, vm Definition) (GuestAgentReport, error) {
-	return readGuestAgent(ctx, vm, SocketPath(vm.ID))
+	return readGuestAgent(ctx, vm, SocketPath(vm.ID), true)
 }
 
-func readGuestAgent(ctx context.Context, vm Definition, monitor string) (GuestAgentReport, error) {
+func readGuestAgent(ctx context.Context, vm Definition, monitor string, readAddresses bool) (GuestAgentReport, error) {
 	report := GuestAgentReport{VMID: vm.ID, State: GuestAgentDisabled}
 	if !vm.GuestAgentEnabled {
 		return report, nil
@@ -40,6 +40,9 @@ func readGuestAgent(ctx context.Context, vm Definition, monitor string) (GuestAg
 			return err
 		}
 		report.State = GuestAgentResponsive
+		if !readAddresses {
+			return nil
+		}
 		var interfaces []struct {
 			Addresses []struct {
 				IP     string `json:"ip-address"`

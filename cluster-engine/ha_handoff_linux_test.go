@@ -192,7 +192,7 @@ func TestNativeHAFencingGate(t *testing.T) {
 	if _, err := store.Transfer(ctx, winner, fencer); !errors.Is(err, ErrOwnershipConflict) || called != 0 {
 		t.Fatalf("the old destination still reached fencing: %v, calls=%d", err, called)
 	}
-	if err := store.confirmHAStart(ctx, restarted); !errors.Is(err, ErrOwnershipConflict) {
+	if err := store.confirmHAStart(ctx, restarted, nil); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("quorum recorded a guest start before confirmed fencing: %v", err)
 	}
 	claim, err := store.Transfer(ctx, restarted, fencer)
@@ -231,14 +231,14 @@ func TestNativeHAFencingGate(t *testing.T) {
 	if len(snapshot.PendingActivations) != 1 || snapshot.PendingActivations[0].DestinationPresent {
 		t.Fatalf("the observed new boot was offered another boot's VM activation: %+v", snapshot)
 	}
-	if err := store.confirmHAStart(ctx, newBoot); !errors.Is(err, ErrOwnershipConflict) {
+	if err := store.confirmHAStart(ctx, newBoot, nil); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the new boot completed another boot's activation: %v", err)
 	}
 	publish(restarted.Destination)
-	check(store.confirmHAStart(ctx, restarted))
+	check(store.confirmHAStart(ctx, restarted, nil))
 	confirmed, firstRevision, err := store.read(ctx, vm)
 	check(err)
-	check(store.confirmHAStart(ctx, restarted))
+	check(store.confirmHAStart(ctx, restarted, nil))
 	_, repeatRevision, err := store.read(ctx, vm)
 	check(err)
 	if !confirmed.HAStartConfirmed || firstRevision != repeatRevision {

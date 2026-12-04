@@ -84,7 +84,7 @@ func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node Nod
 }
 
 // ConfirmHostHAStart commits the observed start for this exact fenced claim.
-func ConfirmHostHAStart(ctx context.Context, directory string, move Handoff) error {
+func ConfirmHostHAStart(ctx context.Context, directory string, move Handoff, guest *HAGuestCheckTarget) error {
 	if os.Geteuid() != 0 || !move.valid() || move.HAApproval == "" {
 		return ErrOwnershipConflict
 	}
@@ -97,7 +97,7 @@ func ConfirmHostHAStart(ctx context.Context, directory string, move Handoff) err
 		return err
 	}
 	defer closeStore()
-	return store.confirmHAStart(ctx, move)
+	return store.confirmHAStart(ctx, move, guest)
 }
 
 func readHostOwnership(directory, clusterID string) (OwnershipConnection, error) {

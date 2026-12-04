@@ -249,9 +249,9 @@ func TestNotificationLifecycle(t *testing.T) {
 	}
 
 	channel = id("INSERT INTO notification_channels (organization_id,kind,name,settings) VALUES ($1,'webhook','HA delivery fixture',$2) RETURNING id::text", org, []byte{1})
-	exec("SELECT record_alert($1,$2,gen_random_uuid(),'ha.failover.completed','info','Recovered guest')", org, host)
+	exec("SELECT record_alert($1,$2,gen_random_uuid(),'ha.failover.guest-timeout','warning','Recovered guest')", org, host)
 	current := list(org, false)
-	if len(current) != 1 || current[0].Kind != "ha.failover.completed" {
+	if len(current) != 1 || current[0].Kind != "ha.failover.guest-timeout" {
 		t.Fatalf("completed HA event was not visible: %+v", current)
 	}
 	must(service.Acknowledge(ctx, actor, current[0].ID))

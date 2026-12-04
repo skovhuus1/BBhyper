@@ -911,7 +911,7 @@ Konsolidering, standby og automatisk opvågning.
 Automatisk sikker genstart ved hostnedbrud.
 
 - Implementering — In development
-- Test — Heartbeat, politik, udfald, parathed og kapacitet indgår i quorumets reservation af en HA-destination. Værtstimeren kan gennemføre en på forhånd godkendt overtagelse uden managementserveren. Bekræftede opstarter indlæses efter et udfald og vises i alarmer og historik. Fysisk BMC-fencing og overtagelse under belastning afventer.
+- Test — Heartbeat, politik, udfald, parathed og kapacitet indgår i quorumets reservation af en HA-destination. Værtstimeren kan gennemføre en på forhånd godkendt overtagelse uden managementserveren. Destinationsagenten tjekker tilsluttede gæsteagenter efter opstart og journalfører resultatet. Management indlæser journalen efter et udfald. Fysisk BMC-fencing og overtagelse under belastning afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
@@ -923,6 +923,7 @@ Automatisk sikker genstart ved hostnedbrud.
 - Verifikationsbevis — TestNativeHAFencingGate bestod på buildbærbaren med tre etcd 3.6.16-medlemmer. Én af to samtidige destinationer fik reservationen. Kildeopstart og ændret destinationsboot stoppede overdragelsen, og genforsøg bekræftede samme afsluttede ejerskifte.
 - Verifikationsbevis — TestNativeHAEventJournal og TestNativeHAFencingGate bekræftede journal og opstart i samme quorumrevision, bevarelse af 35 hændelser over flere sider og en særskilt journal pr. destination.
 - Verifikationsbevis — TestInventoryHAFailoverEvents og TestNotificationLifecycle bekræftede PostgreSQL 17-import, originalt tidsstempel, én alarm og én levering ved genforsøg, organisationsisolering og historik ved kvittering.
+- Verifikationsbevis — TestNativeHAGuestCheck afprøvede atomisk kø, afgrænset skriverolle, udløb og afvisning af et positivt svar efter ændret ejerskab eller Linux-opstart med etcd 3.6.16 på buildbærbaren.
 
 **Acceptkriterier**
 

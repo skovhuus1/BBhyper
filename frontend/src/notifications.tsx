@@ -35,6 +35,7 @@ const alertKinds: Record<string, [string, string]> = {
   "storage.unavailable": ["Lager utilgængeligt", "Storage unavailable"],
   "storage.capacity": ["Lav ledig lagerplads", "Low storage space"],
   "job.failed": ["Job fejlet", "Job failed"],
+  "ha.failover.completed": ["HA-overtagelse gennemført", "HA failover completed"],
 };
 
 export default function Notifications({ csrf, hosts, resources, language, t, canAck, canManage, openResource, openJob }: {

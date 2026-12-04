@@ -11,6 +11,7 @@ import (
 )
 
 const maxAttempts = 5
+const clearedIncident = "a.kind <> 'ha.failover.completed' AND (a.resolved_at IS NOT NULL OR a.acknowledged_at IS NOT NULL)"
 
 type delivery struct {
 	id, organization, channel, kind, lease string
@@ -47,10 +48,10 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 func (s *Service) claim(ctx context.Context) (delivery, error) {
 	// Reconcile abandoned leases and suppressed incidents in small, non-blocking batches.
 	_, err := s.db.Exec(ctx, `WITH obsolete AS (
-		SELECT d.id,(c.disabled_at IS NOT NULL OR a.resolved_at IS NOT NULL OR a.acknowledged_at IS NOT NULL) AS skip
+		SELECT d.id,(c.disabled_at IS NOT NULL OR (`+clearedIncident+`)) AS skip
 		FROM notification_deliveries d JOIN notification_channels c ON c.id=d.channel_id JOIN alerts a ON a.id=d.alert_id
 		WHERE (d.status IN ('queued','retrying') OR (d.status='running' AND d.lease_until<=now()))
-		AND (c.disabled_at IS NOT NULL OR a.resolved_at IS NOT NULL OR a.acknowledged_at IS NOT NULL OR d.attempts>=$1)
+		AND (c.disabled_at IS NOT NULL OR (`+clearedIncident+`) OR d.attempts>=$1)
 		ORDER BY d.available_at,d.id LIMIT 100 FOR UPDATE OF d SKIP LOCKED
 	)
 	UPDATE notification_deliveries d SET status=CASE WHEN o.skip THEN 'skipped' ELSE 'failed' END,
@@ -64,7 +65,7 @@ func (s *Service) claim(ctx context.Context) (delivery, error) {
 		FROM notification_deliveries d JOIN notification_channels c ON c.id=d.channel_id JOIN alerts a ON a.id=d.alert_id
 		WHERE d.attempts<$1 AND d.available_at<=now() AND
 			(d.status IN ('queued','retrying') OR (d.status='running' AND d.lease_until<=now()))
-			AND c.disabled_at IS NULL AND a.resolved_at IS NULL AND a.acknowledged_at IS NULL
+			AND c.disabled_at IS NULL AND NOT (`+clearedIncident+`)
 			AND NOT EXISTS (SELECT 1 FROM notification_maintenance m WHERE `+activeMaintenance+`)
 			AND NOT EXISTS (
 				SELECT 1 FROM alerts earlier JOIN notification_deliveries p ON p.alert_id=earlier.id AND p.channel_id=d.channel_id

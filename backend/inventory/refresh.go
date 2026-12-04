@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/cluster-engine"
 )
 
 func (s *Service) Refresh(ctx context.Context, user auth.User, id string) error {
@@ -23,9 +24,10 @@ func (s *Service) refresh(ctx context.Context, organizationID, id string, actor 
 	var endpoint, expectedID string
 	var ciphertext []byte
 	var started time.Time
-	err := s.db.QueryRow(ctx, `SELECT h.endpoint,h.agent_id::text,c.ciphertext,clock_timestamp()
+	var cursor cluster.HAEventCursor
+	err := s.db.QueryRow(ctx, `SELECT h.endpoint,h.agent_id::text,c.ciphertext,clock_timestamp(),h.ha_event_cursor
 		FROM host_connections h JOIN host_credentials c ON c.host_id=h.id WHERE h.organization_id=$1 AND h.id=$2`,
-		organizationID, id).Scan(&endpoint, &expectedID, &ciphertext, &started)
+		organizationID, id).Scan(&endpoint, &expectedID, &ciphertext, &started, &cursor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -36,7 +38,7 @@ func (s *Service) refresh(ctx context.Context, organizationID, id string, actor 
 	if err != nil {
 		return err
 	}
-	snapshot, probeErr := s.discover(ctx, endpoint, key)
+	snapshot, probeErr := s.discoverSince(ctx, endpoint, key, cursor)
 	if probeErr == nil && snapshot.AgentID != expectedID {
 		probeErr = ErrIdentity
 	}

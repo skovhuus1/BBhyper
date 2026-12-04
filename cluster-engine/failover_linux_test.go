@@ -391,6 +391,14 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		t.Fatalf("the source claim regained write access: %v", err)
 	}
 	if ha {
+		state, err := store.Observe(ctx, vm)
+		if err != nil || !state.HAStartConfirmed || state.Fenced == nil {
+			t.Fatalf("the VM is missing its fenced start confirmation: %+v, %v", state, err)
+		}
+		page, err := ReadLocalHAEvents(ctx, handoff.Destination.NodeID, HAEventCursor{})
+		if err != nil || page == nil || len(page.Entries) != 1 || page.Entries[0].Event.Handoff != state.Fenced.Handoff {
+			t.Fatalf("the destination could not retrieve its confirmed HA event: %+v, %v", page, err)
+		}
 		run("systemctl", "stop", unit)
 		command := "resume-activations"
 		if automatic {
@@ -475,6 +483,9 @@ func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *Ownership
 	check(err)
 	ownReadiness := haReadinessPrefix + vm.ClusterID + "/" + move.Destination.NodeID + "/"
 	_, err = admin.RoleGrantPermission(ctx, role, ownReadiness, clientv3.GetPrefixRangeEnd(ownReadiness), clientv3.PermissionType(clientv3.PermReadWrite))
+	check(err)
+	ownEvents := haEventPrefix + vm.ClusterID + "/" + move.Destination.NodeID + "/"
+	_, err = admin.RoleGrantPermission(ctx, role, ownEvents, clientv3.GetPrefixRangeEnd(ownEvents), clientv3.PermissionType(clientv3.PermReadWrite))
 	check(err)
 	_, err = admin.UserGrantRole(ctx, move.Destination.NodeID, role)
 	check(err)

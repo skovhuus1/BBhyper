@@ -752,6 +752,13 @@ Parathedsmeldingen kræver QEMU, plads til VM’ens CPU- og RAM-behov ved kontro
 
 Kør som root på en godkendt destinationsvært med den nøjagtige kilde-definition og kildens [Redfish-konfiguration](#manuel-overtagelse-med-redfish-fencing). Værtens quorumidentitet skal kunne læse klyngens HA-politikker og heartbeat-nøgler samt læse og opdatere den valgte VM’s ejerskabspost. En overtagelse kan afbryde alle gæster på kildeværten.
 
+Giv hver destinationsværts eksisterende quorumrolle læse- og skriveadgang til værtens egen hændelsesjournal på etcd. Opret også denne tilladelse ved opgradering af en allerede konfigureret HA-klynge, før de opdaterede værter gennemfører overtagelser.
+
+```sh
+etcdctl role grant-permission "$DESTINATION_ROLE" --prefix=true readwrite \
+  "/bbhyper/v1/ha-events/$CLUSTER_UUID/$NODE_UUID/"
+```
+
 ```sh
 bbhyper-compute cluster-ha recover --cluster "$CLUSTER_UUID" --vm "$VM_UUID" \
     --approval "$HA_APPROVAL_UUID" --handoff "$HANDOFF_UUID" --confirm-power-off
@@ -761,7 +768,9 @@ Brug `--require-placement` for at kræve den aktuelle destination fra quorum. Qu
 
 Destinationen kontrollerer volumenets identitet, størrelse og skrivebeskyttelse før fencing. Efter bekræftet isolering og ejerskifte forsøger den at åbne det oprindelige OpenZFS-volumen til skrivning. Hvis adgangen ændres under overtagelsen, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
 
-Aktivér automatiske genforsøg på destinationsværten med `bbhyper-compute cluster-ha enable-activation`. Timeren bruger værtens quorumidentitet og læser de aktive politikker, hvor værten er godkendt som destination. Den kan genoptage VM-opstart fra samme boot efter bekræftet ejerskifte. Kør `bbhyper-compute cluster-ha resume-activations` for at gennemføre et check med det samme. Når QEMU har meldt VM’en kørende, gemmer quorum startbekræftelsen. Senere genforsøg respekterer en bevidst nedlukning.
+Aktivér automatiske genforsøg på destinationsværten med `bbhyper-compute cluster-ha enable-activation`. Timeren bruger værtens quorumidentitet og læser de aktive politikker, hvor værten er godkendt som destination. Den kan genoptage VM-opstart fra samme boot efter bekræftet ejerskifte. Kør `bbhyper-compute cluster-ha resume-activations` for at gennemføre et check med det samme. Når QEMU har meldt VM’en kørende, gemmer quorum startbekræftelsen og HA-hændelsen atomisk. Senere genforsøg respekterer en bevidst nedlukning.
+
+Se **HA-overtagelse gennemført** i webpanelets alarmer. Hændelsen viser VM, kildevært, destinationsvært og tidspunktet, hvor QEMU meldte VM’en kørende. Management indhenter gemte hændelser fra den tilsluttede destination efter et udfald. Ved kvittering flyttes hændelsen til historikken. Aktive notifikationskanaler får en levering pr. registreret hændelse.
 
 
 ## Aktivér automatisk HA-failover
@@ -775,7 +784,7 @@ bbhyper-compute cluster-ha protect --operation "$APPROVAL_UUID" \
 bbhyper-compute cluster-ha enable-failover
 ```
 
-Kør `enable-failover` på hver godkendt destination, hvor arbejdsprocessen skal køre. Godkendelsen omfatter tvungen slukning af kildeværten og kan afbryde alle dens gæster. Timeren bruger de lokale quorum- og Redfish-forbindelser. Managementserveren kan være offline.
+Kør `enable-failover` på hver godkendt destination, hvor arbejdsprocessen skal køre. Brug samme quorumrettighed til hændelsesjournalen som ved [godkendt overtagelse](#overtag-en-ha-beskyttet-vm). Godkendelsen omfatter tvungen slukning af kildeværten og kan afbryde alle dens gæster. Timeren bruger de lokale quorum- og Redfish-forbindelser. Managementserveren kan være offline.
 
 Ved et registreret udfald kontrollerer værterne parathed, og quorum reserverer den valgte destination. Hvis den reserverede vært forsvinder før ejerskiftet, kan en anden valideret destination få reservationen ved en ny quorumafgørelse. Redfish bekræfter altid isoleringen, før ejerskabet skifter. Destinationen starter VM’en gennem dens lokale systemd-tjeneste og gemmer opstartsbekræftelsen i quorum.
 

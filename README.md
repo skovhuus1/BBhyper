@@ -204,6 +204,8 @@ Med en aktiv N+1- eller N+2-politik indregner quorum eksisterende VM-reservation
 
 Et konfigureret gæstebudget beskytter også HA-reserven mod nye almindelige VM-starter. Værten afviser VM’en før QEMU-opstart og viser årsagen i **Opgaver**. [Gæstebudget og HA-reserve](INSTALLATION.md#kontrollér-n1--og-n2-kapacitet-for-ha)
 
+Panelet viser bekræftede HA-overtagelser i alarmer og historik. Efter et udfald indhenter management de hændelser, quorum har gemt, og køer dem til aktive notifikationskanaler. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

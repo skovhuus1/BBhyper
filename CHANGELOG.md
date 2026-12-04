@@ -20,6 +20,7 @@
 - Værtsgenstart bevarer sin kvittering, hvis nedlukningen afbryder svaret fra systemd. Den nye Linux-opstart kan derefter bekræfte samme opgave.
 
 - Klyngen kan kontrollere N+1- og N+2-reserven for godkendte HA-VM’er. Quorum afviser en ny HA-godkendelse, hvis et af de tilladte udfald ikke kan dækkes af de godkendte destinationsværter.
+- Bekræftede HA-overtagelser vises i alarmer og kan leveres via aktive notifikationskanaler. Hændelser fra perioder uden management indlæses, når destinationsværten igen kan kontaktes.
 
 ## 0.1.0-dev.113
 

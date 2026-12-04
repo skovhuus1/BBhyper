@@ -909,7 +909,7 @@ Konsolidering, standby og automatisk opvågning.
 Automatisk sikker genstart ved hostnedbrud.
 
 - Implementering — In development
-- Test — Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. En værtstimer kan genoptage opstarten efter bekræftet ejerskifte. Quorum kan vælge en destination med aktuel parathedsmelding og håndhæve valget ved den godkendte konsolkommando. En værtstimer kan gennemføre på forhånd godkendt failover uden managementserveren. Kapacitetsreservation, notifikationer og fysisk BMC-validering afventer.
+- Test — Heartbeat, politik, udfald, parathed og kapacitet indgår i quorumets reservation af en HA-destination. Værtstimeren kan gennemføre en på forhånd godkendt overtagelse uden managementserveren. Bekræftede opstarter indlæses efter et udfald og vises i alarmer og historik. Fysisk BMC-fencing og overtagelse under belastning afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
@@ -919,6 +919,8 @@ Automatisk sikker genstart ved hostnedbrud.
 - Verifikationsbevis — TestNativeHAProtection bekræftede revisionskontrol, samtidige genforsøg, oplistning på tværs af sider og afslag under pågående fencing. CLI-prøven på buildbærbaren registrerede og deaktiverede beskyttelse gennem de lokale quorumcertifikater.
 - Verifikationsbevis — TestNativeHAOutages aflæste et faktisk leaseudløb og godkendte destinationsværter ved samme revision på tre etcd-medlemmer. En ny kildeopstart og et igangværende handoff blev udeladt. Uden quorum returnerede prøven ingen gyldig observation.
 - Verifikationsbevis — TestNativeHAFencingGate bestod på buildbærbaren med tre etcd 3.6.16-medlemmer. Én af to samtidige destinationer fik reservationen. Kildeopstart og ændret destinationsboot stoppede overdragelsen, og genforsøg bekræftede samme afsluttede ejerskifte.
+- Verifikationsbevis — TestNativeHAEventJournal og TestNativeHAFencingGate bekræftede journal og opstart i samme quorumrevision, bevarelse af 35 hændelser over flere sider og en særskilt journal pr. destination.
+- Verifikationsbevis — TestInventoryHAFailoverEvents og TestNotificationLifecycle bekræftede PostgreSQL 17-import, originalt tidsstempel, én alarm og én levering ved genforsøg, organisationsisolering og historik ved kvittering.
 
 **Acceptkriterier**
 

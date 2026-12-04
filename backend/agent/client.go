@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"virtualization-platform/cluster-engine"
 )
 
 var ErrConfiguration = errors.New("invalid agent address, token or TLS certificate")
@@ -75,11 +77,22 @@ func NewClient(endpoint, token, certificate string, identity *tls.Certificate) (
 }
 
 func (c *Client) Inventory(ctx context.Context) (Snapshot, error) {
+	return c.InventorySince(ctx, cluster.HAEventCursor{})
+}
+
+func (c *Client) InventorySince(ctx context.Context, cursor cluster.HAEventCursor) (Snapshot, error) {
+	if !cursor.Valid() {
+		return Snapshot{}, ErrProtocol
+	}
 	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint+"/v1/inventory", nil)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	if cursor != (cluster.HAEventCursor{}) {
+		request.URL.RawQuery = url.Values{"haCluster": {cursor.ClusterID}, "haQuorum": {cursor.QuorumID},
+			"haAfter": {strconv.FormatInt(cursor.Revision, 10)}}.Encode()
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Authorization", "Bearer "+c.token)
@@ -98,6 +111,9 @@ func (c *Client) Inventory(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("decode host inventory: %w", err)
 	}
 	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		return Snapshot{}, ErrProtocol
+	}
+	if snapshot.HAFailovers != nil && !snapshot.HAFailovers.Valid(snapshot.AgentID, cursor) {
 		return Snapshot{}, ErrProtocol
 	}
 	return snapshot, snapshot.Validate()

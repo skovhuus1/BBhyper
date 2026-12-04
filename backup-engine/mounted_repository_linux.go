@@ -117,7 +117,19 @@ func loadMountedProfile(root *os.Root, id string, kind mountedRepositoryKind) (m
 var mountInfoEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 func (p mountedRepositoryProfile) checkMount(mountID uint64, allowReadOnly bool) error {
-	table, err := os.Open("/proc/self/mountinfo")
+	return p.checkMountTable("/proc/self/mountinfo", mountID, allowReadOnly)
+}
+
+func (p mountedRepositoryProfile) checkCatalogMount() error {
+	if p.ManagedMount {
+		// The agent can have a private view of the host mount tree.
+		return p.checkMountTable("/proc/1/mountinfo", 0, false)
+	}
+	return p.checkMount(0, false)
+}
+
+func (p mountedRepositoryProfile) checkMountTable(path string, mountID uint64, allowReadOnly bool) error {
+	table, err := os.Open(path)
 	if err != nil {
 		return err
 	}

@@ -116,8 +116,9 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 	assertMount := func() {
 		t.Helper()
 		profile := nfsMountProfile(input, mount)
+		profile.ManagedMount = true
 		for {
-			if profile.checkMount(0, false) == nil {
+			if profile.checkCatalogMount() == nil {
 				return
 			}
 			select {

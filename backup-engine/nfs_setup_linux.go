@@ -59,7 +59,7 @@ func RegisterNFSRepository(ctx context.Context, input NFSRegistrationRequest) (N
 	// The profile is authoritative. A failed mount attempt is retried by the agent.
 	activation, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if profile.checkMount(0, false) != nil {
+	if profile.checkCatalogMount() != nil {
 		_ = startNFSMount(activation, profile, true)
 	}
 	return result, nil
@@ -82,14 +82,17 @@ func checkNFSExport(ctx context.Context, input NFSConnectionRequest, probe func(
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
 		defer cancel()
-		_ = exec.CommandContext(cleanup, "/usr/bin/systemd-mount", "--quiet", "--umount", "--", mountPath).Run()
+		_ = exec.CommandContext(cleanup, "/usr/bin/umount", "--", mountPath).Run()
 		if err := os.Remove(mountPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			check.ProbeCleaned = false
 			failure = errors.Join(failure, ErrMountPublication, err)
 		}
 	}()
-	if err := startNFSMount(ctx, profile, true); err != nil {
-		return check, err
+	// This probe runs in the agent's own mount namespace, which may not see
+	// subsequent mounts made by the system manager.
+	options := nfsMountOptions(profile)
+	if output, err := exec.CommandContext(ctx, "/usr/bin/mount", "-t", "nfs4", "-o", options, "--", profile.Source, profile.MountPath).CombinedOutput(); err != nil {
+		return check, fmt.Errorf("%w: mount: %w: %s", ErrNFSConnection, err, strings.TrimSpace(string(output)))
 	}
 	remote, err := openMountedRepositoryDirectory(ctx, profile, false)
 	if err != nil {
@@ -127,9 +130,12 @@ func (r *mountedRepository) checkSetupMarker() error {
 	}
 }
 
+func nfsMountOptions(profile mountedRepositoryProfile) string {
+	return "rw,nosuid,nodev,noexec,hard,retry=0,vers=" + profile.Version + ",sec=" + profile.Security
+}
+
 func startNFSMount(ctx context.Context, profile mountedRepositoryProfile, wait bool) error {
-	options := "rw,nosuid,nodev,noexec,hard,_netdev,nofail,retry=0,vers=" + profile.Version + ",sec=" + profile.Security
-	args := []string{"--quiet", "--collect", "--automount=no", "--type=nfs4", "--options=" + options,
+	args := []string{"--quiet", "--collect", "--automount=no", "--type=nfs4", "--options=" + nfsMountOptions(profile) + ",_netdev,nofail",
 		"--property=TimeoutSec=8s", "--property=DirectoryMode=0700"}
 	if !wait {
 		args = append(args, "--no-block")
@@ -155,7 +161,7 @@ func RefreshManagedNFSMounts(ctx context.Context) {
 				continue
 			}
 			profile, err := loadMountedProfile(registry.root, id, mountedNFS)
-			if err == nil && profile.ManagedMount && profile.checkMount(0, false) != nil {
+			if err == nil && profile.ManagedMount && profile.checkCatalogMount() != nil {
 				_ = startNFSMount(ctx, profile, false)
 			}
 		}

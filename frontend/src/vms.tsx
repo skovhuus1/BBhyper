@@ -803,6 +803,7 @@ type JobDetailsProps = {
   canManageSnapshots: boolean;
   canRestoreSnapshots: boolean;
   csrf?: string;
+  openHostUpdate?: (hostId: string) => void;
   onImportExport?: (hostID: string, exportID: string) => void;
 };
 
@@ -896,7 +897,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, onImportExport, onSelect }: JobDetailsProps & {
+function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
@@ -1378,6 +1379,11 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         <ol className="job-events">{detail.events.map((item, index) => <li key={index}>
           <strong>{stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
           {item.detail && <small>{errorText(new RequestError(0,item.detail),t)}</small>}
+          {detail.kind === "host.restart" && item.status === "failed" && item.detail === "host_restart_update_pending" &&
+            index === detail.events.length - 1 && openHostUpdate &&
+            <button type="button" className="secondary" onClick={() => openHostUpdate(detail.hostId)}>
+              {t("Åbn opdateringen", "Open the update")}
+            </button>}
         </li>)}</ol>
     </>}
   </aside>;

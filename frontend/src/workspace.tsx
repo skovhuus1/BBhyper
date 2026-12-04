@@ -160,6 +160,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [query, setQuery] = useState("");
   const [selectedID, setSelectedID] = useState("");
   const [consoleHost, setConsoleHost] = useState<Pick<Host, "id" | "name">>();
+  const [updateFocus, setUpdateFocus] = useState<{ hostId: string }>();
   const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView; power?: PowerRequest }>();
   const [resourceMenu, setResourceMenu] = useState<{ kind: "vm" | "host"; id: string; x: number; y: number; trigger: HTMLElement }>();
   const [showForm, setShowForm] = useState(false);
@@ -294,6 +295,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function navigate(next: View, nextScope: Scope = all) {
     clearJobNavigation();
+    setUpdateFocus(undefined);
     if (next === "storage") refreshInventory();
     setView(next);
     setScope(nextScope);
@@ -305,6 +307,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setShowForm(false);
     setShowVM(false);
     setShowContainer(false);
+  }
+
+  function openHostUpdate(hostId: string) {
+    navigate("updates");
+    setUpdateFocus({ hostId });
   }
 
   function connect() {
@@ -720,7 +727,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
-            clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} onConsole={openHostConsole} openJob={canReadJobs ? showJob : undefined} t={t} language={language} /> :
+            clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} onConsole={openHostConsole}
+            openJob={canReadJobs ? showJob : undefined} openUpdate={canManageUpdates ? openHostUpdate : undefined} t={t} language={language} /> :
           view === "quorum" && canRead ? <Suspense fallback={<p className="empty" role="status">{t("Henter klynger…", "Loading clusters…")}</p>}>
             <Quorum hosts={hosts} loaded={data !== null} language={language} t={t}
               csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
@@ -757,12 +765,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               }} openJob={showJob} />
           </Suspense> :
           view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
-            <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} />
+            <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} focus={updateFocus} />
           </Suspense> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
         </Activity>}
         {showingJobs && canReadJobs && <Jobs hosts={inventory.hosts} resources={inventory.resources} id={jobID} language={language} t={t}
             onSelect={showJob} onBack={closeJob} backButton={jobBack}
+            openHostUpdate={canManageUpdates ? openHostUpdate : undefined}
             backLabel={view === "jobs" ? t("Tilbage til opgaver", "Back to jobs") :
               view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
@@ -1154,12 +1163,13 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   </aside>;
 }
 
-function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, t, language }: {
+function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
   hosts: Host[]; loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
   canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
   onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
   onConsole?: (host: Host) => void;
   openJob?: (id: string) => void;
+  openUpdate?: (hostId: string) => void;
 }) {
   const [showPreflight, setShowPreflight] = useState(!canRead);
   async function addHost(event: FormEvent<HTMLFormElement>) {
@@ -1214,7 +1224,7 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
             {onConsole && host.capabilities.hostConsole && <button className="secondary" type="button"
               aria-label={t("Åbn konsol på ", "Open console on ") + host.name} onClick={() => onConsole(host)}>{t("Konsol", "Console")}</button>}
             {canManage && <button className="secondary" disabled={Boolean(busy)} onClick={() => change("/hosts/" + host.id + "/refresh")}>{busy.endsWith(host.id + "/refresh") ? t("Opdaterer…", "Refreshing…") : t("Opdatér", "Refresh")}</button>}
-            {canManage && <HostRestartAction host={host} csrf={csrf} t={t} openJob={openJob} />}
+            {canManage && <HostRestartAction host={host} csrf={csrf} t={t} openJob={openJob} openUpdate={openUpdate} />}
             <button type="button" className="vm-menu-trigger" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + host.name}
               onClick={event => onHostMenu(event, host, true)}>···</button>
           </div></td>

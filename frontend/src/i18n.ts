@@ -382,6 +382,17 @@ export function errorText(error: unknown, t: Translate) {
     case "snapshot_vm_busy": return t("VM’en har allerede en aktiv opgave.", "The VM already has an active job.");
     case "snapshot_unconfirmed": return t("Værten har ikke bekræftet resultatet. Genoptag samme kørsel.", "The host has not confirmed the result. Resume the same run.");
     case "snapshot_failed": return t("Snapshotkørslen mislykkedes på værten.", "The snapshot run failed on the host.");
+    case "invalid_snapshot_restore": return t("Kontrollér snapshotgenerationen, kildens revision og navnet på den nye VM.", "Check the snapshot generation, source revision and new VM name.");
+    case "snapshot_restore_not_found": return t("Snapshotgenerationen eller gendannelsesopgaven blev ikke fundet.", "The snapshot generation or restore job was not found.");
+    case "snapshot_restore_permission": return t("Den nødvendige gendannelsesrettighed mangler.", "The required restore permission is missing.");
+    case "snapshot_restore_conflict": return t("Destinationen eller opgavens tilstand er ændret. Opdatér visningen.", "The destination or job state has changed. Refresh the view.");
+    case "snapshot_restore_source_running": return t("Stop kilde-VM’en før gendannelse.", "Stop the source VM before restoring.");
+    case "snapshot_restore_source_changed": return t("Kilde-VM’en er ændret. Indlæs dens aktuelle indstillinger igen.", "The source VM has changed. Reload its current settings.");
+    case "snapshot_restore_source_missing": return t("Kilde-VM’en blev ikke fundet på værten.", "The source VM was not found on the host.");
+    case "snapshot_restore_generation_unavailable": return t("Den valgte generation findes ikke længere på kildedisken.", "The selected generation is no longer available on the source disk.");
+    case "snapshot_restore_unavailable": return t("Værten eller kilde-VM’en understøtter ikke denne gendannelse.", "The host or source VM does not support this restore.");
+    case "snapshot_restore_unconfirmed": return t("Værten har ikke bekræftet gendannelsen. Genoptag samme opgave.", "The host has not confirmed the restore. Resume the same job.");
+    case "snapshot_restore_failed": return t("Gendannelsen mislykkedes på værten.", "The restore failed on the host.");
     case "backup_plan_permission": return t("De nødvendige backuprettigheder mangler.", "The required backup permissions are missing.");
     case "backup_plan_vm_active": return t("VM’en var aktiv ved den planlagte kørsel.", "The VM was active at the scheduled time.");
     case "backup_plan_step_failed": return t("Et trin i backupforløbet kunne ikke gennemføres.", "A step in the backup sequence could not finish.");

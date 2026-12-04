@@ -479,6 +479,12 @@ BBHyper bruger kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser og gæsteag
 
 En registreret managementserver kan kalde værtsagentens interne `PUT /v1/filesystem-snapshot-restores/{vmId}` via mTLS. Anmodningen skal indeholde `sourceVmId`, `sourceRevision`, `generationId`, `vmId` og `name`. Værdien af `vmId` skal være den samme i URL og anmodning. Agenten kører opgaven i systemd og kan sende resultatet efter en ny forbindelse. Gentag anmodningen med samme destination og parametre for at hente den kvitterede tilstand.
 
+### Følg snapshotgendannelse i management
+
+Managements `POST /api/v1/hosts/{vært}/snapshot-generations/{generation}/restores` kræver en bekræftet snapshotkørsel på den valgte vært. Brug snapshotkørslens opgave-id som `generation`, og send `id` for den nye VM, kildens aktuelle `sourceRevision` og destinationens `name`. Management kontrollerer den registrerede kilde-VM og dens aktuelle konfiguration, før opgaven køsættes. Værten kontrollerer, at generationen stadig findes på disken.
+
+Bestilling og genoptagelse kræver `backups.restore`. Når opgaven er accepteret til kørsel, kan management følge samme anmodning, hvis forbindelsen til værten afbrydes. Gentag den oprindelige bestilling med samme `id` og parametre for at hente opgaven, eller brug `GET` på samme sti til at hente generationens gendannelseshistorik med `backups.read`. Med `tasks.read` kan du også se kildens og destinationens identitet i **Opgaver**. Ved uafklaret status genoptager **Genoptag gendannelse** opgaven med samme id. Det tilsvarende API-kald er `POST /api/v1/jobs/{opgave}/filesystem-snapshot-restore/resume`.
+
 Når VM-disken ejes af en isoleret systembruger, bruger gendannelsen en midlertidig kopi på destinationens filsystem. På et filsystem uden reflink kan kopien kræve op til den allokerede plads på kildedisken ud over pladsen til den gendannede disk.
 
 Ved gentagelse af samme anmodning returnerer BBHyper den eksisterende opgave. Værtsagenten gemmer en kvittering på disk, før den ændrer en VM. Hvis en afbrydelse skjuler udfaldet, kontrollerer agenten tilstanden ved næste forsøg. En hård genstart, som QMP ikke har bekræftet, bliver markeret til manuel kontrol i **Opgaver**.

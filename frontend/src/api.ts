@@ -855,6 +855,13 @@ export interface FilesystemSnapshotJob extends JobBase {
   result?: { operationId: string; snapshot: string };
 }
 
+export interface FilesystemSnapshotRestoreJob extends JobBase {
+  kind: "vm.filesystem.restore";
+  phase?: "filesystem_restore_on_host";
+  request: { sourceVmId: string; sourceRevision: string; generationId: string; vmId: string; name: string };
+  result?: { vmId: string; virtualBytes: number };
+}
+
 export interface BackupRestoreJob extends JobBase {
   kind: "backup.restore";
   phase?: "backup_restore_on_host";
@@ -951,7 +958,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupCreationJob | FilesystemSnapshotJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

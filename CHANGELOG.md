@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Management kan bestille snapshotgendannelse fra en bekræftet generation gennem API’et. **Opgaver** viser destinationen og kan genoptage en uafklaret gendannelse med samme VM-id.
 - Værtsagenten kan køre snapshotgendannelse som en vedvarende systemd-opgave over mTLS. Den binder anmodningen til generationen og den nye VM og gemmer resultatet til genforsøg.
 - Værtens CLI kan oprette en selvstændig VM direkte fra en bekræftet QCOW2-snapshotgeneration. Samme destinations-id genoptager gendannelsen ved et processtop.
 - Under **Backup og gendannelse → Snapshotplaner** kan backupadministratorer vælge en VM, angive tidsplan og opbevaring, pausere planen og genoptage en uafklaret kørsel. Panelet viser næste kørsel og seneste bekræftede snapshot.

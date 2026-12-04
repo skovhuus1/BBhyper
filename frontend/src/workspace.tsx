@@ -763,7 +763,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}
-            canManageSnapshots={user.permissions.includes("backups.create")} csrf={csrf}
+            canManageSnapshots={user.permissions.includes("backups.create")} canRestoreSnapshots={user.permissions.includes("backups.restore")} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);
               setShowVM({hostID, exportID});

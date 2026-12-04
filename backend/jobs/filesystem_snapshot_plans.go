@@ -82,7 +82,7 @@ func (s *Service) SaveFilesystemSnapshotPlan(ctx context.Context, actor auth.Use
 		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
 			return err
 		}
-		allowed, err := filesystemSnapshotAuthorized(ctx, tx, actor.OrganizationID, actor.ID)
+		allowed, err := filesystemSnapshotAuthorized(ctx, tx, actor.OrganizationID, actor.ID, CreateBackupPermission)
 		if err != nil {
 			return err
 		}
@@ -145,12 +145,12 @@ func (s *Service) SaveFilesystemSnapshotPlan(ctx context.Context, actor auth.Use
 
 func filesystemSnapshotAuthorized(ctx context.Context, db interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
-}, org, user string) (bool, error) {
+}, org, user, permission string) (bool, error) {
 	var allowed bool
 	err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u
 		JOIN role_assignments ra ON ra.user_id=u.id AND ra.scope_kind='organization' AND ra.scope_id=u.organization_id
 		JOIN role_permissions rp ON rp.role_id=ra.role_id
 		WHERE u.id=$2 AND u.organization_id=$1 AND u.disabled_at IS NULL AND rp.permission_id=$3)`,
-		org, user, CreateBackupPermission).Scan(&allowed)
+		org, user, permission).Scan(&allowed)
 	return allowed, err
 }

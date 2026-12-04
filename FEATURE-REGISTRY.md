@@ -1086,7 +1086,7 @@ Reverse replication og kontrolleret tilbageflytning.
 Automatiske snapshots med retention.
 
 - Implementering — In development
-- Test — Webpanelet kan oprette, ændre og pausere snapshotplaner med automatiske UTC-intervaller og følge den seneste kørsel. Værten kan bevare planens seneste generationer, og værtsagenten kan gendanne en valgt lokal QCOW2-generation som en selvstændig VM gennem mTLS. Managements opgavekø og gendannelse gennem webpanelet afventer.
+- Test — Webpanelet kan oprette, ændre og pausere snapshotplaner med automatiske UTC-intervaller. Managements API kan bestille gendannelse af en bekræftet QCOW2-generation som en selvstændig VM. Opgaver viser og kan genoptage gendannelsen. Valg af generation og bestilling fra snapshotplanen i webpanelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
@@ -1106,6 +1106,8 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — Den disponible dev.113-installation på buildbærbaren gendannede en bevaret generation direkte som en selvstændig VM. Den afviste en kørende kilde, en forældet revision, en udløbet generation og genbrug af destinations-id’et med en anden generation. Den nye disk indeholdt generationens ext4-data, kildediskens SHA-256 var uændret, og genforsøg genoprettede VM-definitionen fra den allerede publicerede disk.
 - Verifikationsbevis — TestFilesystemSnapshotRestoreBindsDestinationAndGeneration afprøvede køstatus, en gyldig kvittering og afvisning af forkert vært, forkert destinations-id, en kvittering for en anden generation og manglende klientcertifikat.
 - Verifikationsbevis — Den disponible dev.113-installation med nye binærer klargjorde systemd-enheden ved agentopstart. Den gendannede generationen over mTLS, afviste ændrede parametre og genoprettede VM-definition og samme kvittering efter agentgenstart og tab af resultatfilen. Diskprøven bekræftede den tidligere ext4-markør samt uændrede checksums på kilden og den første gendannede disk.
+- Verifikationsbevis — PostgreSQL-prøven på buildbærbaren afviste en bruger med tilbagekaldt tilladelse før afsendelse, fastholdt reservationen af kilde-VM’en ved et uafklaret svar og genoptog samme generation og VM-id. Managements HTTP-prøve afviste en kørende kilde, gammel revision, manglende CSRF-token og en anden organisation. Den fulgte samme gendannelse over mTLS til en testagent efter et afbrudt svar.
+- Verifikationsbevis — Chrome mod produktionsbuild og simuleret API viste generation, destination og gendannelsesstatus. Prøven genoptog opgaven med samme id og viste afsluttet status. Engelsk mobilvisning skjulte genoptagelsen for læseren.
 
 **Acceptkriterier**
 

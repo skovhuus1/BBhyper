@@ -89,8 +89,50 @@ func TestHostRestartQueue(t *testing.T) {
 	if waiting.Status != "queued" || waiting.Phase != hostRestartWaiting {
 		t.Fatalf("a queued reboot was treated as completed: %+v", waiting)
 	}
-	confirmed.State, confirmed.NewBootID = "completed", compute.NewID()
-	must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return ReconcileObservedHostRestart(ctx, tx, host, confirmed) }))
+	// Management can go down during a retry, leaving a lease in PostgreSQL
+	// even though the next Linux boot already observed the accepted restart.
+	_, err = db.Exec(ctx, "UPDATE jobs SET available_at=now() WHERE id=$1", command.OperationID)
+	must(err)
+	job, lease, err = service.claim(ctx, RestartHost)
+	must(err)
+	if job.ID != command.OperationID || job.Status != "running" || lease == "" {
+		t.Fatalf("expected the restarted operation to have an active worker lease: %+v", job)
+	}
+	completed := confirmed
+	completed.State, completed.NewBootID = "completed", compute.NewID()
+	observe := func(hostID string, receipt update.HostRestartReceipt) {
+		t.Helper()
+		must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return ReconcileObservedHostRestart(ctx, tx, hostID, receipt) }))
+	}
+	observe(compute.NewID(), completed)
+	mismatched := completed
+	mismatched.BootID = compute.NewID()
+	observe(host, mismatched)
+	var status string
+	var stillLeased bool
+	must(db.QueryRow(ctx, "SELECT status, lease_token=$2 AND lease_until>now() FROM jobs WHERE id=$1", job.ID, lease).
+		Scan(&status, &stillLeased))
+	if status != "running" || !stillLeased {
+		t.Fatalf("an unrelated receipt changed the running operation: %s, leased=%t", status, stillLeased)
+	}
+	observe(host, completed)
+	// The old worker returns its earlier scheduled status after inventory
+	// persisted the final receipt. It must not move the job back to queued.
+	must(service.execute(ctx, job, lease))
+	var newBoot string
+	var leaseCleared bool
+	must(db.QueryRow(ctx, `SELECT status, COALESCE(result->>'newBootId',''),
+		lease_token IS NULL AND lease_until IS NULL AND finished_at IS NOT NULL FROM jobs WHERE id=$1`, job.ID).
+		Scan(&status, &newBoot, &leaseCleared))
+	if status != "completed" || newBoot != completed.NewBootID || !leaseCleared {
+		t.Fatalf("inventory did not settle the leased restart: status %s, boot %s, lease cleared %t", status, newBoot, leaseCleared)
+	}
+	observe(host, completed)
+	var completions int
+	must(db.QueryRow(ctx, "SELECT count(*) FROM job_events WHERE job_id=$1 AND status='completed'", job.ID).Scan(&completions))
+	if completions != 1 {
+		t.Fatalf("got %d completion events for one restart", completions)
+	}
 	_, err = db.Exec(ctx, "UPDATE host_connections SET status='unreachable',capabilities='{}' WHERE id=$1", host)
 	must(err)
 	replay, err := service.SubmitHostRestart(ctx, owner, host, command)

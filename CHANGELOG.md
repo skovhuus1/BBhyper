@@ -14,6 +14,7 @@
 - Godkendte destinationsværter kan afgive tidsbegrænsede parathedsmeldinger. Quorum kan vælge den første validerede destination efter rækkefølgen i HA-politikken og håndhæve valget ved fencing.
 
 - Værter kan gennemføre på forhånd godkendt HA-failover uden managementserveren. Quorum reserverer en valideret destination, Redfish bekræfter isoleringen, og værten starter VM’en med det bekræftede skriveejerskab.
+- **Opgaver** bekræfter en værtsgenstart, når værten sender sin autentificerede slutkvittering, også hvis opgavekøen stadig har en aktiv lease fra før genstarten.
 
 ## 0.1.0-dev.113
 

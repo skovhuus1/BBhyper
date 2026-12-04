@@ -33,7 +33,9 @@ func TestNativeQEMUCPUTopology(t *testing.T) {
 			}
 			vm := Definition{Version: Version, ID: NewID(), Name: "CPU topology fixture", VCPUs: uint(topology.Count()),
 				CPUTopology: topology, MemoryMiB: 384, DiskGiB: 1, GuestAgentEnabled: true}
-			args, err := qemuArguments(vm, disk, socket, iso, "tcg")
+			// This fixture verifies the exposed topology with a serial TCG scheduler.
+			// Debian's multi-threaded TCG has intermittently aborted during guest boot.
+			args, err := qemuArguments(vm, disk, socket, iso, "tcg,thread=single")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,0 +1,19 @@
+[Unit]
+Description=Recover BBHyper VMs with automatic HA approval
+After=network-online.target bbh-ha-heartbeat.service
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=/etc/bbhyper/ownership/quorum.json
+ConditionPathExists=/etc/bbhyper-agent/agent-id
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbhyper-compute cluster-ha run-failover
+TimeoutStartSec=infinity
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ReadWritePaths=/etc/bbhyper/vms
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

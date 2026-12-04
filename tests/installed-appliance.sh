@@ -70,6 +70,9 @@ test "$(systemctl is-enabled bbh-quorum.service || true)" = disabled
 test "$(systemctl is-enabled bbh-ha-activation.timer || true)" = disabled
 test -f /etc/systemd/system/bbh-ha-activation.service
 ! systemctl is-active --quiet bbh-ha-activation.timer
+test "$(systemctl is-enabled bbh-ha-failover.timer || true)" = disabled
+test -f /etc/systemd/system/bbh-ha-failover.service
+! systemctl is-active --quiet bbh-ha-failover.timer
 if systemctl is-active --quiet etcd.service || systemctl is-active --quiet bbh-quorum.service; then
     echo 'An unconfigured appliance started an etcd service.' >&2
     exit 1
@@ -89,7 +92,26 @@ if [[ -f $restart_probe/operation ]]; then
         fi
         sleep 1
     done
-    grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-job"
+    if ! grep -Fq '"status":"completed"' "$temp/restarted-job" ||
+        ! grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-job"; then
+        printf 'Management did not confirm restart %s on Linux boot %s.\n' "$operation" "$boot" >&2
+        python3 - "$temp/restarted-job" /var/lib/bbhyper/update-transactions/.host-restart.json <<'PY'
+import json
+import sys
+
+for path, fields in zip(sys.argv[1:], (
+    ("status", "phase", "errorCode"),
+    ("operationId", "bootId", "state", "code"),
+)):
+    try:
+        with open(path) as source:
+            data = json.load(source)
+        print(f"{path}: {json.dumps({key: data.get(key) for key in fields})}", file=sys.stderr)
+    except (OSError, ValueError, AttributeError) as error:
+        print(f"{path}: {error}", file=sys.stderr)
+PY
+        exit 1
+    fi
     test ! -e /run/bbh-update-reboot
     csrf=$(request -b "$restart_probe/session" "$origin/api/v1/session" |
         sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check BBHyper automatic HA policies for outages
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnActiveSec=2s
+OnUnitInactiveSec=6s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

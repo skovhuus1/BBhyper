@@ -35,6 +35,7 @@ type HAFailoverRecovery struct {
 	ApprovalID       string
 	HandoffID        string
 	RequirePlacement bool
+	automatic        bool
 }
 
 func (r HAFailoverRecovery) Valid() bool {
@@ -82,5 +83,6 @@ func HAPlanForDefinition(vm Definition, destinations []string) (cluster.HAPlan, 
 		return cluster.HAPlan{}, err
 	}
 	return cluster.HAPlan{Source: vm.Ownership, DefinitionRevision: vm.Revision(), Volume: vm.ZFSVolume,
-		DiskBytes: vm.SystemDiskBytes(), Destinations: destinations}, nil
+		DiskBytes: vm.SystemDiskBytes(), Destinations: destinations,
+		Resources: cluster.HAResources{VCPUs: uint64(vm.VCPUs), MemoryMiB: vm.MemoryMiB}}, nil
 }

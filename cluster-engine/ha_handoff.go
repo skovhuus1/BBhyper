@@ -50,9 +50,17 @@ func (s *OwnershipStore) confirmHAStart(ctx context.Context, move Handoff) error
 // A reserved HA handoff can resume on the same host's current boot while the
 // source still owns the VM. The new boot must independently confirm fencing.
 func (move Handoff) matchesPending(pending Handoff) bool {
-	return move == pending || (move.HAApproval != "" && pending.HAApproval == move.HAApproval &&
-		pending.ID == move.ID && pending.Previous == move.Previous && pending.HAPlacement == move.HAPlacement &&
-		pending.Destination.NodeID == move.Destination.NodeID)
+	return move == pending || (move.sameHAOperation(pending) && pending.Destination.NodeID == move.Destination.NodeID)
+}
+
+func (move Handoff) sameHAOperation(pending Handoff) bool {
+	return move.HAApproval != "" && pending.HAApproval == move.HAApproval &&
+		pending.ID == move.ID && pending.Previous == move.Previous &&
+		pending.HAPlacement == move.HAPlacement && pending.HAAutomatic == move.HAAutomatic
+}
+
+func (move Handoff) replacesAutomaticDestination(pending Handoff) bool {
+	return move.HAAutomatic && move.sameHAOperation(pending) && move.Destination.NodeID != pending.Destination.NodeID
 }
 
 // A read-only outage report is informational. The transaction that starts or
@@ -68,7 +76,8 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 	if current.completed(move) {
 		return nil
 	}
-	if current.Claim != move.Previous || (current.Pending != nil && !move.matchesPending(*current.Pending)) ||
+	replacement := current.Pending != nil && move.replacesAutomaticDestination(*current.Pending)
+	if current.Claim != move.Previous || (current.Pending != nil && !move.matchesPending(*current.Pending) && !replacement) ||
 		(current.Fenced != nil && current.Fenced.Handoff.ID == move.ID) {
 		return ErrOwnershipConflict
 	}
@@ -79,8 +88,8 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 	if err != nil {
 		return err
 	}
-	if move.HAPlacement && current.Pending == nil {
-		placement, placementChecks, err := s.chooseHAPlacement(ctx, move.Previous.VM)
+	if move.HAPlacement && (current.Pending == nil || replacement) {
+		placement, placementChecks, err := s.chooseHAPlacement(ctx, move.Previous.VM, move.HAAutomatic)
 		if err != nil {
 			return err
 		}
@@ -120,7 +129,7 @@ func (s *OwnershipStore) haHandoffConditions(ctx context.Context, move Handoff) 
 		return nil, err
 	}
 	if policy.OperationID != move.HAApproval || policy.Plan == nil || policy.Plan.Source != move.Previous ||
-		!slices.Contains(policy.Plan.Destinations, move.Destination.NodeID) {
+		(move.HAAutomatic && !policy.Plan.Automatic) || !slices.Contains(policy.Plan.Destinations, move.Destination.NodeID) {
 		return nil, ErrHAProtectionConflict
 	}
 	destination := hostPresenceKey(vm.ClusterID, move.Destination.NodeID)

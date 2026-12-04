@@ -909,7 +909,7 @@ Konsolidering, standby og automatisk opvågning.
 Automatisk sikker genstart ved hostnedbrud.
 
 - Implementering — In development
-- Test — Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. En værtstimer kan genoptage opstarten efter bekræftet ejerskifte. Quorum kan vælge en destination med aktuel parathedsmelding og håndhæve valget ved den godkendte konsolkommando. Uovervåget aktivering af hele failover-forløbet, kapacitetsreservation og fysisk BMC-validering afventer.
+- Test — Registrering af heartbeat og politik, quorumaflæsning af udfald og en konsolkommando til godkendt HA-overtagelse er implementeret. En værtstimer kan genoptage opstarten efter bekræftet ejerskifte. Quorum kan vælge en destination med aktuel parathedsmelding og håndhæve valget ved den godkendte konsolkommando. En værtstimer kan gennemføre på forhånd godkendt failover uden managementserveren. Kapacitetsreservation, notifikationer og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
@@ -928,8 +928,8 @@ Automatisk sikker genstart ved hostnedbrud.
 
 N+1- og N+2-kapacitetsreservation.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Quorum kontrollerer N+1/N+2 for godkendte HA-VM’er mod konfigurerede værtsbudgetter og afviser godkendelser, der bruger den krævede reserve. Reservation ved faktisk VM-opstart og overtagelse samt fysisk validering af reserven afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Valideret ressourcekapacitet og klynge med redundans til det valgte N-niveau
 - Rolle — Datacenter Administrator

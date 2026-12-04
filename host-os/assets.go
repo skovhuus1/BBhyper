@@ -27,3 +27,9 @@ var HAActivationService []byte
 
 //go:embed rootfs/etc/systemd/system/bbh-ha-activation.timer
 var HAActivationTimer []byte
+
+//go:embed rootfs/etc/systemd/system/bbh-ha-failover.service
+var HAFailoverService []byte
+
+//go:embed rootfs/etc/systemd/system/bbh-ha-failover.timer
+var HAFailoverTimer []byte

@@ -42,6 +42,14 @@ func ReportHostHAReadiness(ctx context.Context, report HAReadiness) error {
 }
 
 func ReadHostHAPlacement(ctx context.Context, vm VM) (HAPlacement, error) {
+	return readHostHAPlacement(ctx, vm, false)
+}
+
+func ReadHostAutomaticHAPlacement(ctx context.Context, vm VM) (HAPlacement, error) {
+	return readHostHAPlacement(ctx, vm, true)
+}
+
+func readHostHAPlacement(ctx context.Context, vm VM, automatic bool) (HAPlacement, error) {
 	if !vm.valid() {
 		return HAPlacement{}, ErrHAProtectionInvalid
 	}
@@ -50,6 +58,6 @@ func ReadHostHAPlacement(ctx context.Context, vm VM) (HAPlacement, error) {
 		return HAPlacement{}, err
 	}
 	defer client.Close()
-	result, _, err := store.chooseHAPlacement(ctx, vm)
+	result, _, err := store.chooseHAPlacement(ctx, vm, automatic)
 	return result, err
 }

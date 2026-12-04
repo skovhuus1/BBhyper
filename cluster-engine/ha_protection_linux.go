@@ -10,19 +10,30 @@ import (
 )
 
 func ChangeHostHAProtection(ctx context.Context, nodeID string, request HAProtectionChange) (HAProtection, error) {
-	if os.Geteuid() != 0 || !uuidPattern.MatchString(nodeID) || !request.Valid() {
+	if !request.Valid() {
 		return HAProtection{}, ErrHAProtectionInvalid
 	}
-	config, err := hostQuorumManagement(hostQuorumObserverDir, hostQuorumAdminDir, nodeID, request.VM.ClusterID)
-	if err != nil {
-		return HAProtection{}, err
-	}
-	client, err := openAuthorizedQuorum(ctx, config, true)
+	store, client, err := openHAAdministrator(ctx, nodeID, request.VM.ClusterID)
 	if err != nil {
 		return HAProtection{}, err
 	}
 	defer client.Close()
-	return newOwnershipStore(client.KV, config.ClusterID).changeHAProtection(ctx, request)
+	return store.changeHAProtection(ctx, request)
+}
+
+func openHAAdministrator(ctx context.Context, nodeID, clusterID string) (*OwnershipStore, *clientv3.Client, error) {
+	if os.Geteuid() != 0 || !uuidPattern.MatchString(nodeID) || !uuidPattern.MatchString(clusterID) {
+		return nil, nil, ErrHAProtectionInvalid
+	}
+	config, err := hostQuorumManagement(hostQuorumObserverDir, hostQuorumAdminDir, nodeID, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := openAuthorizedQuorum(ctx, config, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	return newOwnershipStore(client.KV, config.ClusterID), client, nil
 }
 
 func ReadHostHAProtection(ctx context.Context, vm VM) (HAProtection, error) {

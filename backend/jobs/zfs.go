@@ -148,7 +148,8 @@ func (s *Service) resumeRecoverableHostJob(ctx context.Context, actor auth.User,
 			return notAwaiting
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,
-			phase=COALESCE(NULLIF($2,''),phase),available_at=now() WHERE id=$1`, id, resumePhase); err != nil {
+			started_at=CASE WHEN kind=$3 THEN NULL ELSE started_at END,
+			phase=COALESCE(NULLIF($2,''),phase),available_at=now() WHERE id=$1`, id, resumePhase, FilesystemSnapshot); err != nil {
 			return err
 		}
 		if err := event(ctx, tx, id, "queued", ""); err != nil {

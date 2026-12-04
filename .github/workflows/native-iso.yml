@@ -99,10 +99,14 @@ jobs:
           sudo env BBHYPER_TEST_DISK_LIMITS=1 bash tests/build-console-guest.sh .bbhyper-build/disk-io-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_DISK_IO_ISO="$PWD/.bbhyper-build/disk-io-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(DiskLimits|ThinSystemDisk)$'
       - name: Installér offline på en tom testdisk
-        run: >-
-          sudo bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
-          .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test
-          .bbhyper-build/console-guest-debian.iso
+        run: |
+          minio="$PWD/.bbhyper-build/minio-s3-fixture"
+          curl --fail --location --silent --show-error --retry 3 --output "$minio" \
+            https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
+          printf '%s  %s\n' 7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f "$minio" | sha256sum --check
+          sudo env BBHYPER_TEST_INSTALLED_S3_MINIO="$minio" bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso \
+            .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
+            .bbhyper-build/console-guest-debian.iso
       - name: Start RAID 1 fra hvert systemmedlem
         run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both
       - id: image

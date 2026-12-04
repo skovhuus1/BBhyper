@@ -237,6 +237,10 @@ func decodeOwnership(vm VM, records []*mvccpb.KeyValue) (Ownership, int64, error
 }
 
 func (s *OwnershipStore) write(ctx context.Context, entry Ownership, revision int64, conditions ...clientv3.Cmp) (bool, error) {
+	return s.writeOwnership(ctx, entry, revision, nil, conditions...)
+}
+
+func (s *OwnershipStore) writeOwnership(ctx context.Context, entry Ownership, revision int64, effects []clientv3.Op, conditions ...clientv3.Cmp) (bool, error) {
 	body, err := json.Marshal(entry)
 	if err != nil {
 		return false, err
@@ -245,7 +249,8 @@ func (s *OwnershipStore) write(ctx context.Context, entry Ownership, revision in
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	conditions = append(conditions, clientv3.Compare(clientv3.ModRevision(key), "=", revision))
-	result, err := s.kv.Txn(ctx).If(conditions...).Then(clientv3.OpPut(key, string(body))).Commit()
+	changes := append([]clientv3.Op{clientv3.OpPut(key, string(body))}, effects...)
+	result, err := s.kv.Txn(ctx).If(conditions...).Then(changes...).Commit()
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}

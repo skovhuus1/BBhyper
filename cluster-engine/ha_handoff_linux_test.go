@@ -244,6 +244,21 @@ func TestNativeHAFencingGate(t *testing.T) {
 	if !confirmed.HAStartConfirmed || firstRevision != repeatRevision {
 		t.Fatalf("activation confirmation was lost or replayed: %+v, %d -> %d", confirmed, firstRevision, repeatRevision)
 	}
+	page, err := store.readHAEventPage(ctx, vm.ClusterID, restarted.Destination.NodeID, HAEventCursor{})
+	check(err)
+	if len(page.Entries) != 1 || page.Entries[0].Event.Handoff != restarted || page.Entries[0].Revision != firstRevision {
+		t.Fatalf("confirmation and journal were not committed once in the same revision: %+v", page)
+	}
+	next, err := store.readHAEventPage(ctx, vm.ClusterID, restarted.Destination.NodeID, page.Next)
+	check(err)
+	if len(next.Entries) != 0 {
+		t.Fatalf("confirmation replay was returned as a new event: %+v", next)
+	}
+	foreign, err := store.readHAEventPage(ctx, vm.ClusterID, fixtureID(158), HAEventCursor{})
+	check(err)
+	if len(foreign.Entries) != 0 {
+		t.Fatalf("another destination's journal returned a fenced VM: %+v", foreign)
+	}
 	snapshot, err = store.observeHAOutages(ctx, vm.ClusterID)
 	check(err)
 	if len(snapshot.PendingActivations) != 0 {

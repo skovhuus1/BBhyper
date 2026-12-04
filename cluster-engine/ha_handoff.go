@@ -32,8 +32,15 @@ func (s *OwnershipStore) confirmHAStart(ctx context.Context, move Handoff) error
 	if current.HAStartConfirmed {
 		return nil
 	}
+	receipt := HAFailoverEvent{Handoff: move, ConfirmedAt: time.Now().UTC()}
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	key := receipt.key()
 	current.HAStartConfirmed = true
-	confirmed, err := s.write(ctx, current, revision)
+	confirmed, err := s.writeOwnership(ctx, current, revision, []clientv3.Op{clientv3.OpPut(key, string(data))},
+		clientv3.Compare(clientv3.Version(key), "=", 0))
 	if err != nil || confirmed {
 		return err
 	}

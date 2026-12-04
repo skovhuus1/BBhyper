@@ -247,6 +247,20 @@ func TestNotificationLifecycle(t *testing.T) {
 	if len(list(org, false)) != 0 || len(list(org, true)) != 3 {
 		t.Fatal("job recovery was not recorded")
 	}
+
+	channel = id("INSERT INTO notification_channels (organization_id,kind,name,settings) VALUES ($1,'webhook','HA delivery fixture',$2) RETURNING id::text", org, []byte{1})
+	exec("SELECT record_alert($1,$2,gen_random_uuid(),'ha.failover.completed','info','Recovered guest')", org, host)
+	current := list(org, false)
+	if len(current) != 1 || current[0].Kind != "ha.failover.completed" {
+		t.Fatalf("completed HA event was not visible: %+v", current)
+	}
+	must(service.Acknowledge(ctx, actor, current[0].ID))
+	ha, err := restarted.claim(ctx)
+	must(err)
+	if ha.event.ID != current[0].ID || ha.channel != channel {
+		t.Fatalf("acknowledgment withdrew a completed HA delivery: %+v", ha)
+	}
+	assertEmpty(restarted)
 }
 
 func TestSMTPRequiresTLS(t *testing.T) {

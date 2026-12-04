@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/storage-engine"
 	"virtualization-platform/update-engine"
@@ -46,6 +47,12 @@ func TestLinuxAlarmObservations(t *testing.T) {
 func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	const id = "40e1e2ca-4bfc-4ed8-9948-48406755809f"
 	const poolGUID = "18446744073709551615"
+	after := cluster.HAEventCursor{ClusterID: compute.NewID(), QuorumID: "1234567890abcdef", Revision: 17}
+	event := cluster.HAFailoverEvent{Handoff: cluster.Handoff{ID: compute.NewID(), HAApproval: compute.NewID(),
+		Previous: cluster.Claim{VM: cluster.VM{ClusterID: after.ClusterID, ID: compute.NewID()}, Generation: 1,
+			Owner: cluster.NodeBoot{NodeID: compute.NewID(), BootID: compute.NewID()}},
+		Destination: cluster.NodeBoot{NodeID: id, BootID: compute.NewID()}},
+		ConfirmedAt: time.Now().UTC().Truncate(time.Second)}
 	poolSize := uint64(64 << 30)
 	inventory := Snapshot{
 		Protocol: ProtocolVersion, AgentID: id, Hostname: "bbhyper-test", Version: "0.1.0", Kernel: "6.12",
@@ -70,7 +77,13 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 			return VMResult{ID: id, State: "running"}, nil
 		}, func(_ context.Context, id string, _ UbuntuVerification) (UbuntuResult, error) {
 			return UbuntuResult{Phase: compute.UbuntuBooting, VMResult: VMResult{ID: id, State: "starting"}}, nil
-		}, nil, nil, nil, NativeOperations{ReadZFSDatasets: func(_ context.Context, _ string, query ZFSPoolQuery) (storage.ZFSDatasetInventory, error) {
+		}, nil, nil, nil, NativeOperations{HAFailovers: func(_ context.Context, node string, cursor cluster.HAEventCursor) (*cluster.HAEventPage, error) {
+			if cursor != after || node != id {
+				return nil, errors.New("fixture event cursor not available")
+			}
+			cursor.Revision++
+			return &cluster.HAEventPage{Next: cursor, Entries: []cluster.HAEventEntry{{Revision: cursor.Revision, Event: event}}}, nil
+		}, ReadZFSDatasets: func(_ context.Context, _ string, query ZFSPoolQuery) (storage.ZFSDatasetInventory, error) {
 			return storage.ZFSDatasetInventory{Pool: "CI pool", PoolGUID: query.PoolGUID, Datasets: []storage.ZFSDataset{
 				{Name: "CI pool/docs", GUID: "2", Type: "filesystem", Compression: "lz4"},
 			}, CompressionOptions: []string{"on", "off", "lz4"}}, nil
@@ -105,6 +118,14 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	observed, err := client.Inventory(t.Context())
 	if err != nil || observed.AgentID != id || !slices.Equal(observed.Resources, inventory.Resources) {
 		t.Fatalf("unexpected inventory %v, %v", observed, err)
+	}
+	if observed.HAFailovers != nil {
+		t.Fatal("an unavailable HA journal should not interrupt inventory or advance its cursor")
+	}
+	withEvents, err := client.InventorySince(t.Context(), after)
+	if err != nil || withEvents.HAFailovers == nil || withEvents.HAFailovers.Next.Revision != after.Revision+1 ||
+		len(withEvents.HAFailovers.Entries) != 1 || withEvents.HAFailovers.Entries[0].Event != event {
+		t.Fatalf("the HA cursor and event did not survive mTLS transport: %+v, %v", withEvents.HAFailovers, err)
 	}
 	if observed.UpdateInstall == nil || *observed.UpdateInstall != *inventory.UpdateInstall {
 		t.Fatalf("the installation receipt did not survive mTLS transport: %+v", observed.UpdateInstall)

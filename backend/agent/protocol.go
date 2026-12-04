@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/network-engine"
@@ -126,6 +127,7 @@ type Snapshot struct {
 	UpdateInstall *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
 	UpdateBoot    *update.BootNodeObservation `json:"updateBoot,omitempty"`
 	HostRestart   *update.HostRestartReceipt  `json:"hostRestart,omitempty"`
+	HAFailovers   *cluster.HAEventPage        `json:"haFailovers,omitempty"`
 }
 
 var (
@@ -151,6 +153,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if receipt := s.UpdateInstall; receipt != nil && (!receipt.Valid() || receipt.Version != s.Version) {
+		return ErrProtocol
+	}
+	if s.HAFailovers != nil && !s.HAFailovers.Valid(s.AgentID, cluster.HAEventCursor{}) {
 		return ErrProtocol
 	}
 	if s.Disks != nil && !s.Disks.valid() {

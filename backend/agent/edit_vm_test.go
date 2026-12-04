@@ -205,3 +205,43 @@ func TestEditVMCPUTopologyTracksVCPUCount(t *testing.T) {
 		t.Fatalf("automatic CPU topology was not saved: %+v %v", saved, err)
 	}
 }
+
+func TestEditVMCPUPolicyPreservesQuotaForOlderClients(t *testing.T) {
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "CPU policy fixture", VCPUs: 4, MemoryMiB: 384, DiskGiB: 1}
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	stopped := func(context.Context, string) (string, error) { return "stopped", nil }
+	running := func(context.Context, string) (string, error) { return "running", nil }
+	check := func(context.Context, compute.Definition) error { return nil }
+	policy := compute.CPUPolicy{Weight: 250, QuotaPercent: 300}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: vm.Revision(), Name: vm.Name, VCPUs: vm.VCPUs, MemoryMiB: vm.MemoryMiB, CPUPolicy: &policy,
+	}}
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, running, check); err != (VMError{"vm_edit_active"}) {
+		t.Fatalf("changed CPU limits for a running VM: %v", err)
+	}
+	result, err := editVMDefinition(t.Context(), dir, vm.ID, input, stopped, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := editVMDefinition(t.Context(), dir, vm.ID, input, stopped, check); err != nil || replay != result {
+		t.Fatalf("retry changed the saved operation: %+v %v", replay, err)
+	}
+	input.OperationID, input.Revision, input.VCPUs, input.CPUPolicy = compute.NewID(), result.Revision, 2, nil
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, stopped, check); err != (VMError{"invalid_vm_cpu_policy"}) {
+		t.Fatalf("old client lowered CPU count below the saved quota: %v", err)
+	}
+	if saved, err := compute.Load(dir, vm.ID); err != nil || saved.VCPUs != 4 || saved.CPUPolicy != policy {
+		t.Fatalf("rejected edit changed the CPU policy: %+v %v", saved, err)
+	}
+	defaults := compute.CPUPolicy{Weight: 100}
+	input.CPUPolicy = &defaults
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, stopped, check); err != nil {
+		t.Fatalf("could not restore the default weight and remove quota: %v", err)
+	}
+	if saved, err := compute.Load(dir, vm.ID); err != nil || saved.VCPUs != 2 || saved.CPUPolicy != defaults {
+		t.Fatalf("default policy was not saved: %+v %v", saved, err)
+	}
+}

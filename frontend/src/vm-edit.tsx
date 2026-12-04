@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUTopology, type VMEditJob, type VMProtection, type VMStoragePolicy } from "./api";
+import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUPolicy, type VMCPUTopology, type VMEditJob, type VMProtection, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
 import { VMBootOrderSelect } from "./vm-boot-order";
@@ -8,6 +8,7 @@ type Settings = Omit<VMEditJob["request"], "vmId">;
 type Submission = Settings & { id: string };
 type Draft = Settings & { groups: NonNullable<Host["capabilities"]["portGroups"]> };
 const noProtection: VMProtection = { delete: false, shutdown: false };
+const defaultCPUPolicy: VMCPUPolicy = { weight: 100, quotaPercent: 0 };
 const automaticTopology: VMCPUTopology = { sockets: 0, cores: 0, threads: 0 };
 
 export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
@@ -60,6 +61,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       bootOrder: vm.bootOrder,
       protection: vm.protection,
       cpuTopology: vm.cpuTopology,
+      cpuPolicy: vm.cpuPolicy,
     };
   }
 
@@ -123,6 +125,17 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
         cpuTopology = topology;
       }
     }
+    let cpuPolicy: VMCPUPolicy | undefined;
+    const originalCPUPolicy = base.cpuPolicy ?? defaultCPUPolicy;
+    const policy = host.capabilities.vmCpuPolicy ?
+      { weight: Number(data.get("cpuWeight")), quotaPercent: Number(data.get("cpuQuotaPercent")) } : originalCPUPolicy;
+    if (policy.quotaPercent > vcpus * 100) {
+      setFailure(new RequestError(400, "invalid_vm_cpu_policy"));
+      return;
+    }
+    if (policy.weight !== originalCPUPolicy.weight || policy.quotaPercent !== originalCPUPolicy.quotaPercent) {
+      cpuPolicy = policy;
+    }
     const bootOrder = data.get("bootOrder") as VMBootOrder | null;
     const generation = groups.find(group => group.vlan === networkVlan)?.generation;
     const policyChoice = String(data.get("storagePolicy") ?? "");
@@ -138,7 +151,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       storagePolicy = { id: policy.id, revision: policy.revision };
     }
     void send({ id: crypto.randomUUID(), revision: base.revision, name: String(data.get("name")),
-      vcpus, cpuTopology, memoryMiB: Number(data.get("memoryMiB")), networkVlan,
+      vcpus, cpuTopology, cpuPolicy, memoryMiB: Number(data.get("memoryMiB")), networkVlan,
       networkGeneration: networkVlan === base.networkVlan ? base.networkGeneration ?? generation : generation,
       guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
         ? data.has("guestAgentEnabled") : undefined,
@@ -163,6 +176,17 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
             <label>{t("Tråde pr. kerne", "Threads per core")}<input type="number" name="threads" min={1} max={65535} defaultValue={base.cpuTopology?.threads ?? 1} required /></label>
           </div>}
         </div>}
+        {host.capabilities.vmCpuPolicy && <>
+          <label>{t("CPU-vægt", "CPU weight")}
+            <input type="number" name="cpuWeight" min={1} max={10000} defaultValue={base.cpuPolicy?.weight ?? defaultCPUPolicy.weight} required />
+          </label>
+          <label>{t("CPU-loft (%)", "CPU cap (%)")}
+            <input type="number" name="cpuQuotaPercent" min={0} max={4294967295}
+              defaultValue={base.cpuPolicy?.quotaPercent ?? defaultCPUPolicy.quotaPercent} required aria-describedby="cpu-policy-note" />
+          </label>
+          <small id="cpu-policy-note" className="full field-note">{t(
+            "100 % svarer til én værtskerne. Brug 0 for ubegrænset.", "100% is one host CPU core. Use 0 for unlimited.")}</small>
+        </>}
         {host.capabilities.vmBootOrder && <VMBootOrderSelect value={base.bootOrder} t={t} />}
         <label><span id="edit-vm-network-label">{t("Portgruppe", "Port group")}</span>
           <select aria-labelledby="edit-vm-network-label" name="networkVlan" defaultValue={base.networkVlan} required>

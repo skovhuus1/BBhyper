@@ -30,6 +30,8 @@ func main() {
 			os.Exit(compute.HAReserveExitCode)
 		case errors.Is(err, compute.ErrVMHAAdmissionUnavailable):
 			os.Exit(compute.HAAdmissionUnavailableExitCode)
+		case errors.Is(err, compute.ErrVMCPUPolicyUnavailable):
+			os.Exit(compute.CPUPolicyExitCode)
 		}
 		os.Exit(1)
 	}
@@ -394,6 +396,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		switch args[0] {
 		case "network-up":
+			if err := compute.ApplyVMCPUPolicy(ctx, definition); err != nil {
+				return err
+			}
 			if definition.NetworkVLAN == 0 {
 				return nil
 			}

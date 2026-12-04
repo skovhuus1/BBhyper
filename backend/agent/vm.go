@@ -212,6 +212,8 @@ func vmStartCapacityCode(err error) string {
 		return "vm_ha_reserve"
 	case errors.Is(err, compute.ErrVMHAAdmissionUnavailable):
 		return "vm_ha_admission_unavailable"
+	case errors.Is(err, compute.ErrVMCPUPolicyUnavailable):
+		return "vm_cpu_policy_unavailable"
 	default:
 		return ""
 	}

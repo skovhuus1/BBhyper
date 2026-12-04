@@ -441,7 +441,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 	if efi != (original.GuestFirmware.Mode == FirmwareUEFI) {
 		return Definition{}, backup.ErrIntegrity
 	}
-	vm := Definition{Version: Version, ID: options.VMID, Name: original.Name, VCPUs: original.VCPUs, CPUTopology: original.CPUTopology,
+	vm := Definition{Version: Version, ID: options.VMID, Name: original.Name, VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy,
 		MemoryMiB: original.MemoryMiB, DiskGiB: 1, DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
 		GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, BootOrder: original.BootOrder,
 		Protection: original.Protection, NetworkVLAN: options.NetworkVLAN, NetworkEgressKBps: original.NetworkEgressKBps}

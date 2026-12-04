@@ -208,6 +208,8 @@ Under **VM → Indstillinger** kan en stoppet VM på en understøttet vært få 
 
 Under **VM → Indstillinger** kan en stoppet VM også få en fast CPU-topologi. Antal sokler × kerner pr. sokkel × tråde pr. kerne skal være lig med antallet af vCPU’er. Automatisk topologi bruger QEMU’s standard. Den gemte indstilling anvendes ved næste VM-start og bevares i BBHyper-backup.
 
+På værter med cgroup v2 kan en stoppet VM få en relativ CPU-vægt og et CPU-loft. Vægt 100 er standard. Loftet 100 % svarer til én logisk værtskerne og værdien 0 giver ubegrænset CPU-tid. Værten kontrollerer cgroup-værdierne før QEMU-opstart.
+
 Under **VM → Indstillinger → Driftsbeskyttelse** kan en bruger med ret til at redigere VM’er blokere sletning og operatørens nedlukning, tvungne stop eller hårde genstart. Værten håndhæver beskyttelsen. Brugeren kan ændre den, mens VM’en kører. Gæstens egne handlinger og fysisk værtsstrøm følger deres normale adfærd.
 
 **VXLAN mellem værter** forbinder to portgrupper fra webpanelet. Den fælles opgave kontrollerer begge aktive tunnelporte efter anvendelse. **Tjek forbindelse** viser aktuelle VNI’er, transportveje, MTU og pakketal. Værts-CLI’en kan også konfigurere et lokalt tunnelendepunkt. [Forbind to værter med VXLAN](INSTALLATION.md#forbind-to-værter-med-vxlan)

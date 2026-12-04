@@ -32,7 +32,7 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
 	}
-	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil || input.CPUTopology != nil
+	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil || input.CPUTopology != nil || input.CPUPolicy != nil
 	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && !vmSettings {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
@@ -43,14 +43,15 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
 			if prior == nil && vmSettings {
-				var bootOrder, protection, networkRate, topology bool
+				var bootOrder, protection, networkRate, topology, cpuPolicy bool
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmBootOrder":true}'::jsonb,
 					capabilities @> '{"vmProtection":true}'::jsonb, capabilities @> '{"vmNetworkRate":true}'::jsonb,
-					capabilities @> '{"vmCpuTopology":true}'::jsonb FROM host_connections WHERE id=$1`, host).Scan(&bootOrder, &protection, &networkRate, &topology); err != nil {
+					capabilities @> '{"vmCpuTopology":true}'::jsonb, capabilities @> '{"vmCpuPolicy":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&bootOrder, &protection, &networkRate, &topology, &cpuPolicy); err != nil {
 					return err
 				}
 				if (input.BootOrder != nil && !bootOrder) || (input.Protection != nil && !protection) ||
-					(input.NetworkEgressKBps != nil && !networkRate) || (input.CPUTopology != nil && !topology) {
+					(input.NetworkEgressKBps != nil && !networkRate) || (input.CPUTopology != nil && !topology) || (input.CPUPolicy != nil && !cpuPolicy) {
 					return ErrPowerUnavailable
 				}
 			}

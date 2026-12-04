@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.114
+
 - Efter HA-overtagelse af en VM med QEMU Guest Agent kontrollerer destinationen gæstens svar og gemmer resultatet i quorum. Et udløbet eller afbrudt gæstetjek giver en advarsel i alarmerne.
 - BBHypers VM-panel kan vise QEMU Guest Agents svarstatus og de IPv4- og IPv6-adresser, gæsten rapporterer. Kanalen vælges ved VM-oprettelse eller i indstillingerne for en stoppet VM.
 - En vært med konfigureret HA-opstartsbudget afviser almindelige VM-starter, hvis de vil bruge den afsatte CPU- og RAM-reserve. Opgaven viser årsagen til afslaget.
@@ -12,17 +14,18 @@
 - Quorum gemmer de HA-beskyttede VM’er, deres godkendte disk og listen over destinationsværter sammen med revisionskontrol og kvitteringer for ændringer.
 - En tilsluttet vært kan aflæse udfald for HA-beskyttede VM’er og se, hvilke godkendte destinationer der har en aktiv heartbeat.
 - En godkendt destinationsvært kan gennemføre HA-overtagelse med én konsolkommando. Quorum kontrollerer politikken, den fraværende kilde og destinationens aktuelle Linux-opstart før fencing og ejerskifte. Destinationen afviser fencing ved forkert diskidentitet, forkert størrelse eller skrivebeskyttelse. Samme destinationsvært kan genoptage reservationen efter genstart, så længe ejerskabet er hos kilden.
-
 - Efter godkendt fencing og ejerskifte kan en værtstimer genoptage en VM-opstart. Quorum gemmer den bekræftede opstart, så et senere genforsøg respekterer en bevidst nedlukning.
-
 - Godkendte destinationsværter kan afgive tidsbegrænsede parathedsmeldinger. Quorum kan vælge den første validerede destination efter rækkefølgen i HA-politikken og håndhæve valget ved fencing.
-
 - Værter kan gennemføre på forhånd godkendt HA-failover uden managementserveren. Quorum reserverer en valideret destination, Redfish bekræfter isoleringen, og værten starter VM’en med det bekræftede skriveejerskab.
 - **Opgaver** bekræfter en værtsgenstart, når værten sender sin autentificerede slutkvittering, også hvis opgavekøen stadig har en aktiv lease fra før genstarten.
 - Værtsgenstart bevarer sin kvittering, hvis nedlukningen afbryder svaret fra systemd. Den nye Linux-opstart kan derefter bekræfte samme opgave.
-
 - Klyngen kan kontrollere N+1- og N+2-reserven for godkendte HA-VM’er. Quorum afviser en ny HA-godkendelse, hvis et af de tilladte udfald ikke kan dækkes af de godkendte destinationsværter.
 - Bekræftede HA-overtagelser vises i alarmer og kan leveres via aktive notifikationskanaler. Hændelser fra perioder uden management indlæses, når destinationsværten igen kan kontaktes.
+
+### Opgradering
+
+- Vælg **Udvikling** i opdateringspanelet. En installation fra dev.111 eller dev.112 kan kræve godkendelse af ændringen til `nginx.conf` for at aktivere WebSocket-ruten til værtskonsollen.
+- Giv hver konfigureret HA-destination adgang til sin egen etcd-journal og kø til gæstetjek før aktivering. [Klargør HA-rettigheder](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
 
 ## 0.1.0-dev.113
 

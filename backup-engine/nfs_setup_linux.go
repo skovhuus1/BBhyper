@@ -1,0 +1,166 @@
+package backup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"filippo.io/age"
+)
+
+const managedNFSMountRoot = "/mnt/bbhyper-backups"
+
+func (p mountedRepositoryProfile) validManagedNFS() bool {
+	host, export, ok := strings.Cut(p.Source, ":/")
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	request := NFSConnectionRequest{RepositoryID: p.ID, Host: host, Export: "/" + export, Version: p.Version, Security: p.Security}
+	return p.kind == mountedNFS && ok && request.Valid() && request.source() == p.Source &&
+		p.MountPath == filepath.Join(managedNFSMountRoot, p.ID) &&
+		p.IdentityFile == filepath.Join(ManagedRepositoriesDir, "."+p.ID+".nfs-age")
+}
+
+func TestNFSConnection(ctx context.Context, input NFSConnectionRequest) (NFSRepositoryCheck, error) {
+	if !input.Valid() {
+		return NFSRepositoryCheck{}, ErrNFSConnection
+	}
+	return checkNFSExport(ctx, input, func(repository *mountedRepository) (MountedRepositoryTest, error) {
+		return repository.test()
+	})
+}
+
+func RegisterNFSRepository(ctx context.Context, input NFSRegistrationRequest) (NFSRepositoryCheck, error) {
+	if !input.Valid() {
+		return NFSRepositoryCheck{}, ErrNFSConnection
+	}
+	identity, err := age.ParseX25519Identity(strings.TrimSpace(input.RecoveryIdentity))
+	if err != nil {
+		return NFSRepositoryCheck{}, ErrManagedRepository
+	}
+	secret := []byte(identity.String() + "\n")
+	defer clear(secret)
+	profile := nfsMountProfile(input.NFSConnectionRequest, filepath.Join(managedNFSMountRoot, input.RepositoryID))
+	profile.ManagedMount = true
+	profile.Name = input.Name
+	profile.IdentityFile = filepath.Join(ManagedRepositoriesDir, "."+profile.ID+".nfs-age")
+	result, err := checkNFSExport(ctx, input.NFSConnectionRequest, func(repository *mountedRepository) (MountedRepositoryTest, error) {
+		return publishMountedRepository(ManagedRepositoriesDir, profile, repository, func(registry *Repository) error {
+			return saveSetupSecret(registry, profile.IdentityFile, secret)
+		})
+	})
+	if err != nil {
+		return NFSRepositoryCheck{}, err
+	}
+	// The profile is authoritative. A failed mount attempt is retried by the agent.
+	activation, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if profile.checkMount(0, false) != nil {
+		_ = startNFSMount(activation, profile, true)
+	}
+	return result, nil
+}
+
+func nfsMountProfile(input NFSConnectionRequest, mountPath string) mountedRepositoryProfile {
+	return mountedRepositoryProfile{kind: mountedNFS, ID: input.RepositoryID, MountPath: mountPath,
+		Source: input.source(), Version: input.Version, Security: input.Security}
+}
+
+func checkNFSExport(ctx context.Context, input NFSConnectionRequest, probe func(*mountedRepository) (MountedRepositoryTest, error)) (check NFSRepositoryCheck, failure error) {
+	if err := os.MkdirAll(ManagedRepositoriesDir, 0700); err != nil {
+		return check, err
+	}
+	mountPath, err := os.MkdirTemp(ManagedRepositoriesDir, ".nfs-test-")
+	if err != nil {
+		return check, err
+	}
+	profile := nfsMountProfile(input, mountPath)
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(cleanup, "/usr/bin/systemd-mount", "--quiet", "--umount", "--", mountPath).Run()
+		if err := os.Remove(mountPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			check.ProbeCleaned = false
+			failure = errors.Join(failure, ErrMountPublication, err)
+		}
+	}()
+	if err := startNFSMount(ctx, profile, true); err != nil {
+		return check, err
+	}
+	remote, err := openMountedRepositoryDirectory(ctx, profile, false)
+	if err != nil {
+		return check, err
+	}
+	defer remote.close()
+	if err := remote.checkSetupMarker(); err != nil {
+		return check, err
+	}
+	result, err := probe(remote)
+	if err != nil {
+		return check, err
+	}
+	return NFSRepositoryCheck{Ready: true, ProbeCleaned: true, AvailableBytes: result.FreeBytes}, nil
+}
+
+func (r *mountedRepository) checkSetupMarker() error {
+	if err := r.checkMarker(false); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for {
+		names, err := r.dir.Readdirnames(100)
+		for _, name := range names {
+			id, archive := strings.CutSuffix(name, ".bbh.age")
+			if archive && ValidID(id) || name == mountedSMB.marker() || name == managedIdentity {
+				return ErrManagedRepository
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func startNFSMount(ctx context.Context, profile mountedRepositoryProfile, wait bool) error {
+	options := "rw,nosuid,nodev,noexec,hard,_netdev,nofail,retry=0,vers=" + profile.Version + ",sec=" + profile.Security
+	args := []string{"--quiet", "--collect", "--automount=no", "--type=nfs4", "--options=" + options,
+		"--property=TimeoutSec=8s", "--property=DirectoryMode=0700"}
+	if !wait {
+		args = append(args, "--no-block")
+	}
+	args = append(args, "--", profile.Source, profile.MountPath)
+	if output, err := exec.CommandContext(ctx, "/usr/bin/systemd-mount", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: systemd-mount: %w: %s", ErrNFSConnection, err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+func RefreshManagedNFSMounts(ctx context.Context) {
+	registry, err := openDirectory(ManagedRepositoriesDir)
+	if err != nil {
+		return
+	}
+	defer registry.Close()
+	for ctx.Err() == nil {
+		names, err := registry.dir.Readdirnames(100)
+		for _, name := range names {
+			id, ok := strings.CutSuffix(name, mountedNFS.suffix())
+			if !ok || !ValidID(id) {
+				continue
+			}
+			profile, err := loadMountedProfile(registry.root, id, mountedNFS)
+			if err == nil && profile.ManagedMount && profile.checkMount(0, false) != nil {
+				_ = startNFSMount(ctx, profile, false)
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}

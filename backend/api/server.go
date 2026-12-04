@@ -100,6 +100,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/s3", s.registerS3Repository)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/sftp/test", s.testSFTPConnection)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/sftp", s.registerSFTPRepository)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/nfs/test", s.testNFSConnection)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/nfs", s.registerNFSRepository)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points", s.getBackupCatalog)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/test-results", s.getBackupCatalog)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/verifications", s.getBackupVerificationHistory)

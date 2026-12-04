@@ -174,7 +174,7 @@ Under **Backupbevaring** eller fra værtskonsollen kan du forhåndsvise en opbev
 
 Superadministratorer kan teste og registrere et SFTP-mål fra webpanelet med et bekræftet SSH-fingeraftryk, separat gendannelsesnøgle og valgfri båndbreddegrænse. Registrerede SFTP-mål kan modtage krypterede kopier og bruges til lokal gendannelse og automatiske gendannelsestests. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
 
-Et registreret NFSv4.1- eller NFSv4.2-mål kan bruges til krypterede kopier, lokal hentning og isoleret gendannelsestest. Registreringen sker fra værtskonsollen. Webpanelet viser det monterede mål, og backupplaner kan kopiere et verificeret punkt til det. [Registrér NFS som backupmål](INSTALLATION.md#registrér-nfs-som-backupmål)
+Superadministratorer kan teste og registrere et NFSv4.1- eller NFSv4.2-mål i backupguiden. Værten afprøver læsning og atomisk filpublicering og genopretter monteringen, når agenten starter. Brug målet til krypterede kopier, lokal hentning og isoleret gendannelsestest. [Registrér NFS som backupmål](INSTALLATION.md#registrér-nfs-som-backupmål)
 
 Et registreret SMB3-share kan bruges på samme måde. Værtskonsollen afprøver adgangen til den valgte mappe, og standardopsætningen kræver krypteret SMB-transport. [Registrér SMB som backupmål](INSTALLATION.md#registrér-smb-som-backupmål)
 

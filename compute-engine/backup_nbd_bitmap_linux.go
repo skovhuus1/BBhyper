@@ -120,9 +120,9 @@ func readBackupNBDOption(conn net.Conn, option uint32) (uint32, []byte, error) {
 	return order.Uint32(header[12:16]), payload, err
 }
 
-func readBackupNBDStatus(conn net.Conn, handle uint64, contextID uint32, remainingExtents int) ([]byte, error) {
+func readBackupNBDStatus(source io.Reader, handle uint64, contextID uint32, remainingExtents int) ([]byte, error) {
 	var header [20]byte
-	if _, err := io.ReadFull(conn, header[:]); err != nil {
+	if _, err := io.ReadFull(source, header[:]); err != nil {
 		return nil, err
 	}
 	order := binary.BigEndian
@@ -133,14 +133,14 @@ func readBackupNBDStatus(conn net.Conn, handle uint64, contextID uint32, remaini
 		return nil, errors.New("invalid QEMU NBD block status reply")
 	}
 	payload := make([]byte, int(length))
-	if _, err := io.ReadFull(conn, payload); err != nil {
+	if _, err := io.ReadFull(source, payload); err != nil {
 		return nil, err
 	}
 	if order.Uint32(payload[:4]) != contextID {
 		return nil, errors.New("unexpected QEMU NBD bitmap context")
 	}
 	if flags == 0 {
-		if _, err := io.ReadFull(conn, header[:]); err != nil {
+		if _, err := io.ReadFull(source, header[:]); err != nil {
 			return nil, err
 		}
 		if order.Uint32(header[:4]) != nbdStructuredReplyMagic || order.Uint64(header[8:16]) != handle ||

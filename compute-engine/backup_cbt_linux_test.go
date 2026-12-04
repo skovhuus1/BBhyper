@@ -47,6 +47,45 @@ func TestAppendBackupBitmapRanges(t *testing.T) {
 	}
 }
 
+func TestReadBackupNBDStatus(t *testing.T) {
+	const handle, contextID = 19, 7
+	order := binary.BigEndian
+	header := func(flags, kind uint16, cookie uint64, length uint32) []byte {
+		var wire [20]byte
+		order.PutUint32(wire[:4], nbdStructuredReplyMagic)
+		order.PutUint16(wire[4:6], flags)
+		order.PutUint16(wire[6:8], kind)
+		order.PutUint64(wire[8:16], cookie)
+		order.PutUint32(wire[16:], length)
+		return wire[:]
+	}
+	payload := order.AppendUint32(nil, contextID)
+	payload = order.AppendUint32(payload, backupBitmapGranularity)
+	payload = order.AppendUint32(payload, 1)
+	status := func(flags uint16, cookie uint64) []byte {
+		return append(header(flags, nbdBlockStatusReply, cookie, uint32(len(payload))), payload...)
+	}
+	withSeparateEnd := append(status(0, handle), header(nbdReplyDone, 0, handle, 0)...)
+	for _, wire := range [][]byte{status(nbdReplyDone, handle), withSeparateEnd} {
+		descriptors, err := readBackupNBDStatus(bytes.NewReader(wire), handle, contextID, 1)
+		if err != nil || !bytes.Equal(descriptors, payload[4:]) {
+			t.Fatalf("valid QEMU block status was rejected: %x %v", descriptors, err)
+		}
+	}
+	for _, wire := range [][]byte{
+		status(nbdReplyDone, handle+1), status(2, handle), status(0, handle),
+		append(withSeparateEnd[:len(withSeparateEnd)-20], header(nbdReplyDone, 0x8001, handle, 0)...),
+		header(nbdReplyDone, nbdBlockStatusReply, handle, 4+8*(maxBackupBitmapExtents+1)),
+	} {
+		if _, err := readBackupNBDStatus(bytes.NewReader(wire), handle, contextID, maxBackupBitmapExtents); err == nil {
+			t.Errorf("invalid QEMU block status was accepted: %x", wire)
+		}
+	}
+	if _, err := readBackupNBDStatus(bytes.NewReader(status(nbdReplyDone, handle)), handle, contextID+1, 1); err == nil {
+		t.Fatal("an unrelated metadata context was accepted")
+	}
+}
+
 func TestNativeBackupBitmapView(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_DISK_IMPORT") != "1" || os.Geteuid() != 0 {
 		t.Skip("requires root on a disposable Linux node with QEMU and Bubblewrap")

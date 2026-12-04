@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -99,6 +100,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var latestCreatedPoint atomic.Pointer[string]
 	var failPlanVerification atomic.Bool
 	var failPlanCopy atomic.Bool
+	var failPlanCopyTarget atomic.Pointer[string]
+	var pendingPlanCopyTarget atomic.Pointer[string]
+	var planCheckTarget atomic.Pointer[string]
 	isCreatedPoint := func(id string) bool {
 		point := latestCreatedPoint.Load()
 		return point != nil && id == *point
@@ -193,6 +197,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			repository := repositoryID
 			if isCreatedPoint(input.PointID) {
 				repository = copyRepositoryID
+				if selected := planCheckTarget.Load(); selected != nil {
+					repository = *selected
+				}
 			}
 			if input.RepositoryID != repository || (input.PointID != pointID && !isCreatedPoint(input.PointID)) || input.ManifestSHA256 != manifestDigest ||
 				input.TimeoutSeconds != 30 || input.Application != "/bin/check-app" || len(input.Arguments) != 1 {
@@ -213,14 +220,21 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		},
 		CopyBackup: func(_ context.Context, _ string, input backup.CopyRequest) (backup.CopyStatus, error) {
 			created := isCreatedPoint(input.PointID)
-			if input.RepositoryID != repositoryID || input.DestinationRepositoryID != copyRepositoryID ||
+			destinationAllowed := input.DestinationRepositoryID == copyRepositoryID ||
+				(created && (input.DestinationRepositoryID == sftpRepositoryID || input.DestinationRepositoryID == nfsRepositoryID))
+			if input.RepositoryID != repositoryID || !destinationAllowed ||
 				(input.PointID != pointID && !created) || input.ManifestSHA256 != manifestDigest {
 				return backup.CopyStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
 			}
 			if copyCalls.Add(1) == 1 {
 				return backup.CopyStatus{State: "pending"}, nil
 			}
-			if created && failPlanCopy.Load() {
+			pending := pendingPlanCopyTarget.Load()
+			if created && pending != nil && *pending == input.DestinationRepositoryID {
+				return backup.CopyStatus{State: "pending"}, nil
+			}
+			failed := failPlanCopyTarget.Load()
+			if created && (failPlanCopy.Load() || (failed != nil && *failed == input.DestinationRepositoryID)) {
 				return backup.CopyStatus{State: "failed", ErrorCode: "backup_copy_failed"}, nil
 			}
 			return backup.CopyStatus{State: "completed", Receipt: &backup.CopyReceipt{
@@ -821,6 +835,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		_, err := db.Exec(ctx, "UPDATE backup_plans SET next_run_at=now()-interval '1 minute' WHERE id=$1", id)
 		must(err)
 	}
+	_, err = db.Exec(ctx, "UPDATE backup_plans SET copy_repository_ids=NULL WHERE id=$1", plan.ID)
+	must(err)
 	forceDue(plan.ID)
 	forceDue(activeVMPlan.ID)
 	planWorker, stopPlans := context.WithCancel(worker)
@@ -850,7 +866,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	awaitPlan(activeVMPlan.ID, "", "", "backup_plan_vm_active")
 	completed := awaitPlan(plan.ID, "completed", "check", "")
-	if completed.LastBackupAt == nil || !completed.NextRunAt.After(*completed.LastBackupAt) || completed.CopyRepositoryID != copyRepositoryID {
+	if completed.LastBackupAt == nil || !completed.NextRunAt.After(*completed.LastBackupAt) || completed.CopyRepositoryID != copyRepositoryID ||
+		len(completed.LastCopies) != 1 || completed.LastCopies[0].RepositoryID != copyRepositoryID ||
+		completed.LastCopies[0].Status != "completed" || completed.LastCopies[0].JobID == "" {
 		t.Fatalf("backup plan did not report its last backup and next run: %+v", completed)
 	}
 	beforeFailure := checkCalls.Load()
@@ -875,6 +893,111 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		t.Fatalf("unexpected number of backup runs, copies or checks: %d %d %d", runs, copiesCreated, restoreChecks)
 	}
 	planInput.Enabled, planInput.Revision = false, failed.Revision
-	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusOK)
+	var paused jobs.BackupPlan
+	must(json.Unmarshal(mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusOK), &paused))
 	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusConflict)
+
+	multi := jobs.BackupPlanInput{Enabled: true, Revision: paused.Revision, Cron: planInput.Cron,
+		CopyRepositoryIDs: []string{copyRepositoryID, sftpRepositoryID, nfsRepositoryID},
+		RestoreCheck:      planInput.RestoreCheck, RestoreCheckRepositoryID: sftpRepositoryID}
+	badTargets := multi
+	badTargets.CopyRepositoryID = copyRepositoryID
+	mutate(http.MethodPut, planURL+vmID, backupSession, badTargets, true, http.StatusBadRequest)
+	badTargets = multi
+	badTargets.CopyRepositoryIDs = []string{copyRepositoryID, copyRepositoryID}
+	mutate(http.MethodPut, planURL+vmID, backupSession, badTargets, true, http.StatusBadRequest)
+	badTargets.CopyRepositoryIDs = []string{repositoryID}
+	mutate(http.MethodPut, planURL+vmID, backupSession, badTargets, true, http.StatusBadRequest)
+	badTargets = multi
+	badTargets.RestoreCheckRepositoryID = compute.NewID()
+	mutate(http.MethodPut, planURL+vmID, backupSession, badTargets, true, http.StatusBadRequest)
+
+	var saved jobs.BackupPlan
+	must(json.Unmarshal(mutate(http.MethodPut, planURL+vmID, backupSession, multi, true, http.StatusOK), &saved))
+	if saved.CopyRepositoryID != "" || !slices.Equal(saved.CopyRepositoryIDs, multi.CopyRepositoryIDs) ||
+		saved.RestoreCheckRepositoryID != sftpRepositoryID {
+		t.Fatalf("the plan did not preserve ordered destinations and the check repository: %+v", saved)
+	}
+	planInput.Revision = saved.Revision
+	mutate(http.MethodPut, planURL+vmID, backupSession, planInput, true, http.StatusConflict)
+
+	failPlanCopy.Store(false)
+	planCheckTarget.Store(&sftpRepositoryID)
+	pendingPlanCopyTarget.Store(&sftpRepositoryID)
+	forceDue(plan.ID)
+	deadline = time.Now().Add(35 * time.Second)
+	var heldCopy string
+	for {
+		var current []jobs.BackupPlan
+		must(json.Unmarshal(read(plansURL, backupSession, http.StatusOK), &current))
+		for _, candidate := range current {
+			if candidate.ID == plan.ID && len(candidate.LastCopies) == 3 && candidate.LastCopies[0].Status == "completed" &&
+				candidate.LastCopies[1].JobID != "" && candidate.LastCopies[2].Status == "waiting" {
+				heldCopy = candidate.LastCopies[1].JobID
+			}
+		}
+		if heldCopy != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the second copy did not wait for confirmation: %+v", current)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	stopPlans()
+	<-planDone
+	nextPlan := multi
+	nextPlan.Revision = saved.Revision
+	nextPlan.CopyRepositoryIDs = []string{nfsRepositoryID}
+	nextPlan.RestoreCheckRepositoryID = nfsRepositoryID
+	var edited jobs.BackupPlan
+	must(json.Unmarshal(mutate(http.MethodPut, planURL+vmID, backupSession, nextPlan, true, http.StatusOK), &edited))
+	pendingPlanCopyTarget.Store(nil)
+
+	resumedPlans, stopResumedPlans := context.WithCancel(worker)
+	resumedDone := make(chan struct{})
+	go func() {
+		defer close(resumedDone)
+		jobService.RunBackupPlans(resumedPlans, log)
+	}()
+	defer func() { stopResumedPlans(); <-resumedDone }()
+	parallel, stopParallel := context.WithCancel(resumedPlans)
+	parallelDone := make(chan struct{})
+	go func() {
+		defer close(parallelDone)
+		jobService.RunBackupPlans(parallel, log)
+	}()
+	defer func() { stopParallel(); <-parallelDone }()
+
+	completed = awaitPlan(plan.ID, "completed", "check", "")
+	if len(completed.LastCopies) != 3 || completed.LastCopies[1].JobID != heldCopy ||
+		!slices.Equal(completed.CopyRepositoryIDs, nextPlan.CopyRepositoryIDs) {
+		t.Fatalf("the run did not resume its original destinations after a plan edit: %+v", completed)
+	}
+	distinctJobs := make(map[string]bool)
+	for position, copy := range completed.LastCopies {
+		if copy.RepositoryID != multi.CopyRepositoryIDs[position] || copy.JobID == "" || copy.Status != "completed" || distinctJobs[copy.JobID] {
+			t.Fatalf("unexpected destination result at position %d: %+v", position+1, copy)
+		}
+		distinctJobs[copy.JobID] = true
+	}
+	var recentCheckTarget string
+	must(db.QueryRow(ctx, `SELECT j.request->>'repositoryId' FROM backup_plan_runs r
+		JOIN jobs j ON j.id=r.check_job_id WHERE r.plan_id=$1 ORDER BY r.created_at DESC LIMIT 1`,
+		plan.ID).Scan(&recentCheckTarget))
+	if recentCheckTarget != sftpRepositoryID {
+		t.Fatalf("the restore check used a different target: %s", recentCheckTarget)
+	}
+
+	multi.Revision = edited.Revision
+	mutate(http.MethodPut, planURL+vmID, backupSession, multi, true, http.StatusOK)
+	beforeFailure = checkCalls.Load()
+	failPlanCopyTarget.Store(&sftpRepositoryID)
+	forceDue(plan.ID)
+	failed = awaitPlan(plan.ID, "failed", "copy", "backup_copy_failed")
+	if len(failed.LastCopies) != 3 || failed.LastCopies[0].Status != "completed" ||
+		failed.LastCopies[1].Status != "failed" || failed.LastCopies[1].ErrorCode != "backup_copy_failed" ||
+		failed.LastCopies[2].Status != "skipped" || failed.LastCopies[2].JobID != "" || checkCalls.Load() != beforeFailure {
+		t.Fatalf("the failed middle destination did not stop the rest of the sequence: %+v", failed)
+	}
 }

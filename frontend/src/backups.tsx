@@ -131,7 +131,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       date={date} size={size} t={t} />}
     {host && <BackupPlans key={"plans:" + host.id} host={host} repositories={repositories?.data?.repositories ?? []}
       repository={repo?.kind ? undefined : repo} canManage={canCreate && canVerify} canCheck={canCheck} canCopy={canCopy}
-      csrf={csrf} revision={revision} date={date} t={t} />}
+      csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
     {host && <SnapshotPlans key={"snapshots:" + host.id} host={host} canManage={canCreate} canRestore={canRestore}
       csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
     {host && repo?.kind && <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
@@ -784,12 +784,19 @@ type BackupPlan = {
   lastOutcome?: string; lastRunStatus?: string; lastRunStep?: string; lastRunError?: string; lastBackupAt?: string;
   restoreCheck?: { timeoutSeconds: number; application?: string; arguments?: string[] };
   copyRepositoryId?: string;
+  copyRepositoryIds?: string[];
+  restoreCheckRepositoryId?: string;
+  lastCopies?: { repositoryId: string; jobId?: string; status: string; errorCode?: string }[];
 };
 type PlanTarget = { vmId: string; name: string; repositoryId: string; existing?: BackupPlan };
 
-function BackupPlans({ host, repositories, repository, canManage, canCheck, canCopy, csrf, revision, date, t }: {
+function planCopies(plan?: BackupPlan) {
+  return plan?.copyRepositoryIds ?? (plan?.copyRepositoryId ? [plan.copyRepositoryId] : []);
+}
+
+function BackupPlans({ host, repositories, repository, canManage, canCheck, canCopy, csrf, revision, date, openJob, t }: {
   host: BackupHost; repositories: Repository[]; repository?: Repository; canManage: boolean; canCheck: boolean; canCopy: boolean;
-  csrf?: string; revision: number; date: Intl.DateTimeFormat; t: Translate;
+  csrf?: string; revision: number; date: Intl.DateTimeFormat; openJob?: (id: string) => void; t: Translate;
 }) {
   const path = "/hosts/" + host.id;
   const { jobs: plans, setJobs: setPlans, failure } = useBackupHistory<BackupPlan>(path + "/backup-plans");
@@ -799,6 +806,7 @@ function BackupPlans({ host, repositories, repository, canManage, canCheck, canC
   const available = sources?.data?.filter(vm => !plans?.some(plan => plan.vmId === vm.id && plan.repositoryId === repository?.id));
   const selected = available?.find(vm => vm.id === vmId);
   const vmName = (id: string) => sources?.data?.find(vm => vm.id === id)?.name || id;
+  const repositoryName = (id: string) => repositories.find(repo => repo.id === id)?.name || id;
   const time = (value: string) => <time dateTime={value}>{date.format(new Date(value))}</time>;
   const stage = (value?: string) => ({
     backup: t("Backup", "Backup"), verify: t("Integritetskontrol", "Integrity verification"),
@@ -823,17 +831,29 @@ function BackupPlans({ host, repositories, repository, canManage, canCheck, canC
     {plans?.length === 0 && <p className="empty">{t("Ingen registrerede backupplaner.", "No backup plans registered.")}</p>}
     {!!plans?.length && <div className="table-wrap"><table className="resource-table">
       <thead><tr><th scope="col">VM</th><th scope="col">{t("Backupmål", "Repository")}</th>
-        <th scope="col">{t("Kopimål", "Copy destination")}</th><th scope="col">Status</th>
+        <th scope="col">{t("Kopimål", "Copy destinations")}</th><th scope="col">Status</th>
         <th scope="col">{t("Næste kørsel", "Next run")}</th><th scope="col">{t("Seneste backup", "Last backup")}</th>
         <th scope="col">{t("Seneste kørsel", "Last run")}</th>{canManage && <th scope="col">{t("Handling", "Action")}</th>}</tr></thead>
       <tbody>{plans.map(plan => <tr key={plan.id}>
-        <th scope="row">{vmName(plan.vmId)}</th><td>{repositories.find(repo => repo.id === plan.repositoryId)?.name || plan.repositoryId}</td>
-        <td>{repositories.find(repo => repo.id === plan.copyRepositoryId)?.name || plan.copyRepositoryId || "—"}</td>
+        <th scope="row">{vmName(plan.vmId)}</th><td>{repositoryName(plan.repositoryId)}</td>
+        <td>{planCopies(plan).map(repositoryName).join(", ") || "—"}</td>
         <td>{plan.enabled ? t("Aktiv", "Active") : t("Pauseret", "Paused")}
           {plan.lastOutcome && plan.lastOutcome !== "queued" && <><br />{errorText(new RequestError(409, plan.lastOutcome), t)}</>}</td>
         <td>{plan.enabled ? time(plan.nextRunAt) : "—"}</td><td>{plan.lastBackupAt ? time(plan.lastBackupAt) : "—"}</td>
         <td>{plan.lastRunStatus ? <>{stage(plan.lastRunStep)} · {stateText(plan.lastRunStatus, t)}</> : "—"}
-          {plan.lastRunError && <><br />{errorText(new RequestError(409, plan.lastRunError), t)}</>}</td>
+          {plan.lastRunError && !plan.lastCopies?.some(copy => copy.errorCode === plan.lastRunError) &&
+            <><br />{errorText(new RequestError(409, plan.lastRunError), t)}</>}
+          {!!plan.lastCopies?.length && <ul className="backup-plan-copy-results" aria-label={t("Seneste kopier", "Latest copies")}>
+            {plan.lastCopies.map(({ repositoryId, jobId, status, errorCode }) => <li key={repositoryId}>
+              <span>{repositoryName(repositoryId)}</span>
+              <span className="status" data-state={status}>{status === "waiting" ? t("Afventer", "Waiting") :
+                status === "skipped" ? t("Udeladt", "Skipped") : stateText(status, t)}</span>
+              {jobId && openJob && <button className="secondary" type="button" onClick={() => openJob(jobId)}
+                aria-label={t("Se opgave for", "View job for") + " " + repositoryName(repositoryId)}>
+                {t("Se opgave", "View job")}</button>}
+              {errorCode && <small>{errorText(new RequestError(409, errorCode), t)}</small>}
+            </li>)}
+          </ul>}</td>
         {canManage && <td><button className="secondary" type="button"
           onClick={() => setEditor({ vmId: plan.vmId, repositoryId: plan.repositoryId, existing: plan, name: vmName(plan.vmId) })}>
           {t("Rediger backupplan", "Edit backup plan")}
@@ -842,8 +862,9 @@ function BackupPlans({ host, repositories, repository, canManage, canCheck, canC
     </table></div>}
     {editor && <BackupPlanForm key={editor.repositoryId + "/" + editor.vmId + "/" + (editor.existing?.revision ?? "new")}
       target={editor} path={path + "/backup-repositories/" + editor.repositoryId + "/backup-plans/" + editor.vmId}
-      csrf={csrf} canCheck={canCheck} canCopy={canCopy} remoteCheckAvailable={host.remoteRestoreCheckAvailable}
-      destinations={host.copyAvailable ? repositories.filter(item => item.available && item.id !== editor.repositoryId) : []}
+      csrf={csrf} canCheck={canCheck} canCopy={canCopy} copyAvailable={host.copyAvailable}
+      remoteCheckAvailable={host.remoteRestoreCheckAvailable}
+      destinations={repositories.filter(item => item.id !== editor.repositoryId)}
       t={t} onCancel={() => setEditor(undefined)} onSave={plan => {
         setPlans(previous => [...(previous ?? []).filter(item => item.id !== plan.id), plan]);
         setEditor(undefined);
@@ -851,8 +872,8 @@ function BackupPlans({ host, repositories, repository, canManage, canCheck, canC
   </section>;
 }
 
-function BackupPlanForm({ target, path, csrf, canCheck, canCopy, remoteCheckAvailable, destinations, t, onCancel, onSave }: {
-  target: PlanTarget; path: string; csrf?: string; canCheck: boolean; canCopy: boolean; remoteCheckAvailable: boolean;
+function BackupPlanForm({ target, path, csrf, canCheck, canCopy, copyAvailable, remoteCheckAvailable, destinations, t, onCancel, onSave }: {
+  target: PlanTarget; path: string; csrf?: string; canCheck: boolean; canCopy: boolean; copyAvailable: boolean; remoteCheckAvailable: boolean;
   destinations: Repository[]; t: Translate;
   onCancel: () => void; onSave: (plan: BackupPlan) => void;
 }) {
@@ -860,17 +881,40 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, remoteCheckAvai
   const [enabled, setEnabled] = useState(current?.enabled ?? true);
   const [cron, setCron] = useState(current?.cron ?? "0 2 * * *");
   const [restore, setRestore] = useState(!!current?.restoreCheck);
-  const [copyRepositoryId, setCopyRepository] = useState(current?.copyRepositoryId ?? "");
+  const [copyRepositories, setCopyRepositories] = useState(() => planCopies(current));
+  const [checkRepository, setCheckRepository] = useState(current?.restoreCheckRepositoryId ?? "");
   const [timeout, setTimeoutValue] = useState(String(current?.restoreCheck?.timeoutSeconds ?? 300));
   const [application, setApplication] = useState(current?.restoreCheck?.application ?? "");
   const [argumentsText, setArgumentsText] = useState(current?.restoreCheck?.arguments?.join("\n") ?? "");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const check = checkSettings(timeout, application, argumentsText);
-  const remote = destinations.some(item => item.id === copyRepositoryId && item.kind);
+  const testSource = checkRepository || copyRepositories.at(-1) || target.repositoryId;
+  const remote = destinations.some(item => item.id === testSource && item.kind);
   const checkAvailable = canCheck && (!remote || remoteCheckAvailable);
   const valid = cron.trim().split(/\s+/).length === 5 && (!restore || (check && (!enabled || checkAvailable))) &&
-    (!copyRepositoryId || canCopy || !enabled);
+    (copyRepositories.length === 0 || canCopy || !enabled);
+  const repositoryName = (id: string) => destinations.find(item => item.id === id)?.name || id;
+  const remaining = destinations.filter(item => item.available && !copyRepositories.includes(item.id));
+  const canChooseCopy = canCopy && copyAvailable;
+  const slots = canChooseCopy && remaining.length ? [...copyRepositories, ""] : copyRepositories;
+
+  function setDestination(position: number, id: string) {
+    const next = [...copyRepositories];
+    if (id) next[position] = id;
+    else next.splice(position, 1);
+    setCopyRepositories(next);
+    if (checkRepository && checkRepository !== target.repositoryId && !next.includes(checkRepository)) {
+      setCheckRepository("");
+    }
+  }
+
+  function moveDestination(position: number, offset: number) {
+    const next = [...copyRepositories];
+    const other = position + offset;
+    [next[position], next[other]] = [next[other], next[position]];
+    setCopyRepositories(next);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -879,8 +923,9 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, remoteCheckAvai
     setFailure(null);
     try {
       onSave(await api<BackupPlan>(path, "PUT", {
-        revision: current?.revision, enabled, cron, copyRepositoryId: copyRepositoryId || undefined,
+        revision: current?.revision, enabled, cron, copyRepositoryIds: copyRepositories,
         restoreCheck: restore ? check : undefined,
+        restoreCheckRepositoryId: restore ? checkRepository || undefined : undefined,
       }, csrf));
     } catch (error) {
       setFailure(error);
@@ -904,18 +949,41 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, remoteCheckAvai
     <label>{t("Cron i UTC", "Cron in UTC")}
       <input value={cron} maxLength={128} disabled={busy} onChange={event => setCron(event.target.value)} />
     </label>
-    {((canCopy && destinations.length > 0) || copyRepositoryId) && <label>{t("Kopimål efter verifikation", "Copy destination after verification")}
-      <select value={copyRepositoryId} disabled={busy} onChange={event => setCopyRepository(event.target.value)}>
-        <option value="">{t("Ingen ekstra kopi", "No additional copy")}</option>
-        {copyRepositoryId && (!canCopy || !destinations.some(item => item.id === copyRepositoryId)) &&
-          <option value={copyRepositoryId}>{destinations.find(item => item.id === copyRepositoryId)?.name || copyRepositoryId}</option>}
-        {canCopy && destinations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    {slots.length > 0 && <fieldset className="backup-plan-targets">
+      <legend>{t("Kopimål i kørselsrækkefølge", "Copy destinations in run order")}</legend>
+      {slots.map((id, position) => <div className="backup-plan-target" key={position}>
+        <label>{position === 0 ? t("Kopimål efter verifikation", "Copy destination after verification") :
+          `${t("Kopimål", "Copy destination")} ${position + 1}`}
+          <select value={id} disabled={busy || !canChooseCopy} onChange={event => setDestination(position, event.target.value)}>
+            <option value="">{t("Vælg kopimål", "Select copy destination")}</option>
+            {id && <option value={id}>{repositoryName(id)}</option>}
+            {remaining.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        {id && <div className="backup-plan-target-actions">
+          <button className="secondary" type="button" disabled={busy || !canCopy || position === 0}
+            aria-label={t("Flyt op", "Move up") + " · " + repositoryName(id)}
+            onClick={() => moveDestination(position, -1)}>{t("Op", "Up")}</button>
+          <button className="secondary" type="button" disabled={busy || !canCopy || position + 1 === copyRepositories.length}
+            aria-label={t("Flyt ned", "Move down") + " · " + repositoryName(id)}
+            onClick={() => moveDestination(position, 1)}>{t("Ned", "Down")}</button>
+          <button className="secondary" type="button" disabled={busy}
+            aria-label={t("Fjern", "Remove") + " · " + repositoryName(id)}
+            onClick={() => setDestination(position, "")}>{t("Fjern", "Remove")}</button>
+        </div>}
+      </div>)}
+    </fieldset>}
+    {(canCheck || restore) && <label>{t("Gendannelsestest efter verifikation", "Recovery check after verification")}
+      <input type="checkbox" checked={restore} disabled={busy || (!canCheck && !restore)} onChange={event => setRestore(event.target.checked)} />
+    </label>}
+    {restore && copyRepositories.length > 0 && <label>{t("Test gendannelse fra", "Test recovery from")}
+      <select value={checkRepository} disabled={busy} onChange={event => setCheckRepository(event.target.value)}>
+        <option value="">{t("Sidste kopi", "Last copy")}</option>
+        <option value={target.repositoryId}>{t("Oprindelig backup", "Original backup")}</option>
+        {copyRepositories.map(id => <option key={id} value={id}>{repositoryName(id)}</option>)}
       </select>
     </label>}
-    {(canCheck || restore) && <label>{t("Gendannelsestest efter verifikation", "Recovery check after verification")}
-      <input type="checkbox" checked={restore} disabled={busy || (!checkAvailable && !restore)} onChange={event => setRestore(event.target.checked)} />
-    </label>}
-    {remote && !remoteCheckAvailable && <p>{t("Værten er ikke klar til automatisk gendannelsestest fra et eksternt backupmål.",
+    {restore && remote && !remoteCheckAvailable && <p>{t("Værten er ikke klar til automatisk gendannelsestest fra et eksternt backupmål.",
       "The host is not ready for automated recovery checks from an off-site repository.")}</p>}
     {restore && <CheckSettingsFields timeout={timeout} application={application} argumentsText={argumentsText} busy={busy} t={t}
       onTimeout={setTimeoutValue} onApplication={setApplication} onArguments={setArgumentsText} />}

@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - Backupadministratorer kan verificere krypterede gendannelsespunkter direkte på registrerede SFTP-, NFS- og SMB-mål. Panelet viser resultatet af integritetskontrollen under punktet.
+- Planlagte backups kan kopiere det verificerede punkt til flere backupmål i rækkefølge. Panelet viser resultatet for hvert mål, og gendannelsestesten kan bruge den oprindelige backup eller en valgt kopi.
 
 ## 0.1.0-dev.116
 

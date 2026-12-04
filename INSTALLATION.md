@@ -1016,7 +1016,9 @@ Under **Planlagte gendannelsestests** kan du redigere eller pausere værtsplaner
 
 Vælg en vært, et backupmål og en kilde-VM under **Planlagte VM-backups**. Vælg en standardplan for hver time, dag, uge eller måned, eller indtast de fem cron-felter. Udtrykket evalueres i UTC. Tabellen viser næste kørsel, tidspunkt for seneste backup og seneste trin eller fejl.
 
-Ved kørselstidspunktet kontrollerer BBHyper, at VM’en er stoppet. En aktiv VM bliver sprunget over for den pågældende kørsel. En utilgængelig vært eller en VM med en igangværende opgave udskyder kørslen. Backupplanen verificerer det nye punkt, kopierer det ved et valgt kopimål og kan derefter starte en isoleret gendannelsestest fra kopien. Verifikations- og kopifejl afslutter kørslen. Pausering gælder nye kørsler, mens den igangværende kæde følger de indstillinger, den startede med.
+Ved kørselstidspunktet kontrollerer BBHyper, at VM’en er stoppet. En aktiv VM bliver sprunget over for den pågældende kørsel. En utilgængelig vært eller en VM med en igangværende opgave udskyder kørslen. Tilføj et eller flere registrerede mål under **Kopimål i kørselsrækkefølge**. Brug **Op** og **Ned** til at vælge rækkefølgen. Backupplanen verificerer det primære punkt, før den kopierer det til hvert mål. Under **Test gendannelse fra** kan du vælge den oprindelige backup eller en kopi. Planen bruger den sidste kopi som standard, eller det primære punkt, hvis der ikke er valgt kopimål.
+
+Efter en verifikations- eller kopifejl stopper kørslen før de efterfølgende trin. Tidligere gennemførte kopier er fortsat tilgængelige. Følg resultatet for hvert kopimål og åbn de enkelte opgaver fra **Seneste kørsel**. Pausering og ændringer af planen gælder kommende kørsler. Den igangværende kæde følger de indstillinger, den startede med.
 
 ### Kopiér et gendannelsespunkt
 

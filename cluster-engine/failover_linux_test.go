@@ -196,11 +196,19 @@ func testNativeVMFailover(t *testing.T, mode string) {
 				t.Fatal(err)
 			}
 			handoff.HAApproval = fixtureID(82)
+			resources := HAResources{VCPUs: 1, MemoryMiB: 128}
 			_, err = store.changeHAProtection(ctx, HAProtectionChange{
 				VM: vm, OperationID: handoff.HAApproval, ExpectedGeneration: 1,
 				Plan: &HAPlan{Source: previous, DefinitionRevision: before, Volume: volume.Ref,
-					DiskBytes: 1 << 30, Destinations: []string{destination.NodeID}, Automatic: true},
+					DiskBytes: 1 << 30, Destinations: []string{destination.NodeID}, Automatic: true, Resources: resources},
 			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = store.changeHAAdmission(ctx, HAAdmissionChange{ClusterID: vm.ClusterID, OperationID: fixtureID(83),
+				Plan: &HAAdmissionPlan{Failures: 1, Hosts: []HAHostBudget{
+					{NodeID: source.NodeID, Available: resources}, {NodeID: destination.NodeID, Available: resources},
+				}}})
 			if err != nil {
 				t.Fatal(err)
 			}

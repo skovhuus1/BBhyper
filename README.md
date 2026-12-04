@@ -200,6 +200,8 @@ En tilsluttet vært kan opdage en manglende heartbeat for HA-beskyttede VM’er 
 
 Godkendte destinationsværter kan afgive en tidsbegrænset parathedsmelding efter kontrol af disk, netværk, CPU og RAM. Ved udfald kan quorum vælge den første validerede destination efter rækkefølgen i politikken. En værtstimer kan gennemføre en på forhånd godkendt automatisk overtagelse, også når managementserveren er offline. En N+1- eller N+2-kapacitetspolitik kan afvise nye HA-godkendelser, hvis den krævede reserve overskrides. En godkendt destinationsvært kan gennemføre en HA-overtagelse med én konsolkommando. Quorum afstemmer kilde, destination og politik, før Redfish må isolere kilden. Efter bekræftet isolering kontrollerer værten det oprindelige OpenZFS-volumen og starter VM’en med dens nye ejerskab. En værtstimer kan genoptage opstart efter ejerskifte, og quorum gemmer den bekræftede VM-opstart. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
 
+Med en aktiv N+1- eller N+2-politik indregner quorum eksisterende VM-reservationer og ejerskifter, før det vælger en destination til HA-overtagelse. Det beskytter den afsatte CPU og RAM til øvrige berørte VM’er. [Kapacitet for HA](INSTALLATION.md#kontrollér-n1--og-n2-kapacitet-for-ha)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

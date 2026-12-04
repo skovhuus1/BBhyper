@@ -84,7 +84,7 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 	if current.Pending != nil && *current.Pending == move {
 		return s.authorizeHAHandoff(ctx, move, revision)
 	}
-	checks, err := s.haHandoffConditions(ctx, move)
+	checks, err := s.haHandoffAuthorization(ctx, move)
 	if err != nil {
 		return err
 	}
@@ -97,6 +97,12 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 			return ErrHAPlacementChanged
 		}
 		checks = append(checks, placementChecks...)
+	} else {
+		capacityChecks, err := s.checkHATakeoverCapacity(ctx, move)
+		if err != nil {
+			return err
+		}
+		checks = append(checks, capacityChecks...)
 	}
 	current.Pending = &move
 	committed, err := s.write(ctx, current, revision, checks...)
@@ -122,6 +128,18 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 }
 
 func (s *OwnershipStore) haHandoffConditions(ctx context.Context, move Handoff) ([]clientv3.Cmp, error) {
+	checks, err := s.haHandoffAuthorization(ctx, move)
+	if err != nil {
+		return nil, err
+	}
+	capacity, err := s.checkHATakeoverCapacity(ctx, move)
+	if err != nil {
+		return nil, err
+	}
+	return append(checks, capacity...), nil
+}
+
+func (s *OwnershipStore) haHandoffAuthorization(ctx context.Context, move Handoff) ([]clientv3.Cmp, error) {
 	vm := move.Previous.VM
 	key := haProtectionKey(vm)
 	policy, revision, err := s.readHAProtection(ctx, vm, key)

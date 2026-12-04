@@ -793,7 +793,15 @@ bbhyper-compute cluster-ha admission "$CLUSTER_UUID"
 
 Kør kommandoerne som lokal quorumadministrator. Brug den aktuelle generation ved ændringer, og genbrug operations-id'et ved et afbrudt svar. BBHyper beregner, om hver VM kan blive på sin godkendte kilde eller få plads på en godkendt, tilbageværende destination under hvert udfald, politikken dækker. Resultatet viser antal afprøvede scenarier og eventuelle værtsudfald, der gør planen utilstrækkelig. Ældre HA-politikker kan godkendes igen med VM-definitionen for at registrere vCPU og RAM.
 
-En ændring af kapacitetspolitikken eller en ny HA-godkendelse kræver, at den samlede godkendte plan stadig kan dækkes. Quorum serialiserer samtidige godkendelser. Beregningen gælder de konfigurerede budgetter og de godkendte HA-placeringer. Faktisk værtskapacitet kontrolleres særskilt før en overtagelse.
+En ændring af kapacitetspolitikken eller en ny HA-godkendelse kræver, at den samlede godkendte plan stadig kan dækkes. Quorum serialiserer samtidige godkendelser. Opdater klyngens HA-processer før aktivering af politikken, så noderne bruger samme regler for reservation.
+
+Ved en overtagelse regner quorum med allerede reserverede og flyttede HA-VM’er. En destination får kun en reservation, hvis VM’ens CPU og RAM kan være der, og øvrige berørte VM’er stadig kan få plads på godkendte, aktive værter. Det kan betyde, at en VM vælger sin anden prioritet. En manuel overtagelse følger samme kapacitetskontrol. Værten kontrollerer også sin aktuelle kapacitet som del af den almindelige overtagelse.
+
+Når politikken er aktiveret, skal hver destinationsidentitet kunne læse ejerskabsposterne under `/bbhyper/v1/ownership/$CLUSTER_UUID/`. Den skal fortsat kun have skriveadgang til posterne for de VM’er, den må overtage. Giv klyngelæsning til destinationens eksisterende etcd-rolle som quorumadministrator.
+
+```sh
+etcdctl role grant-permission "$DESTINATION_ROLE" --prefix=true read "/bbhyper/v1/ownership/$CLUSTER_UUID/"
+```
 
 ## Lokal VM-backup og gendannelse
 

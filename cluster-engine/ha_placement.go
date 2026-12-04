@@ -179,6 +179,11 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 		}
 		checks = append(checks, clientv3.Compare(clientv3.Version(hostPresenceKey(vm.ClusterID, holder)), "=", 0))
 	}
+	capacity, capacityChecks, err := s.readHATakeoverCapacity(ctx, vm)
+	if err != nil {
+		return HAPlacement{}, nil, err
+	}
+	checks = append(checks, capacityChecks...)
 	for i, id := range plan.Destinations {
 		presence, reports := records[2+i*2], records[3+i*2]
 		presenceKey := hostPresenceKey(vm.ClusterID, id)
@@ -194,8 +199,14 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 			clientv3.Compare(clientv3.ModRevision(readyKey), "=", recordRevision(reports)))
 		ready.Destination = boot
 		if lease != clientv3.NoLease && matchesReadiness(reports, ready) {
-			placement.Destination = &boot
-			return placement, checks, nil
+			fits, err := capacity.fits(ctx, policy.OperationID, id)
+			if err != nil {
+				return HAPlacement{}, nil, err
+			}
+			if fits {
+				placement.Destination = &boot
+				return placement, checks, nil
+			}
 		}
 	}
 	return placement, nil, nil

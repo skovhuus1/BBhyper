@@ -1125,7 +1125,7 @@ Automatiske snapshots med retention.
 CBT, deduplikering og komprimering.
 
 - Implementering — Implemented
-- Test — Lokale QCOW2-backupjob bruger vedvarende ændringskort med automatisk fuld fallback. Repositorylaget gemmer, kopierer og gendanner komprimerede, deduplikerede diskblokke. Forløbet er verificeret gennem management-API’et og den installerede værtsagent på en disponibel QEMU-installation.
+- Test — Lokale QCOW2-backupjob bruger vedvarende ændringskort med automatisk fuld fallback. Repositorylaget gemmer, kopierer og gendanner komprimerede, deduplikerede diskblokke. Forløbet er verificeret gennem management-API’et og den installerede værtsagent på en disponibel QEMU-installation. En manuel nulstilling er afprøvet med QEMU og med management-API’ets rettighedskontrol og revisionslog.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Valid QEMU-dirty-bitmap eller backend med dokumenterede ændringsdata
 - Rolle — Backup Administrator
@@ -1136,6 +1136,7 @@ CBT, deduplikering og komprimering.
 - Verifikationsbevis — TestNativeChunkedBackupDiskRestore bestod på buildbærbaren med QEMU og Bubblewrap. BBHypers diskgendannelse publicerede en selvstændig QCOW2-disk, der matchede kilden byte for byte, og afviste en allerede optaget destination.
 - Verifikationsbevis — TestNativeScheduledBackupCBT kørte den almindelige værtsbackup på buildbærbaren med systemd, QEMU, Bubblewrap og nbdinfo. En disk med ikke-root-ejerskab fik først en fuld backup, dernæst en inkrementel backup og til sidst fuld fallback efter deaktivering af ændringskortet. Samme backup-id genbrugte den tidligere kvittering. QEMU sammenlignede begge gendannelser byte for byte.
 - Verifikationsbevis — En disponibel, installeret Debian 13-vært med BBHyper-agent og PostgreSQL tog fuld backup, inkrementel backup og fuld fallback gennem management-API’et. Agenten rapporterede sporingens faktiske tilstand uden D-Bus. Begge gendannede diske matchede kilden i qemu-img compare, og EFI- og TPM-filerne matchede byte for byte.
+- Verifikationsbevis — Manuel nulstilling i #194 bevarede et fremmed ændringskort og tidligere gendannelsespunkter, afviste en forældet nulstilling efter nye kort og udløste en fuld backup på næste kørsel. Den native test brugte en stoppet og en kørende QEMU-VM, og PostgreSQL-prøven verificerede autorisation og revisionslog.
 
 **Acceptkriterier**
 

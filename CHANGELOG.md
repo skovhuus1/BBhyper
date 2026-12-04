@@ -2,10 +2,21 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.116
+
 - Backupjob for stoppede VM’er med lokal QCOW2 bruger QEMUs vedvarende ændringskort, når det seneste gendannelsespunkt kan genbruges. Værten tager automatisk en fuld backup, hvis ændringskortet mangler eller er ugyldigt, og gemmer komprimerede blokke, som gendannelsespunkter kan dele.
 - VM’ens **Lager** viser status for ændringssporing. Opgavehistorik og gendannelsespunkter viser, om backupkørslen var fuld eller inkrementel.
 - Backupadministratorer kan nulstille ændringssporingen fra **VM → Lager**. BBHyper bruger en fuld læsning næste gang disken sikkerhedskopieres, og eksisterende gendannelsespunkter bevares.
 - Backupmotoren læser ændringskort gennem værtens eksisterende QEMU-installation efter en offline opgradering.
+
+### Kompatibilitet
+
+| Område | Forudsætninger |
+|---|---|
+| Nyt installationsmedie | En amd64-vært med BIOS eller UEFI. ISO’en indeholder BBHypers Debian 13-system. |
+| Offline opgradering | Brug den signerede opdateringspakke på kanalen **Udvikling**. En ældre installation skal have udviklingskanalens betroede offentlige nøgle. Ved konfigurationsændringer skal opdateringsplanen godkendes før genstart. |
+| Inkrementel backup | En stoppet VM med en administreret lokal QCOW2-systemdisk og værtens eksisterende QEMU og Bubblewrap. |
+| Nulstilling af ændringssporing | En administreret lokal QCOW2-systemdisk, en tilsluttet vært og en bruger med backuprettigheder. |
 
 ## 0.1.0-dev.115
 

@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.115
+
 - **Snapshotplaner** kan læse generationerne på en stoppet VM, når QCOW2-filen ender ved den sidste post i snapshottabellen.
 - Nye lokale snapshotgenerationer gemmer VM-konfiguration, EFI-variabler og vedvarende TPM-tilstand sammen med systemdisken. Gendannelse af en generation bruger dens gemte konfiguration og firmware.
 - **Snapshotplaner → Gendan VM** viser generationer, som stadig findes på kildedisken. Vælg en generation, opret en ny VM, og følg eller genoptag opgaven fra panelet.
@@ -14,6 +16,15 @@
 - En bekræftet snapshotgeneration kan gendannes til en ny, selvstændig QCOW2-disk til VM-import.
 - Værtskonsollen kan tage et filsystemkonsistent snapshot af en kørende gæsts lokale QCOW2-systemdisk. Systemd starter optøningen igen, hvis snapshotprocessen stopper.
 - **Luk gæsten ned** bruger QEMU Guest Agent, når den kan udføre handlingen. BBHyper bekræfter opgaven, når VM’en er stoppet.
+
+### Kompatibilitet
+
+| Område | Forudsætninger |
+|---|---|
+| Nyt installationsmedie | En amd64-vært med BIOS eller UEFI. ISO’en indeholder BBHypers Debian 13-system. |
+| Opgradering | BBHyper dev.112, dev.113 og dev.114 bruger den signerede opdateringspakke på kanalen **Udvikling**. En ældre installation skal have udviklingskanalens betroede offentlige nøgle. |
+| Automatiske snapshotplaner | En registreret VM med lokal QCOW2-systemdisk og QEMU Guest Agent på en vært med snapshotunderstøttelse. |
+| Gendannelse af en snapshotgeneration | Kilde-VM’en skal være stoppet. Generationen skal stadig findes på værten. Nye generationer indeholder de EFI- og TPM-data, som var aktive på VM’en. |
 
 ## 0.1.0-dev.114
 

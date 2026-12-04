@@ -100,6 +100,8 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 			receipt.ErrorCode = "vm_power_state"
 		case errors.Is(err, compute.ErrShutdownTimeout):
 			receipt.ErrorCode = "vm_shutdown_timeout"
+		case errors.Is(err, compute.ErrShutdownProtected):
+			receipt.ErrorCode = "vm_shutdown_protected"
 		case errors.Is(err, compute.ErrVMOwnership):
 			receipt.ErrorCode = "vm_ownership_unconfirmed"
 		case errors.Is(err, compute.ErrVMStorageMoveInProgress):

@@ -52,6 +52,7 @@ type Definition struct {
 	LastDiskLimitsID     string                  `json:"lastDiskLimitsId,omitempty"`
 	GuestFirmware        GuestFirmware           `json:"guestFirmware,omitzero"`
 	BootOrder            BootOrder               `json:"bootOrder,omitempty"`
+	Protection           VMProtection            `json:"protection,omitzero"`
 	GuestAgentEnabled    bool                    `json:"guestAgentEnabled,omitempty"`
 	DiskBus              string                  `json:"diskBus,omitempty"`
 	ImportedDisk         ImportedDisk            `json:"importedDisk,omitzero"`
@@ -59,6 +60,11 @@ type Definition struct {
 	StoragePolicy        StoragePolicyAssignment `json:"storagePolicy,omitzero"`
 	StorageMove          StorageMoveReceipt      `json:"storageMove,omitzero"`
 	Ownership            cluster.Claim           `json:"ownership,omitzero"`
+}
+
+type VMProtection struct {
+	Delete   bool `json:"delete"`
+	Shutdown bool `json:"shutdown"`
 }
 
 type ISOAttachment struct {

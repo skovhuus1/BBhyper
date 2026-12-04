@@ -16,6 +16,11 @@ export function powerActionName(action: VMPowerAction, t: Translate) {
 }
 
 export function powerActionsFor(vm: Resource): VMPowerAction[] {
+  return availablePowerActions(vm).filter(action => !vm.protection?.shutdown ||
+    (action !== "shutdown" && action !== "force-stop" && action !== "reboot"));
+}
+
+function availablePowerActions(vm: Resource): VMPowerAction[] {
   if (vm.stale) return [];
   if (vm.paused) return ["resume", "force-stop"];
   switch (vm.status) {
@@ -112,6 +117,9 @@ export function VMPower({ vm, csrf, initialRequest, t, onJob, onSettled }: {
 
   const terminalError = !pending && job?.errorCode;
   return <section className="vm-power-controls" aria-label={t("VM-styring", "VM controls")}>
+    {vm.protection?.shutdown && <p className="field-note">
+      {errorText(new RequestError(409,"vm_shutdown_protected"),t)}
+    </p>}
     {available.length > 0 && !confirm && !repeat && <>
       <h3>{t("Strøm", "Power")}</h3>
       <div className="vm-power-actions">

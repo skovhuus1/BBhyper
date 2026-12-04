@@ -25,7 +25,7 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
 	}
-	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.BootOrder == nil {
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.BootOrder == nil && input.Protection == nil {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
 	if input.StoragePolicy != nil {
@@ -34,12 +34,13 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	}
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
-			if prior == nil && input.BootOrder != nil {
-				var supported bool
-				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmBootOrder":true}'::jsonb FROM host_connections WHERE id=$1`, host).Scan(&supported); err != nil {
+			if prior == nil && (input.BootOrder != nil || input.Protection != nil) {
+				var bootOrder, protection bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmBootOrder":true}'::jsonb,
+					capabilities @> '{"vmProtection":true}'::jsonb FROM host_connections WHERE id=$1`, host).Scan(&bootOrder, &protection); err != nil {
 					return err
 				}
-				if !supported {
+				if (input.BootOrder != nil && !bootOrder) || (input.Protection != nil && !protection) {
 					return ErrPowerUnavailable
 				}
 			}

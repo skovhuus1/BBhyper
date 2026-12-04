@@ -57,7 +57,8 @@ export function VMDelete({ vm, csrf, t, canDeleteDisk, onQueued }: {
   }
 
   return <section className="vm-delete-controls" aria-label={t("Sletning af VM", "VM deletion")}>
-    {confirmation ? <form className="installation-confirmation" onSubmit={submit}>
+    {vm.protection?.delete ? <p className="field-note">{errorText(new RequestError(409,"vm_delete_protected"),t)}</p> :
+    confirmation ? <form className="installation-confirmation" onSubmit={submit}>
       <fieldset className="vm-delete-choices" disabled={busy || Boolean(repeat)}>
         <legend>{t("Systemdisk", "System disk")}</legend>
         <label><input type="radio" name="diskPolicy" value="keep" checked={policy === "keep"} onChange={() => setPolicy("keep")} />

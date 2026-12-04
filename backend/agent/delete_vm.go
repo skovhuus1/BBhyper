@@ -172,6 +172,9 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 	case err != nil:
 		return VMDeleteResult{}, err
 	default:
+		if !resuming && current.Protection.Delete {
+			return VMDeleteResult{}, VMError{"vm_delete_protected"}
+		}
 		if !resuming && current.StorageMove.OperationID != "" && !current.StorageMove.SourceReleased {
 			return VMDeleteResult{}, VMError{"vm_storage_move_release_unconfirmed"}
 		}

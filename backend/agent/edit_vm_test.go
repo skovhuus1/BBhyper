@@ -133,3 +133,40 @@ func TestEditVMRetainsDiskAndRejectsStaleRevision(t *testing.T) {
 	}
 	edit(request, "vm_revision_changed")
 }
+
+func TestEditVMProtectionWhileRunning(t *testing.T) {
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Protected guest", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1}
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: vm.Revision(), Name: vm.Name, VCPUs: vm.VCPUs, MemoryMiB: vm.MemoryMiB,
+		Protection: &compute.VMProtection{Delete: true, Shutdown: true},
+	}}
+	state := func(context.Context, string) (string, error) { return "running", nil }
+	check := func(context.Context, compute.Definition) error { return nil }
+	withCPU := input
+	withCPU.VCPUs++
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, withCPU, state, check); err != (VMError{"vm_edit_active"}) {
+		t.Fatalf("a live protection update also changed hardware: %v", err)
+	}
+	result, err := editVMDefinition(t.Context(), dir, vm.ID, input, state, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := compute.Load(dir, vm.ID); err != nil || saved.Protection != *input.Protection || saved.Revision() != result.Revision {
+		t.Fatalf("running guest protection was not persisted: %+v %v", saved, err)
+	}
+	if _, err := deleteVM(t.Context(), dir, vm.ID, VMDeleteInput{OperationID: compute.NewID(),
+		VMDelete: VMDelete{Name: vm.Name, Revision: result.Revision, DiskPolicy: "keep"}}, vmDeletionOperations{}); err != (VMError{"vm_delete_protected"}) {
+		t.Fatalf("protected definition was deletable: %v", err)
+	}
+	input.OperationID, input.Revision, input.Protection = compute.NewID(), result.Revision, &compute.VMProtection{}
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, state, check); err != nil {
+		t.Fatalf("could not remove protection from the running VM: %v", err)
+	}
+	if saved, err := compute.Load(dir, vm.ID); err != nil || saved.Protection != (compute.VMProtection{}) {
+		t.Fatalf("running guest protection was not removed: %+v %v", saved, err)
+	}
+}

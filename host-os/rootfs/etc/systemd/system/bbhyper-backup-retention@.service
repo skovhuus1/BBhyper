@@ -1,0 +1,16 @@
+[Unit]
+Description=BBHyper local backup retention operation %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-retention-job %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms/.backup-retention
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX

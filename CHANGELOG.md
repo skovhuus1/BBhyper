@@ -2,6 +2,10 @@
 
 ## Under udvikling
 
+- Værtskonsollen kan forhåndsvise en lokal opbevaringspolitik, beskytte individuelle gendannelsespunkter, gennemføre godkendt oprydning og frigøre blokke, som ingen aktive punkter refererer til.
+- Backupadministratorer kan se den samme forhåndsvisning fra webpanelet og sætte udløb, beskyttelse og blokoprydning i kø. En uafklaret opgave kan genoptages med sit eksisterende opgave-id.
+- Gem opbevaringspolitikker og kør dem efter en UTC-tidsplan. Planlæggeren kan frigive ubrugte blokke efter bekræftet udløb og viser seneste status og næste kørsel i panelet.
+
 ## 0.1.0-dev.117
 
 - Backupadministratorer kan verificere krypterede gendannelsespunkter direkte på registrerede SFTP-, NFS- og SMB-mål. Panelet viser resultatet af integritetskontrollen under punktet.

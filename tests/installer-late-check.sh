@@ -45,6 +45,18 @@ if [ -f /bbh-ci-filesystem-agent ]; then
     install -m 0755 /bbh-ci-filesystem-agent /target/usr/lib/bbhyper/bbhyper-agent
     install -m 0644 /bbh-ci-agent.service /target/etc/systemd/system/bbh-agent.service
 fi
+if [ -f /bbh-ci-snapshot-plans ]; then
+    install -m 0644 /bbh-ci-snapshot-plans /target/usr/lib/bbhyper/bbh-ci-snapshot-plans
+fi
+if [ -f /bbh-ci-snapshot-management ]; then
+    install -m 0755 /bbh-ci-snapshot-management /target/usr/lib/bbhyper/bbhyper
+fi
+if [ -f /bbh-ci-snapshot-browser-port ]; then
+    install -m 0644 /bbh-ci-snapshot-browser-port /target/usr/lib/bbhyper/bbh-ci-snapshot-browser-port
+fi
+if [ -f /bbh-ci-snapshot-web.tar.gz ]; then
+    tar -xzf /bbh-ci-snapshot-web.tar.gz -C /target/usr/share/bbhyper/web
+fi
 install -d /target/etc/systemd/system/bbh-state.service.d
 cat > /target/etc/systemd/system/bbh-state.service.d/90-ci-console.conf <<'UNIT'
 [Service]

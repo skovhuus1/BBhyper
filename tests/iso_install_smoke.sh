@@ -9,11 +9,28 @@ graphical_guest=${4:-}
 filesystem_guest=${BBHYPER_TEST_INSTALLED_FILESYSTEM_GUEST:-}
 filesystem_compute=${BBHYPER_TEST_INSTALLED_FILESYSTEM_COMPUTE:-}
 filesystem_agent=${BBHYPER_TEST_INSTALLED_FILESYSTEM_AGENT:-}
+snapshot_plans=${BBHYPER_TEST_INSTALLED_SNAPSHOT_PLANS:-0}
+snapshot_management=${BBHYPER_TEST_INSTALLED_SNAPSHOT_MANAGEMENT:-}
+snapshot_web_driver=${BBHYPER_TEST_INSTALLED_SNAPSHOT_WEB_DRIVER:-}
+snapshot_web=${BBHYPER_TEST_INSTALLED_SNAPSHOT_WEB:-}
+if [[ $snapshot_plans == 1 ]]; then
+    test -n "$filesystem_guest"
+    test "${BBHYPER_TEST_INSTALLED_FILESYSTEM_FIRMWARE:-0}" = 1
+fi
+if [[ -n $snapshot_web_driver ]]; then
+    test "$snapshot_plans" = 1
+    test -x "$snapshot_web_driver"
+fi
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$tests/boot-media.sh"
 work=$(mktemp -d)
 pid=
+browser_pid=
 cleanup() {
+    if [[ -n $browser_pid ]]; then
+        kill "$browser_pid" 2>/dev/null || true
+        wait "$browser_pid" 2>/dev/null || true
+    fi
     if [[ -n $pid ]]; then
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
@@ -43,6 +60,18 @@ if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
+installed_network=()
+if [[ -n $snapshot_web_driver ]]; then
+    browser_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+    printf '%s\n' "$browser_port" > "$work/overlay/bbh-ci-snapshot-browser-port"
+    overlay+=(bbh-ci-snapshot-browser-port)
+    if [[ -n $snapshot_web ]]; then
+        install -m 0644 "$snapshot_web" "$work/overlay/bbh-ci-snapshot-web.tar.gz"
+        overlay+=(bbh-ci-snapshot-web.tar.gz)
+    fi
+    installed_network=(-netdev "user,id=snapshot-web,restrict=on,hostfwd=tcp:127.0.0.1:$browser_port-10.0.2.15:443"
+        -device virtio-net-pci,netdev=snapshot-web,mac=52:54:00:bb:06:61)
+fi
 if [[ -n $filesystem_guest ]]; then
     install -m 0755 "$tests/installed-guest-filesystem.sh" "$work/overlay/bbh-ci-test"
     install -m 0644 "$filesystem_guest" "$work/overlay/bbh-ci-filesystem-guest.iso"
@@ -59,6 +88,14 @@ if [[ -n $filesystem_guest ]]; then
         install -m 0755 "$filesystem_agent" "$work/overlay/bbh-ci-filesystem-agent"
         install -m 0644 "$tests/../host-os/rootfs/etc/systemd/system/bbh-agent.service" "$work/overlay/bbh-ci-agent.service"
         overlay+=(bbh-ci-filesystem-agent bbh-ci-agent.service)
+    fi
+    if [[ $snapshot_plans == 1 ]]; then
+        install -m 0644 "$tests/installed-snapshot-plans.sh" "$work/overlay/bbh-ci-snapshot-plans"
+        overlay+=(bbh-ci-snapshot-plans)
+        if [[ -n $snapshot_management ]]; then
+            install -m 0755 "$snapshot_management" "$work/overlay/bbh-ci-snapshot-management"
+            overlay+=(bbh-ci-snapshot-management)
+        fi
     fi
 fi
 if [[ -n $cache_probe ]]; then
@@ -112,9 +149,14 @@ if [[ $(sha256sum "$work/existing-storage.raw") != "$existing_storage_sha" ]]; t
 fi
 echo 'BBHYPER_EXISTING_STORAGE_PRESERVED'
 
-qemu-system-x86_64 "${common[@]}" -serial "file:$work/installed.log" \
+qemu-system-x86_64 "${common[@]}" "${installed_network[@]}" -serial "file:$work/installed.log" \
     -qmp "unix:$work/installed.qmp,server=on,wait=off" -boot c &
 pid=$!
+if [[ -n $snapshot_web_driver ]]; then
+    "$snapshot_web_driver" "https://127.0.0.1:$browser_port" "$work/overlay/bbh-ci-login" \
+        "$tests/installed-snapshot-browser.cjs" > "$work/browser.log" 2>&1 &
+    browser_pid=$!
+fi
 send_console_f2() {
     python3 - "$work/installed.qmp" <<'PYTHON'
 import json
@@ -145,6 +187,19 @@ PYTHON
 first_f2_sent=false
 second_f2_sent=false
 for ((waited=0; waited<510; waited+=2)); do
+    if [[ -n $browser_pid ]] && ! kill -0 "$browser_pid" 2>/dev/null; then
+        if ! wait "$browser_pid" || ! grep -Fx BBHYPER_INSTALLED_SNAPSHOT_BROWSER_OK "$work/browser.log"; then
+            tail -35 "$work/browser.log" >&2
+            break
+        fi
+        browser_pid=
+    fi
+    if [[ $snapshot_plans == 1 && -z $browser_pid ]] && grep -Fq 'BBHYPER_INSTALLED_SNAPSHOT_PLAN_RESTORE_OK' "$work/installed.log" 2>/dev/null; then
+        grep -F BBHYPER_INSTALLED_SNAPSHOT_PLAN_INTERVALS_OK "$work/installed.log"
+        grep -F BBHYPER_INSTALLED_SNAPSHOT_PLAN_RETENTION_OK "$work/installed.log"
+        grep -F BBHYPER_INSTALLED_SNAPSHOT_PLAN_RESTORE_OK "$work/installed.log"
+        exit 0
+    fi
     if [[ -n $filesystem_guest ]] && grep -Fq 'BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK' "$work/installed.log" 2>/dev/null; then
         grep -F BBHYPER_INSTALLED_FILESYSTEM_AGENT_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_ROTATION_OK "$work/installed.log"

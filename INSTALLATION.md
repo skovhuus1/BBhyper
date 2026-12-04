@@ -1076,6 +1076,14 @@ Angiv en tom mappe relativt til lageret og en eventuel kapacitetsgrænse. **Test
 
 Kapacitetsgrænsen måler størrelsen af de gemte backupfiler og komprimerede blokke. Fælles blokke tæller én gang. En backup eller kopi, der overskrider grænsen, bliver afvist før publicering. Lageret skal også have ledig plads til arbejdsfiler under konvertering af ældre backupformater.
 
+### Registrér et eksternt USB-drev
+
+Montér et forberedt ext4- eller XFS-drev fra værtskonsollen på en mappe direkte under `/mnt/bbhyper-backup-volumes`. Brug f.eks. filsystemets UUID som kilde. Efter montering skal agenten kunne se monteringen. Kør `sudo systemctl restart bbh-agent` efter et skift af drev, hvis monteringen ellers mangler i panelet.
+
+Som superadministrator vælger du værten og **Backup og gendannelse → Tilføj backupmål → Eksternt USB-drev**. Vælg drevet og den relative backupmappe. Angiv en kapacitetsgrænse i GiB efter behov. Vælg **Test forbindelse**, angiv målets navn, og registrér det. Panelet viser målet som **USB-drev monteret**, når værten kan åbne det. Brug det til lokale backups, kopier, verifikation og gendannelse. Krypter selve drevet på værten, hvis det skal kunne opbevares sikkert uden for værten.
+
+Afmontér drevet, når ingen backup- eller gendannelsesopgave bruger det, og fjern det derefter fysisk. Ved genmontering bruges den samme monteringsmappe. BBHyper kræver både det registrerede filsystems identitet og den oprindelige backupmappe, før det åbner målet igen.
+
 ### Registrér SFTP som backupmål
 
 Brug en dedikeret mappe på en SFTP-server med OpenSSH-udvidelserne til hardlink og fsync. Få serverens SSH-fingeraftryk bekræftet via serveradministratoren, og opret en separat age X25519-gendannelsesidentitet på BBHyper-noden. Kommandoen viser den offentlige modtager, mens den private identitet gemmes i filen.
@@ -1126,6 +1134,22 @@ Brug en dedikeret WebDAV-mappe over HTTPS. Kontoen skal kunne læse, oprette, fl
 Vælg **Test forbindelse**. Værten afprøver login, læsning og publicering af en prøvefil uden at overskrive en eksisterende fil. Panelet viser ledig plads, når serveren rapporterer den. Angiv derefter navn og privat age-gendannelsesidentitet, og vælg **Registrér backupmål**.
 
 Brug målet til kopier, verifikation og lokal gendannelse. Værten bruger midlertidig lokal plads til det krypterede arkiv, før det uploades. Gem gendannelsesnøglen separat fra WebDAV-serveren. [WebDAV MOVE og Overwrite](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.9) [WebDAV-kvoter](https://www.rfc-editor.org/rfc/rfc4331.html)
+
+### Registrér FTPS som backupmål
+
+Brug en dedikeret, tom mappe på en FTPS-server, hvor kontoen kan liste, oprette, læse, omdøbe og fjerne prøvefiler. Serveren skal afvise forsøg på at omdøbe en fil oven i en anden, og den skal gemme færdige filer på holdbart lager. FTPS rapporterer serverens svar på overførslen, mens serveren og lageret styrer, hvornår data er skrevet fysisk.
+
+Vælg **Backup og gendannelse → Tilføj backupmål → FTPS** som superadministrator. Angiv værtsnavn, port, mappe og login. Guiden understøtter eksplicit og implicit TLS med kryptering på kontrol- og dataforbindelsen. Brug certifikatmyndighedens PEM-fil, hvis serveren bruger en privat udsteder. Brug en passiv portserie, som værten kan nå på FTPS-serveren.
+
+Vælg **Test forbindelse**, angiv navn og privat age-gendannelsesidentitet, og vælg **Registrér backupmål**. BBHyper læser og verificerer det krypterede arkiv på serveren før publicering. Brug målet til planlagte kopier, verifikation eller hentning til lokal gendannelse. Gem gendannelsesnøglen separat fra serveren. [FTP med TLS](https://www.rfc-editor.org/rfc/rfc4217.html)
+
+### Registrér Rsync som backupmål
+
+Brug en dedikeret, tom mappe på en Linux-server med OpenSSH, Rsync og almindelige Linux-filværktøjer. Kontoen skal kunne starte Rsync over SSH og have læse-, skrive- og hardlinkadgang til mappen. Serverens filsystem skal understøtte hardlinks og synkron lagring.
+
+Vælg **Backup og gendannelse → Tilføj backupmål → Rsync / SSH** som superadministrator. Angiv vært, port, mappe, brugernavn og serverens SHA-256-fingeraftryk. Brug en SSH-adgangskode eller en privat SSH-nøgle. Angiv eventuelt en grænse for overførselshastigheden.
+
+Test forbindelsen, og gem derefter målets navn og private age-gendannelsesidentitet. Brug målet til kopiering, integritetskontrol og lokal gendannelse. Værten bruger lokal arbejdsplads til det krypterede arkiv under overførsel og verifikation. Gem gendannelsesnøglen separat fra serveren. [Rsync via SSH](https://download.samba.org/pub/rsync/rsync.1)
 
 ### Registrér NFS som backupmål
 

@@ -3,8 +3,10 @@ package storage
 import (
 	"bytes"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVMVolumeRequiresLocalOwnerAndMatchingGUID(t *testing.T) {
@@ -166,7 +168,28 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 	if err := DestroyVMVolume(ctx, vmID, first.Ref); !errors.Is(err, ErrVMVolumeChanged) {
 		t.Fatalf("stale GUID allowed deletion of a replacement volume: %v", err)
 	}
+	hold, err := OpenVMVolumeDevice(ctx, vmID, newVolume.Ref, originalSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	_, err = runZFSQuery(ctx, 5*time.Second, target.tool, "destroy", newVolume.Dataset)
+	var failure *exec.ExitError
+	if !errors.As(err, &failure) || !strings.Contains(string(failure.Stderr), "dataset is busy") {
+		t.Fatalf("the open volume did not reproduce the transient busy error: %v", err)
+	}
+	released := make(chan error, 1)
+	const releaseDelay = 800 * time.Millisecond
+	start := time.Now()
+	timer := time.AfterFunc(releaseDelay, func() { released <- hold.Close() })
+	defer timer.Stop()
 	if err := DestroyVMVolume(ctx, vmID, newVolume.Ref); err != nil {
+		t.Fatalf("destroy after releasing the open volume: %v", err)
+	}
+	if time.Since(start) < releaseDelay {
+		t.Fatal("destroy reported success before the block device closed")
+	}
+	if err := <-released; err != nil {
 		t.Fatal(err)
 	}
 }

@@ -12,6 +12,8 @@ on:
       - 'tests/build-restore-check-guest.sh'
       - 'tests/native-nfs-repository.sh'
       - 'tests/native-smb-repository.sh'
+      - 'tests/native-ftps-repository.sh'
+      - 'tests/native-rsync-repository.sh'
   pull_request:
     paths:
       - '.github/workflows/backup-recovery.yml'
@@ -22,6 +24,8 @@ on:
       - 'tests/build-restore-check-guest.sh'
       - 'tests/native-nfs-repository.sh'
       - 'tests/native-smb-repository.sh'
+      - 'tests/native-ftps-repository.sh'
+      - 'tests/native-rsync-repository.sh'
 
 permissions:
   contents: read
@@ -104,3 +108,45 @@ jobs:
           sudo apt-get install -y --no-install-recommends samba cifs-utils
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-smb.test" ./backup-engine
           sudo bash tests/native-smb-repository.sh "$RUNNER_TEMP/backup-smb.test"
+  ftps-repository:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+      - name: Afprøv udgivelse og gendannelse mod ProFTPD over TLS
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-ftps.test" ./backup-engine
+          docker run --rm \
+            --mount "type=bind,src=$RUNNER_TEMP/backup-ftps.test,dst=/backup-ftps.test,readonly" \
+            --mount "type=bind,src=$PWD/tests/native-ftps-repository.sh,dst=/native-ftps-repository.sh,readonly" \
+            debian:13-slim bash -euc '
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends proftpd-core proftpd-mod-crypto openssl python3-minimal
+              bash /native-ftps-repository.sh /backup-ftps.test
+            '
+  rsync-repository:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+      - name: Afprøv Rsync gennem OpenSSH uden ekstern BBHyper-agent
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-rsync.test" ./backup-engine
+          docker run --rm \
+            --mount "type=bind,src=$RUNNER_TEMP/backup-rsync.test,dst=/backup-rsync.test,readonly" \
+            --mount "type=bind,src=$PWD/tests/native-rsync-repository.sh,dst=/native-rsync-repository.sh,readonly" \
+            debian:13-slim bash -euc '
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server rsync openssl python3-minimal
+              bash /native-rsync-repository.sh /backup-rsync.test
+            '

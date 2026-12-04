@@ -20,7 +20,7 @@ type offsiteRepository interface {
 }
 
 func checkRepositoryIDAvailable(root *os.Root, id, ownSuffix string) error {
-	for _, suffix := range []string{".json", sftpProfileSuffix, mountedNFS.suffix(), mountedSMB.suffix(), s3ProfileSuffix, webDAVProfileSuffix} {
+	for _, suffix := range []string{".json", sftpProfileSuffix, mountedNFS.suffix(), mountedSMB.suffix(), s3ProfileSuffix, webDAVProfileSuffix, ftpsProfileSuffix, rsyncProfileSuffix} {
 		if suffix == ownSuffix {
 			continue
 		}
@@ -52,6 +52,12 @@ func IsManagedOffsiteRepository(id string) bool {
 	if _, err := loadWebDAVProfile(root, id); err == nil {
 		return true
 	}
+	if _, err := loadFTPSProfile(root, id); err == nil {
+		return true
+	}
+	if _, err := loadRsyncProfile(root, id); err == nil {
+		return true
+	}
 	for _, kind := range mountedRepositoryKinds {
 		if _, err := loadMountedProfile(root, id, kind); err == nil {
 			return true
@@ -81,6 +87,20 @@ func openManagedOffsiteRepository(ctx context.Context, root *os.Root, id string,
 			return nil, err
 		}
 		return connectWebDAVRepository(ctx, webDAV)
+	}
+	ftps, err := loadFTPSProfile(root, id)
+	if !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return connectFTPSRepository(ctx, ftps)
+	}
+	rsync, err := loadRsyncProfile(root, id)
+	if !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return connectRsyncRepository(ctx, rsync)
 	}
 	for _, kind := range mountedRepositoryKinds {
 		profile, err := loadMountedProfile(root, id, kind)

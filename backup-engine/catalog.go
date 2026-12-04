@@ -17,6 +17,7 @@ type ManagedRepository struct {
 	Name               string `json:"name"`
 	Path               string `json:"path"`
 	StorageFingerprint string `json:"storageFingerprint,omitempty"`
+	ExternalDrive      bool   `json:"externalDrive,omitempty"`
 }
 
 type RepositorySummary struct {
@@ -27,6 +28,7 @@ type RepositorySummary struct {
 	FormatVersion int    `json:"formatVersion,omitempty"`
 	CapacityBytes uint64 `json:"capacityBytes,omitempty"`
 	FreeBytes     uint64 `json:"freeBytes,omitempty"`
+	ExternalDrive bool   `json:"externalDrive,omitempty"`
 }
 
 type PointSummary struct {
@@ -89,8 +91,8 @@ func (c Catalog) Valid(q CatalogQuery) bool {
 	case q.RepositoryID == "":
 		return c.Repositories != nil && len(c.Points) == 0 && len(c.Reports) == 0 &&
 			validCatalogIDs(c.Repositories, func(item RepositorySummary) (string, bool) {
-				return item.ID, validRepositoryName(item.Name) && (item.Kind == "" || item.Kind == "sftp" || item.Kind == "nfs" || item.Kind == "smb" || item.Kind == "s3" || item.Kind == "webdav") &&
-					(item.Kind == "" || (item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
+				return item.ID, validRepositoryName(item.Name) && (item.Kind == "" || item.Kind == "sftp" || item.Kind == "nfs" || item.Kind == "smb" || item.Kind == "s3" || item.Kind == "webdav" || item.Kind == "ftps" || item.Kind == "rsync") &&
+					(item.Kind == "" || (!item.ExternalDrive && item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
 					((item.Available && item.FormatVersion == Version) ||
 						(!item.Available && item.FormatVersion == 0 && item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
 					item.FreeBytes <= item.CapacityBytes

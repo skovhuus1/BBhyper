@@ -57,9 +57,15 @@ func backupCopyError(err error) string {
 		return "backup_sftp_capabilities"
 	case errors.Is(err, backup.ErrWebDAVPublication):
 		return "backup_webdav_capabilities"
+	case errors.Is(err, backup.ErrFTPSPublication):
+		return "backup_ftps_capabilities"
+	case errors.Is(err, backup.ErrRsyncHostKey):
+		return "backup_rsync_host_key"
+	case errors.Is(err, backup.ErrRsyncPublication):
+		return "backup_rsync_capabilities"
 	case errors.Is(err, backup.ErrS3ObjectLock):
 		return "backup_s3_object_lock"
-	case errors.Is(err, backup.ErrSFTPRepository), errors.Is(err, backup.ErrBackupMount), errors.Is(err, backup.ErrS3Repository), errors.Is(err, backup.ErrWebDAVRepository):
+	case errors.Is(err, backup.ErrSFTPRepository), errors.Is(err, backup.ErrBackupMount), errors.Is(err, backup.ErrS3Repository), errors.Is(err, backup.ErrWebDAVRepository), errors.Is(err, backup.ErrFTPSRepository), errors.Is(err, backup.ErrRsyncRepository):
 		return "backup_repository_unavailable"
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"

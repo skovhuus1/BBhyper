@@ -2,6 +2,11 @@
 
 ## Under udvikling
 
+- BBHyper kontrollerer ZFS-diskens identitet igen og gentager sletningen i kort tid, hvis en bloklæser holder disken åben.
+- Backupguiden kan teste og registrere et monteret ext4- eller XFS-formateret USB-drev. Panelet viser målet som utilgængeligt, når drevet fjernes, og genkender det efter genmontering.
+- Backupguiden kan teste og registrere FTPS med eksplicit eller implicit TLS. BBHyper publicerer krypterede kopier efter verifikation og afprøver serverens beskyttelse mod overskrivning.
+- Backupguiden kan teste og registrere Rsync over SSH med serverfingeraftryk, valgfri båndbredde og adgangskode eller SSH-nøgle. Krypterede kopier læses tilbage og verificeres før publicering.
+
 ## 0.1.0-dev.118
 
 - Værtskonsollen kan forhåndsvise en lokal opbevaringspolitik, beskytte individuelle gendannelsespunkter, gennemføre godkendt oprydning og frigøre blokke, som ingen aktive punkter refererer til.

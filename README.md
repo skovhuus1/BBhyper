@@ -178,6 +178,12 @@ Superadministratorer kan teste og registrere et SFTP-mål fra webpanelet med et 
 
 WebDAV over HTTPS kan modtage krypterede backupkopier og bruges til integritetskontrol og lokal gendannelse. Backupguiden understøtter login med adgangskode eller token og afprøver publicering uden overskrivning. [Registrér WebDAV som backupmål](INSTALLATION.md#registrér-webdav-som-backupmål)
 
+Et monteret USB-drev med ext4 eller XFS kan registreres som et lokalt backupmål med en kapacitetsgrænse. Værten kontrollerer drevets tilknytning og filsystemets identitet, når målet åbnes. Panelet viser status, når drevet afmonteres eller kommer tilbage. [Registrér et eksternt USB-drev](INSTALLATION.md#registrér-et-eksternt-usb-drev)
+
+BBHyper kan sende krypterede kopier til et FTPS-mål med eksplicit eller implicit TLS. Guiden afprøver certifikat, login, krypteret læsning og skrivning samt publicering uden overskrivning. [Registrér FTPS som backupmål](INSTALLATION.md#registrér-ftps-som-backupmål)
+
+Rsync over SSH kan modtage krypterede backupkopier på en Linux-server med standard-Rsync. Guiden kontrollerer serverens SSH-fingeraftryk, overførsel i begge retninger og publicering uden overskrivning. [Registrér Rsync som backupmål](INSTALLATION.md#registrér-rsync-som-backupmål)
+
 Superadministratorer kan teste og registrere et NFSv4.1- eller NFSv4.2-mål i backupguiden. Værten afprøver læsning og atomisk filpublicering og genopretter monteringen, når agenten starter. Brug målet til krypterede kopier, lokal hentning og isoleret gendannelsestest. [Registrér NFS som backupmål](INSTALLATION.md#registrér-nfs-som-backupmål)
 
 Superadministratorer kan registrere et SMB3-share i backupguiden med domæne eller arbejdsgruppe og valgfri undermappe. Værten afprøver login og atomisk filpublicering. Krypteret SMB-transport er slået til som standard. Brug målet til krypterede kopier og gendannelse. [Registrér SMB som backupmål](INSTALLATION.md#registrér-smb-som-backupmål)

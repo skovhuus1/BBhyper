@@ -176,6 +176,8 @@ Superadministratorer kan registrere lokale backupmål på værtens eget backupom
 
 Superadministratorer kan teste og registrere et SFTP-mål fra webpanelet med et bekræftet SSH-fingeraftryk, separat gendannelsesnøgle og valgfri båndbreddegrænse. Registrerede SFTP-mål kan modtage krypterede kopier og bruges til lokal gendannelse og automatiske gendannelsestests. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
 
+WebDAV over HTTPS kan modtage krypterede backupkopier og bruges til integritetskontrol og lokal gendannelse. Backupguiden understøtter login med adgangskode eller token og afprøver publicering uden overskrivning. [Registrér WebDAV som backupmål](INSTALLATION.md#registrér-webdav-som-backupmål)
+
 Superadministratorer kan teste og registrere et NFSv4.1- eller NFSv4.2-mål i backupguiden. Værten afprøver læsning og atomisk filpublicering og genopretter monteringen, når agenten starter. Brug målet til krypterede kopier, lokal hentning og isoleret gendannelsestest. [Registrér NFS som backupmål](INSTALLATION.md#registrér-nfs-som-backupmål)
 
 Superadministratorer kan registrere et SMB3-share i backupguiden med domæne eller arbejdsgruppe og valgfri undermappe. Værten afprøver login og atomisk filpublicering. Krypteret SMB-transport er slået til som standard. Brug målet til krypterede kopier og gendannelse. [Registrér SMB som backupmål](INSTALLATION.md#registrér-smb-som-backupmål)

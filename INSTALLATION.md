@@ -1119,6 +1119,14 @@ sudo "$compute" backup sftp-fetch --source-id "$sftp_repo_id" --destination-id "
 
 Du kan også vælge **Start gendannelsestest** direkte på SFTP-målet med samme punkt-id og SHA-256. En backupplan med SFTP som kopimål kan køre testen automatisk efter en gennemført kopi. Værten skal have KVM og ledig plads til både den dekrypterede kopi og testgæstens disk. Resultatet viser integritet, opstart, gæsteagent, eventuel applikationskontrol og oprydning. Testen fjerner de midlertidige arbejdsfiler ved afslutning.
 
+### Registrér WebDAV som backupmål
+
+Brug en dedikeret WebDAV-mappe over HTTPS. Kontoen skal kunne læse, oprette, flytte og fjerne prøvefiler i mappen. Som superadministrator vælger du **Backup og gendannelse → Tilføj backupmål → WebDAV / HTTPS** og angiver mappens URL. Brug et brugernavn med adgangskode eller et adgangstoken. Angiv certifikatmyndigheden som PEM, hvis serveren bruger en privat udsteder.
+
+Vælg **Test forbindelse**. Værten afprøver login, læsning og publicering af en prøvefil uden at overskrive en eksisterende fil. Panelet viser ledig plads, når serveren rapporterer den. Angiv derefter navn og privat age-gendannelsesidentitet, og vælg **Registrér backupmål**.
+
+Brug målet til kopier, verifikation og lokal gendannelse. Værten bruger midlertidig lokal plads til det krypterede arkiv, før det uploades. Gem gendannelsesnøglen separat fra WebDAV-serveren. [WebDAV MOVE og Overwrite](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.9) [WebDAV-kvoter](https://www.rfc-editor.org/rfc/rfc4331.html)
+
 ### Registrér NFS som backupmål
 
 Brug en dedikeret, skrivbar NFSv4.1- eller NFSv4.2-eksport med synkron lagring og mulighed for hardlinks. Giv værtens NFS-identitet læse- og skriveadgang til mappen. Med `root_squash` skal den tilknyttede serverbruger have adgang.

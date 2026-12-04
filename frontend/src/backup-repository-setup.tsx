@@ -3,7 +3,7 @@ import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local";
+type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "webdav";
 type LocalBackupStorage = { id: string; name: string; capacityBytes: number; freeBytes: number };
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
@@ -46,6 +46,10 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
       case "local":
         connection = { repositoryId: id, storageId: value("storageId"), directory: raw("directory"), maximumBytes: Number(value("maximumGiB")) * 1024 ** 3 };
         break;
+      case "webdav":
+        connection = { repositoryId: id, endpoint: value("endpoint"), username: raw("username"), password: raw("password"), token: raw("token"),
+          certificateAuthority: value("certificateAuthority") };
+        break;
     }
     const destination = path + "/" + kind;
     setPending(register ? "register" : "test");
@@ -84,6 +88,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           <option value="nfs">NFS</option>
           <option value="smb">SMB / Samba</option>
           <option value="local">{t("Lokalt lager", "Local storage")}</option>
+          <option value="webdav">WebDAV / HTTPS</option>
         </select>
       </label>
       {kind === "s3" && <S3SetupFields t={t} />}
@@ -91,6 +96,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
       {kind === "nfs" && <NFSSetupFields t={t} />}
       {kind === "smb" && <SMBSetupFields t={t} />}
       {kind === "local" && <LocalSetupFields path={path} t={t} />}
+      {kind === "webdav" && <WebDAVSetupFields t={t} />}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
         {kind !== "local" && <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
@@ -230,5 +236,31 @@ function SMBSetupFields({ t }: { t: Translate }) {
     <label className="repository-setup-checkbox"><input name="transportEncryption" type="checkbox" defaultChecked />
       {t("Kræv krypteret SMB-forbindelse", "Require an encrypted SMB connection")}
     </label>
+  </>;
+}
+
+function WebDAVSetupFields({ t }: { t: Translate }) {
+  const [useToken, setUseToken] = useState(false);
+  return <>
+    <label>{t("WebDAV-mappe (HTTPS)", "WebDAV directory (HTTPS)")}
+      <input name="endpoint" type="url" required maxLength={2048} placeholder="https://backup.example.net/dav/bbhyper/" />
+    </label>
+    <label>{t("Godkendelse", "Authentication")}
+      <select value={useToken ? "token" : "password"} onChange={event => setUseToken(event.target.value === "token")}>
+        <option value="password">{t("Brugernavn og adgangskode", "Username and password")}</option>
+        <option value="token">{t("Adgangstoken", "Access token")}</option>
+      </select>
+    </label>
+    {useToken ? <label>{t("WebDAV-adgangstoken", "WebDAV access token")}
+      <input name="token" type="password" autoComplete="off" required maxLength={8192} />
+    </label> : <>
+      <label>{t("WebDAV-brugernavn", "WebDAV username")}<input name="username" autoComplete="off" required maxLength={255} /></label>
+      <label>{t("WebDAV-adgangskode", "WebDAV password")}
+        <input name="password" type="password" autoComplete="off" required maxLength={4096} />
+      </label>
+    </>}
+    <details className="repository-setup-wide"><summary>{t("Privat certifikatmyndighed", "Private certificate authority")}</summary>
+      <label>{t("Certifikatmyndighed (PEM)", "Certificate authority (PEM)")}<textarea name="certificateAuthority" rows={3} maxLength={65536} /></label>
+    </details>
   </>;
 }

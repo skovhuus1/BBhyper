@@ -46,6 +46,9 @@ jobs:
           sudo env TMPDIR="$RUNNER_TEMP" "$RUNNER_TEMP/backup-catalog.test" -test.v \
             -test.run '^TestNativeLocalRepositoryCapacity$' -test.timeout 1m | tee "$RUNNER_TEMP/local-backup-capacity.log"
           grep -Fq -- '--- PASS: TestNativeLocalRepositoryCapacity' "$RUNNER_TEMP/local-backup-capacity.log"
+          sudo env TMPDIR="$RUNNER_TEMP" "$RUNNER_TEMP/backup-catalog.test" -test.v \
+            -test.run '^TestNativeWebDAVRepository$' -test.timeout 1m | tee "$RUNNER_TEMP/webdav-backup.log"
+          grep -Fq -- '--- PASS: TestNativeWebDAVRepository' "$RUNNER_TEMP/webdav-backup.log"
           docker run --rm --privileged \
             --mount "type=bind,src=$RUNNER_TEMP/backup-recovery.test,dst=/backup-recovery.test,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/backup-catalog.test,dst=/backup-catalog.test,readonly" \

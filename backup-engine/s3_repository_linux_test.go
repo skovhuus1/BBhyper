@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -202,6 +203,100 @@ func testManagedS3Backup(t *testing.T, endpoint, ca string, versioned bool) {
 	if len(remaining.Uploads) != 0 {
 		t.Fatalf("interrupted upload left staged parts: %+v", remaining.Uploads)
 	}
+	if versioned && os.Getenv("BBHYPER_TEST_S3_INSTALLED") == "1" {
+		t.Run("installed", func(t *testing.T) {
+			checkInstalledS3Commands(t, profile, filepath.Join(root, "source"), point)
+		})
+	}
+}
+
+func checkInstalledS3Commands(t *testing.T, profile s3RepositoryProfile, sourcePath string, point RecoveryPoint) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
+	defer cancel()
+	work := t.TempDir()
+	compute := "/usr/lib/bbhyper/bbhyper-compute"
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(command string, arguments ...string) []byte {
+		t.Helper()
+		output, err := exec.CommandContext(ctx, command, arguments...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v: %s", command, arguments, err, output)
+		}
+		return output
+	}
+	write := func(path string, value any) {
+		t.Helper()
+		data, err := json.Marshal(value)
+		must(err)
+		must(os.WriteFile(path, data, 0600))
+	}
+	profile.ID = "01a304de-adaa-4424-a1fd-151ad2b44153"
+	profile.Prefix += "/installed"
+	profile.SpoolDirectory = ""
+	config := filepath.Join(work, "repository.json")
+	write(config, profile)
+	var check S3RepositoryCheck
+	must(json.Unmarshal(run(compute, "backup", "s3-test", "--file", config), &check))
+	if !check.Ready || !check.ProbeCleaned {
+		t.Fatalf("installed connection test failed: %+v", check)
+	}
+	run(compute, "backup", "s3-register", "--file", config)
+	t.Cleanup(func() { _ = os.Remove(filepath.Join(ManagedRepositoriesDir, profile.ID+s3ProfileSuffix)) })
+
+	source := "83be7dd9-9dad-4e88-9fa2-7f969dd4bd34"
+	target := "da8b70f8-fde0-4632-8035-8a5fb8027f2e"
+	targetPath := filepath.Join(work, "recovered")
+	must(os.Mkdir(targetPath, 0700))
+	must(Initialize(targetPath))
+	for _, repository := range []ManagedRepository{{ID: source, Name: "Installed source", Path: sourcePath},
+		{ID: target, Name: "Installed target", Path: targetPath}} {
+		run(compute, "backup", "register", "--id", repository.ID, "--name", repository.Name, "--repository", repository.Path)
+		t.Cleanup(func() { _ = os.Remove(filepath.Join(ManagedRepositoriesDir, repository.ID+".json")) })
+	}
+
+	var nonce [16]byte
+	_, err := rand.Read(nonce[:])
+	must(err)
+	id := hex.EncodeToString(nonce[:])
+	id = id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
+	job := func(directory, unit string, request, status any) {
+		t.Helper()
+		journal := filepath.Join("/etc/bbhyper/vms", directory, id)
+		must(os.MkdirAll(journal, 0700))
+		t.Cleanup(func() { _ = os.RemoveAll(journal) })
+		write(filepath.Join(journal, "request.json"), request)
+		run("/usr/bin/systemctl", "start", unit+"@"+id+".service")
+		data, err := os.ReadFile(filepath.Join(journal, "result.json"))
+		must(err)
+		must(json.Unmarshal(data, status))
+	}
+	input := CopyRequest{VerificationRequest: VerificationRequest{
+		RepositoryID: source, PointID: point.Manifest.ID, ManifestSHA256: point.SHA256,
+	}, DestinationRepositoryID: profile.ID}
+	var uploaded CopyStatus
+	job(".backup-copies", "bbhyper-backup-copy-remote", input, &uploaded)
+	if !uploaded.Valid(input) || uploaded.State != "completed" || uploaded.Receipt.Reused {
+		t.Fatalf("installed copy job did not publish the backup: %+v", uploaded)
+	}
+	verification := VerificationRequest{RepositoryID: profile.ID, PointID: point.Manifest.ID, ManifestSHA256: point.SHA256, Offsite: true}
+	var verified VerificationStatus
+	job(".backup-verifications", "bbhyper-backup-verify-offsite", verification, &verified)
+	if !verified.Valid(verification) || verified.State != "completed" {
+		t.Fatalf("installed verification job did not confirm the remote backup: %+v", verified)
+	}
+	var receipt CopyReceipt
+	must(json.Unmarshal(run(compute, "backup", "copy", "--source-id", profile.ID, "--destination-id", target,
+		"--id", point.Manifest.ID, "--expect-manifest", point.SHA256), &receipt))
+	if receipt.Reused || receipt.ManifestSHA256 != point.SHA256 || receipt.Files != verified.Receipt.Files {
+		t.Fatalf("the installed recovery command returned a different backup: %+v", receipt)
+	}
+	run(compute, "backup", "verify", "--repository", targetPath, "--id", point.Manifest.ID, "--expect-manifest", point.SHA256)
 }
 
 func seedS3MultipartPoint(t *testing.T, ctx context.Context, path string) RecoveryPoint {

@@ -122,6 +122,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			RestoreBackup:      provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
 			PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 			VMGuestAgent:      provider.VMGuestAgent,
+			VMBackupTracking:  provider.VMBackupTracking,
 			PreviewDiskImport: provider.PreviewDiskImport, ImportVM: provider.ImportVM,
 			ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
 			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare, ISOPeer: peer,

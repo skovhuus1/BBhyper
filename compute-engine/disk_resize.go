@@ -28,8 +28,9 @@ type diskImage struct {
 	Encrypted       bool              `json:"encrypted"`
 	FormatSpecific  struct {
 		Data struct {
-			DataFile string `json:"data-file"`
-			Corrupt  bool   `json:"corrupt"`
+			DataFile string            `json:"data-file"`
+			Corrupt  bool              `json:"corrupt"`
+			Bitmaps  []qcow2DiskBitmap `json:"bitmaps"`
 			Extents  []struct {
 				Filename string `json:"filename"`
 			} `json:"extents"`

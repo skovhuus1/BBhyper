@@ -46,12 +46,12 @@ func RunBackupCreation(ctx context.Context, id string) error {
 			if err != nil {
 				return backup.CreationStatus{State: "failed", ErrorCode: backupCreationError(err)}, nil
 			}
-			var bytes uint64
-			for _, file := range point.Manifest.Files {
-				bytes += uint64(file.Bytes)
-			}
 			receipt := backup.CreationReceipt{CreationRequest: input, PointID: point.Manifest.ID,
-				ManifestSHA256: point.SHA256, CreatedAt: point.Manifest.CreatedAt, VirtualBytes: point.Manifest.VirtualBytes, StoredBytes: bytes}
+				ManifestSHA256: point.SHA256, CreatedAt: point.Manifest.CreatedAt, VirtualBytes: point.Manifest.VirtualBytes,
+				StoredBytes: point.Manifest.StoredBytes()}
+			if disk := point.Manifest.ChunkedDisk; disk != nil {
+				receipt.Mode, receipt.BasePointID = disk.Mode, disk.BasePointID
+			}
 			return backup.CreationStatus{State: "completed", Receipt: &receipt}, nil
 		})
 }

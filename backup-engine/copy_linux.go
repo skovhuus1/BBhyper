@@ -166,9 +166,5 @@ func reusePointCopy(ctx context.Context, destination *Repository, input CopyRequ
 }
 
 func pointCopyReceipt(input CopyRequest, manifest Manifest, reused bool) CopyReceipt {
-	var bytes uint64
-	for _, entry := range manifest.Files {
-		bytes += uint64(entry.Bytes)
-	}
-	return CopyReceipt{CopyRequest: input, CopiedAt: time.Now().UTC(), Files: len(manifest.Files), StoredBytes: bytes, Reused: reused}
+	return CopyReceipt{CopyRequest: input, CopiedAt: time.Now().UTC(), Files: len(manifest.Files), StoredBytes: manifest.StoredBytes(), Reused: reused}
 }

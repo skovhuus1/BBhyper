@@ -186,6 +186,7 @@ export interface Host {
     ubuntuAutoinstall?: boolean;
     guestFirmware?: { uefi?: boolean; secureBoot?: boolean; tpm2?: boolean };
     vmGuestAgent?: boolean;
+    vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
@@ -841,11 +842,18 @@ export interface BackupVerificationJob extends JobBase {
   result?: BackupVerificationRequest & { files: number; verifiedAt: string };
 }
 
+export type BackupMode = "full" | "incremental";
+
+export type VMBackupTrackingReport = {
+  vmId: string;
+  state: "unsupported" | "unconfigured" | "tracking" | "needs_full" | "partial";
+};
+
 export interface BackupCreationJob extends JobBase {
   kind: "backup.create";
   phase?: "backup_create_on_host";
   request: { repositoryId: string; vmId: string; revision: string };
-  result?: { pointId: string; manifestSha256: string; storedBytes: number; virtualBytes: number };
+  result?: { pointId: string; manifestSha256: string; storedBytes: number; virtualBytes: number; mode?: BackupMode; basePointId?: string };
 }
 
 export interface FilesystemSnapshotJob extends JobBase {

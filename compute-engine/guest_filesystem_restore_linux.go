@@ -247,9 +247,9 @@ func waitGuestFilesystemView(ctx context.Context, socket string, done <-chan err
 		}
 		select {
 		case <-ready.Done():
-			return fmt.Errorf("open the private snapshot view: %w", ready.Err())
+			return fmt.Errorf("open the private disk view: %w", ready.Err())
 		case err := <-done:
-			return fmt.Errorf("open the private snapshot view: server exited: %v: %s", err, stderr.String())
+			return fmt.Errorf("open the private disk view: server exited: %v: %s", err, stderr.String())
 		case <-ticker.C:
 		}
 	}

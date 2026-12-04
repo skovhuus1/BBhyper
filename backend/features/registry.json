@@ -1957,12 +1957,13 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Repositorylaget gemmer komprimerede, deduplikerede diskblokke og kan kopiere og gendanne dem. Integrationen af vedvarende ændringskort, fuld fallback og det almindelige backupjob afventer.",
+      "testStatus": "Backupjobbet bruger vedvarende ændringskort til lokal QCOW2 og tager automatisk fuld backup ved et ugyldigt kort. Repositorylaget gemmer, kopierer og gendanner komprimerede, deduplikerede diskblokke. Den samlede prøve gennem webpanelet og den installerede værtsagent afventer.",
       "validationEvidence": [
         "En disponibel QEMU 10.0.13-prøve på buildbærbaren udlæste de to forventede ændrede diskintervaller og afviste et inkonsistent ændringskort efter et tvunget stop. En fuld fallback-kopi matchede kilden.",
         "TestChunkedDiskBackup læste kun den ændrede diskblok ved en inkrementel repositoryopdatering, gendannede disken byte for byte og afviste en manglende blok. Skriveren genskabte derefter den manglende blok med en fuld scanning.",
         "TestChunkedDiskOffsiteRoundTrip verificerede import af et krypteret arkiv med komprimerede blokke, genbrug af dubletter, samme manifestdigest og identiske diskdata på målet.",
-        "TestNativeChunkedBackupDiskRestore bestod på buildbærbaren med QEMU og Bubblewrap. BBHypers diskgendannelse publicerede en selvstændig QCOW2-disk, der matchede kilden byte for byte, og afviste en allerede optaget destination."
+        "TestNativeChunkedBackupDiskRestore bestod på buildbærbaren med QEMU og Bubblewrap. BBHypers diskgendannelse publicerede en selvstændig QCOW2-disk, der matchede kilden byte for byte, og afviste en allerede optaget destination.",
+        "TestNativeScheduledBackupCBT kørte den almindelige værtsbackup på buildbærbaren med systemd, QEMU, Bubblewrap og nbdinfo. En disk med ikke-root-ejerskab fik først en fuld backup, dernæst en inkrementel backup og til sidst fuld fallback efter deaktivering af ændringskortet. Samme backup-id genbrugte den tidligere kvittering. QEMU sammenlignede begge gendannelser byte for byte."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Valid QEMU-dirty-bitmap eller backend med dokumenterede ændringsdata",

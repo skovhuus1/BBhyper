@@ -26,6 +26,7 @@ qemu-utils
 bubblewrap
 guestfish
 libguestfs-xfs
+libnbd-bin
 redis-server
 smartmontools
 sudo

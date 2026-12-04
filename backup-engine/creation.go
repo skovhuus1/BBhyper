@@ -19,6 +19,8 @@ type CreationReceipt struct {
 	CreatedAt      time.Time `json:"createdAt"`
 	VirtualBytes   uint64    `json:"virtualBytes"`
 	StoredBytes    uint64    `json:"storedBytes"`
+	Mode           string    `json:"mode,omitempty"`
+	BasePointID    string    `json:"basePointId,omitempty"`
 }
 
 type CreationStatus struct {
@@ -37,7 +39,17 @@ func (status CreationStatus) Valid(id string, input CreationRequest) bool {
 		return status.Receipt != nil && status.ErrorCode == "" && input.Valid() && ValidID(id) &&
 			status.Receipt.CreationRequest == input && status.Receipt.PointID == id &&
 			digestPattern.MatchString(status.Receipt.ManifestSHA256) && !status.Receipt.CreatedAt.IsZero() &&
-			status.Receipt.VirtualBytes > 0 && status.Receipt.StoredBytes > 0
+			status.Receipt.VirtualBytes > 0 && status.Receipt.StoredBytes > 0 && status.Receipt.validMode()
+	}
+	return false
+}
+
+func (receipt CreationReceipt) validMode() bool {
+	switch receipt.Mode {
+	case "", FullDiskBackup:
+		return receipt.BasePointID == ""
+	case IncrementalDiskBackup:
+		return ValidID(receipt.BasePointID) && receipt.BasePointID != receipt.PointID
 	}
 	return false
 }

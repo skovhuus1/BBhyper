@@ -1125,7 +1125,7 @@ Automatiske snapshots med retention.
 CBT, deduplikering og komprimering.
 
 - Implementering — In development
-- Test — Repositorylaget gemmer komprimerede, deduplikerede diskblokke og kan kopiere og gendanne dem. Integrationen af vedvarende ændringskort, fuld fallback og det almindelige backupjob afventer.
+- Test — Backupjobbet bruger vedvarende ændringskort til lokal QCOW2 og tager automatisk fuld backup ved et ugyldigt kort. Repositorylaget gemmer, kopierer og gendanner komprimerede, deduplikerede diskblokke. Den samlede prøve gennem webpanelet og den installerede værtsagent afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Valid QEMU-dirty-bitmap eller backend med dokumenterede ændringsdata
 - Rolle — Backup Administrator
@@ -1134,6 +1134,7 @@ CBT, deduplikering og komprimering.
 - Verifikationsbevis — TestChunkedDiskBackup læste kun den ændrede diskblok ved en inkrementel repositoryopdatering, gendannede disken byte for byte og afviste en manglende blok. Skriveren genskabte derefter den manglende blok med en fuld scanning.
 - Verifikationsbevis — TestChunkedDiskOffsiteRoundTrip verificerede import af et krypteret arkiv med komprimerede blokke, genbrug af dubletter, samme manifestdigest og identiske diskdata på målet.
 - Verifikationsbevis — TestNativeChunkedBackupDiskRestore bestod på buildbærbaren med QEMU og Bubblewrap. BBHypers diskgendannelse publicerede en selvstændig QCOW2-disk, der matchede kilden byte for byte, og afviste en allerede optaget destination.
+- Verifikationsbevis — TestNativeScheduledBackupCBT kørte den almindelige værtsbackup på buildbærbaren med systemd, QEMU, Bubblewrap og nbdinfo. En disk med ikke-root-ejerskab fik først en fuld backup, dernæst en inkrementel backup og til sidst fuld fallback efter deaktivering af ændringskortet. Samme backup-id genbrugte den tidligere kvittering. QEMU sammenlignede begge gendannelser byte for byte.
 
 **Acceptkriterier**
 

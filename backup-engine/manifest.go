@@ -43,6 +43,19 @@ type Manifest struct {
 	Definition   json.RawMessage `json:"definition"`
 	VirtualBytes uint64          `json:"virtualBytes"`
 	Files        []File          `json:"files"`
+	ChunkedDisk  *ChunkedDisk    `json:"chunkedDisk,omitempty"`
+}
+
+const (
+	FullDiskBackup        = "full"
+	IncrementalDiskBackup = "incremental"
+)
+
+type ChunkedDisk struct {
+	Mode           string `json:"mode"`
+	BasePointID    string `json:"basePointId,omitempty"`
+	SourceIdentity string `json:"sourceIdentity,omitempty"`
+	StoredBytes    uint64 `json:"storedBytes"`
 }
 
 type RecoveryPoint struct {
@@ -70,6 +83,24 @@ func (m Manifest) Valid() bool {
 		len(m.Files) == 0 || len(m.Files) > 34 {
 		return false
 	}
+	if disk := m.ChunkedDisk; disk != nil {
+		if m.Version != ChunkedVersion || disk.StoredBytes == 0 || disk.StoredBytes > math.MaxInt64 ||
+			(disk.SourceIdentity != "" && !digestPattern.MatchString(disk.SourceIdentity)) {
+			return false
+		}
+		switch disk.Mode {
+		case FullDiskBackup:
+			if disk.BasePointID != "" {
+				return false
+			}
+		case IncrementalDiskBackup:
+			if !ValidID(disk.BasePointID) || disk.BasePointID == m.ID {
+				return false
+			}
+		default:
+			return false
+		}
+	}
 	seen := make(map[string]bool, len(m.Files))
 	for _, file := range m.Files {
 		if !validFileName(file.Name) || seen[file.Name] || file.Bytes < 0 || !digestPattern.MatchString(file.SHA256) {
@@ -92,6 +123,17 @@ func (m Manifest) Valid() bool {
 		seen[file.Name] = true
 	}
 	return seen[m.diskFileName()]
+}
+
+func (m Manifest) StoredBytes() uint64 {
+	var bytes uint64
+	for _, file := range m.Files {
+		bytes += uint64(file.Bytes)
+	}
+	if m.ChunkedDisk != nil {
+		bytes += m.ChunkedDisk.StoredBytes
+	}
+	return bytes
 }
 
 func (m Manifest) diskFileName() string {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -269,8 +270,10 @@ func runDiskImport(ctx context.Context, files []*os.File, arguments ...string) (
 const diskToolSocketDirectory = "/run/bbh-disk-tool"
 
 type diskToolSandbox struct {
-	socketDirectory string
-	writeSocket     bool
+	socketDirectory  string
+	writeSocket      bool
+	credential       *syscall.Credential
+	socketActivation bool
 }
 
 func (sandbox diskToolSandbox) command(ctx context.Context, files []*os.File, tool string, arguments ...string) *exec.Cmd {
@@ -291,9 +294,15 @@ func (sandbox diskToolSandbox) command(ctx context.Context, files []*os.File, to
 		}
 		args = append(args, bind, sandbox.socketDirectory, diskToolSocketDirectory)
 	}
+	if sandbox.socketActivation {
+		args = append(args, "--as-pid-1", "--setenv", "LISTEN_PID", "1", "--setenv", "LISTEN_FDS", "1")
+	}
 	args = append(args, "--remount-ro", "/", "--", tool)
 	command := exec.CommandContext(ctx, diskConverter, append(args, arguments...)...)
 	command.ExtraFiles = files
+	if sandbox.credential != nil {
+		command.SysProcAttr = &syscall.SysProcAttr{Credential: sandbox.credential}
+	}
 	return command
 }
 

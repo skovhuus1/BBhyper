@@ -83,6 +83,8 @@ func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes 
 	output := io.MultiWriter(index, digest)
 	block := make([]byte, DiskChunkBytes)
 	scratch := make([]byte, DiskChunkBytes)
+	checked := make(map[chunkID]int)
+	var storedBytes uint64
 	for offset := uint64(0); offset < virtualBytes; offset += DiskChunkBytes {
 		if err := ctx.Err(); err != nil {
 			return File{}, err
@@ -104,11 +106,27 @@ func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes 
 				return File{}, errors.Join(io.ErrUnexpectedEOF, err)
 			}
 			id = sha256.Sum256(data)
-			if err := saveDiskChunk(store, encoder, decoder, id, data, scratch); err != nil {
+			if _, exists := checked[id]; !exists {
+				size, err := saveDiskChunk(store, encoder, decoder, id, data, scratch)
+				if err != nil {
+					return File{}, err
+				}
+				storedBytes += uint64(size)
+				checked[id] = length
+			}
+		} else if _, exists := checked[id]; !exists {
+			compressed, err := readStoredDiskChunk(store, id)
+			if err != nil {
 				return File{}, err
 			}
-		} else if err := checkDiskChunk(store, decoder, id, length, scratch); err != nil {
-			return File{}, err
+			if _, err := decompressDiskChunk(decoder, compressed, id, length, scratch); err != nil {
+				return File{}, err
+			}
+			storedBytes += uint64(len(compressed))
+			checked[id] = length
+		}
+		if checked[id] != length {
+			return File{}, ErrIntegrity
 		}
 		if _, err := output.Write(id[:]); err != nil {
 			return File{}, err
@@ -123,6 +141,7 @@ func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes 
 	if err := publishFile(s.dir, DiskIndexName, index); err != nil {
 		return File{}, err
 	}
+	s.chunkBytes = storedBytes
 	return File{Name: DiskIndexName, Bytes: diskIndexSize(virtualBytes), SHA256: hex.EncodeToString(digest.Sum(nil))}, nil
 }
 
@@ -196,35 +215,35 @@ func sameChunkStore(a, b *os.Root) bool {
 	return err == nil && os.SameFile(first, second)
 }
 
-func saveDiskChunk(store *os.Root, encoder *zstd.Encoder, decoder *zstd.Decoder, id chunkID, data, scratch []byte) error {
+func saveDiskChunk(store *os.Root, encoder *zstd.Encoder, decoder *zstd.Decoder, id chunkID, data, scratch []byte) (int, error) {
 	return storeDiskChunk(store, decoder, id, len(data), scratch, func() []byte { return encoder.EncodeAll(data, nil) })
 }
 
-func storeDiskChunk(store *os.Root, decoder *zstd.Decoder, id chunkID, length int, scratch []byte, encode func() []byte) error {
+func storeDiskChunk(store *os.Root, decoder *zstd.Decoder, id chunkID, length int, scratch []byte, encode func() []byte) (int, error) {
 	name := hex.EncodeToString(id[:])
 	shard, err := openChunkDirectory(store, name[:2], true)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer shard.Close()
 	if _, err := shard.Lstat(name); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
-			return err
+			return 0, err
 		}
-		_, err := decodeDiskChunk(shard, decoder, name, id, length, scratch)
-		return err
+		compressed, err := readMetadata(shard, name, maxStoredChunk)
+		if err != nil {
+			return 0, fmt.Errorf("%w: read disk chunk %s: %w", ErrIntegrity, name, err)
+		}
+		_, err = decompressDiskChunk(decoder, compressed, id, length, scratch)
+		return len(compressed), err
 	}
 	directory, err := shard.Open(".")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer directory.Close()
-	return publishMetadata(directory, name, encode())
-}
-
-func checkDiskChunk(store *os.Root, decoder *zstd.Decoder, id chunkID, length int, scratch []byte) error {
-	_, err := loadDiskChunk(store, decoder, id, length, scratch)
-	return err
+	data := encode()
+	return len(data), publishMetadata(directory, name, data)
 }
 
 func loadDiskChunk(store *os.Root, decoder *zstd.Decoder, id chunkID, length int, scratch []byte) ([]byte, error) {
@@ -247,14 +266,6 @@ func readStoredDiskChunk(store *os.Root, id chunkID) ([]byte, error) {
 		return nil, fmt.Errorf("%w: read disk chunk %s: %w", ErrIntegrity, name, err)
 	}
 	return compressed, nil
-}
-
-func decodeDiskChunk(shard *os.Root, decoder *zstd.Decoder, name string, id chunkID, length int, scratch []byte) ([]byte, error) {
-	compressed, err := readMetadata(shard, name, maxStoredChunk)
-	if err != nil {
-		return nil, fmt.Errorf("%w: read disk chunk %s: %w", ErrIntegrity, name, err)
-	}
-	return decompressDiskChunk(decoder, compressed, id, length, scratch)
 }
 
 func decompressDiskChunk(decoder *zstd.Decoder, compressed []byte, id chunkID, length int, scratch []byte) ([]byte, error) {
@@ -370,7 +381,8 @@ func (p *Point) copyDiskChunks(ctx context.Context, stage *Stage) error {
 	defer decoder.Close()
 	buffer := make([]byte, DiskChunkBytes)
 	return p.transferDiskChunks(ctx, func(id chunkID, length int, compressed []byte) error {
-		return storeDiskChunk(store, decoder, id, length, buffer, func() []byte { return compressed })
+		_, err := storeDiskChunk(store, decoder, id, length, buffer, func() []byte { return compressed })
+		return err
 	})
 }
 

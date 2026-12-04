@@ -156,7 +156,21 @@ type Stage struct {
 	id, name   string
 	sealed     bool
 	published  bool
+	chunkBytes uint64
 }
+
+// CheckpointNamespace scopes QEMU bitmap names to this repository. A moved
+// repository can always start again with a full safety copy.
+func (r *Repository) CheckpointNamespace() (string, error) {
+	var info unix.Stat_t
+	if err := unix.Fstat(int(r.dir.Fd()), &info); err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(fmt.Appendf(nil, "%d:%d", info.Dev, info.Ino))
+	return fmt.Sprintf("%x", digest[:8]), nil
+}
+
+func (s *Stage) ChunkedDiskStoredBytes() uint64 { return s.chunkBytes }
 
 func (r *Repository) Begin(id string) (_ *Stage, err error) {
 	if !ValidID(id) {

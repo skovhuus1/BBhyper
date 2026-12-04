@@ -135,7 +135,8 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
 			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != storageMoveOnHost &&
 			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost &&
-			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != hostRestartWaiting {
+			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != hostRestartWaiting &&
+			job.Phase != filesystemSnapshotOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -193,6 +194,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			status = "recovery_required"
 			reason = container.JobUnknown
 		} else if (job.Kind == CheckBackup && reason == "backup_check_unknown") || (job.Kind == CopyBackup && reason == "backup_copy_unknown") ||
+			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
 			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") {
 			status = "recovery_required"
 		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
@@ -282,6 +284,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == CreateBackup {
 		return s.runBackupCreation(ctx, job)
+	}
+	if job.Kind == FilesystemSnapshot {
+		return s.runFilesystemSnapshot(ctx, job)
 	}
 	if job.Kind == RestoreBackup {
 		return s.runBackupRestore(ctx, job)
@@ -439,6 +444,9 @@ func unknownResult(kind string) string {
 	if kind == CreateBackup {
 		return "backup_create_unknown"
 	}
+	if kind == FilesystemSnapshot {
+		return filesystemSnapshotUnconfirmed
+	}
 	if kind == RestoreBackup {
 		return "backup_restore_unknown"
 	}
@@ -553,6 +561,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == CreateBackup && backup.CreationFailure(input.Code) {
 			return input.Code, false
 		}
+		if kind == FilesystemSnapshot && compute.FilesystemSnapshotFailure(input.Code) {
+			return input.Code, false
+		}
 		if kind == RestoreBackup && backup.RestoreFailure(input.Code) {
 			return input.Code, false
 		}
@@ -578,6 +589,8 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_backup_verification", "backup_verify_conflict", "backup_verify_unavailable", "backup_verify_timeout":
 			return input.Code, false
 		case "invalid_backup_creation", "backup_create_unavailable", "backup_create_timeout":
+			return input.Code, false
+		case "invalid_snapshot_rotation", "snapshot_authorization_revoked", filesystemSnapshotUnconfirmed:
 			return input.Code, false
 		case "invalid_backup_restore", "backup_restore_unavailable", "backup_restore_timeout":
 			return input.Code, false

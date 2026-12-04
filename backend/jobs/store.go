@@ -66,6 +66,7 @@ type Service struct {
 	checkBackup        func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
 	copyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
 	createBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
+	filesystemSnapshot func(context.Context, string, string, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
 	verifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	copyPeerISO        PeerISOCopy
 	deleteISO          DeleteISOOperation
@@ -106,6 +107,7 @@ type NativeWorkerOperations struct {
 	CheckBackup        func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
 	CopyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
 	CreateBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
+	FilesystemSnapshot func(context.Context, string, string, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
 	VerifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	ImportVM           func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM           func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
@@ -148,6 +150,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.checkBackup = native[0].CheckBackup
 		s.copyBackup = native[0].CopyBackup
 		s.createBackup = native[0].CreateBackup
+		s.filesystemSnapshot = native[0].FilesystemSnapshot
 		s.verifyBackup = native[0].VerifyBackup
 		s.importVM = native[0].ImportVM
 		s.exportVM = native[0].ExportVM

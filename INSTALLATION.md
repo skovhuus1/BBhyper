@@ -442,9 +442,15 @@ operation_id=$(cat /proc/sys/kernel/random/uuid)
 sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-roll "$vm_id" "$operation_id" "$plan_id" 3
 ```
 
-Værten rydder først ældre generationer op, når den nye generation er bekræftet og gæstens filsystemer er optøet. Manuelle snapshots og generationer fra andre planer bevares. Genbrug samme opgave-id, plan-id og antal, hvis en kørsel afbrydes. En gentaget afsluttet kørsel bruger sin oprindelige kvittering. Automatisk planlægning og gendannelse fra panelet er under udvikling.
+Værten rydder først ældre generationer op, når den nye generation er bekræftet og gæstens filsystemer er optøet. Manuelle snapshots og generationer fra andre planer bevares. Genbrug samme opgave-id, plan-id og antal, hvis en kørsel afbrydes. En gentaget afsluttet kørsel bruger sin oprindelige kvittering.
 
 Værtsagentens interne API binder en modtaget kørsel til værtens identitet, VM’ens konfigurationsrevision, planens UUID og opbevaringsantallet. Tjenesten kører uafhængigt af agentens HTTP-forbindelse, så den kan finde opgavens resultat igen efter en afbrydelse.
+
+### Planlæg snapshotkørsler fra management
+
+Brug `PUT /api/v1/hosts/{vært}/snapshot-plans/{vm}` med `enabled`, et femfelts `cron`-udtryk i UTC og `keep` for antallet af bevarede generationer. `GET /api/v1/hosts/{vært}/snapshot-plans` viser planens revision, næste kørsel og seneste bekræftede snapshot. Send den viste `revision` ved ændring eller pause. Ved pause kan allerede køsatte opgaver fortsætte.
+
+Management udskyder en forfalden kørsel, mens værten er utilgængelig eller VM’en er stoppet eller optaget. En uafklaret kørsel kan genoptages med samme opgave-id via `POST /api/v1/jobs/{opgave}/filesystem-snapshot/resume`. Læseadgang kræver `backups.read`. Planændringer og genoptagelse kræver `backups.create`. Planstyring og gendannelse fra webpanelet er under udvikling.
 
 ### Gendan et disksnapshot
 

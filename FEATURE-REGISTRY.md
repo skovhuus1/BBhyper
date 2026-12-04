@@ -1086,7 +1086,7 @@ Reverse replication og kontrolleret tilbageflytning.
 Automatiske snapshots med retention.
 
 - Implementering — In development
-- Test — Værten kan tage et filsystemkonsistent snapshot af en aktiv QCOW2-systemdisk, bevare planens seneste generationer og gendanne en bekræftet generation til en selvstændig disk. Værtsagenten kan modtage den revisionsbundne kørsel over mTLS. Automatiske intervaller, planstyring og gendannelse gennem panelet afventer.
+- Test — Management kan oprette snapshotplaner med automatiske UTC-intervaller og sende en revisionsbundet kørsel til værtsagenten over mTLS. Værten kan bevare planens seneste generationer og gendanne en bekræftet lokal QCOW2-generation til en selvstændig disk. Planstyring og gendannelse gennem webpanelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
@@ -1100,6 +1100,8 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — Den disponible dev.113-installation med den nye compute-binær kørte retention gennem CLI’en, genbrugte en udløbet operation med både kørende og stoppet gæst og gendannede den bevarede generation. Offlinelæsning bekræftede det tidligere ext4-indhold, og VM-import gav den gendannede disk et selvstændigt VM-id.
 - Verifikationsbevis — Agentens protokolprøve bekræftede køstatus og en operationsbundet kvittering. En kvittering for en anden plan samt anmodninger rettet mod en forkert vært og uden klientcertifikat blev afvist.
 - Verifikationsbevis — Den disponible dev.113-installation med de nye agent- og compute-binærer kørte snapshotretention over mTLS. En forældet revision og genbrug af et opgave-id med en anden retentionværdi blev afvist. Efter tab af resultatfilen, ændring af VM-definitionen og genstart af værtsagenten blev den oprindelige kvittering genoprettet. Den bevarede generation blev gendannet og importeret med et nyt VM-id.
+- Verifikationsbevis — En disponibel PostgreSQL-instans på buildbærbaren afprøvede to samtidige planlæggere, efterfølgende intervaller, ventetid for stoppet eller optaget VM, genoptagelse med samme opgave-id og tilbagekaldelse af planejerens rettigheder.
+- Verifikationsbevis — Managements HTTP-prøve oprettede en snapshotplan og fulgte kørslen fra PostgreSQL over mTLS til en testagent og tilbage til planens afsluttede status. Organisationsgrænsen, rollekravet og CSRF-kontrollen blev afprøvet.
 
 **Acceptkriterier**
 

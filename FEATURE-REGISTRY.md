@@ -1085,8 +1085,8 @@ Reverse replication og kontrolleret tilbageflytning.
 
 Automatiske snapshots med retention.
 
-- Implementering — In development
-- Test — Webpanelet kan oprette, ændre og pausere snapshotplaner med automatiske UTC-intervaller. En backupadministrator kan gendanne en bevaret QCOW2-generation som en selvstændig, stoppet VM og følge den i Opgaver. Nye generationer gemmer VM-konfiguration, EFI-variabler og vedvarende TPM-tilstand. Den installerede vært gendannede en UEFI-gæst med dens tidligere EFI- og TPM-værdier. Den samlede prøve fra planlagte intervaller i panelet til en rigtig værtsagent afventer.
+- Implementering — Implemented
+- Test — Chromium oprettede en snapshotplan på en disponibel, installeret BBHyper-vært. Tre planlagte UTC-intervaller blev gennemført, og planen beholdt de to seneste generationer. Gendannelse fra panelet oprettede en selvstændig VM med den valgte generations diskdata, EFI-variabler og vedvarende TPM-tilstand. VM’en startede og læste de bevarede værdier. Samme gendannelsesanmodning genbrugte job og destination.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
@@ -1113,6 +1113,8 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — Chrome mod produktionsbuild og simuleret API valgte en ældre generation og krævede en stoppet kilde. Ved genforsøg efter en fejl blev det samme opgave-id sendt. Prøven genåbnede generationen og genoptog opgaven fra backupvisningen. En bruger med opgaveadgang kom direkte til opgavedetaljerne.
 - Verifikationsbevis — Den native BIOS-prøve på buildbærbaren genskabte en mistet kvittering med samme QEMU-snapshot-id, fjernede en udløbet generations private data og bekræftede uændret snapshotkatalog efter diskeksport og gendannelse.
 - Verifikationsbevis — På en disponibel dev.113-installation med de nye værtsbinærer ændrede kilde-VM’en en EFI-variabel, en vedvarende TPM-værdi og indhold på sin ext4-disk efter den bevarede generation. Gendannelse via mTLS oprettede en ny VM med samme firmwarefiler og den tidligere RAM-indstilling. Den startede som UEFI-gæst og læste den oprindelige EFI-variabel og TPM-værdi. Offlinelæsning af destinationsdisken bekræftede det tidligere ext4-indhold.
+- Verifikationsbevis — På buildbærbaren oprettede Chromium en plan med tre almindelige cron-kørsler med ét minuts mellemrum på en disponibel dev.113-installation med aktuelle management-, agent- og compute-binærer og aktuelt webpanel. Management og QCOW2 viste kun de to bevarede generationer, og den udløbne generations firmwarefiler var fjernet. Browseren valgte den ældste bevarede generation og fulgte gendannelsen i Opgaver. Prøven bekræftede genbrug af opgaven, uændret kildedisk, tidligere ext4-indhold og opstart med de tidligere EFI- og TPM-værdier.
+- Verifikationsbevis — TestReadQCOW2SnapshotTable afviser en afkortet post og læser en gyldig tabel, der ender ved det sidste snapshotnavn. QEMU 10.0.13 producerede denne diskstruktur gennem den almindelige QMP-snapshotkommando.
 
 **Acceptkriterier**
 

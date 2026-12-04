@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backup-engine"
@@ -30,7 +31,26 @@ func TestScheduledBackupChecks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	db, err := pgxpool.New(ctx, dsn)
+	config, err := pgxpool.ParseConfig(dsn)
+	must(err)
+	admin, err := pgxpool.NewWithConfig(ctx, config)
+	must(err)
+	defer admin.Close()
+	schema := "bbh_backup_check_" + strings.ReplaceAll(compute.NewID(), "-", "")
+	identifier := pgx.Identifier{schema}.Sanitize()
+	_, err = admin.Exec(ctx, "CREATE SCHEMA "+identifier)
+	must(err)
+	defer func() {
+		cleanup, finish := context.WithTimeout(context.Background(), 5*time.Second)
+		defer finish()
+		if _, err := admin.Exec(cleanup, "DROP SCHEMA "+identifier+" CASCADE"); err != nil {
+			t.Errorf("remove backup schedule test schema: %v", err)
+		}
+	}()
+	isolated := config.Copy()
+	// Other integration tests may run job workers against the shared database.
+	isolated.ConnConfig.RuntimeParams["search_path"] = schema
+	db, err := pgxpool.NewWithConfig(ctx, isolated)
 	must(err)
 	defer db.Close()
 	must(migrations.Apply(ctx, db, slog.New(slog.NewTextHandler(io.Discard, nil))))

@@ -276,3 +276,55 @@ func TestResumeRetentionAfterRename(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeRetentionAfterReceipt(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the backup repository requires root-owned files")
+	}
+	repository, path := newChunkTestRepository(t)
+	ctx := t.Context()
+	data := bytes.NewReader(make([]byte, 512))
+	first := publishChunkTestPoint(t, repository, chunkTestFull, data, 512, nil, nil)
+	publishChunkTestPoint(t, repository, chunkTestDelta, data, 512, nil, nil)
+	policy, now := RetentionPolicy{KeepLast: 1}, time.Now().UTC()
+	plan, err := repository.PlanRetention(ctx, policy, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approval := retentionApproval{PlanID: plan.ID, Repository: plan.Repository, AsOf: plan.AsOf, Policy: policy}
+	if _, err := repository.prepareRetention(ctx, approval, plan.Points); err != nil {
+		t.Fatal(err)
+	}
+	retired := retiredPointPrefix + first.Manifest.ID
+	if err := repository.root.Rename(first.Manifest.ID, retired); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.dir.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	receipt := retentionReceipt{Approval: approval, Result: RetentionResult{
+		PlanID: plan.ID, ExpiredPointIDs: []string{first.Manifest.ID}, KeptPointIDs: []string{},
+	}}
+	if err := repository.publishRetentionRecord(retentionReceiptPrefix+plan.ID, receipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.root.RemoveAll(retired); err != nil {
+		t.Fatal(err)
+	}
+	repository.Close()
+	repository, err = OpenRepository(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	result, err := repository.ApplyRetention(ctx, policy, now, plan.ID)
+	if err != nil || !reflect.DeepEqual(result, receipt.Result) {
+		t.Fatalf("resuming completed expiration changed its receipt: %+v, %v", result, err)
+	}
+	if _, err := repository.root.Lstat(retentionJournalName); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("resuming cleanup did not remove the journal: %v", err)
+	}
+	if result, err := repository.CollectUnreferencedChunks(ctx); err != nil || result.RemovedChunks != 0 {
+		t.Fatalf("resumed cleanup did not preserve the shared block: %+v, %v", result, err)
+	}
+}

@@ -12,7 +12,11 @@ import (
 )
 
 func openOffsiteDiskIndex() (*os.File, error) {
-	fd, err := unix.Open(os.TempDir(), unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
+	directory := os.Getenv("BBHYPER_OFFSITE_INDEX_DIR")
+	if directory == "" {
+		directory = os.TempDir()
+	}
+	fd, err := unix.Open(directory, unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, err
 	}

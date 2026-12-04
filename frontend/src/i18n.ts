@@ -325,7 +325,7 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_backup_catalog": return t("Backupkataloget kunne ikke åbnes med de valgte oplysninger.", "The backup catalog could not be opened with the selected values.");
     case "backup_catalog_unsupported": return t("Opdatér værtens BBHyper-agent for at vise backupkataloget.", "Update the BBHyper host agent to view the backup catalog.");
     case "backup_catalog_missing": return t("Backupmålet eller gendannelsespunktet er ikke længere tilgængeligt.", "The repository or recovery point is no longer available.");
-    case "backup_catalog_integrity": return t("Gendannelsespunktets metadata kunne ikke verificeres.", "The recovery metadata could not be verified.");
+    case "backup_catalog_integrity": return t("Gendannelsespunktets integritet kunne ikke bekræftes.", "The recovery point integrity could not be confirmed.");
     case "backup_repository_unavailable": return t("Det registrerede backupmål er utilgængeligt.", "The registered backup repository is unavailable.");
     case "backup_catalog_unavailable": return t("Backupkataloget kunne ikke læses på værten.", "The backup catalog could not be read from its host.");
     case "invalid_backup_verification": return t("Vælg et gyldigt gendannelsespunkt.", "Select a valid recovery point.");

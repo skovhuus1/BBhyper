@@ -991,6 +991,19 @@ BBHyper registrerer anmodningen og resultatet i revisionsloggen. Hvis ændringsk
 
 Vælg **Kontrollér backup** for at sætte en integritetskontrol i kø. Handlingen kræver `backups.verify`. Værten kontrollerer den valgte version af manifestet og alle dets deklarerede filer. Historikken under punktet viser køstatus, eventuel fejl og hvor mange filer der blev verificeret. En bestået integritetskontrol vises særskilt fra gendannelsestestens opstart og applikationskontrol.
 
+#### Kontrollér integriteten af en ekstern backup
+
+Vælg værten og det registrerede SFTP-, NFS- eller SMB-mål i **Backup og gendannelse**. Indtast gendannelsespunktets id og SHA-256 fra den oprindelige backup eller kopikvittering. Vælg **Kontrollér backup**, og følg status under **Integritetskontrol**.
+
+Værten bruger den registrerede adgang til målet og dets private recovery-nøgle. Den læser det krypterede arkiv og kontrollerer manifestet, de deklarerede filer og alle blokke, som diskindekset henviser til. En kontrol markerer integriteten for den valgte version. En separat gendannelsestest kontrollerer opstart og gæsteagent.
+
+Kør samme kontrol fra værtskonsollen med det registrerede repository-id, punkt-id og den gemte manifestdigest.
+
+```bash
+sudo bbhyper-compute backup verify-offsite \
+  --repository-id "$repository_id" --id "$point_id" --expect-manifest "$manifest_sha256"
+```
+
 Under **Gendan som ny VM** kan du angive et VM-navn og vælge destinationsnetværk. Lad navnet stå tomt for at bruge navnet fra backupen. Standardindstillingen er frakoblet netværk. Handlingen kræver `backups.restore` og opretter en stoppet VM på samme værts VM-lager. Når opgaven er færdig, viser historikken det nye VM-id, og værtsagenten opdaterer inventaret.
 
 Under **Gendannelsestest** kan du vælge tidsgrænse og starte en isoleret test af det valgte punkt. Installér og aktivér QEMU Guest Agent i originalgæsten før backup. Tidsgrænsen dækker opstart, gæsteagent og en valgfri applikationskontrol. Angiv en kommando, der findes i testgæsten, og skriv ét argument pr. linje. En exitkode på nul godkender applikationskontrollen. Handlingen kræver `backups.test` og en vært med KVM. Historikken viser køstatus, og rapportlisten viser resultatet for integritet, opstart, gæsteagent, applikation og oprydning.

@@ -24,24 +24,37 @@ func (s *Service) SubmitBackupVerification(ctx context.Context, actor auth.User,
 		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
 			return err
 		}
+		var created bool
 		var err error
-		job, _, err = enqueue(ctx, tx, actor, host, id, VerifyBackup, input)
-		return err
+		job, created, err = enqueue(ctx, tx, actor, host, id, VerifyBackup, input)
+		if err != nil || !created || !input.Offsite {
+			return err
+		}
+		var available bool
+		if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmBackupOffsiteVerify":true}' FROM host_connections
+			WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID).Scan(&available); err != nil {
+			return err
+		}
+		if !available {
+			return agent.VMError{Code: "backup_verify_unavailable"}
+		}
+		return nil
 	})
 	return job, err
 }
 
-func (s *Service) BackupVerificationHistory(ctx context.Context, org, host, repository, point string) ([]Job, error) {
+func (s *Service) BackupVerificationHistory(ctx context.Context, org, host, repository, point string, offsite bool) ([]Job, error) {
 	if !agent.ValidID(host) || !backup.ValidID(repository) || !backup.ValidID(point) {
 		return nil, ErrInvalid
 	}
-	return s.backupHistory(ctx, org, host, VerifyBackup, repository, point)
+	return s.backupHistory(ctx, org, host, VerifyBackup, repository, point, &offsite)
 }
 
-func (s *Service) backupHistory(ctx context.Context, org, host, kind, repository, point string) ([]Job, error) {
+func (s *Service) backupHistory(ctx context.Context, org, host, kind, repository, point string, offsite *bool) ([]Job, error) {
 	rows, err := s.db.Query(ctx, "SELECT "+columns+" FROM jobs WHERE organization_id=$1 AND host_id=$2 AND kind=$3 "+
-		"AND request->>'repositoryId'=$4 AND ($5='' OR request->>'pointId'=$5) ORDER BY created_at DESC,id LIMIT 20",
-		org, host, kind, repository, point)
+		"AND request->>'repositoryId'=$4 AND ($5='' OR request->>'pointId'=$5) "+
+		"AND ($6::boolean IS NULL OR COALESCE(request->'offsite','false'::jsonb)=to_jsonb($6::boolean)) ORDER BY created_at DESC,id LIMIT 20",
+		org, host, kind, repository, point, offsite)
 	if err != nil {
 		return nil, err
 	}

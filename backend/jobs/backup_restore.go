@@ -59,7 +59,7 @@ func (s *Service) BackupRestoreHistory(ctx context.Context, org, host, repositor
 	if !agent.ValidID(host) || !backup.ValidID(repository) || !backup.ValidID(point) {
 		return nil, ErrInvalid
 	}
-	return s.backupHistory(ctx, org, host, RestoreBackup, repository, point)
+	return s.backupHistory(ctx, org, host, RestoreBackup, repository, point, nil)
 }
 
 func (s *Service) runBackupRestore(ctx context.Context, job Job) (*backup.RestoreReceipt, error) {

@@ -5,7 +5,7 @@ import { stateText } from "./vms";
 
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
-  remoteRestoreCheckAvailable: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
+  remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
 };
 type OffsiteKind = "sftp" | "nfs" | "smb";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
@@ -135,7 +135,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {host && <SnapshotPlans key={"snapshots:" + host.id} host={host} canManage={canCreate} canRestore={canRestore}
       csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
     {host && repo?.kind && <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
-      kind={repo.kind} available={repo.available} canCopy={canCopy} canCheck={canCheck} host={host}
+      kind={repo.kind} available={repo.available} canVerify={canVerify} canCopy={canCopy} canCheck={canCheck} host={host}
       repositories={(repositories?.data?.repositories ?? []).filter(item => !item.kind)}
       csrf={csrf} date={date} size={size} t={t} />}
     {repo && !repo.kind && <section className="surface" aria-label={t("Gendannelsespunkter", "Recovery points")}>
@@ -200,22 +200,29 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   </>;
 }
 
-function BackupVerification({ path, digest, date, csrf, canVerify, t }: {
-  path: string; digest: string; date: Intl.DateTimeFormat; csrf?: string; canVerify: boolean; t: Translate;
+function BackupVerification({ path, digest, date, csrf, canVerify, available = true, offsite = false, t }: {
+  path: string; digest: string; date: Intl.DateTimeFormat; csrf?: string; canVerify: boolean;
+  available?: boolean; offsite?: boolean; t: Translate;
 }) {
-  const { jobs, setJobs, failure } = useBackupHistory<BackupVerificationJob>(path);
+  const { jobs, setJobs, failure } = useBackupHistory<BackupVerificationJob>(offsite ? path + "?offsite=true" : path);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const jobID = useRef<string | null>(null);
+  useEffect(() => {
+    if (jobID.current && jobs?.some(job => job.id === jobID.current)) {
+      jobID.current = null;
+      setSubmitError(null);
+    }
+  }, [jobs]);
 
   async function submit() {
-    if (busy) return;
+    if (busy || !available) return;
     setBusy(true);
     setSubmitError(null);
     const id = jobID.current ?? crypto.randomUUID();
     jobID.current = id;
     try {
-      const created = await api<BackupVerificationJob>(path, "POST", { id, manifestSha256: digest }, csrf);
+      const created = await api<BackupVerificationJob>(path, "POST", { id, manifestSha256: digest, offsite: offsite || undefined }, csrf);
       jobID.current = null;
       setJobs(previous => [created, ...(previous ?? []).filter(job => job.id !== created.id)].slice(0, 20));
     } catch (error) {
@@ -227,12 +234,13 @@ function BackupVerification({ path, digest, date, csrf, canVerify, t }: {
   const running = jobs?.some(job => job.request.manifestSha256 === digest && ["queued", "running", "retrying"].includes(job.status));
   return <section className="surface" aria-label={t("Integritetskontrol", "Integrity verification")}>
     <header className="section-heading"><h2>{t("Integritetskontrol", "Integrity verification")}</h2>
-      {canVerify && <button className="secondary" type="button" disabled={busy || running || !jobs || failure !== null} onClick={submit}>
+      {canVerify && <button className="secondary" type="button" disabled={!available || busy || running || !jobs || failure !== null} onClick={submit}>
         {t("Kontrollér backup", "Verify backup")}
       </button>}
     </header>
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {submitError !== null && <p className="error" role="alert">{errorText(submitError, t)}</p>}
+    {canVerify && !available && <p className="empty">{t("Værten kan ikke kontrollere eksterne backupmål.", "The host cannot verify off-site backups.")}</p>}
     {!jobs && failure === null && <p className="empty" role="status">{t("Henter kontroller…", "Loading verifications…")}</p>}
     {jobs?.length === 0 && <p className="empty">{t("Ingen integritetskontroller registreret.", "No verifications recorded.")}</p>}
     {!!jobs?.length && <div className="table-wrap"><table className="resource-table">
@@ -272,9 +280,9 @@ function useBackupHistory<T>(path: string, revision = 0) {
 
 type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };
 
-function OffsiteRecoveryPoint({ path, kind, available, canCopy, canCheck, host, repositories, csrf, date, size, t }: {
+function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, host, repositories, csrf, date, size, t }: {
   kind: OffsiteKind; available: boolean;
-  path: string; canCopy: boolean; canCheck: boolean; host: BackupHost; repositories: Repository[]; csrf?: string; date: Intl.DateTimeFormat;
+  path: string; canVerify: boolean; canCopy: boolean; canCheck: boolean; host: BackupHost; repositories: Repository[]; csrf?: string; date: Intl.DateTimeFormat;
   size: (bytes: number | undefined) => string; t: Translate;
 }) {
   const [point, setPoint] = useState("");
@@ -299,6 +307,8 @@ function OffsiteRecoveryPoint({ path, kind, available, canCopy, canCheck, host, 
         </label>
       </div>
     </section>
+    {valid && <BackupVerification key={"verify:" + pointKey} path={url + "/verifications"} digest={sha256}
+      available={available && host.offsiteVerificationAvailable === true} canVerify={canVerify} offsite csrf={csrf} date={date} t={t} />}
     {valid && canCopy && <BackupCopy key={"copy:" + pointKey} path={url + "/copies"} digest={sha256}
       available={available && host.copyAvailable} repositories={repositories} csrf={csrf} date={date} size={size} t={t} />}
     {valid && <section className="surface" aria-label={checkHeading}>

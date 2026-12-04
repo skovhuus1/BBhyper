@@ -74,18 +74,40 @@ func ensureGuestFilesystemSnapshotUnit(ctx context.Context) error {
 }
 
 func RunGuestFilesystemSnapshot(ctx context.Context, instance string) error {
+	if os.Geteuid() != 0 {
+		return os.ErrPermission
+	}
+	if ValidID(instance) {
+		return runManagedFilesystemSnapshot(ctx, instance)
+	}
 	job, err := parseFilesystemSnapshotJob(instance)
 	if err != nil {
 		return err
 	}
-	if os.Geteuid() != 0 {
-		return os.ErrPermission
-	}
+	return runGuestFilesystemSnapshot(ctx, job)
+}
+
+func runGuestFilesystemSnapshot(ctx context.Context, job filesystemSnapshotJob) error {
 	vm := job.vm
+	dir := filepath.Join(guestFilesystemJobs, vm)
 	return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		if job.revision != "" && trustedImportDir(guestFilesystemJobs) && trustedImportDir(dir) {
+			// A crash can occur after rotation is confirmed and before the
+			// agent job receipt is saved. Replay the original revision.
+			rotation, err := readFilesystemRotation(dir, job)
+			if err == nil && rotation.Complete {
+				return SyncDefinitions(dir)
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
 		d, err := Load(DefinitionsDir, vm)
 		if err != nil {
 			return err
+		}
+		if job.revision != "" && d.Revision() != job.revision {
+			return errFilesystemSnapshotRevision
 		}
 		if !d.GuestAgentEnabled || d.ZFSVolume.Valid() || d.UbuntuAutoinstall {
 			return errFilesystemSnapshotUnavailable
@@ -96,7 +118,6 @@ func RunGuestFilesystemSnapshot(ctx context.Context, instance string) error {
 		if err := CheckVMOwnership(ctx, d); err != nil {
 			return err
 		}
-		dir := filepath.Join(guestFilesystemJobs, vm)
 		for _, path := range []string{guestFilesystemJobs, dir} {
 			err := os.Mkdir(path, 0700)
 			if err != nil && !errors.Is(err, os.ErrExist) {
@@ -145,14 +166,20 @@ func RunGuestFilesystemSnapshot(ctx context.Context, instance string) error {
 }
 
 func RecoverGuestFilesystemSnapshot(ctx context.Context, instance string) error {
+	if os.Geteuid() != 0 {
+		return os.ErrPermission
+	}
+	if ValidID(instance) {
+		return recoverManagedFilesystemSnapshot(ctx, instance)
+	}
 	job, err := parseFilesystemSnapshotJob(instance)
 	if err != nil {
 		return err
 	}
-	if os.Geteuid() != 0 {
-		return os.ErrPermission
-	}
-	vm, operation := job.vm, job.operation
+	return recoverGuestFilesystemSnapshot(ctx, job.vm, job.operation)
+}
+
+func recoverGuestFilesystemSnapshot(ctx context.Context, vm, operation string) error {
 	dir := filepath.Join(guestFilesystemJobs, vm)
 	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -167,7 +194,7 @@ func RecoverGuestFilesystemSnapshot(ctx context.Context, instance string) error 
 	if !trustedImportDir(dir) {
 		return os.ErrPermission
 	}
-	err = recoverGuestFilesystems(cleanup, dir, SocketPath(vm), operation)
+	err := recoverGuestFilesystems(cleanup, dir, SocketPath(vm), operation)
 	if errors.Is(err, errGuestFilesystemInUse) {
 		// A later snapshot already owns the guest. Its unit handles its thaw.
 		return nil

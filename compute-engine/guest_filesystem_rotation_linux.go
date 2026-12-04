@@ -15,6 +15,7 @@ import (
 
 type filesystemRotation struct {
 	Plan     string `json:"plan"`
+	Revision string `json:"revision,omitempty"`
 	Sequence uint64 `json:"sequence"`
 	Keep     int    `json:"keep"`
 	Complete bool   `json:"complete,omitempty"`
@@ -69,17 +70,14 @@ func reserveFilesystemRotation(dir string, job filesystemSnapshotJob) (filesyste
 	record := filesystemRotationRecord(job.operation)
 	captureReceipt := filesystemSnapshotReceipt(job.operation)
 	head := "rotation-plan-" + job.plan + ".json"
-	var rotation filesystemRotation
 	var latest uint64
 	if err := readPrivateJobRecord(dir, head, &latest); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return rotation, err
+		return filesystemRotation{}, err
 	}
-	if err := readPrivateJobRecord(dir, record, &rotation); err == nil {
-		if rotation.Plan != job.plan || rotation.Keep != job.keep || rotation.Sequence == 0 {
-			return filesystemRotation{}, errors.New("the snapshot operation is already bound to another rotation")
-		}
+	rotation, err := readFilesystemRotation(dir, job)
+	if err == nil {
 		if !rotation.Complete && rotation.Sequence != latest {
-			return filesystemRotation{}, errors.New("a newer operation superseded this snapshot rotation")
+			return filesystemRotation{}, fmt.Errorf("%w: a newer operation superseded this rotation", errFilesystemRotationConflict)
 		}
 		return rotation, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -87,18 +85,29 @@ func reserveFilesystemRotation(dir string, job filesystemSnapshotJob) (filesyste
 	}
 
 	if _, err := os.Lstat(filepath.Join(dir, captureReceipt)); err == nil {
-		return filesystemRotation{}, errors.New("a confirmed snapshot cannot be adopted into a retention plan")
+		return filesystemRotation{}, fmt.Errorf("%w: a confirmed snapshot cannot be adopted into a plan", errFilesystemRotationConflict)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return filesystemRotation{}, err
 	}
 	if latest == ^uint64(0) {
 		return filesystemRotation{}, errors.New("snapshot plan sequence exhausted")
 	}
-	rotation = filesystemRotation{Plan: job.plan, Sequence: latest + 1, Keep: job.keep}
+	rotation = filesystemRotation{Plan: job.plan, Revision: job.revision, Sequence: latest + 1, Keep: job.keep}
 	if err := savePrivateJobRecord(dir, head, rotation.Sequence, true); err != nil {
 		return filesystemRotation{}, err
 	}
 	return rotation, writePrivateJobRecord(dir, record, rotation)
+}
+
+func readFilesystemRotation(dir string, job filesystemSnapshotJob) (filesystemRotation, error) {
+	var rotation filesystemRotation
+	if err := readPrivateJobRecord(dir, filesystemRotationRecord(job.operation), &rotation); err != nil {
+		return filesystemRotation{}, err
+	}
+	if rotation.Plan != job.plan || rotation.Revision != job.revision || rotation.Keep != job.keep || rotation.Sequence == 0 {
+		return filesystemRotation{}, errFilesystemRotationConflict
+	}
+	return rotation, nil
 }
 
 type rotationSnapshot struct {

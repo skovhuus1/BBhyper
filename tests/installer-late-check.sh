@@ -38,6 +38,10 @@ fi
 if [ -f /bbh-ci-filesystem-compute ]; then
     install -m 0755 /bbh-ci-filesystem-compute /target/usr/lib/bbhyper/bbhyper-compute
 fi
+if [ -f /bbh-ci-filesystem-agent ]; then
+    install -m 0755 /bbh-ci-filesystem-agent /target/usr/lib/bbhyper/bbhyper-agent
+    install -m 0644 /bbh-ci-agent.service /target/etc/systemd/system/bbh-agent.service
+fi
 install -d /target/etc/systemd/system/bbh-state.service.d
 cat > /target/etc/systemd/system/bbh-state.service.d/90-ci-console.conf <<'UNIT'
 [Service]

@@ -444,6 +444,8 @@ sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-roll "$vm_id" "$operation
 
 Værten rydder først ældre generationer op, når den nye generation er bekræftet og gæstens filsystemer er optøet. Manuelle snapshots og generationer fra andre planer bevares. Genbrug samme opgave-id, plan-id og antal, hvis en kørsel afbrydes. En gentaget afsluttet kørsel bruger sin oprindelige kvittering. Automatisk planlægning og gendannelse fra panelet er under udvikling.
 
+Værtsagentens interne API binder en modtaget kørsel til værtens identitet, VM’ens konfigurationsrevision, planens UUID og opbevaringsantallet. Tjenesten kører uafhængigt af agentens HTTP-forbindelse, så den kan finde opgavens resultat igen efter en afbrydelse.
+
 ### Gendan et disksnapshot
 
 Luk den oprindelige VM ned, og brug værtskommandoen med VM’ens UUID og det gemte opgave-id. Vælg en ny, absolut sti til den gendannede QCOW2-disk.

@@ -9,7 +9,7 @@ finish() {
     local status=$?
     if ((status != 0)); then
         if [[ -n $vm ]]; then
-            journalctl --boot --no-pager -n 36 -u "bbhyper-vm@$vm.service" -u "bbhyper-guest-filesystem@$vm--*.service" || true
+            journalctl --boot --no-pager -n 36 -u "bbhyper-vm@$vm.service" -u 'bbhyper-guest-filesystem@*.service' -u bbh-agent.service || true
         fi
         echo BBHYPER_INSTALLED_FILESYSTEM_FAILED
     fi
@@ -17,6 +17,25 @@ finish() {
 }
 trap finish EXIT
 trap 'printf "Installed filesystem snapshot failed at line %d (exit %d).\n" "$LINENO" "$?" >&2' ERR
+
+agent=https://127.0.0.1:9450
+agent_state=/etc/bbhyper-agent
+controller=/var/lib/bbhyper/credentials/controller
+agent_id=$(<"$agent_state/agent-id")
+agent_token=$(<"$agent_state/token")
+agent_request() {
+    curl --silent --show-error --max-time 12 \
+        --cacert "$agent_state/tls.crt" --cert "$controller/tls.crt" --key "$controller/tls.key" \
+        -H "Authorization: Bearer $agent_token" -H "X-BBHyper-Agent-ID: $agent_id" "$@"
+}
+for ((waited=0; waited<50; waited++)); do
+    if agent_request "$agent/v1/inventory" > "$work/inventory" 2>/dev/null &&
+        grep -Fq '"vmFilesystemSnapshots":true' "$work/inventory"; then
+        break
+    fi
+    sleep 0.4
+done
+grep -Fq '"vmFilesystemSnapshots":true' "$work/inventory"
 
 media=/var/lib/bbhyper/content/iso
 iso=bbh-ci-filesystem-guest.iso
@@ -113,6 +132,50 @@ PYTHON
 }
 
 qga ready
+revision=$(agent_request "$agent/v1/inventory" | python3 -c \
+    'import json,sys; print(next(r["configurationRevision"] for r in json.load(sys.stdin)["resources"] if r["externalId"] == sys.argv[1]))' "$vm")
+test "${#revision}" -eq 64
+
+snapshot_request() {
+    local id=$1 plan=$2 keep=$3 expected=$4
+    shift 4
+    printf '{"vmId":"%s","planId":"%s","keep":%s,"revision":"%s"}' "$vm" "$plan" "$keep" "$expected" > "$work/snapshot-request.json"
+    agent_request -X PUT -H 'Content-Type: application/json' --data-binary "@$work/snapshot-request.json" \
+        "$@" "$agent/v1/filesystem-snapshot-jobs/$id"
+}
+
+wait_snapshot() {
+    local id=$1 plan=$2 expected_revision=$3 expected_state=$4 state
+    for ((attempt=0; attempt<80; attempt++)); do
+        snapshot_request "$id" "$plan" 1 "$expected_revision" > "$work/snapshot-result.json"
+        state=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])' < "$work/snapshot-result.json")
+        if [[ $state != pending ]]; then
+            break
+        fi
+        sleep 0.25
+    done
+    test "$state" = "$expected_state"
+    python3 - "$work/snapshot-result.json" "$id" "$vm" "$plan" "$expected_revision" "$state" <<'PYTHON'
+import json
+import sys
+
+path, operation, vm, plan, revision, state = sys.argv[1:]
+with open(path) as source:
+    response = json.load(source)
+if state == "completed":
+    assert response["receipt"] == {
+        "operationId": operation,
+        "vmId": vm,
+        "planId": plan,
+        "revision": revision,
+        "keep": 1,
+        "snapshot": "bbh-" + operation,
+    }
+else:
+    assert response["errorCode"] == "vm_revision_changed"
+PYTHON
+}
+
 operation=$(< /proc/sys/kernel/random/uuid)
 name=$("$compute" guest-filesystem-snapshot "$vm" "$operation")
 test "$name" = "bbh-$operation"
@@ -122,10 +185,14 @@ other_plan=$(< /proc/sys/kernel/random/uuid)
 expired=$(< /proc/sys/kernel/random/uuid)
 other=$(< /proc/sys/kernel/random/uuid)
 retained=$(< /proc/sys/kernel/random/uuid)
-test "$("$compute" guest-filesystem-roll "$vm" "$expired" "$plan" 1)" = "bbh-$expired"
+wait_snapshot "$expired" "$plan" "$revision" completed
 test "$("$compute" guest-filesystem-roll "$vm" "$other" "$other_plan" 1)" = "bbh-$other"
-test "$("$compute" guest-filesystem-roll "$vm" "$retained" "$plan" 1)" = "bbh-$retained"
-test "$("$compute" guest-filesystem-roll "$vm" "$expired" "$plan" 1)" = "bbh-$expired"
+wait_snapshot "$retained" "$plan" "$revision" completed
+wait_snapshot "$expired" "$plan" "$revision" completed
+test "$(snapshot_request "$expired" "$plan" 2 "$revision" -o "$work/conflict.json" -w '%{http_code}')" = 409
+grep -Fq '"code":"snapshot_rotation_conflict"' "$work/conflict.json"
+wrong_revision=$(printf '%064d' 0)
+wait_snapshot "$(< /proc/sys/kernel/random/uuid)" "$plan" "$wrong_revision" failed
 qga write
 for ((waited=0; waited<80; waited++)); do
     if [[ $(systemctl show --property=ActiveState --value "$unit") == inactive ]]; then
@@ -134,7 +201,23 @@ for ((waited=0; waited<80; waited++)); do
     sleep 0.25
 done
 test "$(systemctl show --property=ActiveState --value "$unit")" = inactive
-test "$("$compute" guest-filesystem-roll "$vm" "$expired" "$plan" 1)" = "bbh-$expired"
+
+# Simulate losing the outer job receipt after the capture and retention commit.
+rm -- "/etc/bbhyper/vms/.snapshot-jobs/$retained/result.json"
+python3 - "/etc/bbhyper/vms/$vm.json" <<'PYTHON'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+definition = json.loads(path.read_text())
+definition["name"] = "Edited after the confirmed snapshot"
+path.write_text(json.dumps(definition))
+PYTHON
+systemctl restart bbh-agent.service
+wait_snapshot "$retained" "$plan" "$revision" completed
+wait_snapshot "$expired" "$plan" "$revision" completed
+echo BBHYPER_INSTALLED_FILESYSTEM_AGENT_OK
 qemu-img info --output=json -f qcow2 "$disk" | python3 -c \
     'import json,sys; assert {s["name"] for s in json.load(sys.stdin)["snapshots"]} == {"bbh-" + op for op in sys.argv[1:]}' \
     "$operation" "$other" "$retained"

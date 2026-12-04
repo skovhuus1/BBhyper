@@ -109,6 +109,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
+			FilesystemSnapshot: provider.FilesystemSnapshot,
 			HostRestart:        hostRestart,
 			HostConsole:        hostConsole,
 			QuorumObservation:  cluster.ObserveLocalQuorum,

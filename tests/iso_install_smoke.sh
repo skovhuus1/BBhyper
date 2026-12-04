@@ -8,6 +8,7 @@ console_probe=${3:-}
 graphical_guest=${4:-}
 filesystem_guest=${BBHYPER_TEST_INSTALLED_FILESYSTEM_GUEST:-}
 filesystem_compute=${BBHYPER_TEST_INSTALLED_FILESYSTEM_COMPUTE:-}
+filesystem_agent=${BBHYPER_TEST_INSTALLED_FILESYSTEM_AGENT:-}
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$tests/boot-media.sh"
 work=$(mktemp -d)
@@ -49,6 +50,11 @@ if [[ -n $filesystem_guest ]]; then
     if [[ -n $filesystem_compute ]]; then
         install -m 0755 "$filesystem_compute" "$work/overlay/bbh-ci-filesystem-compute"
         overlay+=(bbh-ci-filesystem-compute)
+    fi
+    if [[ -n $filesystem_agent ]]; then
+        install -m 0755 "$filesystem_agent" "$work/overlay/bbh-ci-filesystem-agent"
+        install -m 0644 "$tests/../host-os/rootfs/etc/systemd/system/bbh-agent.service" "$work/overlay/bbh-ci-agent.service"
+        overlay+=(bbh-ci-filesystem-agent bbh-ci-agent.service)
     fi
 fi
 if [[ -n $cache_probe ]]; then
@@ -136,6 +142,7 @@ first_f2_sent=false
 second_f2_sent=false
 for ((waited=0; waited<510; waited+=2)); do
     if [[ -n $filesystem_guest ]] && grep -Fq 'BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK' "$work/installed.log" 2>/dev/null; then
+        grep -F BBHYPER_INSTALLED_FILESYSTEM_AGENT_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_ROTATION_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK "$work/installed.log"

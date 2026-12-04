@@ -4,6 +4,12 @@ package compute
 
 import "context"
 
+func VMFilesystemSnapshotsReady() bool { return false }
+
+func DispatchFilesystemSnapshot(context.Context, string, FilesystemSnapshotRequest) (FilesystemSnapshotStatus, error) {
+	return FilesystemSnapshotStatus{}, ErrBackupJobUnavailable
+}
+
 func StartGuestFilesystemSnapshot(context.Context, string, string) (string, error) {
 	return "", errFilesystemSnapshotUnavailable
 }

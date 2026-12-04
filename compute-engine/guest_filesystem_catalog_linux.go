@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -57,7 +58,7 @@ func ReadFilesystemSnapshotCatalog(ctx context.Context, query FilesystemSnapshot
 			return ErrPowerState
 		}
 		if err != nil {
-			return err
+			return fmt.Errorf("read %s VM snapshots: %w", catalog.SourceState, err)
 		}
 		dir := filepath.Join(guestFilesystemJobs, vm.ID)
 		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
@@ -70,7 +71,7 @@ func ReadFilesystemSnapshotCatalog(ctx context.Context, query FilesystemSnapshot
 		}
 		retained, err := confirmedRotationSnapshots(dir, query.PlanID, snapshots)
 		if err != nil {
-			return err
+			return fmt.Errorf("confirm retained VM snapshots: %w", err)
 		}
 		firmware := AvailableGuestFirmware()
 		var unavailable bool
@@ -109,12 +110,12 @@ func readColdFilesystemSnapshots(ctx context.Context, vm Definition) ([]blockSna
 	}
 	disk, err := openColdSystemDisk(ctx, vm, layout)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open stopped VM system disk: %w", err)
 	}
 	defer disk.file.Close()
 	snapshots, err := readQCOW2SnapshotTable(ctx, disk.file, disk.info.Size, vm.SystemDiskBytes())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read stopped VM QCOW2 snapshot table: %w", err)
 	}
 	var after unix.Stat_t
 	if err := unix.Fstat(int(disk.file.Fd()), &after); err != nil {
@@ -187,13 +188,20 @@ func readQCOW2SnapshotTable(ctx context.Context, disk io.ReaderAt, size int64, c
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		// QEMU aligns the start of each entry and can end the file after
+		// the last name without writing trailing padding.
+		padding := -offset & 7
+		if size-offset < padding+snapshotEntrySize {
+			return nil, invalid
+		}
+		offset += padding
 		if _, err := disk.ReadAt(entry[:], offset); err != nil {
 			return nil, err
 		}
 		idSize := int64(order.Uint16(entry[12:14]))
 		nameSize := int64(order.Uint16(entry[14:16]))
 		extraSize := int64(order.Uint32(entry[36:40]))
-		entrySize := (snapshotEntrySize + extraSize + idSize + nameSize + 7) &^ 7
+		entrySize := snapshotEntrySize + extraSize + idSize + nameSize
 		if entrySize > size-offset || idSize == 0 || (version == 3 && extraSize < 16) {
 			return nil, invalid
 		}

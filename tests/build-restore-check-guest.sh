@@ -63,6 +63,7 @@ if ! /bin/busybox grep -q ' efivarfs ' /proc/mounts; then
 fi
 guid=d056ba20-bc54-470f-9066-0180c10ffab2
 before="$variables/BBHyperSnapshotBefore-$guid"
+middle="$variables/BBHyperSnapshotMiddle-$guid"
 after="$variables/BBHyperSnapshotAfter-$guid"
 index=0x1500010
 case "$1" in
@@ -71,15 +72,30 @@ case "$1" in
         /usr/bin/tpm2 nvdefine "$index" -C o -s 8 -a 'ownerread|ownerwrite'
         printf 'original' | /usr/bin/tpm2 nvwrite "$index" -C o -i -
         ;;
+    middle)
+        printf '\007\000\000\000middle__' > "$middle"
+        printf 'middle__' | /usr/bin/tpm2 nvwrite "$index" -C o -i -
+        printf 'middle snapshot\n' > /bbh-data/proof
+        /bin/busybox sync
+        ;;
     change)
         printf '\007\000\000\000modified' > "$after"
         printf 'modified' | /usr/bin/tpm2 nvwrite "$index" -C o -i -
+        printf 'after snapshot\n' > /bbh-data/proof
+        /bin/busybox sync
         ;;
     verify)
         test "$(/bin/busybox tail -c +5 "$before")" = original
         test ! -e "$after"
         /usr/bin/tpm2 nvread "$index" -C o -s 8 -o /run/snapshot-nv
         test "$(/bin/busybox cat /run/snapshot-nv)" = original
+        ;;
+    verify-middle)
+        test "$(/bin/busybox tail -c +5 "$before")" = original
+        test "$(/bin/busybox tail -c +5 "$middle")" = middle__
+        test ! -e "$after"
+        /usr/bin/tpm2 nvread "$index" -C o -s 8 -o /run/snapshot-nv
+        test "$(/bin/busybox cat /run/snapshot-nv)" = middle__
         ;;
     *) exit 2 ;;
 esac

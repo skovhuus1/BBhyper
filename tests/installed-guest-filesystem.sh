@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
 umask 077
 
 compute=/usr/lib/bbhyper/bbhyper-compute
@@ -9,15 +9,15 @@ finish() {
     local status=$?
     if ((status != 0)); then
         if [[ -n $vm ]]; then
-            journalctl --boot --no-pager -n 36 -u "bbhyper-vm@$vm.service" -u 'bbhyper-guest-filesystem@*.service' \
-                -u 'bbhyper-snapshot-restore@*.service' -u bbh-agent.service || true
+            journalctl --boot --no-pager -n 45 -u 'bbhyper-vm@*.service' -u 'bbhyper-guest-filesystem@*.service' \
+                -u 'bbhyper-snapshot-restore@*.service' -u bbh-agent.service -u bbh-manager.service || true
         fi
         echo BBHYPER_INSTALLED_FILESYSTEM_FAILED
     fi
     rm -rf -- "$work"
 }
 trap finish EXIT
-trap 'printf "Installed filesystem snapshot failed at line %d (exit %d).\n" "$LINENO" "$?" >&2' ERR
+trap 'printf "Installed filesystem snapshot failed in %s at line %d (exit %d).\n" "${BASH_SOURCE[0]}" "$LINENO" "$?" >&2' ERR
 
 agent=https://127.0.0.1:9450
 agent_state=/etc/bbhyper-agent
@@ -159,6 +159,10 @@ PYTHON
 qga ready
 if $firmware; then
     qga initialize
+fi
+if [[ -f /usr/lib/bbhyper/bbh-ci-snapshot-plans ]]; then
+    source /usr/lib/bbhyper/bbh-ci-snapshot-plans
+    exit 0
 fi
 revision=$(agent_request "$agent/v1/inventory" | python3 -c \
     'import json,sys; print(next(r["configurationRevision"] for r in json.load(sys.stdin)["resources"] if r["externalId"] == sys.argv[1]))' "$vm")

@@ -170,6 +170,16 @@ sudo env BBHYPER_TEST_INSTALLED_FILESYSTEM_GUEST=/sti/guest.iso \
 
 Prøven ændrer kilde-VM’ens EFI-variabler og vedvarende TPM-værdi efter snapshottet. Den sammenligner generationens filer med destinationens filer, starter destinationen og læser de oprindelige værdier gennem gæstens firmware og TPM. Markøren `BBHYPER_INSTALLED_FILESYSTEM_FIRMWARE_OK` kræver begge læsninger.
 
+### Planlæg og gendan gennem installeret management
+
+På buildbærbaren bestod prøven med Chromium mod en disponibel dev.113-installation med aktuelle binærer og aktuelt webpanel. Værten kørte planen tre gange med ét minuts mellemrum. Retention bevarede de to seneste generationer og fjernede den ældstes firmwarefiler. Chromium gendannede den ældste af de to bevarede generationer. Den nye VM startede med generationens ext4-indhold, EFI-variabler og TPM-værdi. Installationsprøven bekræftede uændret kildedisk og genbrug af samme gendannelsesopgave ved genafsendelse.
+
+Brug samme UEFI-gæsteprøve, og tilføj `BBHYPER_TEST_INSTALLED_SNAPSHOT_PLANS=1` til installationskommandoen. Prøven bruger værtens HTTPS-session, PostgreSQL, den rigtige planlægger og værtsagenten. Den venter tre almindelige cron-intervaller på hver ét minut, bekræfter retention i både API og QCOW2 og gendanner den næstnyeste generation. Prøven kontrollerer også gendannelseshistorik, genbrug af opgaven ved gentagelse samt de gendannede disk-, EFI- og TPM-værdier.
+
+Tilføj `BBHYPER_TEST_INSTALLED_SNAPSHOT_WEB_DRIVER=/sti/til/browser-driver` for at oprette planen og bestille gendannelse i Chromium. Driveren modtager testens HTTPS-adresse, stien til den disponible adgangskode og stien til `tests/installed-snapshot-browser.cjs`. En lokal driver med Playwright og Chromium installeret kan køre `node "$3" "$1" "$2"`. I denne tilstand viderestiller QEMU testens HTTPS-port på loopback. Installationen bruger fortsat den disponible testdisk.
+
+En baseline-ISO kan afprøves med den aktuelle management-binær via `BBHYPER_TEST_INSTALLED_SNAPSHOT_MANAGEMENT` og de eksisterende valg for agent- og compute-binærer. Browserprøven kan tilsvarende installere den aktuelle webbuild fra et `tar.gz`-arkiv via `BBHYPER_TEST_INSTALLED_SNAPSHOT_WEB`. Arkivets rod indeholder `index.html` og webbuildets øvrige filer.
+
 ## Test af ZFS-inventar
 
 - `go test ./storage-engine -run '^TestZFSPoolInventory$'` dækker tomt inventar, puljenavne med mellemrum, usignerede 64-bit GUID’er, manglende værdier fra fejlramte puljer og dublerede identiteter.

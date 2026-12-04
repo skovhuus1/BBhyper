@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- **Snapshotplaner** kan læse generationerne på en stoppet VM, når QCOW2-filen ender ved den sidste post i snapshottabellen.
 - Nye lokale snapshotgenerationer gemmer VM-konfiguration, EFI-variabler og vedvarende TPM-tilstand sammen med systemdisken. Gendannelse af en generation bruger dens gemte konfiguration og firmware.
 - **Snapshotplaner → Gendan VM** viser generationer, som stadig findes på kildedisken. Vælg en generation, opret en ny VM, og følg eller genoptag opgaven fra panelet.
 - Management kan bestille snapshotgendannelse fra en bekræftet generation gennem API’et. **Opgaver** viser destinationen og kan genoptage en uafklaret gendannelse med samme VM-id.

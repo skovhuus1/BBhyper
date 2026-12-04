@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -79,6 +80,9 @@ func (l Linux) FilesystemSnapshotCatalog(ctx context.Context, _ string, query co
 	case errors.Is(err, compute.ErrBackupSourceChanged), errors.Is(err, compute.ErrPowerState):
 		return catalog, VMError{Code: "snapshot_restore_source_changed"}
 	default:
+		if err != nil {
+			slog.Warn("read filesystem snapshot generations", "vm", query.VMID, "error", err.Error())
+		}
 		return catalog, err
 	}
 }

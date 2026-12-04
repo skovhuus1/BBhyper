@@ -117,13 +117,17 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 		t.Helper()
 		profile := nfsMountProfile(input, mount)
 		profile.ManagedMount = true
+		wait, done := context.WithTimeout(ctx, 10*time.Second)
+		defer done()
 		for {
-			if profile.checkCatalogMount() == nil {
+			err := profile.checkCatalogMount()
+			if err == nil {
 				return
 			}
 			select {
-			case <-ctx.Done():
-				t.Fatal("registered NFS export never became available")
+			case <-wait.Done():
+				output, _ := exec.Command("findmnt", "--task", "1", "--mountpoint", mount, "-o", "TARGET,SOURCE,FSTYPE,OPTIONS").CombinedOutput()
+				t.Fatalf("registered NFS export never became available: %v\n%s", err, output)
 			case <-time.After(100 * time.Millisecond):
 			}
 		}

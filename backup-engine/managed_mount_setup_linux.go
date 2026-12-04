@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,7 +70,9 @@ func registerManagedMount(ctx context.Context, profile mountedRepositoryProfile,
 	activation, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if profile.checkCatalogMount() != nil {
-		_ = startManagedMount(activation, profile, true)
+		if err := startManagedMount(activation, profile, true); err != nil {
+			slog.Warn("Could not activate managed backup mount", "repositoryId", profile.ID, "type", profile.kind, "error", err)
+		}
 	}
 	return result, nil
 }

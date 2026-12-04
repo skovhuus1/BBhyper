@@ -118,13 +118,17 @@ func TestNativeSMBRepositorySetup(t *testing.T) {
 	}
 	assertMount := func() {
 		t.Helper()
+		wait, done := context.WithTimeout(ctx, 10*time.Second)
+		defer done()
 		for {
-			if profile.checkCatalogMount() == nil {
+			err := profile.checkCatalogMount()
+			if err == nil {
 				return
 			}
 			select {
-			case <-ctx.Done():
-				t.Fatal("registered encrypted SMB share never became available")
+			case <-wait.Done():
+				output, _ := exec.Command("findmnt", "--task", "1", "--mountpoint", mount, "-o", "TARGET,SOURCE,FSTYPE,OPTIONS").CombinedOutput()
+				t.Fatalf("registered encrypted SMB share never became available: %v\n%s", err, output)
 			case <-time.After(100 * time.Millisecond):
 			}
 		}

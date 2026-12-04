@@ -1307,11 +1307,11 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS og Rsync er afprøvet. USB-prøven brugte et emuleret ext4-drev. Native BBHyper Backup Node, Remote BBHyper og bånddestination afventer.
+- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Bånddestination afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
-- Verificerede versioner — 0.1.0-dev.118, 0.1.0-dev.119
+- Verificerede versioner — 0.1.0-dev.118, 0.1.0-dev.119, 0.1.0-dev.120
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/72)
 - Verifikationsbevis — TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.
 - Verifikationsbevis — GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.
@@ -1323,6 +1323,7 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 - Verifikationsbevis — GitHub Actions 47380206365 bestod registrering mod OpenSSH, Linux NFS og Samba samt kapacitetsafvisning på lokalt lager. WebDAV-prøven afviste forkert login og en server, der tilsidesatte overskrivningsbeskyttelsen. Chrome på buildbærbaren afprøvede alle seks guider mod et simuleret management-API.
 - Verifikationsbevis — USB-kopi, afmontering og genmontering bestod på en installeret vært. [USB-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47405431323/job/145294822880).
 - Verifikationsbevis — Backup, verifikation og gendannelse bestod mod ProFTPD og en separat OpenSSH/Rsync-tjeneste. [FTPS](https://github.com/skovhuus1/BBhyper/actions/runs/47400055831/job/145275757808) · [Rsync](https://github.com/skovhuus1/BBhyper/actions/runs/47400055831/job/145275757756).
+- Verifikationsbevis — Den installerede Debian 13-appliance aktiverede BBHypers backuprolle, registrerede en eksport, genstartede modtageren, kopierede et VM-punkt og verificerede det efter hentning til et nyt lokalt mål. Linux-prøven afviste overskrivning og et roteret token og hentede samme arkiv med adskilt gendannelseskonfiguration. [Native appliance](https://github.com/skovhuus1/BBhyper/actions/runs/47418392454/job/145340098301).
 
 **Acceptkriterier**
 

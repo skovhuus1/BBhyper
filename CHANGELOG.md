@@ -2,9 +2,20 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.120
+
+- BBHyper-værter kan aktiveres som backupnoder i webpanelet. Separate eksporter med hvert sit token modtager krypterede, verificerede kopier fra BBHyper-værter på samme netværk eller et andet site. Kopierne kan hentes tilbage til et lokalt gendannelsesmål.
+- Adgang til eksporter kan deaktiveres, og tokens kan roteres. Panelet viser ledig plads under forbindelsesprøven. Modtageren håndhæver en valgfri lagergrænse pr. eksport.
 - Kravregistret viser de verificerede versioner og prøver for gendannelsestest, tidslåste kopier, fjernbackup og separate offline-nøgler.
-- BBHyper-værter kan aktiveres som native backupnoder i webpanelet. Afgrænsede eksporter med hvert sit token modtager krypterede, verificerede kopier fra lokale og eksterne BBHyper-sites. Kopierne kan hentes tilbage til et lokalt gendannelsesmål.
 - GitHub Actions stopper et forældet ISO-job, når samme pull request får en ny commit. Udgivelser kører deres fulde ISO-prøve på den præcise version.
+
+### Kompatibilitet
+
+| Område | Forudsætninger |
+|---|---|
+| Installationsmedie | En amd64-vært med BIOS eller UEFI og BBHypers Debian 13-system. |
+| Backupnode | En BBHyper-vært med en management-IP, ledig diskplads og en rute fra afsenderen til TCP 9452. |
+| Offline-opdatering | Signeret pakke og betroet udviklingsnøgle. Godkend den viste plan før genstart. |
 
 ## 0.1.0-dev.119
 

@@ -57,6 +57,23 @@ func (r *s3Repository) checkMarker(create bool) error {
 	if err := verify(); !errors.Is(err, os.ErrNotExist) || !create {
 		return err
 	}
+	if err := r.ensureEmptyRepositoryData(); err != nil {
+		if errors.Is(err, errS3RepositoryDataExists) {
+			if err := verify(); !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+		return err
+	}
+	if _, err := r.putSmall(key, want); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return verify()
+}
+
+var errS3RepositoryDataExists = errors.New("the S3 namespace already contains backup objects")
+
+func (r *s3Repository) ensureEmptyRepositoryData() error {
 	for _, folder := range []string{"points/", "archives/"} {
 		listing, err := r.client.ListObjectsV2(r.ctx, &s3.ListObjectsV2Input{
 			Bucket: aws.String(r.profile.Bucket), Prefix: aws.String(r.base + folder), MaxKeys: aws.Int32(1),
@@ -65,16 +82,10 @@ func (r *s3Repository) checkMarker(create bool) error {
 			return s3OperationError("check repository namespace", err)
 		}
 		if len(listing.Contents) != 0 {
-			if err := verify(); !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			return ErrS3Repository
+			return errors.Join(ErrS3Repository, errS3RepositoryDataExists)
 		}
 	}
-	if _, err := r.putSmall(key, want); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
-	}
-	return verify()
+	return nil
 }
 
 func (r *s3Repository) archiveKey(id string) string { return r.base + "archives/" + id + ".bbh.age" }

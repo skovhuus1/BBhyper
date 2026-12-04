@@ -246,8 +246,13 @@ func (r *s3Repository) testConnection() (S3RepositoryCheck, error) {
 	if err := r.checkDestination(); err != nil {
 		return result, err
 	}
-	if err := r.checkMarker(false); !errors.Is(err, os.ErrNotExist) && err != nil {
-		return result, err
+	if err := r.checkMarker(false); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return result, err
+		}
+		if err := r.ensureEmptyRepositoryData(); err != nil {
+			return result, err
+		}
 	}
 	var nonce [16]byte
 	rand.Read(nonce[:])

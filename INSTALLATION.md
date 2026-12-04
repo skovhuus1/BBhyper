@@ -1151,6 +1151,44 @@ sudo "$compute" backup copy --source-id "$smb_repo_id" --destination-id "$local_
   --id "$point_id" --expect-manifest "$manifest_sha256"
 ```
 
+### Registrér S3 som backupmål
+
+Brug en eksisterende bucket i S3 eller på en S3-kompatibel server som MinIO. Vælg et særskilt prefix til BBHyper. Adgangsnøglen skal kunne læse, liste og skrive objekter i prefixet samt starte, afslutte og afbryde multipartoverførsler. Sletterettighed til testobjekterne giver BBHyper mulighed for at rydde op efter forbindelsesprøven. På en versioneret bucket skal adgangen også kunne læse de arkivversioner, kataloget peger på.
+
+Gem adgangsnøglen i en root-ejet fil med rettighed `0600`. Filen har felterne `accessKey` og `secretKey` samt valgfrit `sessionToken`. Opret eller genbrug en separat age-gendannelsesnøgle. Angiv en root-ejet `caFile` med rettighed `0600`, hvis serveren bruger en privat certifikatmyndighed.
+
+Eksempel på `/root/bbhyper-s3.json` med rettighed `0600`.
+
+```json
+{
+  "id": "10cc1f7e-09a1-4e31-95cb-b237dee1a0b7",
+  "name": "Ekstern S3-backup",
+  "endpoint": "https://minio.example.net:9000",
+  "bucket": "backups",
+  "region": "us-east-1",
+  "prefix": "bbhyper/office",
+  "credentialsFile": "/root/bbhyper-s3-credentials.json",
+  "identityFile": "/root/bbhyper-s3.age-key",
+  "caFile": "/root/minio-ca.pem"
+}
+```
+
+```bash
+sudo "$compute" backup s3-test --file /root/bbhyper-s3.json
+sudo "$compute" backup s3-register --file /root/bbhyper-s3.json
+```
+
+Forbindelsesprøven tester læsning og betinget skrivning, så samtidige uploads bliver behandlet uden overskrivning. `objectLockEnabled` vises, når bucketen har bekræftet sin konfiguration. Arkivers eventuelle låseperiode følger bucketens storagepolitik. Under multipartupload bruger BBHyper én krypteret, midlertidig del ad gangen på værten. Standardstien er `/var/lib/bbhyper`, og den kan vælges med `spoolDirectory`.
+
+Vælg det registrerede S3-mål ved kopiering eller som destination i en backupplan. Gem gendannelsespunktets id og manifestets SHA-256 til verifikation eller gendannelse. Store arkiver bliver synlige i backupmålets katalog, efter værten har downloadet og verificeret arkivet og knyttet den konkrete version til punktet.
+
+```bash
+sudo "$compute" backup verify-offsite --repository-id "$s3_repo_id" \
+  --id "$point_id" --expect-manifest "$manifest_sha256"
+sudo "$compute" backup copy --source-id "$s3_repo_id" --destination-id "$local_repo_id" \
+  --id "$point_id" --expect-manifest "$manifest_sha256"
+```
+
 ## Styr LXC-containere
 
 BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.

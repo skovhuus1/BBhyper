@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Registrerede S3-kompatible backupmål kan modtage krypterede kopier og bruges til integritetskontrol og lokal gendannelse. Store arkiver uploades i dele og bliver synlige, når den verificerede arkivversion er gemt i kataloget.
+
 ## 0.1.0-dev.117
 
 - Backupadministratorer kan verificere krypterede gendannelsespunkter direkte på registrerede SFTP-, NFS- og SMB-mål. Panelet viser resultatet af integritetskontrollen under punktet.

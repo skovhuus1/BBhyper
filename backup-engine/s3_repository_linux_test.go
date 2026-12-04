@@ -52,6 +52,12 @@ func TestNativeManagedS3Backup(t *testing.T) {
 	if endpoint == "" || ca == "" || os.Geteuid() != 0 {
 		t.Skip("requires an isolated, TLS-enabled S3 server and a root test process")
 	}
+	t.Run("versioned", func(t *testing.T) { testManagedS3Backup(t, endpoint, ca, true) })
+	t.Run("unversioned", func(t *testing.T) { testManagedS3Backup(t, endpoint, ca, false) })
+}
+
+func testManagedS3Backup(t *testing.T, endpoint, ca string, versioned bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
 	defer cancel()
 	must := func(err error) {
@@ -76,9 +82,11 @@ func TestNativeManagedS3Backup(t *testing.T) {
 	defer remote.close()
 	_, err = remote.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(profile.Bucket)})
 	must(s3OperationError("create disposable test bucket", err))
-	_, err = remote.client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{Bucket: aws.String(profile.Bucket),
-		VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled}})
-	must(s3OperationError("version the disposable test bucket", err))
+	if versioned {
+		_, err = remote.client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{Bucket: aws.String(profile.Bucket),
+			VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled}})
+		must(s3OperationError("version the disposable test bucket", err))
+	}
 	config := filepath.Join(root, "registry")
 	check, err := configureS3Repository(ctx, config, profile, false)
 	must(err)
@@ -138,8 +146,8 @@ func TestNativeManagedS3Backup(t *testing.T) {
 	}
 	ref, err := remote.readArchiveRef(offsiteObjectName(point.Manifest.ID))
 	must(err)
-	if ref.VersionID == "" || !strings.Contains(ref.ETag, "-2") {
-		t.Fatalf("expected a versioned multipart archive: %+v", ref)
+	if (ref.VersionID != "" && ref.VersionID != "null") != versioned || !strings.HasSuffix(strings.Trim(ref.ETag, `"`), "-2") {
+		t.Fatalf("unexpected S3 archive version or multipart receipt: %+v", ref)
 	}
 	checked := VerificationRequest{RepositoryID: profile.ID, PointID: point.Manifest.ID, ManifestSHA256: point.SHA256, Offsite: true}
 	verify, err := verifyManagedPoint(ctx, config, checked)
@@ -168,13 +176,15 @@ func TestNativeManagedS3Backup(t *testing.T) {
 	})
 	must(err)
 	checked.Offsite = true
-	_, err = verifyManagedPoint(ctx, config, checked)
-	must(err)
-	if !remote.removeS3Object(key, ref.VersionID) {
-		t.Fatal("could not remove the archive version in the disposable test bucket")
+	if versioned {
+		_, err = verifyManagedPoint(ctx, config, checked)
+		must(err)
+		if !remote.removeS3Object(key, ref.VersionID) {
+			t.Fatal("could not remove the archive version in the disposable test bucket")
+		}
 	}
 	if _, err := verifyManagedPoint(ctx, config, checked); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("unavailable archive version was substituted for a verified one: %v", err)
+		t.Fatalf("a replacement archive was substituted for the verified one: %v", err)
 	}
 	interrupted := errors.New("fixture ends during the multipart upload")
 	if _, err := remote.uploadArchive("07070707070707070707070707070707", 32<<20, func(output io.Writer) error {

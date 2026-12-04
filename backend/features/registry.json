@@ -2126,12 +2126,13 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Krypteret off-site kopi og lokal hentning via SFTP, NFS og SMB med separat age-nøgle og forventet manifestdigest. SFTP kontrollerer SSH-fingeraftrykket, og NFS og SMB kontrollerer den registrerede montering. SMB bruger som standard krypteret transport. HTTPS/TLS-transport og gendannelse på fysisk separat lokation afventer.",
+      "testStatus": "Krypteret off-site kopi og lokal hentning via SFTP, NFS, SMB og S3 med separat age-nøgle og forventet manifestdigest. S3 er afprøvet over HTTPS, og SMB bruger som standard krypteret transport. Gendannelse på en fysisk separat lokation afventer.",
       "validationEvidence": [
         "Debian 13-prøven brugte OpenSSH SFTP-subsystemet og en anden gendannelseskonfiguration med egen loginfil. Den afviste forkert serverfingeraftryk, forkert age-nøgle og ændret ciphertext før publicering.",
         "Værtsprøven registrerede målet med CLI, verificerede en eksisterende SFTP-kopi gennem den installerede systemd-tjeneste og hentede punktet til et særskilt lokalt repository med recovery-CLI’en.",
         "Debian 13-prøven gemte en krypteret kopi over NFSv4.2 og hentede den til et nyt lokalt backupmål efter at have flyttet det oprindelige mål. Gendannelsen bevarede samme manifest og checksums.",
-        "Samba og Linux CIFS på samme disponible Debian 13-node gemte den krypterede kopi i sharets valgte undermappe og hentede den til lokal gendannelse med samme manifest og verificerede checksums."
+        "Samba og Linux CIFS på samme disponible Debian 13-node gemte den krypterede kopi i sharets valgte undermappe og hentede den til lokal gendannelse med samme manifest og verificerede checksums.",
+        "En isoleret MinIO-server over HTTPS på buildbærbaren gemte et krypteret arkiv i flere dele og gendannede det til et særskilt lokalt repository. Gendannelsen bevarede det oprindelige manifest og dets checksums."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Krypteringsnøgle og separat godkendt fjernplacering",
@@ -2240,14 +2241,15 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Private lokale repositories understøtter lokal VM-backup. Registrerede SFTP-, NFSv4- og SMB3-mål understøtter krypteret kopiering og hentning til lokal gendannelse. Øvrige fjernprotokoller og webwizard til registrering afventer.",
+      "testStatus": "Private lokale repositories understøtter lokal VM-backup. Registrerede SFTP-, NFSv4-, SMB3- og S3-kompatible mål understøtter krypteret kopiering og hentning til lokal gendannelse. Øvrige fjernprotokoller og webwizard til registrering afventer.",
       "validationEvidence": [
         "TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.",
         "GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.",
         "En disponibel Debian 13-node oprettede backup via systemd, sammenlignede disken med QEMU og afviste en forældet revision. Genstart af opgaven efter fjernet kvittering genskabte samme resultat. Managementprøven med PGlite og mTLS afprøvede reservation mod VM-start samt genbrug af opgave-id.",
         "TestNativeManagedSFTPBackup gemte og hentede et krypteret punkt via OpenSSH. Chrome-prøven viste registreret SFTP, valg af kopimål og hentning via punkt-id og SHA-256 med testdata.",
         "På Debian 13 afprøvede kørslen NFSv4.2-kopiering, lokal gendannelse og kapacitetsmåling mod Linux’ NFS-server på samme testvært. En særskilt NFSv4.1-prøve mod en undermappe bestod og afviste den lokale sti efter afmontering.",
-        "Samba og Linux CIFS på Debian 13 afviste forkert adgangskode. SMB 3.0, 3.02 og 3.1.1 bestod forbindelsesprøven med krypteret transport og afviste den lokale sti efter afmontering."
+        "Samba og Linux CIFS på Debian 13 afviste forkert adgangskode. SMB 3.0, 3.02 og 3.1.1 bestod forbindelsesprøven med krypteret transport og afviste den lokale sti efter afmontering.",
+        "TestNativeManagedS3Backup verificerede HTTPS mod en isoleret MinIO-server med egen CA. Prøven dækkede betinget publicering, samtidige kopier, versioneret multipart-upload, afbrud og lokal gendannelse."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendte BBHyper-, fil-, objekt- og bånddestinationer",

@@ -128,4 +128,10 @@ func TestNativeHAAdmission(t *testing.T) {
 	if len(active) != 1 {
 		t.Fatalf("the rejected approval reached quorum: %+v", active)
 	}
+
+	_, err = client.Put(ctx, haAdmissionPrefix+clusterID, "{}")
+	check(err)
+	if _, err := store.observeHAAdmission(ctx, clusterID); !errors.Is(err, ErrHAAdmissionInvalid) {
+		t.Fatalf("an incomplete admission record was interpreted as admission disabled: %v", err)
+	}
 }

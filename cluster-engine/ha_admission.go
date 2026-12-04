@@ -95,11 +95,13 @@ func (s *OwnershipStore) readHAAdmissionRecord(ctx context.Context, clusterID, k
 		return result, nil
 	}
 	record := reply.Kvs[0]
+	var admission HAAdmission
 	if record == nil || string(record.Key) != key || record.Lease != 0 || record.ModRevision <= 0 ||
-		len(record.Value) > maxHAAdmissionBytes || json.Unmarshal(record.Value, &result.admission) != nil ||
-		!result.admission.valid(clusterID) {
+		len(record.Value) > maxHAAdmissionBytes || json.Unmarshal(record.Value, &admission) != nil ||
+		!admission.valid(clusterID) {
 		return haAdmissionSnapshot{}, ErrHAAdmissionInvalid
 	}
+	result.admission = admission
 	result.revision = record.ModRevision
 	return result, nil
 }

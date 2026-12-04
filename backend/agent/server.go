@@ -40,49 +40,51 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
-	SSHAccess             func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
-	QuorumObservation     func(context.Context, string) cluster.QuorumObservation
-	QuorumMembership      func(context.Context, string, cluster.MembershipRequest, bool) (cluster.MembershipReceipt, error)
-	QuorumProvision       func(context.Context, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
-	QuorumCertificates    func(context.Context, string, cluster.QuorumKeyRequest) (cluster.QuorumCertificateRequests, error)
-	HAFailovers           func(context.Context, string, cluster.HAEventCursor) (*cluster.HAEventPage, error)
-	HostRestart           HostRestartControl
-	HostConsole           HostConsoleDial
-	RestoreBackup         func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
-	CheckBackup           func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
-	CopyBackup            func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
-	CreateBackup          func(context.Context, string, backup.CreationRequest) (backup.CreationStatus, error)
-	FilesystemSnapshot    func(context.Context, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
-	SnapshotRestore       func(context.Context, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
-	SnapshotCatalog       func(context.Context, string, compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error)
-	VerifyBackup          func(context.Context, string, backup.VerificationRequest) (backup.VerificationStatus, error)
-	BackupCatalog         func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
-	PreviewDiskImport     func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
-	ImportVM              func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
-	ExportVM              func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
-	OpenVMExport          func(string) (*os.File, compute.VMExportArtifact, error)
-	MoveVMStorage         func(context.Context, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
-	PowerVM               func(context.Context, string, PowerInput) (VMResult, error)
-	EditVM                func(context.Context, string, VMEditInput) (VMEditResult, error)
-	VMGuestAgent          func(context.Context, string, struct{}) (compute.GuestAgentReport, error)
-	VMBackupTracking      func(context.Context, string, struct{}) (compute.BackupTrackingReport, error)
-	ResetVMBackupTracking func(context.Context, string, compute.BackupTrackingReset) (compute.BackupTrackingReport, error)
-	ResizeVMDisk          func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
-	SetVMDiskLimits       func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
-	DeleteVM              func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
-	BrowseISO             func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
-	VerifyISOShare        func(context.Context, string, compute.ISOShareRequest) (compute.ISOShareResult, error)
-	ISOPeer               *ISOPeer
-	ContainerJob          func(context.Context, string, container.JobInput) (container.JobStatus, error)
-	VXLAN                 VXLANOperations
-	ReadZFSDatasets       func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
-	ChangeMultipathPath   func(context.Context, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
-	ChangeZFSDataset      func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
-	ReadZFSScrub          func(context.Context, string, ZFSPoolQuery) (storage.ZFSScrubStatus, error)
-	ScrubZFS              func(context.Context, string, ZFSPoolQuery) (ZFSScrubRun, error)
-	ReadZFSPoolCandidates func(context.Context, string, struct{}) (storage.ZFSPoolCandidates, error)
-	CreateZFSPool         func(context.Context, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
-	UpdateReceiver        *UpdateReceiver
+	SSHAccess              func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
+	QuorumObservation      func(context.Context, string) cluster.QuorumObservation
+	QuorumMembership       func(context.Context, string, cluster.MembershipRequest, bool) (cluster.MembershipReceipt, error)
+	QuorumProvision        func(context.Context, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
+	QuorumCertificates     func(context.Context, string, cluster.QuorumKeyRequest) (cluster.QuorumCertificateRequests, error)
+	HAFailovers            func(context.Context, string, cluster.HAEventCursor) (*cluster.HAEventPage, error)
+	HostRestart            HostRestartControl
+	HostConsole            HostConsoleDial
+	RestoreBackup          func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
+	CheckBackup            func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
+	CopyBackup             func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
+	CreateBackup           func(context.Context, string, backup.CreationRequest) (backup.CreationStatus, error)
+	FilesystemSnapshot     func(context.Context, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
+	SnapshotRestore        func(context.Context, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
+	SnapshotCatalog        func(context.Context, string, compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error)
+	VerifyBackup           func(context.Context, string, backup.VerificationRequest) (backup.VerificationStatus, error)
+	PreviewBackupRetention func(context.Context, string, backup.RetentionPreviewQuery) (backup.RetentionPreviewPage, error)
+	RunBackupRetention     func(context.Context, string, backup.RetentionRequest) (backup.RetentionStatus, error)
+	BackupCatalog          func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
+	PreviewDiskImport      func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
+	ImportVM               func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
+	ExportVM               func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
+	OpenVMExport           func(string) (*os.File, compute.VMExportArtifact, error)
+	MoveVMStorage          func(context.Context, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
+	PowerVM                func(context.Context, string, PowerInput) (VMResult, error)
+	EditVM                 func(context.Context, string, VMEditInput) (VMEditResult, error)
+	VMGuestAgent           func(context.Context, string, struct{}) (compute.GuestAgentReport, error)
+	VMBackupTracking       func(context.Context, string, struct{}) (compute.BackupTrackingReport, error)
+	ResetVMBackupTracking  func(context.Context, string, compute.BackupTrackingReset) (compute.BackupTrackingReport, error)
+	ResizeVMDisk           func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
+	SetVMDiskLimits        func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
+	DeleteVM               func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
+	BrowseISO              func(context.Context, string, compute.ISOLibraryRequest) (compute.ISOLibraryResult, error)
+	VerifyISOShare         func(context.Context, string, compute.ISOShareRequest) (compute.ISOShareResult, error)
+	ISOPeer                *ISOPeer
+	ContainerJob           func(context.Context, string, container.JobInput) (container.JobStatus, error)
+	VXLAN                  VXLANOperations
+	ReadZFSDatasets        func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
+	ChangeMultipathPath    func(context.Context, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
+	ChangeZFSDataset       func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	ReadZFSScrub           func(context.Context, string, ZFSPoolQuery) (storage.ZFSScrubStatus, error)
+	ScrubZFS               func(context.Context, string, ZFSPoolQuery) (ZFSScrubRun, error)
+	ReadZFSPoolCandidates  func(context.Context, string, struct{}) (storage.ZFSPoolCandidates, error)
+	CreateZFSPool          func(context.Context, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
+	UpdateReceiver         *UpdateReceiver
 }
 
 func Handler(token, agentID string, inventory func(context.Context) (Snapshot, error),
@@ -126,6 +128,12 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.VerifyBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-verifications/{id}", backupVerificationHandler(agentID, operations.VerifyBackup))
+	}
+	if operations.PreviewBackupRetention != nil {
+		mux.HandleFunc("PUT /v1/backup-retention-preview/{id}", backupRetentionPreviewHandler(agentID, operations.PreviewBackupRetention))
+	}
+	if operations.RunBackupRetention != nil {
+		mux.HandleFunc("PUT /v1/backup-retention/{id}", backupRetentionHandler(agentID, operations.RunBackupRetention))
 	}
 	if operations.BackupCatalog != nil {
 		mux.HandleFunc("PUT /v1/backup-catalog/{id}", backupCatalogHandler(agentID, operations.BackupCatalog))

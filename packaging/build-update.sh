@@ -33,6 +33,7 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-snapshot-restore@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-verify@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-verify-offsite@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-retention@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-create@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-restore@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-check@.service" \

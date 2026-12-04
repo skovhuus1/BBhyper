@@ -70,6 +70,7 @@ type Service struct {
 	snapshotRestore    func(context.Context, string, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
 	snapshotCatalog    func(context.Context, string, string, compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error)
 	verifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
+	retainBackups      func(context.Context, string, string, string, backup.RetentionRequest) (backup.RetentionStatus, error)
 	copyPeerISO        PeerISOCopy
 	deleteISO          DeleteISOOperation
 	db                 *pgxpool.Pool
@@ -113,6 +114,7 @@ type NativeWorkerOperations struct {
 	SnapshotRestore    func(context.Context, string, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
 	SnapshotCatalog    func(context.Context, string, string, compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error)
 	VerifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
+	RetainBackups      func(context.Context, string, string, string, backup.RetentionRequest) (backup.RetentionStatus, error)
 	ImportVM           func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM           func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
 	MoveVMStorage      func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
@@ -158,6 +160,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.snapshotRestore = native[0].SnapshotRestore
 		s.snapshotCatalog = native[0].SnapshotCatalog
 		s.verifyBackup = native[0].VerifyBackup
+		s.retainBackups = native[0].RetainBackups
 		s.importVM = native[0].ImportVM
 		s.exportVM = native[0].ExportVM
 		s.moveVMStorage = native[0].MoveVMStorage

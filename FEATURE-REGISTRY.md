@@ -1261,12 +1261,16 @@ Backup af hele platformens konfiguration.
 
 Daglige, ugentlige, månedlige og årlige recovery points.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Lokale opbevaringspolitikker, manuel tilbageholdelse, beskyttelse, godkendt udløb og blokoprydning er verificeret i backupmotoren og på en installeret vært. Gemte, planlagte politikker og genoptagelse er afprøvet med PostgreSQL, mTLS og Chromium.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Gyldige recovery points med dokumenteret referencegraf
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/70)
+- Verifikationsbevis — Buildbærbaren kørte kalender- og afbrudsprøverne mod et root-ejet Linux-repository. Den byggede CLI afviste ændrede og forældede godkendelser, genbrugte sin kvittering og verificerede de bevarede punkter efter frigivelse af en ubrugt blok.
+- Verifikationsbevis — Managementprøven med PostgreSQL og mTLS afprøvede rettigheder, CSRF, organisationsadskillelse og genoptagelse med samme opgave-id og godkendelse. Chromium afprøvede manuelle opbevaringshandlinger på desktop og mobil mod et simuleret API.
+- Verifikationsbevis — To samtidige planlæggere brugte samme PostgreSQL-skema og oprettede én udløbsopgave. En uafklaret kørsel ventede med blokoprydning, til den oprindelige opgave var bekræftet. Prøven dækkede også pausering, utilgængelig vært, inddraget rettighed og genbesøg af et afsluttet tidspunkt. Chromium oprettede og pauserede en individuel politik ved mobilbredde.
+- Verifikationsbevis — En disponibel BBHyper-vært installeret fra dev.116 brugte grenens agent og compute-binær til at gennemføre TestNativeBackupRetentionJournal. Systemd-tjenesten bekræftede beskyttelse og udløb, genbrugte kvitteringen efter tab af jobresultatet og frigav én ubrugt blok. Begge bevarede punkter bestod integritetskontrol.
 
 **Acceptkriterier**
 

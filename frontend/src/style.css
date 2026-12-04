@@ -245,6 +245,23 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .filter:hover { background: var(--soft); }
 .filter[aria-pressed="true"] { background: var(--selection); color: var(--selection-ink); font-weight: 680; border-color: var(--line); }
 .table-wrap { overflow-x: auto; }
+.retention-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; padding: .8rem 1rem; }
+.retention-form label { display: grid; gap: .25rem; min-width: 0; }
+.retention-form > label { max-width: 26rem; }
+.retention-form select { min-width: 0; }
+.retention-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); gap: .55rem; max-width: 52rem; }
+.retention-limits input { width: 100%; }
+.retention-summary { margin: .25rem 1rem .7rem; }
+.retention-approval { padding: .6rem 1rem; }
+.retention-approval label { display: flex; align-items: center; gap: .35rem; }
+.retention-approval input { width: auto; }
+.retention-point-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.retention-schedules { border-top: 1px solid var(--line); }
+.retention-schedules > .section-heading { flex-wrap: wrap; }
+.retention-policy-list { min-width: 39rem; }
+.retention-schedule-options { display: flex; flex-wrap: wrap; gap: .65rem 1rem; }
+.retention-schedule-options label { display: flex; align-items: center; }
+.retention-schedule-options input { width: auto; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; }
 th, td { padding: .45rem .71rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { border-top: 1px solid var(--line); font-size: .72rem; font-weight: 690; color: var(--muted); background: var(--soft); white-space: nowrap; }

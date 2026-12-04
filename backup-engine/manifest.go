@@ -23,7 +23,7 @@ const (
 var (
 	ErrRepository = errors.New("invalid or uninitialized BBHyper backup repository")
 	ErrIntegrity  = errors.New("backup integrity check failed")
-	ErrBusy       = errors.New("the local backup repository already has a writer")
+	ErrBusy       = errors.New("the local backup repository is busy")
 	idPattern     = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 	digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	stateName     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,120}$`)

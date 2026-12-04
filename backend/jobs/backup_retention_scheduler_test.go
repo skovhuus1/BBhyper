@@ -1,0 +1,210 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/backup-engine"
+	"virtualization-platform/compute-engine"
+	"virtualization-platform/migrations"
+)
+
+func TestScheduledBackupRetention(t *testing.T) {
+	dsn := os.Getenv("BBHYPER_TEST_BACKUP_DB")
+	if dsn == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := pgxpool.New(ctx, dsn)
+	must(err)
+	defer admin.Close()
+	schema := "retention_" + strings.ReplaceAll(compute.NewID(), "-", "")
+	identifier := pgx.Identifier{schema}.Sanitize()
+	_, err = admin.Exec(ctx, "CREATE SCHEMA "+identifier)
+	must(err)
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if _, err := admin.Exec(cleanup, "DROP SCHEMA "+identifier+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	}()
+	config, err := pgxpool.ParseConfig(dsn)
+	must(err)
+	config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+	db, err := pgxpool.NewWithConfig(ctx, config)
+	must(err)
+	defer db.Close()
+	must(migrations.Apply(ctx, db, slog.New(slog.NewTextHandler(io.Discard, nil))))
+
+	owner := auth.User{Permissions: []string{RetainBackupsPermission}}
+	var host string
+	must(db.QueryRow(ctx, "INSERT INTO organizations (name) VALUES ('Retention fixture') RETURNING id::text").Scan(&owner.OrganizationID))
+	must(db.QueryRow(ctx, `INSERT INTO users (organization_id,email,password_hash) VALUES ($1,'retention@example.test','test') RETURNING id::text`, owner.OrganizationID).Scan(&owner.ID))
+	_, err = db.Exec(ctx, `INSERT INTO role_assignments (user_id,role_id,scope_kind,scope_id)
+		VALUES ($1,'backup-admin','organization',$2)`, owner.ID, owner.OrganizationID)
+	must(err)
+	must(db.QueryRow(ctx, `WITH location AS (INSERT INTO datacenters (organization_id,name) VALUES ($1,'Fixture') RETURNING id)
+		INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact)
+		SELECT $1,id,gen_random_uuid(),'Test','https://fixture.invalid','fixture','0.1.0','6.12','{"vmBackupRetention":true}','reachable',now(),now()
+		FROM location RETURNING id::text`, owner.OrganizationID).Scan(&host))
+	service := &Service{db: db}
+	repository, vm := compute.NewID(), compute.NewID()
+	input := BackupRetentionPolicyInput{Enabled: true, Cron: "0 3 * * *", Policy: backup.RetentionPolicy{VMID: vm, KeepLast: 1}, ReclaimBlocks: true}
+	policy, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, input)
+	must(err)
+	if policy.Revision == "" || policy.NextRunAt.UTC().Hour() != 3 || !policy.Enabled {
+		t.Fatalf("wrong initial policy: %+v", policy)
+	}
+	if _, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, input); !errors.Is(err, ErrConflict) {
+		t.Fatalf("an existing policy was overwritten without its revision: %v", err)
+	}
+	defaultInput := input
+	defaultInput.Policy.VMID = ""
+	if _, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, defaultInput); !errors.Is(err, ErrBackupRetentionScope) {
+		t.Fatalf("an overlapping automatic policy was enabled: %v", err)
+	}
+	defaultInput.Enabled = false
+	pausedDefault, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, defaultInput)
+	must(err)
+	if pausedDefault.Enabled {
+		t.Fatal("an overlapping paused policy was enabled")
+	}
+
+	load := func() BackupRetentionPolicy {
+		t.Helper()
+		policies, err := service.BackupRetentionPolicies(ctx, owner.OrganizationID, host, repository)
+		must(err)
+		for _, current := range policies {
+			if current.ID == policy.ID {
+				return current
+			}
+		}
+		t.Fatal("the retention policy disappeared")
+		return BackupRetentionPolicy{}
+	}
+	setDue := func() time.Time {
+		t.Helper()
+		var due time.Time
+		must(db.QueryRow(ctx, `UPDATE backup_retention_policies SET next_run_at=now()-interval '2 hours',available_at=now()
+			WHERE id=$1 RETURNING next_run_at`, policy.ID).Scan(&due))
+		return due
+	}
+	planID, digest := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	keptPoint, expiredPoint := compute.NewID(), compute.NewID()
+	var calls atomic.Int32
+	preview := func(_ context.Context, org, node string, query backup.RetentionPreviewQuery) (backup.RetentionPreviewPage, error) {
+		calls.Add(1)
+		if org != owner.OrganizationID || node != host || query.RepositoryID != repository || query.Policy != input.Policy {
+			t.Errorf("unexpected scheduled retention preview: %s %s %+v", org, node, query)
+		}
+		return backup.RetentionPreviewPage{PlanID: planID, AsOf: query.AsOf, PointCount: 2, ExpireCount: 1, Points: []backup.RetentionPoint{
+			{ID: keptPoint, VMID: vm, ManifestSHA256: digest, CreatedAt: query.AsOf.Add(-time.Hour), Keep: true},
+			{ID: expiredPoint, VMID: vm, ManifestSHA256: digest, CreatedAt: query.AsOf.Add(-2 * time.Hour)},
+		}}, nil
+	}
+	due := setDue()
+	_, err = db.Exec(ctx, "UPDATE host_connections SET status='unreachable' WHERE id=$1", host)
+	must(err)
+	if processed, err := service.processNextBackupRetentionPolicy(ctx, preview); !processed || err != nil {
+		t.Fatalf("the scheduler did not detect the unavailable host: %t %v", processed, err)
+	}
+	if offline := load(); offline.LastOutcome != "host_unavailable" || !offline.NextRunAt.Equal(due) || calls.Load() != 0 {
+		t.Fatalf("an offline host changed the retention cadence or received a preview: %+v", offline)
+	}
+	_, err = db.Exec(ctx, "UPDATE host_connections SET status='reachable' WHERE id=$1", host)
+	must(err)
+	setDue()
+
+	var schedulers sync.WaitGroup
+	for range 2 {
+		schedulers.Go(func() {
+			if _, err := service.processNextBackupRetentionPolicy(ctx, preview); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	schedulers.Wait()
+	first := load()
+	if first.LastOutcome != "queued" || first.LastRunStatus != "running" || first.LastExpiryJobID == "" || calls.Load() != 1 {
+		t.Fatalf("concurrent schedulers did not queue one retention job: %+v, previews %d", first, calls.Load())
+	}
+	var payload []byte
+	must(db.QueryRow(ctx, "SELECT request FROM jobs WHERE id=$1", first.LastExpiryJobID).Scan(&payload))
+	var job backup.RetentionRequest
+	must(json.Unmarshal(payload, &job))
+	if !job.Valid() || job.Run.PlanID != planID || job.Run.Policy != input.Policy {
+		t.Fatalf("the queued job did not preserve the approved preview: %+v", job)
+	}
+
+	input.Revision, input.Enabled, input.ReclaimBlocks = first.Revision, false, false
+	paused, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, input)
+	must(err)
+	if paused.Enabled || paused.LastExpiryJobID != first.LastExpiryJobID || paused.Revision == first.Revision {
+		t.Fatalf("pausing rewrote the current run: %+v", paused)
+	}
+	updateJob := func(id, status, code string) {
+		t.Helper()
+		_, err := db.Exec(ctx, "UPDATE jobs SET status=$2,error_code=$3 WHERE id=$1", id, status, code)
+		must(err)
+	}
+	advance := func() {
+		t.Helper()
+		if advanced, err := service.advanceBackupRetentionRun(ctx); !advanced || err != nil {
+			t.Fatalf("could not advance retention: %t %v", advanced, err)
+		}
+	}
+	updateJob(first.LastExpiryJobID, "recovery_required", "backup_retention_unknown")
+	advance()
+	if recovery := load(); recovery.LastRunStatus != "recovery_required" || recovery.LastReclaimID != "" {
+		t.Fatalf("unconfirmed expiration started collection: %+v", recovery)
+	}
+	must(service.ResumeBackupRetention(ctx, owner, first.LastExpiryJobID))
+	updateJob(first.LastExpiryJobID, "completed", "")
+	advance()
+	collection := load()
+	if collection.LastRunStatus != "running" || collection.LastReclaimID == "" {
+		t.Fatalf("the in-flight policy edit removed its original collection step: %+v", collection)
+	}
+	if advanced, err := service.advanceBackupRetentionRun(ctx); advanced || err != nil {
+		t.Fatalf("a pending collection was dispatched twice: %t %v", advanced, err)
+	}
+	updateJob(collection.LastReclaimID, "completed", "")
+	advance()
+	if done := load(); done.LastRunStatus != "completed" || done.Enabled {
+		t.Fatalf("a completed run reenabled its paused policy: %+v", done)
+	}
+
+	input.Revision, input.Enabled = paused.Revision, true
+	if _, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, input); err != nil {
+		t.Fatal(err)
+	}
+	setDue()
+	_, err = db.Exec(ctx, "DELETE FROM role_assignments WHERE user_id=$1", owner.ID)
+	must(err)
+	if processed, err := service.processNextBackupRetentionPolicy(ctx, preview); !processed || err != nil {
+		t.Fatalf("revoked authorization was not processed: %t %v", processed, err)
+	}
+	if revoked := load(); revoked.Enabled || revoked.LastOutcome != "authorization_revoked" || calls.Load() != 1 {
+		t.Fatalf("revocation ran an unattended operation: %+v", revoked)
+	}
+}

@@ -341,6 +341,9 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_retention_unavailable": return t("Værten kan ikke køre backupbevaring.", "The host cannot run backup retention.");
     case "backup_retention_unknown": return t("Værten har endnu ikke bekræftet resultatet. Genoptag opgaven for at hente den seneste status.", "The host has not confirmed the result. Resume the job to recover its latest status.");
     case "backup_retention_resume": return t("Opgaven kan kun genoptages, når den afventer genoptagelse.", "The job can only resume while it is awaiting recovery.");
+    case "invalid_backup_retention_policy": return t("Angiv gyldige opbevaringsgrænser og fem cron-felter i UTC.", "Provide valid retention limits and five cron fields in UTC.");
+    case "backup_retention_policy_changed": return t("Politikken er ændret. Luk formularen, og åbn den aktuelle politik igen.", "The policy changed. Close the form and reopen the current policy.");
+    case "backup_retention_scope": return t("En aktiv politik dækker allerede dette omfang. Sæt den på pause, før du aktiverer den nye.", "An enabled policy already covers this scope. Pause it before enabling this one.");
     case "invalid_backup_creation": return t("Vælg en kilde-VM og dens aktuelle revision.", "Select a source VM and its current revision.");
     case "backup_create_unavailable": return t("Værten kan ikke oprette backup.", "The host cannot create backups.");
     case "vm_backup_tracking_changed": return t("Ændringssporingen er ændret. Kontrollér status, og bekræft igen.", "Change tracking has changed. Check its status and confirm again.");

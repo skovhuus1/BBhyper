@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission } from "./api";
+import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
@@ -289,6 +289,34 @@ const retentionLimits = [
   ["keepWeekly", "Uger", "Weeks"], ["keepMonthly", "Måneder", "Months"], ["keepYearly", "År", "Years"],
 ] as const;
 
+function RetentionLimits({ policy, disabled, onChange, t }: {
+  policy: RetentionPolicy; disabled: boolean; onChange: (policy: RetentionPolicy) => void; t: Translate;
+}) {
+  return <div className="retention-limits">
+    {retentionLimits.map(([limit, da, en]) => <label key={limit}>{t(da, en)}
+      <input type="number" min="0" max="65535" step="1" value={policy[limit] ?? 0} disabled={disabled}
+        onChange={event => onChange({ ...policy, [limit]: Number(event.target.value) || 0 })} />
+    </label>)}
+  </div>;
+}
+
+function RetentionScope({ selection, currentVM, disabled, onChange, t }: {
+  selection?: string; currentVM?: { id: string; name?: string }; disabled: boolean;
+  onChange: (scope?: string) => void; t: Translate;
+}) {
+  return <label>{t("Omfang", "Scope")}
+    <select value={selection ?? ""} disabled={disabled} onChange={event => onChange(event.target.value || undefined)}>
+      <option value="">{t("Alle VM’er på backupmålet", "All VMs in the repository")}</option>
+      {currentVM && <option value={currentVM.id}>{currentVM.name || currentVM.id}</option>}
+      {selection && selection !== currentVM?.id && <option value={selection}>{selection}</option>}
+    </select>
+  </label>;
+}
+
+function hasRetentionLimits(policy: RetentionPolicy) {
+  return retentionLimits.some(([key]) => (policy[key] ?? 0) > 0);
+}
+
 function BackupRetention({ path, available, vm, csrf, date, size, openJob, onCatalogChanged, t }: {
   path: string; available: boolean; vm?: { id: string; name?: string }; csrf?: string; date: Intl.DateTimeFormat;
   size: (bytes: number | undefined) => string; openJob?: (id: string) => void; onCatalogChanged: () => void; t: Translate;
@@ -379,21 +407,11 @@ function BackupRetention({ path, available, vm, csrf, date, size, openJob, onCat
     <header className="section-heading"><h2>{t("Backupbevaring", "Backup retention")}</h2></header>
     {!available ? <p className="empty">{t("Værten understøtter endnu ikke backupbevaring fra panelet.", "The host does not currently support retention from the panel.")}</p> : <>
       <form className="retention-form" onSubmit={event => { event.preventDefault(); void loadPreview(0); }}>
-        <label>{t("Omfang", "Scope")}
-          <select value={policy.vmId ?? ""} disabled={blocked} onChange={event => changePolicy({ ...policy, vmId: event.target.value || undefined })}>
-            <option value="">{t("Alle VM’er på backupmålet", "All VMs in the repository")}</option>
-            {vm && <option value={vm.id}>{vm.name || vm.id}</option>}
-            {policy.vmId && policy.vmId !== vm?.id && <option value={policy.vmId}>{policy.vmId}</option>}
-          </select>
-        </label>
-        <div className="retention-limits">
-          {retentionLimits.map(([limit, da, en]) => <label key={limit}>{t(da, en)}
-            <input type="number" min="0" max="65535" step="1" value={policy[limit] ?? 0} disabled={blocked}
-              onChange={event => changePolicy({ ...policy, [limit]: Number(event.target.value) || 0 })} />
-          </label>)}
-        </div>
+        <RetentionScope selection={policy.vmId} currentVM={vm} disabled={blocked}
+          onChange={vmId => changePolicy({ ...policy, vmId })} t={t} />
+        <RetentionLimits policy={policy} disabled={blocked} onChange={changePolicy} t={t} />
         <div className="filters">
-          <button type="submit" disabled={blocked || !retentionLimits.some(([key]) => (policy[key] ?? 0) > 0)}>{t("Forhåndsvis", "Preview")}</button>
+          <button type="submit" disabled={blocked || !hasRetentionLimits(policy)}>{t("Forhåndsvis", "Preview")}</button>
           <button className="secondary" type="button" disabled={blocked} onClick={() => void submit({ operation: "collect" })}>
             {t("Frigiv ubrugte blokke", "Reclaim unused blocks")}
           </button>
@@ -449,6 +467,90 @@ function BackupRetention({ path, available, vm, csrf, date, size, openJob, onCat
           job.result?.operation === "apply" ? t(`${job.result.expiredCount} udløbet · ${job.result.keptCount} bevaret efter ændringer`, `${job.result.expiredCount} expired · ${job.result.keptCount} kept after changes`) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}
+    <BackupRetentionSchedules path={path + "/policies"} currentVM={vm} defaultPolicy={policy} csrf={csrf} date={date} openJob={openJob} t={t} />
+  </section>;
+}
+
+function BackupRetentionSchedules({ path, currentVM, defaultPolicy, csrf, date, openJob, t }: {
+  path: string; currentVM?: { id: string; name?: string }; defaultPolicy: RetentionPolicy; csrf?: string;
+  date: Intl.DateTimeFormat; openJob?: (id: string) => void; t: Translate;
+}) {
+  const { jobs: policies, setJobs: setPolicies, failure } = useBackupHistory<ScheduledRetentionPolicy>(path);
+  const [editor, setEditor] = useState<RetentionPolicyInput>();
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<unknown>();
+
+  function edit(input: RetentionPolicyInput) {
+    setEditor(input);
+    setError(undefined);
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!editor) return;
+    setWorking(true);
+    setError(undefined);
+    try {
+      const { revision, enabled, cron, policy, reclaimBlocks } = editor;
+      const saved = await api<ScheduledRetentionPolicy>(path, "PUT", { revision, enabled, cron, policy, reclaimBlocks }, csrf);
+      setPolicies(previous => [...(previous ?? []).filter(item => item.id !== saved.id), saved]);
+      setEditor(undefined);
+    } catch (issue) { setError(issue); }
+    finally { setWorking(false); }
+  }
+
+  function outcome(item: ScheduledRetentionPolicy) {
+    if (item.lastOutcome === "nothing_to_expire") return t("Ingen punkter til udløb", "No points to expire");
+    if (item.lastRunStatus === "running" || item.lastRunStatus === "recovery_required") return stateText(item.lastRunStatus, t);
+    if (item.lastOutcome && item.lastOutcome !== "queued") return errorText(new RequestError(409, item.lastOutcome), t);
+    if (item.lastError) return errorText(new RequestError(409, item.lastError), t);
+    return item.lastRunStatus ? stateText(item.lastRunStatus, t) : "—";
+  }
+
+  return <section className="retention-schedules" aria-label={t("Planlagt backupbevaring", "Scheduled retention")}>
+    <header className="section-heading">
+      <h3>{t("Planlagt backupbevaring", "Scheduled retention")}</h3>
+      <button type="button" className="secondary trailing" disabled={!policies || working} onClick={() => edit({
+        enabled: false, reclaimBlocks: true, cron: "0 3 * * *", policy: defaultPolicy,
+      })}>{t("Ny opbevaringspolitik", "New retention policy")}</button>
+    </header>
+    {!!failure && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {policies?.length === 0 && <p className="empty">{t("Ingen gemte opbevaringspolitikker.", "No saved retention policies.")}</p>}
+    {!!policies?.length && <div className="table-wrap"><table className="resource-table retention-policy-list">
+      <thead><tr><th scope="col">{t("Omfang", "Scope")}</th><th scope="col">{t("Tidsplan i UTC", "Schedule in UTC")}</th>
+        <th scope="col">{t("Næste kørsel", "Next run")}</th><th scope="col">{t("Seneste kørsel", "Last run")}</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
+      <tbody>{policies.map(item => <tr key={item.id}>
+        <th scope="row">{item.policy.vmId ? ((currentVM?.id === item.policy.vmId && currentVM.name) || item.policy.vmId) :
+          t("Hele backupmålet", "Entire repository")}</th>
+        <td><code>{item.cron}</code></td>
+        <td>{item.enabled ? <time dateTime={item.nextRunAt}>{date.format(new Date(item.nextRunAt))}</time> : t("Pauset", "Paused")}</td>
+        <td>{outcome(item)}</td>
+        <td><div className="retention-point-actions">
+          <button type="button" className="secondary" disabled={working} onClick={() => edit(item)}>{t("Redigér politik", "Edit policy")}</button>
+          {openJob && item.lastExpiryJobId && <button type="button" className="secondary"
+            onClick={() => openJob(item.lastReclaimJobId || item.lastExpiryJobId!)}>{t("Se seneste opgave", "View latest job")}</button>}
+        </div></td>
+      </tr>)}</tbody>
+    </table></div>}
+    {editor && <form className="retention-form" aria-label={t("Redigér opbevaringspolitik", "Edit retention policy")} onSubmit={save}>
+      <RetentionScope selection={editor.policy.vmId} currentVM={currentVM} disabled={working || !!editor.revision}
+        onChange={vmId => setEditor({ ...editor, policy: { ...editor.policy, vmId } })} t={t} />
+      <RetentionLimits policy={editor.policy} disabled={working} onChange={policy => setEditor({ ...editor, policy })} t={t} />
+      <label>{t("Cron i UTC", "Cron in UTC")}
+        <input value={editor.cron} maxLength={128} required disabled={working} onChange={event => setEditor({ ...editor, cron: event.target.value })} />
+      </label>
+      <div className="retention-schedule-options">
+        <label><input type="checkbox" checked={editor.enabled} disabled={working}
+          onChange={event => setEditor({ ...editor, enabled: event.target.checked })} />{t("Aktivér planlagt udløb", "Enable scheduled expiration")}</label>
+        <label><input type="checkbox" checked={editor.reclaimBlocks} disabled={working}
+          onChange={event => setEditor({ ...editor, reclaimBlocks: event.target.checked })} />{t("Frigiv ubrugte blokke efter udløb", "Reclaim unused blocks after expiry")}</label>
+      </div>
+      {!!error && <p className="error" role="alert">{errorText(error, t)}</p>}
+      <div className="filters">
+        <button type="submit" disabled={working || !hasRetentionLimits(editor.policy)}>{t("Gem opbevaringspolitik", "Save retention policy")}</button>
+        <button type="button" className="secondary" disabled={working} onClick={() => setEditor(undefined)}>{t("Annullér", "Cancel")}</button>
+      </div>
+    </form>}
   </section>;
 }
 

@@ -103,6 +103,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/{repository}/retention/preview", s.previewBackupRetention)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/retention/jobs", s.getBackupRetentionHistory)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/{repository}/retention/jobs", s.submitBackupRetention)
+	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/retention/policies", s.getBackupRetentionPolicies)
+	mux.HandleFunc("PUT /api/v1/hosts/{id}/backup-repositories/{repository}/retention/policies", s.saveBackupRetentionPolicy)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-backup-retention", s.resumeBackupRetention)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-source-vms", s.getBackupSourceVMs)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/creations", s.getBackupCreationHistory)

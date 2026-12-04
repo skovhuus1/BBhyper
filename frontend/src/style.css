@@ -256,6 +256,12 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .retention-approval label { display: flex; align-items: center; gap: .35rem; }
 .retention-approval input { width: auto; }
 .retention-point-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.retention-schedules { border-top: 1px solid var(--line); }
+.retention-schedules > .section-heading { flex-wrap: wrap; }
+.retention-policy-list { min-width: 39rem; }
+.retention-schedule-options { display: flex; flex-wrap: wrap; gap: .65rem 1rem; }
+.retention-schedule-options label { display: flex; align-items: center; }
+.retention-schedule-options input { width: auto; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; }
 th, td { padding: .45rem .71rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { border-top: 1px solid var(--line); font-size: .72rem; font-weight: 690; color: var(--muted); background: var(--soft); white-space: nowrap; }

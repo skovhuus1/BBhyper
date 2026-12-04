@@ -852,6 +852,15 @@ export type RetentionPolicy = {
   keepYearly?: number;
 };
 
+export type RetentionPolicyInput = {
+  revision?: string; enabled: boolean; cron: string; policy: RetentionPolicy; reclaimBlocks: boolean;
+};
+
+export type ScheduledRetentionPolicy = RetentionPolicyInput & {
+  id: string; revision: string; nextRunAt: string; lastOutcome?: string; lastRunStatus?: string;
+  lastError?: string; lastExpiryJobId?: string; lastReclaimJobId?: string;
+};
+
 export type RetentionProtection = { manualHold: boolean; protected: boolean };
 export type RetentionPoint = RetentionProtection & {
   id: string; vmId: string; manifestSha256: string; createdAt: string; keep: boolean;

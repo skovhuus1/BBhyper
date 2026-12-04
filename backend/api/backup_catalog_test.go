@@ -435,6 +435,27 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	retentionURL := catalogURL + "/" + repositoryID + "/retention"
 	retentionPolicy := backup.RetentionPolicy{VMID: vmID, KeepLast: 1}
+	schedulesPath := retentionURL + "/policies"
+	scheduled := jobs.BackupRetentionPolicyInput{Cron: "0 3 * * *", Policy: retentionPolicy, ReclaimBlocks: true}
+	read(schedulesPath, readOnlySession, http.StatusForbidden)
+	read(schedulesPath, otherSession, http.StatusNotFound)
+	mutate(http.MethodPut, schedulesPath, backupSession, scheduled, false, http.StatusForbidden)
+	mutate(http.MethodPut, schedulesPath, readOnlySession, scheduled, true, http.StatusForbidden)
+	mutate(http.MethodPut, schedulesPath, otherSession, scheduled, true, http.StatusNotFound)
+	var savedRetention jobs.BackupRetentionPolicy
+	must(json.Unmarshal(mutate(http.MethodPut, schedulesPath, backupSession, scheduled, true, http.StatusOK), &savedRetention))
+	if savedRetention.Enabled || savedRetention.Revision == "" || savedRetention.Policy != retentionPolicy || !savedRetention.ReclaimBlocks {
+		t.Fatalf("the stored retention policy differs from the request: %+v", savedRetention)
+	}
+	mutate(http.MethodPut, schedulesPath, backupSession, scheduled, true, http.StatusConflict)
+	scheduled.Revision = savedRetention.Revision
+	scheduled.Cron = "*/15 * * * *"
+	mutate(http.MethodPut, schedulesPath, backupSession, scheduled, true, http.StatusOK)
+	var retentionPolicies []jobs.BackupRetentionPolicy
+	must(json.Unmarshal(read(schedulesPath, backupSession, http.StatusOK), &retentionPolicies))
+	if len(retentionPolicies) != 1 || retentionPolicies[0].Cron != scheduled.Cron || retentionPolicies[0].Revision == scheduled.Revision {
+		t.Fatalf("the retention policy was not updated safely: %+v", retentionPolicies)
+	}
 	previewRequest := map[string]any{"policy": retentionPolicy}
 	postPath(retentionURL+"/preview", readOnlySession, previewRequest, true, http.StatusForbidden)
 	postPath(retentionURL+"/preview", backupSession, previewRequest, false, http.StatusForbidden)

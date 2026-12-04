@@ -5,6 +5,7 @@
 - VM’ens netværksfane viser netkortets MAC-adresse, portgruppe, VLAN, værts-MTU, forbindelsesstatus og de IPv4- og IPv6-adresser, som gæsteagenten rapporterer for det samme netkort.
 - VM-indstillinger samler opstartsorden, firmware, ressourcegrænser og oplysninger om gæste-OS. På understøttede værter kan operatøren vælge rækkefølgen for systemdisk, ISO og PXE på en stoppet VM.
 - En VM kan beskyttes mod sletning, nedlukning, tvungen stop og hård genstart. En bruger med adgang til VM-konfigurationen kan ændre beskyttelsen, mens VM’en kører.
+- En stoppet VM kan få en udgående netværksgrænse i kB/s. Netværksfanen viser den gemte grænse, og Open vSwitch anvender den, når netkortet tilsluttes ved opstart.
 
 ## 0.1.0-dev.120
 

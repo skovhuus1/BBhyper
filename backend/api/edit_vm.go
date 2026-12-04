@@ -21,6 +21,10 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &input, 4096) {
 		return
 	}
+	if input.NetworkRateOnly || input.NetworkEgressKBps != nil {
+		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Use the VM network limit endpoint to change the outbound rate.")
+		return
+	}
 	if input.NetworkVLAN == nil {
 		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Provide the desired port group or zero for disconnected.")
 		return
@@ -28,10 +32,36 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 	input.VMEdit.NetworkVLAN = *input.NetworkVLAN
 	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
 		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: input.VMEdit})
+	s.writeVMEditResult(w, job, err)
+}
+
+func (s *Server) editVMNetworkRate(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, jobs.NetworkRatePermission)
+	if !ok {
+		return
+	}
+	var input struct {
+		ID       string  `json:"id"`
+		Revision string  `json:"revision"`
+		Rate     *uint32 `json:"networkEgressKBps"`
+	}
+	if !decodeBody(w, r, &input, 1024) {
+		return
+	}
+	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
+		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
+			Revision: input.Revision, NetworkRateOnly: true, NetworkEgressKBps: input.Rate,
+		}})
+	s.writeVMEditResult(w, job, err)
+}
+
+func (s *Server) writeVMEditResult(w http.ResponseWriter, job jobs.Job, err error) {
 	var vmError agent.VMError
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):
-		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Check the requested revision, name, CPU, memory and port group.")
+		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Check the requested VM configuration and revision.")
+	case errors.Is(err, jobs.ErrNetworkRatePermission):
+		writeError(w, http.StatusForbidden, "forbidden", "Permission to manage the VM network rate is required.")
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "vm_not_found", "The VM was not found.")
 	case errors.Is(err, jobs.ErrConflict):

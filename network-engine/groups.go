@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	GroupsDir = "/etc/bbhyper/networks"
-	MaxVLAN   = 4094
-	Switch    = "bbhyper-sw0"
+	GroupsDir          = "/etc/bbhyper/networks"
+	MaxVLAN            = 4094
+	Switch             = "bbhyper-sw0"
+	MaxGuestEgressKBps = (1<<32 - 1) / 8
 )
 
 type PortGroup struct {

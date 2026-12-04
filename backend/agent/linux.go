@@ -166,6 +166,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.PortGroups, _ = network.Groups(network.GroupsDir)
 			result.Capabilities.PortGroupManagement = len(result.Capabilities.PortGroups) > 0 && directoryWritable(network.GroupsDir)
 			result.Capabilities.PortGroupLifecycle = result.Capabilities.PortGroupManagement
+			result.Capabilities.VMNetworkRate = result.Capabilities.VMEdit && result.Capabilities.PortGroupManagement
 			_, module := os.Stat("/sys/module/vxlan")
 			result.Capabilities.VXLANManagement = result.Capabilities.PortGroupLifecycle && module == nil
 			result.Capabilities.VXLANMonitoring = result.Capabilities.VXLANManagement
@@ -290,6 +291,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			UbuntuInstallPhase:    ubuntuPhase,
 			NetworkVLAN:           machine.NetworkVLAN,
 			NetworkGeneration:     machine.NetworkGeneration,
+			NetworkEgressKBps:     machine.NetworkEgressKBps,
 			NetworkMTU:            mtu,
 			NetworkLinkUp:         linkUp,
 			Paused:                state.State == "paused",

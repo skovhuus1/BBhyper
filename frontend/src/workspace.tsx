@@ -469,6 +469,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
               backupResetCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
+              networkRateCSRF={canManagePortGroups ? csrf : undefined} onNetworkRateQueued={canReadJobs ? showJob : undefined}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
                 <VMPower key={power?.id} vm={selected} csrf={csrf} initialRequest={power} t={t}
                   onJob={showJob} onSettled={refreshInventory} /> : null}
@@ -954,7 +955,7 @@ function VMWorkspacePanel({ title, children, actions, headerAction }: { title: s
   </section>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, mode, selectView }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, onNetworkRateQueued, mode, selectView }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -968,6 +969,8 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   canOpenConsole: boolean;
   canReadMetrics: boolean;
   backupResetCSRF?: string;
+  networkRateCSRF?: string;
+  onNetworkRateQueued?: (id: string) => void;
   mode: VMView;
   selectView?: (view: VMView) => void;
 }) {
@@ -1025,7 +1028,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
         {t("Redigér VM-netværk", "Edit VM network")}
       </button>}>
       <VMNetworkDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
-        vm={resource} host={host} network={networkLabel} t={t} />
+        vm={resource} host={host} network={networkLabel} t={t} rateCSRF={networkRateCSRF} onQueued={onNetworkRateQueued} />
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "storage") {

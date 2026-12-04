@@ -666,12 +666,14 @@ Subnet, puljer og reservationer.
 
 Båndbreddebegrænsning og trafikprioritering.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — En stoppet VM kan gemme en udgående netkortgrænse. Værten installerer grænsen gennem Open vSwitch ved næste start. Trafikprioritering og belastning med konkurrerende VM’er afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Trafikstyring understøttet af OVS- eller Linux-dataplan
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/38)
+- Verifikationsbevis — Open vSwitch-prøven på buildbærbaren bekræftede, at 1250 kB/s installerede en 10 Mbit/s Linux-policer, som droppede overskydende testpakker. En værdi uden for intervallet ændrede ikke OVS-konfigurationen, og porten blev genskabt uden policeren efter nulstilling.
+- Verifikationsbevis — Chromium på buildbærbaren afprøvede dansk, engelsk, mobilvisning og ændring af hastighedsgrænsen med VM-konfigurationens revision.
 
 **Acceptkriterier**
 

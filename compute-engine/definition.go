@@ -46,6 +46,7 @@ type Definition struct {
 	UbuntuAutoinstall    bool                    `json:"ubuntuAutoinstall,omitempty"`
 	NetworkVLAN          uint16                  `json:"networkVlan,omitempty"`
 	NetworkGeneration    string                  `json:"networkGeneration,omitempty"`
+	NetworkEgressKBps    uint32                  `json:"networkEgressKBps,omitempty"`
 	LastEditID           string                  `json:"lastEditId,omitempty"`
 	LastDiskResizeID     string                  `json:"lastDiskResizeId,omitempty"`
 	DiskLimits           DiskLimits              `json:"diskLimits,omitzero"`
@@ -154,6 +155,9 @@ func (d Definition) Validate() error {
 	if d.NetworkVLAN > network.MaxVLAN ||
 		(d.NetworkGeneration != "" && (d.NetworkVLAN == 0 || !network.ValidRevision(d.NetworkGeneration))) {
 		return errors.New("invalid VM network VLAN")
+	}
+	if d.NetworkEgressKBps > network.MaxGuestEgressKBps {
+		return errors.New("invalid VM network rate")
 	}
 	attachment := d.AttachedISO()
 	if attachment != (ISOAttachment{}) && !attachment.Valid() {

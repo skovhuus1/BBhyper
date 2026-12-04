@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -47,9 +48,12 @@ func CheckExistingSwitch(ctx context.Context) error {
 	return checkSwitch(ctx)
 }
 
-func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtimeDir string) error {
+func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtimeDir string, egressKBps uint32) error {
 	if !vmID.MatchString(id) || runtimeDir != "/run/bbhyper-guest-"+id {
 		return errors.New("invalid VM runtime directory")
+	}
+	if egressKBps > MaxGuestEgressKBps {
+		return errors.New("invalid VM network rate")
 	}
 	var directory unix.Stat_t
 	if err := unix.Lstat(runtimeDir, &directory); err != nil {
@@ -69,7 +73,7 @@ func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtim
 			if err := releasePort(ctx, id); err != nil {
 				return err
 			}
-			return createPort(ctx, id, int(directory.Uid), vlan)
+			return createPort(ctx, id, int(directory.Uid), vlan, egressKBps)
 		})
 	})
 }
@@ -174,7 +178,7 @@ func checkSwitch(ctx context.Context) error {
 	return nil
 }
 
-func createPort(ctx context.Context, id string, uid int, vlan uint16) (result error) {
+func createPort(ctx context.Context, id string, uid int, vlan uint16, egressKBps uint32) (result error) {
 	tap := TapName(id)
 	req, err := unix.NewIfreq(tap)
 	if err != nil {
@@ -203,8 +207,16 @@ func createPort(ctx context.Context, id string, uid int, vlan uint16) (result er
 	if _, err := run(ctx, "/usr/sbin/ip", "link", "set", "dev", tap, "alias", "bbhyper:"+id, "up"); err != nil {
 		return err
 	}
-	if _, err := ovs(ctx, "--", "add-port", Switch, tap, "--", "set", "Port", tap,
-		"vlan_mode=access", "tag="+strconv.Itoa(int(vlan)), portKey+"="+id); err != nil {
+	args := []string{"--", "add-port", Switch, tap, "--", "set", "Port", tap,
+		"vlan_mode=access", "tag=" + strconv.Itoa(int(vlan)), portKey + "=" + id}
+	if egressKBps != 0 {
+		kbit := uint64(egressKBps) * 8
+		burst := max(kbit/10, 64)
+		// Ingress to the host's TAP is traffic sent by the guest.
+		args = append(args, "--", "set", "Interface", tap,
+			"ingress_policing_rate="+strconv.FormatUint(kbit, 10), "ingress_policing_burst="+strconv.FormatUint(burst, 10))
+	}
+	if _, err := ovs(ctx, args...); err != nil {
 		return err
 	}
 	port, err := ovs(ctx, "get", "Interface", tap, "ofport")
@@ -214,10 +226,50 @@ func createPort(ctx context.Context, id string, uid int, vlan uint16) (result er
 	if number, err := strconv.Atoi(port); err != nil || number <= 0 {
 		return errors.New("Open vSwitch did not activate the guest TAP")
 	}
+	if egressKBps != 0 {
+		if err := checkEgressPolicer(ctx, tap); err != nil {
+			return err
+		}
+	}
 	if err := unix.IoctlSetInt(fd, unix.TUNSETPERSIST, 1); err != nil {
 		return fmt.Errorf("persist guest TAP: %w", err)
 	}
 	return nil
+}
+
+func checkEgressPolicer(ctx context.Context, tap string) error {
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	retry := time.NewTicker(100 * time.Millisecond)
+	defer retry.Stop()
+	for {
+		output, err := run(probe, "/usr/sbin/tc", "-j", "filter", "show", "dev", tap, "ingress")
+		if err != nil {
+			return fmt.Errorf("check the VM network limit: %w", err)
+		}
+		var filters []struct {
+			Options struct {
+				Actions []struct {
+					Kind string `json:"kind"`
+				} `json:"actions"`
+			} `json:"options"`
+		}
+		if err := json.Unmarshal([]byte(output), &filters); err != nil {
+			return fmt.Errorf("read the VM network limit: %w", err)
+		}
+		for _, filter := range filters {
+			for _, action := range filter.Options.Actions {
+				if action.Kind == "police" {
+					return nil
+				}
+			}
+		}
+		select {
+		case <-probe.Done():
+			return errors.New("Open vSwitch did not apply the VM network limit")
+		case <-retry.C:
+		}
+	}
 }
 
 func releasePort(ctx context.Context, id string) error {

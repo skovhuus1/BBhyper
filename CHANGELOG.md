@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Kravregistret viser de verificerede versioner og prøver for gendannelsestest, tidslåste kopier, fjernbackup og separate offline-nøgler.
+
 - GitHub Actions stopper et forældet ISO-job, når samme pull request får en ny commit. Udgivelser kører deres fulde ISO-prøve på den præcise version.
 
 ## 0.1.0-dev.119

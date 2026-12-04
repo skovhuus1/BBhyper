@@ -1188,11 +1188,12 @@ Gendan VM, virtuel disk eller enkelte filer.
 
 Automatisk gendannelse og opstartstest.
 
-- Implementering — In development
-- Test — Værtskonsollen og backupkataloget kan starte en isoleret gendannelsestest med QEMU Guest Agent, valgfri applikationskontrol, varig rapport og oprydning. Management kan planlægge tests af lokale punkter og af krypterede SFTP-, NFS- eller SMB-kopier i backupkæden.
+- Implementering — Implemented
+- Test — Planlægning, isoleret opstart, gæsteagent, applikationskontrol og oprydning er verificeret. Rapporten viser hvert trin separat.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
 - Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
 - Rolle — Backup Administrator
+- Verificerede versioner — 0.1.0-dev.118, 0.1.0-dev.119
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/66)
 - Verifikationsbevis — GitHub Actions 46891222618 afprøvede commit ad62c6e på Debian 13 med KVM og en BIOS-gæst med QEMU Guest Agent. Testgæsten havde ny MAC og kunne ikke nå en lyttende tjeneste på værten. En applikationsfejl bevarede den selvstændige status for bestået VM-gendannelse.
 - Verifikationsbevis — Samme kørsel afviste en beskadiget backup og afprøvede en intakt disk, hvor opstart og gæsteagent aldrig blev bekræftet. Arbejdsområdet blev tømt, og test-results læste gemte rapporter via den byggede CLI.
@@ -1203,6 +1204,7 @@ Automatisk gendannelse og opstartstest.
 - Verifikationsbevis — TestNativeSFTPRestoreCheck bestod på en disponibel Debian 13-node med systemd, OpenSSH og indlejret KVM. Tjenesten startede en isoleret gæst fra SFTP-kopien uden adgang til det oprindelige backupmål, kontrollerede gæsteagent og applikation, fjernede midlertidige filer, afviste beskadiget ciphertext før opstart og genbrugte en gemt rapport efter mistet kvittering.
 - Verifikationsbevis — TestNativeNFSRestoreCheck bestod med NFSv4.2, root_squash, systemd og indlejret KVM på Debian 13. Tjenesten startede en isoleret gæst fra kopien med det oprindelige backupmål utilgængeligt, kontrollerede gæsteagent og applikation, ryddede op, afviste beskadiget ciphertext og genbrugte den tidligere rapport.
 - Verifikationsbevis — TestNativeSMBRestoreCheck bestod med Samba, krypteret SMB 3.1.1, systemd og indlejret KVM på Debian 13. Værten startede en isoleret gæst fra kopien, mens originalen var utilgængelig. Prøven bekræftede gæsteagent, applikation, oprydning, afvisning af beskadiget ciphertext før opstart og genbrug af den gemte rapport.
+- Verifikationsbevis — Den bærbare bestod TestScheduledBackupChecks mod PostgreSQL og TestNativeRestoreHealthCheck med KVM fra dev.118-kilden. [Tilsvarende native prøve i GitHub Actions](https://github.com/skovhuus1/BBhyper/actions/runs/47391752337/job/145246663985).
 
 **Acceptkriterier**
 
@@ -1212,15 +1214,17 @@ Automatisk gendannelse og opstartstest.
 
 Tidslåste backups på understøttet storage.
 
-- Implementering — In development
-- Test — MinIO med COMPLIANCE-lås er afprøvet på en installeret BBHyper-vært. Kopiering og integritetskontrol bekræfter lås på de konkrete versioner. Gendannelse bruger samme arkiv efter nyere versioner og slettemarkører. Særskilt WORM-lager afventer.
+- Implementering — Implemented
+- Test — S3 Object Lock i COMPLIANCE-tilstand er verificeret på en installeret vært. Almindelig SFTP rapporterer ingen tidslås. Særskilt WORM-lager afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, storage-enforced-retention
 - Kompatibilitet — S3 Object Lock, WORM eller tilsvarende reel slettebeskyttelse
 - Rolle — Backup Administrator
-- Verificerede versioner — 0.1.0-dev.118
+- Verificerede versioner — 0.1.0-dev.118, 0.1.0-dev.119
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/67)
 - Verifikationsbevis — TestNativeImmutableS3Backup afviste sletning og forkortelse af retention for arkiv, gendannelsesreference og repository-id. Efter nyere versioner og slettemarkører kunne samme backup verificeres og gendannes med det oprindelige manifest. En bucket uden Object Lock blev afvist.
 - Verifikationsbevis — GitHub Actions 47365250185 installerede BBHyper, registrerede MinIO og kopierede et faktisk VM-gendannelsespunkt. Prøven afviste direkte sletning af tre objektversioner med COMPLIANCE-lås.
+- Verifikationsbevis — Den versionsbundne ISO-prøve i dev.119 kontrollerede, at sletning af de låste versioner blev afvist. [Installeret MinIO-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47405431323/job/145294822880).
+- Verifikationsbevis — Den native OpenSSH-prøve gennemførte en almindelig kopiering og bekræftede, at kvitteringen var uden beskyttelsesdato. [SFTP-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47399527313/job/145273879162).
 
 **Acceptkriterier**
 
@@ -1230,17 +1234,19 @@ Tidslåste backups på understøttet storage.
 
 Krypteret backup til anden lokation.
 
-- Implementering — In development
-- Test — Krypteret off-site kopi og lokal hentning via SFTP, NFS, SMB og S3 med separat age-nøgle og forventet manifestdigest. S3 er afprøvet over HTTPS, og SMB bruger som standard krypteret transport. Gendannelse på en fysisk separat lokation afventer.
+- Implementering — Implemented
+- Test — Krypteret fjernbackup og gendannelse er verificeret med separate, isolerede testmiljøer. S3-prøven afprøvede TLS-tillid, krypteret lagring og uafhængig gendannelse.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Krypteringsnøgle og separat godkendt fjernplacering
 - Rolle — Backup Administrator
+- Verificerede versioner — 0.1.0-dev.119
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/68)
 - Verifikationsbevis — Debian 13-prøven brugte OpenSSH SFTP-subsystemet og en anden gendannelseskonfiguration med egen loginfil. Den afviste forkert serverfingeraftryk, forkert age-nøgle og ændret ciphertext før publicering.
 - Verifikationsbevis — Værtsprøven registrerede målet med CLI, verificerede en eksisterende SFTP-kopi gennem den installerede systemd-tjeneste og hentede punktet til et særskilt lokalt repository med recovery-CLI’en.
 - Verifikationsbevis — Debian 13-prøven gemte en krypteret kopi over NFSv4.2 og hentede den til et nyt lokalt backupmål efter at have flyttet det oprindelige mål. Gendannelsen bevarede samme manifest og checksums.
 - Verifikationsbevis — Samba og Linux CIFS på samme disponible Debian 13-node gemte den krypterede kopi i sharets valgte undermappe og hentede den til lokal gendannelse med samme manifest og verificerede checksums.
 - Verifikationsbevis — En isoleret MinIO-server over HTTPS på buildbærbaren gemte et krypteret arkiv i flere dele og gendannede det til et særskilt lokalt repository. Gendannelsen bevarede det oprindelige manifest og dets checksums.
+- Verifikationsbevis — MinIO afviste forbindelse uden den betroede CA. Den versionsbundne krypterede kopi blev gendannet på et system uden netværk, og diskens SHA-256 matchede. Prøven bestod på den bærbare og i GitHub Actions. [S3 og isoleret gendannelse](https://github.com/skovhuus1/BBhyper/actions/runs/47400055831/job/145275757646).
 
 **Acceptkriterier**
 
@@ -1301,11 +1307,11 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Backupguiden tester og registrerer lokalt lager, SFTP, NFSv4, SMB3, S3 og WebDAV over HTTPS. Registrerede netværksmål understøtter krypteret kopiering og hentning til lokal gendannelse. De øvrige destinationstyper i kravet afventer.
+- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS og Rsync er afprøvet. USB-prøven brugte et emuleret ext4-drev. Native BBHyper Backup Node, Remote BBHyper og bånddestination afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
-- Verificerede versioner — 0.1.0-dev.118
+- Verificerede versioner — 0.1.0-dev.118, 0.1.0-dev.119
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/72)
 - Verifikationsbevis — TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.
 - Verifikationsbevis — GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.
@@ -1315,6 +1321,8 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 - Verifikationsbevis — Samba og Linux CIFS på Debian 13 afviste forkert adgangskode. SMB 3.0, 3.02 og 3.1.1 bestod forbindelsesprøven med krypteret transport og afviste den lokale sti efter afmontering.
 - Verifikationsbevis — TestNativeManagedS3Backup verificerede HTTPS mod en isoleret MinIO-server med egen CA. Prøven dækkede betinget publicering, samtidige kopier, versioneret multipart-upload, afbrud og lokal gendannelse.
 - Verifikationsbevis — GitHub Actions 47380206365 bestod registrering mod OpenSSH, Linux NFS og Samba samt kapacitetsafvisning på lokalt lager. WebDAV-prøven afviste forkert login og en server, der tilsidesatte overskrivningsbeskyttelsen. Chrome på buildbærbaren afprøvede alle seks guider mod et simuleret management-API.
+- Verifikationsbevis — USB-kopi, afmontering og genmontering bestod på en installeret vært. [USB-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47405431323/job/145294822880).
+- Verifikationsbevis — Backup, verifikation og gendannelse bestod mod ProFTPD og en separat OpenSSH/Rsync-tjeneste. [FTPS](https://github.com/skovhuus1/BBhyper/actions/runs/47400055831/job/145275757808) · [Rsync](https://github.com/skovhuus1/BBhyper/actions/runs/47400055831/job/145275757756).
 
 **Acceptkriterier**
 
@@ -1390,12 +1398,14 @@ Midlertidigt hurtigt storage til reduceret backupbelastning.
 
 Separate offline recovery keys.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Separat offline-modtager, nøglerotation og import uden management er verificeret. Den private offline-nøgle kan holdes på et separat system.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Krypteringsformat med offline recovery og dokumenteret nøglerotation
 - Rolle — Backup Administrator
+- Verificerede versioner — 0.1.0-dev.119
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/77)
+- Verifikationsbevis — To nøglegenerationer bestod. Værten verificerede begge arkiver efter rotation, og gendannelsesværten afviste den forkerte nøgle for begge versioner. Genimport kontrollerede det publicerede punkt, og en blokdelt disk blev rekonstrueret med identiske data. [Gendannelsesprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47400055831/job/145275757543).
 
 **Acceptkriterier**
 

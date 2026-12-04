@@ -148,6 +148,26 @@ func (r *Repository) Close() {
 	r.root.Close()
 }
 
+func (r *Repository) lock(operation int) (*os.File, error) {
+	lock, err := r.root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	if err := lockBackupDirectory(lock, operation); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return lock, nil
+}
+
+func lockBackupDirectory(directory *os.File, operation int) error {
+	err := unix.Flock(int(directory.Fd()), operation|unix.LOCK_NB)
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return ErrBusy
+	}
+	return err
+}
+
 type Stage struct {
 	repository *Repository
 	root       *os.Root
@@ -176,7 +196,7 @@ func (r *Repository) Begin(id string) (_ *Stage, err error) {
 	if !ValidID(id) {
 		return nil, ErrRepository
 	}
-	lock, err := r.root.Open(".")
+	lock, err := r.lock(unix.LOCK_EX)
 	if err != nil {
 		return nil, err
 	}
@@ -185,12 +205,6 @@ func (r *Repository) Begin(id string) (_ *Stage, err error) {
 			lock.Close()
 		}
 	}()
-	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, ErrBusy
-		}
-		return nil, err
-	}
 	if _, err := r.root.Lstat(id); !errors.Is(err, os.ErrNotExist) {
 		if err == nil {
 			err = os.ErrExist
@@ -286,9 +300,14 @@ type Point struct {
 	root        *os.Root
 	rawManifest []byte
 	chunks      *os.Root
+	dir         *os.File
 }
 
-func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
+func (r *Repository) OpenPoint(id string) (*Point, error) {
+	return r.openPoint(id, unix.LOCK_SH)
+}
+
+func (r *Repository) openPoint(id string, operation int) (_ *Point, err error) {
 	if !ValidID(id) {
 		return nil, ErrRepository
 	}
@@ -312,9 +331,23 @@ func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			dir.Close()
+		}
+	}()
 	current, err := dir.Stat()
-	dir.Close()
 	if err != nil || !os.SameFile(entry, current) {
+		return nil, ErrIntegrity
+	}
+	if err := lockBackupDirectory(dir, operation); err != nil {
+		return nil, err
+	}
+	latest, err := r.root.Lstat(id)
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(entry, latest) {
 		return nil, ErrIntegrity
 	}
 	raw, err := readMetadata(root, manifestName, maxManifest)
@@ -330,7 +363,7 @@ func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
 	if err != nil {
 		return nil, err
 	}
-	point := &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root, rawManifest: raw}
+	point := &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root, rawManifest: raw, dir: dir}
 	if manifest.Version == ChunkedVersion {
 		point.chunks, err = openChunkDirectory(r.root, chunkDirectory, false)
 		if err != nil {
@@ -355,9 +388,10 @@ func (p *Point) Close() {
 		_ = p.chunks.Close()
 	}
 	_ = p.root.Close()
+	_ = p.dir.Close()
 }
 
-func (r *Repository) List() ([]RecoveryPoint, error) {
+func (r *Repository) pointIDs() ([]string, error) {
 	dir, err := r.root.Open(".")
 	if err != nil {
 		return nil, err
@@ -367,14 +401,25 @@ func (r *Repository) List() ([]RecoveryPoint, error) {
 	if err != nil {
 		return nil, err
 	}
-	points := make([]RecoveryPoint, 0)
+	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !ValidID(entry.Name()) {
-			continue
+		if ValidID(entry.Name()) {
+			ids = append(ids, entry.Name())
 		}
-		point, err := r.OpenPoint(entry.Name())
+	}
+	return ids, nil
+}
+
+func (r *Repository) List() ([]RecoveryPoint, error) {
+	ids, err := r.pointIDs()
+	if err != nil {
+		return nil, err
+	}
+	points := make([]RecoveryPoint, 0, len(ids))
+	for _, id := range ids {
+		point, err := r.OpenPoint(id)
 		if err != nil {
-			return nil, fmt.Errorf("recovery point %s: %w", entry.Name(), err)
+			return nil, fmt.Errorf("recovery point %s: %w", id, err)
 		}
 		points = append(points, point.RecoveryPoint)
 		point.Close()

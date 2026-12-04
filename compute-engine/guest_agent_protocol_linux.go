@@ -12,8 +12,22 @@ import (
 	"io"
 	"math"
 	"net"
+	"sync"
 	"time"
 )
+
+var (
+	activeGuestAgentSessions sync.Map
+	errGuestAgentBusy        = errors.New("another operation is using the guest agent")
+)
+
+func withManagedGuestAgent(ctx context.Context, socket string, run func(*guestAgent) error) error {
+	if _, busy := activeGuestAgentSessions.LoadOrStore(socket, struct{}{}); busy {
+		return errGuestAgentBusy
+	}
+	defer activeGuestAgentSessions.Delete(socket)
+	return withGuestAgent(ctx, socket, run)
+}
 
 func withGuestAgent(ctx context.Context, socket string, run func(*guestAgent) error) error {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)

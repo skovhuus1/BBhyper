@@ -9,7 +9,7 @@ boot="$work/media/boot"
 kernel=$(find /boot -maxdepth 1 -type f -name 'vmlinuz-*' -print | sort -V | tail -1)
 release=$(basename "$kernel")
 release=${release#vmlinuz-}
-mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys,run} "$boot/grub"
+mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys,run,sbin} "$boot/grub"
 mknod -m 0600 "$root/dev/console" c 5 1
 mknod -m 0666 "$root/dev/null" c 1 3
 install -m 0755 /usr/bin/busybox "$root/bin/busybox"
@@ -57,6 +57,11 @@ for port in /sys/class/virtio-ports/*; do
 done
 exit 1
 EOF
+cat > "$root/sbin/poweroff" <<'EOF'
+#!/bin/sh
+exec /bin/busybox poweroff -f
+EOF
+ln -s poweroff "$root/sbin/shutdown"
 cat > "$root/bin/check-app" <<'EOF'
 #!/bin/sh
 set -eu
@@ -67,7 +72,7 @@ if /bin/busybox wget -T 2 -O /dev/null "http://192.0.2.2:$1/"; then
     exit 8
 fi
 EOF
-chmod +x "$root/init" "$root/bin/check-app"
+chmod +x "$root/init" "$root/bin/check-app" "$root/sbin/poweroff"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
 install -m 0644 "$kernel" "$boot/vmlinuz"
 cat > "$boot/grub/grub.cfg" <<'EOF'

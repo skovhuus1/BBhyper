@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- **Luk gæsten ned** bruger QEMU Guest Agent, når den kan udføre handlingen. BBHyper bekræfter opgaven, når VM’en er stoppet.
+
 ## 0.1.0-dev.114
 
 - Efter HA-overtagelse af en VM med QEMU Guest Agent kontrollerer destinationen gæstens svar og gemmer resultatet i quorum. Et udløbet eller afbrudt gæstetjek giver en advarsel i alarmerne.

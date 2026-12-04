@@ -186,6 +186,24 @@ func (s *Service) RegisterWebDAVRepository(ctx context.Context, organization, ho
 	return client.RegisterWebDAVRepository(ctx, expected, input)
 }
 
+func (s *Service) TestFTPSConnection(ctx context.Context, organization, host string, input backup.FTPSConnectionRequest) (backup.FTPSRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.FTPSRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestFTPSConnection(ctx, expected, input)
+}
+
+func (s *Service) RegisterFTPSRepository(ctx context.Context, organization, host string, input backup.FTPSRegistrationRequest) (backup.FTPSRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.FTPSRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterFTPSRepository(ctx, expected, input)
+}
+
 func (s *Service) VerifyBackup(ctx context.Context, organization, host, job string, input backup.VerificationRequest) (backup.VerificationStatus, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {

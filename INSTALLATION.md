@@ -1127,6 +1127,14 @@ Vælg **Test forbindelse**. Værten afprøver login, læsning og publicering af 
 
 Brug målet til kopier, verifikation og lokal gendannelse. Værten bruger midlertidig lokal plads til det krypterede arkiv, før det uploades. Gem gendannelsesnøglen separat fra WebDAV-serveren. [WebDAV MOVE og Overwrite](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.9) [WebDAV-kvoter](https://www.rfc-editor.org/rfc/rfc4331.html)
 
+### Registrér FTPS som backupmål
+
+Brug en dedikeret, tom mappe på en FTPS-server, hvor kontoen kan liste, oprette, læse, omdøbe og fjerne prøvefiler. Serveren skal afvise forsøg på at omdøbe en fil oven i en anden, og den skal gemme færdige filer på holdbart lager. FTPS rapporterer serverens svar på overførslen, mens serveren og lageret styrer, hvornår data er skrevet fysisk.
+
+Vælg **Backup og gendannelse → Tilføj backupmål → FTPS** som superadministrator. Angiv værtsnavn, port, mappe og login. Guiden understøtter eksplicit og implicit TLS med kryptering på kontrol- og dataforbindelsen. Brug certifikatmyndighedens PEM-fil, hvis serveren bruger en privat udsteder. Brug en passiv portserie, som værten kan nå på FTPS-serveren.
+
+Vælg **Test forbindelse**, angiv navn og privat age-gendannelsesidentitet, og vælg **Registrér backupmål**. BBHyper læser og verificerer det krypterede arkiv på serveren før publicering. Brug målet til planlagte kopier, verifikation eller hentning til lokal gendannelse. Gem gendannelsesnøglen separat fra serveren. [FTP med TLS](https://www.rfc-editor.org/rfc/rfc4217.html)
+
 ### Registrér NFS som backupmål
 
 Brug en dedikeret, skrivbar NFSv4.1- eller NFSv4.2-eksport med synkron lagring og mulighed for hardlinks. Giv værtens NFS-identitet læse- og skriveadgang til mappen. Med `root_squash` skal den tilknyttede serverbruger have adgang.

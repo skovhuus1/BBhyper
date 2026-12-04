@@ -65,6 +65,8 @@ type NativeOperations struct {
 	RegisterSFTPRepository   func(context.Context, string, backup.SFTPRegistrationRequest) (backup.SFTPRepositoryCheck, error)
 	TestWebDAVConnection     func(context.Context, string, backup.WebDAVConnectionRequest) (backup.WebDAVRepositoryCheck, error)
 	RegisterWebDAVRepository func(context.Context, string, backup.WebDAVRegistrationRequest) (backup.WebDAVRepositoryCheck, error)
+	TestFTPSConnection       func(context.Context, string, backup.FTPSConnectionRequest) (backup.FTPSRepositoryCheck, error)
+	RegisterFTPSRepository   func(context.Context, string, backup.FTPSRegistrationRequest) (backup.FTPSRepositoryCheck, error)
 	TestNFSConnection        func(context.Context, string, backup.NFSConnectionRequest) (backup.MountedRepositoryCheck, error)
 	RegisterNFSRepository    func(context.Context, string, backup.NFSRegistrationRequest) (backup.MountedRepositoryCheck, error)
 	TestSMBConnection        func(context.Context, string, backup.SMBConnectionRequest) (backup.MountedRepositoryCheck, error)
@@ -189,6 +191,12 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.RegisterWebDAVRepository != nil {
 		mux.HandleFunc("PUT /v1/backup-repository-webdav-register/{id}", backupWebDAVRegistrationHandler(agentID, operations.RegisterWebDAVRepository))
+	}
+	if operations.TestFTPSConnection != nil {
+		mux.HandleFunc("PUT /v1/backup-repository-ftps-test/{id}", backupFTPSTestHandler(agentID, operations.TestFTPSConnection))
+	}
+	if operations.RegisterFTPSRepository != nil {
+		mux.HandleFunc("PUT /v1/backup-repository-ftps-register/{id}", backupFTPSRegistrationHandler(agentID, operations.RegisterFTPSRepository))
 	}
 	if operations.UpdateReceiver != nil {
 		deliver := updateDeliveryHandler(agentID, operations.UpdateReceiver)

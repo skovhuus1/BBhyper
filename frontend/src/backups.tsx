@@ -9,7 +9,7 @@ type BackupHost = {
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
   retentionAvailable?: boolean;
 };
-type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav";
+type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
 type Report = {
@@ -141,7 +141,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
                 <button className="secondary" aria-pressed={repo?.id === item.id} onClick={() => { setRepositoryId(item.id); resetPoint(); }}>{item.name}</button> :
                 item.name}</th>
               <td><span className="status" data-state={item.available ? "available" : "unavailable"}>
-                {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" || item.kind === "s3" || item.kind === "webdav" ?
+                {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" || item.kind === "s3" || item.kind === "webdav" || item.kind === "ftps" ?
                   t(`Registreret ${backupProtocolLabel(item.kind)}`, `Registered ${backupProtocolLabel(item.kind)}`) :
                   item.kind ? t(`Monteret ${backupProtocolLabel(item.kind)}`, `Mounted ${backupProtocolLabel(item.kind)}`) :
                     t("Tilgængeligt", "Available")}</span></td>

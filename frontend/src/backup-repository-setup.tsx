@@ -3,7 +3,7 @@ import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "webdav";
+type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "webdav" | "ftps";
 type LocalBackupStorage = { id: string; name: string; capacityBytes: number; freeBytes: number };
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
@@ -50,6 +50,10 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
         connection = { repositoryId: id, endpoint: value("endpoint"), username: raw("username"), password: raw("password"), token: raw("token"),
           certificateAuthority: value("certificateAuthority") };
         break;
+      case "ftps":
+        connection = { repositoryId: id, host: value("host"), port: Number(value("port")), mode: value("mode"),
+          directory: raw("directory"), username: raw("username"), password: raw("password"), certificateAuthority: value("certificateAuthority") };
+        break;
     }
     const destination = path + "/" + kind;
     setPending(register ? "register" : "test");
@@ -89,6 +93,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           <option value="smb">SMB / Samba</option>
           <option value="local">{t("Lokalt lager", "Local storage")}</option>
           <option value="webdav">WebDAV / HTTPS</option>
+          <option value="ftps">FTPS</option>
         </select>
       </label>
       {kind === "s3" && <S3SetupFields t={t} />}
@@ -97,6 +102,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
       {kind === "smb" && <SMBSetupFields t={t} />}
       {kind === "local" && <LocalSetupFields path={path} t={t} />}
       {kind === "webdav" && <WebDAVSetupFields t={t} />}
+      {kind === "ftps" && <FTPSSetupFields t={t} />}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
         {kind !== "local" && <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
@@ -259,6 +265,33 @@ function WebDAVSetupFields({ t }: { t: Translate }) {
         <input name="password" type="password" autoComplete="off" required maxLength={4096} />
       </label>
     </>}
+    <details className="repository-setup-wide"><summary>{t("Privat certifikatmyndighed", "Private certificate authority")}</summary>
+      <label>{t("Certifikatmyndighed (PEM)", "Certificate authority (PEM)")}<textarea name="certificateAuthority" rows={3} maxLength={65536} /></label>
+    </details>
+  </>;
+}
+
+function FTPSSetupFields({ t }: { t: Translate }) {
+  const [mode, setMode] = useState("explicit");
+  const [port, setPort] = useState("21");
+  return <>
+    <label>{t("Værtsnavn eller IP", "Hostname or IP")}<input name="host" required maxLength={253} /></label>
+    <label>{t("TLS-forbindelse", "TLS connection")}
+      <select name="mode" value={mode} onChange={event => {
+        const next = event.target.value;
+        if (port === (mode === "explicit" ? "21" : "990")) setPort(next === "explicit" ? "21" : "990");
+        setMode(next);
+      }}>
+        <option value="explicit">{t("Eksplicit TLS", "Explicit TLS")}</option>
+        <option value="implicit">{t("Implicit TLS", "Implicit TLS")}</option>
+      </select>
+    </label>
+    <label>{t("Port", "Port")}<input name="port" type="number" required min={1} max={65535}
+      value={port} onChange={event => setPort(event.target.value)} /></label>
+    <label>{t("FTPS-mappe", "FTPS directory")}<input name="directory" required maxLength={2048} placeholder="/backup/bbhyper" /></label>
+    <label>{t("FTPS-brugernavn", "FTPS username")}<input name="username" required maxLength={255} autoComplete="off" /></label>
+    <label>{t("FTPS-adgangskode", "FTPS password")}
+      <input name="password" type="password" required maxLength={4096} autoComplete="off" /></label>
     <details className="repository-setup-wide"><summary>{t("Privat certifikatmyndighed", "Private certificate authority")}</summary>
       <label>{t("Certifikatmyndighed (PEM)", "Certificate authority (PEM)")}<textarea name="certificateAuthority" rows={3} maxLength={65536} /></label>
     </details>

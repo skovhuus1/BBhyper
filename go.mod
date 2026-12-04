@@ -11,6 +11,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jlaffaye/ftp v0.2.4
 	github.com/klauspost/compress v1.20.5
 	github.com/pkg/sftp v1.13.13
 	github.com/prometheus/client_model v0.6.3

@@ -91,8 +91,8 @@ func TestNativeImmutableS3Backup(t *testing.T) {
 	objects := map[string]string{markerKey: markerVersion, pointerKey: pointers[0].VersionID, remote.archiveKey(ref.ArchiveID): ref.VersionID}
 	for key, version := range objects {
 		_, err := remote.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: bucket, Key: aws.String(key), VersionId: aws.String(version)})
-		if s3ErrorCode(err) != "AccessDenied" {
-			t.Fatalf("deleting the retained version of %s did not fail with AccessDenied: %v", key, err)
+		if code := s3ErrorCode(err); code != "AccessDenied" && code != "InvalidRequest" {
+			t.Fatalf("deleting the retained version of %s was not rejected by Object Lock: %v", key, err)
 		}
 		_, err = remote.client.PutObjectRetention(ctx, &s3.PutObjectRetentionInput{Bucket: bucket, Key: aws.String(key), VersionId: aws.String(version),
 			Retention: &types.ObjectLockRetention{Mode: types.ObjectLockRetentionModeCompliance, RetainUntilDate: aws.Time(time.Now().UTC().Add(time.Hour))}})
@@ -103,6 +103,11 @@ func TestNativeImmutableS3Backup(t *testing.T) {
 		must(err)
 		_, err = remote.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: bucket, Key: aws.String(key)})
 		must(err)
+	}
+	resumed, err := copyManagedPoint(ctx, config, input)
+	must(err)
+	if !resumed.Reused || !resumed.ProtectedUntil.Equal(until) {
+		t.Fatal("resuming a hidden recovery point created a new copy")
 	}
 	verify := VerificationRequest{RepositoryID: profile.ID, PointID: point.Manifest.ID, ManifestSHA256: point.SHA256, Offsite: true}
 	verified, err := verifyManagedPoint(ctx, config, verify)

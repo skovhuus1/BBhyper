@@ -13,8 +13,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
-var ErrS3ObjectLock = errors.New("the S3 repository could not confirm COMPLIANCE retention for the exact object versions")
-
 func (r *s3Repository) bucketObjectLock() (*bool, *types.DefaultRetention, error) {
 	result, err := r.client.GetObjectLockConfiguration(r.ctx, &s3.GetObjectLockConfigurationInput{Bucket: aws.String(r.profile.Bucket)})
 	if s3ErrorCode(err) == "ObjectLockConfigurationNotFoundError" {

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"errors"
 	"io/fs"
 	"net"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 const S3ConnectionRequestLimit = 192 << 10
 
 var (
+	ErrS3ObjectLock = errors.New("the S3 repository could not confirm COMPLIANCE retention for the exact object versions")
 	s3BucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 	s3RegionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 )

@@ -22,6 +22,7 @@ type localBackupStorage struct {
 	LocalBackupStorage
 	path        string
 	fingerprint string
+	mountID     string
 }
 
 func LocalBackupStorageChoices(ctx context.Context) ([]LocalBackupStorage, error) {
@@ -57,17 +58,23 @@ func addLocalBackupVolumes(ctx context.Context, mounts io.Reader, volumes string
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		before, _, ok := strings.Cut(reader.Text(), " - ")
+		before, after, ok := strings.Cut(reader.Text(), " - ")
 		parts := strings.Fields(before)
-		if !ok || len(parts) < 6 {
+		filesystem := strings.Fields(after)
+		if !ok || len(parts) < 6 || len(filesystem) < 2 {
 			continue
 		}
 		location := mountInfoEscapes.Replace(parts[4])
 		if filepath.Dir(location) != volumes || seen[location] {
 			continue
 		}
-		seen[location] = true
 		if entry, err := readLocalBackupStorage(location, filepath.Base(location)); err == nil {
+			// A covered mount may precede the live mount at the same path.
+			if parts[0] != entry.mountID {
+				continue
+			}
+			seen[location] = true
+			entry.ExternalDrive = mountedUSBFilesystem(parts[3], filesystem[0], mountInfoEscapes.Replace(filesystem[1]))
 			result = append(result, entry)
 		}
 	}
@@ -92,7 +99,7 @@ func readLocalBackupStorage(location, name string) (localBackupStorage, error) {
 	if !choice.Valid() {
 		return localBackupStorage{}, ErrLocalBackupStorage
 	}
-	return localBackupStorage{LocalBackupStorage: choice, path: location, fingerprint: identity}, nil
+	return localBackupStorage{LocalBackupStorage: choice, path: location, fingerprint: identity, mountID: backupDirectoryMountID(file)}, nil
 }
 
 func openLocalStorageDirectory(location string) (*os.File, error) {
@@ -129,7 +136,7 @@ func pickLocalBackupStorage(ctx context.Context, request LocalRepositoryRequest)
 		return localBackupStorage{}, err
 	}
 	for _, choice := range choices {
-		if choice.ID == request.StorageID {
+		if choice.ID == request.StorageID && (!request.ExternalDrive || choice.ExternalDrive) {
 			if request.MaximumBytes > choice.CapacityBytes {
 				return localBackupStorage{}, ErrRepositoryCapacity
 			}
@@ -145,7 +152,8 @@ func (storage localBackupStorage) open() (*os.File, error) {
 		return nil, err
 	}
 	fingerprint, _, err := localFilesystem(directory)
-	if err != nil || fingerprint != storage.fingerprint {
+	if err != nil || fingerprint != storage.fingerprint ||
+		(storage.ExternalDrive && (backupDirectoryMountID(directory) != storage.mountID || !verifiedExternalBackupMount(storage.path, directory))) {
 		directory.Close()
 		return nil, errors.Join(ErrLocalBackupStorage, err)
 	}
@@ -275,7 +283,8 @@ func registerLocalRepository(ctx context.Context, storage localBackupStorage, re
 	if err := initializeRepository(repository); err != nil {
 		return LocalRepositoryCheck{}, err
 	}
-	description := ManagedRepository{ID: request.RepositoryID, Name: request.Name, Path: filepath.Join(storage.path, request.Directory), StorageFingerprint: storage.fingerprint}
+	description := ManagedRepository{ID: request.RepositoryID, Name: request.Name, Path: filepath.Join(storage.path, request.Directory),
+		StorageFingerprint: storage.fingerprint, ExternalDrive: request.ExternalDrive}
 	err = publishLocalRepository(config, description, repository, func() error {
 		if request.MaximumBytes != 0 {
 			return repository.configureCapacity(ctx, request.MaximumBytes)

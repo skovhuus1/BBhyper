@@ -85,8 +85,10 @@ func publishMatchingMetadata(repository *Repository, name string, data []byte) e
 }
 
 func (r ManagedRepository) valid() bool {
+	_, isExternalPath := externalBackupMountRoot(r.Path)
 	return ValidID(r.ID) && validRepositoryName(r.Name) && filepath.IsAbs(r.Path) &&
-		filepath.Clean(r.Path) == r.Path && len(r.Path) <= 4096 && (r.StorageFingerprint == "" || digestPattern.MatchString(r.StorageFingerprint))
+		filepath.Clean(r.Path) == r.Path && len(r.Path) <= 4096 && (r.StorageFingerprint == "" || digestPattern.MatchString(r.StorageFingerprint)) &&
+		(!r.ExternalDrive || (isExternalPath && r.StorageFingerprint != ""))
 }
 
 func readManagedRepository(config *os.Root, id string) (ManagedRepository, error) {
@@ -131,6 +133,13 @@ func (r ManagedRepository) open() (*Repository, error) {
 		if err != nil || fingerprint != r.StorageFingerprint {
 			repository.Close()
 			return nil, errors.Join(ErrManagedRepository, ErrLocalBackupStorage, err)
+		}
+	}
+	if r.ExternalDrive {
+		mount, _ := externalBackupMountRoot(r.Path)
+		if !verifiedExternalBackupMount(mount, repository.dir) {
+			repository.Close()
+			return nil, errors.Join(ErrManagedRepository, ErrLocalBackupStorage)
 		}
 	}
 	id, err := readMetadata(repository.root, managedIdentity, 128)
@@ -259,7 +268,7 @@ entries:
 		if err != nil {
 			return nil, err
 		}
-		item := RepositorySummary{ID: id, Name: descriptor.Name}
+		item := RepositorySummary{ID: id, Name: descriptor.Name, ExternalDrive: descriptor.ExternalDrive}
 		if repository, err := descriptor.open(); err == nil {
 			item.Available, item.FormatVersion = true, Version
 			var stat unix.Statfs_t

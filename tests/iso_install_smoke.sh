@@ -155,7 +155,15 @@ if [[ $(sha256sum "$work/existing-storage.raw") != "$existing_storage_sha" ]]; t
 fi
 echo 'BBHYPER_EXISTING_STORAGE_PRESERVED'
 
-qemu-system-x86_64 "${common[@]}" "${installed_network[@]}" -serial "file:$work/installed.log" \
+usb_fixture=()
+if [[ $acceleration == kvm && -z $filesystem_guest ]]; then
+    truncate -s 256M "$work/backup-usb.raw"
+    mkfs.ext4 -q -F -L BBH_CI_USB "$work/backup-usb.raw"
+    usb_fixture=(-device qemu-xhci,id=backupusb
+        -drive "file=$work/backup-usb.raw,if=none,format=raw,id=backupusbdrive"
+        -device usb-storage,bus=backupusb.0,drive=backupusbdrive)
+fi
+qemu-system-x86_64 "${common[@]}" "${installed_network[@]}" "${usb_fixture[@]}" -serial "file:$work/installed.log" \
     -qmp "unix:$work/installed.qmp,server=on,wait=off" -boot c &
 pid=$!
 if [[ -n $snapshot_web_driver ]]; then
@@ -239,6 +247,9 @@ for ((waited=0; waited<510; waited+=2)); do
             fi
         fi
         grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
+        if (( ${#usb_fixture[@]} != 0 )); then
+            grep -xF 'BBHYPER_INSTALLED_EXTERNAL_BACKUP_DRIVE_OK' "$work/installed.log"
+        fi
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"
         grep -F 'BBHYPER_PORT_GROUP_LIFECYCLE_API_OK' "$work/installed.log"

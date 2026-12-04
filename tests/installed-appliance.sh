@@ -958,10 +958,50 @@ if [[ $start == true ]]; then
     incremental_backup=$(< /proc/sys/kernel/random/uuid)
     qemu-io -f qcow2 -c 'write -P 23 20M 64k' "$tracking_disk"
     check_backup_mode "$initial_backup" full ''
+    initial_manifest=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["manifestSha256"])' < "$temp/tracking-creation-job")
     if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
-        initial_manifest=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["manifestSha256"])' < "$temp/tracking-creation-job")
         /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host" \
             "$tracking_repo_id" "$initial_backup" "$initial_manifest"
+    fi
+    if [[ -b /dev/disk/by-label/BBH_CI_USB ]]; then
+        usb_mount=/mnt/bbhyper-backup-volumes/ci-usb
+        install -d -m 0700 "$usb_mount"
+        mount -t ext4 -o nosuid,nodev,noexec /dev/disk/by-label/BBH_CI_USB "$usb_mount"
+        systemctl restart bbh-agent.service
+        usb_storage=$(request -b "$cookiejar" "$local_backup_base/local/storage" | python3 -c \
+            'import json,sys; print(next(row["id"] for row in json.load(sys.stdin) if row["name"]=="ci-usb" and row.get("externalDrive")))')
+        usb_repository=$(< /proc/sys/kernel/random/uuid)
+        printf '{"repositoryId":"%s","storageId":"%s","directory":"backups","externalDrive":true}' \
+            "$usb_repository" "$usb_storage" > "$temp/usb-repository-test"
+        local_backup_post "$temp/usb-repository-test" 'local/test' | grep -q '"probeCleaned":true'
+        test ! -e "$usb_mount/backups"
+        python3 -c 'import json,sys; item=json.load(sys.stdin); item["name"]="CI USB backup"; print(json.dumps(item))' \
+            < "$temp/usb-repository-test" > "$temp/usb-repository-register"
+        local_backup_post "$temp/usb-repository-register" local | grep -q '"ready":true'
+        usb_copy=$(< /proc/sys/kernel/random/uuid)
+        printf '{"id":"%s","destinationRepositoryId":"%s","manifestSha256":"%s"}' "$usb_copy" "$usb_repository" "$initial_manifest" > "$temp/usb-copy"
+        local_backup_post "$temp/usb-copy" "$tracking_repo_id/points/$initial_backup/copies" > "$temp/usb-copy-queued"
+        wait_job "$usb_copy" "$temp/usb-copy-completed"
+        grep -Fq "\"destinationRepositoryId\":\"$usb_repository\"" "$temp/usb-copy-completed"
+        check_usb_catalog() {
+            request -b "$cookiejar" "$local_backup_base" | python3 -c \
+                'import json,sys; row=next(row for row in json.load(sys.stdin)["repositories"] if row["id"]==sys.argv[1]); assert row["externalDrive"] and row["available"] == (sys.argv[2]=="true"), row' \
+                "$usb_repository" "$1"
+        }
+        check_usb_catalog true
+        umount "$usb_mount"
+        systemctl restart bbh-agent.service
+        check_usb_catalog false
+        test ! -e "$usb_mount/backups"
+        mount -t ext4 -o nosuid,nodev,noexec /dev/disk/by-label/BBH_CI_USB "$usb_mount"
+        systemctl restart bbh-agent.service
+        check_usb_catalog true
+        usb_verify=$(< /proc/sys/kernel/random/uuid)
+        printf '{"id":"%s","manifestSha256":"%s"}' "$usb_verify" "$initial_manifest" > "$temp/usb-verify"
+        local_backup_post "$temp/usb-verify" "$usb_repository/points/$initial_backup/verifications" > "$temp/usb-verify-queued"
+        wait_job "$usb_verify" "$temp/usb-verify-completed"
+        grep -Fq "\"manifestSha256\":\"$initial_manifest\"" "$temp/usb-verify-completed"
+        echo BBHYPER_INSTALLED_EXTERNAL_BACKUP_DRIVE_OK
     fi
     qemu-io -f qcow2 -c 'write -P 42 22M 64k' "$tracking_disk"
     check_backup_mode "$incremental_backup" incremental "$initial_backup"

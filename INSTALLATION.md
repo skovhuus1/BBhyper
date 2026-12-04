@@ -1076,6 +1076,14 @@ Angiv en tom mappe relativt til lageret og en eventuel kapacitetsgrænse. **Test
 
 Kapacitetsgrænsen måler størrelsen af de gemte backupfiler og komprimerede blokke. Fælles blokke tæller én gang. En backup eller kopi, der overskrider grænsen, bliver afvist før publicering. Lageret skal også have ledig plads til arbejdsfiler under konvertering af ældre backupformater.
 
+### Registrér et eksternt USB-drev
+
+Montér et forberedt ext4- eller XFS-drev fra værtskonsollen på en mappe direkte under `/mnt/bbhyper-backup-volumes`. Brug f.eks. filsystemets UUID som kilde. Efter montering skal agenten kunne se monteringen. Kør `sudo systemctl restart bbh-agent` efter et skift af drev, hvis monteringen ellers mangler i panelet.
+
+Som superadministrator vælger du værten og **Backup og gendannelse → Tilføj backupmål → Eksternt USB-drev**. Vælg drevet og den relative backupmappe. Angiv en kapacitetsgrænse i GiB efter behov. Vælg **Test forbindelse**, angiv målets navn, og registrér det. Panelet viser målet som **USB-drev monteret**, når værten kan åbne det. Brug det til lokale backups, kopier, verifikation og gendannelse. Krypter selve drevet på værten, hvis det skal kunne opbevares sikkert uden for værten.
+
+Afmontér drevet, når ingen backup- eller gendannelsesopgave bruger det, og fjern det derefter fysisk. Ved genmontering bruges den samme monteringsmappe. BBHyper kræver både det registrerede filsystems identitet og den oprindelige backupmappe, før det åbner målet igen.
+
 ### Registrér SFTP som backupmål
 
 Brug en dedikeret mappe på en SFTP-server med OpenSSH-udvidelserne til hardlink og fsync. Få serverens SSH-fingeraftryk bekræftet via serveradministratoren, og opret en separat age X25519-gendannelsesidentitet på BBHyper-noden. Kommandoen viser den offentlige modtager, mens den private identitet gemmes i filen.

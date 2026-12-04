@@ -1124,8 +1124,8 @@ Automatiske snapshots med retention.
 
 CBT, deduplikering og komprimering.
 
-- Implementering — In development
-- Test — Backupjobbet bruger vedvarende ændringskort til lokal QCOW2 og tager automatisk fuld backup ved et ugyldigt kort. Repositorylaget gemmer, kopierer og gendanner komprimerede, deduplikerede diskblokke. Den samlede prøve gennem webpanelet og den installerede værtsagent afventer.
+- Implementering — Implemented
+- Test — Lokale QCOW2-backupjob bruger vedvarende ændringskort med automatisk fuld fallback. Repositorylaget gemmer, kopierer og gendanner komprimerede, deduplikerede diskblokke. Forløbet er verificeret gennem management-API’et og den installerede værtsagent på en disponibel QEMU-installation.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Valid QEMU-dirty-bitmap eller backend med dokumenterede ændringsdata
 - Rolle — Backup Administrator
@@ -1135,6 +1135,7 @@ CBT, deduplikering og komprimering.
 - Verifikationsbevis — TestChunkedDiskOffsiteRoundTrip verificerede import af et krypteret arkiv med komprimerede blokke, genbrug af dubletter, samme manifestdigest og identiske diskdata på målet.
 - Verifikationsbevis — TestNativeChunkedBackupDiskRestore bestod på buildbærbaren med QEMU og Bubblewrap. BBHypers diskgendannelse publicerede en selvstændig QCOW2-disk, der matchede kilden byte for byte, og afviste en allerede optaget destination.
 - Verifikationsbevis — TestNativeScheduledBackupCBT kørte den almindelige værtsbackup på buildbærbaren med systemd, QEMU, Bubblewrap og nbdinfo. En disk med ikke-root-ejerskab fik først en fuld backup, dernæst en inkrementel backup og til sidst fuld fallback efter deaktivering af ændringskortet. Samme backup-id genbrugte den tidligere kvittering. QEMU sammenlignede begge gendannelser byte for byte.
+- Verifikationsbevis — En disponibel, installeret Debian 13-vært med BBHyper-agent og PostgreSQL tog fuld backup, inkrementel backup og fuld fallback gennem management-API’et. Agenten rapporterede sporingens faktiske tilstand uden D-Bus. Begge gendannede diske matchede kilden i qemu-img compare, og EFI- og TPM-filerne matchede byte for byte.
 
 **Acceptkriterier**
 

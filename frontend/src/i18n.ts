@@ -116,7 +116,7 @@ export function errorText(error: unknown, t: Translate) {
     case "update_boot_interrupted": return t("Svaret fra værten blev afbrudt. Se seneste værtsstatus før genstart.", "The host reply was interrupted. Check the last host status before rebooting.");
     case "host_restart_changed": return t("Værtens opstart eller forbindelse har ændret sig. Opdatér værtens status før en ny genstart.", "The host boot or connection changed. Refresh its status before a new restart.");
     case "host_restart_pending": return t("Værten har allerede en genstart eller opstartsopgave i gang.", "The host already has a restart or boot operation in progress.");
-    case "host_restart_update_pending": return t("En opdatering har reserveret næste opstart. Åbn Opdateringer for at håndtere den.", "An update has reserved the next boot. Open Updates to manage it.");
+    case "host_restart_update_pending": return t("Der ligger en opdatering klar til næste opstart. Vælg Genstart og installér under Værternes opstartopdateringer.", "An update is ready for the next boot. Choose Reboot and install under Host boot updates.");
     case "host_restart_workloads_active": return t("Aktive eller ventende gæster blokerer genstart. Luk gæsterne ned og opret en ny genstart.", "Active or pending guests prevent restarting. Shut them down and request a new restart.");
     case "host_restart_unconfirmed": return t("BBHyper afventer en bekræftet ny opstart fra værten.", "BBHyper is waiting for the host to confirm a new boot.");
     case "host_restart_failed": return t("Værten kunne ikke gennemføre genstarten.", "The host could not complete the restart.");

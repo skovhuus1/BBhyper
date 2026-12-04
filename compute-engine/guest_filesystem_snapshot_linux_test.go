@@ -89,21 +89,20 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 		}
 	}
 
-	err = withFrozenGuestFilesystems(ctx, paths, monitor, NewID(), func(work context.Context) error {
-		return withMonitor(work, monitor, func(m *qmp) error {
-			return m.callWith("blockdev-snapshot-internal-sync", map[string]string{
-				"device": systemDiskNode,
-				"name":   "bbh-filesystem-proof",
-			}, nil)
-		})
-	})
-	if err != nil {
+	operation := NewID()
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm.ID, operation, ""); err != nil {
 		t.Fatalf("capture and thaw a guest snapshot: %v", err)
+	}
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm.ID, operation, ""); err != nil {
+		t.Fatalf("retry the confirmed snapshot: %v", err)
+	}
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, NewID(), NewID(), ""); !errors.Is(err, errFilesystemSnapshotUnavailable) {
+		t.Fatalf("snapshot did not require the expected VM identity: %v", err)
 	}
 
 	request, abort := context.WithCancel(ctx)
 	defer abort()
-	err = withFrozenGuestFilesystems(request, paths, monitor, NewID(), func(work context.Context) error {
+	err = withFrozenGuestFilesystems(request, paths, monitor, NewID(), "", func(work context.Context) error {
 		abort()
 		return work.Err()
 	})
@@ -137,7 +136,7 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 	}
 
 	saved := filepath.Join(paths, "snapshot.raw")
-	run(imageTool, "convert", "-f", "qcow2", "-l", "snapshot.name=bbh-filesystem-proof", "-O", "raw", disk, saved)
+	run(imageTool, "convert", "-f", "qcow2", "-l", "snapshot.name="+filesystemSnapshotName(operation), "-O", "raw", disk, saved)
 	run(imageTool, "convert", "-f", "qcow2", "-O", "raw", disk, raw)
 	for _, proof := range []struct{ path, want string }{{saved, "before snapshot"}, {raw, "after snapshot"}} {
 		output, err := exec.CommandContext(ctx, "debugfs", "-R", "cat /proof", proof.path).Output()
@@ -145,16 +144,74 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 			t.Fatalf("check filesystem %s: got %q, want %q (%v)", filepath.Base(proof.path), output, proof.want, err)
 		}
 	}
+	if os.Getenv("BBHYPER_TEST_FILESYSTEM_EXPORTS") == "1" {
+		verifyFixtureSnapshotConversions(t, ctx, vm, paths, disk)
+	}
+}
+
+func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Definition, directory, disk string) {
+	t.Helper()
+	file, info, err := openImportDisk(disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := inspectImportDisk(ctx, []*os.File{file}, "qcow2", importSource, importSource); err == nil {
+		t.Fatal("external import accepted internal snapshots")
+	}
+	source := diskConverterInput(file, info)
+	source.managedSnapshots = true
+	vm.ImportedDisk.VirtualBytes = 64 << 20
+	converted, err := convertOpenDisk(ctx, source, vm.SystemDiskBytes(), filepath.Join(directory, "backup.qcow2"))
+	if err != nil || converted.VirtualBytes != vm.SystemDiskBytes() {
+		t.Fatalf("managed backup conversion: %+v, %v", converted, err)
+	}
+	export, err := os.CreateTemp(directory, "export-*.vmdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer export.Close()
+	size, err := exportSystemDisk(ctx, vm, file, export)
+	if err != nil || size != vm.SystemDiskBytes() {
+		t.Fatalf("managed VMDK export: %d, %v", size, err)
+	}
+	image, err := inspectConversionDisk(ctx, []*os.File{file}, "qcow2", importSource, importSource, true)
+	if err != nil || len(image.Snapshots) != 1 {
+		t.Fatalf("the managed source lost its snapshot after conversion: %v", err)
+	}
 }
 
 func killFixtureSnapshotWorker(t *testing.T, ctx context.Context, dir, monitor string) {
 	t.Helper()
 	operation := NewID()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGuestFilesystemWorkerProcess$")
-	cmd.Env = append(os.Environ(),
-		"BBHYPER_TEST_FILESYSTEM_WORKER_DIR="+dir,
-		"BBHYPER_TEST_FILESYSTEM_MONITOR="+monitor,
-		"BBHYPER_TEST_FILESYSTEM_OPERATION="+operation)
+	environment := []string{
+		"BBHYPER_TEST_FILESYSTEM_WORKER_DIR=" + dir,
+		"BBHYPER_TEST_FILESYSTEM_MONITOR=" + monitor,
+		"BBHYPER_TEST_FILESYSTEM_OPERATION=" + operation,
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workerTest = "-test.run=^TestGuestFilesystemWorkerProcess$"
+	systemd := os.Getenv("BBHYPER_TEST_FILESYSTEM_SYSTEMD") == "1"
+	unit := "bbhyper-test-fs-recovery-" + operation
+	cmd := exec.CommandContext(ctx, executable, workerTest)
+	cmd.Env = append(os.Environ(), environment...)
+	if systemd {
+		args := []string{"--quiet", "--wait", "--pipe", "--collect", "--unit=" + unit,
+			"-p", "Type=oneshot", "-p", "TimeoutStartSec=24s", "-p", "TimeoutStopSec=15s",
+			"-p", "ExecStopPost=" + executable + " -test.run=^TestGuestFilesystemRecoveryProcess$"}
+		for _, setting := range environment {
+			args = append(args, "--setenv="+setting)
+		}
+		cmd = exec.CommandContext(ctx, "/usr/bin/systemd-run", append(args, "--", executable, workerTest)...)
+		defer func() {
+			stop, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_ = exec.CommandContext(stop, "/usr/bin/systemctl", "stop", unit).Run()
+		}()
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -190,10 +247,22 @@ func killFixtureSnapshotWorker(t *testing.T, ctx context.Context, dir, monitor s
 	case <-deadline.C:
 		t.Fatal("snapshot worker did not report freeze")
 	}
-	if err := cmd.Process.Kill(); err != nil {
+	kill := cmd.Process.Kill
+	if systemd {
+		kill = exec.CommandContext(ctx, "/usr/bin/systemctl", "kill", "--kill-whom=main", "--signal=KILL", unit).Run
+	}
+	if err := kill(); err != nil {
 		t.Fatal(err)
 	}
-	_ = cmd.Wait()
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("the snapshot worker unexpectedly reported success after it was killed")
+	}
+	if systemd {
+		if _, err := os.Stat(filepath.Join(dir, guestFilesystemRecord)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("systemd cleanup left the snapshot intent behind: %v", err)
+		}
+		return
+	}
 
 	cleanup, finish := context.WithTimeout(ctx, 7*time.Second)
 	defer finish()
@@ -220,12 +289,25 @@ func TestGuestFilesystemWorkerProcess(t *testing.T) {
 		t.Skip("requires the native snapshot recovery test")
 	}
 	err := withFrozenGuestFilesystems(t.Context(), dir, os.Getenv("BBHYPER_TEST_FILESYSTEM_MONITOR"),
-		os.Getenv("BBHYPER_TEST_FILESYSTEM_OPERATION"), func(ctx context.Context) error {
+		os.Getenv("BBHYPER_TEST_FILESYSTEM_OPERATION"), "", func(ctx context.Context) error {
 			fmt.Fprintln(os.Stdout, "GUEST_FILESYSTEM_FROZEN")
 			<-ctx.Done()
 			return ctx.Err()
 		})
 	t.Fatalf("snapshot worker expected to be killed: %v", err)
+}
+
+func TestGuestFilesystemRecoveryProcess(t *testing.T) {
+	dir := os.Getenv("BBHYPER_TEST_FILESYSTEM_WORKER_DIR")
+	if dir == "" {
+		t.Skip("requires the native systemd snapshot recovery test")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	if err := recoverGuestFilesystems(ctx, dir, os.Getenv("BBHYPER_TEST_FILESYSTEM_MONITOR"),
+		os.Getenv("BBHYPER_TEST_FILESYSTEM_OPERATION")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestGuestFilesystemRecoveryRejectsReplacementSocket(t *testing.T) {
@@ -246,7 +328,8 @@ func TestGuestFilesystemRecoveryRejectsReplacementSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	operation := NewID()
-	if err := writePrivateJobRecord(dir, guestFilesystemRecord, guestFilesystemIntent{operation, identity}); err != nil {
+	intent := guestFilesystemIntent{Operation: operation, Socket: identity, Invocation: strings.Repeat("a", 32)}
+	if err := writePrivateJobRecord(dir, guestFilesystemRecord, intent); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.Close(); err != nil {
@@ -264,6 +347,14 @@ func TestGuestFilesystemRecoveryRejectsReplacementSocket(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, guestFilesystemRecord)); err != nil {
 		t.Fatalf("recovery discarded the original guest's intent: %v", err)
+	}
+	if os.Geteuid() == 0 {
+		if err := reconcileGuestFilesystemIntent(ctx, dir, filepath.Join(dir, "qmp.sock"), strings.Repeat("b", 32)); err != nil {
+			t.Fatalf("reconcile the original, terminated VM invocation: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, guestFilesystemRecord)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("an intent survived its QEMU invocation: %v", err)
+		}
 	}
 }
 

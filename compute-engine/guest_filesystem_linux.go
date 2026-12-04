@@ -27,8 +27,9 @@ type guestFilesystemSocket struct {
 }
 
 type guestFilesystemIntent struct {
-	Operation string                `json:"operation"`
-	Socket    guestFilesystemSocket `json:"socket"`
+	Operation  string                `json:"operation"`
+	Invocation string                `json:"invocation,omitempty"`
+	Socket     guestFilesystemSocket `json:"socket"`
 }
 
 func guestFilesystemSocketIdentity(socket string) (guestFilesystemSocket, error) {
@@ -44,7 +45,7 @@ func guestFilesystemSocketIdentity(socket string) (guestFilesystemSocket, error)
 
 // withFrozenGuestFilesystems records ownership before issuing freeze. The
 // independent recovery caller can finish thaw after the worker process exits.
-func withFrozenGuestFilesystems(ctx context.Context, dir, monitor, operation string, capture func(context.Context) error) error {
+func withFrozenGuestFilesystems(ctx context.Context, dir, monitor, operation, invocation string, capture func(context.Context) error) error {
 	if !ValidID(operation) || !trustedImportDir(dir) {
 		return errGuestFilesystemInUse
 	}
@@ -74,7 +75,8 @@ func withFrozenGuestFilesystems(ctx context.Context, dir, monitor, operation str
 				return errGuestFilesystemInUse
 			}
 			armed = true
-			if err := writePrivateJobRecord(dir, guestFilesystemRecord, guestFilesystemIntent{operation, identity}); err != nil {
+			intent := guestFilesystemIntent{Operation: operation, Invocation: invocation, Socket: identity}
+			if err := writePrivateJobRecord(dir, guestFilesystemRecord, intent); err != nil {
 				return err
 			}
 			if err := work.Err(); err != nil {
@@ -107,6 +109,29 @@ func withFrozenGuestFilesystems(ctx context.Context, dir, monitor, operation str
 		cleanup, finish := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
 		defer finish()
 		return errors.Join(err, thawGuestFilesystemsLocked(cleanup, dir, socket, operation))
+	})
+}
+
+// A confirmed new systemd invocation cannot have inherited a freeze from the
+// previous QEMU process. While the invocation is unchanged, always ask QGA.
+func reconcileGuestFilesystemIntent(ctx context.Context, dir, monitor, invocation string) error {
+	if !trustedImportDir(dir) || !systemdInvocationID.MatchString(invocation) {
+		return errGuestFilesystemInUse
+	}
+	return WithDefinitionLock(ctx, dir, true, func() error {
+		var intent guestFilesystemIntent
+		if err := readPrivateJobRecord(dir, guestFilesystemRecord, &intent); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if !ValidID(intent.Operation) {
+			return errGuestFilesystemInUse
+		}
+		if systemdInvocationID.MatchString(intent.Invocation) && intent.Invocation != invocation {
+			return clearGuestFilesystemIntent(dir)
+		}
+		return thawGuestFilesystemsLocked(ctx, dir, guestAgentSocket(monitor), intent.Operation)
 	})
 }
 
@@ -158,10 +183,7 @@ func thawGuestFilesystemsLocked(ctx context.Context, dir, socket, operation stri
 			return nil
 		})
 		if err == nil {
-			if err := os.Remove(filepath.Join(dir, guestFilesystemRecord)); err != nil {
-				return err
-			}
-			return SyncDefinitions(dir)
+			return clearGuestFilesystemIntent(dir)
 		}
 		if errors.Is(err, errGuestFilesystemStale) {
 			return err
@@ -172,6 +194,13 @@ func thawGuestFilesystemsLocked(ctx context.Context, dir, socket, operation stri
 		case <-ticker.C:
 		}
 	}
+}
+
+func clearGuestFilesystemIntent(dir string) error {
+	if err := os.Remove(filepath.Join(dir, guestFilesystemRecord)); err != nil {
+		return err
+	}
+	return SyncDefinitions(dir)
 }
 
 func requireGuestFilesystemSocket(socket string, expected guestFilesystemSocket) error {

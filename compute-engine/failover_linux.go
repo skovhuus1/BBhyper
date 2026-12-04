@@ -108,7 +108,7 @@ func activateTransferredVM(ctx context.Context, node cluster.NodeBoot, input Fai
 		if move.HAApproval != "" {
 			var guest *cluster.HAGuestCheckTarget
 			if current.GuestAgentEnabled {
-				invocation, _ := haGuestVMInvocation(ctx, id)
+				invocation, _ := vmServiceInvocation(ctx, id)
 				guest = &cluster.HAGuestCheckTarget{InvocationID: invocation}
 			}
 			return cluster.ConfirmHostHAStart(ctx, ownershipDirectory, move, guest)

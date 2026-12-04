@@ -42,6 +42,7 @@ type openDiskImport struct {
 	format, driver     string
 	argument, extent   string
 	size               int64
+	managedSnapshots   bool
 	checkBeforePublish func() error
 }
 
@@ -90,7 +91,7 @@ func convertOpenDisk(ctx context.Context, source openDiskImport, capacity uint64
 		return DiskConversion{}, fmt.Errorf("destination disk: %w", err)
 	}
 	files := []*os.File{source.file}
-	input, err := inspectImportDisk(ctx, files, source.driver, source.argument, source.extent)
+	input, err := inspectConversionDisk(ctx, files, source.driver, source.argument, source.extent, source.managedSnapshots)
 	if err != nil {
 		if ctx.Err() != nil {
 			return DiskConversion{}, ctx.Err()
@@ -188,6 +189,10 @@ func importDiskRevision(info unix.Stat_t) string {
 }
 
 func inspectImportDisk(ctx context.Context, files []*os.File, driver, source, extent string) (diskImage, error) {
+	return inspectConversionDisk(ctx, files, driver, source, extent, false)
+}
+
+func inspectConversionDisk(ctx context.Context, files []*os.File, driver, source, extent string, managedSnapshots bool) (diskImage, error) {
 	data, err := runDiskImport(ctx, files, "info", "--output=json", "-f", driver, source)
 	if err != nil {
 		return diskImage{}, err
@@ -198,8 +203,11 @@ func inspectImportDisk(ctx context.Context, files []*os.File, driver, source, ex
 	}
 	details := image.FormatSpecific.Data
 	if image.Format != driver || image.VirtualSize == 0 || image.VirtualSize > math.MaxInt64 ||
-		image.BackingFilename != "" || image.Encrypted || len(image.Snapshots) != 0 || details.DataFile != "" || details.Corrupt {
+		image.BackingFilename != "" || image.Encrypted || details.DataFile != "" || details.Corrupt {
 		return diskImage{}, errors.New("disk must be standalone, unencrypted, and free of snapshot dependencies")
+	}
+	if len(image.Snapshots) != 0 && (!managedSnapshots || driver != "qcow2") {
+		return diskImage{}, errors.New("only a managed QCOW2 system disk may contain internal snapshots during conversion")
 	}
 	if driver == "vmdk" && (len(details.Extents) != 1 || !sameDiskImportExtent(details.Extents[0].Filename, extent)) {
 		return diskImage{}, errors.New("VMDK must contain a single extent in the source file")

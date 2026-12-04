@@ -174,7 +174,7 @@ func exportSystemDisk(ctx context.Context, vm Definition, source, destination *o
 	if vm.ZFSVolume.Valid() {
 		format = "raw"
 	}
-	input, err := inspectImportDisk(ctx, files, format, importSource, importSource)
+	input, err := inspectConversionDisk(ctx, files, format, importSource, importSource, format == "qcow2")
 	if err != nil {
 		return 0, err
 	}

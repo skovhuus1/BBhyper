@@ -418,6 +418,20 @@ Vælg en VM i inventaret som superadministrator eller infrastrukturoperatør. Pa
 
 Det versionerede API tager imod `POST /api/v1/vms/{vm}/start`, `/shutdown`, `/pause`, `/resume`, `/reboot` og `/force-stop`. Brug samme VM-UUID for hver sti. Send et nyt UUID i JSON-feltet `id`, og send `"confirmed": true` ved hård genstart eller tvunget stop. Ved flere mulige værter kan du angive værten via `POST /api/v1/hosts/{host}/vms/{vm}/power` med `id` og `action`. Mutationer kræver login, samme origin og sessionens CSRF-token. Ved HTTP 202 peger `Location` på opgaven.
 
+### Tag et aktivt disksnapshot
+
+Brug VM’ens UUID på dens værts lokale konsol. Gæsten skal køre med QEMU Guest Agent og en selvstændig lokal QCOW2-systemdisk. Gem opgave-id’et, så du kan gentage den samme anmodning efter en afbrudt konsolforbindelse.
+
+```bash
+vm_id='VM-UUID'
+operation_id=$(cat /proc/sys/kernel/random/uuid)
+sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-snapshot "$vm_id" "$operation_id"
+```
+
+Kommandoen skriver snapshotnavnet, når værten har bekræftet både snapshot og optøning. Systemd starter optøningskontrollen efter et processtop. Ved en ny opstart af VM-tjenesten kontrollerer værten den tidligere journal mod den aktuelle kørsel.
+
+Snapshottet er internt i systemdisken og dækker gæstens filsystemer på disken. Backup- og eksportjobs for en stoppet VM kopierer den aktive diskvisning. De interne snapshots forbliver på kilden, og diskudvidelse kræver en disk uden interne snapshots. Planlægning, retention og gendannelse via panelet er under udvikling.
+
 Ved gentagelse af samme anmodning returnerer BBHyper den eksisterende opgave. Værtsagenten gemmer en kvittering på disk, før den ændrer en VM. Hvis en afbrydelse skjuler udfaldet, kontrollerer agenten tilstanden ved næste forsøg. En hård genstart, som QMP ikke har bekræftet, bliver markeret til manuel kontrol i **Opgaver**.
 
 Vælg **Redigér VM** på en stoppet VM for at ændre navn, antal vCPU’er, RAM eller portgruppe. Ændringerne gælder ved næste opstart. Formen bruger revisionen fra den åbnede konfiguration. Agenten afviser ændringen, hvis VM’en er startet, en anden konfiguration er blevet gemt, eller portgruppen er blevet erstattet. Jobbet viser den nye revision ved fuldførelse.

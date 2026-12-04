@@ -9,6 +9,29 @@ import (
 	"time"
 )
 
+func TestSnapshotRestoreParticipatesInRebootGuard(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("boot guards require root-owned systemd templates")
+	}
+	system := testNodeRoot(t)
+	guard := "[Unit]\nAssertPathExists=!/" + bootRebootGuard + "\n"
+	for _, kind := range []string{"bbhyper-vm@", "bbhyper-container@", "bbhyper-container-job@"} {
+		writeNodeFixture(t, system, "etc/systemd/system/"+kind+".service", guard, 0644)
+	}
+	if err := checkBootGuestGuards(system); err != nil {
+		t.Fatalf("older installation without snapshot restore: %v", err)
+	}
+	unit := "etc/systemd/system/" + snapshotRestoreUnit + ".service"
+	writeNodeFixture(t, system, unit, "[Unit]\nDescription=Unguarded restore\n", 0644)
+	if err := checkBootGuestGuards(system); err == nil {
+		t.Fatal("an unguarded restore template was accepted")
+	}
+	writeNodeFixture(t, system, unit, guard, 0644)
+	if err := checkBootGuestGuards(system); err != nil {
+		t.Fatalf("guarded snapshot restore was not accepted: %v", err)
+	}
+}
+
 func TestHostRestartReceiptRequiresNewBootAfterHandoff(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("host restart state requires Linux root")

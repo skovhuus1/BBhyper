@@ -1153,6 +1153,7 @@ Kontrol af backupdata og checksums.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Gyldigt backupmanifest og tilgængelige data samt nøgler
 - Rolle — Backup Administrator
+- Verificerede versioner — 0.1.0-dev.117
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/64)
 - Verifikationsbevis — TestNativeVMBackup på en disponibel Debian 13-node afviste ændrede disk- og manifestbytes og verificerede en intakt backup. Prøven afviste gendannelse af den beskadigede disk uden at registrere en VM.
 - Verifikationsbevis — En disponibel Debian 13-node kørte den installerede systemd-tjeneste og gemte en kvittering. Den afviste forkert manifestdigest og ændrede diskbytes og genbrugte kvitteringen for samme opgave-id. Managementprøven med PGlite og mTLS afprøvede køstatus, afvisning efter organisation og rettighed samt både et afsluttet og et fejlet resultat.
@@ -1345,6 +1346,7 @@ Afhængigheder mellem backup, verificering og kopiering.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Persistent jobmotor med afhængigheder og idempotency
 - Rolle — Backup Administrator
+- Verificerede versioner — 0.1.0-dev.117
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/75)
 - Verifikationsbevis — Managementprøven med PGlite og en mTLS-testagent bekræftede backup, verifikation og gendannelsestest i jobkøen samt at en verifikationsfejl afbrød kæden før gendannelsestesten. Prøven afviste et ugyldigt cronudtryk, kontrollerede adgang og sprang en aktiv VM over.
 - Verifikationsbevis — Chrome-prøven oprettede og pauserede en plan med testdata og viste den fejlede verifikation.

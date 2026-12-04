@@ -1992,7 +1992,9 @@
         "providerPrivileges": [],
         "providerPrivilegesVerified": false
       },
-      "supportedVersions": [],
+      "supportedVersions": [
+        "0.1.0-dev.117"
+      ],
       "status": "Implemented",
       "testStatus": "Værtskonsol og webpanel kontrollerer manifest, deklarerede filer og diskblokke i lokale VM-backupper og krypterede kopier på SFTP, NFS og SMB. Værtstjenesten og fejl ved beskadigede arkiver er verificeret på en disponibel installeret Debian 13-vært. Planlagte backupjob verificerer det primære punkt, før kopiering og gendannelsestest kan starte.",
       "validationEvidence": [
@@ -2325,7 +2327,9 @@
         "providerPrivileges": [],
         "providerPrivilegesVerified": false
       },
-      "supportedVersions": [],
+      "supportedVersions": [
+        "0.1.0-dev.117"
+      ],
       "status": "Implemented",
       "testStatus": "Planlagte backupsekvenser gennemfører backup, verifikation, ordnet kopiering til flere registrerede lokale mål, SFTP, NFS eller SMB og isoleret gendannelsestest fra valgt mål. Afbrydelse ved fejl, fastholdelse af mål efter redigering og genoptagelse med to planlæggere er verificeret med PostgreSQL og mTLS.",
       "validationEvidence": [

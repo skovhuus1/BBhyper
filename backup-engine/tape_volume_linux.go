@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"golang.org/x/sys/unix"
 )
 
 func loadedTapeVolume(ctx context.Context, drive sequentialTape) (TapeVolume, error) {
@@ -38,7 +39,14 @@ func labelTapeVolume(ctx context.Context, drive sequentialTape, volume TapeVolum
 		return current, nil
 	}
 	if !errors.Is(err, io.EOF) && !errors.Is(err, unixTapeBlank) {
-		return TapeVolume{}, err
+		physical, ok := drive.(*linuxTape)
+		if !ok || (!errors.Is(err, ErrTapeMedia) && !errors.Is(err, unix.EIO)) {
+			return TapeVolume{}, err
+		}
+		blank, probeErr := physical.confirmBlank(ctx)
+		if probeErr != nil || !blank {
+			return TapeVolume{}, errors.Join(err, probeErr)
+		}
 	}
 	end, err := drive.appendPosition(ctx)
 	if err != nil || end != 0 {

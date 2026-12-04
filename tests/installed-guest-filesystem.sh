@@ -193,6 +193,12 @@ test "$(snapshot_request "$expired" "$plan" 2 "$revision" -o "$work/conflict.jso
 grep -Fq '"code":"snapshot_rotation_conflict"' "$work/conflict.json"
 wrong_revision=$(printf '%064d' 0)
 wait_snapshot "$(< /proc/sys/kernel/random/uuid)" "$plan" "$wrong_revision" failed
+destination=$(< /proc/sys/kernel/random/uuid)
+destination_name='Restored managed filesystem fixture'
+if "$compute" guest-filesystem-restore-vm "$vm" "$revision" "$retained" "$destination" "$destination_name"; then
+    echo 'Restore unexpectedly accepted a running source' >&2
+    exit 1
+fi
 qga write
 for ((waited=0; waited<80; waited++)); do
     if [[ $(systemctl show --property=ActiveState --value "$unit") == inactive ]]; then
@@ -242,4 +248,47 @@ with open(sys.argv[1]) as source:
 assert uuid.UUID(restored["id"]) != uuid.UUID(sys.argv[2])
 assert restored["importedDisk"]["virtualBytes"] == 1024**3
 PYTHON
+current_revision=$("$compute" definition-revision "$vm")
+source_sha=$(sha256sum "$disk")
+target_disk="/var/lib/private/bbhyper-guest-$destination/disk.qcow2"
+target_definition="/etc/bbhyper/vms/$destination.json"
+if "$compute" guest-filesystem-restore-vm "$vm" "$revision" "$retained" "$destination" "$destination_name" ||
+    "$compute" guest-filesystem-restore-vm "$vm" "$current_revision" "$expired" "$destination" "$destination_name"; then
+    echo 'Restore unexpectedly accepted a stale revision or expired generation' >&2
+    exit 1
+fi
+test ! -e "$target_disk"
+test ! -e "$target_definition"
+restore_vm() {
+    "$compute" guest-filesystem-restore-vm "$vm" "$current_revision" "$retained" "$destination" "$destination_name"
+}
+restore_vm > "$work/managed-restore.json"
+test "$(systemctl show --property=ActiveState --value "bbhyper-vm@$destination.service")" = inactive
+target_sha=$(sha256sum "$target_disk")
+restore_vm > "$work/managed-replay.json"
+cmp "$work/managed-restore.json" "$work/managed-replay.json"
+if "$compute" guest-filesystem-restore-vm "$vm" "$current_revision" "$other" "$destination" "$destination_name"; then
+    echo 'Restore unexpectedly reused the destination for a different generation' >&2
+    exit 1
+fi
+# Reproduce a stop after disk publication and before the definition is saved.
+mv -- "$target_definition" "$work/published-definition.json"
+restore_vm > "$work/recovered-restore.json"
+cmp "$work/managed-restore.json" "$work/recovered-restore.json"
+test "$(sha256sum "$target_disk")" = "$target_sha"
+qemu-img convert -f qcow2 -O raw "$target_disk" "$work/managed-restored.raw"
+test "$(debugfs -R 'cat /proof' "$work/managed-restored.raw" 2>/dev/null)" = 'before snapshot'
+test "$(sha256sum "$disk")" = "$source_sha"
+python3 - "$work/managed-restore.json" "$destination" "$destination_name" <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    restored = json.load(source)
+assert restored["id"] == sys.argv[2] and restored["name"] == sys.argv[3]
+assert restored["importedDisk"]["virtualBytes"] == 1024**3
+assert restored["vcpus"] == 1 and restored["memoryMiB"] == 384 and restored["guestAgentEnabled"]
+assert not restored.get("iso") and not restored.get("networkVlan")
+PYTHON
+echo BBHYPER_INSTALLED_FILESYSTEM_MANAGED_RESTORE_OK
 echo BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK

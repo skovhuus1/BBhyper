@@ -464,6 +464,19 @@ sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-restore "$vm_id" "$operat
 
 BBHyper læser snapshotgenerationen skrivebeskyttet, sammenligner indholdet med den nye disk og publicerer derefter filen. Du kan importere disken med `import-vm` og vælge gæstens controller og firmware. Brug samme opgave-id ved senere gendannelse af den samme generation.
 
+### Gendan snapshotgenerationen som en VM
+
+Stop kilde-VM’en. Brug VM’ens UUID som `vm_id` og det gemte opgave-id fra snapshottet som `operation_id`. Gem destinations-UUID’et, hvis kommandoen skal gentages.
+
+```bash
+revision=$(sudo /usr/lib/bbhyper/bbhyper-compute definition-revision "$vm_id")
+destination_id=$(cat /proc/sys/kernel/random/uuid)
+sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-restore-vm \
+  "$vm_id" "$revision" "$operation_id" "$destination_id" 'Gendannet VM'
+```
+
+BBHyper bruger kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser og gæsteagentindstilling fra den angivne revision. Den gendannede VM ligger på sin egen disk, er stoppet og har frakoblet netværk. En UEFI-VM får nye firmwarevariabler fra værtens skabelon. Direkte VM-gendannelse kræver en kilde uden virtuel TPM. Brug samme UUID og øvrige argumenter ved genforsøg.
+
 Når VM-disken ejes af en isoleret systembruger, bruger gendannelsen en midlertidig kopi på destinationens filsystem. På et filsystem uden reflink kan kopien kræve op til den allokerede plads på kildedisken ud over pladsen til den gendannede disk.
 
 Ved gentagelse af samme anmodning returnerer BBHyper den eksisterende opgave. Værtsagenten gemmer en kvittering på disk, før den ændrer en VM. Hvis en afbrydelse skjuler udfaldet, kontrollerer agenten tilstanden ved næste forsøg. En hård genstart, som QMP ikke har bekræftet, bliver markeret til manuel kontrol i **Opgaver**.

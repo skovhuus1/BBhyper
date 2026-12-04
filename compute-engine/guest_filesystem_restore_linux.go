@@ -23,6 +23,10 @@ const guestFilesystemNBDSocket = "snapshot.sock"
 // RestoreGuestFilesystemDisk copies a confirmed snapshot into a new disk.
 // The stopped source VM and its history remain on the original disk.
 func RestoreGuestFilesystemDisk(ctx context.Context, vmID, operation, target string) (DiskConversion, error) {
+	return restoreGuestFilesystemDisk(ctx, vmID, "", operation, target)
+}
+
+func restoreGuestFilesystemDisk(ctx context.Context, vmID, revision, operation, target string) (DiskConversion, error) {
 	if !ValidID(vmID) || !ValidID(operation) {
 		return DiskConversion{}, errors.New("provide valid VM and snapshot operation identifiers")
 	}
@@ -37,6 +41,9 @@ func RestoreGuestFilesystemDisk(ctx context.Context, vmID, operation, target str
 		vm, layout, err = offlineGuestFilesystemSource(ctx, vmID)
 		if err != nil {
 			return err
+		}
+		if revision != "" && vm.Revision() != revision {
+			return errFilesystemSnapshotRevision
 		}
 		source, err = openColdSystemDisk(ctx, vm, layout)
 		return err

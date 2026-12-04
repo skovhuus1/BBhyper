@@ -39,7 +39,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch args[0] {
 	case "run-quorum-member":
@@ -141,6 +141,17 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a VM identifier, snapshot operation identifier, and new QCOW2 destination")
 		}
 		restored, err := compute.RestoreGuestFilesystemDisk(ctx, args[1], args[2], args[3])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(restored)
+	case "guest-filesystem-restore-vm":
+		if len(args) != 6 {
+			return errors.New("provide the source VM id, source revision, snapshot generation id, new VM id, and new VM name")
+		}
+		restored, err := compute.RestoreGuestFilesystemVM(ctx, compute.FilesystemSnapshotRestoreRequest{
+			SourceVMID: args[1], SourceRevision: args[2], GenerationID: args[3], VMID: args[4], Name: args[5],
+		})
 		if err != nil {
 			return err
 		}

@@ -1086,7 +1086,7 @@ Reverse replication og kontrolleret tilbageflytning.
 Automatiske snapshots med retention.
 
 - Implementering — In development
-- Test — Webpanelet kan oprette, ændre og pausere snapshotplaner med automatiske UTC-intervaller og følge den seneste kørsel. Management sender revisionsbundne kørsler til værtsagenten over mTLS. Værten kan bevare planens seneste generationer og gendanne en bekræftet lokal QCOW2-generation til en selvstændig disk. Gendannelse gennem webpanelet afventer.
+- Test — Webpanelet kan oprette, ændre og pausere snapshotplaner med automatiske UTC-intervaller og følge den seneste kørsel. Management sender revisionsbundne kørsler til værtsagenten over mTLS. Værten kan bevare planens seneste generationer og gendanne en bekræftet lokal QCOW2-generation til en selvstændig disk eller VM. Gendannelse gennem webpanelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
@@ -1103,6 +1103,7 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — En disponibel PostgreSQL-instans på buildbærbaren afprøvede to samtidige planlæggere, efterfølgende intervaller, ventetid for stoppet eller optaget VM, genoptagelse med samme opgave-id og tilbagekaldelse af planejerens rettigheder.
 - Verifikationsbevis — Managements HTTP-prøve oprettede en snapshotplan og fulgte kørslen fra PostgreSQL over mTLS til en testagent og tilbage til planens afsluttede status. Prøven afgrænsede kilde-VM’er efter organisation, rettigheder og snapshotunderstøttelse.
 - Verifikationsbevis — Produktionsbuildet blev afprøvet i Chrome mod et simuleret API. Planen blev oprettet, pauseret og genaktiveret med korrekt revision. Den uafklarede kørsel blev genoptaget fra Opgaver, og resultatet blev vist efter retur. På mobil forblev tabellen i panelet, og læserollen så ingen skrivehandlinger.
+- Verifikationsbevis — Den disponible dev.113-installation på buildbærbaren gendannede en bevaret generation direkte som en selvstændig VM. Den afviste en kørende kilde, en forældet revision, en udløbet generation og genbrug af destinations-id’et med en anden generation. Den nye disk indeholdt generationens ext4-data, kildediskens SHA-256 var uændret, og genforsøg genoprettede VM-definitionen fra den allerede publicerede disk.
 
 **Acceptkriterier**
 

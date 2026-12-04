@@ -16,7 +16,7 @@ type offsiteRepository interface {
 	checkDestination() error
 	publish(name, manifest string, maximumBytes uint64, write func(io.Writer) error, verify func(string) error) error
 	readPoint(name string, input VerificationRequest, stage *Stage) (Manifest, error)
-	recipient() age.Recipient
+	recipients() []age.Recipient
 }
 
 func checkRepositoryIDAvailable(root *os.Root, id, ownSuffix string) error {
@@ -147,7 +147,7 @@ func copyPointOffsite(ctx context.Context, registry *Repository, remote offsiteR
 		return CopyReceipt{}, ErrIntegrity
 	}
 	err = remote.publish(name, input.ManifestSHA256, offsiteArchiveSizeBound(point.Manifest), func(output io.Writer) error {
-		return writeOffsiteArchive(ctx, output, point, remote.recipient())
+		return writeOffsiteArchive(ctx, output, point, remote.recipients()...)
 	}, func(staging string) error {
 		_, err := remote.readPoint(staging, input.VerificationRequest, nil)
 		return err

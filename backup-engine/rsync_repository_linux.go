@@ -30,12 +30,12 @@ const rsyncProtocolAllowance = 2 << 20
 type rsyncRepositoryProfile sftpRepositoryProfile
 
 type rsyncRepository struct {
-	ctx      context.Context
-	ssh      *ssh.Client
-	end      func() bool
-	profile  rsyncRepositoryProfile
-	identity *age.X25519Identity
-	limiter  *rate.Limiter
+	ctx     context.Context
+	ssh     *ssh.Client
+	end     func() bool
+	profile rsyncRepositoryProfile
+	keys    offsiteKeys
+	limiter *rate.Limiter
 }
 
 func loadRsyncProfile(root *os.Root, id string) (rsyncRepositoryProfile, error) {
@@ -54,7 +54,7 @@ func loadRsyncProfile(root *os.Root, id string) (rsyncRepositoryProfile, error) 
 }
 
 func connectRsyncRepository(ctx context.Context, profile rsyncRepositoryProfile) (*rsyncRepository, error) {
-	identity, err := readOffsiteIdentity(profile.IdentityFile)
+	keys, err := readOffsiteKeys(profile.IdentityFile)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func connectRsyncRepository(ctx context.Context, profile rsyncRepositoryProfile)
 	if err != nil {
 		return nil, err
 	}
-	remote.identity = identity
+	remote.keys = keys
 	return remote, nil
 }
 
@@ -135,7 +135,7 @@ func (r *rsyncRepository) close() {
 	_ = r.ssh.Close()
 }
 
-func (r *rsyncRepository) recipient() age.Recipient { return r.identity.Recipient() }
+func (r *rsyncRepository) recipients() []age.Recipient { return r.keys.recipients() }
 
 func (r *rsyncRepository) remotePath(name string) string {
 	return path.Join(r.profile.RemotePath, name)
@@ -334,7 +334,7 @@ func (r *rsyncRepository) readPoint(name string, input VerificationRequest, stag
 	var manifest Manifest
 	err := r.download(name, int64(maximumRepositoryCapacity), func(file *os.File) error {
 		var err error
-		manifest, err = readOffsiteArchive(r.ctx, file, r.identity, input.PointID, input.ManifestSHA256, stage)
+		manifest, err = readOffsiteArchive(r.ctx, file, input.PointID, input.ManifestSHA256, stage, r.keys.identities...)
 		return err
 	})
 	return manifest, err

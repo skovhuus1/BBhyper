@@ -166,6 +166,8 @@ En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontro
 
 **Kontrollér backup** kan også kontrollere et eksternt gendannelsespunkt direkte på et registreret SFTP-, NFS- eller SMB-mål. Værten læser og dekrypterer arkivet og kontrollerer manifest, filer og diskblokke. [Kontrollér et eksternt gendannelsespunkt](INSTALLATION.md#kontrollér-integriteten-af-en-ekstern-backup)
 
+En separat privat offline-nøgle kan dekryptere nye fjernkopier uafhængigt af backupværtens nøgle. Værten kan rotere nøgler og verificere tidligere kopier. En separat gendannelsesvært kan importere et krypteret arkiv med den relevante private nøgle, dokumenteret punkt-id og manifest-SHA-256. [Opsæt og rotér offline-nøgler](INSTALLATION.md#separate-offline-nøgler-og-nøglerotation)
+
 En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk. Planen verificerer punktet, kopierer det til de valgte lokale eller eksterne backupmål i rækkefølge og kan derefter køre en isoleret gendannelsestest fra det valgte mål. [Konfigurér en backupplan](INSTALLATION.md#planlæg-lokal-vm-backup)
 
 Under **Backupbevaring** eller fra værtskonsollen kan du forhåndsvise en opbevaringspolitik pr. VM eller for et helt lokalt backupmål. Udløb kræver en godkendt forhåndsvisning, kan genoptages efter en afbrydelse og respekterer beskyttede punkter. Blokoprydning kontrollerer referencerne fra de tilbageværende gendannelsespunkter. [Bevar og ryd op i gendannelsespunkter](INSTALLATION.md#bevar-og-ryd-op-i-lokale-gendannelsespunkter)

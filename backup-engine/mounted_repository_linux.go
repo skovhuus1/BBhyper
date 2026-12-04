@@ -187,14 +187,14 @@ func (p mountedRepositoryProfile) matchesFilesystem(filesystem string, options [
 }
 
 type mountedRepository struct {
-	ctx      context.Context
-	dir      *os.File
-	identity *age.X25519Identity
-	profile  mountedRepositoryProfile
+	ctx     context.Context
+	dir     *os.File
+	keys    offsiteKeys
+	profile mountedRepositoryProfile
 }
 
 func openMountedRepository(ctx context.Context, profile mountedRepositoryProfile, allowReadOnly bool) (*mountedRepository, error) {
-	identity, err := readOffsiteIdentity(profile.IdentityFile)
+	keys, err := readOffsiteKeys(profile.IdentityFile)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func openMountedRepository(ctx context.Context, profile mountedRepositoryProfile
 	if err != nil {
 		return nil, err
 	}
-	repository.identity = identity
+	repository.keys = keys
 	return repository, nil
 }
 
@@ -244,7 +244,7 @@ func openMountedRepositoryDirectory(ctx context.Context, profile mountedReposito
 
 func (r *mountedRepository) close() { r.dir.Close() }
 
-func (r *mountedRepository) recipient() age.Recipient { return r.identity.Recipient() }
+func (r *mountedRepository) recipients() []age.Recipient { return r.keys.recipients() }
 
 func (r *mountedRepository) checkDestination() error {
 	_, err := r.statfs()
@@ -365,7 +365,7 @@ func (r *mountedRepository) readPoint(name string, input VerificationRequest, st
 		return Manifest{}, err
 	}
 	defer file.Close()
-	return readOffsiteArchive(r.ctx, file, r.identity, input.PointID, input.ManifestSHA256, stage)
+	return readOffsiteArchive(r.ctx, file, input.PointID, input.ManifestSHA256, stage, r.keys.identities...)
 }
 
 type MountedRepositoryTest struct {

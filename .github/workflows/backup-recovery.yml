@@ -14,6 +14,7 @@ on:
       - 'tests/native-smb-repository.sh'
       - 'tests/native-ftps-repository.sh'
       - 'tests/native-rsync-repository.sh'
+      - 'tests/native-offsite-sites.sh'
   pull_request:
     paths:
       - '.github/workflows/backup-recovery.yml'
@@ -26,6 +27,7 @@ on:
       - 'tests/native-smb-repository.sh'
       - 'tests/native-ftps-repository.sh'
       - 'tests/native-rsync-repository.sh'
+      - 'tests/native-offsite-sites.sh'
 
 permissions:
   contents: read
@@ -75,6 +77,13 @@ jobs:
               BBHYPER_TEST_MANAGED_BACKUP=1 /backup-catalog.test -test.v -test.run "^TestNativeManagedBackup(Catalog|Copy)$"
               BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server \
                 /backup-catalog.test -test.v -test.run "^TestNative(ManagedSFTPBackup|SFTPRepositorySetup)$" -test.timeout 1m
+              BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server \
+                /backup-catalog.test -test.v -test.run "^Test(NativeOfflineRecoveryKeyRotation|ChunkedDiskOffsiteRoundTrip)$" -test.timeout 1m > /tmp/rotation.log || {
+                  cat /tmp/rotation.log
+                  exit 1
+                }
+              cat /tmp/rotation.log
+              grep -Fq BBHYPER_NATIVE_OFFLINE_RECOVERY_KEY_ROTATION_OK /tmp/rotation.log
             '
   nfs-repository:
     runs-on: ubuntu-24.04
@@ -150,3 +159,22 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server rsync openssl python3-minimal
               bash /native-rsync-repository.sh /backup-rsync.test
             '
+  offsite-sites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+      - name: Kopiér via S3 over TLS og gendan på et isoleret system
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-offsite.test" ./backup-engine
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
+          minio="$RUNNER_TEMP/minio-offsite-fixture"
+          curl --fail --location --silent --show-error --retry 3 --output "$minio" \
+            https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
+          chmod 0755 "$minio"
+          sudo bash tests/native-offsite-sites.sh "$RUNNER_TEMP/backup-offsite.test" "$RUNNER_TEMP/bbhyper-compute" "$minio"

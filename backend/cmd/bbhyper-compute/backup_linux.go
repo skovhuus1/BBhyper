@@ -17,7 +17,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results|retention> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results|retention> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -26,6 +26,45 @@ func runBackup(ctx context.Context, args []string) error {
 	switch command {
 	case "retention":
 		return runBackupRetention(ctx, args[1:])
+	case "offsite-keyring":
+		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
+		filename := flags.String("file", "", "Absolute path to the configured repository identity file")
+		active := flags.String("active-key", "", "Absolute path to a private file with one new node identity")
+		offline := flags.String("offline-recipient", "", "Separate public age recipient for offline recovery")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || *filename == "" || (*active == "" && *offline == "") {
+			return errors.New("provide the configured identity file and at least one key change")
+		}
+		status, err := backup.SetOffsiteRecoveryKeys(*filename, *active, *offline)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(status)
+	case "offsite-import":
+		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
+		path := flags.String("repository", "", "Absolute path to the initialized local backup repository")
+		archive := flags.String("archive", "", "Absolute path to the encrypted .bbh.age archive")
+		identity := flags.String("identity", "", "Absolute path to the private offline age identity")
+		id := flags.String("id", "", "Recorded recovery point UUID")
+		digest := flags.String("expect-manifest", "", "Recorded recovery point manifest SHA-256")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || *path == "" || *archive == "" || *identity == "" || !backup.ValidID(*id) || !compute.ValidMediaDigest(*digest) {
+			return errors.New("provide a local repository, encrypted archive, identity file, point UUID and manifest SHA-256")
+		}
+		repository, err := backup.OpenRepository(*path)
+		if err != nil {
+			return err
+		}
+		defer repository.Close()
+		receipt, err := backup.ImportOffsiteArchive(ctx, repository, *archive, *identity, *id, *digest)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(receipt)
 	case "offsite-keygen", "sftp-keygen", "sftp-register", "nfs-test", "nfs-register", "smb-test", "smb-register", "s3-test", "s3-register":
 		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 		filename := flags.String("file", "", "Absolute path to the recovery key or private repository configuration")

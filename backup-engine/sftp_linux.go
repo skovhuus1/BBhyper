@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"filippo.io/age"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
@@ -76,17 +75,17 @@ func loadSFTPProfile(root *os.Root, id string) (sftpRepositoryProfile, error) {
 }
 
 type sftpRepository struct {
-	client   *sftp.Client
-	ssh      *ssh.Client
-	ctx      context.Context
-	cancel   func() bool
-	profile  sftpRepositoryProfile
-	identity *age.X25519Identity
-	limiter  *rate.Limiter
+	client  *sftp.Client
+	ssh     *ssh.Client
+	ctx     context.Context
+	cancel  func() bool
+	profile sftpRepositoryProfile
+	keys    offsiteKeys
+	limiter *rate.Limiter
 }
 
 func connectSFTPRepository(ctx context.Context, profile sftpRepositoryProfile) (*sftpRepository, error) {
-	identity, err := readOffsiteIdentity(profile.IdentityFile)
+	keys, err := readOffsiteKeys(profile.IdentityFile)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +117,7 @@ func connectSFTPRepository(ctx context.Context, profile sftpRepositoryProfile) (
 	if err != nil {
 		return nil, err
 	}
-	remote.identity = identity
+	remote.keys = keys
 	return remote, nil
 }
 

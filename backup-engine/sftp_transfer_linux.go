@@ -145,10 +145,10 @@ func (r *sftpRepository) readPoint(name string, input VerificationRequest, stage
 		return Manifest{}, err
 	}
 	defer file.Close()
-	return readOffsiteArchive(r.ctx, sftpReader{r, file}, r.identity, input.PointID, input.ManifestSHA256, stage)
+	return readOffsiteArchive(r.ctx, sftpReader{r, file}, input.PointID, input.ManifestSHA256, stage, r.keys.identities...)
 }
 
-func (r *sftpRepository) recipient() age.Recipient { return r.identity.Recipient() }
+func (r *sftpRepository) recipients() []age.Recipient { return r.keys.recipients() }
 
 func FetchManagedSFTPPoint(ctx context.Context, input CopyRequest) (CopyReceipt, error) {
 	return fetchSFTPPoint(ctx, ManagedRepositoriesDir, input)

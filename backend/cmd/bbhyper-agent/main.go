@@ -116,6 +116,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			RegisterSFTPRepository:   provider.RegisterSFTPRepository,
 			TestWebDAVConnection:     provider.TestWebDAVConnection,
 			RegisterWebDAVRepository: provider.RegisterWebDAVRepository,
+			NativeBackupNode:         provider.ConfigureNativeBackupNode,
 			TestFTPSConnection:       provider.TestFTPSConnection,
 			RegisterFTPSRepository:   provider.RegisterFTPSRepository,
 			TestRsyncConnection:      provider.TestRsyncConnection,

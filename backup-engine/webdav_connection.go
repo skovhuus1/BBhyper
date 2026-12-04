@@ -36,12 +36,18 @@ type WebDAVConnectionRequest struct {
 	RepositoryID         string `json:"repositoryId"`
 	Endpoint             string `json:"endpoint"`
 	CertificateAuthority string `json:"certificateAuthority,omitempty"`
+	Native               bool   `json:"native,omitempty"`
 	WebDAVCredentials
 }
 
 func (request WebDAVConnectionRequest) Valid() bool {
-	return ValidID(request.RepositoryID) && parseWebDAVEndpoint(request.Endpoint) != nil &&
-		len(request.CertificateAuthority) <= 64<<10 && request.WebDAVCredentials.valid()
+	endpoint := parseWebDAVEndpoint(request.Endpoint)
+	if !ValidID(request.RepositoryID) || endpoint == nil ||
+		len(request.CertificateAuthority) > 64<<10 || !request.WebDAVCredentials.valid() {
+		return false
+	}
+	return !request.Native || endpoint.Path == nativeBackupPath+request.RepositoryID+"/" &&
+		request.CertificateAuthority != "" && nativeBackupToken.MatchString(request.Token)
 }
 
 func (request *WebDAVConnectionRequest) Clear() { request.WebDAVCredentials = WebDAVCredentials{} }

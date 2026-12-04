@@ -22,7 +22,7 @@ func TestWebDAVConnection(ctx context.Context, request WebDAVConnectionRequest) 
 	}
 	work, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	profile := webDAVRepositoryProfile{ID: request.RepositoryID, Endpoint: request.Endpoint}
+	profile := webDAVRepositoryProfile{ID: request.RepositoryID, Endpoint: request.Endpoint, Native: request.Native}
 	remote, err := newWebDAVRepository(work, profile, request.WebDAVCredentials, []byte(request.CertificateAuthority))
 	if err != nil {
 		return WebDAVRepositoryCheck{}, err
@@ -59,6 +59,7 @@ func registerWebDAVRepository(ctx context.Context, config string, request WebDAV
 	}
 	work, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
+	profile.Native = request.Native
 	remote, err := newWebDAVRepository(work, profile, request.WebDAVCredentials, pem)
 	if err != nil {
 		return WebDAVRepositoryCheck{}, err
@@ -67,6 +68,21 @@ func registerWebDAVRepository(ctx context.Context, config string, request WebDAV
 	check, err := remote.testSetup()
 	if err != nil {
 		return check, err
+	}
+	if request.Native {
+		profile.Endpoint, profile.CAFile = "", ""
+		auth, err := json.Marshal(nativeWebDAVCredentials{Endpoint: remote.endpoint.String(),
+			CertificateAuthority: request.CertificateAuthority, Token: request.Token})
+		if err != nil {
+			return check, err
+		}
+		defer clear(auth)
+		return check, publishWebDAVProfile(config, profile, remote, func(registry *Repository) error {
+			if err := saveSetupSecret(registry, profile.IdentityFile, secret); err != nil {
+				return err
+			}
+			return replacePrivateBackupMetadata(registry, filepath.Base(profile.CredentialsFile), auth)
+		})
 	}
 	return check, publishWebDAVProfile(config, profile, remote, func(registry *Repository) error {
 		if err := saveSetupSecret(registry, profile.CredentialsFile, credentials); err != nil {
@@ -104,11 +120,18 @@ func publishWebDAVProfile(config string, profile webDAVRepositoryProfile, remote
 	if err == nil && previous != profile {
 		return ErrManagedRepository
 	}
+	if profile.Native {
+		if err := remote.checkMarker(false); err != nil {
+			return err
+		}
+	}
 	if err := secrets(registry); err != nil {
 		return err
 	}
-	if err := remote.checkMarker(true); err != nil {
-		return err
+	if !profile.Native {
+		if err := remote.checkMarker(true); err != nil {
+			return err
+		}
 	}
 	raw, err := json.Marshal(profile)
 	if err != nil {

@@ -12,6 +12,7 @@ import "embed"
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-guest-filesystem@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-snapshot-restore@.service
+//go:embed rootfs/etc/systemd/system/bbh-backup-node.service
 var VMTransfer embed.FS
 
 // QuorumService lets an updated host install the same unit as a fresh ISO.

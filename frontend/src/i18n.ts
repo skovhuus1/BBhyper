@@ -363,6 +363,12 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_webdav_connection_failed": return t("Værten kunne ikke bekræfte WebDAV-forbindelsen eller mappen.", "The host could not verify the WebDAV connection or collection.");
     case "backup_webdav_registration_failed": return t("Værten kunne ikke registrere WebDAV-målet med de angivne oplysninger.", "The host could not register the WebDAV repository with these details.");
     case "backup_webdav_connection_unavailable": return t("WebDAV-opsætning er utilgængelig på den valgte vært.", "WebDAV setup is unavailable on the selected host.");
+    case "backup_node_unsupported": return t("Agenten på værten skal opdateres, før den kan køre backuprollen.", "Update the host agent before enabling the backup role.");
+    case "invalid_backup_node_command": return t("Kontrollér eksportens navn og lagergrænse.", "Check the export name and storage limit.");
+    case "backup_node_busy": return t("Backupnoden gemmer en anden ændring. Prøv igen.", "The backup node is saving another change. Try again.");
+    case "backup_node_configuration_failed": return t("Backupnoden kunne ikke gemme ændringen.", "The backup node could not save the change.");
+    case "backup_node_service_failed": return t("Backupnodens tjeneste kunne ikke bekræfte ændringen.", "The backup node service could not confirm the change.");
+    case "backup_node_unavailable": return t("Værten kunne ikke svare på anmodningen om backuprollen.", "The host could not answer the backup role request.");
     case "invalid_backup_ftps_connection": return t("Angiv en gyldig FTPS-server, mappe og login.", "Provide a valid FTPS server, directory and credentials.");
     case "invalid_backup_ftps_registration": return t("Angiv FTPS-forbindelse, navn og gendannelsesnøgle.", "Provide an FTPS connection, name and recovery key.");
     case "backup_ftps_capabilities": return t("FTPS-mappen bestod ikke prøven af publicering uden overskrivning og oprydning.", "The FTPS directory failed the no-overwrite publication and cleanup test.");

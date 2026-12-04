@@ -20,6 +20,7 @@ finish() {
         journalctl --boot --unit bbh-agent.service --grep 'VM deletion failed' --no-pager --lines 12 || true
         journalctl --boot --unit bbh-agent.service --grep 'OpenSSH state could not be confirmed' --no-pager --lines 12 || true
         journalctl --boot --unit bbh-agent.service --grep 'host console' --no-pager --lines 12 || true
+        journalctl --boot --unit bbh-backup-node.service --no-pager --lines 12 || true
         printf '\nBBHYPER_INSTALLED_SMOKE_FAILED\n'
     fi
 }
@@ -337,6 +338,58 @@ test "$(stat -c '%u:%g %a' "/var/lib/bbhyper/backups/$local_backup_directory/bbh
 request -b "$cookiejar" "$local_backup_base" | python3 -c \
     'import json,sys; repo=next(row for row in json.load(sys.stdin)["repositories"] if row["id"]==sys.argv[1]); assert repo["available"] and repo["capacityBytes"] == repo["freeBytes"] == 1073741824, repo' "$local_backup_id"
 echo BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK
+
+backup_node_url="$origin/api/v1/hosts/$host/backup-node"
+request -b "$cookiejar" "$backup_node_url" | grep -q '"enabled":false'
+test -s "$credentials/backup-node/tls.crt"
+test -s "$credentials/backup-node/tls.key"
+! systemctl is-active --quiet bbh-backup-node.service
+test "$(request --no-fail -o /dev/null -w '%{http_code}' -b "$cookiejar" -H "Origin: $origin" \
+    -H 'Content-Type: application/json' --data '{"action":"enable"}' "$backup_node_url")" = 403
+
+# Give this offline test appliance a scoped address for the separate backup listener.
+backup_node_address=192.0.2.90
+ip addr add "$backup_node_address/32" scope host dev lo
+backup_node_tls="$credentials/backup-node"
+openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -sha256 -nodes -days 1 \
+    -subj "/CN=$backup_node_address" -addext "subjectAltName=IP:$backup_node_address" \
+    -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
+    -keyout "$backup_node_tls/tls.key" -out "$backup_node_tls/tls.crt" >/dev/null 2>&1
+backup_node_post() {
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "$1" "$backup_node_url"
+}
+backup_node_post '{"action":"enable"}' | grep -q '"serving":true'
+backup_node_id=$(< /proc/sys/kernel/random/uuid)
+backup_node_post "$(printf '{"action":"create-export","id":"%s","name":"CI native backup","limitBytes":1073741824}' "$backup_node_id")" \
+    > "$temp/backup-node-export"
+/usr/lib/bbhyper/bbhyper-compute backup offsite-keygen --file "$temp/backup-node.age" >/dev/null
+python3 - "$temp/backup-node-export" "$temp/backup-node.age" "$backup_node_id" > "$temp/backup-node-register" <<'PY'
+import json
+import sys
+
+state = json.load(open(sys.argv[1]))
+assert state["serving"] and state["tokenExportId"] == sys.argv[3]
+print(json.dumps({
+    "native": True, "repositoryId": sys.argv[3], "endpoint": state["origin"] + "/v1/repositories/" + sys.argv[3] + "/",
+    "token": state["token"], "certificateAuthority": state["certificateAuthority"],
+    "name": "CI native backup", "recoveryIdentity": open(sys.argv[2]).read().strip(),
+}))
+PY
+python3 -c 'import json,sys; request=json.load(sys.stdin); del request["name"], request["recoveryIdentity"]; print(json.dumps(request))' \
+    < "$temp/backup-node-register" > "$temp/backup-node-test"
+local_backup_post "$temp/backup-node-test" 'webdav/test' | grep -q '"probeCleaned":true'
+local_backup_post "$temp/backup-node-register" webdav | grep -q '"ready":true'
+request -b "$cookiejar" "$local_backup_base" | python3 -c \
+    'import json,sys; assert any(row["id"] == sys.argv[1] and row.get("kind") == "bbhyper" for row in json.load(sys.stdin)["repositories"])' "$backup_node_id"
+systemctl restart bbh-backup-node.service
+local_backup_post "$temp/backup-node-test" 'webdav/test' | grep -q '"ready":true'
+backup_node_post '{"action":"disable"}' | grep -q '"serving":false'
+! systemctl is-active --quiet bbh-backup-node.service
+test "$(stat -c '%u:%g %a' "/var/lib/bbhyper/backup-node/$backup_node_id")" = '0:0 700'
+ip addr del "$backup_node_address/32" dev lo
+echo BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK
+
 if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup && ! -c /dev/kvm ]]; then
     /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host"
 fi
@@ -970,6 +1023,35 @@ if [[ $start == true ]]; then
     wait_job "$local_verify_job" "$temp/local-verify-completed"
     grep -Fq "\"manifestSha256\":\"$initial_manifest\"" "$temp/local-verify-completed"
     echo BBHYPER_INSTALLED_LOCAL_REPOSITORY_VERIFY_OK
+    ip addr add "$backup_node_address/32" scope host dev lo
+    backup_node_post '{"action":"enable"}' | grep -q '"serving":true'
+    native_copy_job=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","destinationRepositoryId":"%s","manifestSha256":"%s"}' "$native_copy_job" "$backup_node_id" "$initial_manifest" > "$temp/native-copy"
+    local_backup_post "$temp/native-copy" "$tracking_repo_id/points/$initial_backup/copies" > "$temp/native-copy-queued"
+    wait_job "$native_copy_job" "$temp/native-copy-completed"
+    grep -Fq "\"manifestSha256\":\"$initial_manifest\"" "$temp/native-copy-completed"
+    native_archive="/var/lib/bbhyper/backup-node/$backup_node_id/$initial_backup.bbh.age"
+    test "$(stat -c '%u:%g %a' "$native_archive")" = '0:0 600'
+    grep -qF 'age-encryption.org/v1' < <(head -n 1 "$native_archive")
+    native_recovery_repo=$(< /proc/sys/kernel/random/uuid)
+    native_recovery_directory=/var/lib/bbhyper/bbh-ci-native-backup-recovery
+    install -d -m 0700 "$native_recovery_directory"
+    /usr/lib/bbhyper/bbhyper-compute backup init --repository "$native_recovery_directory"
+    /usr/lib/bbhyper/bbhyper-compute backup register --repository "$native_recovery_directory" --id "$native_recovery_repo" --name 'CI recovered backup'
+    native_recovery_job=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","destinationRepositoryId":"%s","manifestSha256":"%s"}' "$native_recovery_job" "$native_recovery_repo" "$initial_manifest" > "$temp/native-recovery"
+    local_backup_post "$temp/native-recovery" "$backup_node_id/points/$initial_backup/copies" > "$temp/native-recovery-queued"
+    wait_job "$native_recovery_job" "$temp/native-recovery-completed"
+    grep -Fq "\"destinationRepositoryId\":\"$native_recovery_repo\"" "$temp/native-recovery-completed"
+    native_verify_job=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","manifestSha256":"%s"}' "$native_verify_job" "$initial_manifest" > "$temp/native-recovery-verify"
+    local_backup_post "$temp/native-recovery-verify" "$native_recovery_repo/points/$initial_backup/verifications" > "$temp/native-recovery-verify-queued"
+    wait_job "$native_verify_job" "$temp/native-recovery-verify-completed"
+    grep -Fq "\"manifestSha256\":\"$initial_manifest\"" "$temp/native-recovery-verify-completed"
+    backup_node_post '{"action":"disable"}' | grep -q '"serving":false'
+    test -s "$native_archive"
+    ip addr del "$backup_node_address/32" dev lo
+    echo BBHYPER_INSTALLED_NATIVE_BACKUP_RECOVERY_OK
     if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
         /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host" \
             "$tracking_repo_id" "$initial_backup" "$initial_manifest"

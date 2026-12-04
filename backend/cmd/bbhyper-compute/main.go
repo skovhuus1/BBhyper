@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/network-engine"
@@ -42,6 +43,16 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch args[0] {
+	case "check-backup-node":
+		if len(args) != 1 {
+			return errors.New("the backup node check takes no arguments")
+		}
+		return backup.CheckNativeBackupNode()
+	case "run-backup-node":
+		if len(args) != 1 {
+			return errors.New("the backup node service takes no arguments")
+		}
+		return backup.RunNativeBackupNode(ctx)
 	case "run-quorum-member":
 		if len(args) != 1 {
 			return errors.New("the quorum service takes no arguments")

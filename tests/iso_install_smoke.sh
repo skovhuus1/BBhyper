@@ -247,8 +247,10 @@ for ((waited=0; waited<510; waited+=2)); do
             fi
         fi
         grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_VERIFY_OK' "$work/installed.log"
+            grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_RECOVERY_OK' "$work/installed.log"
         fi
         if (( ${#usb_fixture[@]} != 0 )); then
             grep -F 'BBHYPER_INSTALLED_EXTERNAL_BACKUP_DRIVE_OK' "$work/installed.log"

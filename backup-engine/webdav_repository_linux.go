@@ -30,10 +30,17 @@ const webDAVRepositoryMarker = ".bbhyper-webdav-v1"
 type webDAVRepositoryProfile struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
-	Endpoint        string `json:"endpoint"`
+	Endpoint        string `json:"endpoint,omitempty"`
 	CredentialsFile string `json:"credentialsFile"`
 	IdentityFile    string `json:"identityFile"`
 	CAFile          string `json:"caFile,omitempty"`
+	Native          bool   `json:"native,omitempty"`
+}
+
+type nativeWebDAVCredentials struct {
+	Endpoint             string `json:"endpoint"`
+	CertificateAuthority string `json:"certificateAuthority"`
+	Token                string `json:"token"`
 }
 
 func loadWebDAVProfile(root *os.Root, id string) (webDAVRepositoryProfile, error) {
@@ -48,8 +55,11 @@ func loadWebDAVProfile(root *os.Root, id string) (webDAVRepositoryProfile, error
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&profile) != nil || decoder.Decode(new(any)) != io.EOF || profile.ID != id || !validRepositoryName(profile.Name) ||
-		parseWebDAVEndpoint(profile.Endpoint) == nil || !validConfigPath(profile.CredentialsFile) || !validConfigPath(profile.IdentityFile) ||
+		!validConfigPath(profile.CredentialsFile) || !validConfigPath(profile.IdentityFile) ||
 		(profile.CAFile != "" && !validConfigPath(profile.CAFile)) {
+		return webDAVRepositoryProfile{}, ErrWebDAVRepository
+	}
+	if profile.Native && (profile.Endpoint != "" || profile.CAFile != "") || !profile.Native && parseWebDAVEndpoint(profile.Endpoint) == nil {
 		return webDAVRepositoryProfile{}, ErrWebDAVRepository
 	}
 	return profile, nil
@@ -70,11 +80,32 @@ func connectWebDAVRepository(ctx context.Context, profile webDAVRepositoryProfil
 	if err != nil {
 		return nil, err
 	}
-	raw, err := readPrivateConfig(profile.CredentialsFile, 24<<10)
+	limit := int64(24 << 10)
+	if profile.Native {
+		limit = WebDAVConnectionRequestLimit
+	}
+	raw, err := readPrivateConfig(profile.CredentialsFile, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer clear(raw)
+	if profile.Native {
+		var native nativeWebDAVCredentials
+		if err := json.Unmarshal(raw, &native); err != nil {
+			return nil, ErrWebDAVRepository
+		}
+		input := WebDAVConnectionRequest{RepositoryID: profile.ID, Native: true, Endpoint: native.Endpoint,
+			CertificateAuthority: native.CertificateAuthority, WebDAVCredentials: WebDAVCredentials{Token: native.Token}}
+		if !input.Valid() {
+			return nil, ErrWebDAVRepository
+		}
+		profile.Endpoint = native.Endpoint
+		remote, err := newWebDAVRepository(ctx, profile, input.WebDAVCredentials, []byte(native.CertificateAuthority))
+		if err == nil {
+			remote.keys = keys
+		}
+		return remote, err
+	}
 	var credentials WebDAVCredentials
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -136,6 +167,12 @@ func (r *webDAVRepository) request(ctx context.Context, method, name string, bod
 		return nil, ErrWebDAVRepository
 	}
 	request.ContentLength = length
+	if section, ok := body.(*io.SectionReader); ok {
+		source, offset, size := section.Outer()
+		request.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(io.NewSectionReader(source, offset, size)), nil
+		}
+	}
 	if headers != nil {
 		request.Header = headers.Clone()
 	}
@@ -144,7 +181,35 @@ func (r *webDAVRepository) request(ctx context.Context, method, name string, bod
 	} else {
 		request.SetBasicAuth(r.credentials.Username, r.credentials.Password)
 	}
-	return r.client.Do(request)
+	for {
+		response, err := r.client.Do(request)
+		if err != nil || !r.profile.Native {
+			return response, err
+		}
+		if response.Header.Get(nativeBackupHeader) != nativeBackupVersion {
+			response.Body.Close()
+			return nil, ErrWebDAVRepository
+		}
+		if response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("Retry-After") != "2" ||
+			(request.Body != nil && request.Body != http.NoBody && request.GetBody == nil) {
+			return response, nil
+		}
+		response.Body.Close()
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		request = request.Clone(ctx)
+		if request.GetBody != nil {
+			request.Body, err = request.GetBody()
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 }
 
 func readWebDAVStatus(response *http.Response, method string, expected ...int) error {

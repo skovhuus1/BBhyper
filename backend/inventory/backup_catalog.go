@@ -186,6 +186,15 @@ func (s *Service) RegisterWebDAVRepository(ctx context.Context, organization, ho
 	return client.RegisterWebDAVRepository(ctx, expected, input)
 }
 
+func (s *Service) ConfigureNativeBackupNode(ctx context.Context, organization, host string, input backup.NativeBackupNodeCommand) (backup.NativeBackupNodeState, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.NativeBackupNodeState{}, err
+	}
+	defer client.Close()
+	return client.ConfigureNativeBackupNode(ctx, expected, input)
+}
+
 func (s *Service) TestFTPSConnection(ctx context.Context, organization, host string, input backup.FTPSConnectionRequest) (backup.FTPSRepositoryCheck, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {

@@ -286,8 +286,9 @@ printf '1 "%s";\n' "$bootstrap_token" > "$settings/setup-token.conf"
 unset bootstrap_token
 write_once "$agent/agent-id" cat /proc/sys/kernel/random/uuid
 write_once "$agent/token" agent_token
-install -d -m 0700 "$credentials/controller"
+install -d -m 0700 "$credentials/controller" "$credentials/backup-node"
 ensure_tls "$credentials" "$address" serverAuth
+ensure_tls "$credentials/backup-node" "$address" serverAuth
 ensure_tls "$agent" 127.0.0.1 serverAuth
 ensure_tls "$credentials/controller" 127.0.0.1 clientAuth
 install -m 0644 "$credentials/controller/tls.crt" "$agent/controller-ca.crt"

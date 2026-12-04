@@ -9,7 +9,7 @@ test -x "$probe"
 work=$(mktemp -d)
 portal=127.0.0.1:53260
 target="iqn.2026-12.test.bbhyper:vtl-${work##*.}"
-control=53261
+control=30261
 tgt_pid=
 alias_path=
 cleanup() {

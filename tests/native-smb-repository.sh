@@ -67,7 +67,7 @@ printf '%s' "$password" > "$work/password"
 printf '%s\n%s\n' "$password" "$password" | smbpasswd -c "$work/smb.conf" -s -a "$user" >/dev/null
 unset password
 if [[ $initially_active == true ]]; then systemctl stop smbd.service; fi
-smbd --foreground --no-process-group --debug-stdout --configfile "$work/smb.conf" > "$work/smb.log" 2>&1 &
+setsid smbd --foreground --no-process-group --debug-stdout --configfile "$work/smb.conf" > "$work/smb.log" 2>&1 &
 smb_pid=$!
 for attempt in $(seq 1 20); do
     if bash -c 'exec 3<>/dev/tcp/127.0.0.1/445' 2>/dev/null; then break; fi

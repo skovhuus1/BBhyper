@@ -54,3 +54,47 @@ func TestS3ConnectionRequiresControllerIdentity(t *testing.T) {
 		t.Fatalf("a verified controller could not test the S3 connection: %+v, %v", result, err)
 	}
 }
+
+func TestSFTPRegistrationRequiresControllerIdentity(t *testing.T) {
+	const host = "40e1e2ca-4bfc-4ed8-9948-48406755809f"
+	request := backup.SFTPRegistrationRequest{SFTPConnectionRequest: backup.SFTPConnectionRequest{
+		RepositoryID: "2d8e6751-2403-405a-9b72-54b3a5abf7b0", Host: "sftp.example.test", Port: 22,
+		User: "fixture", RemotePath: "/backup", HostFingerprint: "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		Password: "fixture-not-a-secret", BandwidthKiBps: 512,
+	}, Name: "SFTP fixture", RecoveryIdentity: "fixture-not-a-recovery-key"}
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{26}, 32))
+	handler, err := Handler(token, host, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{
+		RegisterSFTPRepository: func(_ context.Context, id string, input backup.SFTPRegistrationRequest) (backup.SFTPRepositoryCheck, error) {
+			if id != host || input != request {
+				return backup.SFTPRepositoryCheck{}, VMError{"invalid_backup_sftp_registration"}
+			}
+			return backup.SFTPRepositoryCheck{Ready: true, ProbeCleaned: true}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := httptest.NewRequest(http.MethodPut, "/v1/backup-repository-sftp-register/"+host, bytes.NewReader(body))
+	plain.Header.Set("Authorization", "Bearer "+token)
+	plain.Header.Set("X-BBHyper-Agent-ID", host)
+	plain.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, plain)
+	if response.Code != http.StatusForbidden || strings.Contains(response.Body.String(), request.Password) {
+		t.Fatalf("an unverified controller could use the secure SFTP registration endpoint: %d", response.Code)
+	}
+	server, trust, identity := startTestAgentTLS(t, handler, true)
+	client, err := NewClient(server.URL, token, trust, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	result, err := client.RegisterSFTPRepository(t.Context(), host, request)
+	if err != nil || !result.Ready || !result.ProbeCleaned {
+		t.Fatalf("a verified controller could not register the SFTP repository: %+v, %v", result, err)
+	}
+}

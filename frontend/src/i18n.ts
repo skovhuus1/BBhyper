@@ -333,6 +333,11 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_s3_connection_failed": return t("Værten kunne ikke bekræfte forbindelsen, tilladelserne eller præfikset.", "The host could not verify the connection, permissions or prefix.");
     case "backup_s3_registration_failed": return t("Værten kunne ikke registrere målet med de angivne forbindelses- og gendannelsesoplysninger.", "The host could not register the repository with these connection and recovery details.");
     case "backup_s3_connection_unavailable": return t("S3-opsætning er utilgængelig på den valgte vært.", "S3 setup is unavailable on the selected host.");
+    case "invalid_backup_sftp_connection": return t("Angiv server, mappe, SSH-fingeraftryk og login til SFTP.", "Provide a server, directory, SSH fingerprint and SFTP credentials.");
+    case "invalid_backup_sftp_registration": return t("Angiv et navn og en privat age-gendannelsesnøgle til SFTP-målet.", "Provide a name and a private age recovery identity for the SFTP repository.");
+    case "backup_sftp_connection_failed": return t("Værten kunne ikke bekræfte SFTP-forbindelsen eller mappen.", "The host could not verify the SFTP connection or directory.");
+    case "backup_sftp_registration_failed": return t("Værten kunne ikke registrere SFTP-målet med de angivne oplysninger.", "The host could not register the SFTP repository with these details.");
+    case "backup_sftp_connection_unavailable": return t("SFTP-opsætning er utilgængelig på den valgte vært.", "SFTP setup is unavailable on the selected host.");
     case "invalid_backup_verification": return t("Vælg et gyldigt gendannelsespunkt.", "Select a valid recovery point.");
     case "backup_verify_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
     case "backup_verify_unavailable": return t("Værten kan ikke starte backupkontrollen.", "The host cannot start backup verification.");

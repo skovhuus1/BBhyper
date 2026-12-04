@@ -1070,7 +1070,7 @@ sudo "$compute" backup copy --source-id "$source_repo_id" --destination-id "$cop
 
 ### Registrér SFTP som backupmål
 
-Brug en dedikeret mappe på en SFTP-server med OpenSSH-udvidelserne til hardlink og fsync. Find serverens godkendte SSH-fingeraftryk, og opret en separat gendannelsesidentitet på BBHyper-noden. Kommandoen viser den offentlige modtager, mens den private identitet gemmes i filen.
+Brug en dedikeret mappe på en SFTP-server med OpenSSH-udvidelserne til hardlink og fsync. Få serverens SSH-fingeraftryk bekræftet via serveradministratoren, og opret en separat age X25519-gendannelsesidentitet på BBHyper-noden. Kommandoen viser den offentlige modtager, mens den private identitet gemmes i filen.
 
 ```bash
 sudo install -d -m 0700 /etc/bbhyper/sftp
@@ -1097,6 +1097,8 @@ Gem en privat JSON-profil, hvor id, serveradresse, mappe og fingeraftryk passer 
 ```bash
 sudo "$compute" backup sftp-register --file /etc/bbhyper/sftp/repository.json
 ```
+
+Fra webpanelet kan en superadministrator vælge **Backup og gendannelse → Tilføj backupmål → SFTP**. Angiv værtsnavn, port, brugernavn, den absolutte mappe på SFTP-serveren, det bekræftede SSH-fingeraftryk og enten adgangskode eller privat SSH-nøgle uden passphrase. Angiv eventuelt en båndbredde i KiB/s. Tryk **Test forbindelse** for at kontrollere login og verificere, at et prøveobjekt kan publiceres, læses og fjernes. Hvis serveren oplyser ledig plads, viser panelet resultatet. Navngiv derefter målet, angiv den private age-gendannelsesidentitet og tryk **Registrér backupmål**.
 
 Vælg det registrerede SFTP-mål under **Kopiér gendannelsespunkt** eller som backupplanens kopimål. Gem punkt-id og manifestets SHA-256 fra kopijobbets detaljer. Opbevar gendannelsesidentiteten separat fra SFTP-serveren.
 

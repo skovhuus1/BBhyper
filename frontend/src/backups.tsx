@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
-import { S3RepositorySetup } from "./backup-repository-setup";
+import { RepositorySetup } from "./backup-repository-setup";
 
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
@@ -118,10 +118,10 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       <section className="surface" aria-label={t("Backupmål", "Backup repositories")}>
         <header className="section-heading"><h2>{t("Backupmål", "Backup repositories")}</h2>
           {canManageRepositories && setupHost !== host.id && <button type="button" className="secondary" onClick={() => setSetupHost(host.id)}>
-            {t("Tilføj S3-mål", "Add S3 repository")}
+            {t("Tilføj backupmål", "Add backup repository")}
           </button>}
         </header>
-        {canManageRepositories && setupHost === host.id && <S3RepositorySetup key={host.id} path={repoURL + "/s3"} csrf={csrf} t={t}
+        {canManageRepositories && setupHost === host.id && <RepositorySetup key={host.id} path={repoURL} csrf={csrf} t={t}
           close={() => setSetupHost("")} onRegistered={id => {
             setSetupHost(""); setRepositoryId(id); resetPoint(); setRevision(current => current + 1);
           }} />}

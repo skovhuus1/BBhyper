@@ -277,7 +277,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
 	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable ||
-		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable {
+		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable || !hosts[0].SnapshotsAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
@@ -561,6 +561,17 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 
 	{
+		sourcesURL := "/api/v1/hosts/" + host + "/snapshot-sources"
+		read(sourcesURL, readOnlySession, http.StatusForbidden)
+		var candidates []inventory.BackupVM
+		must(json.Unmarshal(read(sourcesURL, otherSession, http.StatusOK), &candidates))
+		if candidates == nil || len(candidates) != 0 {
+			t.Fatalf("another organization could list snapshot sources: %+v", candidates)
+		}
+		must(json.Unmarshal(read(sourcesURL, backupSession, http.StatusOK), &candidates))
+		if len(candidates) != 1 || candidates[0].ID != runningVMID || candidates[0].Name != "Running VM" || candidates[0].Revision != vmRevision {
+			t.Fatalf("expected only the compatible snapshot source: %+v", candidates)
+		}
 		snapshotURL := "/api/v1/hosts/" + host + "/snapshot-plans"
 		targetURL := snapshotURL + "/" + runningVMID
 		settings := jobs.FilesystemSnapshotPlanInput{Enabled: true, Cron: "0 2 * * *", Keep: 3}
@@ -584,7 +595,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			must(json.Unmarshal(read(snapshotURL, backupSession, http.StatusOK), &plans))
 			if len(plans) == 1 && plans[0].LastRunStatus == "completed" {
 				completed := plans[0]
-				if completed.ID != saved.ID || completed.LastJobID == "" || completed.LastSnapshotAt == nil || snapshotCalls.Load() != 2 {
+				if completed.ID != saved.ID || completed.VMName != "Running VM" || completed.LastJobID == "" || completed.LastSnapshotAt == nil || snapshotCalls.Load() != 2 {
 					t.Fatalf("snapshot plan failed to report the host receipt: %+v, %d calls", completed, snapshotCalls.Load())
 				}
 				break

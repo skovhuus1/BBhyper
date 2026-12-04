@@ -15,6 +15,7 @@ type BackupHost struct {
 	RestoreCheckScheduleAvailable bool   `json:"restoreCheckScheduleAvailable"`
 	RemoteRestoreCheckAvailable   bool   `json:"remoteRestoreCheckAvailable"`
 	CopyAvailable                 bool   `json:"copyAvailable"`
+	SnapshotsAvailable            bool   `json:"snapshotsAvailable"`
 }
 
 func (s *Service) BackupHosts(ctx context.Context, organization string) ([]BackupHost, error) {
@@ -22,7 +23,8 @@ func (s *Service) BackupHosts(ctx context.Context, organization string) ([]Backu
 		h.status='reachable' AND h.capabilities @> '{"vmBackupCheck":true}',
 		h.status='reachable' AND h.capabilities @> '{"vmBackupCheckSchedule":true}',
 		h.status='reachable' AND h.capabilities @> '{"vmBackupRemoteCheck":true}',
-		h.status='reachable' AND h.capabilities @> '{"vmBackupCopy":true}' FROM host_connections h
+		h.status='reachable' AND h.capabilities @> '{"vmBackupCopy":true}',
+		h.status='reachable' AND h.capabilities @> '{"vmFilesystemSnapshots":true}' FROM host_connections h
 		JOIN datacenters d ON d.id=h.datacenter_id WHERE h.organization_id=$1 ORDER BY d.name,h.name,h.id`, organization)
 	if err != nil {
 		return nil, err
@@ -30,7 +32,7 @@ func (s *Service) BackupHosts(ctx context.Context, organization string) ([]Backu
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BackupHost, error) {
 		var host BackupHost
 		err := row.Scan(&host.ID, &host.Name, &host.Datacenter, &host.RestoreCheckAvailable,
-			&host.RestoreCheckScheduleAvailable, &host.RemoteRestoreCheckAvailable, &host.CopyAvailable)
+			&host.RestoreCheckScheduleAvailable, &host.RemoteRestoreCheckAvailable, &host.CopyAvailable, &host.SnapshotsAvailable)
 		return host, err
 	})
 }

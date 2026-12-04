@@ -682,6 +682,7 @@ const states: Record<string, [string, string]> = {
   vm_storage_move_paused: ["Flytning sat på pause", "Move paused"],
   backup_verify_on_host: ["Kontrolleres på værten", "Verifying on host"],
   backup_create_on_host: ["Sikkerhedskopieres på værten", "Creating backup on host"],
+  filesystem_snapshot_on_host: ["Værten tager snapshot", "Creating snapshot on host"],
   backup_restore_on_host: ["Gendannes på værten", "Restoring on host"],
   backup_check_on_host: ["Testes på værten", "Checking on host"],
   backup_copy_on_host: ["Kopieres på værten", "Copying on host"],
@@ -703,7 +704,7 @@ function jobState(job: Job) {
   if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {
     return job.result?.state === "paused" ? "paused" : job.phase;
   }
-  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "backup.restore" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot" || job.kind === "backup.restore" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
@@ -729,6 +730,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.export") return t("OVA-eksport", "OVA export");
   if (job.kind === "backup.verify") return t("Kontrollér backupintegritet", "Verify backup integrity");
   if (job.kind === "backup.create") return t("Opret VM-backup", "Create VM backup");
+  if (job.kind === "vm.filesystem.snapshot") return t("Tag VM-snapshot", "Take VM snapshot");
   if (job.kind === "backup.restore") return t("Gendan VM", "Restore VM");
   if (job.kind === "backup.check") return t("Gendannelsestest", "Recovery check");
   if (job.kind === "backup.copy") return t("Backupkopi", "Backup copy");
@@ -788,6 +790,7 @@ type JobDetailsProps = {
   canManageContainers: boolean;
   canUsePrivilegedContainers: boolean;
   canManageQuorum: boolean;
+  canManageSnapshots: boolean;
   csrf?: string;
   onImportExport?: (hostID: string, exportID: string) => void;
 };
@@ -833,7 +836,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
-    if (job.kind === "backup.create") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
+    if (job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;
     if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
     if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
@@ -881,7 +884,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, csrf, onImportExport, onSelect }: JobDetailsProps & {
+function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, csrf, onImportExport, onSelect }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
@@ -935,6 +938,7 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         detail?.kind === "storage.multipath.path" ? "/jobs/" + id + "/resume-multipath" :
         detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
         detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
+        detail?.kind === "vm.filesystem.snapshot" ? "/jobs/" + id + "/filesystem-snapshot/resume" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", membership ? { confirmed: true } : undefined, csrf);
       if (membership) setQuorumApproval("");
@@ -1266,6 +1270,16 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
           <dt>{t("Backupmål", "Backup repository")}</dt><dd className="mono">{detail.request.repositoryId}</dd>
           {detail.result && <><dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.result.pointId}</dd></>}
         </dl>}
+        {detail.kind === "vm.filesystem.snapshot" && <>
+          <dl className="properties">
+            <dt>{t("Kilde-VM", "Source VM")}</dt><dd>{title(detail)}</dd>
+            <dt>{t("Bevarede generationer", "Generations kept")}</dt><dd>{detail.request.keep}</dd>
+            {detail.result && <><dt>Snapshot</dt><dd className="mono">{detail.result.snapshot}</dd></>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
+          {canManageSnapshots && detail.status === "recovery_required" && <button className="secondary" type="button"
+            disabled={!csrf || resuming} onClick={resume}>{t("Genoptag snapshotkørsel", "Resume snapshot run")}</button>}
+        </>}
         {detail.kind === "backup.restore" && <dl className="properties">
           <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>
           <dt>{t("Destinationsnetværk", "Destination network")}</dt><dd>{detail.request.networkVlan ? `VLAN ${detail.request.networkVlan}` : t("Frakoblet", "Disconnected")}</dd>

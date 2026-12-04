@@ -135,8 +135,9 @@ PYTHON
 first_f2_sent=false
 second_f2_sent=false
 for ((waited=0; waited<510; waited+=2)); do
-    if [[ -n $filesystem_guest ]] && grep -Fq 'BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK' "$work/installed.log" 2>/dev/null; then
-        echo BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK
+    if [[ -n $filesystem_guest ]] && grep -Fq 'BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK' "$work/installed.log" 2>/dev/null; then
+        grep -F BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK "$work/installed.log"
+        grep -F BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK "$work/installed.log"
         exit 0
     fi
     if [[ -n $filesystem_guest ]] && grep -Fq 'BBHYPER_INSTALLED_FILESYSTEM_FAILED' "$work/installed.log" 2>/dev/null; then

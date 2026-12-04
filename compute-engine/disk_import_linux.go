@@ -43,6 +43,7 @@ type openDiskImport struct {
 	argument, extent   string
 	size               int64
 	managedSnapshots   bool
+	sandbox            diskToolSandbox
 	checkBeforePublish func() error
 }
 
@@ -75,23 +76,36 @@ func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string
 }
 
 func convertOpenDisk(ctx context.Context, source openDiskImport, capacity uint64, targetPath string) (DiskConversion, error) {
-	if !filepath.IsAbs(targetPath) || filepath.Ext(targetPath) != ".qcow2" {
-		return DiskConversion{}, errors.New("use an absolute .qcow2 destination path")
-	}
-	directory, name := filepath.Split(targetPath)
-	root, err := os.OpenRoot(directory)
+	root, name, err := openDiskConversionTarget(targetPath)
 	if err != nil {
 		return DiskConversion{}, err
 	}
 	defer root.Close()
+	return convertOpenDiskAt(ctx, source, capacity, root, name)
+}
+
+func openDiskConversionTarget(targetPath string) (*os.Root, string, error) {
+	if !filepath.IsAbs(targetPath) || filepath.Ext(targetPath) != ".qcow2" {
+		return nil, "", errors.New("use an absolute .qcow2 destination path")
+	}
+	directory, name := filepath.Split(targetPath)
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, "", err
+	}
 	if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+		root.Close()
 		if err == nil {
 			err = os.ErrExist
 		}
-		return DiskConversion{}, fmt.Errorf("destination disk: %w", err)
+		return nil, "", fmt.Errorf("destination disk: %w", err)
 	}
+	return root, name, nil
+}
+
+func convertOpenDiskAt(ctx context.Context, source openDiskImport, capacity uint64, root *os.Root, name string) (DiskConversion, error) {
 	files := []*os.File{source.file}
-	input, err := inspectConversionDisk(ctx, files, source.driver, source.argument, source.extent, source.managedSnapshots)
+	input, err := source.sandbox.inspectDisk(ctx, files, source.driver, source.argument, source.extent, source.managedSnapshots)
 	if err != nil {
 		if ctx.Err() != nil {
 			return DiskConversion{}, ctx.Err()
@@ -104,7 +118,7 @@ func convertOpenDisk(ctx context.Context, source openDiskImport, capacity uint64
 	if capacity != 0 && capacity != input.VirtualSize {
 		return DiskConversion{}, ErrImportChanged
 	}
-	measured, err := runDiskImport(ctx, files, "measure", "--output=json", "-f", source.driver, "-O", "qcow2", source.argument)
+	measured, err := source.sandbox.image(ctx, files, "measure", "--output=json", "-f", source.driver, "-O", "qcow2", source.argument)
 	if err != nil {
 		return DiskConversion{}, err
 	}
@@ -129,7 +143,7 @@ func convertOpenDisk(ctx context.Context, source openDiskImport, capacity uint64
 	temp := os.NewFile(uintptr(tempFD), "unpublished conversion")
 	defer temp.Close()
 	files = append(files, temp)
-	if _, err := runDiskImport(ctx, files, "convert", "-f", source.driver, "-O", "qcow2", source.argument, importTarget); err != nil {
+	if _, err := source.sandbox.image(ctx, files, "convert", "-f", source.driver, "-O", "qcow2", source.argument, importTarget); err != nil {
 		return DiskConversion{}, err
 	}
 	output, err := inspectImportDisk(ctx, files, "qcow2", importTarget, importTarget)
@@ -139,7 +153,7 @@ func convertOpenDisk(ctx context.Context, source openDiskImport, capacity uint64
 	if output.VirtualSize != input.VirtualSize {
 		return DiskConversion{}, errors.New("converted disk capacity does not match the source")
 	}
-	if _, err := runDiskImport(ctx, files, "compare", "-f", source.driver, "-F", "qcow2", source.argument, importTarget); err != nil {
+	if _, err := source.sandbox.image(ctx, files, "compare", "-f", source.driver, "-F", "qcow2", source.argument, importTarget); err != nil {
 		return DiskConversion{}, err
 	}
 	var after unix.Stat_t
@@ -193,7 +207,11 @@ func inspectImportDisk(ctx context.Context, files []*os.File, driver, source, ex
 }
 
 func inspectConversionDisk(ctx context.Context, files []*os.File, driver, source, extent string, managedSnapshots bool) (diskImage, error) {
-	data, err := runDiskImport(ctx, files, "info", "--output=json", "-f", driver, source)
+	return (diskToolSandbox{}).inspectDisk(ctx, files, driver, source, extent, managedSnapshots)
+}
+
+func (sandbox diskToolSandbox) inspectDisk(ctx context.Context, files []*os.File, driver, source, extent string, managedSnapshots bool) (diskImage, error) {
+	data, err := sandbox.image(ctx, files, "info", "--output=json", "-f", driver, source)
 	if err != nil {
 		return diskImage{}, err
 	}
@@ -245,18 +263,42 @@ func sameDiskImportExtent(actual, expected string) bool {
 }
 
 func runDiskImport(ctx context.Context, files []*os.File, arguments ...string) ([]byte, error) {
+	return (diskToolSandbox{}).image(ctx, files, arguments...)
+}
+
+const diskToolSocketDirectory = "/run/bbh-disk-tool"
+
+type diskToolSandbox struct {
+	socketDirectory string
+	writeSocket     bool
+}
+
+func (sandbox diskToolSandbox) command(ctx context.Context, files []*os.File, tool string, arguments ...string) *exec.Cmd {
 	args := []string{
 		"--unshare-user", "--disable-userns", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts",
 		"--die-with-parent", "--new-session", "--cap-drop", "ALL",
 		"--clearenv", "--setenv", "LC_ALL", "C", "--chdir", "/",
-		"--ro-bind", imageTool, imageTool,
+		"--ro-bind", tool, tool,
 		"--ro-bind", "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu",
 		"--ro-bind", "/usr/lib64", "/usr/lib64",
 		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-		"--proc", "/proc", "--dev", "/dev", "--remount-ro", "/", "--", imageTool,
+		"--proc", "/proc", "--dev", "/dev",
 	}
+	if sandbox.socketDirectory != "" {
+		bind := "--ro-bind"
+		if sandbox.writeSocket {
+			bind = "--bind"
+		}
+		args = append(args, bind, sandbox.socketDirectory, diskToolSocketDirectory)
+	}
+	args = append(args, "--remount-ro", "/", "--", tool)
 	command := exec.CommandContext(ctx, diskConverter, append(args, arguments...)...)
 	command.ExtraFiles = files
+	return command
+}
+
+func (sandbox diskToolSandbox) image(ctx context.Context, files []*os.File, arguments ...string) ([]byte, error) {
+	command := sandbox.command(ctx, files, imageTool, arguments...)
 	output, err := command.Output()
 	if err != nil {
 		if ctx.Err() != nil {

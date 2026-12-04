@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestNativeGuestFilesystemSnapshot(t *testing.T) {
@@ -145,11 +147,11 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 		}
 	}
 	if os.Getenv("BBHYPER_TEST_FILESYSTEM_EXPORTS") == "1" {
-		verifyFixtureSnapshotConversions(t, ctx, vm, paths, disk)
+		verifyFixtureSnapshotConversions(t, ctx, vm, paths, disk, operation)
 	}
 }
 
-func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Definition, directory, disk string) {
+func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Definition, directory, disk, operation string) {
 	t.Helper()
 	file, info, err := openImportDisk(disk)
 	if err != nil {
@@ -174,6 +176,48 @@ func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Defi
 	size, err := exportSystemDisk(ctx, vm, file, export)
 	if err != nil || size != vm.SystemDiskBytes() {
 		t.Fatalf("managed VMDK export: %d, %v", size, err)
+	}
+	if err := os.Chmod(disk, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(disk, 65534, 65534); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Fstat(int(file.Fd()), &source.info); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(directory, "restored.qcow2")
+	restored, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), operation, target)
+	if err != nil || restored.VirtualBytes != vm.SystemDiskBytes() {
+		t.Fatalf("restore the selected snapshot: %+v, %v", restored, err)
+	}
+	raw := filepath.Join(directory, "restored.raw")
+	if output, err := exec.CommandContext(ctx, imageTool, "convert", "-f", "qcow2", "-O", "raw", target, raw).CombinedOutput(); err != nil {
+		t.Fatalf("read restored disk: %v: %s", err, output)
+	}
+	output, err := exec.CommandContext(ctx, "debugfs", "-R", "cat /proof", raw).Output()
+	if err != nil || strings.TrimSpace(string(output)) != "before snapshot" {
+		t.Fatalf("restore selected the wrong generation: %q, %v", output, err)
+	}
+	if _, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), operation, target); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("restore did not protect the existing destination: %v", err)
+	}
+	unknown := filepath.Join(directory, "unknown.qcow2")
+	if _, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), NewID(), unknown); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("restore did not require a recorded snapshot: %v", err)
+	}
+	if _, err := os.Lstat(unknown); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a failed restore left a destination: %v", err)
+	}
+	var after unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &after); err != nil {
+		t.Fatal(err)
+	}
+	if after.Uid != source.info.Uid || importDiskRevision(after) != importDiskRevision(source.info) {
+		t.Fatal("snapshot restore changed the original VM disk")
+	}
+	if err := os.Chown(disk, 0, 0); err != nil {
+		t.Fatal(err)
 	}
 	image, err := inspectConversionDisk(ctx, []*os.File{file}, "qcow2", importSource, importSource, true)
 	if err != nil || len(image.Snapshots) != 1 {

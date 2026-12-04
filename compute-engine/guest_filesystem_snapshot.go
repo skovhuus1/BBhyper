@@ -9,6 +9,8 @@ var errFilesystemSnapshotUnavailable = errors.New("filesystem snapshots require 
 
 func filesystemSnapshotName(id string) string { return "bbh-" + id }
 
+func filesystemSnapshotReceipt(id string) string { return "snapshot-" + id + ".json" }
+
 func parseFilesystemSnapshotJob(job string) (string, string, error) {
 	vm, operation, found := strings.Cut(job, "--")
 	if !found || !ValidID(vm) || !ValidID(operation) {

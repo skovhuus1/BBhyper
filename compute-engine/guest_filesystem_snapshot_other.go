@@ -15,3 +15,7 @@ func RunGuestFilesystemSnapshot(context.Context, string) error {
 func RecoverGuestFilesystemSnapshot(context.Context, string) error {
 	return errFilesystemSnapshotUnavailable
 }
+
+func RestoreGuestFilesystemDisk(context.Context, string, string, string) (DiskConversion, error) {
+	return DiskConversion{}, errFilesystemSnapshotUnavailable
+}

@@ -1086,7 +1086,7 @@ Reverse replication og kontrolleret tilbageflytning.
 Automatiske snapshots med retention.
 
 - Implementering — In development
-- Test — Et manuelt filsystemkonsistent snapshot af en aktiv QCOW2-systemdisk kan tages fra værten. Planlægning, retention og gendannelse gennem panelet afventer.
+- Test — Et manuelt filsystemkonsistent snapshot af en aktiv QCOW2-systemdisk kan tages fra værten. En bekræftet generation kan gendannes til en selvstændig disk. Planlægning, retention og gendannelse gennem panelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
@@ -1094,6 +1094,8 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — TestNativeGuestFilesystemSnapshot oprettede et internt QCOW2-snapshot, verificerede genkørsel med samme opgave-id og læste forskellige filversioner fra snapshot og aktiv disk.
 - Verifikationsbevis — Prøven kontrollerede, at kold backup og VMDK-eksport fortsat kopierer den aktive diskvisning, mens det interne snapshot bevares.
 - Verifikationsbevis — På buildbærbaren tog en installeret BBHyper-vært med den ændrede compute-binær snapshotet fra den dokumenterede værtskommando. Samme UUID blev genbrugt, og offline-aflæsning bekræftede forskellen mellem snapshot og aktiv disk.
+- Verifikationsbevis — Native gendannelse på buildbærbaren læste den bekræftede generation gennem en skrivebeskyttet Unix-socket. Gendannelsen bevarede ejerskabet og snapshottet på en kildedisk med et UID uden for sandkassen. Den nye disk indeholdt generationens ext4-data. En eksisterende destination og et ukendt opgave-id blev afvist.
+- Verifikationsbevis — En disponibel, installeret dev.113-vært med den nye compute-binær gendannede den valgte generation fra systemd-VM’ens egen disk. Prøven læste det tidligere ext4-indhold på den gendannede disk og importerede disken som en selvstændig VM med nyt UUID og en kapacitet på 1 GiB.
 
 **Acceptkriterier**
 

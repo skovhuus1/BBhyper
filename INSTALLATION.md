@@ -432,6 +432,18 @@ Kommandoen skriver snapshotnavnet, når værten har bekræftet både snapshot og
 
 Snapshottet er internt i systemdisken og dækker gæstens filsystemer på disken. Backup- og eksportjobs for en stoppet VM kopierer den aktive diskvisning. De interne snapshots forbliver på kilden, og diskudvidelse kræver en disk uden interne snapshots. Planlægning, retention og gendannelse via panelet er under udvikling.
 
+### Gendan et disksnapshot
+
+Luk den oprindelige VM ned, og brug værtskommandoen med VM’ens UUID og det gemte opgave-id. Vælg en ny, absolut sti til den gendannede QCOW2-disk.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-restore "$vm_id" "$operation_id" /sti/gendannet.qcow2
+```
+
+BBHyper læser snapshotgenerationen skrivebeskyttet, sammenligner indholdet med den nye disk og publicerer derefter filen. Du kan importere disken med `import-vm` og vælge gæstens controller og firmware. Brug samme opgave-id ved senere gendannelse af den samme generation.
+
+Når VM-disken ejes af en isoleret systembruger, bruger gendannelsen en midlertidig kopi på destinationens filsystem. På et filsystem uden reflink kan kopien kræve op til den allokerede plads på kildedisken ud over pladsen til den gendannede disk.
+
 Ved gentagelse af samme anmodning returnerer BBHyper den eksisterende opgave. Værtsagenten gemmer en kvittering på disk, før den ændrer en VM. Hvis en afbrydelse skjuler udfaldet, kontrollerer agenten tilstanden ved næste forsøg. En hård genstart, som QMP ikke har bekræftet, bliver markeret til manuel kontrol i **Opgaver**.
 
 Vælg **Redigér VM** på en stoppet VM for at ændre navn, antal vCPU’er, RAM eller portgruppe. Ændringerne gælder ved næste opstart. Formen bruger revisionen fra den åbnede konfiguration. Agenten afviser ændringen, hvis VM’en er startet, en anden konfiguration er blevet gemt, eller portgruppen er blevet erstattet. Jobbet viser den nye revision ved fuldførelse.

@@ -148,7 +148,7 @@ func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket, disk, vm, 
 	if err != nil {
 		return err
 	}
-	receipt := "snapshot-" + operation + ".json"
+	receipt := filesystemSnapshotReceipt(operation)
 	var saved string
 	found, err := namedGuestFilesystemSnapshot(ctx, socket, disk, vm, name, identity, false)
 	if err != nil {

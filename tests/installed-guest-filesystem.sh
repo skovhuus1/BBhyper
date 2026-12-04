@@ -130,3 +130,19 @@ qemu-img convert -f qcow2 -O raw "$disk" "$work/active.raw"
 test "$(debugfs -R 'cat /proof' "$work/snapshot.raw" 2>/dev/null)" = 'before snapshot'
 test "$(debugfs -R 'cat /proof' "$work/active.raw" 2>/dev/null)" = 'after snapshot'
 echo BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK
+"$compute" guest-filesystem-restore "$vm" "$operation" "$work/restored.qcow2" > "$work/restore.json"
+qemu-img convert -f qcow2 -O raw "$work/restored.qcow2" "$work/restored.raw"
+test "$(debugfs -R 'cat /proof' "$work/restored.raw" 2>/dev/null)" = 'before snapshot'
+"$compute" import-vm --name 'Restored filesystem fixture' --format qcow2 --disk-bus virtio \
+    --vcpus 1 --ram 384 --source "$work/restored.qcow2" > "$work/restored-vm.json"
+python3 - "$work/restored-vm.json" "$vm" <<'PYTHON'
+import json
+import sys
+import uuid
+
+with open(sys.argv[1]) as source:
+    restored = json.load(source)
+assert uuid.UUID(restored["id"]) != uuid.UUID(sys.argv[2])
+assert restored["importedDisk"]["virtualBytes"] == 1024**3
+PYTHON
+echo BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK

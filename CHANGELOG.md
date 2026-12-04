@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- En bekræftet snapshotgeneration kan gendannes til en ny, selvstændig QCOW2-disk til VM-import.
 - Værtskonsollen kan tage et filsystemkonsistent snapshot af en kørende gæsts lokale QCOW2-systemdisk. Systemd starter optøningen igen, hvis snapshotprocessen stopper.
 - **Luk gæsten ned** bruger QEMU Guest Agent, når den kan udføre handlingen. BBHyper bekræfter opgaven, når VM’en er stoppet.
 - Efter HA-overtagelse af en VM med QEMU Guest Agent kontrollerer destinationen gæstens svar og gemmer resultatet i quorum. Et udløbet eller afbrudt gæstetjek giver en advarsel i alarmerne.

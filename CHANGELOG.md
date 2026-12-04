@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- BBHyper kontrollerer ZFS-diskens identitet igen og gentager sletningen i kort tid, hvis en bloklæser holder disken åben.
+
 ## 0.1.0-dev.118
 
 - Værtskonsollen kan forhåndsvise en lokal opbevaringspolitik, beskytte individuelle gendannelsespunkter, gennemføre godkendt oprydning og frigøre blokke, som ingen aktive punkter refererer til.

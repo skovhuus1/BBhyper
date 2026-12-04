@@ -67,6 +67,7 @@ type Service struct {
 	copyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
 	createBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
 	filesystemSnapshot func(context.Context, string, string, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
+	snapshotRestore    func(context.Context, string, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
 	verifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	copyPeerISO        PeerISOCopy
 	deleteISO          DeleteISOOperation
@@ -108,6 +109,7 @@ type NativeWorkerOperations struct {
 	CopyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
 	CreateBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
 	FilesystemSnapshot func(context.Context, string, string, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
+	SnapshotRestore    func(context.Context, string, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
 	VerifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	ImportVM           func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM           func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
@@ -151,6 +153,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.copyBackup = native[0].CopyBackup
 		s.createBackup = native[0].CreateBackup
 		s.filesystemSnapshot = native[0].FilesystemSnapshot
+		s.snapshotRestore = native[0].SnapshotRestore
 		s.verifyBackup = native[0].VerifyBackup
 		s.importVM = native[0].ImportVM
 		s.exportVM = native[0].ExportVM

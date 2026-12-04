@@ -84,10 +84,11 @@ func (s *Service) submitPreparedVMChange(ctx context.Context, actor auth.User, h
 
 func enqueueVMChange(ctx context.Context, tx pgx.Tx, actor auth.User, host, id, vm, kind string, input any) (Job, error) {
 	var installing bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE host_id=$1
-		AND status IN ('queued','running','retrying') AND (
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE host_id=$1 AND (
+		(kind='vm.filesystem.restore' AND id=$2::uuid AND status IN ('queued','running','retrying','recovery_required')) OR
+		(status IN ('queued','running','retrying') AND (
 			(kind IN ('vm.create','vm.create-with-media','backup.restore') AND id=$2::uuid) OR
-			(kind='vm.finish-installation' AND request->>'vmId'=$2::text)))`, host, vm).Scan(&installing)
+			(kind='vm.finish-installation' AND request->>'vmId'=$2::text)))))`, host, vm).Scan(&installing)
 	if err != nil {
 		return Job{}, err
 	}

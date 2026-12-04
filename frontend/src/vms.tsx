@@ -683,6 +683,7 @@ const states: Record<string, [string, string]> = {
   backup_verify_on_host: ["Kontrolleres på værten", "Verifying on host"],
   backup_create_on_host: ["Sikkerhedskopieres på værten", "Creating backup on host"],
   filesystem_snapshot_on_host: ["Værten tager snapshot", "Creating snapshot on host"],
+  filesystem_restore_on_host: ["Værten gendanner VM fra snapshot", "Restoring VM from snapshot"],
   backup_restore_on_host: ["Gendannes på værten", "Restoring on host"],
   backup_check_on_host: ["Testes på værten", "Checking on host"],
   backup_copy_on_host: ["Kopieres på værten", "Copying on host"],
@@ -696,6 +697,7 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
+  if (job.kind === "vm.filesystem.restore" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "host.restart" && job.phase && ["queued", "running", "retrying"].includes(job.status)) return job.phase;
   if (job.kind === "vm.storage.move") {
     if (job.status === "recovery_required") return "vm_storage_move_paused";
@@ -731,6 +733,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "backup.verify") return t("Kontrollér backupintegritet", "Verify backup integrity");
   if (job.kind === "backup.create") return t("Opret VM-backup", "Create VM backup");
   if (job.kind === "vm.filesystem.snapshot") return t("Tag VM-snapshot", "Take VM snapshot");
+  if (job.kind === "vm.filesystem.restore") return t("Gendan VM fra snapshot", "Restore VM from snapshot");
   if (job.kind === "backup.restore") return t("Gendan VM", "Restore VM");
   if (job.kind === "backup.check") return t("Gendannelsestest", "Recovery check");
   if (job.kind === "backup.copy") return t("Backupkopi", "Backup copy");
@@ -791,6 +794,7 @@ type JobDetailsProps = {
   canUsePrivilegedContainers: boolean;
   canManageQuorum: boolean;
   canManageSnapshots: boolean;
+  canRestoreSnapshots: boolean;
   csrf?: string;
   onImportExport?: (hostID: string, exportID: string) => void;
 };
@@ -884,7 +888,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, csrf, onImportExport, onSelect }: JobDetailsProps & {
+function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, onImportExport, onSelect }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
@@ -939,6 +943,7 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
         detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
         detail?.kind === "vm.filesystem.snapshot" ? "/jobs/" + id + "/filesystem-snapshot/resume" :
+        detail?.kind === "vm.filesystem.restore" ? "/jobs/" + id + "/filesystem-snapshot-restore/resume" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", membership ? { confirmed: true } : undefined, csrf);
       if (membership) setQuorumApproval("");
@@ -1279,6 +1284,17 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
           {canManageSnapshots && detail.status === "recovery_required" && <button className="secondary" type="button"
             disabled={!csrf || resuming} onClick={resume}>{t("Genoptag snapshotkørsel", "Resume snapshot run")}</button>}
+        </>}
+        {detail.kind === "vm.filesystem.restore" && <>
+          <dl className="properties">
+            <dt>{t("Kilde-VM", "Source VM")}</dt><dd className="mono">{detail.request.sourceVmId}</dd>
+            <dt>{t("Snapshotgeneration", "Snapshot generation")}</dt><dd className="mono">{detail.request.generationId}</dd>
+            <dt>{t("Ny VM", "New VM")}</dt><dd>{detail.request.name} · <code>{detail.request.vmId}</code></dd>
+            <dt>{t("Destinationsnetværk", "Destination network")}</dt><dd>{t("Frakoblet", "Disconnected")}</dd>
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
+          {canRestoreSnapshots && detail.status === "recovery_required" && <button className="secondary" type="button"
+            disabled={!csrf || resuming} onClick={resume}>{t("Genoptag gendannelse", "Resume restore")}</button>}
         </>}
         {detail.kind === "backup.restore" && <dl className="properties">
           <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>

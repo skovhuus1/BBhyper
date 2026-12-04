@@ -44,13 +44,15 @@ func (s *Service) SubmitFinishInstallation(ctx context.Context, actor auth.User,
 		if err != nil || !created {
 			return err
 		}
-		var deleting bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE host_id=$1 AND kind='vm.delete'
-			AND request->>'vmId'=$2 AND status IN ('queued','running','retrying','recovery_required'))`, hostID, vmID).Scan(&deleting)
+		var busy bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE host_id=$1
+			AND status IN ('queued','running','retrying','recovery_required') AND (
+				(kind='vm.delete' AND request->>'vmId'=$2) OR
+				(kind='vm.filesystem.restore' AND (request->>'sourceVmId'=$2 OR request->>'vmId'=$2))))`, hostID, vmID).Scan(&busy)
 		if err != nil {
 			return err
 		}
-		if deleting {
+		if busy {
 			return ErrPowerBusy
 		}
 		return nil

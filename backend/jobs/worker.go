@@ -136,7 +136,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != storageMoveOnHost &&
 			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost &&
 			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != hostRestartWaiting &&
-			job.Phase != filesystemSnapshotOnHost {
+			job.Phase != filesystemSnapshotOnHost && job.Phase != filesystemRestoreOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -195,12 +195,16 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			reason = container.JobUnknown
 		} else if (job.Kind == CheckBackup && reason == "backup_check_unknown") || (job.Kind == CopyBackup && reason == "backup_copy_unknown") ||
 			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
+			(job.Kind == FilesystemSnapshotRestore && reason == filesystemRestoreUnconfirmed) ||
 			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") {
 			status = "recovery_required"
 		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
 		} else if retry {
 			status = "recovery_required"
+			if job.Kind == FilesystemSnapshotRestore {
+				reason = filesystemRestoreUnconfirmed
+			}
 		}
 	}
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
@@ -287,6 +291,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == FilesystemSnapshot {
 		return s.runFilesystemSnapshot(ctx, job)
+	}
+	if job.Kind == FilesystemSnapshotRestore {
+		return s.runFilesystemSnapshotRestore(ctx, job, lease)
 	}
 	if job.Kind == RestoreBackup {
 		return s.runBackupRestore(ctx, job)
@@ -447,6 +454,9 @@ func unknownResult(kind string) string {
 	if kind == FilesystemSnapshot {
 		return filesystemSnapshotUnconfirmed
 	}
+	if kind == FilesystemSnapshotRestore {
+		return filesystemRestoreUnconfirmed
+	}
 	if kind == RestoreBackup {
 		return "backup_restore_unknown"
 	}
@@ -564,6 +574,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == FilesystemSnapshot && compute.FilesystemSnapshotFailure(input.Code) {
 			return input.Code, false
 		}
+		if kind == FilesystemSnapshotRestore && compute.FilesystemSnapshotRestoreFailure(input.Code) {
+			return input.Code, false
+		}
 		if kind == RestoreBackup && backup.RestoreFailure(input.Code) {
 			return input.Code, false
 		}
@@ -591,6 +604,8 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_backup_creation", "backup_create_unavailable", "backup_create_timeout":
 			return input.Code, false
 		case "invalid_snapshot_rotation", "snapshot_authorization_revoked", filesystemSnapshotUnconfirmed:
+			return input.Code, false
+		case "invalid_snapshot_restore", filesystemRestorePermission, filesystemRestoreUnconfirmed:
 			return input.Code, false
 		case "invalid_backup_restore", "backup_restore_unavailable", "backup_restore_timeout":
 			return input.Code, false

@@ -66,7 +66,7 @@ func TestFilesystemSnapshotPlans(t *testing.T) {
 		VALUES ($1,'Test') RETURNING id)
 		INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact)
 		SELECT $1,id,gen_random_uuid(),'Test','https://fixture.invalid','fixture','0.1.0','6.12',
-			'{"vmFilesystemSnapshots":true,"vmPower":true}','reachable',now(),now() FROM location RETURNING id::text`,
+			'{"vmFilesystemSnapshots":true,"vmFilesystemSnapshotRestore":true,"vmPower":true}','reachable',now(),now() FROM location RETURNING id::text`,
 		adminUser.OrganizationID).Scan(&host))
 	vm, revision := compute.NewID(), strings.Repeat("a", 64)
 	observe := func(state string) {
@@ -212,6 +212,67 @@ func TestFilesystemSnapshotPlans(t *testing.T) {
 	if done := load(); done.LastJobID != first.LastJobID || done.LastRunStatus != "completed" || done.LastSnapshotAt == nil || calls != 4 {
 		t.Fatalf("resumed operation did not confirm the same job: %+v, %d calls", done, calls)
 	}
+	observe("stopped")
+	restoreInput := FilesystemSnapshotRestoreInput{ID: compute.NewID(), SourceRevision: revision, Name: "Restored VM"}
+	failedAuthorization, err := service.SubmitFilesystemSnapshotRestore(ctx, adminUser, host, first.LastJobID, restoreInput)
+	must(err)
+	restoreCalls := 0
+	answerRestore := false
+	service.snapshotRestore = func(_ context.Context, org, node string, request compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error) {
+		restoreCalls++
+		if org != adminUser.OrganizationID || node != host || request.SourceVMID != vm || request.GenerationID != first.LastJobID ||
+			request.VMID != restoreInput.ID || request.SourceRevision != revision || request.Name != restoreInput.Name {
+			t.Fatalf("incorrect restore dispatch: %+v", request)
+		}
+		if !answerRestore {
+			return compute.FilesystemSnapshotRestoreStatus{}, context.DeadlineExceeded
+		}
+		return compute.FilesystemSnapshotRestoreStatus{State: "completed", Receipt: &compute.FilesystemSnapshotRestoreReceipt{
+			FilesystemSnapshotRestoreRequest: request, VirtualBytes: 1 << 30,
+		}}, nil
+	}
+	workRestore := func(id string) Detail {
+		t.Helper()
+		job, lease, err := service.claim(ctx, FilesystemSnapshotRestore)
+		must(err)
+		if job.ID != id {
+			t.Fatalf("worked on restore %s, expected %s", job.ID, id)
+		}
+		must(service.execute(ctx, job, lease))
+		detail, err := service.Get(ctx, adminUser.OrganizationID, id)
+		must(err)
+		return detail
+	}
+	_, err = db.Exec(ctx, "UPDATE users SET disabled_at=now() WHERE id=$1", adminUser.ID)
+	must(err)
+	if job := workRestore(failedAuthorization.ID); job.Status != "failed" || job.ErrorCode != filesystemRestorePermission || restoreCalls != 0 {
+		t.Fatalf("restore was dispatched after authorization expired: %+v", job)
+	}
+	_, err = db.Exec(ctx, "UPDATE users SET disabled_at=NULL WHERE id=$1", adminUser.ID)
+	must(err)
+	restoreInput.ID = compute.NewID()
+	restore, err := service.SubmitFilesystemSnapshotRestore(ctx, adminUser, host, first.LastJobID, restoreInput)
+	must(err)
+	if job := workRestore(restore.ID); job.Status != "retrying" || job.Phase != filesystemRestoreOnHost {
+		t.Fatalf("interrupted response lost authorized handoff: %+v", job)
+	}
+	_, err = db.Exec(ctx, "UPDATE jobs SET attempts=$2,available_at=now() WHERE id=$1", restore.ID, maxAttempts-1)
+	must(err)
+	if job := workRestore(restore.ID); job.Status != "recovery_required" || job.ErrorCode != filesystemRestoreUnconfirmed {
+		t.Fatalf("unconfirmed restore was lost: %+v", job)
+	}
+	if _, err := service.SubmitPower(ctx, adminUser, host, compute.NewID(), PowerRequest{VMID: vm, Action: compute.PowerStart}, false); !errors.Is(err, ErrPowerBusy) {
+		t.Fatalf("an unconfirmed restore allowed a new source operation: %v", err)
+	}
+	if err := service.ResumeFilesystemSnapshotRestore(ctx, reader, restore.ID); !errors.Is(err, ErrFilesystemSnapshotPermission) {
+		t.Fatalf("read-only role could resume a restore: %v", err)
+	}
+	must(service.ResumeFilesystemSnapshotRestore(ctx, adminUser, restore.ID))
+	answerRestore = true
+	if job := workRestore(restore.ID); job.Status != "completed" || restoreCalls != 3 {
+		t.Fatalf("restore could not resume the same generation and destination: %+v", job)
+	}
+	observe("running")
 
 	pausedInput := input
 	pausedInput.Enabled = false

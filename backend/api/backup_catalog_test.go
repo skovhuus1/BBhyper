@@ -88,6 +88,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var verifyCalls atomic.Int32
 	var createCalls atomic.Int32
 	var snapshotCalls atomic.Int32
+	var snapshotRestoreCalls atomic.Int32
+	var snapshotSourceStopped atomic.Bool
+	var latestSnapshotGeneration atomic.Pointer[string]
 	var restoreCalls atomic.Int32
 	var checkCalls atomic.Int32
 	var copyCalls atomic.Int32
@@ -111,14 +114,18 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	controller, err := agent.ServerTLS(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: rawCertificate}))
 	must(err)
 	agentHandler, err := agent.Handler(token, agentID, func(context.Context) (agent.Snapshot, error) {
+		snapshotSourceStatus := "running"
+		if snapshotSourceStopped.Load() {
+			snapshotSourceStatus = "stopped"
+		}
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true,
+				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
 				{Kind: "vm", ExternalID: vmID, Name: "Stopped backup source", Node: "backup-fixture", Status: "stopped", ConfigurationRevision: vmRevision},
-				{Kind: "vm", ExternalID: runningVMID, Name: "Running VM", Node: "backup-fixture", Status: "running", ConfigurationRevision: vmRevision, GuestAgentEnabled: true},
+				{Kind: "vm", ExternalID: runningVMID, Name: "Running VM", Node: "backup-fixture", Status: snapshotSourceStatus, ConfigurationRevision: vmRevision, GuestAgentEnabled: true},
 			}}
 		if restored := restoredVM.Load(); restored != nil {
 			result.Resources = append(result.Resources, *restored)
@@ -133,9 +140,27 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			if snapshotCalls.Add(1) == 1 {
 				return compute.FilesystemSnapshotStatus{State: "pending"}, nil
 			}
+			latestSnapshotGeneration.Store(&id)
 			return compute.FilesystemSnapshotStatus{State: "completed", Receipt: &compute.FilesystemSnapshotReceipt{
 				FilesystemSnapshotRequest: input, OperationID: id, Snapshot: "bbh-" + id,
 			}}, nil
+		},
+		SnapshotRestore: func(_ context.Context, id string, input compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error) {
+			generation := latestSnapshotGeneration.Load()
+			if generation == nil || id != input.VMID || input.SourceVMID != runningVMID || input.GenerationID != *generation ||
+				input.SourceRevision != vmRevision || input.Name != "Snapshot restore fixture" || !snapshotSourceStopped.Load() {
+				t.Errorf("unexpected snapshot restore: %+v", input)
+			}
+			switch snapshotRestoreCalls.Add(1) {
+			case 1:
+				return compute.FilesystemSnapshotRestoreStatus{}, errors.New("test agent response interrupted")
+			case 2:
+				return compute.FilesystemSnapshotRestoreStatus{State: "pending"}, nil
+			default:
+				return compute.FilesystemSnapshotRestoreStatus{State: "completed", Receipt: &compute.FilesystemSnapshotRestoreReceipt{
+					FilesystemSnapshotRestoreRequest: input, VirtualBytes: 1 << 30,
+				}}, nil
+			}
 		},
 		CheckBackup: func(_ context.Context, id string, input backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error) {
 			repository := repositoryID
@@ -250,6 +275,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		CheckBackup:        inventoryService.CheckBackup,
 		CopyBackup:         inventoryService.CopyBackup,
 		FilesystemSnapshot: inventoryService.FilesystemSnapshot,
+		SnapshotRestore:    inventoryService.RestoreFilesystemSnapshot,
 	})
 	s := &Server{auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
 	handler := s.Handler()
@@ -424,7 +450,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup, jobs.FilesystemSnapshot)
+		jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore)
 	}()
 	defer func() { stop(); <-done }()
 	deadline := time.Now().Add(15 * time.Second)
@@ -590,6 +616,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}()
 		defer func() { stopScheduler(); <-schedulerDone }()
 		deadline := time.Now().Add(20 * time.Second)
+		var generation string
 		for {
 			var plans []jobs.FilesystemSnapshotPlan
 			must(json.Unmarshal(read(snapshotURL, backupSession, http.StatusOK), &plans))
@@ -598,6 +625,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				if completed.ID != saved.ID || completed.VMName != "Running VM" || completed.LastJobID == "" || completed.LastSnapshotAt == nil || snapshotCalls.Load() != 2 {
 					t.Fatalf("snapshot plan failed to report the host receipt: %+v, %d calls", completed, snapshotCalls.Load())
 				}
+				generation = completed.LastJobID
 				break
 			}
 			if time.Now().After(deadline) {
@@ -605,6 +633,57 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
+
+		restoreURL := "/api/v1/hosts/" + host + "/snapshot-generations/" + generation + "/restores"
+		restoreInput := jobs.FilesystemSnapshotRestoreInput{ID: compute.NewID(), SourceRevision: vmRevision, Name: "Snapshot restore fixture"}
+		read(restoreURL, otherSession, http.StatusNotFound)
+		mutate(http.MethodPost, restoreURL, otherSession, restoreInput, true, http.StatusNotFound)
+		mutate(http.MethodPost, restoreURL, readOnlySession, restoreInput, true, http.StatusForbidden)
+		mutate(http.MethodPost, restoreURL, backupSession, restoreInput, false, http.StatusForbidden)
+		if result := mutate(http.MethodPost, restoreURL, backupSession, restoreInput, true, http.StatusConflict); !bytes.Contains(result, []byte("snapshot_restore_source_running")) {
+			t.Fatalf("running source was not rejected: %s", result)
+		}
+		pausedSettings := saved.FilesystemSnapshotPlanInput
+		pausedSettings.Enabled = false
+		mutate(http.MethodPut, targetURL, backupSession, pausedSettings, true, http.StatusOK)
+		changeSource := func(stopped bool) {
+			t.Helper()
+			snapshotSourceStopped.Store(stopped)
+			must(inventoryService.Refresh(ctx, owner, host))
+		}
+		changeSource(true)
+		stale := restoreInput
+		stale.SourceRevision = strings.Repeat("f", 64)
+		if result := mutate(http.MethodPost, restoreURL, backupSession, stale, true, http.StatusConflict); !bytes.Contains(result, []byte("snapshot_restore_source_changed")) {
+			t.Fatalf("a stale revision was not rejected: %s", result)
+		}
+		var restoreJob jobs.Job
+		must(json.Unmarshal(mutate(http.MethodPost, restoreURL, backupSession, restoreInput, true, http.StatusAccepted), &restoreJob))
+		if restoreJob.ID != restoreInput.ID || restoreJob.Kind != jobs.FilesystemSnapshotRestore {
+			t.Fatalf("restore queued the incorrect job: %+v", restoreJob)
+		}
+		mutate(http.MethodPost, restoreURL, backupSession, restoreInput, true, http.StatusAccepted)
+		changed := restoreInput
+		changed.Name += " changed"
+		mutate(http.MethodPost, restoreURL, backupSession, changed, true, http.StatusConflict)
+		deadline = time.Now().Add(20 * time.Second)
+		for {
+			var history []jobs.Job
+			must(json.Unmarshal(read(restoreURL, backupSession, http.StatusOK), &history))
+			if len(history) == 1 && history[0].Status == "completed" {
+				var receipt compute.FilesystemSnapshotRestoreReceipt
+				must(json.Unmarshal(history[0].Result, &receipt))
+				if receipt.VMID != restoreJob.ID || receipt.GenerationID != generation || receipt.SourceVMID != runningVMID || snapshotRestoreCalls.Load() != 3 {
+					t.Fatalf("restore did not reconcile the bound receipt: %+v, %d calls", receipt, snapshotRestoreCalls.Load())
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("snapshot restore did not complete over mTLS: %+v", history)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		changeSource(false)
 	}
 
 	plansURL := "/api/v1/hosts/" + host + "/backup-plans"

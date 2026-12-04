@@ -2,12 +2,21 @@
 
 ## Under udvikling
 
+- En stoppet VM kan få en bestemt CPU-topologi, når antallet af sokler, kerner og tråde matcher de konfigurerede vCPU’er. Den gemte topologi vises under VM-grænser.
+
+## 0.1.0-dev.121
+
 - VM’ens netværksfane viser netkortets MAC-adresse, portgruppe, VLAN, værts-MTU, forbindelsesstatus og de IPv4- og IPv6-adresser, som gæsteagenten rapporterer for det samme netkort.
 - VM-indstillinger samler opstartsorden, firmware, ressourcegrænser og oplysninger om gæste-OS. På understøttede værter kan operatøren vælge rækkefølgen for systemdisk, ISO og PXE på en stoppet VM.
 - En værtsgenstart, der er blokeret af en planlagt opdatering, viser en genvej til den berørte vært under Opdateringer. Genstart og installation skal stadig bekræftes dér.
 - En VM kan beskyttes mod sletning, nedlukning, tvungent stop og hård genstart. En bruger med adgang til VM-konfigurationen kan ændre beskyttelsen, mens VM’en kører.
 - En stoppet VM kan få en udgående netværksgrænse i kB/s. Netværksfanen viser den gemte grænse, og Open vSwitch anvender den, når netkortet tilsluttes ved opstart.
-- En stoppet VM kan få en bestemt CPU-topologi, når antallet af sokler, kerner og tråde matcher de konfigurerede vCPU’er. Den gemte topologi vises under VM-grænser.
+
+### Kompatibilitet
+
+- IP-adresser, operativsystem og kernelversion kommer fra en aktiv QEMU Guest Agent i gæsten. Ældre agenter kan vise gæstens samlede adresseliste.
+- Opstartsorden og driftsbeskyttelse kræver en opdateret værtsagent. PXE kræver en tilsluttet portgruppe og en bootserver. BIOS-opstart fra systemdisk, ISO og PXE er afprøvet.
+- Netværksgrænsen kræver Open vSwitch på værten og tilladelse til at administrere gæstenetværk. Værdien 0 fjerner den udgående begrænsning ved næste VM-start.
 
 ## 0.1.0-dev.120
 

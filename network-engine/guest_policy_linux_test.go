@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestNativeGuestPolicyTransaction(t *testing.T) {
@@ -31,8 +33,14 @@ func TestNativeGuestPolicyTransaction(t *testing.T) {
 		},
 	}
 	if err := applyGuestPolicy(ctx, id, tap, policy); err != nil {
-		live, _ := run(ctx, nftCommand, "-j", "list", "ruleset")
+		live, _ := run(ctx, nftCommand, "-j", "list", "table", "netdev", guestPolicyTable(id))
 		t.Fatalf("%v\nscript:\n%s\ninstalled:\n%s", err, guestPolicyScript(id, tap, policy), live)
+	}
+	if err := verifyNetdevChainDevice(ctx, guestPolicyTable(id), "guest_out", tap, unix.NF_NETDEV_INGRESS); err != nil {
+		t.Fatalf("read the netdev hook binding from the kernel: %v", err)
+	}
+	if err := verifyNetdevChainDevice(ctx, guestPolicyTable(id), "guest_out", "bbh-peer", unix.NF_NETDEV_INGRESS); err == nil {
+		t.Fatal("kernel verification accepted the wrong device")
 	}
 	invalid := policy
 	invalid.Rules[0].Port, invalid.Rules[0].Protocol = 80, "invalid"

@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const nftCommand = "/usr/sbin/nft"
@@ -183,9 +185,14 @@ func verifyGuestPolicy(ctx context.Context, id string, policy GuestPolicy) error
 		}
 		if chain := object.Chain; chain != nil {
 			observedHooks = append(observedHooks, chain.Name+"/"+chain.Hook+"/"+chain.Device)
-			if chain.Device == TapName(id) {
-				outbound = outbound || chain.Name == "guest_out" && chain.Hook == "ingress"
-				inbound = inbound || chain.Name == "guest_in" && chain.Hook == "egress"
+			wanted := TapName(id)
+			switch {
+			case chain.Name == "guest_out" && chain.Hook == "ingress":
+				outbound = chain.Device == wanted || chain.Device == "" &&
+					verifyNetdevChainDevice(probe, expected, chain.Name, wanted, unix.NF_NETDEV_INGRESS) == nil
+			case chain.Name == "guest_in" && chain.Hook == "egress":
+				inbound = chain.Device == wanted || chain.Device == "" &&
+					verifyNetdevChainDevice(probe, expected, chain.Name, wanted, unix.NF_NETDEV_EGRESS) == nil
 			}
 		}
 	}

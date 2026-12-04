@@ -234,6 +234,12 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .section-heading { display: flex; align-items: center; gap: .5rem; min-height: 2.85rem; padding: .57rem .8rem; border-bottom: 1px solid var(--line); }
 .section-heading .counter { font-variant-numeric: tabular-nums; font-size: .72rem; font-weight: 680; padding: .06rem .38rem; border-radius: .24rem; color: var(--muted); background: var(--neutral-bg); }
 .trailing { margin-left: auto; }
+.backup-plan-targets { flex: 1 0 100%; min-width: 0; display: grid; gap: .45rem; }
+.backup-plan-target { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem .7rem; }
+.backup-plan-target label { display: grid; gap: .27rem; min-width: 0; }
+.backup-plan-target-actions { display: flex; gap: .27rem; flex-wrap: wrap; }
+.backup-plan-copy-results { display: grid; gap: .35rem; padding: 0; margin: .45rem 0 0; list-style: none; }
+.backup-plan-copy-results li { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .5rem; }
 .filters { min-height: 2.9rem; display: flex; align-items: center; flex-wrap: wrap; gap: .27rem; padding: .48rem .7rem; }
 .filter { padding: .24rem .47rem; border: 1px solid transparent; border-radius: .27rem; color: var(--muted); font-size: .75rem; white-space: nowrap; }
 .filter:hover { background: var(--soft); }

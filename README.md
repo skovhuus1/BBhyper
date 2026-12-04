@@ -166,7 +166,7 @@ En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontro
 
 **Kontrollér backup** kan også kontrollere et eksternt gendannelsespunkt direkte på et registreret SFTP-, NFS- eller SMB-mål. Værten læser og dekrypterer arkivet og kontrollerer manifest, filer og diskblokke. [Kontrollér et eksternt gendannelsespunkt](INSTALLATION.md#kontrollér-integriteten-af-en-ekstern-backup)
 
-En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk. Planen verificerer punktet, kan kopiere det til et andet lokalt backupmål og kan derefter køre en isoleret gendannelsestest fra kopien. [Konfigurér en backupplan](INSTALLATION.md#planlæg-lokal-vm-backup)
+En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk. Planen verificerer punktet, kopierer det til de valgte lokale eller eksterne backupmål i rækkefølge og kan derefter køre en isoleret gendannelsestest fra det valgte mål. [Konfigurér en backupplan](INSTALLATION.md#planlæg-lokal-vm-backup)
 
 På værten kan du forhåndsvise en opbevaringspolitik pr. VM eller for et helt lokalt backupmål. Oprydning kræver en godkendt forhåndsvisning, kan genoptages efter en afbrydelse og respekterer beskyttede punkter. Blokoprydning kontrollerer referencerne fra de tilbageværende gendannelsespunkter. [Bevar og ryd op i gendannelsespunkter](INSTALLATION.md#bevar-og-ryd-op-i-lokale-gendannelsespunkter)
 

@@ -1341,8 +1341,8 @@ Lokal dataoverførsel under central styring.
 
 Afhængigheder mellem backup, verificering og kopiering.
 
-- Implementering — In development
-- Test — Planer kan køre backup, verifikation, kopiering til et lokalt mål eller krypteret kopiering til SFTP, NFS eller SMB og efterfølgende isoleret gendannelsestest fra kopien.
+- Implementering — Implemented
+- Test — Planlagte backupsekvenser gennemfører backup, verifikation, ordnet kopiering til flere registrerede lokale mål, SFTP, NFS eller SMB og isoleret gendannelsestest fra valgt mål. Afbrydelse ved fejl, fastholdelse af mål efter redigering og genoptagelse med to planlæggere er verificeret med PostgreSQL og mTLS.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Persistent jobmotor med afhængigheder og idempotency
 - Rolle — Backup Administrator
@@ -1351,6 +1351,7 @@ Afhængigheder mellem backup, verificering og kopiering.
 - Verifikationsbevis — Chrome-prøven oprettede og pauserede en plan med testdata og viste den fejlede verifikation.
 - Verifikationsbevis — To native prøver på Debian 13 afprøvede backupkopi med uændret manifest og checksums, disk- og firmwarefiler, afbrud, beskadiget kilde, konflikt på destinationen og genbrug efter mistet kvittering.
 - Verifikationsbevis — Managementprøven over mTLS afprøvede, at fejl i verifikation stopper kopiering, fejl i kopiering stopper gendannelsestest, og at et gennemført job sender destinationens id og manifestets SHA-256 til gendannelsestesten. Den er kørt med SFTP-, NFS- og SMB-testdestinationer. Chrome afprøvede alle tre som planlagte kopimål og viste trinnene i den manuelle rapport med testdata.
+- Verifikationsbevis — Managementprøven med PostgreSQL og mTLS afprøvede tre ordnede kopimål og en gendannelsestest fra det valgte mål. En fejl på det andet mål bevarede den første kopis kvittering og afsluttede de efterfølgende trin. Chromium viste udfaldet pr. mål og gemte en ændret rækkefølge og et valgt testmål mod et simuleret API. Planlæggeren blev stoppet midt i anden kopi, og planen blev redigeret. To samtidige planlæggere genoptog det samme opgave-id og fuldførte kørslen med dens oprindelige rækkefølge og testmål.
 
 **Acceptkriterier**
 

@@ -52,6 +52,8 @@ Versionsbundne udviklingsbuilds bygger også updateren fra den fastlåste `0.1.0
 
 Brug en ren checkout af udgivelsescommittet på en Linux-buildvært. Skriv versionsposten i changelog før buildet, og vælg samme SemVer-version i binarier, ISO, manifest og tag. Kør kodetest og installationsprøverne fra `.github/workflows/native-iso.yml` lokalt. Workflowet viser kommandoerne til at bygge de versionsbundne filer, kontrollere BIOS- og UEFI-bootposterne og afprøve installationen uden netværk. Gem testloggen for den præcise commit og det SHA-256-verificerede ISO.
 
+En ny commit på en pull request erstatter dens tidligere native ISO-kørsel. Push til de faste grene og en versionsbundet release får hver sin kørsel med den fulde ISO-prøve. [ISO-build og installationsprøver](.github/workflows/native-iso.yml)
+
 Kør `packaging/sign-release.sh` på de testede filer med den eksisterende nøgle til udviklingskanalen. Bevar den private nøgle i den lokale signeringsopsætning, og brug den offentlige nøgle som tillidsanker på værterne. Forbered release-noterne fra changelog med testmiljø, testresultater og kendte begrænsninger.
 
 Push tagget til GitHub, når det matcher det verificerede manifest. Kør `packaging/publish-github-release.py` med repository, filmappe, tag, commit, kanal, noter, verifikationsværktøj og den betroede offentlige nøgle. Værktøjet uploader og verificerer filerne i en kladde, publicerer release og håndhæver grænsen på tre publicerede releases. Fremfør derefter `main` med fast-forward til udgivelsescommittet, når build og installationsprøve er bestået.

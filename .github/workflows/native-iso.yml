@@ -23,6 +23,9 @@ jobs:
   native-iso:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
+    concurrency:
+      group: bbh-native-iso-${{ github.event_name == 'pull_request' && inputs.version == '' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && inputs.version == '' }}
     env:
       BBHYPER_VERSION: ${{ inputs.version || format('0.1.0-dev.{0}', github.run_number) }}
       BBHYPER_RELEASE_CHANNEL: ${{ inputs.channel || 'development' }}

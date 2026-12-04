@@ -21,6 +21,12 @@ const (
 
 var errHAAdmissionChanged = errors.New("HA admission snapshot changed while evaluating the workload")
 
+func haAdmissionKey(clusterID string) string { return haAdmissionPrefix + clusterID }
+
+func haTakeoverAdmissionKey(clusterID string) string {
+	return haProtectionPrefix + clusterID + "/~admission"
+}
+
 type HAAdmission struct {
 	ClusterID   string           `json:"clusterId"`
 	Generation  uint64           `json:"generation"`
@@ -74,7 +80,7 @@ type haAdmissionSnapshot struct {
 }
 
 func (s *OwnershipStore) readHAAdmission(ctx context.Context, clusterID string) (haAdmissionSnapshot, error) {
-	return s.readHAAdmissionRecord(ctx, clusterID, haAdmissionPrefix+clusterID)
+	return s.readHAAdmissionRecord(ctx, clusterID, haAdmissionKey(clusterID))
 }
 
 func (s *OwnershipStore) readHAAdmissionRecord(ctx context.Context, clusterID, key string) (haAdmissionSnapshot, error) {
@@ -172,7 +178,7 @@ func (s *OwnershipStore) changeHAAdmission(ctx context.Context, request HAAdmiss
 				return HAAdmission{}, &HAAdmissionError{Report: report}
 			}
 		}
-		confirmed, err := s.writeHAAdmission(ctx, current, receiptKey, body)
+		confirmed, err := s.writeHAAdmission(ctx, current, receiptKey, body, next.Plan != nil)
 		if err != nil {
 			return HAAdmission{}, err
 		}
@@ -183,13 +189,18 @@ func (s *OwnershipStore) changeHAAdmission(ctx context.Context, request HAAdmiss
 	return HAAdmission{}, ErrHAAdmissionConflict
 }
 
-func (s *OwnershipStore) writeHAAdmission(ctx context.Context, current haAdmissionSnapshot, receiptKey string, body []byte) (bool, error) {
-	key := haAdmissionPrefix + current.admission.ClusterID
+func (s *OwnershipStore) writeHAAdmission(ctx context.Context, current haAdmissionSnapshot, receiptKey string, body []byte, enabled bool) (bool, error) {
+	key := haAdmissionKey(current.admission.ClusterID)
+	activeKey := haTakeoverAdmissionKey(current.admission.ClusterID)
+	active := clientv3.OpDelete(activeKey)
+	if enabled {
+		active = clientv3.OpPut(activeKey, string(body))
+	}
 	write, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	reply, err := s.kv.Txn(write).If(clientv3.Compare(clientv3.ModRevision(key), "=", current.revision),
 		clientv3.Compare(clientv3.Version(receiptKey), "=", 0)).
-		Then(clientv3.OpPut(key, string(body)), clientv3.OpPut(receiptKey, string(body))).Commit()
+		Then(clientv3.OpPut(key, string(body)), clientv3.OpPut(receiptKey, string(body)), active).Commit()
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}

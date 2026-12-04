@@ -198,7 +198,7 @@ func (s *OwnershipStore) applyHAProtection(ctx context.Context, request HAProtec
 	if err != nil {
 		return reconcile(err)
 	}
-	admissionKey := haAdmissionPrefix + vm.ClusterID
+	admissionKey := haAdmissionKey(vm.ClusterID)
 	checks = append(checks, clientv3.Compare(clientv3.ModRevision(admissionKey), "=", admission.revision))
 	body, err := json.Marshal(pending)
 	if err != nil {
@@ -206,9 +206,12 @@ func (s *OwnershipStore) applyHAProtection(ctx context.Context, request HAProtec
 	}
 	write, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	result, err := s.kv.Txn(write).If(checks...).Then(
-		clientv3.OpPut(policyKey, string(body)), clientv3.OpPut(receiptKey, string(body)),
-		clientv3.OpPut(admissionKey, string(admissionBody))).Commit()
+	commit := []clientv3.Op{clientv3.OpPut(policyKey, string(body)), clientv3.OpPut(receiptKey, string(body)),
+		clientv3.OpPut(admissionKey, string(admissionBody))}
+	if admission.admission.Plan != nil {
+		commit = append(commit, clientv3.OpPut(haTakeoverAdmissionKey(vm.ClusterID), string(admissionBody)))
+	}
+	result, err := s.kv.Txn(write).If(checks...).Then(commit...).Commit()
 	if err != nil {
 		return HAProtection{}, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
@@ -304,8 +307,15 @@ func (s *OwnershipStore) readHAProtectionsAt(ctx context.Context, clusterID stri
 				return nil, 0, ErrHAProtectionConflict
 			}
 			key := string(entry.Key)
+			if key < start || key <= last {
+				return nil, 0, ErrHAProtectionConflict
+			}
+			last = key
+			if key == haTakeoverAdmissionKey(clusterID) {
+				continue
+			}
 			id, ok := strings.CutPrefix(key, prefix)
-			if !ok || !uuidPattern.MatchString(id) || key < start || key <= last {
+			if !ok || !uuidPattern.MatchString(id) {
 				return nil, 0, ErrHAProtectionConflict
 			}
 			policy, err := decodeHAProtection(entry, VM{ClusterID: clusterID, ID: id}, key)
@@ -315,7 +325,6 @@ func (s *OwnershipStore) readHAProtectionsAt(ctx context.Context, clusterID stri
 			if policy.Plan != nil {
 				policies = append(policies, policy)
 			}
-			last = key
 		}
 		if !result.More {
 			return policies, revision, nil

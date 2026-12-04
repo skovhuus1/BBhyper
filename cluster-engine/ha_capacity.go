@@ -178,7 +178,10 @@ func assessHAFailure(ctx context.Context, hosts []HAHostBudget, workloads []haCa
 		}
 		remaining[workload.source] = available
 	}
+	return fitDisplacedHAWorkloads(ctx, remaining, displaced)
+}
 
+func fitDisplacedHAWorkloads(ctx context.Context, remaining []HAResources, displaced []haCapacityWorkload) (bool, string, error) {
 	// Remove destinations that can never carry the whole VM in this scenario.
 	// Trying the most constrained VMs first reduces the search without making
 	// a greedy placement a prerequisite for admission.

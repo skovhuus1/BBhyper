@@ -929,7 +929,7 @@ Automatisk sikker genstart ved hostnedbrud.
 N+1- og N+2-kapacitetsreservation.
 
 - Implementering — In development
-- Test — Quorum kontrollerer N+1/N+2 for godkendte HA-VM’er mod konfigurerede værtsbudgetter og afviser godkendelser, der bruger den krævede reserve. Reservation ved faktisk VM-opstart og overtagelse samt fysisk validering af reserven afventer.
+- Test — Quorum kontrollerer N+1/N+2 for godkendte HA-VM’er mod konfigurerede værtsbudgetter. HA-overtagelser indregner både udestående reservationer og bekræftede ejerskifter. Dynamisk reservation ved almindelig VM-opstart og fysisk validering af reserven afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Valideret ressourcekapacitet og klynge med redundans til det valgte N-niveau
 - Rolle — Datacenter Administrator

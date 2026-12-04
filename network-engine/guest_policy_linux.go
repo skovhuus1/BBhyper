@@ -135,8 +135,10 @@ func applyGuestPolicy(ctx context.Context, id, tap string, policy GuestPolicy) e
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s: %v", ErrGuestPolicyUnavailable, strings.TrimSpace(string(output)), err)
 	}
-	if policy != (GuestPolicy{}) && !GuestPolicyObserved(capped, id, policy) {
-		return ErrGuestPolicyUnavailable
+	if policy != (GuestPolicy{}) {
+		if err := verifyGuestPolicy(capped, id, policy); err != nil {
+			return fmt.Errorf("%w: %w", ErrGuestPolicyUnavailable, err)
+		}
 	}
 	return nil
 }
@@ -145,12 +147,16 @@ func GuestPolicyObserved(ctx context.Context, id string, policy GuestPolicy) boo
 	if !vmID.MatchString(id) || policy == (GuestPolicy{}) {
 		return false
 	}
+	return verifyGuestPolicy(ctx, id, policy) == nil
+}
+
+func verifyGuestPolicy(ctx context.Context, id string, policy GuestPolicy) error {
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	expected := guestPolicyTable(id)
 	result, err := run(probe, nftCommand, "-j", "list", "table", "netdev", expected)
 	if err != nil {
-		return false
+		return err
 	}
 	var response struct {
 		Objects []struct {
@@ -167,17 +173,25 @@ func GuestPolicyObserved(ctx context.Context, id string, policy GuestPolicy) boo
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal([]byte(result), &response); err != nil {
-		return false
+		return err
 	}
 	var present, outbound, inbound bool
+	var observedHooks []string
 	for _, object := range response.Objects {
 		if table := object.Table; table != nil {
 			present = table.Family == "netdev" && table.Name == expected && table.Comment == policyFingerprint(policy)
 		}
-		if chain := object.Chain; chain != nil && chain.Device == TapName(id) {
-			outbound = outbound || chain.Name == "guest_out" && chain.Hook == "ingress"
-			inbound = inbound || chain.Name == "guest_in" && chain.Hook == "egress"
+		if chain := object.Chain; chain != nil {
+			observedHooks = append(observedHooks, chain.Name+"/"+chain.Hook+"/"+chain.Device)
+			if chain.Device == TapName(id) {
+				outbound = outbound || chain.Name == "guest_out" && chain.Hook == "ingress"
+				inbound = inbound || chain.Name == "guest_in" && chain.Hook == "egress"
+			}
 		}
 	}
-	return present && outbound && inbound
+	if !present || !outbound || !inbound {
+		return fmt.Errorf("policy table verified=%t, inbound verified=%t, outbound verified=%t, hooks=%s",
+			present, inbound, outbound, strings.Join(observedHooks, ","))
+	}
+	return nil
 }

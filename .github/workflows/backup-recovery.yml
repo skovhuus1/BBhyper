@@ -60,5 +60,5 @@ jobs:
               /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
               BBHYPER_TEST_MANAGED_BACKUP=1 /backup-catalog.test -test.v -test.run "^TestNativeManagedBackup(Catalog|Copy)$"
               BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server \
-                /backup-catalog.test -test.v -test.run "^TestNativeManagedSFTPBackup$" -test.timeout 1m
+                /backup-catalog.test -test.v -test.run "^TestNative(ManagedSFTPBackup|SFTPRepositorySetup)$" -test.timeout 1m
             '

@@ -25,7 +25,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     const raw = (key: string) => String(values.get(key) ?? "");
     const value = (key: string) => raw(key).trim();
     const connection = kind === "s3" ? { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"),
-      prefix: value("prefix"), accessKey: value("accessKey"), secretKey: value("secretKey"), sessionToken: value("sessionToken"),
+      prefix: value("prefix"), accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"),
       certificateAuthority: value("certificateAuthority") } : { repositoryId: id, host: value("host"), port: Number(value("port")),
       user: raw("user"), remotePath: raw("remotePath"), hostFingerprint: value("hostFingerprint"),
       password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };

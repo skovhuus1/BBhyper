@@ -13,15 +13,16 @@ import (
 )
 
 type VMEdit struct {
-	Revision          string               `json:"revision"`
-	Name              string               `json:"name"`
-	VCPUs             uint                 `json:"vcpus"`
-	MemoryMiB         uint64               `json:"memoryMiB"`
-	NetworkVLAN       uint16               `json:"networkVlan"`
-	NetworkGeneration string               `json:"networkGeneration,omitempty"`
-	GuestAgentEnabled *bool                `json:"guestAgentEnabled,omitempty"`
-	BootOrder         *compute.BootOrder   `json:"bootOrder,omitempty"`
-	StoragePolicy     *VMStoragePolicyEdit `json:"storagePolicy,omitempty"`
+	Revision          string                `json:"revision"`
+	Name              string                `json:"name"`
+	VCPUs             uint                  `json:"vcpus"`
+	MemoryMiB         uint64                `json:"memoryMiB"`
+	NetworkVLAN       uint16                `json:"networkVlan"`
+	NetworkGeneration string                `json:"networkGeneration,omitempty"`
+	GuestAgentEnabled *bool                 `json:"guestAgentEnabled,omitempty"`
+	BootOrder         *compute.BootOrder    `json:"bootOrder,omitempty"`
+	Protection        *compute.VMProtection `json:"protection,omitempty"`
+	StoragePolicy     *VMStoragePolicyEdit  `json:"storagePolicy,omitempty"`
 }
 
 // An omitted edit preserves the assignment. An empty ID removes it.
@@ -55,6 +56,9 @@ func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 	}
 	if input.BootOrder != nil {
 		machine.BootOrder = *input.BootOrder
+	}
+	if input.Protection != nil {
+		machine.Protection = *input.Protection
 	}
 	return machine
 }
@@ -169,15 +173,19 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	if next.Validate() != nil {
 		return VMEditResult{}, VMError{"invalid_vm_edit"}
 	}
-	if err := check(ctx, next); err != nil {
-		return VMEditResult{}, err
-	}
-	state, err := stateOf(ctx, id)
-	if err != nil {
-		return VMEditResult{}, err
-	}
-	if state != "stopped" && state != "failed" {
-		return VMEditResult{}, VMError{"vm_edit_active"}
+	withoutProtection := next
+	withoutProtection.Protection = existing.Protection
+	if withoutProtection != existing || next.Protection == existing.Protection {
+		if err := check(ctx, next); err != nil {
+			return VMEditResult{}, err
+		}
+		state, err := stateOf(ctx, id)
+		if err != nil {
+			return VMEditResult{}, err
+		}
+		if state != "stopped" && state != "failed" {
+			return VMEditResult{}, VMError{"vm_edit_active"}
+		}
 	}
 	next.LastEditID = input.OperationID
 	if err := compute.CommitEdit(dir, next); err != nil {

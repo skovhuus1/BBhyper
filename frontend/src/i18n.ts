@@ -264,6 +264,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_delete_unavailable": return t("Værten kan ikke slette VM’en.", "The host cannot delete the VM.");
     case "vm_delete_disk_forbidden": return t("Din rolle har ikke ret til at slette systemdisken.", "Your role cannot delete the system disk.");
     case "vm_delete_active": return t("Stop VM’en før sletning.", "Stop the VM before deleting it.");
+    case "vm_delete_protected": return t("Sletning er blokeret af VM’ens driftsbeskyttelse.", "The VM’s operation protection blocks deletion.");
     case "vm_delete_storage": return t("Værtens lokale VM-lager stemmer ikke med den forventede konfiguration.", "The host VM storage does not match the expected layout.");
     case "vm_delete_zfs_dependents": return t("OpenZFS-volumenet har snapshots eller afhængige kloner. Behold disken, eller fjern afhængighederne før sletning.", "The OpenZFS volume has snapshots or dependent clones. Keep the disk or remove its dependencies before deleting it.");
     case "vm_delete_conflict": return t("En anden sletteopgave er knyttet til VM’en.", "Another deletion job is bound to the VM.");
@@ -286,6 +287,7 @@ export function errorText(error: unknown, t: Translate) {
     case "container_resume_unavailable": return t("Containeropgaven afventer ikke genoptagelse.", "The container job is not awaiting recovery.");
     case "vm_power_ambiguous": return t("Vælg en bestemt vært for VM’en.", "Select a specific host for the VM.");
     case "vm_power_state": return t("VM’ens aktuelle tilstand tillader ikke den valgte handling.", "The VM’s current state does not allow this action.");
+    case "vm_shutdown_protected": return t("Nedlukning og hård genstart er blokeret af VM’ens driftsbeskyttelse.", "The VM’s operation protection blocks shutdown and reset.");
     case "vm_power_conflict": return t("Opgavens id er allerede knyttet til en anden VM-handling.", "The operation ID is already bound to another VM action.");
     case "vm_power_unknown": return t("Resultatet kunne ikke bekræftes. Kontrollér VM’ens aktuelle tilstand.", "The result could not be confirmed. Check the VM’s current state.");
     case "vm_shutdown_timeout": return t("Gæsten lukkede ikke ned inden tidsgrænsen.", "The guest did not shut down before the deadline.");

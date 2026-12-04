@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMEditJob, type VMStoragePolicy } from "./api";
+import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMEditJob, type VMProtection, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
 import { VMBootOrderSelect } from "./vm-boot-order";
@@ -7,6 +7,7 @@ import { VMBootOrderSelect } from "./vm-boot-order";
 type Settings = Omit<VMEditJob["request"], "vmId">;
 type Submission = Settings & { id: string };
 type Draft = Settings & { groups: NonNullable<Host["capabilities"]["portGroups"]> };
+const noProtection: VMProtection = { delete: false, shutdown: false };
 
 export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
   vm: Resource;
@@ -17,6 +18,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
   initiallyOpen?: boolean;
 }) {
   const [base, setBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
+  const [protection, setProtection] = useState(vm.protection ?? noProtection);
   const [repeat, setRepeat] = useState<Submission>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -30,6 +32,9 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
   const poolGUID = vm.systemDiskZfsPoolGuid;
   const pool = host.capabilities.zfs?.pools?.find(candidate => candidate.guid === poolGUID);
   const editing = base !== undefined;
+  const originalProtection = base?.protection ?? noProtection;
+  const protectionChange = host.capabilities.vmProtection &&
+    (protection.delete !== originalProtection.delete || protection.shutdown !== originalProtection.shutdown) ? protection : undefined;
 
   useEffect(() => {
     if (!editing || !poolGUID) return;
@@ -51,11 +56,13 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       networkGeneration: vm.networkGeneration, groups: host.capabilities.portGroups ?? [],
       guestAgentEnabled: vm.guestAgentEnabled,
       bootOrder: vm.bootOrder,
+      protection: vm.protection,
     };
   }
 
   function open() {
     setFailure(null);
+    setProtection(vm.protection ?? noProtection);
     setBase(draft());
   }
 
@@ -82,7 +89,14 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!base || obsolete || !stopped || repeat) return;
+    if (!base || obsolete || vm.stale || repeat) return;
+    if (!stopped) {
+      if (protectionChange) {
+        const { revision, name, vcpus, memoryMiB, networkVlan, networkGeneration } = base;
+        void send({ id: crypto.randomUUID(), revision, name, vcpus, memoryMiB, networkVlan, networkGeneration, protection: protectionChange });
+      }
+      return;
+    }
     const data = new FormData(event.currentTarget);
     const option = data.get("networkVlan");
     if (option === null) {
@@ -110,13 +124,14 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
         ? data.has("guestAgentEnabled") : undefined,
       bootOrder: bootOrder !== null && bootOrder !== (base.bootOrder ?? "") ? bootOrder : undefined,
+      protection: protectionChange,
       storagePolicy,
     });
   }
 
   return <section className="vm-edit-controls" aria-label={t("VM-konfiguration", "VM configuration")}>
     {base ? <form className="vm-edit-form" onSubmit={save}>
-      <fieldset className="vm-edit-fields" disabled={busy || Boolean(repeat)}>
+      <fieldset className="vm-edit-fields" disabled={busy || Boolean(repeat) || !stopped}>
         <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
         <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>
         <label>RAM (MiB)<input name="memoryMiB" type="number" defaultValue={base.memoryMiB} min={1} required /></label>
@@ -147,6 +162,17 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
           </select>
         </label>}
       </fieldset>
+      {host.capabilities.vmProtection && <fieldset className="vm-edit-fields vm-protection-fields" disabled={busy || Boolean(repeat) || vm.stale}>
+        <legend>{t("Driftsbeskyttelse", "Operation protection")}</legend>
+        <label className="vm-start">
+          <input type="checkbox" checked={protection.delete} onChange={event => setProtection({ ...protection, delete: event.target.checked })} />
+          {t("Beskyt mod sletning", "Protect from deletion")}
+        </label>
+        <label className="vm-start">
+          <input type="checkbox" checked={protection.shutdown} onChange={event => setProtection({ ...protection, shutdown: event.target.checked })} />
+          {t("Beskyt mod nedlukning og hård genstart", "Protect from shutdown and reset")}
+        </label>
+      </fieldset>}
       {editing && poolGUID && <p className="field-note">
         {t("Systemdiskens pulje", "System disk pool")} {pool?.name ?? poolGUID}
       </p>}
@@ -159,8 +185,9 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       {obsolete && !repeat && <p className="error" role="alert">
         {t("Konfigurationen på værten er ændret. Åbn redigeringen igen.", "The host configuration changed. Open the editor again.")}
       </p>}
-      {!stopped && !repeat && <p className="error" role="alert">
-        {t("Stop VM’en før du gemmer ændringerne.", "Stop the VM before saving changes.")}
+      {!stopped && !repeat && <p className={host.capabilities.vmProtection ? "field-note" : "error"}>
+        {host.capabilities.vmProtection ? t("VM’en skal stoppes for at ændre hardware og portgruppe.", "Stop the VM to change hardware and the port group.") :
+          t("Stop VM’en før du gemmer ændringerne.", "Stop the VM before saving changes.")}
       </p>}
       {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}
       <div className="vm-power-actions">
@@ -169,12 +196,12 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
         </button>
         {repeat ? <button type="button" className="primary" disabled={!csrf || busy} onClick={() => void send(repeat)}>
           {t("Prøv samme redigering igen", "Retry the same edit")}
-        </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || !stopped}>
-          {t("Gem VM-konfiguration", "Save VM configuration")}
+        </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || vm.stale || (!stopped && !protectionChange)}>
+          {stopped ? t("Gem VM-konfiguration", "Save VM configuration") : t("Gem driftsbeskyttelse", "Save operation protection")}
         </button>}
       </div>
-    </form> : <button type="button" className="secondary" disabled={!csrf || !stopped || !revision || !vm.cpuCapacity || !vm.totalMemory}
-      onClick={open} title={!stopped ? t("VM’en skal være stoppet", "The VM must be stopped") : undefined}>
+    </form> : <button type="button" className="secondary" disabled={!csrf || vm.stale || (!stopped && !host.capabilities.vmProtection) || !revision || !vm.cpuCapacity || !vm.totalMemory}
+      onClick={open} title={!stopped && !host.capabilities.vmProtection ? t("VM’en skal være stoppet", "The VM must be stopped") : undefined}>
       {t("Redigér VM", "Edit VM")}
     </button>}
   </section>;

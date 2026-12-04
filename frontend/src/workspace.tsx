@@ -955,9 +955,9 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function VMWorkspacePanel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+function VMWorkspacePanel({ title, children, actions, headerAction }: { title: string; children: ReactNode; actions?: ReactNode; headerAction?: ReactNode }) {
   return <section className="surface vm-workspace-panel">
-    <header className="section-heading"><h3>{title}</h3></header>
+    <header className="section-heading"><h3>{title}</h3>{headerAction && <div className="trailing">{headerAction}</div>}</header>
     <div className="vm-workspace-panel-body">{children}</div>
     {actions && <footer className="vm-workspace-actions">{actions}</footer>}
   </section>;
@@ -1029,7 +1029,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "network") {
-    return <VMWorkspacePanel title={t("Gæstenetværk", "Guest network")} actions={editAction &&
+    return <VMWorkspacePanel title={t("Gæstenetværk", "Guest network")} headerAction={editAction &&
       <button type="button" className="secondary" onClick={() => selectView("configuration")}>
         {t("Redigér VM-netværk", "Edit VM network")}
       </button>}>

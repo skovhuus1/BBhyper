@@ -20,9 +20,10 @@ const (
 )
 
 var (
-	ErrPowerState      = errors.New("the VM state does not permit the requested action")
-	ErrShutdownTimeout = errors.New("the guest did not shut down before the deadline")
-	ErrPowerUnknown    = errors.New("the outcome of the VM action could not be verified")
+	ErrPowerState        = errors.New("the VM state does not permit the requested action")
+	ErrShutdownTimeout   = errors.New("the guest did not shut down before the deadline")
+	ErrShutdownProtected = errors.New("the VM is protected against operator shutdowns and resets")
+	ErrPowerUnknown      = errors.New("the outcome of the VM action could not be verified")
 )
 
 func (a PowerAction) Target() string {
@@ -89,16 +90,31 @@ func PowerState(ctx context.Context, id string) (string, error) {
 
 // ChangePower only returns success when the resulting runtime state was observed.
 func ChangePower(ctx context.Context, id string, action PowerAction) (string, error) {
+	return changePowerWithDefinition(ctx, DefinitionsDir, id, action, changePower)
+}
+
+func changePowerWithDefinition(ctx context.Context, definitions, id string, action PowerAction,
+	apply func(context.Context, string, PowerAction) (string, error),
+) (string, error) {
 	if action.Target() == "" || !ValidID(id) {
 		return "", ErrPowerState
 	}
 	var state string
-	err := WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
-		if err := EnsureVMStorageMoveIdle(DefinitionsDir, id); err != nil {
+	err := WithDefinitionLock(ctx, definitions, false, func() error {
+		if err := EnsureVMStorageMoveIdle(definitions, id); err != nil {
 			return err
 		}
+		if action == PowerShutdown || action == PowerForceStop || action == PowerReboot {
+			definition, err := Load(definitions, id)
+			if err != nil {
+				return err
+			}
+			if definition.Protection.Shutdown {
+				return ErrShutdownProtected
+			}
+		}
 		var err error
-		state, err = changePower(ctx, id, action)
+		state, err = apply(ctx, id, action)
 		return err
 	})
 	return state, err

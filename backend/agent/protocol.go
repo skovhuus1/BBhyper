@@ -66,6 +66,7 @@ type Capabilities struct {
 	GuestFirmware         compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
 	VMGuestAgent          bool                         `json:"vmGuestAgent,omitempty"`
 	VMBootOrder           bool                         `json:"vmBootOrder,omitempty"`
+	VMProtection          bool                         `json:"vmProtection,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -122,6 +123,7 @@ type Resource struct {
 	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
 	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
 	BootOrder             compute.BootOrder               `json:"bootOrder,omitempty"`
+	Protection            compute.VMProtection            `json:"protection,omitzero"`
 	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
 	SystemDiskZFSPoolGUID string                          `json:"systemDiskZfsPoolGuid,omitempty"`
 }
@@ -324,6 +326,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if !r.BootOrder.Valid() || (r.BootOrder != "" && r.Kind != "vm") {
+			return ErrProtocol
+		}
+		if r.Protection != (compute.VMProtection{}) && r.Kind != "vm" {
 			return ErrProtocol
 		}
 		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {

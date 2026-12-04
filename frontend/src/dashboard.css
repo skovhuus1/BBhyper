@@ -195,8 +195,9 @@
 .vm-settings-section dl > div + div, .vm-boot-devices li + li { border-top: 1px solid var(--line); }
 .vm-settings-section dt, .vm-settings-section small { color: var(--muted); }
 .vm-settings-section dd { margin: 0; overflow-wrap: anywhere; }
-.vm-boot-devices { padding-inline: 2rem .9rem; }
+.vm-boot-devices { list-style: decimal; padding-inline: 2rem .9rem; }
 .vm-boot-devices li { padding: .55rem 0; overflow-wrap: anywhere; }
+.vm-boot-devices li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
 .vm-boot-devices small { display: block; }
 .vm-network-table { min-width: 0; border: 1px solid var(--line); border-radius: .55rem; }
 .vm-network-table th, .vm-network-table td { vertical-align: top; }

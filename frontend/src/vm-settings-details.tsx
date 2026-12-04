@@ -47,6 +47,10 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
       [t("Virtuelle CPU’er", "Virtual CPUs"), vm.cpuCapacity ?? unknown],
       [t("Fast hukommelse", "Fixed memory"), memory],
     ]} />
+    {host?.capabilities.vmProtection && <SettingsGroup title={t("Driftsbeskyttelse", "Operation protection")} facts={[
+      [t("Sletning", "Deletion"), vm.protection?.delete ? t("Blokeret", "Blocked") : t("Tilladt", "Allowed")],
+      [t("Nedlukning og hård genstart", "Shutdown and reset"), vm.protection?.shutdown ? t("Blokeret", "Blocked") : t("Tilladt", "Allowed")],
+    ]} />}
     <SettingsGroup title={t("Gæste-OS", "Guest OS")} facts={[
       [t("Gæsteagent", "Guest agent"), status],
       [t("Agentversion", "Agent version"), report?.agentVersion || unknown],

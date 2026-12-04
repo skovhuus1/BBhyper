@@ -1149,13 +1149,14 @@ CBT, deduplikering og komprimering.
 Kontrol af backupdata og checksums.
 
 - Implementering — In development
-- Test — Værtskonsol og webpanel kan kontrollere manifest og deklarerede filer for lokale VM-backupper. Management bruger en vedvarende jobkø, mTLS og en værtskvittering bundet til manifestets SHA-256. Planlagte kontroller og verifikation på fjernmål afventer.
+- Test — Værtskonsol og webpanel kan kontrollere manifest, deklarerede filer og diskblokke i lokale og eksterne VM-backupper. SFTP-læsning, afvisning af manipulerede data og managementforløbet er verificeret på buildbærbaren. End-to-end-prøver af monterede fjernmål samt selvstændig planlægning af gentagne integritetskontroller afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Gyldigt backupmanifest og tilgængelige data samt nøgler
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/64)
 - Verifikationsbevis — TestNativeVMBackup på en disponibel Debian 13-node afviste ændrede disk- og manifestbytes og verificerede en intakt backup. Prøven afviste gendannelse af den beskadigede disk uden at registrere en VM.
 - Verifikationsbevis — En disponibel Debian 13-node kørte den installerede systemd-tjeneste og gemte en kvittering. Den afviste forkert manifestdigest og ændrede diskbytes og genbrugte kvitteringen for samme opgave-id. Managementprøven med PGlite og mTLS afprøvede køstatus, afvisning efter organisation og rettighed samt både et afsluttet og et fejlet resultat.
+- Verifikationsbevis — Prøver på buildbærbaren læste en krypteret SFTP-backup uden at oprette et lokalt gendannelsespunkt. Prøverne afviste ændrede diskblokke og et ændret manifest i særskilt krypterede testarkiver. Managementprøven med PostgreSQL og mTLS afprøvede capability, rettigheder, CSRF, organisationsadskillelse, genafsendelse og en kvittering adskilt fra lokal verifikation. Chromium afprøvede visning og genafstemning mod et simuleret API.
 
 **Acceptkriterier**
 

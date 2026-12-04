@@ -54,7 +54,7 @@ func IsManagedOffsiteRepository(id string) bool {
 	return false
 }
 
-func openManagedOffsiteRepository(ctx context.Context, root *os.Root, id string) (offsiteRepository, error) {
+func openManagedOffsiteRepository(ctx context.Context, root *os.Root, id string, allowReadOnly bool) (offsiteRepository, error) {
 	sftp, err := loadSFTPProfile(root, id)
 	if !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
@@ -70,7 +70,7 @@ func openManagedOffsiteRepository(ctx context.Context, root *os.Root, id string)
 		if err != nil {
 			return nil, err
 		}
-		return openMountedRepository(ctx, profile)
+		return openMountedRepository(ctx, profile, allowReadOnly)
 	}
 	return nil, os.ErrNotExist
 }
@@ -159,7 +159,7 @@ func DownloadManagedOffsitePoint(ctx context.Context, input VerificationRequest,
 		return err
 	}
 	defer stage.Close()
-	remote, err := openManagedOffsiteRepository(ctx, registry.root, input.RepositoryID)
+	remote, err := openManagedOffsiteRepository(ctx, registry.root, input.RepositoryID, false)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrManagedRepository, err)
 	}
@@ -169,6 +169,17 @@ func DownloadManagedOffsitePoint(ctx context.Context, input VerificationRequest,
 }
 
 func publishOffsitePoint(ctx context.Context, remote offsiteRepository, stage *Stage, input VerificationRequest) (Manifest, error) {
+	manifest, err := readVerifiedOffsitePoint(ctx, remote, stage, input)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if err := stage.Publish(); err != nil {
+		return Manifest{}, err
+	}
+	return manifest, nil
+}
+
+func readVerifiedOffsitePoint(ctx context.Context, remote offsiteRepository, stage *Stage, input VerificationRequest) (Manifest, error) {
 	if err := remote.checkMarker(false); err != nil {
 		return Manifest{}, err
 	}
@@ -177,9 +188,6 @@ func publishOffsitePoint(ctx context.Context, remote offsiteRepository, stage *S
 		return Manifest{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return Manifest{}, err
-	}
-	if err := stage.Publish(); err != nil {
 		return Manifest{}, err
 	}
 	return manifest, nil

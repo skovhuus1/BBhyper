@@ -10,18 +10,29 @@ import (
 )
 
 const backupVerifyUnit = "bbhyper-backup-verify@"
+const backupOffsiteVerifyUnit = "bbhyper-backup-verify-offsite@"
 const backupVerifyJobs = DefinitionsDir + "/.backup-verifications"
+
+func VMBackupOffsiteVerificationReady() bool {
+	return runtimeFile("/etc/systemd/system/"+backupOffsiteVerifyUnit+".service") == nil
+}
 
 func DispatchBackupVerification(ctx context.Context, id string, input backup.VerificationRequest) (backup.VerificationStatus, error) {
 	if !input.Valid() {
 		return backup.VerificationStatus{}, ErrBackupJobConflict
 	}
-	return dispatchBackupJob(ctx, backupVerifyJobs, backupVerifyUnit, id, input, backup.VerificationStatus{State: "pending"},
+	unit := backupVerifyUnit
+	if input.Offsite {
+		unit = backupOffsiteVerifyUnit
+	}
+	return dispatchBackupJob(ctx, backupVerifyJobs, unit, id, input, backup.VerificationStatus{State: "pending"},
 		func(status backup.VerificationStatus) bool { return status.State != "pending" && status.Valid(input) })
 }
 
-func RunBackupVerification(ctx context.Context, id string) error {
-	return runBackupJob(ctx, backupVerifyJobs, id, backup.VerificationRequest.Valid,
+func RunBackupVerification(ctx context.Context, id string, offsite bool) error {
+	return runBackupJob(ctx, backupVerifyJobs, id, func(input backup.VerificationRequest) bool {
+		return input.Valid() && input.Offsite == offsite
+	},
 		func(input backup.VerificationRequest, status backup.VerificationStatus) bool {
 			return status.State != "pending" && status.Valid(input)
 		},
@@ -38,7 +49,9 @@ func backupVerificationError(err error) string {
 	switch {
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"
-	case errors.Is(err, backup.ErrManagedRepository):
+	case errors.Is(err, backup.ErrSFTPHostKey):
+		return "backup_sftp_host_key"
+	case errors.Is(err, backup.ErrManagedRepository), errors.Is(err, backup.ErrSFTPRepository), errors.Is(err, backup.ErrBackupMount):
 		return "backup_repository_unavailable"
 	case errors.Is(err, os.ErrNotExist):
 		return "backup_catalog_missing"

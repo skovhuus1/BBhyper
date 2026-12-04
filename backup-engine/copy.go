@@ -8,7 +8,7 @@ type CopyRequest struct {
 }
 
 func (input CopyRequest) Valid() bool {
-	return input.VerificationRequest.Valid() && ValidID(input.DestinationRepositoryID) &&
+	return !input.Offsite && input.VerificationRequest.Valid() && ValidID(input.DestinationRepositoryID) &&
 		input.DestinationRepositoryID != input.RepositoryID
 }
 

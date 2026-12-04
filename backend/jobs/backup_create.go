@@ -25,7 +25,7 @@ func (s *Service) BackupCreationHistory(ctx context.Context, org, host, reposito
 	if !agent.ValidID(host) || !backup.ValidID(repository) {
 		return nil, ErrInvalid
 	}
-	return s.backupHistory(ctx, org, host, CreateBackup, repository, "")
+	return s.backupHistory(ctx, org, host, CreateBackup, repository, "", nil)
 }
 
 func (s *Service) runBackupCreation(ctx context.Context, job Job) (*backup.CreationReceipt, error) {

@@ -56,7 +56,7 @@ func (s *Service) BackupCheckHistory(ctx context.Context, org, host, repository,
 	if !agent.ValidID(host) || !backup.ValidID(repository) || !backup.ValidID(point) {
 		return nil, ErrInvalid
 	}
-	return s.backupHistory(ctx, org, host, CheckBackup, repository, point)
+	return s.backupHistory(ctx, org, host, CheckBackup, repository, point, nil)
 }
 
 func (s *Service) runBackupCheck(ctx context.Context, job Job) (*backup.RestoreReport, error) {

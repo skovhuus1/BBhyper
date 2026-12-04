@@ -213,7 +213,7 @@ entries:
 				return nil, err
 			}
 			item := RepositorySummary{ID: id, Name: profile.Name, Kind: string(kind)}
-			if profile.checkMount(0) == nil {
+			if profile.checkMount(0, false) == nil {
 				item.Available, item.FormatVersion = true, Version
 			}
 			result = append(result, item)

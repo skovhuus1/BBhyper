@@ -130,11 +130,11 @@ func run(ctx context.Context, args []string) error {
 		}
 		report, err := compute.ResetBackupTracking(ctx, args[1], request)
 		return writeBackupTrackingResetResult(report, err)
-	case "backup-verify-job":
+	case "backup-verify-job", "backup-verify-offsite-job":
 		if len(args) != 2 {
 			return errors.New("provide a backup verification job id")
 		}
-		return compute.RunBackupVerification(ctx, args[1])
+		return compute.RunBackupVerification(ctx, args[1], args[0] == "backup-verify-offsite-job")
 	case "guest-filesystem-snapshot":
 		if len(args) != 3 {
 			return errors.New("provide a VM identifier and a snapshot operation identifier")

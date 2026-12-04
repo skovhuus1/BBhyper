@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"archive/tar"
 	"bytes"
 	"encoding/hex"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,6 +215,19 @@ func TestChunkedDiskOffsiteRoundTrip(t *testing.T) {
 	if _, err := readOffsiteArchive(ctx, bytes.NewReader(archive.Bytes()), identity, point.Manifest.ID, point.SHA256, nil); err != nil {
 		t.Fatalf("verify encrypted chunked backup: %v", err)
 	}
+	if _, err := readOffsiteArchive(ctx, bytes.NewReader(archive.Bytes()), identity,
+		point.Manifest.ID, strings.Repeat("0", 64), nil); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("off-site verification accepted the wrong manifest digest: %v", err)
+	}
+	for _, entry := range []string{manifestName, "chunks/"} {
+		t.Run("altered "+entry, func(t *testing.T) {
+			tampered := tamperTestArchive(t, archive.Bytes(), identity, entry)
+			if _, err := readOffsiteArchive(ctx, bytes.NewReader(tampered), identity,
+				point.Manifest.ID, point.SHA256, nil); !errors.Is(err, ErrIntegrity) {
+				t.Fatalf("off-site verification accepted altered %s data: %v", entry, err)
+			}
+		})
+	}
 	target, targetPath := newChunkTestRepository(t)
 	stage, err := target.Begin(point.Manifest.ID)
 	if err != nil {
@@ -245,4 +260,44 @@ func TestChunkedDiskOffsiteRoundTrip(t *testing.T) {
 	if count, _ := testChunkStorage(t, targetPath); count != 2 {
 		t.Fatalf("off-site import created %d chunks, want two", count)
 	}
+}
+
+func tamperTestArchive(t *testing.T, input []byte, identity *age.X25519Identity, prefix string) []byte {
+	t.Helper()
+	require := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	plaintext, err := age.Decrypt(bytes.NewReader(input), identity)
+	require(err)
+	archive := tar.NewReader(plaintext)
+	var output bytes.Buffer
+	encrypted, err := age.Encrypt(&output, identity.Recipient())
+	require(err)
+	rewritten := tar.NewWriter(encrypted)
+	changed := false
+	for {
+		header, err := archive.Next()
+		if err == io.EOF {
+			break
+		}
+		require(err)
+		payload, err := io.ReadAll(archive)
+		require(err)
+		if !changed && len(payload) != 0 && strings.HasPrefix(header.Name, prefix) {
+			payload[0] ^= 1
+			changed = true
+		}
+		require(rewritten.WriteHeader(header))
+		_, err = rewritten.Write(payload)
+		require(err)
+	}
+	if !changed {
+		t.Fatalf("archive did not contain %s", prefix)
+	}
+	require(rewritten.Close())
+	require(encrypted.Close())
+	return output.Bytes()
 }

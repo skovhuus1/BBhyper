@@ -121,6 +121,17 @@ func TestNativeManagedSFTPBackup(t *testing.T) {
 	}
 	fetch := CopyRequest{VerificationRequest: VerificationRequest{RepositoryID: profile.ID, PointID: pointID, ManifestSHA256: point.SHA256},
 		DestinationRepositoryID: target.ID}
+	verification := fetch.VerificationRequest
+	verification.Offsite = true
+	verified, err := verifyManagedPoint(ctx, receiver, verification)
+	must(err)
+	if verified.VerificationRequest != verification || verified.Files != len(entries) {
+		t.Fatalf("unexpected off-site verification receipt: %+v", verified)
+	}
+	if _, err := os.Stat(filepath.Join(target.Path, pointID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("verification materialized a recovery point: %v", err)
+	}
+
 	download, err := fetchSFTPPoint(ctx, receiver, fetch)
 	must(err)
 	if download.Reused || download.StoredBytes != copy.StoredBytes {
@@ -154,6 +165,9 @@ func TestNativeManagedSFTPBackup(t *testing.T) {
 	}
 	encrypted[len(encrypted)-1] ^= 1
 	must(os.WriteFile(encryptedPath, encrypted, 0600))
+	if _, err := verifyManagedPoint(ctx, receiver, verification); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("verification accepted damaged ciphertext: %v", err)
+	}
 	if _, err := copyManagedPoint(ctx, receiver, fetch); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("altered SFTP archive was accepted: %v", err)
 	}
@@ -219,6 +233,28 @@ func checkSFTPHostCommands(t *testing.T, ctx context.Context, work string, profi
 	must(json.Unmarshal(raw, &receipt))
 	if receipt.Reused || receipt.ManifestSHA256 != upload.ManifestSHA256 {
 		t.Fatalf("the recovery CLI did not retrieve the point: %+v", receipt)
+	}
+
+	verification := VerificationRequest{RepositoryID: profile.ID, PointID: upload.PointID, ManifestSHA256: upload.ManifestSHA256, Offsite: true}
+	var verified VerificationReceipt
+	raw = run(binary, "backup", "verify-offsite", "--repository-id", profile.ID, "--id", upload.PointID, "--expect-manifest", upload.ManifestSHA256)
+	must(json.Unmarshal(raw, &verified))
+	if verified.VerificationRequest != verification || verified.Files != receipt.Files {
+		t.Fatalf("the verification CLI did not confirm the remote data: %+v", verified)
+	}
+	verifyJournal := filepath.Join("/etc/bbhyper/vms/.backup-verifications", id)
+	must(os.MkdirAll(verifyJournal, 0700))
+	t.Cleanup(func() { _ = os.RemoveAll(verifyJournal) })
+	raw, err = json.Marshal(verification)
+	must(err)
+	must(os.WriteFile(filepath.Join(verifyJournal, "request.json"), raw, 0600))
+	run("/usr/bin/systemctl", "start", "bbhyper-backup-verify-offsite@"+id+".service")
+	raw, err = os.ReadFile(filepath.Join(verifyJournal, "result.json"))
+	must(err)
+	var verifiedStatus VerificationStatus
+	must(json.Unmarshal(raw, &verifiedStatus))
+	if !verifiedStatus.Valid(verification) || verifiedStatus.State != "completed" || verifiedStatus.Receipt.Files != receipt.Files {
+		t.Fatalf("the off-site verification service did not confirm the remote data: %+v", verifiedStatus)
 	}
 }
 

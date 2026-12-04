@@ -17,7 +17,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|copy|offsite-keygen|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -50,6 +50,24 @@ func runBackup(ctx context.Context, args []string) error {
 		}
 		_, err = fmt.Fprintln(os.Stdout, recipient)
 		return err
+	}
+	if command == "verify-offsite" {
+		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
+		source := flags.String("repository-id", "", "Registered off-site repository UUID")
+		point := flags.String("id", "", "Recovery point UUID")
+		digest := flags.String("expect-manifest", "", "Recorded recovery point SHA-256")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		input := backup.VerificationRequest{RepositoryID: *source, PointID: *point, ManifestSHA256: *digest, Offsite: true}
+		if flags.NArg() != 0 || !input.Valid() {
+			return errors.New("provide a registered off-site repository, a point UUID and a manifest SHA-256")
+		}
+		receipt, err := backup.VerifyManagedPoint(ctx, input)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(receipt)
 	}
 	if command == "copy" || command == "sftp-fetch" {
 		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)

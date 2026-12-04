@@ -92,7 +92,26 @@ if [[ -f $restart_probe/operation ]]; then
         fi
         sleep 1
     done
-    grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-job"
+    if ! grep -Fq '"status":"completed"' "$temp/restarted-job" ||
+        ! grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-job"; then
+        printf 'Management did not confirm restart %s on Linux boot %s.\n' "$operation" "$boot" >&2
+        python3 - "$temp/restarted-job" /var/lib/bbhyper/update-transactions/.host-restart.json <<'PY'
+import json
+import sys
+
+for path, fields in zip(sys.argv[1:], (
+    ("status", "phase", "errorCode"),
+    ("operationId", "bootId", "state", "code"),
+)):
+    try:
+        with open(path) as source:
+            data = json.load(source)
+        print(f"{path}: {json.dumps({key: data.get(key) for key in fields})}", file=sys.stderr)
+    except (OSError, ValueError, AttributeError) as error:
+        print(f"{path}: {error}", file=sys.stderr)
+PY
+        exit 1
+    fi
     test ! -e /run/bbh-update-reboot
     csrf=$(request -b "$restart_probe/session" "$origin/api/v1/session" |
         sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')

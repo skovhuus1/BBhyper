@@ -131,13 +131,14 @@ func hostRestartFailure(err error) (string, bool) {
 
 // ReconcileObservedHostRestart records an authenticated final receipt even if the
 // management process went down with the restarted host or lost the agent response.
+// Settling a running job clears its lease so an earlier worker response cannot overwrite it.
 func ReconcileObservedHostRestart(ctx context.Context, tx pgx.Tx, hostID string, receipt update.HostRestartReceipt) error {
 	if !receipt.Valid() || (receipt.State != "completed" && receipt.State != "failed") {
 		return nil
 	}
 	var request json.RawMessage
 	err := tx.QueryRow(ctx, `SELECT request FROM jobs WHERE id=$1 AND host_id=$2 AND kind=$3
-		AND status IN ('queued','retrying','recovery_required') FOR UPDATE SKIP LOCKED`,
+		AND status IN ('queued','running','retrying','recovery_required') FOR UPDATE SKIP LOCKED`,
 		receipt.OperationID, hostID, RestartHost).Scan(&request)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -149,7 +150,8 @@ func ReconcileObservedHostRestart(ctx context.Context, tx pgx.Tx, hostID string,
 	if json.Unmarshal(request, &original) != nil || original != receipt.HostRestartCommand {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, "UPDATE jobs SET status=$2,error_code=$3,result=$4,finished_at=now() WHERE id=$1",
+	if _, err := tx.Exec(ctx, `UPDATE jobs SET status=$2,error_code=$3,result=$4,finished_at=now(),
+		lease_token=NULL,lease_until=NULL WHERE id=$1`,
 		receipt.OperationID, receipt.State, receipt.Code, receipt); err != nil {
 		return err
 	}

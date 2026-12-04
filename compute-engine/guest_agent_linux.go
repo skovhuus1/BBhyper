@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"sync"
 	"time"
 )
-
-var activeGuestAgentProbes sync.Map
 
 func ReadGuestAgent(ctx context.Context, vm Definition) (GuestAgentReport, error) {
 	return readGuestAgent(ctx, vm, SocketPath(vm.ID), true)
@@ -31,11 +28,7 @@ func readGuestAgent(ctx context.Context, vm Definition, monitor string, readAddr
 	}
 	report.State = GuestAgentUnresponsive
 	socket := guestAgentSocket(monitor)
-	if _, busy := activeGuestAgentProbes.LoadOrStore(socket, struct{}{}); busy {
-		return GuestAgentReport{}, errors.New("the guest agent already has an active observation")
-	}
-	defer activeGuestAgentProbes.Delete(socket)
-	err = withGuestAgent(probe, socket, func(client *guestAgent) error {
+	err = withManagedGuestAgent(probe, socket, func(client *guestAgent) error {
 		if err := client.call("guest-ping", nil, nil); err != nil {
 			return err
 		}
@@ -71,6 +64,9 @@ func readGuestAgent(ctx context.Context, vm Definition, monitor string, readAddr
 		}
 		return nil
 	})
+	if errors.Is(err, errGuestAgentBusy) {
+		return GuestAgentReport{}, err
+	}
 	if err != nil && ctx.Err() != nil {
 		return GuestAgentReport{}, ctx.Err()
 	}

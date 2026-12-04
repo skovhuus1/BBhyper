@@ -138,6 +138,11 @@ func changePower(ctx context.Context, id string, action PowerAction) (string, er
 		err = exec.CommandContext(ctx, "/usr/bin/systemctl", systemdAction, "bbhyper-vm@"+id+".service").Run()
 	case PowerReboot:
 		err = resetGuest(ctx, SocketPath(id))
+	case PowerShutdown:
+		definition, loadErr := Load(DefinitionsDir, id)
+		if loadErr != nil || !tryGuestAgentShutdown(ctx, definition, SocketPath(id)) {
+			err = Apply(ctx, SocketPath(id), string(action))
+		}
 	default:
 		err = Apply(ctx, SocketPath(id), string(action))
 	}

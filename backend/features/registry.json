@@ -603,10 +603,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM og vise svarstatus og IP-adresser. Agentstyret nedlukning og sikker freeze og thaw afventer.",
+      "testStatus": "BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Sikker freeze og thaw afventer.",
       "validationEvidence": [
         "TestNativeGuestAgentChannel afprøvede en virkelig Linux-gæst i QEMU på buildbærbaren med et isoleret netkort og uden netkort. BBHyper aflæste den statiske gæsteadresse, viste svarstatus uden netkort og fjernede den aktuelle observation, da VM’en blev sat på pause.",
-        "TestVMGuestAgentRequiresHostAndVMIdentity bekræftede, at den valgte værts identitet, VM-id og klientcertifikat kræves, før en observation kan læses."
+        "TestVMGuestAgentRequiresHostAndVMIdentity bekræftede, at den valgte værts identitet, VM-id og klientcertifikat kræves, før en observation kan læses.",
+        "TestNativeGuestAgentChannel bekræftede via QEMU, at begge gæster stoppede efter nedlukningsanmodningen. TestGuestAgentShutdownSkipsDisabledCommand bekræftede, at en deaktiveret kommando ikke sendes."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Installeret QEMU Guest Agent med godkendt og tilsluttet kanal",

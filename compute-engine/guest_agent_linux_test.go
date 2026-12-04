@@ -1,7 +1,13 @@
 package compute
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,9 +63,14 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exit := make(chan error, 1)
+	go func() {
+		exit <- guest.Wait()
+		close(exit)
+	}()
 	defer func() {
 		_ = guest.Process.Kill()
-		_ = guest.Wait()
+		<-exit
 	}()
 	deadline := time.Now().Add(45 * time.Second)
 	for {
@@ -92,6 +103,83 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 	report, err = readGuestAgent(ctx, vm, monitor, true)
 	if err != nil || report.State != GuestAgentDisabled || !report.Valid(vm.ID) {
 		t.Fatalf("a VM with a disabled guest-agent channel was probed: %+v, %v", report, err)
+	}
+	if err := Apply(ctx, monitor, "resume"); err != nil {
+		t.Fatal(err)
+	}
+	vm.GuestAgentEnabled = true
+	if !tryGuestAgentShutdown(ctx, vm, monitor) {
+		t.Fatal("the available guest agent did not receive shutdown")
+	}
+	select {
+	case err := <-exit:
+		if err != nil {
+			t.Fatalf("QEMU did not exit cleanly after guest shutdown: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("sending the guest-agent request did not stop QEMU")
+	}
+}
+
+func TestGuestAgentShutdownSkipsDisabledCommand(t *testing.T) {
+	directory, err := os.MkdirTemp("", "bbh-ga-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(directory)
+	monitor := filepath.Join(directory, "qmp.sock")
+	server, err := net.Listen("unix", guestAgentSocket(monitor))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	served := make(chan error, 1)
+	go func() {
+		connection, err := server.Accept()
+		if err != nil {
+			served <- err
+			return
+		}
+		defer connection.Close()
+		defer func() { served <- err }()
+		if err = connection.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+			return
+		}
+		input := bufio.NewReader(connection)
+		var syncRequest struct {
+			Arguments struct {
+				ID uint64 `json:"id"`
+			} `json:"arguments"`
+		}
+		syncLine, readErr := input.ReadBytes('\n')
+		if readErr != nil || len(syncLine) == 0 || syncLine[0] != 0xff {
+			err = fmt.Errorf("expected a delimited guest-agent handshake: %v", readErr)
+			return
+		}
+		if err = json.Unmarshal(syncLine[1:], &syncRequest); err != nil {
+			return
+		}
+		if _, err = fmt.Fprintf(connection, "\xff{\"return\":%d}\n", syncRequest.Arguments.ID); err != nil {
+			return
+		}
+		info, readErr := input.ReadString('\n')
+		if readErr != nil || info != "{\"execute\":\"guest-info\"}\n" {
+			err = fmt.Errorf("unexpected guest-agent discovery %q: %v", info, readErr)
+			return
+		}
+		if _, err = io.WriteString(connection, "{\"return\":{\"supported_commands\":[{\"name\":\"guest-shutdown\",\"enabled\":false}]}}\n"); err != nil {
+			return
+		}
+		if line, readErr := input.ReadString('\n'); !errors.Is(readErr, io.EOF) || line != "" {
+			err = fmt.Errorf("disabled guest command was sent: %q, %v", line, readErr)
+		}
+	}()
+	vm := Definition{ID: NewID(), GuestAgentEnabled: true}
+	if tryGuestAgentShutdown(t.Context(), vm, monitor) {
+		t.Fatal("a disabled guest-agent command was considered dispatched")
+	}
+	if err := <-served; err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -31,6 +31,14 @@ function backupModeLabel(mode: BackupMode, t: Translate) {
   return mode === "incremental" ? t("Inkrementel", "Incremental") : t("Fuld", "Full");
 }
 
+function BackupProtection({ until, date, t }: { until?: string; date: Intl.DateTimeFormat; t: Translate }) {
+  if (!until) return null;
+  const timestamp = new Date(until);
+  if (!Number.isFinite(timestamp.getTime())) return null;
+  const state = timestamp.getTime() > Date.now() ? t("Tidslåst til", "Locked until") : t("Tidslås udløb", "Lock expired");
+  return <div>{state} <time dateTime={until}>{date.format(timestamp)}</time></div>;
+}
+
 function useBackupRead<T>(path: string, revision: number) {
   const [reading, setReading] = useState<Reading<T>>();
   useEffect(() => {
@@ -267,7 +275,8 @@ function BackupVerification({ path, digest, date, csrf, canVerify, available = t
         <th scope="row"><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></th>
         <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
         <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
-          job.result ? `${job.result.files} ${t("filer verificeret", "files verified")}` :
+          job.result ? <>{job.result.files} {t("filer verificeret", "files verified")}
+            <BackupProtection until={job.result.protectedUntil} date={date} t={t} /></> :
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}
@@ -672,7 +681,8 @@ function BackupCopy({ path, digest, csrf, available, repositories, date, size, t
         <td>{repositories.find(item => item.id === job.request.destinationRepositoryId)?.name || job.request.destinationRepositoryId}</td>
         <td>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</td>
         <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
-          job.result ? <>{size(job.result.storedBytes)} · {job.result.reused ? t("Eksisterende kopi verificeret", "Existing copy verified") : t("Kopi verificeret", "Copy verified")}</> :
+          job.result ? <>{size(job.result.storedBytes)} · {job.result.reused ? t("Eksisterende kopi verificeret", "Existing copy verified") : t("Kopi verificeret", "Copy verified")}
+            <BackupProtection until={job.result.protectedUntil} date={date} t={t} /></> :
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}

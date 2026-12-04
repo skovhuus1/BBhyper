@@ -28,7 +28,8 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     switch (kind) {
       case "s3":
         connection = { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"), prefix: value("prefix"),
-          accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"), certificateAuthority: value("certificateAuthority") };
+          accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"), certificateAuthority: value("certificateAuthority"),
+          immutableDays: Number(value("immutableDays")) };
         break;
       case "sftp":
         connection = { repositoryId: id, host: value("host"), port: Number(value("port")), user: raw("user"), remotePath: raw("remotePath"),
@@ -117,6 +118,10 @@ function S3SetupFields({ t }: { t: Translate }) {
     <label>{t("Præfiks", "Prefix")}<input name="prefix" maxLength={512} /></label>
     <label>{t("Adgangsnøgle", "Access key")}<input name="accessKey" type="password" autoComplete="off" required maxLength={128} /></label>
     <label>{t("Hemmelig nøgle", "Secret key")}<input name="secretKey" type="password" autoComplete="off" required maxLength={512} /></label>
+    <label>{t("Object Lock i dage", "Object Lock in days")}
+      <input name="immutableDays" type="number" min={0} max={3650} step={1} defaultValue={0} />
+      <small>{t("En værdi over 0 kræver COMPLIANCE-lås for hver kopi.", "A value above 0 requires a COMPLIANCE lock for each copy.")}</small>
+    </label>
     <details className="repository-setup-wide"><summary>{t("Privat certifikat eller midlertidigt token", "Private certificate or temporary token")}</summary>
       <label>{t("Certifikatmyndighed (PEM)", "Certificate authority (PEM)")}<textarea name="certificateAuthority" rows={3} maxLength={65536} /></label>
       <label>{t("Sessionstoken", "Session token")}<input name="sessionToken" type="password" autoComplete="off" maxLength={8192} /></label>

@@ -20,7 +20,6 @@ import (
 	"filippo.io/age"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"golang.org/x/sys/unix"
@@ -43,11 +42,12 @@ type s3RepositoryProfile struct {
 	CAFile          string `json:"caFile,omitempty"`
 	SpoolDirectory  string `json:"spoolDirectory,omitempty"`
 	AllowHTTP       bool   `json:"allowHttp,omitempty"`
+	ImmutableDays   uint16 `json:"immutableDays,omitempty"`
 }
 
 func (p s3RepositoryProfile) valid() bool {
 	return ValidID(p.ID) && validRepositoryName(p.Name) && validS3Location(p.Endpoint, p.Bucket, p.Region, p.Prefix, p.AllowHTTP) &&
-		validConfigPath(p.CredentialsFile) && validConfigPath(p.IdentityFile) &&
+		p.ImmutableDays <= maxS3ImmutableDays && validConfigPath(p.CredentialsFile) && validConfigPath(p.IdentityFile) &&
 		(p.CAFile == "" || validConfigPath(p.CAFile)) && (p.SpoolDirectory == "" || validConfigPath(p.SpoolDirectory))
 }
 
@@ -96,13 +96,14 @@ func s3AWSCredentials(values S3Credentials) aws.Credentials {
 }
 
 type s3Repository struct {
-	ctx       context.Context
-	client    *s3.Client
-	transport *http.Transport
-	profile   s3RepositoryProfile
-	base      string
-	identity  *age.X25519Identity
-	staging   *s3ArchiveRef
+	ctx            context.Context
+	client         *s3.Client
+	transport      *http.Transport
+	profile        s3RepositoryProfile
+	base           string
+	identity       *age.X25519Identity
+	staging        *s3ArchiveRef
+	protectedUntil time.Time
 }
 
 func connectS3Repository(ctx context.Context, profile s3RepositoryProfile) (*s3Repository, error) {
@@ -172,7 +173,7 @@ func TestS3Connection(ctx context.Context, input S3ConnectionRequest) (S3Reposit
 	work, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	profile := s3RepositoryProfile{ID: input.RepositoryID, Endpoint: input.Endpoint, Bucket: input.Bucket,
-		Region: input.Region, Prefix: input.Prefix}
+		Region: input.Region, Prefix: input.Prefix, ImmutableDays: input.ImmutableDays}
 	remote, err := newS3Repository(work, profile, s3AWSCredentials(input.S3Credentials), []byte(input.CertificateAuthority))
 	if err != nil {
 		return S3RepositoryCheck{}, err
@@ -283,13 +284,9 @@ func (r *s3Repository) testConnection() (S3RepositoryCheck, error) {
 	}
 	result.Ready = true
 	result.ProbeCleaned = r.removeS3Object(key, ref.VersionID)
-	lock, err := r.client.GetObjectLockConfiguration(r.ctx, &s3.GetObjectLockConfigurationInput{Bucket: aws.String(r.profile.Bucket)})
-	if err == nil && lock.ObjectLockConfiguration != nil {
-		enabled := lock.ObjectLockConfiguration.ObjectLockEnabled == types.ObjectLockEnabledEnabled
-		result.ObjectLockEnabled = &enabled
-	} else if s3ErrorCode(err) == "ObjectLockConfigurationNotFoundError" {
-		enabled := false
-		result.ObjectLockEnabled = &enabled
+	result.ObjectLockEnabled, _, err = r.bucketObjectLock()
+	if r.profile.ImmutableDays != 0 && (err != nil || result.ObjectLockEnabled == nil || !*result.ObjectLockEnabled) {
+		return S3RepositoryCheck{}, errors.Join(ErrS3ObjectLock, err)
 	}
 	return result, nil
 }

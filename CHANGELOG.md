@@ -7,6 +7,7 @@
 - Gem opbevaringspolitikker og kør dem efter en UTC-tidsplan. Planlæggeren kan frigive ubrugte blokke efter bekræftet udløb og viser seneste status og næste kørsel i panelet.
 - Registrerede S3-kompatible backupmål kan modtage krypterede kopier og bruges til integritetskontrol og lokal gendannelse. Store arkiver uploades i dele og bliver synlige, når den verificerede arkivversion er gemt i kataloget.
 - Superadministratorer kan teste en S3-forbindelse og registrere backupmålet direkte fra panelet. Adgangs- og gendannelsesmateriale gemmes på den valgte vært.
+- S3-mål med Object Lock kan kræve tidslåste kopier. BBHyper verificerer COMPLIANCE-låsen på objektversionerne og viser den bekræftede beskyttelsesdato i backuphistorikken.
 - Backupguiden kan teste og registrere SFTP-mål med bekræftet serverfingeraftryk, adgangskode eller SSH-nøgle og valgfri båndbreddegrænse.
 - Backupguiden kan afprøve en NFSv4-eksport, vise ledig plads og registrere den som krypteret kopimål. Værten monterer registrerede eksporter igen efter genstart.
 - Backupguiden kan teste og registrere SMB3-mål med domæne eller arbejdsgruppe, valgfri undermappe og krypteret transport som standard.

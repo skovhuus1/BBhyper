@@ -839,7 +839,7 @@ export interface BackupVerificationJob extends JobBase {
   kind: "backup.verify";
   phase?: "backup_verify_on_host";
   request: BackupVerificationRequest;
-  result?: BackupVerificationRequest & { files: number; verifiedAt: string };
+  result?: BackupVerificationRequest & { files: number; verifiedAt: string; protectedUntil?: string };
 }
 
 export type RetentionPolicy = {
@@ -940,7 +940,7 @@ export interface BackupCopyJob extends JobBase {
   kind: "backup.copy";
   phase?: "backup_copy_on_host";
   request: BackupVerificationRequest & { destinationRepositoryId: string };
-  result?: { storedBytes: number; copiedAt: string; files: number; reused?: boolean };
+  result?: { storedBytes: number; copiedAt: string; files: number; reused?: boolean; protectedUntil?: string };
 }
 
 export type ZFSChange = { poolGuid: string; datasetGuid: string; dataset: string } & (

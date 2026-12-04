@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 
 func (l Linux) TestS3Connection(ctx context.Context, _ string, request backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error) {
 	result, err := backup.TestS3Connection(ctx, request)
+	if errors.Is(err, backup.ErrS3ObjectLock) {
+		return result, VMError{"backup_s3_object_lock"}
+	}
 	if err != nil {
 		return result, VMError{"backup_s3_connection_failed"}
 	}
@@ -18,6 +22,9 @@ func (l Linux) TestS3Connection(ctx context.Context, _ string, request backup.S3
 
 func (l Linux) RegisterS3Repository(ctx context.Context, _ string, request backup.S3RegistrationRequest) (backup.S3RepositoryCheck, error) {
 	result, err := backup.RegisterS3Repository(ctx, request)
+	if errors.Is(err, backup.ErrS3ObjectLock) {
+		return result, VMError{"backup_s3_object_lock"}
+	}
 	if err != nil {
 		return result, VMError{"backup_s3_registration_failed"}
 	}

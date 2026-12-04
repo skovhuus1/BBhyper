@@ -397,6 +397,7 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_copy_unavailable": return t("Værten kan ikke kopiere backuppen.", "The host cannot copy the backup.");
     case "backup_copy_conflict": return t("Kopien eller opgave-id’et er allerede i brug.", "The copy or job identifier is already in use.");
     case "backup_copy_failed": return t("Backupkopien kunne ikke gemmes.", "The backup copy could not be saved.");
+    case "backup_s3_object_lock": return t("Værten kunne ikke bekræfte tidslås på de konkrete S3-versioner.", "The host could not verify the retention lock on the exact S3 versions.");
     case "backup_copy_unknown": return t("Værten har endnu ikke bekræftet backupkopien.", "The host has not confirmed the backup copy.");
     case "backup_sftp_host_key": return t("SFTP-serverens SSH-fingeraftryk stemmer ikke.", "The SFTP server SSH fingerprint does not match.");
     case "backup_sftp_capabilities": return t("SFTP-serveren mangler hardlink eller fsync.", "The SFTP server lacks hardlink or fsync.");

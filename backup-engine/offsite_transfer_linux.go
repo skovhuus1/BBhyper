@@ -14,7 +14,7 @@ type offsiteRepository interface {
 	close()
 	checkMarker(create bool) error
 	checkDestination() error
-	publish(name string, maximumBytes uint64, write func(io.Writer) error, verify func(string) error) error
+	publish(name, manifest string, maximumBytes uint64, write func(io.Writer) error, verify func(string) error) error
 	readPoint(name string, input VerificationRequest, stage *Stage) (Manifest, error)
 	recipient() age.Recipient
 }
@@ -94,7 +94,7 @@ func copyPointOffsite(ctx context.Context, registry *Repository, remote offsiteR
 	name := offsiteObjectName(input.PointID)
 	reused, err := remote.readPoint(name, input.VerificationRequest, nil)
 	if err == nil {
-		return pointCopyReceipt(input, reused, true), nil
+		return offsiteCopyReceipt(remote, input, reused, true), nil
 	}
 	if !errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrIntegrity) {
 		return CopyReceipt{}, err
@@ -116,7 +116,7 @@ func copyPointOffsite(ctx context.Context, registry *Repository, remote offsiteR
 	if point.SHA256 != input.ManifestSHA256 {
 		return CopyReceipt{}, ErrIntegrity
 	}
-	err = remote.publish(name, offsiteArchiveSizeBound(point.Manifest), func(output io.Writer) error {
+	err = remote.publish(name, input.ManifestSHA256, offsiteArchiveSizeBound(point.Manifest), func(output io.Writer) error {
 		return writeOffsiteArchive(ctx, output, point, remote.recipient())
 	}, func(staging string) error {
 		_, err := remote.readPoint(staging, input.VerificationRequest, nil)
@@ -127,12 +127,20 @@ func copyPointOffsite(ctx context.Context, registry *Repository, remote offsiteR
 		if err != nil {
 			return CopyReceipt{}, err
 		}
-		return pointCopyReceipt(input, manifest, true), nil
+		return offsiteCopyReceipt(remote, input, manifest, true), nil
 	}
 	if err != nil {
 		return CopyReceipt{}, err
 	}
-	return pointCopyReceipt(input, point.Manifest, false), nil
+	return offsiteCopyReceipt(remote, input, point.Manifest, false), nil
+}
+
+func offsiteCopyReceipt(remote offsiteRepository, input CopyRequest, manifest Manifest, reused bool) CopyReceipt {
+	receipt := pointCopyReceipt(input, manifest, reused)
+	if s3, ok := remote.(*s3Repository); ok {
+		receipt.ProtectedUntil = s3.protectedUntil
+	}
+	return receipt
 }
 
 func fetchPointIntoStage(ctx context.Context, remote offsiteRepository, stage *Stage, input CopyRequest) (CopyReceipt, error) {

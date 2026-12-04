@@ -20,7 +20,7 @@ En tilsluttet QEMU Guest Agent viser gæstens status under **Overblik** og dens 
 
 På værten kan en administrator tage et filsystemkonsistent snapshot af en kørende gæsts lokale QCOW2-systemdisk. Systemd lader en ny proces optø gæstens filsystemer, hvis snapshotprocessen stopper. En snapshotkørsel kan bevare de seneste generationer for en bestemt plan. Værtsagenten kan modtage den revisionsbundne kørsel over mTLS og genfinde dens kvittering. En bekræftet generation kan senere gendannes som en selvstændig disk. [Tag et aktivt disksnapshot](INSTALLATION.md#tag-et-aktivt-disksnapshot) · [Bevar de seneste generationer](INSTALLATION.md#bevar-de-seneste-snapshotgenerationer) · [Gendan disksnapshottet](INSTALLATION.md#gendan-et-disksnapshot)
 
-Værtens CLI kan også gendanne en bekræftet generation som en selvstændig, stoppet VM med frakoblet netværk. Genbrug destinationens UUID, hvis gendannelsen afbrydes. [Gendan snapshotgenerationen som en VM](INSTALLATION.md#gendan-snapshotgenerationen-som-en-vm)
+Værtens CLI og værtsagent kan gendanne en bekræftet generation som en selvstændig, stoppet VM med frakoblet netværk. Agentens mTLS-kald bruger en systemd-opgave med en varig kvittering. Genbrug destinationens UUID, hvis gendannelsen afbrydes. [Gendan snapshotgenerationen som en VM](INSTALLATION.md#gendan-snapshotgenerationen-som-en-vm)
 
 Under **Backup og gendannelse → Snapshotplaner** kan en backupadministrator vælge en VM, indstille tidsplan og opbevaring og pausere planen. Panelet viser næste kørsel, opgavestatus og tidspunktet for det seneste bekræftede snapshot. [Planlæg snapshotkørsler fra management](INSTALLATION.md#planlæg-snapshotkørsler-fra-management)
 

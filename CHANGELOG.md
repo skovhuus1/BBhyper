@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Værtsagenten kan køre snapshotgendannelse som en vedvarende systemd-opgave over mTLS. Den binder anmodningen til generationen og den nye VM og gemmer resultatet til genforsøg.
 - Værtens CLI kan oprette en selvstændig VM direkte fra en bekræftet QCOW2-snapshotgeneration. Samme destinations-id genoptager gendannelsen ved et processtop.
 - Under **Backup og gendannelse → Snapshotplaner** kan backupadministratorer vælge en VM, angive tidsplan og opbevaring, pausere planen og genoptage en uafklaret kørsel. Panelet viser næste kørsel og seneste bekræftede snapshot.
 - Værtsagenten kan modtage snapshotkørsler over mTLS, kontrollere VM-revisionen og genfinde afsluttede opgaver efter genstart.

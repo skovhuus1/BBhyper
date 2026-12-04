@@ -43,7 +43,7 @@ func restoreGuestFilesystemDisk(ctx context.Context, vmID, revision, operation, 
 			return err
 		}
 		if revision != "" && vm.Revision() != revision {
-			return errFilesystemSnapshotRevision
+			return errFilesystemRestoreSourceChanged
 		}
 		source, err = openColdSystemDisk(ctx, vm, layout)
 		return err
@@ -78,7 +78,7 @@ func offlineGuestFilesystemSource(ctx context.Context, vmID string) (Definition,
 		return Definition{}, ManagedVMState{}, err
 	}
 	if d.ZFSVolume.Valid() {
-		return Definition{}, ManagedVMState{}, errFilesystemSnapshotUnavailable
+		return Definition{}, ManagedVMState{}, errFilesystemRestoreUnsupported
 	}
 	if err := EnsureVMStorageMoveIdle(DefinitionsDir, vmID); err != nil {
 		return Definition{}, ManagedVMState{}, err
@@ -106,6 +106,9 @@ func restoreGuestFilesystemView(ctx context.Context, directory string, disk open
 	name := filesystemSnapshotName(operation)
 	var confirmed string
 	if err := readPrivateJobRecord(directory, filesystemSnapshotReceipt(operation), &confirmed); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return DiskConversion{}, errFilesystemRestoreGeneration
+		}
 		return DiskConversion{}, fmt.Errorf("read filesystem snapshot receipt: %w", err)
 	}
 	if confirmed != name {
@@ -139,7 +142,7 @@ func restoreGuestFilesystemView(ctx context.Context, directory string, disk open
 		}
 	}
 	if !found {
-		return DiskConversion{}, errors.New("the confirmed snapshot is absent from the source disk")
+		return DiskConversion{}, errFilesystemRestoreGeneration
 	}
 	socketDir, err := os.MkdirTemp("/tmp", "bbh-snapshot-")
 	if err != nil {

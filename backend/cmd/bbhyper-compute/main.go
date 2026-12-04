@@ -145,6 +145,11 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(restored)
+	case "guest-filesystem-restore-job":
+		if len(args) != 2 {
+			return errors.New("provide a snapshot restore job id")
+		}
+		return compute.RunFilesystemSnapshotRestore(ctx, args[1])
 	case "guest-filesystem-restore-vm":
 		if len(args) != 6 {
 			return errors.New("provide the source VM id, source revision, snapshot generation id, new VM id, and new VM name")

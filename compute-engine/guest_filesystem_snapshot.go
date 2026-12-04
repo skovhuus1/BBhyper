@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // FilesystemSnapshotRestoreRequest identifies the source generation and the new
@@ -16,9 +17,54 @@ type FilesystemSnapshotRestoreRequest struct {
 	Name           string `json:"name"`
 }
 
+func (request FilesystemSnapshotRestoreRequest) Valid() bool {
+	return ValidID(request.SourceVMID) && ValidMediaDigest(request.SourceRevision) && ValidID(request.GenerationID) &&
+		ValidID(request.VMID) && request.VMID != request.SourceVMID && request.Name != "" && len(request.Name) <= 160 &&
+		request.Name == strings.TrimSpace(request.Name) && strings.IndexFunc(request.Name, unicode.IsControl) == -1
+}
+
+type FilesystemSnapshotRestoreReceipt struct {
+	FilesystemSnapshotRestoreRequest
+	VirtualBytes uint64 `json:"virtualBytes"`
+}
+
+type FilesystemSnapshotRestoreStatus struct {
+	State     string                            `json:"state"`
+	Receipt   *FilesystemSnapshotRestoreReceipt `json:"receipt,omitempty"`
+	ErrorCode string                            `json:"errorCode,omitempty"`
+}
+
+func (status FilesystemSnapshotRestoreStatus) Valid(input FilesystemSnapshotRestoreRequest) bool {
+	switch status.State {
+	case "pending":
+		return status.Receipt == nil && status.ErrorCode == ""
+	case "completed":
+		return status.ErrorCode == "" && status.Receipt != nil && status.Receipt.FilesystemSnapshotRestoreRequest == input &&
+			(ImportedDisk{VirtualBytes: status.Receipt.VirtualBytes}).validBytes()
+	case "failed":
+		return status.Receipt == nil && FilesystemSnapshotRestoreFailure(status.ErrorCode)
+	default:
+		return false
+	}
+}
+
+func FilesystemSnapshotRestoreFailure(code string) bool {
+	switch code {
+	case "snapshot_restore_conflict", "snapshot_restore_source_running", "snapshot_restore_source_changed",
+		"snapshot_restore_source_missing", "snapshot_restore_generation_unavailable", "snapshot_restore_unavailable",
+		"snapshot_restore_failed", "vm_disk_capacity":
+		return true
+	default:
+		return false
+	}
+}
+
 var errFilesystemSnapshotUnavailable = errors.New("filesystem snapshots require a running VM with QEMU Guest Agent and a standalone QCOW2 disk")
 var errFilesystemSnapshotRevision = errors.New("the VM definition changed before the snapshot")
 var errFilesystemRotationConflict = errors.New("the snapshot operation is already bound to another rotation")
+var errFilesystemRestoreSourceChanged = errors.New("the source VM changed before snapshot restoration")
+var errFilesystemRestoreGeneration = errors.New("the selected generation is unavailable on the source disk")
+var errFilesystemRestoreUnsupported = errors.New("direct snapshot restoration requires a local QCOW2 disk and a source VM without a virtual TPM")
 
 func filesystemSnapshotName(id string) string { return "bbh-" + id }
 

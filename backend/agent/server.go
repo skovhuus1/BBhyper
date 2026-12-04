@@ -53,6 +53,7 @@ type NativeOperations struct {
 	CopyBackup            func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
 	CreateBackup          func(context.Context, string, backup.CreationRequest) (backup.CreationStatus, error)
 	FilesystemSnapshot    func(context.Context, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
+	SnapshotRestore       func(context.Context, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
 	VerifyBackup          func(context.Context, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	BackupCatalog         func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
 	PreviewDiskImport     func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
@@ -113,6 +114,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.FilesystemSnapshot != nil {
 		mux.HandleFunc("PUT /v1/filesystem-snapshot-jobs/{id}", filesystemSnapshotHandler(agentID, operations.FilesystemSnapshot))
+	}
+	if operations.SnapshotRestore != nil {
+		mux.HandleFunc("PUT /v1/filesystem-snapshot-restores/{id}", filesystemSnapshotRestoreHandler(agentID, operations.SnapshotRestore))
 	}
 	if operations.VerifyBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-verifications/{id}", backupVerificationHandler(agentID, operations.VerifyBackup))

@@ -22,8 +22,7 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		return Definition{}, os.ErrPermission
 	}
 	request.Name = strings.TrimSpace(request.Name)
-	if !ValidID(request.SourceVMID) || !ValidID(request.GenerationID) || !ValidID(request.VMID) ||
-		request.VMID == request.SourceVMID || !ValidMediaDigest(request.SourceRevision) || request.Name == "" {
+	if !request.Valid() {
 		return Definition{}, errors.New("provide a source VM and revision, a snapshot generation, and a new VM identity")
 	}
 	const state = "/var/lib"
@@ -55,10 +54,10 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 			return err
 		}
 		if source.Revision() != request.SourceRevision {
-			return errFilesystemSnapshotRevision
+			return errFilesystemRestoreSourceChanged
 		}
 		if source.ZFSVolume.Valid() || source.GuestFirmware.TPM2 {
-			return errFilesystemSnapshotUnavailable
+			return errFilesystemRestoreUnsupported
 		}
 		vm = Definition{Version: Version, ID: request.VMID, Name: request.Name,
 			VCPUs: source.VCPUs, MemoryMiB: source.MemoryMiB, DiskGiB: 1,

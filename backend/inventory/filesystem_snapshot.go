@@ -33,3 +33,16 @@ func (s *Service) FilesystemSnapshot(ctx context.Context, organization, host, jo
 	defer client.Close()
 	return client.FilesystemSnapshot(ctx, expected, job, input)
 }
+
+func (s *Service) RestoreFilesystemSnapshot(ctx context.Context, organization, host string, input compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return compute.FilesystemSnapshotRestoreStatus{}, err
+	}
+	defer client.Close()
+	result, err := client.RestoreFilesystemSnapshot(ctx, expected, input)
+	if err == nil && result.State == "completed" {
+		s.refreshAfterOperation(ctx, organization, host)
+	}
+	return result, err
+}

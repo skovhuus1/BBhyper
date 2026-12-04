@@ -33,3 +33,11 @@ func RestoreGuestFilesystemDisk(context.Context, string, string, string) (DiskCo
 func RestoreGuestFilesystemVM(context.Context, FilesystemSnapshotRestoreRequest) (Definition, error) {
 	return Definition{}, errFilesystemSnapshotUnavailable
 }
+
+func VMFilesystemSnapshotRestoreReady() bool { return false }
+
+func DispatchFilesystemSnapshotRestore(context.Context, string, FilesystemSnapshotRestoreRequest) (FilesystemSnapshotRestoreStatus, error) {
+	return FilesystemSnapshotRestoreStatus{}, ErrBackupJobUnavailable
+}
+
+func RunFilesystemSnapshotRestore(context.Context, string) error { return ErrBackupJobUnavailable }

@@ -146,6 +146,7 @@ for ((waited=0; waited<510; waited+=2)); do
         grep -F BBHYPER_INSTALLED_FILESYSTEM_ROTATION_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_MANAGED_RESTORE_OK "$work/installed.log"
+        grep -F BBHYPER_INSTALLED_FILESYSTEM_AGENT_RESTORE_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK "$work/installed.log"
         exit 0
     fi

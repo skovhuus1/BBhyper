@@ -64,6 +64,7 @@ type Capabilities struct {
 	Multipath *storage.MultipathInventory `json:"multipath,omitempty"`
 
 	GuestFirmware         compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
+	VMGuestAgent          bool                         `json:"vmGuestAgent,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
 	VMXVAImport           bool                         `json:"vmXvaImport,omitempty"`
@@ -111,6 +112,7 @@ type Resource struct {
 	Metrics               *MetricCounters     `json:"metrics,omitempty"`
 
 	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
+	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
 	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
 	SystemDiskZFSPoolGUID string                          `json:"systemDiskZfsPoolGuid,omitempty"`
 }

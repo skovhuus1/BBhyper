@@ -208,7 +208,7 @@ func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, opti
 		}
 
 		attempt, stop := context.WithTimeout(ctx, 3*time.Second)
-		err := withRestoreGuestAgent(attempt, agent, func(client *restoreGuestAgent) error {
+		err := withGuestAgent(attempt, agent, func(client *guestAgent) error {
 			return client.call("guest-ping", nil, nil)
 		})
 		stop()
@@ -227,7 +227,7 @@ func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, opti
 		return nil
 	}
 	report.ApplicationHealthStatus = "failed"
-	if err := withRestoreGuestAgent(ctx, agent, func(client *restoreGuestAgent) error {
+	if err := withGuestAgent(ctx, agent, func(client *guestAgent) error {
 		return verifyRestoreApplication(ctx, client, options.Application, options.Arguments)
 	}); err != nil {
 		return err

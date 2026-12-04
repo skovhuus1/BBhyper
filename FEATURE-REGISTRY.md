@@ -344,12 +344,14 @@ Direkte adgang til understøttede virtuelle PCI-funktioner.
 
 IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM og vise svarstatus og IP-adresser. Agentstyret nedlukning og sikker freeze og thaw afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, QEMU Guest Agent
 - Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/20)
+- Verifikationsbevis — TestNativeGuestAgentChannel afprøvede en virkelig Linux-gæst i QEMU på buildbærbaren med et isoleret netkort og uden netkort. BBHyper aflæste den statiske gæsteadresse, viste svarstatus uden netkort og fjernede den aktuelle observation, da VM’en blev sat på pause.
+- Verifikationsbevis — TestVMGuestAgentRequiresHostAndVMIdentity bekræftede, at den valgte værts identitet, VM-id og klientcertifikat kræves, før en observation kan læses.
 
 **Acceptkriterier**
 

@@ -48,6 +48,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       revision: vm.configurationRevision, name: vm.name, vcpus: vm.cpuCapacity,
       memoryMiB: vm.totalMemory / 2 ** 20, networkVlan: vm.networkVlan ?? 0,
       networkGeneration: vm.networkGeneration, groups: host.capabilities.portGroups ?? [],
+      guestAgentEnabled: vm.guestAgentEnabled,
     };
   }
 
@@ -103,6 +104,8 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
     void send({ id: crypto.randomUUID(), revision: base.revision, name: String(data.get("name")),
       vcpus: Number(data.get("vcpus")), memoryMiB: Number(data.get("memoryMiB")), networkVlan,
       networkGeneration: networkVlan === base.networkVlan ? base.networkGeneration ?? generation : generation,
+      guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
+        ? data.has("guestAgentEnabled") : undefined,
       storagePolicy,
     });
   }
@@ -121,6 +124,10 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{group.name} · VLAN {group.vlan}</option>)}
           </select>
         </label>
+        {host.capabilities.vmGuestAgent && <label className="vm-start">
+          <input type="checkbox" name="guestAgentEnabled" defaultChecked={base.guestAgentEnabled} />
+          {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}
+        </label>}
         {poolGUID && <label>{t("Lagerpolitik", "Storage policy")}
           <select name="storagePolicy" defaultValue="">
             <option value="">{vm.storagePolicy ?

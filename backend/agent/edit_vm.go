@@ -19,6 +19,7 @@ type VMEdit struct {
 	MemoryMiB         uint64               `json:"memoryMiB"`
 	NetworkVLAN       uint16               `json:"networkVlan"`
 	NetworkGeneration string               `json:"networkGeneration,omitempty"`
+	GuestAgentEnabled *bool                `json:"guestAgentEnabled,omitempty"`
 	StoragePolicy     *VMStoragePolicyEdit `json:"storagePolicy,omitempty"`
 }
 
@@ -48,6 +49,9 @@ func (input VMEdit) Valid(id string) bool {
 func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 	machine.Name, machine.VCPUs, machine.MemoryMiB = strings.TrimSpace(input.Name), input.VCPUs, input.MemoryMiB
 	machine.NetworkVLAN, machine.NetworkGeneration = input.NetworkVLAN, input.NetworkGeneration
+	if input.GuestAgentEnabled != nil {
+		machine.GuestAgentEnabled = *input.GuestAgentEnabled
+	}
 	return machine
 }
 

@@ -32,6 +32,7 @@ type VMRequest struct {
 	NetworkVLAN           uint16                 `json:"networkVlan,omitempty"`
 	NetworkGeneration     string                 `json:"networkGeneration,omitempty"`
 	GuestFirmware         compute.GuestFirmware  `json:"guestFirmware,omitzero"`
+	GuestAgentEnabled     bool                   `json:"guestAgentEnabled,omitempty"`
 }
 
 type VMStoragePlacement struct {
@@ -59,7 +60,8 @@ func (request VMRequest) Definition(id string) compute.Definition {
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO, ExternalISO: request.ExternalISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
 		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN, NetworkGeneration: request.NetworkGeneration,
-		GuestFirmware: request.GuestFirmware,
+		GuestFirmware:     request.GuestFirmware,
+		GuestAgentEnabled: request.GuestAgentEnabled,
 	}
 }
 

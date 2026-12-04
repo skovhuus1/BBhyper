@@ -51,6 +51,7 @@ type Definition struct {
 	DiskLimits           DiskLimits              `json:"diskLimits,omitzero"`
 	LastDiskLimitsID     string                  `json:"lastDiskLimitsId,omitempty"`
 	GuestFirmware        GuestFirmware           `json:"guestFirmware,omitzero"`
+	GuestAgentEnabled    bool                    `json:"guestAgentEnabled,omitempty"`
 	DiskBus              string                  `json:"diskBus,omitempty"`
 	ImportedDisk         ImportedDisk            `json:"importedDisk,omitzero"`
 	ZFSVolume            storage.VMVolumeRef     `json:"zfsVolume,omitzero"`

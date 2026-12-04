@@ -16,6 +16,8 @@ Driftsoversigten viser onlineværter, VM’er, containere, lager og ressourcefor
 
 **Indstillinger**, **Netværk** og **Lager** bruger hele arbejdsområdet i VM-vinduet. Når du redigerer VM’en, vises felterne i to kolonner på brede skærme og én kolonne på mobil.
 
+En tilsluttet QEMU Guest Agent viser gæstens status under **Overblik** og dens rapporterede IP-adresser under **Netværk**. Aktivér kanalen ved oprettelse eller på en stoppet VM under **Indstillinger**. [Tilslut QEMU Guest Agent](INSTALLATION.md#tilslut-qemu-guest-agent)
+
 Under **Infrastruktur → Lager** viser BBHyper det lokale ISO-lager og de ZFS-puljer, som OpenZFS har indlæst på hver vært. Værtsagenten læser puljernes GUID, sundhed og kapacitet gennem OpenZFS. Værten skal have en indlæst ZFS-driver og værktøjet `zpool`. Panelet viser tidspunktet for seneste kontakt og markerer sundhedsstatus som ukendt for ældre observationer. [ZFS-kravet](FEATURE-REGISTRY.md#021--zfs) [Test af ZFS-inventar](TESTING.md#test-af-zfs-inventar)
 
 På samme lageroversigt viser **SAN-multipath** én række pr. indlæst Linux device-mapper LUN med WWID, kapacitet og de tilhørende stier. Lageradministratorer kan tage en sti ud af drift eller genaktivere den. Værtsagenten kontrollerer stiens identitet og beskytter den sidste brugbare sti. ISO’en indeholder Debian-pakken `multipath-tools`. På ældre installationer kræver administrationen en kørende `multipathd` og allerede konfigurerede SAN-forbindelser. [Multipath-kravet](FEATURE-REGISTRY.md#028--multipath)

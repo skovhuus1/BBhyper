@@ -25,13 +25,24 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
 	}
-	if input.StoragePolicy == nil {
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
-	change := *input.StoragePolicy
-	input.StoragePolicy = &change
+	if input.StoragePolicy != nil {
+		change := *input.StoragePolicy
+		input.StoragePolicy = &change
+	}
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
+			if prior == nil && input.GuestAgentEnabled != nil {
+				if err := requireVMGuestAgent(ctx, tx, host); err != nil {
+					return err
+				}
+			}
+			change := input.StoragePolicy
+			if change == nil {
+				return nil
+			}
 			if prior != nil {
 				var saved VMEditRequest
 				if err := json.Unmarshal(prior, &saved); err != nil {
@@ -43,7 +54,7 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 				change.Placement = saved.StoragePolicy.Placement
 				return nil
 			}
-			return bindVMStoragePolicyEdit(ctx, tx, actor.OrganizationID, host, input.VMID, &change)
+			return bindVMStoragePolicyEdit(ctx, tx, actor.OrganizationID, host, input.VMID, change)
 		})
 }
 

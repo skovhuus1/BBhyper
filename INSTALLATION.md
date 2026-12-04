@@ -386,6 +386,12 @@ Begge konsoller virker uden netkort i gæsten. Management bruger en mTLS-forbind
 
 Superadministratorer, infrastrukturoperatører og supportteknikere kan åbne konsollerne inden for organisationen. Hver VM kan have én grafisk og én seriel session ad gangen. Ved brud frigives forbindelsen, så du kan trykke **Forbind igen**. Management journalfører åbning og lukning med VM-id, bruger og konsoltype. Webpanelet leverer noVNC-kildehenvisningen og licensteksten under `/third-party/novnc.txt`.
 
+## Tilslut QEMU Guest Agent
+
+Vælg **Tilslut QEMU Guest Agent** ved oprettelse eller under **Indstillinger → Redigér VM** på en stoppet VM. Den virtuelle kanal bliver tilgængelig ved næste start. Installér og aktivér QEMU Guest Agent i gæstens operativsystem. På Debian kan du installere pakken `qemu-guest-agent` og kontrollere tjenesten med `systemctl status qemu-guest-agent`.
+
+Under **Overblik** viser BBHyper, om gæsteagenten svarer. **Netværk** viser de IPv4- og IPv6-adresser, gæsteagenten rapporterer. Kontrollens svar kommer via en privat virtio-seriel sokkel på værten, også på en VM uden gæstenet. Adresserne opdateres, mens fanen er åben. Hvis gæsten svarer på statustjekket, men adresselisten er utilgængelig, vises begge resultater særskilt. [QEMU Guest Agent](https://www.qemu.org/docs/master/interop/qemu-ga-ref.html)
+
 ## Se forbrugshistorik
 
 Vælg en VM og åbn **Statistik**. For en vært eller LXC-container skal du vælge ressourcen i **Inventar** og trykke **Se forbrugshistorik**. Vælg perioden og brug tidsvælgeren eller peg på en graf for at se CPU, RAM, diskaktivitet og netværkstrafik for det valgte interval. Panelet viser datoen for seneste måling. Utilgængelige ressourcer og observationer ældre end 90 sekunder markeres som forældede. Der er huller, hvor målinger mangler, eller hvor et tællerskift gør ændringen ukendt.

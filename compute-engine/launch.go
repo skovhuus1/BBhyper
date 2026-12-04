@@ -317,6 +317,12 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		args = append(args, "-chardev", "socket,id=bbh-tpm,path="+tpm,
 			"-tpmdev", "emulator,id=tpm0,chardev=bbh-tpm", "-device", "tpm-tis,tpmdev=tpm0")
 	}
+	if d.GuestAgentEnabled {
+		path := strings.ReplaceAll(guestAgentSocket(socket), ",", ",,")
+		args = append(args, "-chardev", "socket,id=bbh-guest-agent,path="+path+",server=on,wait=off",
+			"-device", "virtio-serial-pci,id=bbh-guest-serial",
+			"-device", "virtserialport,bus=bbh-guest-serial.0,chardev=bbh-guest-agent,name=org.qemu.guest_agent.0")
+	}
 	if d.NetworkVLAN == 0 {
 		args = append(args, "-nic", "none")
 	} else {

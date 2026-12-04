@@ -185,6 +185,7 @@ export interface Host {
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
     guestFirmware?: { uefi?: boolean; secureBoot?: boolean; tpm2?: boolean };
+    vmGuestAgent?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
@@ -240,6 +241,14 @@ export interface Resource {
   networkGeneration?: string;
   installationFinished?: boolean;
   guestFirmware?: GuestFirmware;
+  guestAgentEnabled?: boolean;
+}
+
+export interface VMGuestAgentReport {
+  vmId: string;
+  state: "disabled" | "inactive" | "unresponsive" | "responsive";
+  addressesKnown: boolean;
+  addresses?: string[];
 }
 
 export interface Inventory {
@@ -335,6 +344,7 @@ export interface VMRequest {
   autoinstall?: { hostname: string; username: string; timezone?: string; password?: string; sshKeys?: string[] };
   networkGeneration?: string;
   guestFirmware?: GuestFirmware;
+  guestAgentEnabled?: boolean;
   start: boolean;
 }
 
@@ -418,6 +428,7 @@ export interface VMPowerJob extends JobBase {
 export interface VMEditJob extends JobBase {
   kind: "vm.edit";
   request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
+    guestAgentEnabled?: boolean;
     storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } } };
   result?: { id: string; revision: string };
 }

@@ -88,6 +88,8 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, vmError.Code, "Both hosts must support a direct ISO transfer to the destination.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_firmware_unavailable":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the requested virtual firmware.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_guest_agent_unsupported":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the guest-agent channel.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_zfs_pool_unavailable":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected OpenZFS pool is unavailable for new VM volumes.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_mismatch":

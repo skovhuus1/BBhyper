@@ -1,0 +1,33 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"virtualization-platform/backend/agent"
+)
+
+func (s *Server) getVMGuestAgent(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "inventory.read")
+	if !ok {
+		return
+	}
+	host, vm := r.PathValue("id"), r.PathValue("vm")
+	if !agent.ValidID(host) || !agent.ValidID(vm) {
+		writeError(w, http.StatusBadRequest, "invalid_vm", "Provide a valid host and VM identifier.")
+		return
+	}
+	report, err := s.inventory.VMGuestAgent(r.Context(), user.OrganizationID, host, vm)
+	var failure agent.VMError
+	var response *agent.HTTPError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, report)
+	case errors.As(err, &failure) && (failure.Code == "host_not_found" || failure.Code == "vm_not_found"):
+		writeError(w, http.StatusNotFound, failure.Code, "The selected host or VM was not found.")
+	case errors.As(err, &response) && response.Status == http.StatusNotFound:
+		writeError(w, http.StatusNotImplemented, "vm_guest_agent_unsupported", "The host does not provide guest-agent observations.")
+	default:
+		writeError(w, http.StatusBadGateway, "vm_guest_agent_unavailable", "The host could not check the guest agent.")
+	}
+}

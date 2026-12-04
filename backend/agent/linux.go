@@ -109,6 +109,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	if result.Capabilities.VMCreate {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
+		result.Capabilities.VMGuestAgent = true
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport
@@ -276,6 +277,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			Paused:                state.State == "paused",
 			ConfigurationRevision: machine.Revision(),
 			GuestFirmware:         machine.GuestFirmware,
+			GuestAgentEnabled:     machine.GuestAgentEnabled,
 			DiskLimits:            machine.DiskLimits,
 			Metrics:               metrics,
 		})

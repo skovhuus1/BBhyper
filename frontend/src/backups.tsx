@@ -3,13 +3,14 @@ import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type Backup
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 import { RepositorySetup } from "./backup-repository-setup";
+import { NativeBackupNode } from "./native-backup-node";
 
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
   retentionAvailable?: boolean;
 };
-type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync";
+type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
 type Report = {
@@ -32,6 +33,7 @@ function backupModeLabel(mode: BackupMode, t: Translate) {
 }
 
 function backupProtocolLabel(kind: OffsiteKind) {
+  if (kind === "bbhyper") return "BBHyper";
   if (kind === "rsync") return "Rsync";
   return kind === "webdav" ? "WebDAV" : kind.toUpperCase();
 }
@@ -120,6 +122,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
           {hosts?.data?.map(row => <option key={row.id} value={row.id}>{row.datacenter} / {row.name}</option>)}
         </select>
       </label></div>
+      {canManageRepositories && <NativeBackupNode key={host.id} path={"/hosts/" + host.id + "/backup-node"} csrf={csrf} t={t} size={size} />}
       <section className="surface" aria-label={t("Backupmål", "Backup repositories")}>
         <header className="section-heading"><h2>{t("Backupmål", "Backup repositories")}</h2>
           {canManageRepositories && setupHost !== host.id && <button type="button" className="secondary" onClick={() => setSetupHost(host.id)}>

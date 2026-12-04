@@ -2,6 +2,7 @@
 Description=BBHyper local node agent
 ConditionKernelCommandLine=!boot=live
 Requires=bbh-init.service
+Wants=bbh-backup-node.service
 After=bbh-init.service
 
 [Service]
@@ -14,7 +15,7 @@ ExecStartPre=-+/usr/lib/bbhyper/bbhyper-compute prepare-vm-transfer-runtime
 ExecStart=/usr/lib/bbhyper/bbhyper-agent
 Restart=on-failure
 UMask=0077
-StateDirectory=bbhyper/node-updates bbhyper/update-transactions bbhyper/zfs-scrubs bbhyper/zfs-pool-creates
+StateDirectory=bbhyper/node-updates bbhyper/update-transactions bbhyper/zfs-scrubs bbhyper/zfs-pool-creates bbhyper/backup-node
 StateDirectoryMode=0700
 NoNewPrivileges=yes
 ProtectSystem=strict

@@ -3,7 +3,7 @@
 ## Under udvikling
 
 - Kravregistret viser de verificerede versioner og prøver for gendannelsestest, tidslåste kopier, fjernbackup og separate offline-nøgler.
-
+- BBHyper-værter kan aktiveres som native backupnoder i webpanelet. Afgrænsede eksporter med hvert sit token modtager krypterede, verificerede kopier fra lokale og eksterne BBHyper-sites. Kopierne kan hentes tilbage til et lokalt gendannelsesmål.
 - GitHub Actions stopper et forældet ISO-job, når samme pull request får en ny commit. Udgivelser kører deres fulde ISO-prøve på den præcise version.
 
 ## 0.1.0-dev.119

@@ -41,6 +41,7 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-check-remote@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-copy@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-copy-remote@.service" \
+    "$stage/etc/systemd/system/bbh-backup-node.service" \
     "$stage/etc/systemd/system/bbh-quorum.service" \
     "$stage/etc/systemd/system/bbh-ha-heartbeat.service" \
     "$stage/etc/systemd/system/bbh-ha-activation.service" \

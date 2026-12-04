@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api } from "./api";
+import { api, RequestError } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "external" | "webdav" | "ftps" | "rsync";
+type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "external" | "webdav" | "ftps" | "rsync" | "bbhyper";
 type LocalBackupStorage = { id: string; name: string; capacityBytes: number; freeBytes: number; externalDrive?: boolean };
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
@@ -27,6 +27,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     const raw = (key: string) => String(values.get(key) ?? "");
     const value = (key: string) => raw(key).trim();
     let connection: Record<string, string | number | boolean>;
+    let repositoryID: string = id;
     switch (kind) {
       case "s3":
         connection = { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"), prefix: value("prefix"),
@@ -54,12 +55,23 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
         connection = { repositoryId: id, endpoint: value("endpoint"), username: raw("username"), password: raw("password"), token: raw("token"),
           certificateAuthority: value("certificateAuthority") };
         break;
+      case "bbhyper": {
+        const endpoint = value("endpoint");
+        const match = /^https:\/\/[^/]+\/v1\/repositories\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/.exec(endpoint);
+        if (!match) {
+          setError(t("Indsæt hele HTTPS-adressen fra BBHyper-backupnoden.", "Paste the complete HTTPS address from the BBHyper backup node."));
+          return;
+        }
+        repositoryID = match[1];
+        connection = { repositoryId: repositoryID, endpoint, native: true, token: raw("token"), certificateAuthority: value("certificateAuthority") };
+        break;
+      }
       case "ftps":
         connection = { repositoryId: id, host: value("host"), port: Number(value("port")), mode: value("mode"),
           directory: raw("directory"), username: raw("username"), password: raw("password"), certificateAuthority: value("certificateAuthority") };
         break;
     }
-    const destination = path + "/" + (isLocalStorage ? "local" : kind);
+    const destination = path + "/" + (isLocalStorage ? "local" : kind === "bbhyper" ? "webdav" : kind);
     setPending(register ? "register" : "test");
     setError("");
     if (!register) setTested(undefined);
@@ -69,12 +81,15 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
       const result = await api<ConnectionResult>(register ? destination : destination + "/test", "POST", request, csrf);
       if (register) {
         form.reset();
-        onRegistered(id);
+        onRegistered(repositoryID);
       } else {
         setTested(result);
       }
     } catch (failure) {
-      setError(errorText(failure, t));
+      const nativeConnectionFailure = kind === "bbhyper" && failure instanceof RequestError &&
+        ["backup_webdav_capabilities", "backup_webdav_connection_failed", "invalid_backup_webdav_connection"].includes(failure.code);
+      setError(nativeConnectionFailure ? t("Værten kunne ikke bekræfte adgang til eksporten. Kontrollér adresse, TLS-certifikat og token.",
+        "The host could not verify access to the export. Check the address, TLS certificate and token.") : errorText(failure, t));
     } finally {
       setPending(undefined);
     }
@@ -92,6 +107,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           setId(crypto.randomUUID());
         }}>
           <option value="s3">S3 / MinIO</option>
+          <option value="bbhyper">{t("BBHyper-backupnode", "BBHyper backup node")}</option>
           <option value="sftp">SFTP</option>
           <option value="rsync">Rsync / SSH</option>
           <option value="nfs">NFS</option>
@@ -108,6 +124,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
       {kind === "smb" && <SMBSetupFields t={t} />}
       {isLocalStorage && <LocalSetupFields key={kind} path={path} t={t} external={kind === "external"} invalidate={() => setTested(undefined)} />}
       {kind === "webdav" && <WebDAVSetupFields t={t} />}
+      {kind === "bbhyper" && <NativeRepositoryFields t={t} />}
       {kind === "ftps" && <FTPSSetupFields t={t} />}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
@@ -283,6 +300,20 @@ function WebDAVSetupFields({ t }: { t: Translate }) {
     <details className="repository-setup-wide"><summary>{t("Privat certifikatmyndighed", "Private certificate authority")}</summary>
       <label>{t("Certifikatmyndighed (PEM)", "Certificate authority (PEM)")}<textarea name="certificateAuthority" rows={3} maxLength={65536} /></label>
     </details>
+  </>;
+}
+
+function NativeRepositoryFields({ t }: { t: Translate }) {
+  return <>
+    <label className="repository-setup-wide">{t("Eksportens HTTPS-adresse", "Export HTTPS address")}
+      <input name="endpoint" type="url" required maxLength={2048} autoComplete="off" />
+    </label>
+    <label>{t("Eksportens adgangstoken", "Export access token")}
+      <input name="token" type="password" autoComplete="off" required minLength={43} maxLength={43} />
+    </label>
+    <label>{t("Backupnodens TLS-certifikat (PEM)", "Backup node TLS certificate (PEM)")}
+      <textarea name="certificateAuthority" rows={3} required maxLength={65536} />
+    </label>
   </>;
 }
 

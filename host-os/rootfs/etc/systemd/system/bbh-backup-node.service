@@ -1,0 +1,29 @@
+[Unit]
+Description=BBHyper native backup node
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=/var/lib/bbhyper/backup-node/configuration.json
+Requires=bbh-init.service
+After=bbh-init.service
+PartOf=bbh-init.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecCondition=/usr/lib/bbhyper/bbhyper-compute check-backup-node
+ExecStart=/usr/lib/bbhyper/bbhyper-compute run-backup-node
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=10s
+TimeoutStopSec=15s
+UMask=0077
+StateDirectory=bbhyper/backup-node
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

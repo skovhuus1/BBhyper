@@ -1166,6 +1166,18 @@ sudo "$compute" backup sftp-fetch --source-id "$sftp_repo_id" --destination-id "
 
 Du kan også vælge **Start gendannelsestest** direkte på SFTP-målet med samme punkt-id og SHA-256. En backupplan med SFTP som kopimål kan køre testen automatisk efter en gennemført kopi. Værten skal have KVM og ledig plads til både den dekrypterede kopi og testgæstens disk. Resultatet viser integritet, opstart, gæsteagent, eventuel applikationskontrol og oprydning. Testen fjerner de midlertidige arbejdsfiler ved afslutning.
 
+### Aktivér en BBHyper-backupnode
+
+Vælg modtagerværten under **Backup og gendannelse → BBHyper-backupnode → Administrér**. Aktivér rollen og opret en eksport til afsenderen. Du kan angive en lagergrænse pr. eksport. Ellers bruger den værtens ledige plads med en systemreserve. Panelet viser HTTPS-adressen, eksportens adgangstoken og modtagerværtens TLS-certifikat. Kopiér tokenet, mens det vises.
+
+Modtageren bruger TCP 9452 på sin management-IP. Ved fjernbackup skal afsenderen kunne nå den adresse over et routet netværk, for eksempel en site-to-site-VPN. Eksporter ligger under **/var/lib/bbhyper/backup-node** på modtageren. Hold plads til det komplette krypterede arbejdsarkiv på afsenderen.
+
+På afsenderen vælger du **Tilføj backupmål → BBHyper-backupnode**. Indsæt eksportens adresse, token og TLS-certifikat fra modtageren. Vælg **Test forbindelse**, angiv et navn og den private age-gendannelsesidentitet, og registrér målet. Vælg den nye eksport som kopimål manuelt eller i en backupplan. Modtageren gemmer det krypterede arkiv efter afsenderens verifikation. Hver afsender kan få sin egen eksport med separat adgang.
+
+Registrér samme eksport på en gendannelsesvært med den relevante gendannelsesidentitet. Vælg eksporten, angiv gendannelsespunktets id og backupmanifestets SHA-256, og kopiér punktet til et lokalt backupmål. Derfra kan du starte gendannelse eller gendannelsestest. Gem punkt-id, manifestets SHA-256 og den separate offline-gendannelsesnøgle sammen med dine gendannelsesoplysninger.
+
+Deaktivering af en eksport spærrer nye forespørgsler og publicering af igangværende uploads. Deaktivering af rollen stopper modtagertjenesten. Arkiverne bevares i begge tilfælde. Hvis tokenet eller managementcertifikatet skiftes, skal du registrere den samme eksport på afsenderen igen med samme navn og gendannelsesidentitet samt de nye forbindelsesoplysninger.
+
 ### Registrér WebDAV som backupmål
 
 Brug en dedikeret WebDAV-mappe over HTTPS. Kontoen skal kunne læse, oprette, flytte og fjerne prøvefiler i mappen. Som superadministrator vælger du **Backup og gendannelse → Tilføj backupmål → WebDAV / HTTPS** og angiver mappens URL. Brug et brugernavn med adgangskode eller et adgangstoken. Angiv certifikatmyndigheden som PEM, hvis serveren bruger en privat udsteder.

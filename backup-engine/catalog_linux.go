@@ -243,7 +243,11 @@ entries:
 			if err != nil {
 				return nil, err
 			}
-			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "webdav", Available: true, FormatVersion: Version})
+			kind := "webdav"
+			if profile.Native {
+				kind = "bbhyper"
+			}
+			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: kind, Available: true, FormatVersion: Version})
 			continue
 		}
 		if id, ok := strings.CutSuffix(entry.Name(), ftpsProfileSuffix); ok && ValidID(id) {

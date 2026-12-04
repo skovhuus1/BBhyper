@@ -42,8 +42,8 @@ func (l Linux) VerifyUbuntu(ctx context.Context, id string, _ UbuntuVerification
 	}
 	if phase != compute.UbuntuVerified {
 		stopped, err := compute.UbuntuServiceFailed(ctx, id, phase)
-		if errors.Is(err, compute.ErrDiskCapacity) {
-			return UbuntuResult{}, VMError{"vm_disk_capacity"}
+		if code := vmStartCapacityCode(err); code != "" {
+			return UbuntuResult{}, VMError{code}
 		}
 		if err != nil {
 			return UbuntuResult{}, err

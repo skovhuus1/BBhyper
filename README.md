@@ -10,11 +10,13 @@ OpenSSH starter som standard efter ISO-installation. En superadministrator kan �
 
 Superadministratorer kan åbne **Værtskonsol** på den valgte vært. Terminalen kører som root via den aktive BBHyper-session og den registrerede værtsagents mTLS-forbindelse. BBHyper registrerer åbning og lukning. [Åbn værtskonsollen](INSTALLATION.md#åbn-værtskonsollen)
 
-En administrator kan vælge **Genstart vært** under **Værtstilslutning**. Agenten reserverer gæstestart, kontrollerer aktive gæster og bekræfter genstarten i den samme opgave efter en ny Linux-opstart. [Genstart en vært](INSTALLATION.md#genstart-en-vært)
+En administrator kan vælge **Genstart vært** under **Værtstilslutning**. Agenten reserverer gæstestart, kontrollerer aktive gæster og bekræfter genstarten i den samme opgave efter en ny Linux-opstart. Kvitteringen bevares, hvis nedlukningen afbryder svaret fra systemd. [Genstart en vært](INSTALLATION.md#genstart-en-vært)
 
 Driftsoversigten viser onlineværter, VM’er, containere, lager og ressourceforbrug. Klik på en VM for at åbne dens arbejdsflade med overblik, konsol, statistik, indstillinger, netværk og lager. Statistik viser historik for CPU, RAM, diskaktivitet og netværkstrafik. Højreklik og menuen med tre prikker åbner handlinger for den valgte ressource, hvor rollen og værten understøtter dem. [VM-konsol og zoom](INSTALLATION.md#åbn-en-vm-konsol-i-browseren) [Forbrugshistorik](INSTALLATION.md#se-forbrugshistorik)
 
 **Indstillinger**, **Netværk** og **Lager** bruger hele arbejdsområdet i VM-vinduet. Når du redigerer VM’en, vises felterne i to kolonner på brede skærme og én kolonne på mobil.
+
+En tilsluttet QEMU Guest Agent viser gæstens status under **Overblik** og dens rapporterede IP-adresser under **Netværk**. Aktivér kanalen ved oprettelse eller på en stoppet VM under **Indstillinger**. [Tilslut QEMU Guest Agent](INSTALLATION.md#tilslut-qemu-guest-agent)
 
 Under **Infrastruktur → Lager** viser BBHyper det lokale ISO-lager og de ZFS-puljer, som OpenZFS har indlæst på hver vært. Værtsagenten læser puljernes GUID, sundhed og kapacitet gennem OpenZFS. Værten skal have en indlæst ZFS-driver og værktøjet `zpool`. Panelet viser tidspunktet for seneste kontakt og markerer sundhedsstatus som ukendt for ældre observationer. [ZFS-kravet](FEATURE-REGISTRY.md#021--zfs) [Test af ZFS-inventar](TESTING.md#test-af-zfs-inventar)
 
@@ -201,6 +203,8 @@ En tilsluttet vært kan opdage en manglende heartbeat for HA-beskyttede VM’er 
 Godkendte destinationsværter kan afgive en tidsbegrænset parathedsmelding efter kontrol af disk, netværk, CPU og RAM. Ved udfald kan quorum vælge den første validerede destination efter rækkefølgen i politikken. En værtstimer kan gennemføre en på forhånd godkendt automatisk overtagelse, også når managementserveren er offline. En N+1- eller N+2-kapacitetspolitik kan afvise nye HA-godkendelser, hvis den krævede reserve overskrides. En godkendt destinationsvært kan gennemføre en HA-overtagelse med én konsolkommando. Quorum afstemmer kilde, destination og politik, før Redfish må isolere kilden. Efter bekræftet isolering kontrollerer værten det oprindelige OpenZFS-volumen og starter VM’en med dens nye ejerskab. En værtstimer kan genoptage opstart efter ejerskifte, og quorum gemmer den bekræftede VM-opstart. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
 
 Med en aktiv N+1- eller N+2-politik indregner quorum eksisterende VM-reservationer og ejerskifter, før det vælger en destination til HA-overtagelse. Det beskytter den afsatte CPU og RAM til øvrige berørte VM’er. [Kapacitet for HA](INSTALLATION.md#kontrollér-n1--og-n2-kapacitet-for-ha)
+
+Et konfigureret gæstebudget beskytter også HA-reserven mod nye almindelige VM-starter. Værten afviser VM’en før QEMU-opstart og viser årsagen i **Opgaver**. [Gæstebudget og HA-reserve](INSTALLATION.md#kontrollér-n1--og-n2-kapacitet-for-ha)
 
 Panelet viser bekræftede HA-overtagelser i alarmer og historik. Efter et udfald indhenter management de hændelser, quorum har gemt, og køer dem til aktive notifikationskanaler. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
 

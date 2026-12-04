@@ -45,9 +45,11 @@ set -eu
 /bin/busybox mount -t devtmpfs dev /dev
 exec > /dev/ttyS0 2>&1
 . /etc/load-devices
-/bin/busybox ip link set eth0 up
-/bin/busybox ip addr add 192.0.2.15/24 dev eth0
-/bin/busybox ip route add default via 192.0.2.2
+if [ -d /sys/class/net/eth0 ]; then
+    /bin/busybox ip link set eth0 up
+    /bin/busybox ip addr add 192.0.2.15/24 dev eth0
+    /bin/busybox ip route add default via 192.0.2.2
+fi
 for port in /sys/class/virtio-ports/*; do
     if [ "$(/bin/busybox cat "$port/name")" = org.qemu.guest_agent.0 ]; then
         exec /usr/sbin/qemu-ga -m virtio-serial -p "/dev/${port##*/}" -t /run

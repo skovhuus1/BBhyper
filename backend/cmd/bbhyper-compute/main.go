@@ -22,8 +22,13 @@ func main() {
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		if errors.Is(err, compute.ErrDiskCapacity) {
+		switch {
+		case errors.Is(err, compute.ErrDiskCapacity):
 			os.Exit(compute.DiskCapacityExitCode)
+		case errors.Is(err, compute.ErrVMHAReserve):
+			os.Exit(compute.HAReserveExitCode)
+		case errors.Is(err, compute.ErrVMHAAdmissionUnavailable):
+			os.Exit(compute.HAAdmissionUnavailableExitCode)
 		}
 		os.Exit(1)
 	}

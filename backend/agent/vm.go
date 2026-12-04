@@ -32,6 +32,7 @@ type VMRequest struct {
 	NetworkVLAN           uint16                 `json:"networkVlan,omitempty"`
 	NetworkGeneration     string                 `json:"networkGeneration,omitempty"`
 	GuestFirmware         compute.GuestFirmware  `json:"guestFirmware,omitzero"`
+	GuestAgentEnabled     bool                   `json:"guestAgentEnabled,omitempty"`
 }
 
 type VMStoragePlacement struct {
@@ -59,7 +60,8 @@ func (request VMRequest) Definition(id string) compute.Definition {
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO, ExternalISO: request.ExternalISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
 		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN, NetworkGeneration: request.NetworkGeneration,
-		GuestFirmware: request.GuestFirmware,
+		GuestFirmware:     request.GuestFirmware,
+		GuestAgentEnabled: request.GuestAgentEnabled,
 	}
 }
 
@@ -165,8 +167,8 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 			return VMResult{ID: id, State: "starting"}, nil
 		}
 		if err := compute.Start(ctx, id); err != nil {
-			if errors.Is(err, compute.ErrDiskCapacity) {
-				return VMResult{}, VMError{"vm_disk_capacity"}
+			if code := vmStartCapacityCode(err); code != "" {
+				return VMResult{}, VMError{code}
 			}
 			if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 				return VMResult{}, err
@@ -200,6 +202,19 @@ func validateVMISO(machine compute.Definition) error {
 		}
 	}
 	return nil
+}
+
+func vmStartCapacityCode(err error) string {
+	switch {
+	case errors.Is(err, compute.ErrDiskCapacity):
+		return "vm_disk_capacity"
+	case errors.Is(err, compute.ErrVMHAReserve):
+		return "vm_ha_reserve"
+	case errors.Is(err, compute.ErrVMHAAdmissionUnavailable):
+		return "vm_ha_admission_unavailable"
+	default:
+		return ""
+	}
 }
 
 func persistVM(directory string, machine compute.Definition) error {

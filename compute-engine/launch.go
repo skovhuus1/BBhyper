@@ -22,6 +22,13 @@ const systemDiskDevice = "bbh-system-disk"
 const zfsSystemDiskFDSet = 3
 const zfsSystemDiskPath = "/dev/fdset/3"
 const mirrorSpareFDSet = 4
+
+const HAReserveExitCode = 76
+const HAAdmissionUnavailableExitCode = 77
+
+var ErrVMHAReserve = errors.New("the VM cannot start within the configured CPU and RAM budgets for HA")
+var ErrVMHAAdmissionUnavailable = errors.New("the host could not verify the configured HA startup budget")
+
 const mirrorSpareDiskPath = "/dev/fdset/4"
 
 // Start runs the definition in its own systemd service and waits for QMP.
@@ -42,8 +49,8 @@ func Start(ctx context.Context, id string) error {
 		if startup.Err() != nil {
 			return fmt.Errorf("start %s: %w", unit, startup.Err())
 		}
-		if vmServiceDiskCapacity(startup, unit) {
-			return ErrDiskCapacity
+		if reason := vmServiceStartError(startup, unit); reason != nil {
+			return reason
 		}
 		return fmt.Errorf("start %s: %w", unit, err)
 	}
@@ -55,8 +62,8 @@ func Start(ctx context.Context, id string) error {
 			return nil
 		}
 		if err := exec.CommandContext(startup, "/usr/bin/systemctl", "is-failed", "--quiet", unit).Run(); err == nil {
-			if vmServiceDiskCapacity(startup, unit) {
-				return ErrDiskCapacity
+			if reason := vmServiceStartError(startup, unit); reason != nil {
+				return reason
 			}
 			return fmt.Errorf("%s failed before QMP became ready", unit)
 		}
@@ -68,19 +75,68 @@ func Start(ctx context.Context, id string) error {
 	}
 }
 
-func vmServiceDiskCapacity(ctx context.Context, unit string) bool {
+func vmServiceStartError(ctx context.Context, unit string) error {
 	output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show",
-		"--property=Result", "--property=ExecMainStatus", unit).Output()
+		"--property=Result,ExecMainStatus,ExecStartPre", unit).Output()
 	if err != nil {
-		return false
+		return nil
 	}
-	fields := strings.Split(strings.TrimSpace(string(output)), "\n")
-	var exited, lowCapacity bool
-	for _, field := range fields {
-		exited = exited || field == "Result=exit-code"
-		lowCapacity = lowCapacity || field == "ExecMainStatus="+strconv.Itoa(DiskCapacityExitCode)
+	return parseVMServiceStartError(string(output))
+}
+
+func parseVMServiceStartError(output string) error {
+	var exited, diskCapacity bool
+	var preflight error
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		switch {
+		case line == "Result=exit-code":
+			exited = true
+		case line == "ExecMainStatus="+strconv.Itoa(DiskCapacityExitCode):
+			diskCapacity = true
+		case strings.HasPrefix(line, "ExecStartPre={ "):
+			preflight = parseVMPreflightError(line)
+		}
 	}
-	return exited && lowCapacity
+	if !exited {
+		return nil
+	}
+	if preflight != nil {
+		return preflight
+	}
+	if diskCapacity {
+		return ErrDiskCapacity
+	}
+	return nil
+}
+
+func parseVMPreflightError(line string) error {
+	commands := strings.TrimSuffix(strings.TrimPrefix(line, "ExecStartPre={ "), " }")
+	for _, command := range strings.Split(commands, " } { ") {
+		var args []string
+		var exited bool
+		var status string
+		for _, field := range strings.Split(command, " ; ") {
+			key, value, _ := strings.Cut(field, "=")
+			switch key {
+			case "argv[]":
+				args = strings.Fields(value)
+			case "code":
+				exited = value == "exited"
+			case "status":
+				status = value
+			}
+		}
+		if !exited || len(args) != 3 || filepath.Base(args[0]) != "bbhyper-compute" || args[1] != "network-up" || !ValidID(args[2]) {
+			continue
+		}
+		switch status {
+		case strconv.Itoa(HAReserveExitCode):
+			return ErrVMHAReserve
+		case strconv.Itoa(HAAdmissionUnavailableExitCode):
+			return ErrVMHAAdmissionUnavailable
+		}
+	}
+	return nil
 }
 
 func Run(ctx context.Context, d Definition) error {
@@ -260,6 +316,12 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		tpm := filepath.Join(filepath.Dir(socket), tpmSocket)
 		args = append(args, "-chardev", "socket,id=bbh-tpm,path="+tpm,
 			"-tpmdev", "emulator,id=tpm0,chardev=bbh-tpm", "-device", "tpm-tis,tpmdev=tpm0")
+	}
+	if d.GuestAgentEnabled {
+		path := strings.ReplaceAll(guestAgentSocket(socket), ",", ",,")
+		args = append(args, "-chardev", "socket,id=bbh-guest-agent,path="+path+",server=on,wait=off",
+			"-device", "virtio-serial-pci,id=bbh-guest-serial",
+			"-device", "virtserialport,bus=bbh-guest-serial.0,chardev=bbh-guest-agent,name=org.qemu.guest_agent.0")
 	}
 	if d.NetworkVLAN == 0 {
 		args = append(args, "-nic", "none")

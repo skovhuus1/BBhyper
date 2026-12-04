@@ -42,6 +42,8 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "vm_power_ambiguous", "Select the specific host for this VM.")
 	case errors.Is(err, jobs.ErrPowerUnavailable):
 		writeError(w, http.StatusConflict, "vm_edit_unavailable", "The host cannot change the VM configuration.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_guest_agent_unsupported":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the guest-agent channel.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_missing":
 		writeError(w, http.StatusNotFound, vmError.Code, "The storage policy is unavailable.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_changed":

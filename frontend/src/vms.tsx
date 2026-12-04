@@ -278,6 +278,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       path: "/hosts/" + hostID + (importing ? "/disk-imports" : "/vms"),
       request: importing && diskSource ? { ...hardware, source: diskSource, diskBus } : {
         ...hardware,
+        guestAgentEnabled: host?.capabilities.vmGuestAgent && form.has("guestAgentEnabled") ? true : undefined,
         diskGiB: Number(form.get("disk")),
         zfsPoolGuid: zfsPoolGuid || undefined,
         storagePolicyId: storagePolicyId || undefined,
@@ -456,6 +457,10 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
             setGuestFirmware(previous => ({ ...previous, tpm2 }));
             if (tpm2) setAutoinstall(false);
           }} />{t("Virtuel TPM 2.0", "Virtual TPM 2.0")}</label>
+        {!importing && host?.capabilities.vmGuestAgent && <label key={host.id} className="vm-start">
+          <input type="checkbox" name="guestAgentEnabled" />
+          {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}
+        </label>}
         {ubuntuInstaller && customFirmware && <p className="note full">{t(
           "Ubuntu Autoinstall bruger BIOS. Med den valgte firmware kan du installere Ubuntu fra ISO’en.",
           "Ubuntu Autoinstall uses BIOS. With the selected firmware, you can install Ubuntu from the ISO.",

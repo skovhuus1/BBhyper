@@ -31,8 +31,9 @@ func (r HAResources) subtract(required HAResources) (HAResources, bool) {
 }
 
 type HAHostBudget struct {
-	NodeID    string      `json:"nodeId"`
-	Available HAResources `json:"available"`
+	NodeID     string      `json:"nodeId"`
+	Available  HAResources `json:"available"`
+	GuestLimit HAResources `json:"guestLimit,omitzero"`
 }
 
 type HAAdmissionPlan struct {
@@ -48,6 +49,11 @@ func (plan HAAdmissionPlan) valid() bool {
 	for _, host := range plan.Hosts {
 		if !uuidPattern.MatchString(host.NodeID) || !host.Available.valid() || known[host.NodeID] {
 			return false
+		}
+		if host.GuestLimit != (HAResources{}) {
+			if _, fits := host.GuestLimit.subtract(host.Available); !host.GuestLimit.valid() || !fits {
+				return false
+			}
 		}
 		known[host.NodeID] = true
 	}

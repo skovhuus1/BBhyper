@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- BBHypers VM-panel kan vise QEMU Guest Agents svarstatus og de IPv4- og IPv6-adresser, gæsten rapporterer. Kanalen vælges ved VM-oprettelse eller i indstillingerne for en stoppet VM.
+- En vært med konfigureret HA-opstartsbudget afviser almindelige VM-starter, hvis de vil bruge den afsatte CPU- og RAM-reserve. Opgaven viser årsagen til afslaget.
 - Quorum beskytter den konfigurerede CPU- og RAM-reserve ved en HA-overtagelse og kan vælge en anden godkendt vært for at bevare pladsen til de øvrige berørte VM’er.
 - Et reserveret quorum-medlem danner sine private nøgler på destinationsværten. Panelet henter de offentlige certifikatanmodninger og modtager de signerede certifikater til klargøringen.
 - En destinationsvært kan aktivere en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen efter bekræftet fencing og ejerskab i quorum.
@@ -16,6 +18,7 @@
 
 - Værter kan gennemføre på forhånd godkendt HA-failover uden managementserveren. Quorum reserverer en valideret destination, Redfish bekræfter isoleringen, og værten starter VM’en med det bekræftede skriveejerskab.
 - **Opgaver** bekræfter en værtsgenstart, når værten sender sin autentificerede slutkvittering, også hvis opgavekøen stadig har en aktiv lease fra før genstarten.
+- Værtsgenstart bevarer sin kvittering, hvis nedlukningen afbryder svaret fra systemd. Den nye Linux-opstart kan derefter bekræfte samme opgave.
 
 - Klyngen kan kontrollere N+1- og N+2-reserven for godkendte HA-VM’er. Quorum afviser en ny HA-godkendelse, hvis et af de tilladte udfald ikke kan dækkes af de godkendte destinationsværter.
 - Bekræftede HA-overtagelser vises i alarmer og kan leveres via aktive notifikationskanaler. Hændelser fra perioder uden management indlæses, når destinationsværten igen kan kontaktes.

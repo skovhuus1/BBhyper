@@ -344,12 +344,14 @@ Direkte adgang til understøttede virtuelle PCI-funktioner.
 
 IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM og vise svarstatus og IP-adresser. Agentstyret nedlukning og sikker freeze og thaw afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, QEMU Guest Agent
 - Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/20)
+- Verifikationsbevis — TestNativeGuestAgentChannel afprøvede en virkelig Linux-gæst i QEMU på buildbærbaren med et isoleret netkort og uden netkort. BBHyper aflæste den statiske gæsteadresse, viste svarstatus uden netkort og fjernede den aktuelle observation, da VM’en blev sat på pause.
+- Verifikationsbevis — TestVMGuestAgentRequiresHostAndVMIdentity bekræftede, at den valgte værts identitet, VM-id og klientcertifikat kræves, før en observation kan læses.
 
 **Acceptkriterier**
 
@@ -931,12 +933,13 @@ Automatisk sikker genstart ved hostnedbrud.
 N+1- og N+2-kapacitetsreservation.
 
 - Implementering — In development
-- Test — Quorum kontrollerer N+1/N+2 for godkendte HA-VM’er mod konfigurerede værtsbudgetter. HA-overtagelser indregner både udestående reservationer og bekræftede ejerskifter. Dynamisk reservation ved almindelig VM-opstart og fysisk validering af reserven afventer.
+- Test — Quorum kontrollerer N+1/N+2 for godkendte HA-VM’er mod konfigurerede værtsbudgetter. HA-overtagelser indregner udestående reservationer og bekræftede ejerskifter. Et konfigureret gæstebudget håndhæves også ved almindelig VM-opstart. Fysisk validering af reserven afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Valideret ressourcekapacitet og klynge med redundans til det valgte N-niveau
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/53)
 - Verifikationsbevis — Tre etcd 3.6.16-medlemmer på buildbærbaren afviste en manuel overtagelse, der ville bruge den eneste egnede vært for en anden VM. To samtidige overtagelser fik én reservation, og den anden VM kunne vælge en alternativ vært efter bekræftet ejerskifte.
+- Verifikationsbevis — Debian med systemd og QEMU på buildbærbaren afviste én af to samtidige almindelige VM-starter, startede den HA-beskyttede gæst i den afsatte reserve og startede derefter den afviste VM, efter at den første blev stoppet.
 
 **Acceptkriterier**
 

@@ -400,7 +400,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 	}
 	vm := Definition{Version: Version, ID: options.VMID, Name: original.Name, VCPUs: original.VCPUs,
 		MemoryMiB: original.MemoryMiB, DiskGiB: 1, DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
-		GuestFirmware: original.GuestFirmware, NetworkVLAN: options.NetworkVLAN}
+		GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, NetworkVLAN: options.NetworkVLAN}
 	if name := strings.TrimSpace(options.Name); name != "" {
 		vm.Name = name
 	}

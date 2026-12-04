@@ -8,6 +8,7 @@ import Storage from "./storage";
 import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 import { powerActionName, powerActionsFor, VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
+import { VMGuestAgent } from "./vm-guest-agent";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
 import { VMStorageMove } from "./vm-storage-move";
@@ -1011,6 +1012,8 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
         <div><dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd></div>
         <div><dt>Secure Boot</dt><dd>{resource.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd></div>
         <div><dt>{t("Virtuel TPM", "Virtual TPM")}</dt><dd>{resource.guestFirmware?.tpm2 ? "2.0" : "—"}</dd></div>
+        {host?.capabilities.vmGuestAgent && <div><dt>{t("Gæsteagent", "Guest agent")}</dt>
+          <dd>{resource.guestAgentEnabled ? t("Tilsluttet", "Connected") : t("Frakoblet", "Disconnected")}</dd></div>}
       </dl>
       {editAction && <div className="vm-workspace-editor">{editAction}</div>}
     </VMWorkspacePanel>;
@@ -1022,6 +1025,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       </button>}>
       <dl className="properties">
         <dt>{t("Portgruppe", "Port group")}</dt><dd>{networkLabel}</dd>
+        {host?.capabilities.vmGuestAgent && <VMGuestAgent vm={resource} host={host} t={t} showAddresses />}
         {resource.networkVlan != null && resource.networkVlan > 0 && <><dt>VLAN</dt><dd>{resource.networkVlan}</dd></>}
       </dl>
     </VMWorkspacePanel>;
@@ -1089,6 +1093,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       {resource.containerManaged && <><dt>{t("Rettigheder i gæsten", "Guest privileges")}</dt>
         <dd>{resource.containerPrivileged ? t("Privilegeret", "Privileged") : t("Uprivilegeret", "Unprivileged")}</dd></>}
       {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}
+      {isVM && host?.capabilities.vmGuestAgent && <VMGuestAgent vm={resource} host={host} t={t} />}
       {resource.kind === "vm" && <><dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd></>}
       {resource.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>
         <dd>{resource.storagePolicy.name} · {t("revision", "revision")} {resource.storagePolicy.revision}</dd></>}

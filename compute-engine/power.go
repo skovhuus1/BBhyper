@@ -127,7 +127,7 @@ func changePower(ctx context.Context, id string, action PowerAction) (string, er
 	switch action {
 	case PowerStart:
 		err = Start(ctx, id)
-		if errors.Is(err, ErrDiskCapacity) {
+		if errors.Is(err, ErrDiskCapacity) || errors.Is(err, ErrVMHAReserve) || errors.Is(err, ErrVMHAAdmissionUnavailable) {
 			return "", err
 		}
 	case PowerForceStop:

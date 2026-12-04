@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-func withRestoreGuestAgent(ctx context.Context, socket string, run func(*restoreGuestAgent) error) error {
+func withGuestAgent(ctx context.Context, socket string, run func(*guestAgent) error) error {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	if err != nil {
 		return err
@@ -25,7 +25,7 @@ func withRestoreGuestAgent(ctx context.Context, socket string, run func(*restore
 	defer stop()
 
 	stream := bufio.NewReader(io.LimitReader(conn, 1<<20))
-	agent := &restoreGuestAgent{connection: conn, input: stream, output: json.NewEncoder(conn)}
+	agent := &guestAgent{connection: conn, input: stream, output: json.NewEncoder(conn)}
 	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
 		return err
 	}
@@ -56,20 +56,20 @@ func withRestoreGuestAgent(ctx context.Context, socket string, run func(*restore
 	}
 }
 
-type restoreGuestAgent struct {
+type guestAgent struct {
 	connection net.Conn
 	input      *bufio.Reader
 	output     *json.Encoder
 }
 
-func (agent *restoreGuestAgent) send(command string, arguments any) error {
+func (agent *guestAgent) send(command string, arguments any) error {
 	return agent.output.Encode(struct {
 		Command   string `json:"execute"`
 		Arguments any    `json:"arguments,omitempty"`
 	}{command, arguments})
 }
 
-func (agent *restoreGuestAgent) call(command string, arguments any, result any) error {
+func (agent *guestAgent) call(command string, arguments any, result any) error {
 	if err := agent.connection.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func (agent *restoreGuestAgent) call(command string, arguments any, result any) 
 	return json.Unmarshal(response.Result, result)
 }
 
-func verifyRestoreApplication(ctx context.Context, agent *restoreGuestAgent, program string, arguments []string) error {
+func verifyRestoreApplication(ctx context.Context, agent *guestAgent, program string, arguments []string) error {
 	var started struct {
 		PID int `json:"pid"`
 	}

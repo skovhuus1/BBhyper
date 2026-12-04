@@ -3,6 +3,9 @@
 ## Under udvikling
 
 - BBHyper kontrollerer ZFS-diskens identitet igen og gentager sletningen i kort tid, hvis en bloklæser holder disken åben.
+- Backupguiden kan teste og registrere et monteret ext4- eller XFS-formateret USB-drev. Panelet viser målet som utilgængeligt, når drevet fjernes, og genkender det efter genmontering.
+- Backupguiden kan teste og registrere FTPS med eksplicit eller implicit TLS. BBHyper publicerer krypterede kopier efter verifikation og afprøver serverens beskyttelse mod overskrivning.
+- Backupguiden kan teste og registrere Rsync over SSH med serverfingeraftryk, valgfri båndbredde og adgangskode eller SSH-nøgle. Krypterede kopier læses tilbage og verificeres før publicering.
 
 ## 0.1.0-dev.118
 
@@ -17,7 +20,6 @@
 - Backupguiden kan teste og registrere SMB3-mål med domæne eller arbejdsgruppe, valgfri undermappe og krypteret transport som standard.
 - Backupguiden kan teste og oprette et lokalt backupmål på det valgte lager. Målet viser sin ledige plads og kan håndhæve en valgt grænse for gemte backupdata.
 - Backupguiden kan registrere WebDAV over HTTPS med adgangskode eller token. BBHyper verificerer de krypterede arkiver før publicering og kan hente dem tilbage til lokal gendannelse.
-- Backupguiden kan teste og registrere et monteret ext4- eller XFS-formateret USB-drev. Panelet viser målet som utilgængeligt, når drevet fjernes, og genkender det efter genmontering.
 
 ### Kompatibilitet
 

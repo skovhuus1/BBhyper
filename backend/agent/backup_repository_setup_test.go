@@ -134,3 +134,64 @@ func TestLocalBackupStorageRequiresControllerIdentity(t *testing.T) {
 		t.Fatalf("a verified controller could not list local backup storage: %+v, %v", result, err)
 	}
 }
+
+func TestFTPSSetupRequiresControllerIdentity(t *testing.T) {
+	const host = "40e1e2ca-4bfc-4ed8-9948-48406755809f"
+	request := backup.FTPSRegistrationRequest{
+		FTPSConnectionRequest: backup.FTPSConnectionRequest{RepositoryID: "2d8e6751-2403-405a-9b72-54b3a5abf7b0",
+			FTPSLocation: backup.FTPSLocation{Host: "ftps.example.test", Port: 990, Mode: "implicit", Directory: "/backup data"},
+			Username:     "fixture", Password: "fixture-not-a-password"},
+		Name: "FTPS fixture", RecoveryIdentity: "fixture-not-a-recovery-key",
+	}
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{26}, 32))
+	check := backup.FTPSRepositoryCheck{Ready: true, ProbeCleaned: true}
+	handler, err := Handler(token, host, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{
+		TestFTPSConnection: func(_ context.Context, id string, input backup.FTPSConnectionRequest) (backup.FTPSRepositoryCheck, error) {
+			if id != host || input != request.FTPSConnectionRequest {
+				return backup.FTPSRepositoryCheck{}, VMError{"invalid_backup_ftps_connection"}
+			}
+			return check, nil
+		},
+		RegisterFTPSRepository: func(_ context.Context, id string, input backup.FTPSRegistrationRequest) (backup.FTPSRepositoryCheck, error) {
+			if id != host || input != request {
+				return backup.FTPSRepositoryCheck{}, VMError{"invalid_backup_ftps_registration"}
+			}
+			return check, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []struct {
+		operation string
+		input     any
+	}{
+		{"test", request.FTPSConnectionRequest}, {"register", request},
+	} {
+		body, err := json.Marshal(entry.input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain := httptest.NewRequest(http.MethodPut, "/v1/backup-repository-ftps-"+entry.operation+"/"+host, bytes.NewReader(body))
+		plain.Header.Set("Authorization", "Bearer "+token)
+		plain.Header.Set("X-BBHyper-Agent-ID", host)
+		plain.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, plain)
+		if response.Code != http.StatusForbidden || strings.Contains(response.Body.String(), request.Password) {
+			t.Fatalf("unverified controller could use %s: %d", entry.operation, response.Code)
+		}
+	}
+	server, trust, identity := startTestAgentTLS(t, handler, true)
+	client, err := NewClient(server.URL, token, trust, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if got, err := client.TestFTPSConnection(t.Context(), host, request.FTPSConnectionRequest); err != nil || got != check {
+		t.Fatalf("verified controller could not test FTPS: %+v, %v", got, err)
+	}
+	if got, err := client.RegisterFTPSRepository(t.Context(), host, request); err != nil || got != check {
+		t.Fatalf("verified controller could not register FTPS: %+v, %v", got, err)
+	}
+}

@@ -186,6 +186,42 @@ func (s *Service) RegisterWebDAVRepository(ctx context.Context, organization, ho
 	return client.RegisterWebDAVRepository(ctx, expected, input)
 }
 
+func (s *Service) TestFTPSConnection(ctx context.Context, organization, host string, input backup.FTPSConnectionRequest) (backup.FTPSRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.FTPSRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestFTPSConnection(ctx, expected, input)
+}
+
+func (s *Service) RegisterFTPSRepository(ctx context.Context, organization, host string, input backup.FTPSRegistrationRequest) (backup.FTPSRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.FTPSRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterFTPSRepository(ctx, expected, input)
+}
+
+func (s *Service) TestRsyncConnection(ctx context.Context, organization, host string, input backup.RsyncConnectionRequest) (backup.RsyncRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.RsyncRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestRsyncConnection(ctx, expected, input)
+}
+
+func (s *Service) RegisterRsyncRepository(ctx context.Context, organization, host string, input backup.RsyncRegistrationRequest) (backup.RsyncRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.RsyncRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterRsyncRepository(ctx, expected, input)
+}
+
 func (s *Service) VerifyBackup(ctx context.Context, organization, host, job string, input backup.VerificationRequest) (backup.VerificationStatus, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {

@@ -9,7 +9,7 @@ type BackupHost = {
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
   retentionAvailable?: boolean;
 };
-type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav";
+type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
 type Report = {
@@ -32,6 +32,7 @@ function backupModeLabel(mode: BackupMode, t: Translate) {
 }
 
 function backupProtocolLabel(kind: OffsiteKind) {
+  if (kind === "rsync") return "Rsync";
   return kind === "webdav" ? "WebDAV" : kind.toUpperCase();
 }
 
@@ -142,9 +143,9 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
                 item.name}</th>
               <td><span className="status" data-state={item.available ? "available" : "unavailable"}>
                 {item.externalDrive ? (item.available ? t("USB-drev monteret", "USB drive mounted") : t("USB-drev utilgængeligt", "USB drive unavailable")) :
-                  !item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" || item.kind === "s3" || item.kind === "webdav" ?
-                  t(`Registreret ${backupProtocolLabel(item.kind)}`, `Registered ${backupProtocolLabel(item.kind)}`) :
-                  item.kind ? t(`Monteret ${backupProtocolLabel(item.kind)}`, `Mounted ${backupProtocolLabel(item.kind)}`) :
+                  !item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "nfs" || item.kind === "smb" ?
+                  t(`Monteret ${backupProtocolLabel(item.kind)}`, `Mounted ${backupProtocolLabel(item.kind)}`) :
+                  item.kind ? t(`Registreret ${backupProtocolLabel(item.kind)}`, `Registered ${backupProtocolLabel(item.kind)}`) :
                     t("Tilgængeligt", "Available")}</span></td>
               <td>{size(!item.kind && item.capacityBytes !== undefined ? item.freeBytes ?? 0 : undefined)}</td>
               <td>{size(item.kind ? undefined : item.capacityBytes)}</td>

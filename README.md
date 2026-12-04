@@ -168,7 +168,7 @@ En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontro
 
 En backupplan kører lokale backups af stoppede VM’er efter et UTC-cronudtryk. Planen verificerer punktet, kopierer det til de valgte lokale eller eksterne backupmål i rækkefølge og kan derefter køre en isoleret gendannelsestest fra det valgte mål. [Konfigurér en backupplan](INSTALLATION.md#planlæg-lokal-vm-backup)
 
-På værten kan du forhåndsvise en opbevaringspolitik pr. VM eller for et helt lokalt backupmål. Oprydning kræver en godkendt forhåndsvisning, kan genoptages efter en afbrydelse og respekterer beskyttede punkter. Blokoprydning kontrollerer referencerne fra de tilbageværende gendannelsespunkter. [Bevar og ryd op i gendannelsespunkter](INSTALLATION.md#bevar-og-ryd-op-i-lokale-gendannelsespunkter)
+Under **Backupbevaring** eller fra værtskonsollen kan du forhåndsvise en opbevaringspolitik pr. VM eller for et helt lokalt backupmål. Udløb kræver en godkendt forhåndsvisning, kan genoptages efter en afbrydelse og respekterer beskyttede punkter. Blokoprydning kontrollerer referencerne fra de tilbageværende gendannelsespunkter. [Bevar og ryd op i gendannelsespunkter](INSTALLATION.md#bevar-og-ryd-op-i-lokale-gendannelsespunkter)
 
 Et registreret SFTP-mål kan bruges til en krypteret ekstern kopi fra webpanelet eller en backupplan. En gendannelsestest kan starte fra den hentede og verificerede SFTP-kopi. BBHyper kan også gemme punktet på et lokalt backupmål til gendannelse. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
 

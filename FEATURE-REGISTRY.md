@@ -1260,12 +1260,13 @@ Backup af hele platformens konfiguration.
 Daglige, ugentlige, månedlige og årlige recovery points.
 
 - Implementering — In development
-- Test — Lokale politikker, beskyttelse, godkendt udløb, genoptagelse og blokoprydning er afprøvet i backupmotoren og fra værtskonsollen. Webadministration og planlægning mangler.
+- Test — Lokale politikker, beskyttelse, godkendt udløb, genoptagelse og blokoprydning er afprøvet i backupmotoren, fra værtskonsollen og i webpanelets manuelle arbejdsgang. Gemte politikker og planlagte kørsler mangler.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Gyldige recovery points med dokumenteret referencegraf
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/70)
 - Verifikationsbevis — Buildbærbaren kørte kalender- og afbrudsprøverne mod et root-ejet Linux-repository. Den byggede CLI afviste ændrede og forældede godkendelser, genbrugte sin kvittering og verificerede de bevarede punkter efter frigivelse af en ubrugt blok.
+- Verifikationsbevis — Managementprøven med PostgreSQL og mTLS afprøvede rettigheder, CSRF, organisationsadskillelse og genoptagelse med samme opgave-id og godkendelse. Chromium afprøvede manuelle opbevaringshandlinger på desktop og mobil mod et simuleret API.
 
 **Acceptkriterier**
 

@@ -1014,6 +1014,10 @@ Under **Planlagte gendannelsestests** kan du redigere eller pausere værtsplaner
 
 ### Bevar og ryd op i lokale gendannelsespunkter
 
+Åbn **Backup og gendannelse**, vælg et lokalt backupmål og find **Backupbevaring**. Brug **Omfang** til at vælge hele backupmålet eller den VM, hvis gendannelsespunkt du har åbnet. Angiv antallet af bevarede punkter for de ønskede perioder, og vælg **Forhåndsvis**. Tabellen viser hvert punkts beslutning og lader dig ændre manuel tilbageholdelse og beskyttelse. Ændringer i kataloget eller beskyttelsen kan kræve en ny forhåndsvisning.
+
+Godkend de viste kandidater for at sætte udløb i kø. Brug **Frigiv ubrugte blokke** til at returnere lagerplads efter udløb. Panelet viser resultatet af hver opgave. Ved en uafklaret status bruger **Genoptag** det samme opgave-id og den oprindelige godkendelse. Funktionerne kræver `backups.retention` og en vært med backupbevaring.
+
 På værten kan `backup retention preview` vise, hvilke gendannelsespunkter en politik bevarer. Angiv `--vm-id` for én VM. Ellers vurderes politikken for hver VM på backupmålet. Du kan kombinere `--keep-last`, `--keep-hourly`, `--keep-daily`, `--keep-weekly`, `--keep-monthly` og `--keep-yearly`. Hver UTC-periode med et gendannelsespunkt bidrager med det nyeste punkt i perioden. Punkter under manuel tilbageholdelse eller med beskyttelse bevares ud over kvoterne.
 
 ```bash

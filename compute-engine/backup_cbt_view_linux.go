@@ -3,25 +3,18 @@ package compute
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 
 	"virtualization-platform/backup-engine"
 )
 
 const (
-	backupBitmapTool        = "/usr/bin/nbdinfo"
 	backupViewSocket        = "backup.sock"
 	backupBitmapGranularity = 64 << 10
-	maxBackupBitmapBytes    = 16 << 20
 )
 
 type qcow2DiskBitmap struct {
@@ -108,68 +101,5 @@ func (view *backupDiskView) Close() {
 }
 
 func (view *backupDiskView) ranges(bitmap string, capacity uint64) ([]backup.DiskRange, error) {
-	sandbox := diskToolSandbox{socketDirectory: view.work}
-	uri := "nbd+unix:///?socket=" + diskToolSocketDirectory + "/" + backupViewSocket
-	ctx, cancel := context.WithCancel(view.ctx)
-	defer cancel()
-	command := sandbox.command(ctx, nil, backupBitmapTool,
-		"--json", "--map=qemu:dirty-bitmap:"+bitmap, uri)
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	var diagnostics bytes.Buffer
-	command.Stderr = &diagnostics
-	if err := command.Start(); err != nil {
-		return nil, err
-	}
-	limited := &io.LimitedReader{R: stdout, N: maxBackupBitmapBytes + 1}
-	dirty, readErr := decodeBackupBitmap(limited, capacity)
-	if limited.N == 0 {
-		readErr = errors.New("QEMU backup bitmap exceeds the response limit")
-	}
-	if readErr != nil {
-		cancel()
-	}
-	processErr := command.Wait()
-	if readErr != nil || processErr != nil {
-		return nil, fmt.Errorf("read QEMU backup bitmap: %w: %s", errors.Join(readErr, processErr), strings.TrimSpace(diagnostics.String()))
-	}
-	return dirty, nil
-}
-
-func decodeBackupBitmap(input io.Reader, capacity uint64) ([]backup.DiskRange, error) {
-	decoder := json.NewDecoder(input)
-	if start, err := decoder.Token(); err != nil || start != json.Delim('[') {
-		return nil, errors.New("invalid QEMU bitmap response")
-	}
-	var covered uint64
-	dirty := make([]backup.DiskRange, 0)
-	for decoder.More() {
-		var extent struct {
-			Offset *uint64 `json:"offset"`
-			Length *uint64 `json:"length"`
-			Type   *uint64 `json:"type"`
-		}
-		if err := decoder.Decode(&extent); err != nil {
-			return nil, err
-		}
-		if extent.Offset == nil || extent.Length == nil || extent.Type == nil || *extent.Offset != covered ||
-			*extent.Length == 0 || *extent.Length > capacity-covered || *extent.Type > 1 {
-			return nil, errors.New("invalid QEMU bitmap range")
-		}
-		start := covered
-		covered += *extent.Length
-		if covered != capacity && covered%backupBitmapGranularity != 0 {
-			return nil, errors.New("unaligned QEMU bitmap range")
-		}
-		if *extent.Type == 1 {
-			dirty = append(dirty, backup.DiskRange{Offset: start, Length: *extent.Length})
-		}
-	}
-	if end, err := decoder.Token(); err != nil || end != json.Delim(']') ||
-		covered != capacity || capacity == 0 || decoder.Decode(new(any)) != io.EOF {
-		return nil, errors.New("QEMU bitmap does not describe the whole backup disk")
-	}
-	return dirty, nil
+	return readBackupNBDMap(view.ctx, view.socket, bitmap, capacity)
 }

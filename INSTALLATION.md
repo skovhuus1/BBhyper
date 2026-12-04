@@ -981,7 +981,7 @@ Registreringen gemmer en privat konfiguration på værten og det samme UUID på 
 
 Under **Backupopgaver** kan du vælge en stoppet VM og trykke **Opret backup**. Handlingen kræver `backups.create`. Værten kontrollerer VM’ens revision og stoptilstand og offentliggør først punktet, når disk, manifest og firmware er gemt. Historikken viser status, backupfilernes størrelse og det færdige gendannelsespunkt.
 
-På en vært med `nbdinfo`, QEMU og en lokal QCOW2-systemdisk tager det første backupjob en fuld backup. Senere job læser de ændrede blokke, når værten kan validere ændringskortet for det seneste gendannelsespunkt i samme repository. Et manglende eller ugyldigt kort udløser en fuld scanning. Backupmotoren komprimerer diskblokkene og genbruger identiske blokke i samme repository. Vælg **Lager** på VM’en for at se ændringssporingen, eller åbn **Gendannelsespunkter** for at se, om en kørsel var fuld eller inkrementel. På ældre Debian 13-værter leverer pakken `libnbd-bin` værktøjet `nbdinfo` gennem Debians pakkearkiv eller den signerede nodeprofil.
+På en vært med QEMU og en lokal QCOW2-systemdisk tager det første backupjob en fuld backup. Senere job læser de ændrede blokke, når værten kan validere ændringskortet for det seneste gendannelsespunkt i samme repository. Et manglende eller ugyldigt kort udløser en fuld scanning. Backupmotoren komprimerer diskblokkene og genbruger identiske blokke i samme repository. Vælg **Lager** på VM’en for at se ændringssporingen, eller åbn **Gendannelsespunkter** for at se, om en kørsel var fuld eller inkrementel. Den signerede, offline opdatering bruger værtens eksisterende QEMU-installation til at læse kortet.
 
 #### Nulstil ændringssporing
 

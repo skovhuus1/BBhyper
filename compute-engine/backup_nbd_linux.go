@@ -24,9 +24,8 @@ const (
 	nbdMaxRead       = 16 << 20
 )
 
-// backupNBDReader only implements ordinary read requests for a private,
-// read-only QEMU export over a Unix socket. nbdinfo reads bitmap metadata on a
-// separate connection.
+// backupNBDReader reads disk bytes from the private QEMU export. Bitmap queries
+// use a separate connection so ordinary reads can use simple replies.
 type backupNBDReader struct {
 	ctx    context.Context
 	conn   net.Conn
@@ -52,32 +51,55 @@ func openBackupNBD(ctx context.Context, socket string, capacity uint64) (_ *back
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		return nil, err
 	}
+	if err := greetBackupNBD(conn); err != nil {
+		return nil, err
+	}
+	if err := startBackupNBDExport(conn, capacity); err != nil {
+		return nil, err
+	}
+	return reader, nil
+}
+
+func greetBackupNBD(conn net.Conn) error {
 	var greeting [18]byte
 	order := binary.BigEndian
 	if _, err := io.ReadFull(conn, greeting[:]); err != nil {
-		return nil, err
+		return err
 	}
 	flags := order.Uint16(greeting[16:])
 	if order.Uint64(greeting[:8]) != nbdGreetingMagic || order.Uint64(greeting[8:16]) != nbdOptionsMagic ||
 		flags&(nbdFixedNewstyle|nbdNoZeroes) != nbdFixedNewstyle|nbdNoZeroes {
-		return nil, errors.New("invalid fixed-newstyle backup NBD greeting")
+		return errors.New("invalid fixed-newstyle backup NBD greeting")
 	}
-	var option [20]byte
-	order.PutUint32(option[:4], nbdFixedNewstyle|nbdNoZeroes)
-	order.PutUint64(option[4:12], nbdOptionsMagic)
-	order.PutUint32(option[12:16], nbdExportName)
-	if err := writeNBD(conn, option[:]); err != nil {
-		return nil, err
+	var clientFlags [4]byte
+	order.PutUint32(clientFlags[:], nbdFixedNewstyle|nbdNoZeroes)
+	return writeNBD(conn, clientFlags[:])
+}
+
+func sendBackupNBDOption(conn net.Conn, option uint32, payload []byte) error {
+	var header [16]byte
+	binary.BigEndian.PutUint64(header[:8], nbdOptionsMagic)
+	binary.BigEndian.PutUint32(header[8:12], option)
+	binary.BigEndian.PutUint32(header[12:], uint32(len(payload)))
+	if err := writeNBD(conn, header[:]); err != nil || len(payload) == 0 {
+		return err
+	}
+	return writeNBD(conn, payload)
+}
+
+func startBackupNBDExport(conn net.Conn, capacity uint64) error {
+	if err := sendBackupNBDOption(conn, nbdExportName, nil); err != nil {
+		return err
 	}
 	var export [10]byte
 	if _, err := io.ReadFull(conn, export[:]); err != nil {
-		return nil, err
+		return err
 	}
-	if capacity == 0 || capacity > math.MaxInt64 || order.Uint64(export[:8]) != capacity ||
-		order.Uint16(export[8:])&nbdReadOnly == 0 {
-		return nil, errors.New("backup NBD export is writable or has unexpected capacity")
+	if capacity == 0 || capacity > math.MaxInt64 || binary.BigEndian.Uint64(export[:8]) != capacity ||
+		binary.BigEndian.Uint16(export[8:])&nbdReadOnly == 0 {
+		return errors.New("backup NBD export is writable or has unexpected capacity")
 	}
-	return reader, nil
+	return nil
 }
 
 func writeNBD(conn net.Conn, data []byte) error {
@@ -86,6 +108,17 @@ func writeNBD(conn net.Conn, data []byte) error {
 		return io.ErrShortWrite
 	}
 	return err
+}
+
+func sendBackupNBDCommand(conn net.Conn, command uint16, handle, offset uint64, length uint32) error {
+	order := binary.BigEndian
+	var request [28]byte
+	order.PutUint32(request[:4], nbdRequestMagic)
+	order.PutUint16(request[6:8], command)
+	order.PutUint64(request[8:16], handle)
+	order.PutUint64(request[16:24], offset)
+	order.PutUint32(request[24:], length)
+	return writeNBD(conn, request[:])
 }
 
 func (r *backupNBDReader) ReadAt(buf []byte, offset int64) (n int, err error) {
@@ -117,12 +150,7 @@ func (r *backupNBDReader) ReadAt(buf []byte, offset int64) (n int, err error) {
 	}
 	r.handle++
 	order := binary.BigEndian
-	var request [28]byte
-	order.PutUint32(request[:4], nbdRequestMagic)
-	order.PutUint64(request[8:16], r.handle)
-	order.PutUint64(request[16:24], uint64(offset))
-	order.PutUint32(request[24:], uint32(count))
-	if err := writeNBD(r.conn, request[:]); err != nil {
+	if err := sendBackupNBDCommand(r.conn, 0, r.handle, uint64(offset), uint32(count)); err != nil {
 		return 0, err
 	}
 	var reply [16]byte

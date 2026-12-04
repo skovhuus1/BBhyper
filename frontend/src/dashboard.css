@@ -205,9 +205,10 @@
 .vm-network-table tbody td:nth-child(2) { white-space: nowrap; }
 .vm-network-link-state { white-space: nowrap; }
 .vm-network-table tbody small { display: block; }
+.vm-network-table tbody small.mono { white-space: nowrap; }
 .vm-network-addresses { display: grid; gap: .2rem; padding: 0; margin: 0; list-style: none; }
-.vm-network-table td > button, .vm-network-rate-form { margin-top: .45rem; }
-.vm-network-rate-form { display: grid; gap: .4rem; }
+.vm-network-table td > button { display: block; margin-top: .45rem; }
+.vm-network-rate-form { display: grid; gap: .4rem; margin-top: .45rem; }
 .vm-network-rate-form input { display: block; width: 100%; }
 .vm-network-rule-cell details { min-width: max-content; }
 .vm-network-rule-cell ol { margin: .4rem 0 0; padding-inline-start: 1.15rem; }

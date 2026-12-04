@@ -18,8 +18,8 @@ const offsiteFormatName = "bbhyper-offsite.json"
 const offsiteFormat = "{\"format\":\"bbhyper-offsite\",\"version\":1}\n"
 const offsiteChunkedFormat = "{\"format\":\"bbhyper-offsite\",\"version\":2}\n"
 
-func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, encryption age.Recipient) error {
-	encrypted, err := age.Encrypt(output, encryption)
+func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, encryption ...age.Recipient) error {
+	encrypted, err := age.Encrypt(output, encryption...)
 	if err != nil {
 		return err
 	}
@@ -70,8 +70,8 @@ func writeOffsiteHeader(archive *tar.Writer, name string, size int64) error {
 	return archive.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0600, Size: size})
 }
 
-func readOffsiteArchive(ctx context.Context, input io.Reader, identity age.Identity, pointID, digest string, stage *Stage) (Manifest, error) {
-	plaintext, err := age.Decrypt(contextReader{ctx, input}, identity)
+func readOffsiteArchive(ctx context.Context, input io.Reader, pointID, digest string, stage *Stage, identities ...age.Identity) (Manifest, error) {
+	plaintext, err := age.Decrypt(contextReader{ctx, input}, identities...)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("%w: open encrypted backup: %w", ErrIntegrity, err)
 	}

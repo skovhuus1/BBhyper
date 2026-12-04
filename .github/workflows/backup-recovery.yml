@@ -75,6 +75,13 @@ jobs:
               BBHYPER_TEST_MANAGED_BACKUP=1 /backup-catalog.test -test.v -test.run "^TestNativeManagedBackup(Catalog|Copy)$"
               BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server \
                 /backup-catalog.test -test.v -test.run "^TestNative(ManagedSFTPBackup|SFTPRepositorySetup)$" -test.timeout 1m
+              BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server \
+                /backup-catalog.test -test.v -test.run "^Test(NativeOfflineRecoveryKeyRotation|ChunkedDiskOffsiteRoundTrip)$" -test.timeout 1m > /tmp/rotation.log || {
+                  cat /tmp/rotation.log
+                  exit 1
+                }
+              cat /tmp/rotation.log
+              grep -Fq BBHYPER_NATIVE_OFFLINE_RECOVERY_KEY_ROTATION_OK /tmp/rotation.log
             '
   nfs-repository:
     runs-on: ubuntu-24.04

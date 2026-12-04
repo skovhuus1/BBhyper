@@ -194,7 +194,7 @@ func (r *s3Repository) readPoint(name string, input VerificationRequest, stage *
 		return Manifest{}, err
 	}
 	defer file.Close()
-	return readOffsiteArchive(r.ctx, file, r.identity, input.PointID, input.ManifestSHA256, stage)
+	return readOffsiteArchive(r.ctx, file, input.PointID, input.ManifestSHA256, stage, r.keys.identities...)
 }
 
 func (r *s3Repository) putSmall(key string, data []byte) (s3ArchiveRef, error) {

@@ -62,11 +62,11 @@ type webDAVRepository struct {
 	endpoint    *url.URL
 	profile     webDAVRepositoryProfile
 	credentials WebDAVCredentials
-	identity    *age.X25519Identity
+	keys        offsiteKeys
 }
 
 func connectWebDAVRepository(ctx context.Context, profile webDAVRepositoryProfile) (*webDAVRepository, error) {
-	identity, err := readOffsiteIdentity(profile.IdentityFile)
+	keys, err := readOffsiteKeys(profile.IdentityFile)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func connectWebDAVRepository(ctx context.Context, profile webDAVRepositoryProfil
 	if err != nil {
 		return nil, err
 	}
-	remote.identity = identity
+	remote.keys = keys
 	return remote, nil
 }
 
@@ -122,7 +122,7 @@ func (r *webDAVRepository) close() {
 	r.credentials = WebDAVCredentials{}
 }
 
-func (r *webDAVRepository) recipient() age.Recipient { return r.identity.Recipient() }
+func (r *webDAVRepository) recipients() []age.Recipient { return r.keys.recipients() }
 
 func (r *webDAVRepository) location(name string) string {
 	endpoint := *r.endpoint
@@ -346,5 +346,5 @@ func (r *webDAVRepository) readPoint(name string, input VerificationRequest, sta
 		return Manifest{}, err
 	}
 	defer file.Close()
-	return readOffsiteArchive(r.ctx, file, r.identity, input.PointID, input.ManifestSHA256, stage)
+	return readOffsiteArchive(r.ctx, file, input.PointID, input.ManifestSHA256, stage, r.keys.identities...)
 }

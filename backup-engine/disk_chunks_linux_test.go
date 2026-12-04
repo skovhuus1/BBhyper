@@ -212,33 +212,31 @@ func TestChunkedDiskOffsiteRoundTrip(t *testing.T) {
 	if err := writeOffsiteArchive(ctx, &archive, reader, identity.Recipient()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readOffsiteArchive(ctx, bytes.NewReader(archive.Bytes()), identity, point.Manifest.ID, point.SHA256, nil); err != nil {
+	if _, err := readOffsiteArchive(ctx, bytes.NewReader(archive.Bytes()), point.Manifest.ID, point.SHA256, nil, identity); err != nil {
 		t.Fatalf("verify encrypted chunked backup: %v", err)
 	}
-	if _, err := readOffsiteArchive(ctx, bytes.NewReader(archive.Bytes()), identity,
-		point.Manifest.ID, strings.Repeat("0", 64), nil); !errors.Is(err, ErrIntegrity) {
+	if _, err := readOffsiteArchive(ctx, bytes.NewReader(archive.Bytes()), point.Manifest.ID, strings.Repeat("0", 64), nil, identity); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("off-site verification accepted the wrong manifest digest: %v", err)
 	}
 	for _, entry := range []string{manifestName, "chunks/"} {
 		t.Run("altered "+entry, func(t *testing.T) {
 			tampered := tamperTestArchive(t, archive.Bytes(), identity, entry)
-			if _, err := readOffsiteArchive(ctx, bytes.NewReader(tampered), identity,
-				point.Manifest.ID, point.SHA256, nil); !errors.Is(err, ErrIntegrity) {
+			if _, err := readOffsiteArchive(ctx, bytes.NewReader(tampered), point.Manifest.ID, point.SHA256, nil, identity); !errors.Is(err, ErrIntegrity) {
 				t.Fatalf("off-site verification accepted altered %s data: %v", entry, err)
 			}
 		})
 	}
 	target, targetPath := newChunkTestRepository(t)
-	stage, err := target.Begin(point.Manifest.ID)
-	if err != nil {
+	archiveFile := filepath.Join(targetPath, "export.bbh.age")
+	if err := os.WriteFile(archiveFile, archive.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	defer stage.Close()
-	if _, err := readOffsiteArchive(ctx, bytes.NewReader(archive.Bytes()), identity, point.Manifest.ID, point.SHA256, stage); err != nil {
+	identityFile := filepath.Join(targetPath, "offline.age-key")
+	if err := os.WriteFile(identityFile, []byte(identity.String()+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportOffsiteArchive(ctx, target, archiveFile, identityFile, point.Manifest.ID, point.SHA256); err != nil {
 		t.Fatalf("import encrypted chunked backup: %v", err)
-	}
-	if err := stage.Publish(); err != nil {
-		t.Fatal(err)
 	}
 	got, err := target.OpenPoint(point.Manifest.ID)
 	if err != nil {

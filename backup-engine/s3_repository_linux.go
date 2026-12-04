@@ -101,13 +101,13 @@ type s3Repository struct {
 	transport      *http.Transport
 	profile        s3RepositoryProfile
 	base           string
-	identity       *age.X25519Identity
+	keys           offsiteKeys
 	staging        *s3ArchiveRef
 	protectedUntil time.Time
 }
 
 func connectS3Repository(ctx context.Context, profile s3RepositoryProfile) (*s3Repository, error) {
-	identity, err := readOffsiteIdentity(profile.IdentityFile)
+	keys, err := readOffsiteKeys(profile.IdentityFile)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func connectS3Repository(ctx context.Context, profile s3RepositoryProfile) (*s3R
 	if err != nil {
 		return nil, err
 	}
-	remote.identity = identity
+	remote.keys = keys
 	return remote, nil
 }
 
@@ -164,7 +164,7 @@ func newS3Repository(ctx context.Context, profile s3RepositoryProfile, credentia
 
 func (r *s3Repository) close() { r.transport.CloseIdleConnections() }
 
-func (r *s3Repository) recipient() age.Recipient { return r.identity.Recipient() }
+func (r *s3Repository) recipients() []age.Recipient { return r.keys.recipients() }
 
 func TestS3Connection(ctx context.Context, input S3ConnectionRequest) (S3RepositoryCheck, error) {
 	if !input.Valid() {

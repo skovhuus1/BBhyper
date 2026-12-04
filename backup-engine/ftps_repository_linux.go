@@ -46,7 +46,7 @@ type ftpsRepository struct {
 	credentials ftpsCredentials
 	tlsConfig   *tls.Config
 	connection  *ftp.ServerConn
-	identity    *age.X25519Identity
+	keys        offsiteKeys
 }
 
 func loadFTPSProfile(root *os.Root, id string) (ftpsRepositoryProfile, error) {
@@ -70,7 +70,7 @@ func loadFTPSProfile(root *os.Root, id string) (ftpsRepositoryProfile, error) {
 }
 
 func connectFTPSRepository(ctx context.Context, profile ftpsRepositoryProfile) (*ftpsRepository, error) {
-	identity, err := readOffsiteIdentity(profile.IdentityFile)
+	keys, err := readOffsiteKeys(profile.IdentityFile)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func connectFTPSRepository(ctx context.Context, profile ftpsRepositoryProfile) (
 	if err != nil {
 		return nil, err
 	}
-	remote.identity = identity
+	remote.keys = keys
 	return remote, nil
 }
 
@@ -189,7 +189,7 @@ func (r *ftpsRepository) close() {
 	r.credentials = ftpsCredentials{}
 }
 
-func (r *ftpsRepository) recipient() age.Recipient { return r.identity.Recipient() }
+func (r *ftpsRepository) recipients() []age.Recipient { return r.keys.recipients() }
 
 func (r *ftpsRepository) checkDestination() error {
 	if _, err := r.connection.CurrentDir(); err != nil {
@@ -320,6 +320,6 @@ func (r *ftpsRepository) readPoint(name string, input VerificationRequest, stage
 	if err != nil {
 		return Manifest{}, err
 	}
-	manifest, err := readOffsiteArchive(r.ctx, file, r.identity, input.PointID, input.ManifestSHA256, stage)
+	manifest, err := readOffsiteArchive(r.ctx, file, input.PointID, input.ManifestSHA256, stage, r.keys.identities...)
 	return manifest, errors.Join(err, file.Close())
 }

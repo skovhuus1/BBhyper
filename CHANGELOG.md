@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Fjernkopier kan krypteres til en separat offline-gendannelsesnøgle. Værten kan skifte til nye nøgler, beholde læseadgang til tidligere kopier og importere en verificeret arkivfil på en isoleret gendannelsesvært.
 - BBHyper kontrollerer ZFS-diskens identitet igen og gentager sletningen i kort tid, hvis en bloklæser holder disken åben.
 - Backupguiden kan teste og registrere et monteret ext4- eller XFS-formateret USB-drev. Panelet viser målet som utilgængeligt, når drevet fjernes, og genkender det efter genmontering.
 - Backupguiden kan teste og registrere FTPS med eksplicit eller implicit TLS. BBHyper publicerer krypterede kopier efter verifikation og afprøver serverens beskyttelse mod overskrivning.

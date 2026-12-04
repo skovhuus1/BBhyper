@@ -997,6 +997,45 @@ Vælg værten og det registrerede SFTP-, NFS- eller SMB-mål i **Backup og genda
 
 Værten bruger den registrerede adgang til målet og dets private recovery-nøgle. Den læser det krypterede arkiv og kontrollerer manifestet, de deklarerede filer og alle blokke, som diskindekset henviser til. En kontrol markerer integriteten for den valgte version. En separat gendannelsestest kontrollerer opstart og gæsteagent.
 
+#### Separate offline-nøgler og nøglerotation
+
+Hvert age-krypteret backupmål har sin egen værtsnøgle. Du kan tilføje en separat offentlig age-modtager, så nye kopier også kan åbnes med en offline-nøgle. Opret den private offline-nøgle på en separat Linux-gendannelsesvært med BBHyper. Opbevar filen dér eller på et beskyttet offline-medie, og overfør kun den offentlige `age1…`-værdi til backupværten.
+
+```bash
+compute=/usr/lib/bbhyper/bbhyper-compute
+sudo "$compute" backup offsite-keygen --file /root/offline-1.age-key
+```
+
+Find det konfigurerede `identityFile` i backupmålets profil under `/etc/bbhyper/backup-repositories`. Angiv den private værtsfil og den offentlige offline-modtager på backupværten. Eksemplet viser stien for en S3-profil oprettet fra panelet, hvor `repository_id` er målets UUID, og `offline_recipient` er den offentlige værdi fra gendannelsesværten. Brug et root-ejet bibliotek med rettighed `0700`. Vent på igangværende kopijob, så du ved, hvilke kopier der bruger hver generation.
+
+```bash
+compute=/usr/lib/bbhyper/bbhyper-compute
+keyring="/etc/bbhyper/backup-repositories/.${repository_id}.s3-age"
+sudo "$compute" backup offsite-keyring --file "$keyring" \
+  --offline-recipient "$offline_recipient"
+```
+
+Når du vil rotere, kan du generere en ny nøgle på backupværten og en ny offline-nøgle på gendannelsesværten, eller skifte kun den ene. Værtsfilen opdateres atomisk og kan beholde op til 16 værtsidentiteter. Nye kopier bruger den aktive værtsnøgle og den aktuelle offline-modtager. Eksisterende arkiver beholder deres kryptering, også på mål med opbevaringslås. Behold de tidligere offline-nøgler sammen med deres kopiers punkt-id og manifest-SHA-256. Kopier fra før første opsætning af offline-modtageren kræver en beskyttet kopi af den oprindelige værtsnøgle. En ældre BBHyper-version, der kun læser én identitet, kan ikke læse en roteret værtsfil med flere identiteter.
+
+```bash
+sudo "$compute" backup offsite-keygen --file /root/node-2.age-key
+sudo "$compute" backup offsite-keyring --file "$keyring" \
+  --active-key /root/node-2.age-key --offline-recipient "$new_offline_recipient"
+```
+
+Overfør det krypterede arkiv til gendannelsesværten. Filbaserede mål bruger `<punkt-id>.bbh.age`. På S3 findes arkivets `archiveId` og eventuelle `versionId` i `points/<punkt-id>.bbh.age` under backupmålets præfiks. Hent `archives/<archiveId>.bbh.age` med den angivne objektversion, og gem den lokalt som `<punkt-id>.bbh.age`. Brug det punkt-id og den manifest-SHA-256, du gemte fra backupkvitteringen. Klargør et tomt privat lokalt repository, hvis nødvendigt. Importen kontrollerer manifest, filer og diskblokke og gør først punktet synligt efter fuld verifikation. Kommandoen kan gentages på samme punkt og verificerer både arkivet og den allerede importerede kopi.
+
+```bash
+compute=/usr/lib/bbhyper/bbhyper-compute
+sudo install -d -m 0700 /root/bbhyper-recovery
+sudo "$compute" backup init --repository /root/bbhyper-recovery
+sudo "$compute" backup offsite-import --repository /root/bbhyper-recovery \
+  --archive "/root/$point_id.bbh.age" --identity /root/offline-1.age-key \
+  --id "$point_id" --expect-manifest "$manifest_sha256"
+```
+
+Brug derefter den normale [lokale gendannelse](#lokal-vm-backup-og-gendannelse) på det importerede punkt. Importen kan køre med managementserveren og det oprindelige backupmål utilgængelige.
+
 Kør samme kontrol fra værtskonsollen med det registrerede repository-id, punkt-id og den gemte manifestdigest.
 
 ```bash

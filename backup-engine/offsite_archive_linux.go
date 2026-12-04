@@ -16,6 +16,7 @@ import (
 
 const offsiteFormatName = "bbhyper-offsite.json"
 const offsiteFormat = "{\"format\":\"bbhyper-offsite\",\"version\":1}\n"
+const offsiteChunkedFormat = "{\"format\":\"bbhyper-offsite\",\"version\":2}\n"
 
 func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, encryption age.Recipient) error {
 	encrypted, err := age.Encrypt(output, encryption)
@@ -23,8 +24,12 @@ func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, en
 		return err
 	}
 	archive := tar.NewWriter(encrypted)
+	format := offsiteFormat
+	if point.Manifest.Version == ChunkedVersion {
+		format = offsiteChunkedFormat
+	}
 	for _, entry := range []struct{ name, data string }{
-		{offsiteFormatName, offsiteFormat}, {manifestName, string(point.rawManifest)},
+		{offsiteFormatName, format}, {manifestName, string(point.rawManifest)},
 	} {
 		if err := writeOffsiteHeader(archive, entry.name, int64(len(entry.data))); err != nil {
 			return err
@@ -50,6 +55,11 @@ func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, en
 			return ErrIntegrity
 		}
 	}
+	if point.Manifest.Version == ChunkedVersion {
+		if err := writeOffsiteDiskChunks(ctx, archive, point); err != nil {
+			return err
+		}
+	}
 	if err := archive.Close(); err != nil {
 		return err
 	}
@@ -70,7 +80,7 @@ func readOffsiteArchive(ctx context.Context, input io.Reader, identity age.Ident
 	if err != nil {
 		return Manifest{}, err
 	}
-	if string(marker) != offsiteFormat {
+	if string(marker) != offsiteFormat && string(marker) != offsiteChunkedFormat {
 		return Manifest{}, fmt.Errorf("%w: invalid off-site format", ErrIntegrity)
 	}
 	raw, err := readOffsiteMetadata(archive, manifestName, maxManifest)
@@ -85,6 +95,17 @@ func readOffsiteArchive(ctx context.Context, input io.Reader, identity age.Ident
 	if err != nil {
 		return Manifest{}, err
 	}
+	if (string(marker) == offsiteChunkedFormat) != (manifest.Version == ChunkedVersion) {
+		return Manifest{}, ErrIntegrity
+	}
+	var index *os.File
+	if manifest.Version == ChunkedVersion {
+		index, err = openOffsiteDiskIndex()
+		if err != nil {
+			return Manifest{}, err
+		}
+		defer index.Close()
+	}
 	hasTPM := false
 	for _, entry := range manifest.Files {
 		if stage != nil && !hasTPM && strings.HasPrefix(entry.Name, TPMDirectory+"/") {
@@ -93,8 +114,20 @@ func readOffsiteArchive(ctx context.Context, input io.Reader, identity age.Ident
 			}
 			hasTPM = true
 		}
-		if err := readOffsiteFile(ctx, archive, stage, entry); err != nil {
+		var extra io.Writer = io.Discard
+		if entry.Name == DiskIndexName && index != nil {
+			extra = index
+		}
+		if err := readOffsiteFile(ctx, archive, stage, entry, extra); err != nil {
 			return Manifest{}, fmt.Errorf("read encrypted backup file %s: %w", entry.Name, err)
+		}
+	}
+	if index != nil {
+		if _, err := index.Seek(0, io.SeekStart); err != nil {
+			return Manifest{}, err
+		}
+		if err := readOffsiteDiskChunks(ctx, archive, index, manifest.VirtualBytes, stage); err != nil {
+			return Manifest{}, err
 		}
 	}
 	if _, err := archive.Next(); err != io.EOF {
@@ -134,13 +167,13 @@ func readOffsiteMetadata(archive *tar.Reader, name string, maxSize int64) ([]byt
 	return data, nil
 }
 
-func readOffsiteFile(ctx context.Context, archive *tar.Reader, stage *Stage, entry File) error {
+func readOffsiteFile(ctx context.Context, archive *tar.Reader, stage *Stage, entry File, extra io.Writer) error {
 	header, err := archive.Next()
 	if err != nil || header.Typeflag != tar.TypeReg || header.Name != entry.Name || header.Size != entry.Bytes {
 		return errors.Join(fmt.Errorf("%w: mismatched file header", ErrIntegrity), err)
 	}
 	digest := sha256.New()
-	var writer io.Writer = digest
+	writer := io.MultiWriter(digest, extra)
 	var file *os.File
 	if stage != nil {
 		file, err = stage.root.OpenFile(entry.Name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -148,7 +181,7 @@ func readOffsiteFile(ctx context.Context, archive *tar.Reader, stage *Stage, ent
 			return err
 		}
 		defer file.Close()
-		writer = io.MultiWriter(file, digest)
+		writer = io.MultiWriter(file, writer)
 	}
 	count, err := Copy(ctx, writer, archive)
 	if err != nil {

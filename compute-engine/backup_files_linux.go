@@ -182,10 +182,18 @@ func readGuestBackup(ctx context.Context, point *backup.Point, operations []stri
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	for _, entry := range point.Manifest.Files {
-		if entry.Name != backup.DiskName {
+		if entry.Name != backup.DiskName && entry.Name != backup.DiskIndexName {
 			continue
 		}
-		file, err := point.OpenVerified(ctx, entry)
+		var file *os.File
+		var err error
+		format := "qcow2"
+		if entry.Name == backup.DiskIndexName {
+			format = "raw"
+			file, err = point.MaterializeChunkedDisk(ctx, os.TempDir())
+		} else {
+			file, err = point.OpenVerified(ctx, entry)
+		}
 		if err != nil {
 			return err
 		}
@@ -194,18 +202,20 @@ func readGuestBackup(ctx context.Context, point *backup.Point, operations []stri
 		if err := unix.Fstat(int(file.Fd()), &before); err != nil {
 			return err
 		}
-		image, err := inspectImportDisk(ctx, []*os.File{file}, "qcow2", importSource, importSource)
+		image, err := inspectImportDisk(ctx, []*os.File{file}, format, importSource, importSource)
 		if err != nil {
 			return err
 		}
 		if image.VirtualSize != point.Manifest.VirtualBytes {
 			return backup.ErrIntegrity
 		}
-		if err := runGuestRecovery(ctx, file, operations, consume); err != nil {
+		if err := runGuestRecovery(ctx, file, format, operations, consume); err != nil {
 			return err
 		}
-		if err := backup.CheckFile(ctx, file, entry); err != nil {
-			return err
+		if entry.Name == backup.DiskName {
+			if err := backup.CheckFile(ctx, file, entry); err != nil {
+				return err
+			}
 		}
 		var after unix.Stat_t
 		if err := unix.Fstat(int(file.Fd()), &after); err != nil {
@@ -219,7 +229,7 @@ func readGuestBackup(ctx context.Context, point *backup.Point, operations []stri
 	return backup.ErrIntegrity
 }
 
-func runGuestRecovery(ctx context.Context, file *os.File, operations []string, consume func(io.Reader) error) error {
+func runGuestRecovery(ctx context.Context, file *os.File, format string, operations []string, consume func(io.Reader) error) error {
 	if err := os.MkdirAll(guestRecoveryCache, 0700); err != nil {
 		return err
 	}
@@ -248,7 +258,7 @@ func runGuestRecovery(ctx context.Context, file *os.File, operations []string, c
 		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--proc", "/proc", "--dev", "/dev", "--dev-bind-try", "/dev/kvm", "/dev/kvm", "--tmpfs", "/tmp", "--symlink", "../tmp", "/var/tmp",
 		"--ro-bind", "/proc/self/fd/3", "/disk.qcow2", "--bind", "/proc/self/fd/4", "/cache",
-		"--remount-ro", "/", "--", "/usr/bin/stdbuf", "-oL", guestfish, "--ro", "--format=qcow2", "-a", "/disk.qcow2",
+		"--remount-ro", "/", "--", "/usr/bin/stdbuf", "-oL", guestfish, "--ro", "--format=" + format, "-a", "/disk.qcow2",
 		"--", "run", ":",
 	}
 	processContext, cancel := context.WithCancel(ctx)

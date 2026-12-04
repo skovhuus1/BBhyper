@@ -68,10 +68,14 @@ func publishMetadata(directory *os.File, name string, data []byte) error {
 	if _, err := file.Write(data); err != nil {
 		return err
 	}
+	return publishFile(directory, name, file)
+}
+
+func publishFile(directory *os.File, name string, file *os.File) error {
 	if err := file.Sync(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("/proc/self/fd/%d", fd)
+	path := fmt.Sprintf("/proc/self/fd/%d", file.Fd())
 	if err := unix.Linkat(unix.AT_FDCWD, path, int(directory.Fd()), name, unix.AT_SYMLINK_FOLLOW); err != nil {
 		return err
 	}
@@ -267,6 +271,7 @@ type Point struct {
 	RecoveryPoint
 	root        *os.Root
 	rawManifest []byte
+	chunks      *os.Root
 }
 
 func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
@@ -311,7 +316,14 @@ func (r *Repository) OpenPoint(id string) (_ *Point, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root, rawManifest: raw}, nil
+	point := &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root, rawManifest: raw}
+	if manifest.Version == ChunkedVersion {
+		point.chunks, err = openChunkDirectory(r.root, chunkDirectory, false)
+		if err != nil {
+			return nil, fmt.Errorf("%w: open disk chunks: %w", ErrIntegrity, err)
+		}
+	}
+	return point, nil
 }
 
 func decodePointManifest(id string, raw []byte) (Manifest, error) {
@@ -324,7 +336,12 @@ func decodePointManifest(id string, raw []byte) (Manifest, error) {
 	return manifest, nil
 }
 
-func (p *Point) Close() { _ = p.root.Close() }
+func (p *Point) Close() {
+	if p.chunks != nil {
+		_ = p.chunks.Close()
+	}
+	_ = p.root.Close()
+}
 
 func (r *Repository) List() ([]RecoveryPoint, error) {
 	dir, err := r.root.Open(".")
@@ -359,6 +376,12 @@ func (r *Repository) List() ([]RecoveryPoint, error) {
 
 func (p *Point) Verify(ctx context.Context) error {
 	for _, entry := range p.Manifest.Files {
+		if entry.Name == DiskIndexName {
+			if err := p.readDiskChunks(ctx, func(int64, []byte) error { return nil }); err != nil {
+				return err
+			}
+			continue
+		}
 		file, err := p.OpenVerified(ctx, entry)
 		if err != nil {
 			return err

@@ -332,7 +332,7 @@ func RestoreLocalBackupDisk(ctx context.Context, point *backup.Point, target str
 		return DiskConversion{}, errors.New("use an absolute .qcow2 destination path")
 	}
 	for _, entry := range point.Manifest.Files {
-		if entry.Name == backup.DiskName {
+		if entry.Name == backup.DiskName || entry.Name == backup.DiskIndexName {
 			return restoreBackupDisk(ctx, point, entry, target)
 		}
 	}
@@ -340,6 +340,30 @@ func RestoreLocalBackupDisk(ctx context.Context, point *backup.Point, target str
 }
 
 func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, target string) (DiskConversion, error) {
+	if entry.Name == backup.DiskIndexName {
+		root, name, err := openDiskConversionTarget(target)
+		if err != nil {
+			return DiskConversion{}, err
+		}
+		defer root.Close()
+		directory, err := root.Open(".")
+		if err != nil {
+			return DiskConversion{}, err
+		}
+		defer directory.Close()
+		file, err := point.MaterializeChunkedDisk(ctx, fmt.Sprintf("/proc/self/fd/%d", directory.Fd()))
+		if err != nil {
+			return DiskConversion{}, err
+		}
+		defer file.Close()
+		var info unix.Stat_t
+		if err := unix.Fstat(int(file.Fd()), &info); err != nil {
+			return DiskConversion{}, err
+		}
+		source := diskConverterInput(file, info)
+		source.format, source.driver, source.managedSnapshots = "raw", "raw", false
+		return convertOpenDiskAt(ctx, source, point.Manifest.VirtualBytes, root, name)
+	}
 	file, err := point.OpenVerified(ctx, entry)
 	if err != nil {
 		return DiskConversion{}, err
@@ -434,7 +458,7 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 	}
 	var result DiskConversion
 	for _, entry := range point.Manifest.Files {
-		if entry.Name == backup.DiskName {
+		if entry.Name == backup.DiskName || entry.Name == backup.DiskIndexName {
 			result, err = restoreBackupDisk(ctx, point, entry, filepath.Join(stage, backup.DiskName))
 			if err != nil {
 				return DiskConversion{}, err

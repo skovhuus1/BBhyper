@@ -1124,12 +1124,16 @@ Automatiske snapshots med retention.
 
 CBT, deduplikering og komprimering.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Repositorylaget gemmer komprimerede, deduplikerede diskblokke og kan kopiere og gendanne dem. Integrationen af vedvarende ændringskort, fuld fallback og det almindelige backupjob afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Valid QEMU-dirty-bitmap eller backend med dokumenterede ændringsdata
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/63)
+- Verifikationsbevis — En disponibel QEMU 10.0.13-prøve på buildbærbaren udlæste de to forventede ændrede diskintervaller og afviste et inkonsistent ændringskort efter et tvunget stop. En fuld fallback-kopi matchede kilden.
+- Verifikationsbevis — TestChunkedDiskBackup læste kun den ændrede diskblok ved en inkrementel repositoryopdatering, gendannede disken byte for byte og afviste en manglende blok. Skriveren genskabte derefter den manglende blok med en fuld scanning.
+- Verifikationsbevis — TestChunkedDiskOffsiteRoundTrip verificerede import af et krypteret arkiv med komprimerede blokke, genbrug af dubletter, samme manifestdigest og identiske diskdata på målet.
+- Verifikationsbevis — TestNativeChunkedBackupDiskRestore bestod på buildbærbaren med QEMU og Bubblewrap. BBHypers diskgendannelse publicerede en selvstændig QCOW2-disk, der matchede kilden byte for byte, og afviste en allerede optaget destination.
 
 **Acceptkriterier**
 

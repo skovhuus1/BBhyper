@@ -70,7 +70,7 @@ func TestNativeSMBRepositorySetup(t *testing.T) {
 		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		_ = os.Remove(profilePath)
-		_ = exec.CommandContext(cleanup, "/usr/bin/systemd-mount", "--quiet", "--umount", "--", mount).Run()
+		_, _ = unmountBackupFixture(cleanup, mount)
 		_ = os.Remove(mount)
 		_ = os.Remove(identityPath)
 		_ = os.Remove(authPath)
@@ -137,7 +137,7 @@ func TestNativeSMBRepositorySetup(t *testing.T) {
 	if result, err := TestSMBConnection(ctx, wrong); result.Ready || !errors.Is(err, ErrSMBConnection) {
 		t.Fatalf("bad credentials passed while the correct connection was mounted: result %+v, error %v", result, err)
 	}
-	if output, err := exec.CommandContext(ctx, "/usr/bin/systemd-mount", "--quiet", "--umount", "--", mount).CombinedOutput(); err != nil {
+	if output, err := unmountBackupFixture(ctx, mount); err != nil {
 		t.Fatalf("could not unmount the test repository: %v: %s", err, output)
 	}
 	RefreshManagedBackupMounts(ctx)

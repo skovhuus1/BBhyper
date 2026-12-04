@@ -213,6 +213,7 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_vm_edit": return t("Kontrollér VM’ens navn, vCPU, RAM og portgruppe.", "Check the VM name, vCPUs, memory and port group.");
     case "vm_edit_unavailable": return t("Værten kan ikke ændre VM-konfigurationen.", "The host cannot change the VM configuration.");
     case "vm_edit_active": return t("VM’en skal være stoppet, før dens konfiguration kan ændres.", "The VM must be stopped before its configuration can be changed.");
+    case "invalid_vm_cpu_topology": return t("Sokler × kerner × tråde skal matche antallet af vCPU’er.", "Sockets × cores × threads must match the vCPU count.");
     case "vm_edit_conflict": return t("Opgavens id er allerede knyttet til en anden VM-redigering.", "The operation ID is already bound to another VM edit.");
     case "vm_revision_changed": return t("VM-konfigurationen er ændret. Åbn redigeringen igen.", "The VM configuration changed. Open the editor again.");
     case "vm_edit_unknown": return t("Ændringen kunne ikke bekræftes. Kontrollér konfigurationen på værten.", "The change could not be confirmed. Check the configuration on the host.");

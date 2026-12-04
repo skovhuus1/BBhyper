@@ -190,6 +190,7 @@ export interface Host {
     vmProtection?: boolean;
     vmNetworkRate?: boolean;
     vmGuestPolicy?: boolean;
+    vmCpuTopology?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -222,6 +223,7 @@ export interface Resource {
   status: string;
   stale: boolean;
   cpuCapacity?: number;
+  cpuTopology?: VMCPUTopology;
   memoryBytes?: number;
   totalMemory?: number;
   memoryPressure?: number;
@@ -281,6 +283,7 @@ export type VMGuestRule = {
   port?: number;
 };
 export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[] };
+export type VMCPUTopology = { sockets: number; cores: number; threads: number };
 
 export interface Inventory {
   hosts: Host[];
@@ -461,6 +464,7 @@ export interface VMEditJob extends JobBase {
   request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
     guestAgentEnabled?: boolean;
     bootOrder?: VMBootOrder;
+    cpuTopology?: VMCPUTopology;
     protection?: VMProtection;
     networkEgressKBps?: number;
     networkRateOnly?: boolean;

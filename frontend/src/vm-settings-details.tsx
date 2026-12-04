@@ -45,6 +45,8 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
     ]} />
     <SettingsGroup title={t("VM-grænser", "VM limits")} facts={[
       [t("Virtuelle CPU’er", "Virtual CPUs"), vm.cpuCapacity ?? unknown],
+      [t("Sokler × kerner × tråde", "Sockets × cores × threads"), vm.cpuTopology ?
+        `${vm.cpuTopology.sockets} × ${vm.cpuTopology.cores} × ${vm.cpuTopology.threads}` : t("Automatisk", "Automatic")],
       [t("Fast hukommelse", "Fixed memory"), memory],
     ]} />
     {host?.capabilities.vmProtection && <SettingsGroup title={t("Driftsbeskyttelse", "Operation protection")} facts={[

@@ -7,8 +7,26 @@ import (
 	"testing"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
+
+func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
+	id := compute.NewID()
+	revision := strings.Repeat("a", 64)
+	for _, input := range []VMEdit{
+		{Revision: revision, NetworkRateOnly: true, NetworkEgressKBps: new(uint32(200))},
+		{Revision: revision, NetworkPolicyOnly: true, GuestPolicy: new(network.GuestPolicy)},
+	} {
+		if !input.Valid(id) {
+			t.Fatalf("rejected a dedicated network edit: %+v", input)
+		}
+		input.CPUTopology = &compute.CPUTopology{Sockets: 1, Cores: 1, Threads: 1}
+		if input.Valid(id) {
+			t.Fatalf("accepted a CPU edit through network-only permissions: %+v", input)
+		}
+	}
+}
 
 func TestEditVMStoragePolicyKeepsNativeDisk(t *testing.T) {
 	dir := t.TempDir()
@@ -171,5 +189,37 @@ func TestEditVMProtectionWhileRunning(t *testing.T) {
 	}
 	if saved, err := compute.Load(dir, vm.ID); err != nil || saved.Protection != (compute.VMProtection{}) {
 		t.Fatalf("running guest protection was not removed: %+v %v", saved, err)
+	}
+}
+
+func TestEditVMCPUTopologyTracksVCPUCount(t *testing.T) {
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "CPU topology fixture", VCPUs: 6, MemoryMiB: 384, DiskGiB: 1}
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	state := func(context.Context, string) (string, error) { return "stopped", nil }
+	check := func(context.Context, compute.Definition) error { return nil }
+	topology := compute.CPUTopology{Sockets: 2, Cores: 3, Threads: 1}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: vm.Revision(), Name: vm.Name, VCPUs: vm.VCPUs, MemoryMiB: vm.MemoryMiB, CPUTopology: &topology,
+	}}
+	result, err := editVMDefinition(t.Context(), dir, vm.ID, input, state, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.OperationID, input.Revision, input.VCPUs, input.CPUTopology = compute.NewID(), result.Revision, 4, nil
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, state, check); err != (VMError{"invalid_vm_cpu_topology"}) {
+		t.Fatalf("old client changed the CPU count without adapting the stored topology: %v", err)
+	}
+	if saved, err := compute.Load(dir, vm.ID); err != nil || saved.VCPUs != 6 || saved.CPUTopology != topology {
+		t.Fatalf("rejected edit changed the topology: %+v %v", saved, err)
+	}
+	input.CPUTopology = new(compute.CPUTopology)
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, state, check); err != nil {
+		t.Fatalf("could not restore automatic CPU topology: %v", err)
+	}
+	if saved, err := compute.Load(dir, vm.ID); err != nil || saved.VCPUs != 4 || saved.CPUTopology != (compute.CPUTopology{}) {
+		t.Fatalf("automatic CPU topology was not saved: %+v %v", saved, err)
 	}
 }

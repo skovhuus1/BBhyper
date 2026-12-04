@@ -32,7 +32,7 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
 	}
-	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil || input.GuestPolicy != nil
+	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil || input.GuestPolicy != nil || input.CPUTopology != nil
 	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && !vmSettings {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
@@ -43,14 +43,16 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
 			if prior == nil && vmSettings {
-				var bootOrder, protection, networkRate, guestPolicy bool
+				var bootOrder, protection, networkRate, guestPolicy, topology bool
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmBootOrder":true}'::jsonb,
 					capabilities @> '{"vmProtection":true}'::jsonb, capabilities @> '{"vmNetworkRate":true}'::jsonb,
-					capabilities @> '{"vmGuestPolicy":true}'::jsonb
-					FROM host_connections WHERE id=$1`, host).Scan(&bootOrder, &protection, &networkRate, &guestPolicy); err != nil {
+					capabilities @> '{"vmGuestPolicy":true}'::jsonb, capabilities @> '{"vmCpuTopology":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&bootOrder, &protection, &networkRate, &guestPolicy, &topology); err != nil {
 					return err
 				}
-				if (input.BootOrder != nil && !bootOrder) || (input.Protection != nil && !protection) || (input.NetworkEgressKBps != nil && !networkRate) || (input.GuestPolicy != nil && !guestPolicy) {
+				if (input.BootOrder != nil && !bootOrder) || (input.Protection != nil && !protection) ||
+					(input.NetworkEgressKBps != nil && !networkRate) || (input.GuestPolicy != nil && !guestPolicy) ||
+					(input.CPUTopology != nil && !topology) {
 					return ErrPowerUnavailable
 				}
 			}

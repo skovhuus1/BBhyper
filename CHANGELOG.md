@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- En stoppet VM kan få en bestemt CPU-topologi, når antallet af sokler, kerner og tråde matcher de konfigurerede vCPU’er. Den gemte topologi vises under VM-grænser.
 - VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler. Værten håndhæver den gemte politik på det virtuelle netkort ved næste opstart.
 
 ## 0.1.0-dev.121

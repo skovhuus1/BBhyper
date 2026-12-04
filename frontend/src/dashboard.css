@@ -225,6 +225,8 @@
 .vm-workspace-editor { border-top: 1px solid var(--line); padding-top: 1.15rem; }
 .vm-workspace-editor > .vm-edit-controls { padding: 0; }
 .vm-workspace-editor .vm-edit-fields { column-gap: 1.5rem; }
+.vm-edit-topology { grid-column: 1 / -1; display: grid; gap: .55rem; }
+.vm-edit-topology-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .55rem; }
 .vm-workspace-actions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .7rem; border-top: 1px solid var(--line); padding: .85rem var(--vm-panel-pad); }
 .vm-workspace-actions > section { min-width: 0; padding: 0; border: 0; }
 .vm-workspace-actions > .vm-delete-controls { margin-inline-start: auto; }

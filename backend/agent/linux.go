@@ -115,6 +115,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMGuestAgent = true
 		result.Capabilities.VMBootOrder = true
 		result.Capabilities.VMProtection = true
+		result.Capabilities.VMCPUTopology = true
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport
@@ -306,6 +307,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			GuestAgentEnabled:     machine.GuestAgentEnabled,
 			BootOrder:             machine.BootOrder,
 			Protection:            machine.Protection,
+			CPUTopology:           machine.CPUTopology,
 			DiskLimits:            machine.DiskLimits,
 			Metrics:               metrics,
 		})

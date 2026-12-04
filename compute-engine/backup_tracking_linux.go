@@ -2,8 +2,11 @@ package compute
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -23,7 +26,6 @@ func readBackupTracking(ctx context.Context, vm Definition, definitions, state s
 		if err != nil {
 			return err
 		}
-		var active, unusable int
 		switch power {
 		case "running", "paused":
 			err := withMonitor(ctx, SocketPath(vm.ID), func(m *qmp) error {
@@ -34,17 +36,7 @@ func readBackupTracking(ctx context.Context, vm Definition, definitions, state s
 				if disk.Image.Format != "qcow2" || disk.Image.Backing != nil {
 					return nil
 				}
-				for _, bitmap := range disk.Bitmaps {
-					if !managedBackupBitmap(bitmap.Name) {
-						continue
-					}
-					if bitmap.Persistent && bitmap.Recording && !bitmap.Inconsistent && bitmap.Granularity == backupBitmapGranularity {
-						active++
-					} else {
-						unusable++
-					}
-				}
-				report.State = backupTrackingState(active, unusable)
+				report = inspectRuntimeBackupBitmaps(disk).report(vm)
 				return nil
 			})
 			return err
@@ -65,23 +57,52 @@ func readBackupTracking(ctx context.Context, vm Definition, definitions, state s
 			if err != nil {
 				return err
 			}
-			for _, bitmap := range image.FormatSpecific.Data.Bitmaps {
-				if !managedBackupBitmap(bitmap.Name) {
-					continue
-				}
-				if bitmap.usable() {
-					active++
-				} else {
-					unusable++
-				}
-			}
-			report.State = backupTrackingState(active, unusable)
+			report = inspectStoredBackupBitmaps(image).report(vm)
 			return nil
 		default:
 			return ErrPowerState
 		}
 	})
 	return report, err
+}
+
+type backupBitmapInventory struct {
+	names  []string
+	active int
+}
+
+func (bitmaps *backupBitmapInventory) include(name string, usable bool) {
+	if managedBackupBitmap(name) {
+		bitmaps.names = append(bitmaps.names, name)
+		if usable {
+			bitmaps.active++
+		}
+	}
+}
+
+func inspectRuntimeBackupBitmaps(disk blockMedium) backupBitmapInventory {
+	var bitmaps backupBitmapInventory
+	for _, bitmap := range disk.Bitmaps {
+		bitmaps.include(bitmap.Name, bitmap.Persistent && bitmap.Recording && !bitmap.Inconsistent && bitmap.Granularity == backupBitmapGranularity)
+	}
+	return bitmaps
+}
+
+func inspectStoredBackupBitmaps(image diskImage) backupBitmapInventory {
+	var bitmaps backupBitmapInventory
+	for _, bitmap := range image.FormatSpecific.Data.Bitmaps {
+		bitmaps.include(bitmap.Name, bitmap.usable())
+	}
+	return bitmaps
+}
+
+func (bitmaps backupBitmapInventory) report(vm Definition) BackupTrackingReport {
+	report := BackupTrackingReport{VMID: vm.ID, State: backupTrackingState(bitmaps.active, len(bitmaps.names)-bitmaps.active)}
+	if len(bitmaps.names) != 0 {
+		slices.Sort(bitmaps.names)
+		report.ResetRevision = fmt.Sprintf("%x", sha256.Sum256([]byte(vm.Revision()+"\x00"+strings.Join(bitmaps.names, "\x00"))))
+	}
+	return report
 }
 
 func backupTrackingState(active, unusable int) string {

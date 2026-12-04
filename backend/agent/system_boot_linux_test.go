@@ -31,7 +31,7 @@ func TestNativeBootControlWithoutSystemBus(t *testing.T) {
 	if err == nil || diagnostic != "test failure" {
 		t.Fatalf("oneshot did not preserve the failure diagnostic: %q, %v", diagnostic, err)
 	}
-	result, diagnostic, err = runLocalSystemService(ctx, dir, nil, 5*time.Second, true, "/usr/bin/printf", "tracking-ready")
+	result, diagnostic, err = runLocalSystemService(ctx, dir, nil, 5*time.Second, &systemServiceSandbox{}, "/usr/bin/printf", "tracking-ready")
 	if err != nil || string(result) != "tracking-ready" || diagnostic != "" {
 		t.Fatalf("read-only oneshot did not return its full response without D-Bus: %q, %q, %v", result, diagnostic, err)
 	}

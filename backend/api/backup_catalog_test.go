@@ -87,6 +87,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	manifestDigest := strings.Repeat("a", 64)
 	var verifyCalls atomic.Int32
 	var createCalls atomic.Int32
+	var resetTrackingCalls atomic.Int32
 	var snapshotCalls atomic.Int32
 	var snapshotRestoreCalls atomic.Int32
 	var snapshotSourceStopped atomic.Bool
@@ -134,6 +135,16 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		return result, nil
 	}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
+		ResetVMBackupTracking: func(_ context.Context, id string, input compute.BackupTrackingReset) (compute.BackupTrackingReport, error) {
+			resetTrackingCalls.Add(1)
+			if id != vmID {
+				return compute.BackupTrackingReport{}, agent.VMError{Code: "vm_not_found"}
+			}
+			if input.Revision != vmRevision {
+				return compute.BackupTrackingReport{}, agent.VMError{Code: "vm_backup_tracking_changed"}
+			}
+			return compute.BackupTrackingReport{VMID: vmID, State: compute.BackupTrackingUnconfigured}, nil
+		},
 		FilesystemSnapshot: func(_ context.Context, id string, input compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error) {
 			if input.VMID != runningVMID || input.Revision != vmRevision || input.Keep != 3 {
 				t.Errorf("unexpected scheduled snapshot: %+v", input)
@@ -357,6 +368,25 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	postPath := func(path, token string, input any, withCSRF bool, status int) {
 		t.Helper()
 		mutate(http.MethodPost, path, token, input, withCSRF, status)
+	}
+	resetURL := "/api/v1/hosts/" + host + "/vms/" + vmID + "/backup-tracking/reset"
+	reset := compute.BackupTrackingReset{Revision: vmRevision, Confirmed: true}
+	postPath(resetURL, backupSession, reset, false, http.StatusForbidden)
+	postPath(resetURL, readOnlySession, reset, true, http.StatusForbidden)
+	postPath(resetURL, otherSession, reset, true, http.StatusNotFound)
+	postPath(resetURL, backupSession, compute.BackupTrackingReset{Revision: vmRevision}, true, http.StatusBadRequest)
+	postPath(resetURL, backupSession, compute.BackupTrackingReset{Revision: manifestDigest, Confirmed: true}, true, http.StatusConflict)
+	var resetReport compute.BackupTrackingReport
+	must(json.Unmarshal(mutate(http.MethodPost, resetURL, backupSession, reset, true, http.StatusOK), &resetReport))
+	if resetTrackingCalls.Load() != 2 || !resetReport.Valid(vmID) || resetReport.State != compute.BackupTrackingUnconfigured {
+		t.Fatalf("unexpected tracking reset dispatches or response: %d %+v", resetTrackingCalls.Load(), resetReport)
+	}
+	var auditResults []string
+	must(db.QueryRow(ctx, `SELECT array_agg(result ORDER BY result)
+		FROM audit_logs WHERE organization_id=$1 AND actor_id=$2 AND subject_id=$3 AND action='vm.backup_tracking.reset'`,
+		organization, owner.ID, vmID).Scan(&auditResults))
+	if strings.Join(auditResults, ",") != "confirmed,rejected" {
+		t.Fatalf("tracking reset was not audited: %v", auditResults)
 	}
 	schedulesURL := "/api/v1/hosts/" + host + "/backup-check-schedules"
 	scheduleURL := catalogURL + "/" + repositoryID + "/check-schedules/" + vmID

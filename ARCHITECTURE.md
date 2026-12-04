@@ -45,6 +45,8 @@ Repositoryet kan også indeholde gendannelsespunkter med manifestformat version 
 
 Management henter VM’ens ændringsstatus fra den registrerede værtsagent. Agenten starter en kortvarig systemd-tjeneste gennem systemds private forbindelse, som også findes på en offline vært uden systemets D-Bus. Tjenesten har et skrivebeskyttet filsystem bortset fra sin egen svarmappe. Det giver Bubblewrap mulighed for at montere et isoleret procfs til QEMU-værktøjet, samtidig med at agentens eksisterende systemd-beskyttelse gælder for agenten selv.
 
+En bekræftet nulstilling binder anmodningen til VM-konfigurationen og navnene på BBHypers nuværende ændringskort. Agenten fjerner kortene med en QMP-transaktion på kørende VM’er. For en stoppet VM holder den definitionslåsen og bruger QEMU-værktøjet i Bubblewrap. Management registrerer anmodningen og resultatet i revisionsloggen. En tidligere anmodning kan gentages, når kortene allerede er fjernet. Hvis et nyt backupjob har oprettet et kort, kræver værten en frisk bekræftelse.
+
 Diskgendannelse bruger den samme verificering og QEMU-sammenligning som VM-gendannelse. Den skriver på destinationsfilsystemet til en navnløs fil, genverificerer den åbne kildedisk og publicerer derefter den selvstændige QCOW2-fil uden overskrivning.
 
 Filgendannelse verificerer den åbne QCOW2-fil og starter libguestfs i et Bubblewrap-miljø med eget netværks- og filsystemnavnerum. En bind-mount forbinder den verificerede filbeskrivelse skrivebeskyttet med libguestfs. Gæstefilsystemet monteres skrivebeskyttet inde i læsemiljøets virtuelle maskine. En fil streames til en navnløs destinationsfil, der først publiceres efter afsluttet læsning og fornyet integritetskontrol. [Libguestfs’ isolation](https://libguestfs.org/guestfs-security.1.html)

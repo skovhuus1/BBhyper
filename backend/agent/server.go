@@ -66,6 +66,7 @@ type NativeOperations struct {
 	EditVM                func(context.Context, string, VMEditInput) (VMEditResult, error)
 	VMGuestAgent          func(context.Context, string, struct{}) (compute.GuestAgentReport, error)
 	VMBackupTracking      func(context.Context, string, struct{}) (compute.BackupTrackingReport, error)
+	ResetVMBackupTracking func(context.Context, string, compute.BackupTrackingReset) (compute.BackupTrackingReport, error)
 	ResizeVMDisk          func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
 	SetVMDiskLimits       func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
 	DeleteVM              func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
@@ -301,6 +302,11 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/vms/{id}/backup-tracking",
 			timedOperationHandler(agentID, make(chan struct{}, 4), "vm_not_found", operations.VMBackupTracking,
 				func(_ string, _ struct{}) bool { return true }, 8*time.Second))
+	}
+	if operations.ResetVMBackupTracking != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}/backup-tracking/reset",
+			timedOperationHandler(agentID, make(chan struct{}, 2), "invalid_vm_backup_tracking_reset", operations.ResetVMBackupTracking,
+				func(_ string, input compute.BackupTrackingReset) bool { return input.Valid() }, 15*time.Second))
 	}
 	if operations.VXLAN.Inspect != nil {
 		statusSlots := make(chan struct{}, 2)

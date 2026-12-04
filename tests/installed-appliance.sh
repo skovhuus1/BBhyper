@@ -903,9 +903,21 @@ if [[ $start == true ]]; then
     power_job "$vm" reboot running
     power_job "$vm" force-stop stopped
     test "$(systemctl show -p ActiveState --value "$test_unit")" = inactive
-    request -b "$cookiejar" "$origin/api/v1/hosts/$host/vms/$vm/backup-tracking" > "$temp/backup-tracking"
+    tracking_url="$origin/api/v1/hosts/$host/vms/$vm/backup-tracking"
+    request -b "$cookiejar" "$tracking_url" > "$temp/backup-tracking"
     grep -Fq "\"vmId\":\"$vm\",\"state\":\"unconfigured\"" "$temp/backup-tracking"
     echo BBHYPER_VM_BACKUP_TRACKING_OK
+    tracking_bitmap="bbh-cbt-0000000000000000-$(< /proc/sys/kernel/random/uuid)"
+    qemu-img bitmap --add --enable -g 65536 -f qcow2 "/var/lib/bbhyper-guest-$vm/disk.qcow2" "$tracking_bitmap"
+    tracking_revision=$(request -b "$cookiejar" "$tracking_url" | python3 -c \
+        'import json,sys; status=json.load(sys.stdin); assert status["state"] == "tracking"; print(status["resetRevision"])')
+    printf '{"revision":"%s","confirmed":true}' "$tracking_revision" > "$temp/backup-tracking-reset"
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "@$temp/backup-tracking-reset" "$tracking_url/reset" > "$temp/backup-tracking-reset-result"
+    grep -Fq "\"vmId\":\"$vm\",\"state\":\"unconfigured\"" "$temp/backup-tracking-reset-result"
+    test "$(runuser -u postgres -- psql --no-password --dbname=bbhyper -Atc \
+        "SELECT count(*) FROM audit_logs WHERE subject_id='$vm' AND action='vm.backup_tracking.reset' AND result='confirmed'")" = 1
+    echo BBHYPER_VM_BACKUP_TRACKING_RESET_OK
     power_job "$vm" start running
     echo BBHYPER_VM_POWER_OK
     systemctl kill --kill-whom=main --signal=KILL "$test_unit"

@@ -120,6 +120,16 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(report)
+	case "backup-tracking-reset":
+		if len(args) != 4 || args[3] != "--confirm" {
+			return errors.New("provide a VM identifier, the backup tracking revision and --confirm")
+		}
+		request := compute.BackupTrackingReset{Revision: args[2], Confirmed: true}
+		if !compute.ValidID(args[1]) || !request.Valid() {
+			return errors.New("invalid VM identifier or backup tracking revision")
+		}
+		report, err := compute.ResetBackupTracking(ctx, args[1], request)
+		return writeBackupTrackingResetResult(report, err)
 	case "backup-verify-job":
 		if len(args) != 2 {
 			return errors.New("provide a backup verification job id")
@@ -412,6 +422,25 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return errors.New("unknown compute command")
 	}
+}
+
+func writeBackupTrackingResetResult(report compute.BackupTrackingReport, err error) error {
+	var result compute.BackupTrackingResetResult
+	switch {
+	case err == nil:
+		result.Report = &report
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, compute.ErrVMRetired):
+		result.ErrorCode = "vm_not_found"
+	case errors.Is(err, compute.ErrBackupTrackingChanged):
+		result.ErrorCode = "vm_backup_tracking_changed"
+	case errors.Is(err, compute.ErrBackupTrackingUnsupported):
+		result.ErrorCode = "vm_backup_tracking_unsupported"
+	case errors.Is(err, compute.ErrPowerState), errors.Is(err, compute.ErrVMStorageMoveInProgress):
+		result.ErrorCode = "vm_backup_tracking_busy"
+	default:
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
 func manageNetworks(ctx context.Context, args []string) error {

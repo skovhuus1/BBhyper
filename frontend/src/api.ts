@@ -847,6 +847,7 @@ export type BackupMode = "full" | "incremental";
 export type VMBackupTrackingReport = {
   vmId: string;
   state: "unsupported" | "unconfigured" | "tracking" | "needs_full" | "partial";
+  resetRevision?: string;
 };
 
 export interface BackupCreationJob extends JobBase {

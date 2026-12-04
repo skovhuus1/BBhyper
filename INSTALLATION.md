@@ -983,6 +983,12 @@ Under **Backupopgaver** kan du vælge en stoppet VM og trykke **Opret backup**. 
 
 På en vært med `nbdinfo`, QEMU og en lokal QCOW2-systemdisk tager det første backupjob en fuld backup. Senere job læser de ændrede blokke, når værten kan validere ændringskortet for det seneste gendannelsespunkt i samme repository. Et manglende eller ugyldigt kort udløser en fuld scanning. Backupmotoren komprimerer diskblokkene og genbruger identiske blokke i samme repository. Vælg **Lager** på VM’en for at se ændringssporingen, eller åbn **Gendannelsespunkter** for at se, om en kørsel var fuld eller inkrementel. På ældre Debian 13-værter leverer pakken `libnbd-bin` værktøjet `nbdinfo` gennem Debians pakkearkiv eller den signerede nodeprofil.
 
+#### Nulstil ændringssporing
+
+Åbn **VM → Lager → Nulstil ændringssporing**, og vælg **Bekræft nulstilling**. Handlingen kræver backuprettigheder og en tilsluttet vært. Den understøtter lokale QCOW2-systemdiske på både stoppede og kørende VM’er. BBHyper fjerner sine egne backupkort for den valgte disk. Næste backup bruger en fuld læsning, og eksisterende gendannelsespunkter kan fortsat bruges.
+
+BBHyper registrerer anmodningen og resultatet i revisionsloggen. Hvis ændringskortene er ændret, siden du åbnede bekræftelsen, viser panelet den aktuelle status, så du kan tage stilling igen.
+
 Vælg **Kontrollér backup** for at sætte en integritetskontrol i kø. Handlingen kræver `backups.verify`. Værten kontrollerer den valgte version af manifestet og alle dets deklarerede filer. Historikken under punktet viser køstatus, eventuel fejl og hvor mange filer der blev verificeret. En bestået integritetskontrol vises særskilt fra gendannelsestestens opstart og applikationskontrol.
 
 Under **Gendan som ny VM** kan du angive et VM-navn og vælge destinationsnetværk. Lad navnet stå tomt for at bruge navnet fra backupen. Standardindstillingen er frakoblet netværk. Handlingen kræver `backups.restore` og opretter en stoppet VM på samme værts VM-lager. Når opgaven er færdig, viser historikken det nye VM-id, og værtsagenten opdaterer inventaret.

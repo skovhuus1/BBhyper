@@ -289,6 +289,8 @@ tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--se
 .properties { margin: 0; padding: .57rem .8rem; border-block: 1px solid var(--line); display: grid; grid-template-columns: minmax(4.5rem,auto) minmax(0,1fr); gap: .47rem .6rem; font-size: .77rem; }
 .properties dt { color: var(--muted); }
 .properties dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.backup-tracking-status, .backup-tracking-confirmation { display: grid; justify-items: start; gap: .45rem; }
+.backup-tracking-confirmation > div { display: flex; flex-wrap: wrap; gap: .4rem; }
 .utilization { display: grid; gap: .56rem; padding: .64rem .8rem; }
 .utilization h3 { color: var(--muted); font-size: .74rem; font-weight: 690; }
 .utilization-label { display: flex; justify-content: space-between; gap: .35rem; align-items: baseline; font-size: .72rem; font-variant-numeric: tabular-nums; }

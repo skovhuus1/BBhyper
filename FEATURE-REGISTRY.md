@@ -1259,12 +1259,13 @@ Backup af hele platformens konfiguration.
 
 Daglige, ugentlige, månedlige og årlige recovery points.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Lokale politikker, beskyttelse, godkendt udløb, genoptagelse og blokoprydning er afprøvet i backupmotoren og fra værtskonsollen. Webadministration og planlægning mangler.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Gyldige recovery points med dokumenteret referencegraf
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/70)
+- Verifikationsbevis — Buildbærbaren kørte kalender- og afbrudsprøverne mod et root-ejet Linux-repository. Den byggede CLI afviste ændrede og forældede godkendelser, genbrugte sin kvittering og verificerede de bevarede punkter efter frigivelse af en ubrugt blok.
 
 **Acceptkriterier**
 

@@ -2182,9 +2182,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Lokale politikker, beskyttelse, godkendt udløb, genoptagelse og blokoprydning er afprøvet i backupmotoren og fra værtskonsollen. Webadministration og planlægning mangler.",
+      "validationEvidence": [
+        "Buildbærbaren kørte kalender- og afbrudsprøverne mod et root-ejet Linux-repository. Den byggede CLI afviste ændrede og forældede godkendelser, genbrugte sin kvittering og verificerede de bevarede punkter efter frigivelse af en ubrugt blok."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Gyldige recovery points med dokumenteret referencegraf",
       "acceptanceCriteria": [

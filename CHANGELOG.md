@@ -17,6 +17,7 @@
 - Backupguiden kan teste og registrere SMB3-mål med domæne eller arbejdsgruppe, valgfri undermappe og krypteret transport som standard.
 - Backupguiden kan teste og oprette et lokalt backupmål på det valgte lager. Målet viser sin ledige plads og kan håndhæve en valgt grænse for gemte backupdata.
 - Backupguiden kan registrere WebDAV over HTTPS med adgangskode eller token. BBHyper verificerer de krypterede arkiver før publicering og kan hente dem tilbage til lokal gendannelse.
+- Backupguiden kan teste og registrere et monteret ext4- eller XFS-formateret USB-drev. Panelet viser målet som utilgængeligt, når drevet fjernes, og genkender det efter genmontering.
 
 ### Kompatibilitet
 

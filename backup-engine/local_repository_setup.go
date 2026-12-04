@@ -16,6 +16,7 @@ type LocalBackupStorage struct {
 	Name          string `json:"name"`
 	CapacityBytes uint64 `json:"capacityBytes"`
 	FreeBytes     uint64 `json:"freeBytes"`
+	ExternalDrive bool   `json:"externalDrive,omitempty"`
 }
 
 func (item LocalBackupStorage) Valid() bool {
@@ -23,10 +24,11 @@ func (item LocalBackupStorage) Valid() bool {
 }
 
 type LocalRepositoryRequest struct {
-	RepositoryID string `json:"repositoryId"`
-	StorageID    string `json:"storageId"`
-	Directory    string `json:"directory"`
-	MaximumBytes uint64 `json:"maximumBytes,omitempty"`
+	RepositoryID  string `json:"repositoryId"`
+	StorageID     string `json:"storageId"`
+	Directory     string `json:"directory"`
+	MaximumBytes  uint64 `json:"maximumBytes,omitempty"`
+	ExternalDrive bool   `json:"externalDrive,omitempty"`
 }
 
 func (request LocalRepositoryRequest) Valid() bool {

@@ -3,8 +3,8 @@ import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "webdav";
-type LocalBackupStorage = { id: string; name: string; capacityBytes: number; freeBytes: number };
+type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "external" | "webdav";
+type LocalBackupStorage = { id: string; name: string; capacityBytes: number; freeBytes: number; externalDrive?: boolean };
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
   path: string; csrf?: string; t: Translate; onRegistered: (id: string) => void; close: () => void;
@@ -14,6 +14,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
   const [tested, setTested] = useState<ConnectionResult>();
   const [pending, setPending] = useState<"test" | "register">();
   const [error, setError] = useState("");
+  const isLocalStorage = kind === "local" || kind === "external";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,20 +45,22 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           subdirectory: raw("subdirectory"), version: value("version"), allowUnencryptedTransport: !values.has("transportEncryption") };
         break;
       case "local":
-        connection = { repositoryId: id, storageId: value("storageId"), directory: raw("directory"), maximumBytes: Number(value("maximumGiB")) * 1024 ** 3 };
+      case "external":
+        connection = { repositoryId: id, storageId: value("storageId"), directory: raw("directory"), maximumBytes: Number(value("maximumGiB")) * 1024 ** 3,
+          ...(kind === "external" && { externalDrive: true }) };
         break;
       case "webdav":
         connection = { repositoryId: id, endpoint: value("endpoint"), username: raw("username"), password: raw("password"), token: raw("token"),
           certificateAuthority: value("certificateAuthority") };
         break;
     }
-    const destination = path + "/" + kind;
+    const destination = path + "/" + (isLocalStorage ? "local" : kind);
     setPending(register ? "register" : "test");
     setError("");
     if (!register) setTested(undefined);
     try {
       const request = register ? { ...connection, name: value("repositoryName"),
-        ...(kind !== "local" && { recoveryIdentity: value("recoveryIdentity") }) } : connection;
+        ...(!isLocalStorage && { recoveryIdentity: value("recoveryIdentity") }) } : connection;
       const result = await api<ConnectionResult>(register ? destination : destination + "/test", "POST", request, csrf);
       if (register) {
         form.reset();
@@ -88,6 +91,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           <option value="nfs">NFS</option>
           <option value="smb">SMB / Samba</option>
           <option value="local">{t("Lokalt lager", "Local storage")}</option>
+          <option value="external">{t("Eksternt USB-drev", "External USB drive")}</option>
           <option value="webdav">WebDAV / HTTPS</option>
         </select>
       </label>
@@ -95,11 +99,11 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
       {kind === "sftp" && <SFTPSetupFields t={t} />}
       {kind === "nfs" && <NFSSetupFields t={t} />}
       {kind === "smb" && <SMBSetupFields t={t} />}
-      {kind === "local" && <LocalSetupFields path={path} t={t} />}
+      {isLocalStorage && <LocalSetupFields key={kind} path={path} t={t} external={kind === "external"} invalidate={() => setTested(undefined)} />}
       {kind === "webdav" && <WebDAVSetupFields t={t} />}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
-        {kind !== "local" && <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
+        {!isLocalStorage && <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
           <input name="recoveryIdentity" type="password" autoComplete="off" required maxLength={1024} /></label>}
         <p className="repository-setup-wide" role="status">{t("Forbindelse, læsning og skrivning er bekræftet.", "Connection, reads and writes verified.")}
           {tested.objectLockEnabled === true && <> {t("Bucketen understøtter Object Lock.", "The bucket supports Object Lock.")}</>}
@@ -123,29 +127,37 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
   </form>;
 }
 
-function LocalSetupFields({ path, t }: { path: string; t: Translate }) {
+function LocalSetupFields({ path, t, external, invalidate }: { path: string; t: Translate; external: boolean; invalidate: () => void }) {
   const [choices, setChoices] = useState<LocalBackupStorage[]>();
   const [failure, setFailure] = useState<unknown>();
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     let current = true;
     setChoices(undefined);
     setFailure(undefined);
     api<LocalBackupStorage[]>(path + "/local/storage").then(result => {
-      if (current) setChoices(result);
+      if (current) setChoices(result.filter(item => Boolean(item.externalDrive) === external));
     }).catch(error => {
       if (current) setFailure(error);
     });
     return () => { current = false; };
-  }, [path]);
+  }, [path, external, revision]);
   return <>
-    <label>{t("Lager på værten", "Storage on the host")}
+    <label>{external ? t("USB-drev på værten", "USB drive on the host") : t("Lager på værten", "Storage on the host")}
       <select name="storageId" required defaultValue="">
-        <option value="">{choices === undefined && !failure ? t("Finder lokalt lager…", "Finding local storage…") : t("Vælg lager", "Choose storage")}</option>
+        <option value="">{choices === undefined && !failure ? t("Finder lager…", "Finding storage…") : t("Vælg lager", "Choose storage")}</option>
         {choices?.map(choice => <option value={choice.id} key={choice.id}>{choice.name}</option>)}
       </select>
     </label>
     {failure != null && <p className="error repository-setup-wide" role="alert">{errorText(failure, t)}</p>}
-    {choices?.length === 0 && <p className="repository-setup-wide" role="status">{t("Værten har intet lokalt lager til backup.", "The host has no local backup storage.")}</p>}
+    {external && <div>
+      <button type="button" className="secondary" onClick={() => { invalidate(); setRevision(value => value + 1); }}>
+        {t("Opdatér drevlisten", "Refresh drives")}
+      </button>
+    </div>}
+    {choices?.length === 0 && <p className="repository-setup-wide" role="status">{external
+      ? t("Tilslut et USB-drev med ext4 eller XFS, og montér det under /mnt/bbhyper-backup-volumes på værten.", "Connect an ext4 or XFS USB drive and mount it under /mnt/bbhyper-backup-volumes on the host.")
+      : t("Værten har intet lokalt lager til backup.", "The host has no local backup storage.")}</p>}
     <label>{t("Mappe på lageret", "Directory on storage")}<input name="directory" required maxLength={1024} placeholder="backup/virtuel" /></label>
     <label>{t("Maksimal backupkapacitet (GiB)", "Maximum backup capacity (GiB)")}
       <input name="maximumGiB" type="number" min={0} max={262144} step={1} placeholder="0" />

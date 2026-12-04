@@ -266,6 +266,14 @@ entries:
 			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "rsync", Available: true, FormatVersion: Version})
 			continue
 		}
+		if id, ok := strings.CutSuffix(entry.Name(), tapeProfileSuffix); ok && ValidID(id) {
+			profile, err := loadTapeProfile(registry.root, id)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "tape", Available: true, FormatVersion: Version})
+			continue
+		}
 		for _, kind := range mountedRepositoryKinds {
 			id, ok := strings.CutSuffix(entry.Name(), kind.suffix())
 			if !ok || !ValidID(id) {

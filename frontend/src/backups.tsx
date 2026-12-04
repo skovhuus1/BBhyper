@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
-import { errorText, type Language, type Translate } from "./i18n";
+import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupTapeAction, type BackupTapeJob, type BackupTapeVolume, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
+import { errorText, tapeActionLabel, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 import { RepositorySetup } from "./backup-repository-setup";
 import { NativeBackupNode } from "./native-backup-node";
@@ -8,9 +8,9 @@ import { NativeBackupNode } from "./native-backup-node";
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
-  retentionAvailable?: boolean;
+  retentionAvailable?: boolean; tapeAvailable?: boolean;
 };
-type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper";
+type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper" | "tape";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
 type Report = {
@@ -71,15 +71,17 @@ function Pagination({ offset, next, onOffset, t }: {
   </div>;
 }
 
-export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore, canCheck, canCopy, canRetain, canManageRepositories, openJob }: {
+export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore, canCheck, canCopy, canRetain, canManageRepositories, canManageTape, openJob }: {
   t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean; canRestore: boolean; canCheck: boolean; canCopy: boolean;
   canRetain: boolean;
   canManageRepositories: boolean;
+  canManageTape: boolean;
   openJob?: (id: string) => void;
 }) {
   const [revision, setRevision] = useState(0);
   const [hostId, setHostId] = useState("");
   const [setupHost, setSetupHost] = useState("");
+  const [tapeSelection, setTapeSelection] = useState<{ repository: string; point: TapePoint }>();
   const [repositoryId, setRepositoryId] = useState("");
   const [pointId, setPointId] = useState("");
   const [pointOffset, setPointOffset] = useState(0);
@@ -93,6 +95,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   const repoURL = host ? "/hosts/" + host.id + "/backup-repositories" : "";
   const repositories = useBackupRead<Catalog>(repoURL, revision);
   const repo = repositories?.data?.repositories?.find(item => item.id === repositoryId && item.available);
+  const tapePoint = tapeSelection?.repository === repo?.id ? tapeSelection?.point : undefined;
   const pointURL = repo && !repo.kind ? repoURL + "/" + repo.id + "/points" : "";
   const points = useBackupRead<Catalog>(pointURL ? pointURL + "?offset=" + pointOffset : "", revision + pointsRevision);
   const point = points?.data?.points?.find(item => item.id === pointId && item.readable);
@@ -122,7 +125,11 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
           {hosts?.data?.map(row => <option key={row.id} value={row.id}>{row.datacenter} / {row.name}</option>)}
         </select>
       </label></div>
-      {canManageRepositories && <NativeBackupNode key={host.id} path={"/hosts/" + host.id + "/backup-node"} csrf={csrf} t={t} size={size} />}
+      {canManageRepositories && <NativeBackupNode key={"native:" + host.id} path={"/hosts/" + host.id + "/backup-node"} csrf={csrf} t={t} size={size} />}
+      {canManageTape && host.tapeAvailable && <RegisterTape key={"tape:" + host.id} path={"/hosts/" + host.id + "/backup-tape/drives"}
+        destination={repoURL + "/tape"} csrf={csrf} t={t} onRegistered={id => {
+          setRepositoryId(id); setTapeSelection(undefined); resetPoint(); setRevision(value => value + 1);
+        }} />}
       <section className="surface" aria-label={t("Backupmål", "Backup repositories")}>
         <header className="section-heading"><h2>{t("Backupmål", "Backup repositories")}</h2>
           {canManageRepositories && setupHost !== host.id && <button type="button" className="secondary" onClick={() => setSetupHost(host.id)}>
@@ -169,8 +176,12 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
     {host && <SnapshotPlans key={"snapshots:" + host.id} host={host} canManage={canCreate} canRestore={canRestore}
       csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
-    {host && repo?.kind && <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
+    {host && repo?.kind === "tape" && <TapeCatalog key={host.id + "/" + repo.id} path={"/hosts/" + host.id + "/backup-tape/" + repo.id}
+      repository={repo.id} canManage={canManageTape && !!host.tapeAvailable} revision={revision} csrf={csrf} date={date} size={size} openJob={openJob}
+      selectPoint={point => setTapeSelection({ repository: repo.id, point })} selected={tapePoint?.id} t={t} />}
+    {host && repo?.kind && <OffsiteRecoveryPoint key={repoURL + "/" + repo.id + "/" + (tapePoint?.id ?? "")} path={repoURL + "/" + repo.id}
       kind={repo.kind} available={repo.available} canVerify={canVerify} canCopy={canCopy} canCheck={canCheck} host={host}
+      initialPoint={tapePoint}
       repositories={(repositories?.data?.repositories ?? []).filter(item => !item.kind)}
       csrf={csrf} date={date} size={size} t={t} />}
     {repo && !repo.kind && <section className="surface" aria-label={t("Gendannelsespunkter", "Recovery points")}>
@@ -312,6 +323,233 @@ function useBackupHistory<T>(path: string, revision = 0) {
     return () => { active = false; clearTimeout(next); };
   }, [path, revision]);
   return { jobs, setJobs, failure };
+}
+
+type TapeDrive = { id: string; path: string; model?: string; loaded: boolean; busy: boolean; writeProtected: boolean };
+type TapeChanger = { id: string; path: string; model?: string };
+type TapePoint = { id: string; volume: string; manifestSha256: string; bytes: number; createdAt: string };
+type TapePage = {
+  driveId: string; activeVolume?: string; changer?: { id: string; driveNumber: number };
+  volumes: (BackupTapeVolume & { closed: boolean; usedBytes: number; pointCount: number })[];
+  points: TapePoint[]; nextOffset?: number;
+};
+
+function RegisterTape({ path, destination, csrf, t, onRegistered }: {
+  path: string; destination: string; csrf?: string; t: Translate; onRegistered: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
+  const [revision, setRevision] = useState(0);
+  const [generated, setGenerated] = useState(() => crypto.randomUUID());
+  const [changerId, setChangerId] = useState("");
+  const reading = useBackupRead<{ drives?: TapeDrive[]; changers?: TapeChanger[] }>(open ? path : "", revision);
+  const drives = reading?.data?.drives ?? [];
+  const changers = reading?.data?.changers ?? [];
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setWorking(true);
+    setFailure(undefined);
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const field = (key: string) => String(values.get(key) ?? "").trim();
+    try {
+      const { id } = await api<{ id: string }>(destination, "POST", {
+        repositoryId: field("setId").toLowerCase() || generated,
+        name: field("name"), driveId: field("drive"), recoveryIdentity: field("identity"),
+        ...(changerId && { changer: { id: changerId, driveNumber: Number(field("driveNumber")) } }),
+      }, csrf);
+      form.reset();
+      setGenerated(crypto.randomUUID());
+      setChangerId("");
+      setOpen(false);
+      onRegistered(id);
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setWorking(false);
+    }
+  }
+  return <section className="surface" aria-label={t("Båndbackup", "Tape backup")}>
+    <header className="section-heading"><h2>{t("Båndbackup", "Tape backup")}</h2>
+      <button type="button" className="secondary" disabled={working} aria-expanded={open} onClick={() => {
+        setOpen(!open); setFailure(undefined); setChangerId(""); setRevision(value => value + 1);
+      }}>{open ? t("Luk", "Close") : t("Registrér mediesæt", "Register media set")}</button>
+    </header>
+    {open && <form className="repository-setup" onSubmit={submit}>
+      {!reading && <p role="status">{t("Læser bånddrev…", "Detecting tape drives…")}</p>}
+      {reading?.failure !== undefined && <p className="error" role="alert">{errorText(reading.failure, t)}</p>}
+      {!!reading?.data && drives.length === 0 && <p role="status">{t("Værten har ingen registrerbare SCSI-bånddrev.", "The host has no discoverable SCSI tape drives.")}</p>}
+      <fieldset className="repository-setup-grid" disabled={working || drives.length === 0}>
+        <label>{t("Bånddrev", "Tape drive")}
+          <select name="drive" required defaultValue=""><option value="">{t("Vælg drev", "Select drive")}</option>
+            {drives.map(drive => <option key={drive.id} value={drive.id}>
+              {drive.model || drive.path} {drive.busy ? t("(optaget)", "(busy)") : drive.loaded ? t("(kassette indsat)", "(cartridge loaded)") : ""}
+            </option>)}
+          </select>
+        </label>
+        <label>{t("Navn på mediesæt", "Media set name")}<input name="name" required maxLength={80} /></label>
+        <label>{t("Eksisterende mediesæt-id til gendannelse", "Existing media set ID for recovery")}
+          <input name="setId" autoComplete="off" maxLength={36} placeholder={t("Valgfrit for nye mediesæt", "Optional for new media sets")} />
+        </label>
+        <label>{t("Privat age-gendannelsesidentitet", "Private age recovery identity")}
+          <input name="identity" type="password" autoComplete="off" required maxLength={1024} />
+        </label>
+        {!!changers.length && <label>{t("Båndbibliotek", "Tape library")}
+          <select value={changerId} onChange={event => setChangerId(event.target.value)}>
+            <option value="">{t("Manuelt kassettebytte", "Manual cartridge changes")}</option>
+            {changers.map(item => <option key={item.id} value={item.id}>{item.model || item.path}</option>)}
+          </select>
+        </label>}
+        {changerId && <label>{t("Drevnummer i biblioteket (0 er første drev)", "Library drive number (0 is the first drive)")}
+          <input name="driveNumber" type="number" min={0} max={1023} step={1} required defaultValue={0} />
+        </label>}
+      </fieldset>
+      {failure !== undefined && <p className="error" role="alert">{errorText(failure, t)}</p>}
+      <div className="actions">
+        <button type="submit" disabled={working || drives.length === 0}>{t("Gem mediesæt", "Save media set")}</button>
+        <button type="button" className="secondary" disabled={working} onClick={() => setRevision(value => value + 1)}>
+          {t("Opdatér drevliste", "Refresh drives")}
+        </button>
+      </div>
+    </form>}
+  </section>;
+}
+
+function TapeCatalog({ path, repository, canManage, revision, csrf, date, size, openJob, selectPoint, selected, t }: {
+  path: string; repository: string; canManage: boolean; revision: number; csrf?: string; date: Intl.DateTimeFormat;
+  size: (bytes: number | undefined) => string; openJob?: (id: string) => void;
+  selectPoint: (point: TapePoint) => void; selected?: string; t: Translate;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  const [formOpen, setFormOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<unknown>();
+  const [generated, setGenerated] = useState(() => crypto.randomUUID());
+  const read = useBackupRead<{ catalog: TapePage }>(path + "?offset=" + offset, revision + refresh);
+  const page = read?.data?.catalog;
+  const history = useBackupHistory<BackupTapeJob>(path + "/jobs", revision);
+  const recent = history.jobs?.find(job => job.status === "completed")?.id;
+  useEffect(() => { if (recent) setRefresh(value => value + 1); }, [recent]);
+  const busy = pending || !!history.jobs?.some(job => ["queued", "running", "retrying"].includes(job.status));
+
+  async function submit(action: BackupTapeAction, extra?: object) {
+    if (busy) return false;
+    setPending(true);
+    setFailure(undefined);
+    try {
+      const job = await api<BackupTapeJob>(path + "/jobs", "POST", { id: crypto.randomUUID(), action, ...extra }, csrf);
+      history.setJobs(previous => [job, ...(previous ?? []).filter(item => item.id !== job.id)]);
+      return true;
+    } catch (error) {
+      setFailure(error);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function label(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    if (await submit("label", { volumeId: generated, label: String(values.get("label") ?? "").trim().toUpperCase(),
+      capacityBytes: Number(values.get("capacity")) * 2 ** 30, confirmBlank: values.has("confirmBlank") })) {
+      form.reset(); setFormOpen(false); setGenerated(crypto.randomUUID());
+    }
+  }
+
+  async function resume(job: BackupTapeJob) {
+    setPending(true);
+    setFailure(undefined);
+    try {
+      await api("/jobs/" + job.id + "/resume-backup-tape", "POST", undefined, csrf);
+      history.setJobs(previous => previous?.map(item => item.id === job.id ? { ...item, status: "queued", errorCode: undefined } : item));
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <section className="surface" aria-label={t("Mediesæt og båndkatalog", "Media set and tape catalog")}>
+    <header className="section-heading"><h2>{t("Mediesæt og båndkatalog", "Media set and tape catalog")}</h2>
+      <button type="button" className="secondary" onClick={() => setRefresh(value => value + 1)}>{t("Opdatér katalog", "Refresh catalog")}</button>
+    </header>
+    <div className="repository-setup">
+      <label>{t("Mediesæt-id til gendannelse", "Media set ID for recovery")}<input readOnly value={repository} /></label>
+      {canManage && <div className="actions">
+        <button type="button" className="secondary" disabled={busy} onClick={() => setFormOpen(!formOpen)}>
+          {tapeActionLabel("label", t)}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void submit("eject")}>{tapeActionLabel("eject", t)}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void submit("import")}>{tapeActionLabel("import", t)}</button>
+      </div>}
+      {read?.failure !== undefined && <p className="error" role="alert">{errorText(read.failure, t)}</p>}
+      {failure !== undefined && <p className="error" role="alert">{errorText(failure, t)}</p>}
+      {history.failure !== null && <p className="error" role="alert">{errorText(history.failure, t)}</p>}
+      {!read && <p role="status">{t("Henter båndkatalog…", "Loading tape catalog…")}</p>}
+    </div>
+    {formOpen && <form className="repository-setup" onSubmit={label}>
+      <fieldset className="repository-setup-grid" disabled={busy}>
+        <label>{t("Kassettens mærkat", "Cartridge label")}<input name="label" required maxLength={32} /></label>
+        <label>{t("Kapacitetsgrænse i GiB", "Capacity limit in GiB")}
+          <input name="capacity" type="number" min={1} max={1048576} step={1} />
+        </label>
+        <label className="repository-setup-wide repository-setup-checkbox"><input type="checkbox" name="confirmBlank" required />
+          {t("Jeg har indsat en tom kassette, som må klargøres.", "I loaded a blank cartridge that may be prepared.")}
+        </label>
+      </fieldset>
+      <div className="actions"><button type="submit" disabled={busy}>{t("Sæt klargøring i kø", "Queue preparation")}</button>
+        <button type="button" className="secondary" disabled={pending} onClick={() => setFormOpen(false)}>{t("Annullér", "Cancel")}</button></div>
+    </form>}
+    {page?.volumes.length === 0 && <p className="empty">{t("Mediesættet har endnu ingen kassetter.", "The media set has no cartridges yet.")}</p>}
+    {!!page?.volumes.length && <div className="table-wrap">
+      <table className="resource-table">
+        <thead><tr><th scope="col">{t("Kassette", "Cartridge")}</th><th scope="col">Status</th>
+          <th scope="col">{t("Punkter", "Points")}</th><th scope="col">{t("Forbrug", "Usage")}</th>
+          {page.changer && canManage && <th scope="col">{t("Handling", "Action")}</th>}</tr></thead>
+        <tbody>{page.volumes.map(volume => <tr key={volume.id}>
+          <th scope="row">{volume.sequence} · {volume.label}</th>
+          <td>{volume.id === page.activeVolume ? t("Aktiv kassette", "Active cartridge") : t("Lukket for skrivning", "Closed for writes")}</td>
+          <td>{volume.pointCount}</td><td>{size(volume.usedBytes)}{volume.capacityBytes ? " / " + size(volume.capacityBytes) : ""}</td>
+          {page.changer && canManage && <td><button type="button" className="secondary" disabled={busy}
+            onClick={() => void submit("load", { volumeId: volume.id })}>{tapeActionLabel("load", t)}</button></td>}
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {!!page?.points.length && <div className="table-wrap">
+      <table className="resource-table">
+        <thead><tr><th scope="col">{t("Gendannelsespunkt", "Recovery point")}</th><th scope="col">{t("Kassette", "Cartridge")}</th>
+          <th scope="col">{t("Arkiveret", "Archived")}</th><th scope="col">{t("Størrelse", "Size")}</th></tr></thead>
+        <tbody>{page.points.map(point => <tr key={point.id}>
+          <th scope="row"><button type="button" className="secondary" aria-pressed={selected === point.id} onClick={() => selectPoint(point)}>{point.id}</button></th>
+          <td>{point.volume}</td><td><time dateTime={point.createdAt}>{date.format(new Date(point.createdAt))}</time></td><td>{size(point.bytes)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {(offset > 0 || page?.nextOffset !== undefined) && <div className="filters">
+      <button type="button" className="secondary" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - 25))}>
+        {t("Forrige", "Previous")}</button>
+      <button type="button" className="secondary" disabled={page?.nextOffset === undefined} onClick={() => setOffset(page?.nextOffset ?? offset)}>
+        {t("Næste", "Next")}</button>
+    </div>}
+    {!!history.jobs?.length && <div className="table-wrap">
+      <table className="resource-table">
+        <thead><tr><th scope="col">{t("Båndopgave", "Tape job")}</th><th scope="col">Status</th><th scope="col">{t("Resultat", "Result")}</th></tr></thead>
+        <tbody>{history.jobs.map(job => <tr key={job.id}>
+          <th scope="row">{tapeActionLabel(job.request.action, t)}</th>
+          <td>{stateText(job.phase && job.status === "running" ? job.phase : job.status, t)}</td>
+          <td><div className="actions">
+            {job.result?.volume.label || (job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—")}
+            {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
+            {canManage && job.status === "recovery_required" && <button type="button" className="secondary" disabled={busy}
+              onClick={() => void resume(job)}>{t("Genoptag", "Resume")}</button>}
+          </div></td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+  </section>;
 }
 
 const retentionLimits = [
@@ -587,21 +825,21 @@ function BackupRetentionSchedules({ path, currentVM, defaultPolicy, csrf, date, 
 
 type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };
 
-function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, host, repositories, csrf, date, size, t }: {
+function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, host, repositories, initialPoint, csrf, date, size, t }: {
   kind: OffsiteKind; available: boolean;
   path: string; canVerify: boolean; canCopy: boolean; canCheck: boolean; host: BackupHost; repositories: Repository[]; csrf?: string; date: Intl.DateTimeFormat;
-  size: (bytes: number | undefined) => string; t: Translate;
+  size: (bytes: number | undefined) => string; t: Translate; initialPoint?: TapePoint;
 }) {
-  const [point, setPoint] = useState("");
-  const [digest, setDigest] = useState("");
+  const [point, setPoint] = useState(initialPoint?.id ?? "");
+  const [digest, setDigest] = useState(initialPoint?.manifestSha256 ?? "");
   const pointID = point.trim().toLowerCase();
   const sha256 = digest.trim().toLowerCase();
   const valid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pointID) && /^[0-9a-f]{64}$/.test(sha256);
   const url = path + "/points/" + pointID;
   const pointKey = pointID + "/" + sha256;
   const protocol = backupProtocolLabel(kind);
-  const pointHeading = t(`${protocol}-gendannelsespunkt`, `${protocol} recovery point`);
-  const checkHeading = t(`Gendannelsestest fra ${protocol}`, `Recovery check from ${protocol}`);
+  const pointHeading = kind === "tape" ? t("Gendannelsespunkt på bånd", "Tape recovery point") : t(`${protocol}-gendannelsespunkt`, `${protocol} recovery point`);
+  const checkHeading = kind === "tape" ? t("Gendannelsestest fra bånd", "Recovery check from tape") : t(`Gendannelsestest fra ${protocol}`, `Recovery check from ${protocol}`);
   return <>
     <section className="surface" aria-label={pointHeading}>
       <header className="section-heading"><h2>{pointHeading}</h2></header>

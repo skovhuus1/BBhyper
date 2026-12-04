@@ -129,6 +129,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			TestLocalRepository:      provider.TestLocalRepository,
 			RegisterLocalRepository:  provider.RegisterLocalRepository,
 			PreviewBackupRetention:   provider.PreviewBackupRetention, RunBackupRetention: provider.RunBackupRetention,
+			BackupTapeInventory: provider.BackupTapeInventory, RegisterTapeRepository: provider.RegisterTapeRepository, RunBackupTape: provider.RunBackupTape,
 			FilesystemSnapshot: provider.FilesystemSnapshot,
 			SnapshotRestore:    provider.RestoreFilesystemSnapshot,
 			SnapshotCatalog:    provider.FilesystemSnapshotCatalog,

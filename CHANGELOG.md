@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Båndbackup har separate mediesæt, kassetter og krypterede kopier. Kataloget kan læses fra båndene igen, og gendannelsespunkter kan kopieres til et lokalt backupmål.
+
 ## 0.1.0-dev.120
 
 - BBHyper-værter kan aktiveres som backupnoder i webpanelet. Separate eksporter med hvert sit token modtager krypterede, verificerede kopier fra BBHyper-værter på samme netværk eller et andet site. Kopierne kan hentes tilbage til et lokalt gendannelsesmål.

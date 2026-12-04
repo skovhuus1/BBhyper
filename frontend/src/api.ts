@@ -884,6 +884,24 @@ export interface BackupRetentionJob extends JobBase {
   };
 }
 
+export type BackupTapeAction = "label" | "load" | "eject" | "import";
+
+export interface BackupTapeVolume {
+  setId: string;
+  id: string;
+  label: string;
+  sequence: number;
+  createdAt: string;
+  capacityBytes?: number;
+}
+
+export interface BackupTapeJob extends JobBase {
+  kind: "backup.tape";
+  phase?: "backup_tape_on_host";
+  request: { repositoryId: string; action: BackupTapeAction; volumeId?: string; label?: string; capacityBytes?: number };
+  result?: { volume: BackupTapeVolume; pointCount: number };
+}
+
 export type BackupMode = "full" | "incremental";
 
 export type VMBackupTrackingReport = {
@@ -1009,7 +1027,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupTapeJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -46,6 +46,9 @@ func RunBackupVerification(ctx context.Context, id string, offsite bool) error {
 }
 
 func backupVerificationError(err error) string {
+	if code := tapeOperationError(err); code != "" {
+		return code
+	}
 	switch {
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"

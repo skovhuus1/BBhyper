@@ -180,6 +180,8 @@ Superadministratorer kan teste og registrere et SFTP-mål fra webpanelet med et 
 
 En almindelig BBHyper-vært kan fungere som backupnode for andre BBHyper-værter, også på et andet site. Backuprollen aktiveres i webpanelet. Separate eksporter har deres egne adgangstokens og kan modtage krypterede kopier til verifikation og gendannelse. [Aktivér en BBHyper-backupnode](INSTALLATION.md#aktivér-en-bbhyper-backupnode)
 
+Båndbackup bruger krypterede arkiver, mediesæt med flere kassetter og et katalog, der kan genopbygges fra kassetterne. Panelet kan klargøre tomme kassetter og bruge registrerede kassetter med stregkode i et understøttet SCSI-båndbibliotek. [Klargør et båndmediesæt](INSTALLATION.md#klargør-et-båndmediesæt)
+
 WebDAV over HTTPS kan modtage krypterede backupkopier og bruges til integritetskontrol og lokal gendannelse. Backupguiden understøtter login med adgangskode eller token og afprøver publicering uden overskrivning. [Registrér WebDAV som backupmål](INSTALLATION.md#registrér-webdav-som-backupmål)
 
 Et monteret USB-drev med ext4 eller XFS kan registreres som et lokalt backupmål med en kapacitetsgrænse. Værten kontrollerer drevets tilknytning og filsystemets identitet, når målet åbnes. Panelet viser status, når drevet afmonteres eller kommer tilbage. [Registrér et eksternt USB-drev](INSTALLATION.md#registrér-et-eksternt-usb-drev)

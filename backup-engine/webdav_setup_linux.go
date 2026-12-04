@@ -195,7 +195,7 @@ func (r *webDAVRepository) publish(name, _ string, maximumBytes uint64, write fu
 	if err := os.Remove(file.Name()); err != nil {
 		return err
 	}
-	if err := write(&webDAVArchiveWriter{ctx: r.ctx, file: file, remaining: maximumBytes}); err != nil {
+	if err := write(&boundedArchiveWriter{ctx: r.ctx, file: file, remaining: maximumBytes, overflow: ErrWebDAVPublication}); err != nil {
 		return err
 	}
 	length, err := file.Seek(0, io.SeekCurrent)
@@ -209,22 +209,4 @@ func (r *webDAVRepository) publish(name, _ string, maximumBytes uint64, write fu
 		return err
 	}
 	return r.move(staging, name)
-}
-
-type webDAVArchiveWriter struct {
-	ctx       context.Context
-	file      io.Writer
-	remaining uint64
-}
-
-func (w *webDAVArchiveWriter) Write(data []byte) (int, error) {
-	if err := w.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if uint64(len(data)) > w.remaining {
-		return 0, ErrWebDAVPublication
-	}
-	n, err := w.file.Write(data)
-	w.remaining -= uint64(n)
-	return n, err
 }

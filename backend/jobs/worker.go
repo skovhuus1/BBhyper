@@ -195,6 +195,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			reason = container.JobUnknown
 		} else if (job.Kind == CheckBackup && reason == "backup_check_unknown") || (job.Kind == CopyBackup && reason == "backup_copy_unknown") ||
 			(job.Kind == RetainBackups && reason == "backup_retention_unknown") ||
+			(job.Kind == OperateBackupTape && reason == backupTapeUnconfirmed) ||
 			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
 			(job.Kind == FilesystemSnapshotRestore && reason == filesystemRestoreUnconfirmed) ||
 			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") {
@@ -289,6 +290,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == RetainBackups {
 		return s.runBackupRetention(ctx, job)
+	}
+	if job.Kind == OperateBackupTape {
+		return s.runBackupTape(ctx, job)
 	}
 	if job.Kind == CreateBackup {
 		return s.runBackupCreation(ctx, job)
@@ -455,6 +459,9 @@ func unknownResult(kind string) string {
 	if kind == RetainBackups {
 		return "backup_retention_unknown"
 	}
+	if kind == OperateBackupTape {
+		return backupTapeUnconfirmed
+	}
 	if kind == CreateBackup {
 		return "backup_create_unknown"
 	}
@@ -578,6 +585,15 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == RetainBackups {
 			switch input.Code {
 			case "invalid_backup_retention", "backup_retention_changed", "backup_catalog_integrity", "backup_catalog_missing", "backup_retention_conflict", "backup_retention_failed", "backup_retention_unavailable", "backup_retention_unknown", "backup_repository_unavailable":
+				return input.Code, false
+			}
+		}
+		if kind == OperateBackupTape {
+			if backup.TapeVolumeFailure(input.Code) {
+				return input.Code, false
+			}
+			switch input.Code {
+			case "invalid_backup_tape", "backup_tape_unavailable", "backup_tape_conflict", backupTapeUnconfirmed:
 				return input.Code, false
 			}
 		}

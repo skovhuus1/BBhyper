@@ -34,6 +34,7 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-backup-copy@.service",
 	"/etc/systemd/system/bbhyper-backup-copy-remote@.service",
 	"/etc/systemd/system/bbh-backup-node.service",
+	"/etc/systemd/system/bbhyper-backup-tape@.service",
 	"/etc/tmpfiles.d/bbhyper-disk-import.conf",
 }
 

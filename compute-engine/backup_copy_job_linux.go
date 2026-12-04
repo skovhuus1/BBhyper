@@ -48,6 +48,9 @@ func RunBackupCopy(ctx context.Context, id string) error {
 }
 
 func backupCopyError(err error) string {
+	if code := tapeOperationError(err); code != "" {
+		return code
+	}
 	switch {
 	case errors.Is(err, backup.ErrRepositoryCapacity):
 		return "backup_repository_capacity"

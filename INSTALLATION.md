@@ -1113,7 +1113,11 @@ Du kan også vælge **Start gendannelsestest** direkte på SFTP-målet med samme
 
 ### Registrér NFS som backupmål
 
-Brug en dedikeret, skrivbar NFSv4.1- eller NFSv4.2-eksport med synkron lagring og mulighed for hardlinks. Giv værtens NFS-identitet læse- og skriveadgang til mappen. Med `root_squash` skal den tilknyttede serverbruger have adgang. Eksemplet bruger `sec=sys` på et betroet lagernet og lægger profilen og den separate gendannelsesnøgle under `/root`. Med Kerberos angiver du det samme sikkerhedsvalg i monteringen og profilen.
+Brug en dedikeret, skrivbar NFSv4.1- eller NFSv4.2-eksport med synkron lagring og mulighed for hardlinks. Giv værtens NFS-identitet læse- og skriveadgang til mappen. Med `root_squash` skal den tilknyttede serverbruger have adgang.
+
+Som superadministrator vælger du **Backup og gendannelse → Tilføj backupmål → NFS**. Angiv serveren, den absolutte eksportsti, NFS-versionen og godkendelsen. Til Kerberos skal værten allerede have en fungerende Kerberos-konfiguration. Vælg **Test forbindelse** for at kontrollere monteringen, læse et prøveobjekt og bekræfte sikker publicering og oprydning. Panelet viser ledig plads. Angiv derefter navn og privat age-gendannelsesidentitet, og vælg **Registrér backupmål**. Reparér serverforbindelsen, hvis målet står som utilgængeligt. Værtsagenten forsøger at genoprette monteringen ved opstart og derefter én gang i minuttet.
+
+Følgende kommandolinjeforløb bruges til manuelt monterede mål og til at knytte en eksisterende eksports repository-id til en recovery-node. Eksemplet bruger `sec=sys` på et betroet lagernet og lægger profilen og den separate gendannelsesnøgle under `/root`. Med Kerberos angiver du det samme sikkerhedsvalg i monteringen og profilen.
 
 ```bash
 compute=/usr/lib/bbhyper/bbhyper-compute

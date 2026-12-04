@@ -338,6 +338,12 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_sftp_connection_failed": return t("Værten kunne ikke bekræfte SFTP-forbindelsen eller mappen.", "The host could not verify the SFTP connection or directory.");
     case "backup_sftp_registration_failed": return t("Værten kunne ikke registrere SFTP-målet med de angivne oplysninger.", "The host could not register the SFTP repository with these details.");
     case "backup_sftp_connection_unavailable": return t("SFTP-opsætning er utilgængelig på den valgte vært.", "SFTP setup is unavailable on the selected host.");
+    case "invalid_backup_nfs_connection": return t("Angiv gyldig server, eksportsti, NFS-version og godkendelse.", "Provide a valid server, export path, NFS version and authentication mode.");
+    case "invalid_backup_nfs_registration": return t("Angiv NFS-forbindelse, navn og gendannelsesnøgle.", "Provide an NFS connection, name and recovery key.");
+    case "backup_nfs_capabilities": return t("NFS-eksporten bestod ikke prøven af sikker filpublicering og oprydning.", "The NFS export failed the durable publication and cleanup test.");
+    case "backup_nfs_connection_failed": return t("Værten kunne ikke montere eller bekræfte NFS-eksporten.", "The host could not mount or verify the NFS export.");
+    case "backup_nfs_registration_failed": return t("Værten kunne ikke registrere NFS-eksporten med de angivne oplysninger.", "The host could not register the NFS export with these details.");
+    case "backup_nfs_connection_unavailable": return t("NFS-opsætning er utilgængelig på den valgte vært.", "NFS setup is unavailable on the selected host.");
     case "invalid_backup_verification": return t("Vælg et gyldigt gendannelsespunkt.", "Select a valid recovery point.");
     case "backup_verify_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
     case "backup_verify_unavailable": return t("Værten kan ikke starte backupkontrollen.", "The host cannot start backup verification.");

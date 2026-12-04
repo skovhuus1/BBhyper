@@ -34,7 +34,6 @@ func (k mountedRepositoryKind) suffix() string { return "." + string(k) + ".json
 func (k mountedRepositoryKind) marker() string { return ".bbhyper-" + string(k) + "-v1" }
 
 var ErrBackupMount = errors.New("the configured backup mount is unavailable or has changed")
-var ErrMountPublication = errors.New("the backup mount failed the durable publication test")
 
 type mountedRepositoryProfile struct {
 	kind                      mountedRepositoryKind
@@ -47,11 +46,15 @@ type mountedRepositoryProfile struct {
 	IdentityFile              string `json:"identityFile"`
 	Subdirectory              string `json:"subdirectory,omitempty"`
 	AllowUnencryptedTransport bool   `json:"allowUnencryptedTransport,omitempty"`
+	ManagedMount              bool   `json:"managedMount,omitempty"`
 }
 
 func (p mountedRepositoryProfile) valid() bool {
 	if !ValidID(p.ID) || !validRepositoryName(p.Name) || p.MountPath == "/" || !validConfigPath(p.MountPath) ||
 		!validConfigPath(p.IdentityFile) || len(p.Source) > 4096 || strings.IndexFunc(p.Source, unicode.IsControl) >= 0 {
+		return false
+	}
+	if p.ManagedMount && !p.validManagedNFS() {
 		return false
 	}
 	switch p.kind {
@@ -114,7 +117,19 @@ func loadMountedProfile(root *os.Root, id string, kind mountedRepositoryKind) (m
 var mountInfoEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 func (p mountedRepositoryProfile) checkMount(mountID uint64, allowReadOnly bool) error {
-	table, err := os.Open("/proc/self/mountinfo")
+	return p.checkMountTable("/proc/self/mountinfo", mountID, allowReadOnly)
+}
+
+func (p mountedRepositoryProfile) checkCatalogMount() error {
+	if p.ManagedMount {
+		// The agent can have a private view of the host mount tree.
+		return p.checkMountTable("/proc/1/mountinfo", 0, false)
+	}
+	return p.checkMount(0, false)
+}
+
+func (p mountedRepositoryProfile) checkMountTable(path string, mountID uint64, allowReadOnly bool) error {
+	table, err := os.Open(path)
 	if err != nil {
 		return err
 	}
@@ -192,14 +207,23 @@ type mountedRepository struct {
 }
 
 func openMountedRepository(ctx context.Context, profile mountedRepositoryProfile, allowReadOnly bool) (*mountedRepository, error) {
+	identity, err := readOffsiteIdentity(profile.IdentityFile)
+	if err != nil {
+		return nil, err
+	}
+	repository, err := openMountedRepositoryDirectory(ctx, profile, allowReadOnly)
+	if err != nil {
+		return nil, err
+	}
+	repository.identity = identity
+	return repository, nil
+}
+
+func openMountedRepositoryDirectory(ctx context.Context, profile mountedRepositoryProfile, allowReadOnly bool) (*mountedRepository, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if err := profile.checkMount(0, allowReadOnly); err != nil {
-		return nil, err
-	}
-	identity, err := readOffsiteIdentity(profile.IdentityFile)
-	if err != nil {
 		return nil, err
 	}
 	fd, err := unix.Open(profile.MountPath, unix.O_DIRECTORY|unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
@@ -228,7 +252,7 @@ func openMountedRepository(ctx context.Context, profile mountedRepositoryProfile
 		}
 		dir = os.NewFile(uintptr(subdirectory), profile.Subdirectory)
 	}
-	return &mountedRepository{ctx: ctx, dir: dir, profile: profile, identity: identity}, nil
+	return &mountedRepository{ctx: ctx, dir: dir, profile: profile}, nil
 }
 
 func (r *mountedRepository) close() { r.dir.Close() }
@@ -419,6 +443,10 @@ func configureMountedRepository(ctx context.Context, config string, profile moun
 	if !register {
 		return remote.test()
 	}
+	return publishMountedRepository(config, profile, remote, nil)
+}
+
+func publishMountedRepository(config string, profile mountedRepositoryProfile, remote *mountedRepository, prepare func(*Repository) error) (MountedRepositoryTest, error) {
 	if err := os.MkdirAll(config, 0700); err != nil {
 		return MountedRepositoryTest{}, err
 	}
@@ -441,6 +469,11 @@ func configureMountedRepository(ctx context.Context, config string, profile moun
 	result, err := remote.test()
 	if err != nil {
 		return MountedRepositoryTest{}, err
+	}
+	if prepare != nil {
+		if err := prepare(registry); err != nil {
+			return MountedRepositoryTest{}, err
+		}
 	}
 	if err := remote.checkMarker(true); err != nil {
 		return MountedRepositoryTest{}, err

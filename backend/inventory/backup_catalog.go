@@ -105,6 +105,24 @@ func (s *Service) RegisterSFTPRepository(ctx context.Context, organization, host
 	return client.RegisterSFTPRepository(ctx, expected, input)
 }
 
+func (s *Service) TestNFSConnection(ctx context.Context, organization, host string, input backup.NFSConnectionRequest) (backup.NFSRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.NFSRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestNFSConnection(ctx, expected, input)
+}
+
+func (s *Service) RegisterNFSRepository(ctx context.Context, organization, host string, input backup.NFSRegistrationRequest) (backup.NFSRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.NFSRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterNFSRepository(ctx, expected, input)
+}
+
 func (s *Service) VerifyBackup(ctx context.Context, organization, host, job string, input backup.VerificationRequest) (backup.VerificationStatus, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {

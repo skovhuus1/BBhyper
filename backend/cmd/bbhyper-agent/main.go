@@ -18,6 +18,7 @@ import (
 
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/media"
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/update-engine"
@@ -113,6 +114,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			RegisterS3Repository:   provider.RegisterS3Repository,
 			TestSFTPConnection:     provider.TestSFTPConnection,
 			RegisterSFTPRepository: provider.RegisterSFTPRepository,
+			TestNFSConnection:      provider.TestNFSConnection,
+			RegisterNFSRepository:  provider.RegisterNFSRepository,
 			PreviewBackupRetention: provider.PreviewBackupRetention, RunBackupRetention: provider.RunBackupRetention,
 			FilesystemSnapshot: provider.FilesystemSnapshot,
 			SnapshotRestore:    provider.RestoreFilesystemSnapshot,
@@ -164,6 +167,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	defer endMonitor()
 	go provider.Disks.Run(monitor)
 	go compute.RunHAGuestChecks(monitor, logger)
+	go runManagedNFSMounts(monitor)
 	started := make(chan struct{})
 	server.BaseContext = func(net.Listener) context.Context {
 		close(started)
@@ -202,6 +206,21 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			shutdown, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 			defer cancel()
 			return server.Shutdown(shutdown)
+		}
+	}
+}
+
+func runManagedNFSMounts(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		attempt, cancel := context.WithTimeout(ctx, 20*time.Second)
+		backup.RefreshManagedNFSMounts(attempt)
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }

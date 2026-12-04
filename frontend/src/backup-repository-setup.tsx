@@ -3,7 +3,7 @@ import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp";
+type RepositoryKind = "s3" | "sftp" | "nfs";
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
   path: string; csrf?: string; t: Translate; onRegistered: (id: string) => void; close: () => void;
@@ -24,11 +24,20 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     const values = new FormData(form);
     const raw = (key: string) => String(values.get(key) ?? "");
     const value = (key: string) => raw(key).trim();
-    const connection = kind === "s3" ? { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"),
-      prefix: value("prefix"), accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"),
-      certificateAuthority: value("certificateAuthority") } : { repositoryId: id, host: value("host"), port: Number(value("port")),
-      user: raw("user"), remotePath: raw("remotePath"), hostFingerprint: value("hostFingerprint"),
-      password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
+    let connection: Record<string, string | number>;
+    switch (kind) {
+      case "s3":
+        connection = { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"), prefix: value("prefix"),
+          accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"), certificateAuthority: value("certificateAuthority") };
+        break;
+      case "sftp":
+        connection = { repositoryId: id, host: value("host"), port: Number(value("port")), user: raw("user"), remotePath: raw("remotePath"),
+          hostFingerprint: value("hostFingerprint"), password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
+        break;
+      case "nfs":
+        connection = { repositoryId: id, host: value("host"), export: raw("export"), version: value("version"), security: value("security") };
+        break;
+    }
     const destination = path + "/" + kind;
     setPending(register ? "register" : "test");
     setError("");
@@ -57,14 +66,17 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     <fieldset className="repository-setup-grid" disabled={!!pending}>
       <label className="repository-setup-wide">{t("Type af backupmål", "Repository type")}
         <select name="kind" value={kind} onChange={event => {
-          setKind(event.target.value === "sftp" ? "sftp" : "s3");
+          setKind(event.target.value as RepositoryKind);
           setId(crypto.randomUUID());
         }}>
           <option value="s3">S3 / MinIO</option>
           <option value="sftp">SFTP</option>
+          <option value="nfs">NFS</option>
         </select>
       </label>
-      {kind === "s3" ? <S3SetupFields t={t} /> : <SFTPSetupFields t={t} />}
+      {kind === "s3" && <S3SetupFields t={t} />}
+      {kind === "sftp" && <SFTPSetupFields t={t} />}
+      {kind === "nfs" && <NFSSetupFields t={t} />}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
         <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
@@ -129,5 +141,24 @@ function SFTPSetupFields({ t }: { t: Translate }) {
       <textarea name="privateKey" rows={3} maxLength={65536} autoComplete="off" required /></label> :
       <label>{t("SFTP-adgangskode", "SFTP password")}
         <input name="password" type="password" autoComplete="off" maxLength={4096} required /></label>}
+  </>;
+}
+
+function NFSSetupFields({ t }: { t: Translate }) {
+  return <>
+    <label>{t("Værtsnavn eller IP", "Hostname or IP")}<input name="host" required maxLength={253} /></label>
+    <label>{t("Eksportsti", "Export path")}<input name="export" required maxLength={2048} placeholder="/backup/bbhyper" /></label>
+    <label>{t("NFS-version", "NFS version")}
+      <select name="version" defaultValue="4.2"><option value="4.2">4.2</option><option value="4.1">4.1</option></select>
+    </label>
+    <label>{t("NFS-godkendelse", "NFS authentication")}
+      <select name="security" defaultValue="sys">
+        <option value="sys">{t("System (UID/GID)", "System (UID/GID)")}</option>
+        <option value="krb5">Kerberos</option>
+        <option value="krb5i">{t("Kerberos med integritet", "Kerberos with integrity")}</option>
+        <option value="krb5p">{t("Kerberos med kryptering", "Kerberos with encryption")}</option>
+      </select>
+      <small>{t("Kerberos kræver, at værten er konfigureret til det på forhånd.", "Kerberos requires prior host configuration.")}</small>
+    </label>
   </>;
 }

@@ -1043,6 +1043,12 @@ sudo "$compute" backup retention protect --repository "$repository" \
   --manual-hold on --protected off
 ```
 
+#### Planlæg backupbevaring
+
+Vælg **Ny opbevaringspolitik** under **Planlagt backupbevaring**. Indstil opbevaringsgrænserne og tidsplanen med fem cron-felter. Udtrykket `0 3 * * *` kører dagligt klokken 03.00 UTC. Vælg **Aktivér planlagt udløb** for at sætte nye kørsler i gang. Der kan være én aktiv politik for hele backupmålet, eller separate aktive politikker for individuelle VM’er på målet.
+
+Under hver kørsel læser planlæggeren en ny forhåndsvisning fra værten og sætter udløb i kø med den præcise godkendelse. Ved et midlertidigt utilgængeligt backupmål beholder planen sit forfaldne tidspunkt. Valgfri blokoprydning starter efter bekræftet udløb. En afbrudt opgave kan genoptages fra opgavelisten. Pausering gælder nye kørsler, mens den igangværende kørsel følger sine gemte indstillinger.
+
 ### Planlæg lokal VM-backup
 
 Vælg en vært, et backupmål og en kilde-VM under **Planlagte VM-backups**. Vælg en standardplan for hver time, dag, uge eller måned, eller indtast de fem cron-felter. Udtrykket evalueres i UTC. Tabellen viser næste kørsel, tidspunkt for seneste backup og seneste trin eller fejl.

@@ -21,6 +21,7 @@ type VMEdit struct {
 	NetworkGeneration string                `json:"networkGeneration,omitempty"`
 	NetworkEgressKBps *uint32               `json:"networkEgressKBps,omitempty"`
 	NetworkRateOnly   bool                  `json:"networkRateOnly,omitempty"`
+	CPUTopology       *compute.CPUTopology  `json:"cpuTopology,omitempty"`
 	GuestAgentEnabled *bool                 `json:"guestAgentEnabled,omitempty"`
 	BootOrder         *compute.BootOrder    `json:"bootOrder,omitempty"`
 	Protection        *compute.VMProtection `json:"protection,omitempty"`
@@ -49,7 +50,7 @@ func (input VMEdit) Valid(id string) bool {
 		return ValidID(id) && compute.ValidMediaDigest(input.Revision) && input.NetworkEgressKBps != nil &&
 			*input.NetworkEgressKBps <= network.MaxGuestEgressKBps && input.Name == "" && input.VCPUs == 0 && input.MemoryMiB == 0 &&
 			input.NetworkVLAN == 0 && input.NetworkGeneration == "" && input.GuestAgentEnabled == nil && input.BootOrder == nil &&
-			input.Protection == nil && input.StoragePolicy == nil
+			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil
 	}
 	machine := input.apply(compute.Definition{ID: id, Version: compute.Version, DiskGiB: 1})
 	return compute.ValidMediaDigest(input.Revision) && machine.Validate() == nil &&
@@ -64,6 +65,9 @@ func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 		return machine
 	}
 	machine.Name, machine.VCPUs, machine.MemoryMiB = strings.TrimSpace(input.Name), input.VCPUs, input.MemoryMiB
+	if input.CPUTopology != nil {
+		machine.CPUTopology = *input.CPUTopology
+	}
 	machine.NetworkVLAN, machine.NetworkGeneration = input.NetworkVLAN, input.NetworkGeneration
 	if input.GuestAgentEnabled != nil {
 		machine.GuestAgentEnabled = *input.GuestAgentEnabled
@@ -189,6 +193,9 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	}
 	if err := ensureVMStorageMoveIdle(dir, id); err != nil {
 		return VMEditResult{}, err
+	}
+	if !next.CPUTopology.Valid(next.VCPUs) {
+		return VMEditResult{}, VMError{"invalid_vm_cpu_topology"}
 	}
 	if next.Validate() != nil {
 		return VMEditResult{}, VMError{"invalid_vm_edit"}

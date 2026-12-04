@@ -7,6 +7,7 @@
 - En værtsgenstart, der er blokeret af en planlagt opdatering, viser en genvej til den berørte vært under Opdateringer. Genstart og installation skal stadig bekræftes dér.
 - En VM kan beskyttes mod sletning, nedlukning, tvungent stop og hård genstart. En bruger med adgang til VM-konfigurationen kan ændre beskyttelsen, mens VM’en kører.
 - En stoppet VM kan få en udgående netværksgrænse i kB/s. Netværksfanen viser den gemte grænse, og Open vSwitch anvender den, når netkortet tilsluttes ved opstart.
+- En stoppet VM kan få en bestemt CPU-topologi, når antallet af sokler, kerner og tråde matcher de konfigurerede vCPU’er. Den gemte topologi vises under VM-grænser.
 
 ## 0.1.0-dev.120
 

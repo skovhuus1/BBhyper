@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMEditJob, type VMProtection, type VMStoragePolicy } from "./api";
+import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUTopology, type VMEditJob, type VMProtection, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
 import { VMBootOrderSelect } from "./vm-boot-order";
@@ -8,6 +8,7 @@ type Settings = Omit<VMEditJob["request"], "vmId">;
 type Submission = Settings & { id: string };
 type Draft = Settings & { groups: NonNullable<Host["capabilities"]["portGroups"]> };
 const noProtection: VMProtection = { delete: false, shutdown: false };
+const automaticTopology: VMCPUTopology = { sockets: 0, cores: 0, threads: 0 };
 
 export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
   vm: Resource;
@@ -19,6 +20,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
 }) {
   const [base, setBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
   const [protection, setProtection] = useState(vm.protection ?? noProtection);
+  const [manualTopology, setManualTopology] = useState(!!vm.cpuTopology);
   const [repeat, setRepeat] = useState<Submission>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -57,12 +59,14 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       guestAgentEnabled: vm.guestAgentEnabled,
       bootOrder: vm.bootOrder,
       protection: vm.protection,
+      cpuTopology: vm.cpuTopology,
     };
   }
 
   function open() {
     setFailure(null);
     setProtection(vm.protection ?? noProtection);
+    setManualTopology(!!vm.cpuTopology);
     setBase(draft());
   }
 
@@ -104,6 +108,21 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       return;
     }
     const networkVlan = Number(option);
+    const vcpus = Number(data.get("vcpus"));
+    let cpuTopology: VMCPUTopology | undefined;
+    if (host.capabilities.vmCpuTopology) {
+      const original = base.cpuTopology ?? automaticTopology;
+      const topology = manualTopology ? {
+        sockets: Number(data.get("sockets")), cores: Number(data.get("cores")), threads: Number(data.get("threads")),
+      } : automaticTopology;
+      if (manualTopology && topology.sockets * topology.cores * topology.threads !== vcpus) {
+        setFailure(new RequestError(400, "invalid_vm_cpu_topology"));
+        return;
+      }
+      if (topology.sockets !== original.sockets || topology.cores !== original.cores || topology.threads !== original.threads) {
+        cpuTopology = topology;
+      }
+    }
     const bootOrder = data.get("bootOrder") as VMBootOrder | null;
     const generation = groups.find(group => group.vlan === networkVlan)?.generation;
     const policyChoice = String(data.get("storagePolicy") ?? "");
@@ -119,7 +138,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       storagePolicy = { id: policy.id, revision: policy.revision };
     }
     void send({ id: crypto.randomUUID(), revision: base.revision, name: String(data.get("name")),
-      vcpus: Number(data.get("vcpus")), memoryMiB: Number(data.get("memoryMiB")), networkVlan,
+      vcpus, cpuTopology, memoryMiB: Number(data.get("memoryMiB")), networkVlan,
       networkGeneration: networkVlan === base.networkVlan ? base.networkGeneration ?? generation : generation,
       guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
         ? data.has("guestAgentEnabled") : undefined,
@@ -135,6 +154,15 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
         <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
         <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>
         <label>RAM (MiB)<input name="memoryMiB" type="number" defaultValue={base.memoryMiB} min={1} required /></label>
+        {host.capabilities.vmCpuTopology && <div className="full vm-edit-topology">
+          <label className="vm-start"><input type="checkbox" checked={manualTopology}
+            onChange={event => setManualTopology(event.target.checked)} />{t("Angiv CPU-topologi", "Set CPU topology")}</label>
+          {manualTopology && <div className="vm-edit-topology-values">
+            <label>{t("Sokler", "Sockets")}<input type="number" name="sockets" min={1} max={65535} defaultValue={base.cpuTopology?.sockets ?? 1} required /></label>
+            <label>{t("Kerner pr. sokkel", "Cores per socket")}<input type="number" name="cores" min={1} max={65535} defaultValue={base.cpuTopology?.cores ?? base.vcpus} required /></label>
+            <label>{t("Tråde pr. kerne", "Threads per core")}<input type="number" name="threads" min={1} max={65535} defaultValue={base.cpuTopology?.threads ?? 1} required /></label>
+          </div>}
+        </div>}
         {host.capabilities.vmBootOrder && <VMBootOrderSelect value={base.bootOrder} t={t} />}
         <label><span id="edit-vm-network-label">{t("Portgruppe", "Port group")}</span>
           <select aria-labelledby="edit-vm-network-label" name="networkVlan" defaultValue={base.networkVlan} required>

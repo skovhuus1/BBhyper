@@ -68,6 +68,7 @@ type Capabilities struct {
 	VMBootOrder           bool                         `json:"vmBootOrder,omitempty"`
 	VMProtection          bool                         `json:"vmProtection,omitempty"`
 	VMNetworkRate         bool                         `json:"vmNetworkRate,omitempty"`
+	VMCPUTopology         bool                         `json:"vmCpuTopology,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -124,6 +125,7 @@ type Resource struct {
 
 	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
 	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
+	CPUTopology           compute.CPUTopology             `json:"cpuTopology,omitzero"`
 	BootOrder             compute.BootOrder               `json:"bootOrder,omitempty"`
 	Protection            compute.VMProtection            `json:"protection,omitzero"`
 	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
@@ -331,6 +333,10 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.Protection != (compute.VMProtection{}) && r.Kind != "vm" {
+			return ErrProtocol
+		}
+		if r.CPUTopology != (compute.CPUTopology{}) &&
+			(r.Kind != "vm" || r.CPUCapacity == nil || r.CPUTopology.Count() == 0 || float64(r.CPUTopology.Count()) != *r.CPUCapacity) {
 			return ErrProtocol
 		}
 		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {

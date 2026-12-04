@@ -1628,7 +1628,9 @@
       "supportedVersions": [],
       "status": "In development",
       "testStatus": "Quorum kontrollerer N+1/N+2 for godkendte HA-VM’er mod konfigurerede værtsbudgetter. HA-overtagelser indregner både udestående reservationer og bekræftede ejerskifter. Dynamisk reservation ved almindelig VM-opstart og fysisk validering af reserven afventer.",
-      "validationEvidence": [],
+      "validationEvidence": [
+        "Tre etcd 3.6.16-medlemmer på buildbærbaren afviste en manuel overtagelse, der ville bruge den eneste egnede vært for en anden VM. To samtidige overtagelser fik én reservation, og den anden VM kunne vælge en alternativ vært efter bekræftet ejerskifte."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Valideret ressourcekapacitet og klynge med redundans til det valgte N-niveau",
       "acceptanceCriteria": [

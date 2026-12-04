@@ -934,6 +934,7 @@ N+1- og N+2-kapacitetsreservation.
 - Kompatibilitet — Valideret ressourcekapacitet og klynge med redundans til det valgte N-niveau
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/53)
+- Verifikationsbevis — Tre etcd 3.6.16-medlemmer på buildbærbaren afviste en manuel overtagelse, der ville bruge den eneste egnede vært for en anden VM. To samtidige overtagelser fik én reservation, og den anden VM kunne vælge en alternativ vært efter bekræftet ejerskifte.
 
 **Acceptkriterier**
 

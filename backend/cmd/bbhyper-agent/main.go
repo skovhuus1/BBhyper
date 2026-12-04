@@ -115,6 +115,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			QuorumMembership:   cluster.ChangeHostMembership,
 			QuorumProvision:    provider.ProvisionQuorum,
 			QuorumCertificates: provider.QuorumCertificates,
+			HAFailovers:        cluster.ReadLocalHAEvents,
 			RestoreBackup:      provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
 			PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 			PreviewDiskImport: provider.PreviewDiskImport, ImportVM: provider.ImportVM,

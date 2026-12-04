@@ -202,6 +202,8 @@ Godkendte destinationsværter kan afgive en tidsbegrænset parathedsmelding efte
 
 Med en aktiv N+1- eller N+2-politik indregner quorum eksisterende VM-reservationer og ejerskifter, før det vælger en destination til HA-overtagelse. Det beskytter den afsatte CPU og RAM til øvrige berørte VM’er. [Kapacitet for HA](INSTALLATION.md#kontrollér-n1--og-n2-kapacitet-for-ha)
 
+Panelet viser bekræftede HA-overtagelser i alarmer og historik. Efter et udfald indhenter management de hændelser, quorum har gemt, og køer dem til aktive notifikationskanaler. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

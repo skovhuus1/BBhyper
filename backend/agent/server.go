@@ -12,7 +12,9 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +45,7 @@ type NativeOperations struct {
 	QuorumMembership      func(context.Context, string, cluster.MembershipRequest, bool) (cluster.MembershipReceipt, error)
 	QuorumProvision       func(context.Context, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
 	QuorumCertificates    func(context.Context, string, cluster.QuorumKeyRequest) (cluster.QuorumCertificateRequests, error)
+	HAFailovers           func(context.Context, string, cluster.HAEventCursor) (*cluster.HAEventPage, error)
 	HostRestart           HostRestartControl
 	HostConsole           HostConsoleDial
 	RestoreBackup         func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
@@ -133,10 +136,34 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 9*time.Second)
 		defer cancel()
+		var events chan *cluster.HAEventPage
+		if operations.HAFailovers != nil {
+			cursor, valid := haEventCursor(r.URL.Query())
+			if !valid {
+				http.Error(w, "Invalid HA event cursor", http.StatusBadRequest)
+				return
+			}
+			events = make(chan *cluster.HAEventPage, 1)
+			go func() {
+				probe, stop := context.WithTimeout(ctx, 4*time.Second)
+				defer stop()
+				page, err := operations.HAFailovers(probe, agentID, cursor)
+				if err != nil || (page != nil && !page.Valid(agentID, cursor)) {
+					page = nil
+				}
+				events <- page
+			}()
+		}
 		result, err := inventory(ctx)
 		if err != nil || result.Validate() != nil {
 			http.Error(w, "Host inventory unavailable", http.StatusServiceUnavailable)
 			return
+		}
+		if events != nil {
+			select {
+			case result.HAFailovers = <-events:
+			case <-ctx.Done():
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
@@ -326,6 +353,16 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		}
 		mux.ServeHTTP(w, r)
 	}), nil
+}
+
+func haEventCursor(values url.Values) (cluster.HAEventCursor, bool) {
+	clusterID, quorumID, after := values.Get("haCluster"), values.Get("haQuorum"), values.Get("haAfter")
+	if clusterID == "" && quorumID == "" && after == "" {
+		return cluster.HAEventCursor{}, true
+	}
+	revision, err := strconv.ParseInt(after, 10, 64)
+	cursor := cluster.HAEventCursor{ClusterID: clusterID, QuorumID: quorumID, Revision: revision}
+	return cursor, err == nil && len(values["haCluster"]) == 1 && len(values["haQuorum"]) == 1 && len(values["haAfter"]) == 1 && cursor.Valid()
 }
 
 func operationHandler[T, R any](agentID string, slot chan struct{}, invalid string,

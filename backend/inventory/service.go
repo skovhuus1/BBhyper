@@ -16,6 +16,7 @@ import (
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/secrets"
+	"virtualization-platform/cluster-engine"
 )
 
 var (
@@ -218,12 +219,16 @@ func (s *Service) List(ctx context.Context, organizationID string) (Inventory, e
 }
 
 func (s *Service) discover(ctx context.Context, endpoint string, key credential) (agent.Snapshot, error) {
+	return s.discoverSince(ctx, endpoint, key, cluster.HAEventCursor{})
+}
+
+func (s *Service) discoverSince(ctx context.Context, endpoint string, key credential, cursor cluster.HAEventCursor) (agent.Snapshot, error) {
 	client, err := agent.NewClient(endpoint, key.Token, key.TLS, s.identity)
 	if err != nil {
 		return agent.Snapshot{}, err
 	}
 	defer client.Close()
-	snapshot, err := client.Inventory(ctx)
+	snapshot, err := client.InventorySince(ctx, cursor)
 	if err != nil {
 		return agent.Snapshot{}, &RemoteError{Cause: err}
 	}
@@ -288,6 +293,11 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("persist host observations: %w", err)
+	}
+	if page := snapshot.HAFailovers; page != nil {
+		if err := recordHAFailoverPage(ctx, tx, id, snapshot.AgentID, *page); err != nil {
+			return fmt.Errorf("record confirmed HA failovers: %w", err)
+		}
 	}
 	if _, err := tx.Exec(ctx, "SELECT observe_inventory_alerts($1,$2)", id, observed); err != nil {
 		return fmt.Errorf("record inventory alerts: %w", err)

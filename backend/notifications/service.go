@@ -99,7 +99,8 @@ func (s *Service) Acknowledge(ctx context.Context, actor auth.User, id string) e
 		return ErrMissing
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		result, err := tx.Exec(ctx, `UPDATE alerts SET acknowledged_at=clock_timestamp(),acknowledged_by=$3
+		result, err := tx.Exec(ctx, `UPDATE alerts SET acknowledged_at=clock_timestamp(),acknowledged_by=$3,
+			resolved_at=CASE WHEN kind='ha.failover.completed' THEN COALESCE(resolved_at,clock_timestamp()) ELSE resolved_at END
 			WHERE organization_id=$1 AND id=$2 AND acknowledged_at IS NULL`, actor.OrganizationID, id, actor.ID)
 		if err != nil {
 			return err

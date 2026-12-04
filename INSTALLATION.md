@@ -1192,6 +1192,12 @@ sudo "$compute" backup copy --source-id "$smb_repo_id" --destination-id "$local_
 
 Brug en eksisterende bucket i S3 eller på en S3-kompatibel server som MinIO. Vælg et særskilt prefix til BBHyper. Adgangsnøglen skal kunne læse, liste og skrive objekter i prefixet samt starte, afslutte og afbryde multipartoverførsler. Sletterettighed til testobjekterne giver BBHyper mulighed for at rydde op efter forbindelsesprøven. På en versioneret bucket skal adgangen også kunne læse de arkivversioner, kataloget peger på.
 
+Som superadministrator kan du åbne **Backup og gendannelse**, vælge værten og trykke **Tilføj S3-mål**. Angiv HTTPS-endpoint, bucket, region, præfiks og adgangsnøgler. Tilføj certifikatmyndighed i PEM-format ved privat TLS og et sessionstoken ved midlertidige adgangsnøgler. Tryk **Test forbindelse**. Når værten har bekræftet forbindelsen, angiver du et navn og den private age X25519-gendannelsesnøgle, før du registrerer målet.
+
+Gem en separat kopi af gendannelsesnøglen til brug ved tab af værten. Forbindelsesprøven opretter et kort testobjekt på destinationen. Registrering gemmer adgangs- og gendannelsesmateriale i root-ejede filer på den valgte vært. En bucket med Object Lock følger sin egen opsætning af låsning og opbevaring.
+
+#### Registrering fra værtskonsollen
+
 Gem adgangsnøglen i en root-ejet fil med rettighed `0600`. Filen har felterne `accessKey` og `secretKey` samt valgfrit `sessionToken`. Opret eller genbrug en separat age-gendannelsesnøgle. Angiv en root-ejet `caFile` med rettighed `0600`, hvis serveren bruger en privat certifikatmyndighed.
 
 Eksempel på `/root/bbhyper-s3.json` med rettighed `0600`.

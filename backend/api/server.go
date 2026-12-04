@@ -97,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/backup-hosts", s.getBackupHosts)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories", s.getBackupCatalog)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/s3/test", s.testS3Connection)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/s3", s.registerS3Repository)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points", s.getBackupCatalog)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/test-results", s.getBackupCatalog)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/verifications", s.getBackupVerificationHistory)

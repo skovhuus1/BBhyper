@@ -32,6 +32,22 @@ type S3Credentials struct {
 	SessionToken string `json:"sessionToken,omitempty"`
 }
 
+type S3RegistrationRequest struct {
+	S3ConnectionRequest
+	Name             string `json:"name"`
+	RecoveryIdentity string `json:"recoveryIdentity"`
+}
+
+func (request S3RegistrationRequest) Valid() bool {
+	return request.S3ConnectionRequest.Valid() && validRepositoryName(request.Name) &&
+		len(request.RecoveryIdentity) > 0 && len(request.RecoveryIdentity) <= 1024
+}
+
+func (request *S3RegistrationRequest) Clear() {
+	request.S3ConnectionRequest.Clear()
+	request.RecoveryIdentity = ""
+}
+
 func (request S3ConnectionRequest) Valid() bool {
 	return ValidID(request.RepositoryID) && validS3Location(request.Endpoint, request.Bucket, request.Region, request.Prefix, false) &&
 		len(request.CertificateAuthority) <= 64<<10 && request.S3Credentials.valid()

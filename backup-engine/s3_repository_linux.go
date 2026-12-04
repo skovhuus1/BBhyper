@@ -204,6 +204,10 @@ func configureS3Repository(ctx context.Context, config string, profile s3Reposit
 	if !register {
 		return remote.testConnection()
 	}
+	return registerS3Repository(config, profile, remote, nil)
+}
+
+func registerS3Repository(config string, profile s3RepositoryProfile, remote *s3Repository, saveSecrets func(*Repository) error) (S3RepositoryCheck, error) {
 	if err := os.MkdirAll(config, 0700); err != nil {
 		return S3RepositoryCheck{}, err
 	}
@@ -231,6 +235,11 @@ func configureS3Repository(ctx context.Context, config string, profile s3Reposit
 	}
 	if err := remote.checkMarker(true); err != nil {
 		return check, err
+	}
+	if saveSecrets != nil {
+		if err := saveSecrets(registry); err != nil {
+			return S3RepositoryCheck{}, err
+		}
 	}
 	data, err := json.Marshal(profile)
 	if err != nil {

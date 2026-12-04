@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
+import { S3RepositorySetup } from "./backup-repository-setup";
 
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
@@ -55,13 +56,15 @@ function Pagination({ offset, next, onOffset, t }: {
   </div>;
 }
 
-export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore, canCheck, canCopy, canRetain, openJob }: {
+export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore, canCheck, canCopy, canRetain, canManageRepositories, openJob }: {
   t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean; canRestore: boolean; canCheck: boolean; canCopy: boolean;
   canRetain: boolean;
+  canManageRepositories: boolean;
   openJob?: (id: string) => void;
 }) {
   const [revision, setRevision] = useState(0);
   const [hostId, setHostId] = useState("");
+  const [setupHost, setSetupHost] = useState("");
   const [repositoryId, setRepositoryId] = useState("");
   const [pointId, setPointId] = useState("");
   const [pointOffset, setPointOffset] = useState(0);
@@ -100,12 +103,20 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {hosts?.data?.length === 0 && <p className="empty">{t("Ingen registrerede værter.", "No registered hosts.")}</p>}
     {host && <>
       <div className="filters"><label>{t("Vært", "Host")}
-        <select aria-label={t("Vært", "Host")} value={host.id} onChange={event => { setHostId(event.target.value); setRepositoryId(""); resetPoint(); }}>
+        <select aria-label={t("Vært", "Host")} value={host.id} onChange={event => { setHostId(event.target.value); setRepositoryId(""); setSetupHost(""); resetPoint(); }}>
           {hosts?.data?.map(row => <option key={row.id} value={row.id}>{row.datacenter} / {row.name}</option>)}
         </select>
       </label></div>
       <section className="surface" aria-label={t("Backupmål", "Backup repositories")}>
-        <header className="section-heading"><h2>{t("Backupmål", "Backup repositories")}</h2></header>
+        <header className="section-heading"><h2>{t("Backupmål", "Backup repositories")}</h2>
+          {canManageRepositories && setupHost !== host.id && <button type="button" className="secondary" onClick={() => setSetupHost(host.id)}>
+            {t("Tilføj S3-mål", "Add S3 repository")}
+          </button>}
+        </header>
+        {canManageRepositories && setupHost === host.id && <S3RepositorySetup key={host.id} path={repoURL + "/s3"} csrf={csrf} t={t}
+          close={() => setSetupHost("")} onRegistered={id => {
+            setSetupHost(""); setRepositoryId(id); resetPoint(); setRevision(current => current + 1);
+          }} />}
         {error(repositories?.failure)}
         {!repositories && <p className="empty" role="status">{t("Henter backupmål…", "Loading backup repositories…")}</p>}
         {repositories?.data?.repositories?.length === 0 && <p className="empty">{t("Ingen backupmål er registreret på værten.", "No backup repositories are registered on this host.")}</p>}

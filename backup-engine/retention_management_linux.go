@@ -1,6 +1,9 @@
 package backup
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 func PreviewManagedRetention(ctx context.Context, query RetentionPreviewQuery) (RetentionPreviewPage, error) {
 	if !query.Valid() {
@@ -21,6 +24,9 @@ func PreviewManagedRetention(ctx context.Context, query RetentionPreviewQuery) (
 func retentionPreviewPage(plan RetentionPlan, query RetentionPreviewQuery) (RetentionPreviewPage, error) {
 	if query.ExpectedPlanID != "" && plan.ID != query.ExpectedPlanID {
 		return RetentionPreviewPage{}, ErrRetentionChanged
+	}
+	if query.Policy.VMID != "" {
+		plan.Points = slices.DeleteFunc(plan.Points, func(point RetentionPoint) bool { return point.VMID != query.Policy.VMID })
 	}
 	page := RetentionPreviewPage{PlanID: plan.ID, AsOf: plan.AsOf, PointCount: len(plan.Points)}
 	for _, point := range plan.Points {

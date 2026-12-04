@@ -45,7 +45,8 @@ func (page RetentionPreviewPage) Valid(query RetentionPreviewQuery) bool {
 	}
 	for _, point := range page.Points {
 		if !ValidID(point.ID) || !ValidID(point.VMID) || point.CreatedAt.IsZero() || !digestPattern.MatchString(point.ManifestSHA256) ||
-			((point.ManualHold || point.Protected || point.CreatedAt.After(page.AsOf) || (query.Policy.VMID != "" && point.VMID != query.Policy.VMID)) && !point.Keep) {
+			(query.Policy.VMID != "" && point.VMID != query.Policy.VMID) ||
+			((point.ManualHold || point.Protected || point.CreatedAt.After(page.AsOf)) && !point.Keep) {
 			return false
 		}
 	}

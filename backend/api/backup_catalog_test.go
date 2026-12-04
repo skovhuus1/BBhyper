@@ -86,6 +86,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	vmRevision := strings.Repeat("d", 64)
 	pointID := compute.NewID()
 	manifestDigest := strings.Repeat("a", 64)
+	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
+	retentionJobID, protectionJobID, collectionJobID := compute.NewID(), compute.NewID(), compute.NewID()
+	var resumeRetention atomic.Bool
+	var retentionCalls atomic.Int32
 	var verifyCalls atomic.Int32
 	var createCalls atomic.Int32
 	var resetTrackingCalls atomic.Int32
@@ -126,7 +130,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true,
+				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
@@ -284,6 +288,47 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				VerificationRequest: query, VerifiedAt: time.Now().UTC(), Files: 2,
 			}}, nil
 		},
+		PreviewBackupRetention: func(_ context.Context, id string, query backup.RetentionPreviewQuery) (backup.RetentionPreviewPage, error) {
+			if id != agentID || query.RepositoryID != repositoryID || query.Policy.VMID != vmID || query.Policy.KeepLast != 1 {
+				return backup.RetentionPreviewPage{}, agent.VMError{Code: "backup_repository_unavailable"}
+			}
+			if query.ExpectedPlanID != "" && query.ExpectedPlanID != retentionPlanID {
+				return backup.RetentionPreviewPage{}, agent.VMError{Code: "backup_retention_changed"}
+			}
+			return backup.RetentionPreviewPage{PlanID: retentionPlanID, AsOf: query.AsOf, PointCount: 2, ExpireCount: 1,
+				Points: []backup.RetentionPoint{
+					{ID: retainedPoint, VMID: vmID, ManifestSHA256: manifestDigest, CreatedAt: query.AsOf.Add(-time.Hour), Keep: true},
+					{ID: pointID, VMID: vmID, ManifestSHA256: manifestDigest, CreatedAt: query.AsOf.Add(-2 * time.Hour)},
+				}}, nil
+		},
+		RunBackupRetention: func(_ context.Context, id string, input backup.RetentionRequest) (backup.RetentionStatus, error) {
+			receipt := backup.RetentionReceipt{RepositoryID: input.RepositoryID, Operation: input.Operation}
+			if input.RepositoryID != repositoryID {
+				return backup.RetentionStatus{State: "failed", ErrorCode: "backup_repository_unavailable"}, nil
+			}
+			switch input.Operation {
+			case backup.RetentionApply:
+				if id != retentionJobID || input.Run.PlanID != retentionPlanID || input.Run.Policy.VMID != vmID {
+					return backup.RetentionStatus{State: "failed", ErrorCode: "backup_retention_changed"}, nil
+				}
+				retentionCalls.Add(1)
+				if !resumeRetention.Load() {
+					return backup.RetentionStatus{State: "pending"}, nil
+				}
+				receipt.PlanID, receipt.ExpiredCount = input.Run.PlanID, 1
+			case backup.RetentionProtect:
+				if id != protectionJobID || input.Change.PointID != retainedPoint || !input.Change.Protection.ManualHold {
+					return backup.RetentionStatus{State: "failed", ErrorCode: "backup_retention_changed"}, nil
+				}
+				receipt.Protection = &input.Change.Protection
+			case backup.RetentionCollect:
+				if id != collectionJobID {
+					return backup.RetentionStatus{State: "failed", ErrorCode: "backup_retention_changed"}, nil
+				}
+				receipt.Collection = &backup.GarbageCollectionResult{RemovedChunks: 1, RemovedStoredBytes: 512}
+			}
+			return backup.RetentionStatus{State: "completed", Receipt: &receipt}, nil
+		},
 		BackupCatalog: func(_ context.Context, _ string, query backup.CatalogQuery) (backup.Catalog, error) {
 			if query.RepositoryID == "" {
 				return backup.Catalog{Repositories: []backup.RepositorySummary{
@@ -317,6 +362,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(err)
 	jobService := jobs.New(db, vault, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
 		VerifyBackup: inventoryService.VerifyBackup, CreateBackup: inventoryService.CreateBackup, RestoreBackup: inventoryService.RestoreBackup,
+		RetainBackups:      inventoryService.RunBackupRetention,
 		CheckBackup:        inventoryService.CheckBackup,
 		CopyBackup:         inventoryService.CopyBackup,
 		FilesystemSnapshot: inventoryService.FilesystemSnapshot,
@@ -349,7 +395,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
 	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable ||
-		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable || !hosts[0].SnapshotsAvailable {
+		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable || !hosts[0].SnapshotsAvailable || !hosts[0].RetentionAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
@@ -387,6 +433,32 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		t.Helper()
 		mutate(http.MethodPost, path, token, input, withCSRF, status)
 	}
+	retentionURL := catalogURL + "/" + repositoryID + "/retention"
+	retentionPolicy := backup.RetentionPolicy{VMID: vmID, KeepLast: 1}
+	previewRequest := map[string]any{"policy": retentionPolicy}
+	postPath(retentionURL+"/preview", readOnlySession, previewRequest, true, http.StatusForbidden)
+	postPath(retentionURL+"/preview", backupSession, previewRequest, false, http.StatusForbidden)
+	postPath(retentionURL+"/preview", otherSession, previewRequest, true, http.StatusNotFound)
+	var preview backup.RetentionPreviewPage
+	must(json.Unmarshal(mutate(http.MethodPost, retentionURL+"/preview", backupSession, previewRequest, true, http.StatusOK), &preview))
+	if preview.PlanID != retentionPlanID || preview.ExpireCount != 1 || len(preview.Points) != 2 || preview.Points[1].ID != pointID {
+		t.Fatalf("unexpected retention preview: %+v", preview)
+	}
+	postPath(retentionURL+"/preview", backupSession, map[string]any{"policy": retentionPolicy, "asOf": preview.AsOf,
+		"expectedPlanId": strings.Repeat("0", 64)}, true, http.StatusConflict)
+	retentionRun := backup.RetentionRun{PlanID: preview.PlanID, AsOf: preview.AsOf, Policy: retentionPolicy}
+	applyRetention := map[string]any{"id": retentionJobID, "operation": "apply", "run": retentionRun}
+	postPath(retentionURL+"/jobs", backupSession, applyRetention, false, http.StatusForbidden)
+	postPath(retentionURL+"/jobs", readOnlySession, applyRetention, true, http.StatusForbidden)
+	postPath(retentionURL+"/jobs", otherSession, applyRetention, true, http.StatusNotFound)
+	postPath(retentionURL+"/jobs", backupSession, applyRetention, true, http.StatusAccepted)
+	postPath(retentionURL+"/jobs", backupSession, applyRetention, true, http.StatusAccepted)
+	postPath(retentionURL+"/jobs", backupSession, map[string]any{"id": retentionJobID, "operation": "collect"}, true, http.StatusConflict)
+	postPath(retentionURL+"/jobs", backupSession, map[string]any{"id": protectionJobID, "operation": "protect",
+		"change": backup.RetentionProtectionChange{PointID: retainedPoint, ManifestSHA256: manifestDigest, Protection: backup.RetentionProtection{ManualHold: true}}}, true, http.StatusAccepted)
+	postPath(retentionURL+"/jobs", backupSession, map[string]any{"id": collectionJobID, "operation": "collect"}, true, http.StatusAccepted)
+	_, err = db.Exec(ctx, `UPDATE jobs SET started_at=now()-interval '13 hours' WHERE id=$1`, retentionJobID)
+	must(err)
 	resetURL := "/api/v1/hosts/" + host + "/vms/" + vmID + "/backup-tracking/reset"
 	reset := compute.BackupTrackingReset{Revision: vmRevision, Confirmed: true}
 	postPath(resetURL, backupSession, reset, false, http.StatusForbidden)
@@ -547,10 +619,50 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		jobService.Run(worker, log, jobs.VerifyBackup, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore)
+		jobService.Run(worker, log, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore)
 	}()
 	defer func() { stop(); <-done }()
 	deadline := time.Now().Add(15 * time.Second)
+	t.Run("retention replays the approved request", func(t *testing.T) {
+		getJob := func(id, status string) jobs.Job {
+			t.Helper()
+			for wait := time.Now().Add(15 * time.Second); ; {
+				var history []jobs.Job
+				must(json.Unmarshal(read(retentionURL+"/jobs", backupSession, http.StatusOK), &history))
+				for _, job := range history {
+					if job.ID == id && job.Status == status {
+						return job
+					}
+				}
+				if time.Now().After(wait) {
+					t.Fatalf("job %s never reached %s: %+v", id, status, history)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if pending := getJob(retentionJobID, "recovery_required"); pending.ErrorCode != "backup_retention_unknown" {
+			t.Fatalf("retention should await same-job recovery: %+v", pending)
+		}
+		resumeURL := "/api/v1/jobs/" + retentionJobID + "/resume-backup-retention"
+		postPath(resumeURL, otherSession, map[string]any{}, true, http.StatusNotFound)
+		postPath(resumeURL, readOnlySession, map[string]any{}, true, http.StatusForbidden)
+		resumeRetention.Store(true)
+		postPath(resumeURL, backupSession, map[string]any{}, true, http.StatusNoContent)
+		var receipt backup.RetentionReceipt
+		must(json.Unmarshal(getJob(retentionJobID, "completed").Result, &receipt))
+		if receipt.PlanID != preview.PlanID || receipt.ExpiredCount != 1 || retentionCalls.Load() != 2 {
+			t.Fatalf("retention did not resume the same approval: %+v", receipt)
+		}
+		must(json.Unmarshal(getJob(protectionJobID, "completed").Result, &receipt))
+		if receipt.Protection == nil || !receipt.Protection.ManualHold {
+			t.Fatalf("protection result was lost: %+v", receipt)
+		}
+		must(json.Unmarshal(getJob(collectionJobID, "completed").Result, &receipt))
+		if receipt.Collection == nil || receipt.Collection.RemovedStoredBytes != 512 {
+			t.Fatalf("collection result was lost: %+v", receipt)
+		}
+	})
+	deadline = time.Now().Add(15 * time.Second)
 	for {
 		var history []jobs.Job
 		must(json.Unmarshal(read(verificationURL, backupSession, http.StatusOK), &history))

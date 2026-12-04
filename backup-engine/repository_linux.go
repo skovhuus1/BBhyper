@@ -163,7 +163,11 @@ func (r *Repository) lock(operation int) (*os.File, error) {
 // The repository marker carries read leases separately from the writer lock.
 // Staging a backup can read its previous point while holding the writer lock.
 func (r *Repository) lockReaders(operation int) (_ *os.File, err error) {
-	marker, err := r.root.OpenFile(repositoryName, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	access := os.O_RDONLY
+	if operation == unix.LOCK_EX {
+		access = os.O_RDWR
+	}
+	marker, err := r.root.OpenFile(repositoryName, access|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -172,12 +176,12 @@ func (r *Repository) lockReaders(operation int) (_ *os.File, err error) {
 			marker.Close()
 		}
 	}()
+	if err := tryBackupLock(marker, operation); err != nil {
+		return nil, err
+	}
 	data, err := readMetadataFile(marker, 1024)
 	if err != nil || !bytes.Equal(data, repositoryMarker) {
 		return nil, ErrRepository
-	}
-	if err := tryBackupLock(marker, operation); err != nil {
-		return nil, err
 	}
 	return marker, nil
 }

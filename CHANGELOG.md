@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- BBHyper kontrollerer ZFS-diskens identitet igen og gentager sletningen i kort tid, hvis en bloklæser holder disken åben.
 - Værtskonsollen kan forhåndsvise en lokal opbevaringspolitik, beskytte individuelle gendannelsespunkter, gennemføre godkendt oprydning og frigøre blokke, som ingen aktive punkter refererer til.
 - Backupadministratorer kan se den samme forhåndsvisning fra webpanelet og sætte udløb, beskyttelse og blokoprydning i kø. En uafklaret opgave kan genoptages med sit eksisterende opgave-id.
 - Gem opbevaringspolitikker og kør dem efter en UTC-tidsplan. Planlæggeren kan frigive ubrugte blokke efter bekræftet udløb og viser seneste status og næste kørsel i panelet.

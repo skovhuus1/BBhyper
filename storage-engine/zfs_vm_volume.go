@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -325,19 +326,39 @@ func DestroyVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) error {
 	if err != nil {
 		return err
 	}
-	volume, err := target.read(ctx, ref.VolumeGUID)
-	if errors.Is(err, ErrVMVolumeNotFound) {
-		return nil
+	const attempts = 11
+	for attempt := 1; ; attempt++ {
+		volume, err := target.read(ctx, ref.VolumeGUID)
+		if errors.Is(err, ErrVMVolumeNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if volume.ReadOnly {
+			return ErrZFSChangeBlocked
+		}
+		_, destroyErr := runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.name)
+		_, confirmationErr := target.read(ctx, ref.VolumeGUID)
+		if errors.Is(confirmationErr, ErrVMVolumeNotFound) {
+			return nil
+		}
+		var failure *exec.ExitError
+		if !errors.As(destroyErr, &failure) {
+			return errors.Join(ErrZFSUnconfirmed, destroyErr, confirmationErr)
+		}
+		diagnosis := strings.TrimSpace(string(failure.Stderr))
+		if confirmationErr != nil || attempt == attempts || !strings.Contains(diagnosis, "dataset is busy") {
+			return errors.Join(fmt.Errorf("%w: %s", ErrZFSUnconfirmed, diagnosis), confirmationErr)
+		}
+		// A block-device probe can briefly keep the exact zvol open. Check its
+		// pool and volume identity again before retrying the non-forced destroy.
+		timer := time.NewTimer(250 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return errors.Join(ErrZFSUnconfirmed, ctx.Err())
+		case <-timer.C:
+		}
 	}
-	if err != nil {
-		return err
-	}
-	if volume.ReadOnly {
-		return ErrZFSChangeBlocked
-	}
-	_, _ = runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.name)
-	if _, err := target.read(ctx, ref.VolumeGUID); errors.Is(err, ErrVMVolumeNotFound) {
-		return nil
-	}
-	return ErrZFSUnconfirmed
 }

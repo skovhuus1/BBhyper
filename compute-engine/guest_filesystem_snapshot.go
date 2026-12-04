@@ -2,6 +2,7 @@ package compute
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 )
 
@@ -11,10 +12,23 @@ func filesystemSnapshotName(id string) string { return "bbh-" + id }
 
 func filesystemSnapshotReceipt(id string) string { return "snapshot-" + id + ".json" }
 
-func parseFilesystemSnapshotJob(job string) (string, string, error) {
-	vm, operation, found := strings.Cut(job, "--")
-	if !found || !ValidID(vm) || !ValidID(operation) {
-		return "", "", errors.New("the snapshot job requires valid VM and operation identifiers")
+type filesystemSnapshotJob struct {
+	vm, operation, plan string
+	keep                int
+}
+
+func parseFilesystemSnapshotJob(instance string) (filesystemSnapshotJob, error) {
+	parts := strings.Split(instance, "--")
+	if (len(parts) != 2 && len(parts) != 4) || !ValidID(parts[0]) || !ValidID(parts[1]) {
+		return filesystemSnapshotJob{}, errors.New("the snapshot job requires valid VM and operation identifiers")
 	}
-	return vm, operation, nil
+	job := filesystemSnapshotJob{vm: parts[0], operation: parts[1]}
+	if len(parts) == 4 {
+		keep, err := strconv.Atoi(parts[3])
+		if !ValidID(parts[2]) || err != nil || keep < 1 || strconv.Itoa(keep) != parts[3] {
+			return filesystemSnapshotJob{}, errors.New("the rolling snapshot job requires a valid plan and positive retention count")
+		}
+		job.plan, job.keep = parts[2], keep
+	}
+	return job, nil
 }

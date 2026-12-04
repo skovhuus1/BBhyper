@@ -8,6 +8,10 @@ func StartGuestFilesystemSnapshot(context.Context, string, string) (string, erro
 	return "", errFilesystemSnapshotUnavailable
 }
 
+func StartGuestFilesystemRotation(context.Context, string, string, string, int) (string, error) {
+	return "", errFilesystemSnapshotUnavailable
+}
+
 func RunGuestFilesystemSnapshot(context.Context, string) error {
 	return errFilesystemSnapshotUnavailable
 }

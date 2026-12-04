@@ -1086,7 +1086,7 @@ Reverse replication og kontrolleret tilbageflytning.
 Automatiske snapshots med retention.
 
 - Implementering — In development
-- Test — Et manuelt filsystemkonsistent snapshot af en aktiv QCOW2-systemdisk kan tages fra værten. En bekræftet generation kan gendannes til en selvstændig disk. Planlægning, retention og gendannelse gennem panelet afventer.
+- Test — Værten kan tage et filsystemkonsistent snapshot af en aktiv QCOW2-systemdisk, bevare planens seneste generationer og gendanne en bekræftet generation til en selvstændig disk. Automatiske intervaller, planstyring og gendannelse gennem panelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
@@ -1096,6 +1096,8 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — På buildbærbaren tog en installeret BBHyper-vært med den ændrede compute-binær snapshotet fra den dokumenterede værtskommando. Samme UUID blev genbrugt, og offline-aflæsning bekræftede forskellen mellem snapshot og aktiv disk.
 - Verifikationsbevis — Native gendannelse på buildbærbaren læste den bekræftede generation gennem en skrivebeskyttet Unix-socket. Gendannelsen bevarede ejerskabet og snapshottet på en kildedisk med et UID uden for sandkassen. Den nye disk indeholdt generationens ext4-data. En eksisterende destination og et ukendt opgave-id blev afvist.
 - Verifikationsbevis — En disponibel, installeret dev.113-vært med den nye compute-binær gendannede den valgte generation fra systemd-VM’ens egen disk. Prøven læste det tidligere ext4-indhold på den gendannede disk og importerede disken som en selvstændig VM med nyt UUID og en kapacitet på 1 GiB.
+- Verifikationsbevis — Den native QEMU-prøve kørte tre generationer for én plan og en generation for en anden plan. Retention blev genoptaget efter bekræftelsen af den tredje generation. Første plans to seneste snapshots, den anden plans snapshot og et manuelt snapshot blev bevaret. Genbrug af en udløbet opgave genskabte ingen generation.
+- Verifikationsbevis — Den disponible dev.113-installation med den nye compute-binær kørte retention gennem CLI’en, genbrugte en udløbet operation med både kørende og stoppet gæst og gendannede den bevarede generation. Offlinelæsning bekræftede det tidligere ext4-indhold, og VM-import gav den gendannede disk et selvstændigt VM-id.
 
 **Acceptkriterier**
 

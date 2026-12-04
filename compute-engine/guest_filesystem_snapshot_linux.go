@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"virtualization-platform/host-os"
@@ -19,8 +20,20 @@ const guestFilesystemUnitPath = "/etc/systemd/system/" + guestFilesystemUnit + "
 // StartGuestFilesystemSnapshot runs the capture outside the calling terminal.
 // PID 1 invokes cleanup even when the capture process has been killed.
 func StartGuestFilesystemSnapshot(ctx context.Context, vm, operation string) (string, error) {
-	job := vm + "--" + operation
-	if _, _, err := parseFilesystemSnapshotJob(job); err != nil {
+	if !ValidID(vm) || !ValidID(operation) {
+		return "", errors.New("the snapshot job requires valid VM and operation identifiers")
+	}
+	return startGuestFilesystemSnapshotUnit(ctx, vm+"--"+operation)
+}
+
+// StartGuestFilesystemRotation runs one capture and enforces that plan's retention.
+func StartGuestFilesystemRotation(ctx context.Context, vm, operation, plan string, keep int) (string, error) {
+	return startGuestFilesystemSnapshotUnit(ctx, vm+"--"+operation+"--"+plan+"--"+strconv.Itoa(keep))
+}
+
+func startGuestFilesystemSnapshotUnit(ctx context.Context, instance string) (string, error) {
+	job, err := parseFilesystemSnapshotJob(instance)
+	if err != nil {
 		return "", err
 	}
 	if os.Geteuid() != 0 {
@@ -31,12 +44,12 @@ func StartGuestFilesystemSnapshot(ctx context.Context, vm, operation string) (st
 	if err := ensureGuestFilesystemSnapshotUnit(work); err != nil {
 		return "", err
 	}
-	unit := guestFilesystemUnit + job + ".service"
+	unit := guestFilesystemUnit + instance + ".service"
 	cmd := exec.CommandContext(work, "/usr/bin/systemctl", "--no-ask-password", "start", unit)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("run filesystem snapshot %s: %w: %s", unit, err, output)
 	}
-	return filesystemSnapshotName(operation), nil
+	return filesystemSnapshotName(job.operation), nil
 }
 
 // Older update agents can install the new compute binary before they know this
@@ -60,14 +73,15 @@ func ensureGuestFilesystemSnapshotUnit(ctx context.Context) error {
 	})
 }
 
-func RunGuestFilesystemSnapshot(ctx context.Context, job string) error {
-	vm, operation, err := parseFilesystemSnapshotJob(job)
+func RunGuestFilesystemSnapshot(ctx context.Context, instance string) error {
+	job, err := parseFilesystemSnapshotJob(instance)
 	if err != nil {
 		return err
 	}
 	if os.Geteuid() != 0 {
 		return os.ErrPermission
 	}
+	vm := job.vm
 	return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
 		d, err := Load(DefinitionsDir, vm)
 		if err != nil {
@@ -97,6 +111,20 @@ func RunGuestFilesystemSnapshot(ctx context.Context, job string) error {
 				}
 			}
 		}
+		var rotation filesystemRotation
+		if job.plan != "" {
+			rotation, err = reserveFilesystemRotation(dir, job)
+			if err != nil {
+				return err
+			}
+			if rotation.Complete {
+				return SyncDefinitions(dir)
+			}
+		} else if _, err := os.Lstat(filepath.Join(dir, filesystemRotationRecord(job.operation))); err == nil {
+			return errors.New("the snapshot operation is already bound to a retention plan")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		invocation, err := vmServiceInvocation(ctx, vm)
 		if err != nil {
 			return err
@@ -108,18 +136,23 @@ func RunGuestFilesystemSnapshot(ctx context.Context, job string) error {
 		if err != nil {
 			return err
 		}
-		return captureGuestFilesystemSnapshot(ctx, dir, monitor, SystemDiskPath(vm), vm, operation, invocation)
+		disk := SystemDiskPath(vm)
+		if job.plan != "" {
+			return rotateGuestFilesystemSnapshots(ctx, dir, monitor, disk, invocation, job, rotation)
+		}
+		return captureGuestFilesystemSnapshot(ctx, dir, monitor, disk, vm, job.operation, invocation)
 	})
 }
 
-func RecoverGuestFilesystemSnapshot(ctx context.Context, job string) error {
-	vm, operation, err := parseFilesystemSnapshotJob(job)
+func RecoverGuestFilesystemSnapshot(ctx context.Context, instance string) error {
+	job, err := parseFilesystemSnapshotJob(instance)
 	if err != nil {
 		return err
 	}
 	if os.Geteuid() != 0 {
 		return os.ErrPermission
 	}
+	vm, operation := job.vm, job.operation
 	dir := filepath.Join(guestFilesystemJobs, vm)
 	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -179,7 +212,28 @@ func namedGuestFilesystemSnapshot(ctx context.Context, socket, disk, vm, name st
 	identity guestFilesystemSocket, create bool,
 ) (bool, error) {
 	var found bool
-	err := withMonitor(ctx, socket, func(m *qmp) error {
+	err := withGuestFilesystemDisk(ctx, socket, disk, vm, identity, func(m *qmp, medium blockMedium) error {
+		for _, snapshot := range medium.Image.Snapshots {
+			if snapshot.Name == name {
+				found = true
+				break
+			}
+		}
+		if !create {
+			return nil
+		}
+		if found {
+			return errors.New("the guest filesystem snapshot name is already in use")
+		}
+		return m.callWith("blockdev-snapshot-internal-sync", map[string]string{"device": systemDiskNode, "name": name}, nil)
+	})
+	return found, err
+}
+
+func withGuestFilesystemDisk(ctx context.Context, socket, disk, vm string, identity guestFilesystemSocket,
+	work func(*qmp, blockMedium) error,
+) error {
+	return withMonitor(ctx, socket, func(m *qmp) error {
 		if err := requireGuestFilesystemSocket(socket, identity); err != nil {
 			return err
 		}
@@ -204,19 +258,6 @@ func namedGuestFilesystemSnapshot(ctx context.Context, socket, disk, vm, name st
 		if medium.Name != systemDiskNode || medium.File != disk || medium.Image.Format != "qcow2" || medium.Image.Backing != nil {
 			return errFilesystemSnapshotUnavailable
 		}
-		for _, snapshot := range medium.Image.Snapshots {
-			if snapshot.Name == name {
-				found = true
-				break
-			}
-		}
-		if !create {
-			return nil
-		}
-		if found {
-			return errors.New("the guest filesystem snapshot name is already in use")
-		}
-		return m.callWith("blockdev-snapshot-internal-sync", map[string]string{"device": systemDiskNode, "name": name}, nil)
+		return work(m, medium)
 	})
-	return found, err
 }

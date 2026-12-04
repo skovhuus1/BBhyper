@@ -101,6 +101,9 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, NewID(), NewID(), ""); !errors.Is(err, errFilesystemSnapshotUnavailable) {
 		t.Fatalf("snapshot did not require the expected VM identity: %v", err)
 	}
+	if os.Getenv("BBHYPER_TEST_FILESYSTEM_ROTATION") == "1" {
+		verifyFixtureSnapshotRotation(t, ctx, vm.ID, paths, monitor, disk, operation)
+	}
 
 	request, abort := context.WithCancel(ctx)
 	defer abort()
@@ -148,6 +151,69 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 	}
 	if os.Getenv("BBHYPER_TEST_FILESYSTEM_EXPORTS") == "1" {
 		verifyFixtureSnapshotConversions(t, ctx, vm, paths, disk, operation)
+	}
+}
+
+func verifyFixtureSnapshotRotation(t *testing.T, ctx context.Context, vm, directory, monitor, disk, manual string) {
+	t.Helper()
+	plan := NewID()
+	first := filesystemSnapshotJob{vm: vm, plan: plan, operation: NewID(), keep: 2}
+	second := filesystemSnapshotJob{vm: vm, plan: plan, operation: NewID(), keep: 2}
+	other := filesystemSnapshotJob{vm: vm, plan: NewID(), operation: NewID(), keep: 1}
+	third := filesystemSnapshotJob{vm: vm, plan: plan, operation: NewID(), keep: 2}
+	run := func(job filesystemSnapshotJob) error {
+		rotation, err := reserveFilesystemRotation(directory, job)
+		if err != nil || rotation.Complete {
+			return err
+		}
+		return rotateGuestFilesystemSnapshots(ctx, directory, monitor, disk, "", job, rotation)
+	}
+	for _, job := range []filesystemSnapshotJob{first, second, other} {
+		if err := run(job); err != nil {
+			t.Fatalf("capture planned snapshot %s: %v", job.operation, err)
+		}
+	}
+	adopt := third
+	adopt.operation = manual
+	if err := run(adopt); err == nil {
+		t.Fatal("retention adopted a manual snapshot")
+	}
+	if _, err := reserveFilesystemRotation(directory, third); err != nil {
+		t.Fatal(err)
+	}
+	if err := captureGuestFilesystemSnapshot(ctx, directory, monitor, disk, vm, third.operation, ""); err != nil {
+		t.Fatalf("confirm the newest generation before simulating a lost reply: %v", err)
+	}
+	if err := run(third); err != nil {
+		t.Fatalf("resume retention from a confirmed generation: %v", err)
+	}
+	if err := run(first); err != nil {
+		t.Fatalf("retry an already completed generation: %v", err)
+	}
+	first.keep = 1
+	if err := run(first); err == nil {
+		t.Fatal("retention accepted a changed policy for an existing operation")
+	}
+	identity, err := guestFilesystemSocketIdentity(monitor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = withGuestFilesystemDisk(ctx, monitor, disk, vm, identity, func(_ *qmp, medium blockMedium) error {
+		got := make([]string, 0, len(medium.Image.Snapshots))
+		for _, snapshot := range medium.Image.Snapshots {
+			got = append(got, snapshot.Name)
+		}
+		want := []string{filesystemSnapshotName(manual), filesystemSnapshotName(second.operation),
+			filesystemSnapshotName(third.operation), filesystemSnapshotName(other.operation)}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			return fmt.Errorf("retained %v, want %v", got, want)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

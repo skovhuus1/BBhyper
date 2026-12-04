@@ -43,7 +43,7 @@ func ChangeLocalHAProtection(ctx context.Context, request cluster.HAProtectionCh
 var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func CheckVMOwnership(ctx context.Context, d Definition) error {
-	if d.Version != ClusterVersion {
+	if !d.Clustered() {
 		return nil
 	}
 	node, err := localOwnershipNode()
@@ -113,7 +113,7 @@ func localOwnershipNode() (cluster.NodeBoot, error) {
 // The launcher consumes a root-owned permit for the same unit invocation and
 // definition without access to the quorum client's credentials.
 func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) error {
-	if d.Version != ClusterVersion {
+	if !d.Clustered() {
 		return authorizeVMStartupCapacity(ctx, d, directory)
 	}
 	permit, err := vmOwnershipPermit(d, directory)
@@ -149,7 +149,7 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 }
 
 func checkVMOwnershipPermit(d Definition, directory string) error {
-	if d.Version != ClusterVersion {
+	if !d.Clustered() {
 		return nil
 	}
 	permit, err := vmOwnershipPermit(d, directory)

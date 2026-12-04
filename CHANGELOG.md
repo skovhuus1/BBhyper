@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler. Værten håndhæver den gemte politik på det virtuelle netkort ved næste opstart.
+
 ## 0.1.0-dev.121
 
 - VM’ens netværksfane viser netkortets MAC-adresse, portgruppe, VLAN, værts-MTU, forbindelsesstatus og de IPv4- og IPv6-adresser, som gæsteagenten rapporterer for det samme netkort.

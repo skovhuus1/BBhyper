@@ -36,12 +36,13 @@ jobs:
             golang:1.27.4-bookworm sh -eu -c '
               go build -buildvcs=false -o /output/bbhyper-compute ./backend/cmd/bbhyper-compute
               go test -buildvcs=false -c -o /output/bbhyper-network-agent.test ./backend/agent
+              go test -buildvcs=false -c -o /output/bbhyper-network-policy.test ./network-engine
             '
       - name: Klargør Open vSwitch og testgæster
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            busybox-static cpio grub-pc-bin iproute2 openvswitch-switch qemu-system-x86 qemu-utils xorriso zstd
+            busybox-static cpio grub-pc-bin iproute2 iputils-ping nftables openvswitch-switch python3 qemu-system-x86 qemu-utils xorriso zstd
           sudo modprobe tun
           sudo systemctl start openvswitch-switch.service
           sudo test -c /dev/kvm
@@ -55,8 +56,12 @@ jobs:
           sudo install -m 0644 "$RUNNER_TEMP"/probe-*.iso /var/lib/bbhyper/content/iso/
       - name: Kontrollér VLAN-trafik, isolation og genstart
         run: |
-          sudo env BBHYPER_TEST_GUEST_NETWORK=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
+          sudo env BBHYPER_TEST_GUEST_NETWORK=1 BBHYPER_TEST_GUEST_POLICY=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
             -test.v -test.run '^TestNativeGuestNetwork$' -test.timeout 6m
+      - name: Afprøv tilladte IP-adresser og trafikregler på Open vSwitch
+        run: |
+          sudo env BBHYPER_TEST_GUEST_POLICY=1 "$RUNNER_TEMP/bbhyper-network-policy.test" \
+            -test.v -test.run '^TestNativeGuestPolicy' -test.timeout 2m
       - name: Kontrollér VXLAN mellem to isolerede KVM-miljøer
         run: sudo bash tests/native-vxlan.sh /usr/lib/bbhyper/bbhyper-compute
       - name: Vis switchdiagnostik

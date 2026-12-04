@@ -448,6 +448,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 	if name := strings.TrimSpace(options.Name); name != "" {
 		vm.Name = name
 	}
+	vm.SetGuestPolicy(original.GuestPolicy)
 	vm.NetworkGeneration = options.NetworkGeneration
 	if vm.NetworkVLAN != 0 && vm.NetworkGeneration == "" {
 		group, err := network.Group(groups, vm.NetworkVLAN)

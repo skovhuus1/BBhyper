@@ -68,6 +68,7 @@ type Capabilities struct {
 	VMBootOrder           bool                         `json:"vmBootOrder,omitempty"`
 	VMProtection          bool                         `json:"vmProtection,omitempty"`
 	VMNetworkRate         bool                         `json:"vmNetworkRate,omitempty"`
+	VMGuestPolicy         bool                         `json:"vmGuestPolicy,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -114,6 +115,8 @@ type Resource struct {
 	NetworkGeneration     string              `json:"networkGeneration,omitempty"`
 	NetworkEgressKBps     uint32              `json:"networkEgressKBps,omitempty"`
 	NetworkMTU            int                 `json:"networkMtu,omitempty"`
+	GuestPolicy           network.GuestPolicy `json:"guestPolicy,omitzero"`
+	GuestPolicyActive     *bool               `json:"guestPolicyActive,omitempty"`
 	NetworkLinkUp         *bool               `json:"networkLinkUp,omitempty"`
 	Paused                bool                `json:"paused,omitempty"`
 	ConfigurationRevision string              `json:"configurationRevision,omitempty"`
@@ -331,6 +334,10 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.Protection != (compute.VMProtection{}) && r.Kind != "vm" {
+			return ErrProtocol
+		}
+		if (r.GuestPolicy != (network.GuestPolicy{}) && (r.Kind != "vm" || !r.GuestPolicy.Valid())) ||
+			(r.GuestPolicyActive != nil && (r.GuestPolicy == (network.GuestPolicy{}) || r.NetworkVLAN == 0)) {
 			return ErrProtocol
 		}
 		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {

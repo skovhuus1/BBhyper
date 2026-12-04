@@ -48,7 +48,7 @@ func CheckExistingSwitch(ctx context.Context) error {
 	return checkSwitch(ctx)
 }
 
-func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtimeDir string, egressKBps uint32) error {
+func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtimeDir string, egressKBps uint32, policy GuestPolicy) error {
 	if !vmID.MatchString(id) || runtimeDir != "/run/bbhyper-guest-"+id {
 		return errors.New("invalid VM runtime directory")
 	}
@@ -70,19 +70,19 @@ func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtim
 			if err := ensureSwitch(ctx); err != nil {
 				return err
 			}
-			if err := releasePort(ctx, id); err != nil {
+			if err := releasePort(ctx, id, false); err != nil {
 				return err
 			}
-			return createPort(ctx, id, int(directory.Uid), vlan, egressKBps)
+			return createPort(ctx, id, int(directory.Uid), vlan, egressKBps, policy)
 		})
 	})
 }
 
-func ReleasePort(ctx context.Context, id string) error {
+func ReleasePort(ctx context.Context, id string, protected bool) error {
 	if !vmID.MatchString(id) {
 		return errors.New("invalid VM identifier")
 	}
-	return withLock(ctx, ovsLockPath(), func() error { return releasePort(ctx, id) })
+	return withLock(ctx, ovsLockPath(), func() error { return releasePort(ctx, id, protected) })
 }
 
 func ovsLockPath() string { return filepath.Join(GroupsDir, ".ovs.lock") }
@@ -178,7 +178,7 @@ func checkSwitch(ctx context.Context) error {
 	return nil
 }
 
-func createPort(ctx context.Context, id string, uid int, vlan uint16, egressKBps uint32) (result error) {
+func createPort(ctx context.Context, id string, uid int, vlan uint16, egressKBps uint32, policy GuestPolicy) (result error) {
 	tap := TapName(id)
 	req, err := unix.NewIfreq(tap)
 	if err != nil {
@@ -199,6 +199,9 @@ func createPort(ctx context.Context, id string, uid int, vlan uint16, egressKBps
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
 			result = errors.Join(result, removeOVSPort(cleanup, id, tap))
+			if policy != (GuestPolicy{}) {
+				result = errors.Join(result, applyGuestPolicy(cleanup, id, tap, GuestPolicy{}))
+			}
 		}
 	}()
 	if err := unix.IoctlSetInt(fd, unix.TUNSETOWNER, uid); err != nil {
@@ -206,6 +209,11 @@ func createPort(ctx context.Context, id string, uid int, vlan uint16, egressKBps
 	}
 	if _, err := run(ctx, "/usr/sbin/ip", "link", "set", "dev", tap, "alias", "bbhyper:"+id, "up"); err != nil {
 		return err
+	}
+	if policy != (GuestPolicy{}) {
+		if err := applyGuestPolicy(ctx, id, tap, policy); err != nil {
+			return err
+		}
 	}
 	args := []string{"--", "add-port", Switch, tap, "--", "set", "Port", tap,
 		"vlan_mode=access", "tag=" + strconv.Itoa(int(vlan)), portKey + "=" + id}
@@ -272,7 +280,7 @@ func checkEgressPolicer(ctx context.Context, tap string) error {
 	}
 }
 
-func releasePort(ctx context.Context, id string) error {
+func releasePort(ctx context.Context, id string, protected bool) (result error) {
 	tap := TapName(id)
 	path := filepath.Join("/sys/class/net", tap, "ifalias")
 	alias, err := os.ReadFile(path)
@@ -281,6 +289,9 @@ func releasePort(ctx context.Context, id string) error {
 	}
 	if err == nil && strings.TrimSpace(string(alias)) != "bbhyper:"+id {
 		return errors.New("the guest TAP name is already in use")
+	}
+	if protected {
+		defer func() { result = errors.Join(result, applyGuestPolicy(ctx, id, tap, GuestPolicy{})) }()
 	}
 	ovsErr := removeOVSPort(ctx, id, tap)
 	if err != nil {

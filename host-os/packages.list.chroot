@@ -13,6 +13,7 @@ lxc
 multipath-tools
 nginx
 nfs-common
+nftables
 openvswitch-switch
 openssl
 plymouth-themes

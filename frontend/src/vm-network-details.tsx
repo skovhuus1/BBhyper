@@ -2,11 +2,13 @@ import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Resource, type VMEditJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { useVMGuestAgent } from "./vm-guest-agent";
+import { VMNetworkPolicy } from "./vm-network-policy";
 
-export function VMNetworkDetails({ vm, host, network, t, rateCSRF, onQueued }: {
-  vm: Resource; host?: Host; network: string; t: Translate; rateCSRF?: string; onQueued?: (id: string) => void;
+export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, onQueued }: {
+  vm: Resource; host?: Host; network: string; networkName?: string; t: Translate; rateCSRF?: string; onQueued?: (id: string) => void;
 }) {
   const { report, status: agentStatus } = useVMGuestAgent(vm, host, t);
+  const [editingPolicy, setEditingPolicy] = useState(false);
   const connected = vm.networkVlan != null && vm.networkVlan > 0;
   const hasAdapterReport = !!vm.networkMac && report?.adapterMac === vm.networkMac;
   const addresses = hasAdapterReport ? report?.adapterAddresses ?? [] : [];
@@ -20,10 +22,17 @@ export function VMNetworkDetails({ vm, host, network, t, rateCSRF, onQueued }: {
     report?.addressesKnown ? t("Ingen IP knyttet til netkortet", "No IP associated with this adapter") :
     t("Ingen IP-observation", "No IP observation");
   const showRate = !!host?.capabilities.vmNetworkRate || !!vm.networkEgressKBps;
+  const showPolicy = !!host?.capabilities.vmGuestPolicy || !!vm.guestPolicy;
+  const canEditPolicy = !!(host?.capabilities.vmGuestPolicy && rateCSRF && onQueued);
+  const policyMutable = !vm.stale && !!vm.configurationRevision && (vm.status === "stopped" || vm.status === "failed");
+  const allowedIPs = vm.guestPolicy?.allowedIPs ?? [];
+  const rules = vm.guestPolicy?.rules ?? [];
   const rate = vm.networkEgressKBps ? vm.networkEgressKBps.toLocaleString() : t("Ubegrænset", "Unlimited");
   const labels = [t("Enhed", "Device"), t("MAC-adresse", "MAC address"), t("Værts-MTU", "Host MTU"),
     t("Netværk", "Network"), ...(showRate ? [t("Udgående grænse (kB/s)", "Outbound limit (kB/s)")] : []),
-    t("IP-adresser", "IP addresses"), t("Status", "Status")];
+    t("IP-adresser", "IP addresses"),
+    ...(showPolicy ? [t("Tilladte kilde-IP’er", "Allowed source IPs"), t("Trafikregler", "Traffic rules")] : []),
+    t("Status", "Status")];
 
   return <>
     {connected ? <div className="table-wrap vm-network-table">
@@ -33,16 +42,41 @@ export function VMNetworkDetails({ vm, host, network, t, rateCSRF, onQueued }: {
           <th scope="row">VIF 0<small>VirtIO</small></th>
           <td className="mono">{vm.networkMac ?? "—"}</td>
           <td>{!vm.stale && vm.networkMtu ? vm.networkMtu : "—"}</td>
-          <td><strong>{network}</strong>{vm.networkSwitch && <small className="mono">{vm.networkSwitch}</small>}</td>
+          <td><strong>{networkName ?? network}</strong>
+            {networkName && <small>VLAN {vm.networkVlan}</small>}
+            {vm.networkSwitch && <small className="mono">{vm.networkSwitch}</small>}
+          </td>
           {showRate && <td>{rate}
             {host?.capabilities.vmNetworkRate && rateCSRF && onQueued && <VMOutboundRate vm={vm} t={t} csrf={rateCSRF} onQueued={onQueued} />}
           </td>}
           <td>{addresses.length ? <ul className="vm-network-addresses">{addresses.map(address =>
             <li key={address} className="mono">{address}</li>)}</ul> : <span className="muted">{addressStatus}</span>}</td>
-          <td>{status}</td>
+          {showPolicy && <>
+            <td>{allowedIPs.length ? <ul className="vm-network-addresses">{allowedIPs.map(address =>
+              <li key={address} className="mono">{address}</li>)}</ul> : t("Alle", "All")}</td>
+            <td className="vm-network-rule-cell">{rules.length > 0 ?
+              <details><summary>{rules.length === 1 ? t("1 regel", "1 rule") : rules.length + t(" regler", " rules")}</summary>
+                <ol>{rules.map((rule, index) => <li key={index}>
+                  {rule.direction === "in" ? t("Indgående", "Inbound") : t("Udgående", "Outbound")} ·
+                  {" "}{rule.action === "allow" ? t("Tillad", "Allow") : t("Blokér", "Block")} ·
+                  {" "}{rule.protocol === "any" ? t("Al IP-trafik", "Any IP traffic") : rule.protocol.toUpperCase()}
+                  {rule.port ? " " + rule.port : ""}{rule.peer ? " · " + rule.peer : ""}
+                </li>)}</ol>
+              </details> : <span className="muted">{t("Ingen regler", "No rules")}</span>}
+              {!!vm.guestPolicy && <small>{!vm.stale && vm.guestPolicyActive === true ? t("Politik aktiv", "Policy active") :
+                policyMutable ? t("Anvendes ved opstart", "Applies on start") : t("Aktivering ubekræftet", "Activation unconfirmed")}</small>}
+              {canEditPolicy && <button className="secondary" type="button" disabled={!policyMutable && !editingPolicy}
+                aria-expanded={editingPolicy} onClick={() => setEditingPolicy(value => !value)}>
+                {editingPolicy ? t("Luk redigering", "Close editor") : t("Redigér politik", "Edit policy")}
+              </button>}
+            </td>
+          </>}
+          <td className="vm-network-link-state">{status}</td>
         </tr></tbody>
       </table>
     </div> : <p className="empty">{t("Ingen virtuelle netkort er tilsluttet.", "No virtual network adapters are attached.")}</p>}
+    {connected && editingPolicy && canEditPolicy && rateCSRF && onQueued &&
+      <VMNetworkPolicy vm={vm} t={t} csrf={rateCSRF} onQueued={onQueued} onClose={() => setEditingPolicy(false)} />}
     <dl className="properties">
       <dt>{t("Gæsteagent", "Guest agent")}</dt><dd>{agentStatus}</dd>
       {otherAddresses.length > 0 && <>

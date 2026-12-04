@@ -305,6 +305,8 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_start_failed": return t("VM’en blev oprettet, men værten kunne ikke starte den.", "The VM was created, but the host could not start it.");
     case "vm_ha_reserve": return t("VM’en kan ikke starte inden for værtens CPU- og RAM-budget. Værten beskytter den afsatte HA-reserve.", "The VM cannot start within the host’s CPU and RAM budget. The host is preserving its HA reserve.");
     case "vm_ha_admission_unavailable": return t("Værten kunne ikke bekræfte HA-budgettet for VM-opstart.", "The host could not verify the HA budget for VM startup.");
+    case "invalid_vm_guest_policy": return t("Kontrollér de tilladte IP-adresser og trafikreglerne.", "Check the allowed IP addresses and the traffic rules.");
+    case "vm_guest_policy_unavailable": return t("Værten kunne ikke anvende VM’ens trafikpolitik.", "The host could not enforce the VM traffic policy.");
     case "vm_firmware_unavailable": return t("Værten understøtter ikke de valgte firmwareindstillinger.", "The host does not support the selected firmware settings.");
     case "vm_guest_agent_unsupported": return t("Værten understøtter endnu ikke gæsteagenten.", "The host does not yet support the guest agent.");
     case "invalid_vm_import": return t("Kontrollér diskens filnavn og de valgte VM-indstillinger.", "Check the disk filename and VM settings.");

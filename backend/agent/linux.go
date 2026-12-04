@@ -167,6 +167,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.PortGroupManagement = len(result.Capabilities.PortGroups) > 0 && directoryWritable(network.GroupsDir)
 			result.Capabilities.PortGroupLifecycle = result.Capabilities.PortGroupManagement
 			result.Capabilities.VMNetworkRate = result.Capabilities.VMEdit && result.Capabilities.PortGroupManagement
+			result.Capabilities.VMGuestPolicy = result.Capabilities.VMNetworkRate && network.GuestPolicyAvailable(ctx)
 			_, module := os.Stat("/sys/module/vxlan")
 			result.Capabilities.VXLANManagement = result.Capabilities.PortGroupLifecycle && module == nil
 			result.Capabilities.VXLANMonitoring = result.Capabilities.VXLANManagement
@@ -272,10 +273,13 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			}
 		}
 		var mtu int
-		var linkUp *bool
+		var linkUp, policyActive *bool
 		if machine.NetworkVLAN != 0 && (status == "running" || status == "suspended") {
 			if tap, err := net.InterfaceByName(network.TapName(machine.ID)); err == nil {
 				mtu = tap.MTU
+				if machine.GuestPolicy != (network.GuestPolicy{}) {
+					policyActive = new(network.GuestPolicyObserved(ctx, machine.ID, machine.GuestPolicy))
+				}
 				linkUp = new(tap.Flags&(net.FlagUp|net.FlagRunning) == net.FlagUp|net.FlagRunning)
 			}
 		}
@@ -292,6 +296,8 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			NetworkVLAN:           machine.NetworkVLAN,
 			NetworkGeneration:     machine.NetworkGeneration,
 			NetworkEgressKBps:     machine.NetworkEgressKBps,
+			GuestPolicy:           machine.GuestPolicy,
+			GuestPolicyActive:     policyActive,
 			NetworkMTU:            mtu,
 			NetworkLinkUp:         linkUp,
 			Paused:                state.State == "paused",

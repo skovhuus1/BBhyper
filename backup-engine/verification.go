@@ -15,8 +15,9 @@ func (input VerificationRequest) Valid() bool {
 
 type VerificationReceipt struct {
 	VerificationRequest
-	VerifiedAt time.Time `json:"verifiedAt"`
-	Files      int       `json:"files"`
+	VerifiedAt     time.Time `json:"verifiedAt"`
+	Files          int       `json:"files"`
+	ProtectedUntil time.Time `json:"protectedUntil,omitzero"`
 }
 
 type VerificationStatus struct {

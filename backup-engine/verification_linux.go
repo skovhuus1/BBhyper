@@ -29,7 +29,11 @@ func verifyManagedPoint(ctx context.Context, config string, input VerificationRe
 		if err != nil {
 			return VerificationReceipt{}, err
 		}
-		return verificationReceipt(input, manifest), nil
+		receipt := verificationReceipt(input, manifest)
+		if s3, ok := remote.(*s3Repository); ok {
+			receipt.ProtectedUntil = s3.protectedUntil
+		}
+		return receipt, nil
 	}
 	repository, err := openManagedRepository(registry.root, input.RepositoryID)
 	if err != nil {

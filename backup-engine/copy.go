@@ -14,10 +14,11 @@ func (input CopyRequest) Valid() bool {
 
 type CopyReceipt struct {
 	CopyRequest
-	CopiedAt    time.Time `json:"copiedAt"`
-	Files       int       `json:"files"`
-	StoredBytes uint64    `json:"storedBytes"`
-	Reused      bool      `json:"reused,omitempty"`
+	CopiedAt       time.Time `json:"copiedAt"`
+	Files          int       `json:"files"`
+	StoredBytes    uint64    `json:"storedBytes"`
+	Reused         bool      `json:"reused,omitempty"`
+	ProtectedUntil time.Time `json:"protectedUntil,omitzero"`
 }
 
 type CopyStatus struct {

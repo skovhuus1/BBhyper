@@ -23,6 +23,7 @@ type S3ConnectionRequest struct {
 	Region               string `json:"region"`
 	Prefix               string `json:"prefix,omitempty"`
 	CertificateAuthority string `json:"certificateAuthority,omitempty"`
+	ImmutableDays        uint16 `json:"immutableDays,omitempty"`
 	S3Credentials
 }
 
@@ -50,8 +51,10 @@ func (request *S3RegistrationRequest) Clear() {
 
 func (request S3ConnectionRequest) Valid() bool {
 	return ValidID(request.RepositoryID) && validS3Location(request.Endpoint, request.Bucket, request.Region, request.Prefix, false) &&
-		len(request.CertificateAuthority) <= 64<<10 && request.S3Credentials.valid()
+		len(request.CertificateAuthority) <= 64<<10 && request.ImmutableDays <= maxS3ImmutableDays && request.S3Credentials.valid()
 }
+
+const maxS3ImmutableDays = 3650
 
 func (request *S3ConnectionRequest) Clear() { request.S3Credentials = S3Credentials{} }
 

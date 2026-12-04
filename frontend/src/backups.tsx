@@ -9,7 +9,7 @@ type BackupHost = {
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
   retentionAvailable?: boolean;
 };
-type OffsiteKind = "sftp" | "nfs" | "smb" | "s3";
+type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
 type Report = {
@@ -29,6 +29,10 @@ const pageSize = 25;
 
 function backupModeLabel(mode: BackupMode, t: Translate) {
   return mode === "incremental" ? t("Inkrementel", "Incremental") : t("Fuld", "Full");
+}
+
+function backupProtocolLabel(kind: OffsiteKind) {
+  return kind === "webdav" ? "WebDAV" : kind.toUpperCase();
 }
 
 function BackupProtection({ until, date, t }: { until?: string; date: Intl.DateTimeFormat; t: Translate }) {
@@ -137,9 +141,9 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
                 <button className="secondary" aria-pressed={repo?.id === item.id} onClick={() => { setRepositoryId(item.id); resetPoint(); }}>{item.name}</button> :
                 item.name}</th>
               <td><span className="status" data-state={item.available ? "available" : "unavailable"}>
-                {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" || item.kind === "s3" ?
-                  t(`Registreret ${item.kind.toUpperCase()}`, `Registered ${item.kind.toUpperCase()}`) :
-                  item.kind ? t(`Monteret ${item.kind.toUpperCase()}`, `Mounted ${item.kind.toUpperCase()}`) :
+                {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" || item.kind === "s3" || item.kind === "webdav" ?
+                  t(`Registreret ${backupProtocolLabel(item.kind)}`, `Registered ${backupProtocolLabel(item.kind)}`) :
+                  item.kind ? t(`Monteret ${backupProtocolLabel(item.kind)}`, `Mounted ${backupProtocolLabel(item.kind)}`) :
                     t("Tilgængeligt", "Available")}</span></td>
               <td>{size(!item.kind && item.capacityBytes !== undefined ? item.freeBytes ?? 0 : undefined)}</td>
               <td>{size(item.kind ? undefined : item.capacityBytes)}</td>
@@ -590,7 +594,7 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
   const valid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pointID) && /^[0-9a-f]{64}$/.test(sha256);
   const url = path + "/points/" + pointID;
   const pointKey = pointID + "/" + sha256;
-  const protocol = kind.toUpperCase();
+  const protocol = backupProtocolLabel(kind);
   const pointHeading = t(`${protocol}-gendannelsespunkt`, `${protocol} recovery point`);
   const checkHeading = t(`Gendannelsestest fra ${protocol}`, `Recovery check from ${protocol}`);
   return <>

@@ -338,6 +338,12 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_sftp_connection_failed": return t("Værten kunne ikke bekræfte SFTP-forbindelsen eller mappen.", "The host could not verify the SFTP connection or directory.");
     case "backup_sftp_registration_failed": return t("Værten kunne ikke registrere SFTP-målet med de angivne oplysninger.", "The host could not register the SFTP repository with these details.");
     case "backup_sftp_connection_unavailable": return t("SFTP-opsætning er utilgængelig på den valgte vært.", "SFTP setup is unavailable on the selected host.");
+    case "invalid_backup_webdav_connection": return t("Angiv en gyldig WebDAV-mappe over HTTPS og et login eller adgangstoken.", "Provide a valid HTTPS WebDAV collection and credentials or an access token.");
+    case "invalid_backup_webdav_registration": return t("Angiv WebDAV-forbindelse, navn og gendannelsesnøgle.", "Provide a WebDAV connection, repository name and recovery key.");
+    case "backup_webdav_capabilities": return t("WebDAV-mappen bestod ikke prøven af sikker filpublicering og oprydning.", "The WebDAV collection failed the durable publication and cleanup test.");
+    case "backup_webdav_connection_failed": return t("Værten kunne ikke bekræfte WebDAV-forbindelsen eller mappen.", "The host could not verify the WebDAV connection or collection.");
+    case "backup_webdav_registration_failed": return t("Værten kunne ikke registrere WebDAV-målet med de angivne oplysninger.", "The host could not register the WebDAV repository with these details.");
+    case "backup_webdav_connection_unavailable": return t("WebDAV-opsætning er utilgængelig på den valgte vært.", "WebDAV setup is unavailable on the selected host.");
     case "invalid_backup_verification": return t("Vælg et gyldigt gendannelsespunkt.", "Select a valid recovery point.");
     case "backup_verify_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
     case "backup_verify_unavailable": return t("Værten kan ikke starte backupkontrollen.", "The host cannot start backup verification.");

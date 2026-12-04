@@ -3,7 +3,7 @@ import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp";
+type RepositoryKind = "s3" | "sftp" | "webdav";
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
   path: string; csrf?: string; t: Translate; onRegistered: (id: string) => void; close: () => void;
@@ -24,11 +24,22 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     const values = new FormData(form);
     const raw = (key: string) => String(values.get(key) ?? "");
     const value = (key: string) => raw(key).trim();
-    const connection = kind === "s3" ? { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"),
-      prefix: value("prefix"), accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"),
-      certificateAuthority: value("certificateAuthority"), immutableDays: Number(value("immutableDays")) } : { repositoryId: id, host: value("host"), port: Number(value("port")),
-      user: raw("user"), remotePath: raw("remotePath"), hostFingerprint: value("hostFingerprint"),
-      password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
+    let connection: Record<string, string | number>;
+    switch (kind) {
+      case "s3":
+        connection = { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"), prefix: value("prefix"),
+          accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"), certificateAuthority: value("certificateAuthority"),
+          immutableDays: Number(value("immutableDays")) };
+        break;
+      case "sftp":
+        connection = { repositoryId: id, host: value("host"), port: Number(value("port")), user: raw("user"), remotePath: raw("remotePath"),
+          hostFingerprint: value("hostFingerprint"), password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
+        break;
+      case "webdav":
+        connection = { repositoryId: id, endpoint: value("endpoint"), username: raw("username"), password: raw("password"), token: raw("token"),
+          certificateAuthority: value("certificateAuthority") };
+        break;
+    }
     const destination = path + "/" + kind;
     setPending(register ? "register" : "test");
     setError("");
@@ -57,14 +68,17 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     <fieldset className="repository-setup-grid" disabled={!!pending}>
       <label className="repository-setup-wide">{t("Type af backupmål", "Repository type")}
         <select name="kind" value={kind} onChange={event => {
-          setKind(event.target.value === "sftp" ? "sftp" : "s3");
+          setKind(event.target.value as RepositoryKind);
           setId(crypto.randomUUID());
         }}>
           <option value="s3">S3 / MinIO</option>
           <option value="sftp">SFTP</option>
+          <option value="webdav">WebDAV / HTTPS</option>
         </select>
       </label>
-      {kind === "s3" ? <S3SetupFields t={t} /> : <SFTPSetupFields t={t} />}
+      {kind === "s3" && <S3SetupFields t={t} />}
+      {kind === "sftp" && <SFTPSetupFields t={t} />}
+      {kind === "webdav" && <WebDAVSetupFields t={t} />}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
         <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
@@ -133,5 +147,31 @@ function SFTPSetupFields({ t }: { t: Translate }) {
       <textarea name="privateKey" rows={3} maxLength={65536} autoComplete="off" required /></label> :
       <label>{t("SFTP-adgangskode", "SFTP password")}
         <input name="password" type="password" autoComplete="off" maxLength={4096} required /></label>}
+  </>;
+}
+
+function WebDAVSetupFields({ t }: { t: Translate }) {
+  const [useToken, setUseToken] = useState(false);
+  return <>
+    <label>{t("WebDAV-mappe (HTTPS)", "WebDAV directory (HTTPS)")}
+      <input name="endpoint" type="url" required maxLength={2048} placeholder="https://backup.example.net/dav/bbhyper/" />
+    </label>
+    <label>{t("Godkendelse", "Authentication")}
+      <select value={useToken ? "token" : "password"} onChange={event => setUseToken(event.target.value === "token")}>
+        <option value="password">{t("Brugernavn og adgangskode", "Username and password")}</option>
+        <option value="token">{t("Adgangstoken", "Access token")}</option>
+      </select>
+    </label>
+    {useToken ? <label>{t("WebDAV-adgangstoken", "WebDAV access token")}
+      <input name="token" type="password" autoComplete="off" required maxLength={8192} />
+    </label> : <>
+      <label>{t("WebDAV-brugernavn", "WebDAV username")}<input name="username" autoComplete="off" required maxLength={255} /></label>
+      <label>{t("WebDAV-adgangskode", "WebDAV password")}
+        <input name="password" type="password" autoComplete="off" required maxLength={4096} />
+      </label>
+    </>}
+    <details className="repository-setup-wide"><summary>{t("Privat certifikatmyndighed", "Private certificate authority")}</summary>
+      <label>{t("Certifikatmyndighed (PEM)", "Certificate authority (PEM)")}<textarea name="certificateAuthority" rows={3} maxLength={65536} /></label>
+    </details>
   </>;
 }

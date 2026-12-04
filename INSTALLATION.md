@@ -803,6 +803,10 @@ Når politikken er aktiveret, skal hver destinationsidentitet kunne læse ejersk
 etcdctl role grant-permission "$DESTINATION_ROLE" --prefix=true read "/bbhyper/v1/ownership/$CLUSTER_UUID/"
 ```
 
+Tilføj `guestLimit` med `vcpus` og `memoryMiB` til værternes budgetter for at håndhæve reserven ved VM-opstart. Angiv den samlede kapacitet til BBHyper-gæster efter værtens systemreserve. `available` er den del af dette budget, som er afsat til HA. Hvis `guestLimit` er 8 vCPU og 8192 MiB, mens `available` er 2 vCPU og 2048 MiB, har almindelige gæster tilsammen 6 vCPU og 6144 MiB. Ældre budgetter uden `guestLimit` beholder kapacitetskontrollen ved HA-godkendelse og overtagelse.
+
+Brug de samme læserettigheder til HA-politikker og ejerskab på alle værter, hvor `guestLimit` håndhæves. Værten tæller aktive, pauserede og allerede godkendte samtidige opstarter. Et afslag vises i **Opgaver**. En ny opstart kan gennemføres, når der er plads efter nedlukning af en gæst. Ved afbrudt quorumforbindelse afventer nye opstarter, at budgettet igen kan verificeres.
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

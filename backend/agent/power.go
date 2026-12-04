@@ -93,9 +93,9 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 			return VMResult{}, err
 		}
 		state, err := change(ctx, id, input.Action)
-		switch {
-		case errors.Is(err, compute.ErrDiskCapacity):
-			receipt.ErrorCode = "vm_disk_capacity"
+		switch code := vmStartCapacityCode(err); {
+		case code != "":
+			receipt.ErrorCode = code
 		case errors.Is(err, compute.ErrPowerState):
 			receipt.ErrorCode = "vm_power_state"
 		case errors.Is(err, compute.ErrShutdownTimeout):

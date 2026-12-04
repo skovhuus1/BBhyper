@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- En vært med konfigureret HA-opstartsbudget afviser almindelige VM-starter, hvis de vil bruge den afsatte CPU- og RAM-reserve. Opgaven viser årsagen til afslaget.
 - Quorum beskytter den konfigurerede CPU- og RAM-reserve ved en HA-overtagelse og kan vælge en anden godkendt vært for at bevare pladsen til de øvrige berørte VM’er.
 - Et reserveret quorum-medlem danner sine private nøgler på destinationsværten. Panelet henter de offentlige certifikatanmodninger og modtager de signerede certifikater til klargøringen.
 - En destinationsvært kan aktivere en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen efter bekræftet fencing og ejerskab i quorum.

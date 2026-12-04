@@ -70,8 +70,10 @@ func UbuntuServiceFailed(ctx context.Context, id, phase string) (bool, error) {
 		return false, err
 	}
 	state := strings.TrimSpace(string(output))
-	if state == "failed" && vmServiceDiskCapacity(ctx, "bbhyper-vm@"+id+".service") {
-		return false, ErrDiskCapacity
+	if state == "failed" {
+		if reason := vmServiceStartError(ctx, "bbhyper-vm@"+id+".service"); reason != nil {
+			return false, reason
+		}
 	}
 	return state == "failed" || (state == "inactive" && phase != UbuntuReady), nil
 }

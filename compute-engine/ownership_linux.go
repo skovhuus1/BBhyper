@@ -114,7 +114,7 @@ func localOwnershipNode() (cluster.NodeBoot, error) {
 // definition without access to the quorum client's credentials.
 func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) error {
 	if d.Version != ClusterVersion {
-		return nil
+		return authorizeVMStartupCapacity(ctx, d, directory)
 	}
 	permit, err := vmOwnershipPermit(d, directory)
 	if err != nil {
@@ -125,6 +125,9 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 		return err
 	}
 	if err := CheckVMOwnership(ctx, d); err != nil {
+		return err
+	}
+	if err := authorizeVMStartupCapacity(ctx, d, directory); err != nil {
 		return err
 	}
 	file, err := os.CreateTemp(directory, ".ownership-")

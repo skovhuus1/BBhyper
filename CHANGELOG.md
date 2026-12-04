@@ -4,6 +4,7 @@
 
 - VM’ens netværksfane viser netkortets MAC-adresse, portgruppe, VLAN, værts-MTU, forbindelsesstatus og de IPv4- og IPv6-adresser, som gæsteagenten rapporterer for det samme netkort.
 - VM-indstillinger samler opstartsorden, firmware, ressourcegrænser og oplysninger om gæste-OS. På understøttede værter kan operatøren vælge rækkefølgen for systemdisk, ISO og PXE på en stoppet VM.
+- En værtsgenstart, der er blokeret af en planlagt opdatering, viser en genvej til den berørte vært under Opdateringer. Genstart og installation skal stadig bekræftes dér.
 
 ## 0.1.0-dev.120
 

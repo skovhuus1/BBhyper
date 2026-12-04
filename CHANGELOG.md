@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.118
+
 - Værtskonsollen kan forhåndsvise en lokal opbevaringspolitik, beskytte individuelle gendannelsespunkter, gennemføre godkendt oprydning og frigøre blokke, som ingen aktive punkter refererer til.
 - Backupadministratorer kan se den samme forhåndsvisning fra webpanelet og sætte udløb, beskyttelse og blokoprydning i kø. En uafklaret opgave kan genoptages med sit eksisterende opgave-id.
 - Gem opbevaringspolitikker og kør dem efter en UTC-tidsplan. Planlæggeren kan frigive ubrugte blokke efter bekræftet udløb og viser seneste status og næste kørsel i panelet.
@@ -13,6 +15,16 @@
 - Backupguiden kan teste og registrere SMB3-mål med domæne eller arbejdsgruppe, valgfri undermappe og krypteret transport som standard.
 - Backupguiden kan teste og oprette et lokalt backupmål på det valgte lager. Målet viser sin ledige plads og kan håndhæve en valgt grænse for gemte backupdata.
 - Backupguiden kan registrere WebDAV over HTTPS med adgangskode eller token. BBHyper verificerer de krypterede arkiver før publicering og kan hente dem tilbage til lokal gendannelse.
+
+### Kompatibilitet
+
+| Område | Forudsætninger |
+|---|---|
+| Installationsmedie | En amd64-vært med BIOS eller UEFI og BBHypers Debian 13-system. |
+| Offline-opdatering | Signeret pakke og betroet offentlig nøgle til kanalen **Udvikling**. Godkend den viste plan, før værten genstartes. |
+| Nye backupmål | Lokalt lager, OpenSSH-kompatibel SFTP, NFSv4.1/4.2, SMB3, S3-kompatibelt lager og WebDAV over HTTPS. |
+| Tidslåste kopier | Versioneret S3-bucket med Object Lock i COMPLIANCE-tilstand. |
+| Planlagte lokale backups | En stoppet VM med en administreret lokal disk. |
 
 ## 0.1.0-dev.117
 

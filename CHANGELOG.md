@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- GitHub Actions stopper et forældet ISO-job, når samme pull request får en ny commit. Udgivelser kører deres fulde ISO-prøve på den præcise version.
+
 ## 0.1.0-dev.119
 
 - Fjernkopier kan krypteres til en separat offline-gendannelsesnøgle. Værten kan skifte til nye nøgler, beholde læseadgang til tidligere kopier og importere en verificeret arkivfil på en isoleret gendannelsesvært.

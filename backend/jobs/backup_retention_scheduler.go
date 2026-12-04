@@ -19,7 +19,7 @@ type retentionClaim struct {
 	actor                       auth.User
 	policy                      backup.RetentionPolicy
 	scheduled, asOf             time.Time
-	ready                       bool
+	ready, slotAlreadyRan       bool
 }
 
 func (s *Service) RunBackupRetentionPolicies(ctx context.Context, log *slog.Logger, preview retentionPreviewLookup) {
@@ -56,9 +56,10 @@ func (s *Service) processNextBackupRetentionPolicy(ctx context.Context, preview 
 	UPDATE backup_retention_policies p SET lease_token=gen_random_uuid(),lease_until=now()+interval '60 seconds'
 	FROM candidate c,host_connections h WHERE p.id=c.id AND h.id=p.host_id
 	RETURNING p.id::text,p.host_id::text,p.repository_id::text,p.lease_token::text,p.actor_id::text,p.organization_id::text,
-		p.policy,p.next_run_at,now(),h.status='reachable' AND h.capabilities @> '{"vmBackupRetention":true}'`).
+		p.policy,p.next_run_at,now(),h.status='reachable' AND h.capabilities @> '{"vmBackupRetention":true}',
+		EXISTS(SELECT 1 FROM backup_retention_policy_runs r WHERE r.policy_id=p.id AND r.scheduled_at=p.next_run_at)`).
 		Scan(&claim.id, &claim.host, &claim.repository, &claim.lease, &claim.actor.ID, &claim.actor.OrganizationID,
-			&claim.policy, &claim.scheduled, &claim.asOf, &claim.ready)
+			&claim.policy, &claim.scheduled, &claim.asOf, &claim.ready, &claim.slotAlreadyRan)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -71,7 +72,10 @@ func (s *Service) processNextBackupRetentionPolicy(ctx context.Context, preview 
 	}
 	var page backup.RetentionPreviewPage
 	outcome := "host_unavailable"
-	if allowed && claim.ready {
+	switch {
+	case claim.slotAlreadyRan:
+		outcome = "already_run"
+	case allowed && claim.ready:
 		query := backup.RetentionPreviewQuery{RepositoryID: claim.repository, Policy: claim.policy, AsOf: claim.asOf.UTC()}
 		work, cancel := context.WithTimeout(ctx, 34*time.Second)
 		page, err = preview(work, claim.actor.OrganizationID, claim.host, query)
@@ -144,7 +148,7 @@ func (s *Service) finishBackupRetentionClaim(ctx context.Context, claim retentio
 				outcome = "backup_retention_busy"
 			}
 		}
-		if outcome != "queued" && outcome != "nothing_to_expire" {
+		if outcome != "queued" && outcome != "nothing_to_expire" && outcome != "already_run" {
 			next, available = claim.scheduled, now.Add(time.Minute)
 		}
 		_, err = tx.Exec(ctx, `UPDATE backup_retention_policies SET next_run_at=$2,available_at=$3,

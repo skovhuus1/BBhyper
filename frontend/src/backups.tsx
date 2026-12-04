@@ -501,6 +501,7 @@ function BackupRetentionSchedules({ path, currentVM, defaultPolicy, csrf, date, 
 
   function outcome(item: ScheduledRetentionPolicy) {
     if (item.lastOutcome === "nothing_to_expire") return t("Ingen punkter til udløb", "No points to expire");
+    if (item.lastOutcome === "already_run") return t("Tidspunkt allerede kørt", "Time slot already processed");
     if (item.lastRunStatus === "running" || item.lastRunStatus === "recovery_required") return stateText(item.lastRunStatus, t);
     if (item.lastOutcome && item.lastOutcome !== "queued") return errorText(new RequestError(409, item.lastOutcome), t);
     if (item.lastError) return errorText(new RequestError(409, item.lastError), t);

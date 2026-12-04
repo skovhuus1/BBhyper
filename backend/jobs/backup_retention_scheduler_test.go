@@ -198,6 +198,15 @@ func TestScheduledBackupRetention(t *testing.T) {
 	if _, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, input); err != nil {
 		t.Fatal(err)
 	}
+	_, err = db.Exec(ctx, `UPDATE backup_retention_policies p SET next_run_at=r.scheduled_at,available_at=now()
+		FROM backup_retention_policy_runs r WHERE r.policy_id=p.id AND p.id=$1`, policy.ID)
+	must(err)
+	if processed, err := service.processNextBackupRetentionPolicy(ctx, preview); !processed || err != nil {
+		t.Fatalf("an already executed slot could not be skipped: %t %v", processed, err)
+	}
+	if duplicate := load(); duplicate.LastOutcome != "already_run" || duplicate.LastExpiryJobID != first.LastExpiryJobID || calls.Load() != 1 {
+		t.Fatalf("an already executed slot duplicated the job: %+v", duplicate)
+	}
 	setDue()
 	_, err = db.Exec(ctx, "DELETE FROM role_assignments WHERE user_id=$1", owner.ID)
 	must(err)

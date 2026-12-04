@@ -103,6 +103,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			MoveVMStorage:      inventoryService.MoveVMStorage,
 			VerifyBackup:       inventoryService.VerifyBackup,
 			RetainBackups:      inventoryService.RunBackupRetention,
+			OperateBackupTape:  inventoryService.RunBackupTape,
 			CreateBackup:       inventoryService.CreateBackup,
 			FilesystemSnapshot: inventoryService.FilesystemSnapshot,
 			SnapshotRestore:    inventoryService.RestoreFilesystemSnapshot,
@@ -144,7 +145,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		jobService.Run(pollContext, logger,
 			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.MoveVMStorage, jobs.DeleteVM, jobs.ChangeContainer,
 			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
-			jobs.BootUpdate, jobs.RestartHost, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup,
+			jobs.BootUpdate, jobs.RestartHost, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.RetainBackups, jobs.OperateBackupTape, jobs.CreateBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup,
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath)
 	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })

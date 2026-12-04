@@ -20,7 +20,7 @@ type offsiteRepository interface {
 }
 
 func checkRepositoryIDAvailable(root *os.Root, id, ownSuffix string) error {
-	for _, suffix := range []string{".json", sftpProfileSuffix, mountedNFS.suffix(), mountedSMB.suffix(), s3ProfileSuffix, webDAVProfileSuffix, ftpsProfileSuffix, rsyncProfileSuffix} {
+	for _, suffix := range []string{".json", sftpProfileSuffix, mountedNFS.suffix(), mountedSMB.suffix(), s3ProfileSuffix, webDAVProfileSuffix, ftpsProfileSuffix, rsyncProfileSuffix, tapeProfileSuffix} {
 		if suffix == ownSuffix {
 			continue
 		}
@@ -56,6 +56,9 @@ func IsManagedOffsiteRepository(id string) bool {
 		return true
 	}
 	if _, err := loadRsyncProfile(root, id); err == nil {
+		return true
+	}
+	if _, err := loadTapeProfile(root, id); err == nil {
 		return true
 	}
 	for _, kind := range mountedRepositoryKinds {
@@ -101,6 +104,13 @@ func openManagedOffsiteRepository(ctx context.Context, root *os.Root, id string,
 			return nil, err
 		}
 		return connectRsyncRepository(ctx, rsync)
+	}
+	tape, err := loadTapeProfile(root, id)
+	if !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return connectTapeRepository(ctx, tape)
 	}
 	for _, kind := range mountedRepositoryKinds {
 		profile, err := loadMountedProfile(root, id, kind)

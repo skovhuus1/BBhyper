@@ -746,6 +746,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canCheck={user.permissions.includes("backups.test")} canCopy={user.permissions.includes("backups.copy")}
               canRetain={user.permissions.includes("backups.retention")}
               canManageRepositories={user.permissions.includes("backups.repositories.manage")}
+              canManageTape={user.permissions.includes("backups.tape.manage")}
               openJob={canReadJobs ? showJob : undefined} />
           </Suspense> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>

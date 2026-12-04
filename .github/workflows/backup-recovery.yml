@@ -15,6 +15,7 @@ on:
       - 'tests/native-ftps-repository.sh'
       - 'tests/native-rsync-repository.sh'
       - 'tests/native-offsite-sites.sh'
+      - 'tests/native-scsi-tape.sh'
   pull_request:
     paths:
       - '.github/workflows/backup-recovery.yml'
@@ -28,11 +29,34 @@ on:
       - 'tests/native-ftps-repository.sh'
       - 'tests/native-rsync-repository.sh'
       - 'tests/native-offsite-sites.sh'
+      - 'tests/native-scsi-tape.sh'
 
 permissions:
   contents: read
 
 jobs:
+  scsi-tape:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+      - name: Afprøv en virtuel LTO-enhed og et båndbibliotek gennem Linux
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tgt open-iscsi mtx strace sg3-utils
+          if ! modinfo iscsi_tcp >/dev/null 2>&1 || ! modinfo st >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-tape.test" ./backup-engine
+          sudo env BBHYPER_TEST_SCSI_TAPE=1 bash tests/native-scsi-tape.sh "$RUNNER_TEMP/backup-tape.test" \
+            | tee "$RUNNER_TEMP/tape.log"
+          grep -Fq -- '--- PASS: TestBBHyperVirtualSCSITape' "$RUNNER_TEMP/tape.log"
+
   file-recovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 12

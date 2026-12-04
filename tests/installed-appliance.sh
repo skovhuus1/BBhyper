@@ -390,6 +390,14 @@ test "$(stat -c '%u:%g %a' "/var/lib/bbhyper/backup-node/$backup_node_id")" = '0
 ip addr del "$backup_node_address/32" dev lo
 echo BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK
 
+command -v mtx >/dev/null
+test "$(stat -c '%u:%g %a' /etc/systemd/system/bbhyper-backup-tape@.service)" = '0:0 644'
+request -b "$cookiejar" "$origin/api/v1/backup-hosts" | python3 -c \
+    'import json,sys; assert any(row["id"] == sys.argv[1] and row.get("tapeAvailable") for row in json.load(sys.stdin))' "$host"
+request -b "$cookiejar" "$origin/api/v1/hosts/$host/backup-tape/drives" | python3 -c \
+    'import json,sys; result=json.load(sys.stdin); assert result.get("drives", []) == [] and result.get("changers", []) == []'
+echo BBHYPER_INSTALLED_TAPE_DISCOVERY_OK
+
 if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup && ! -c /dev/kvm ]]; then
     /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host"
 fi

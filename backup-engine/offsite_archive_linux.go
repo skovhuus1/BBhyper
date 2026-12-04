@@ -18,6 +18,25 @@ const offsiteFormatName = "bbhyper-offsite.json"
 const offsiteFormat = "{\"format\":\"bbhyper-offsite\",\"version\":1}\n"
 const offsiteChunkedFormat = "{\"format\":\"bbhyper-offsite\",\"version\":2}\n"
 
+type boundedArchiveWriter struct {
+	ctx       context.Context
+	file      io.Writer
+	remaining uint64
+	overflow  error
+}
+
+func (w *boundedArchiveWriter) Write(data []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if uint64(len(data)) > w.remaining {
+		return 0, w.overflow
+	}
+	n, err := w.file.Write(data)
+	w.remaining -= uint64(n)
+	return n, err
+}
+
 func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, encryption ...age.Recipient) error {
 	encrypted, err := age.Encrypt(output, encryption...)
 	if err != nil {

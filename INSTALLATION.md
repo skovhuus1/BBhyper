@@ -1178,6 +1178,18 @@ Registrér samme eksport på en gendannelsesvært med den relevante gendannelses
 
 Deaktivering af en eksport spærrer nye forespørgsler og publicering af igangværende uploads. Deaktivering af rollen stopper modtagertjenesten. Arkiverne bevares i begge tilfælde. Hvis tokenet eller managementcertifikatet skiftes, skal du registrere den samme eksport på afsenderen igen med samme navn og gendannelsesidentitet samt de nye forbindelsesoplysninger.
 
+### Klargør et båndmediesæt
+
+Tilslut et Linux-understøttet SCSI-bånddrev med en vedvarende enhedsidentitet under **/dev/tape**. Monteringsnavnet er en identitet for selve drevet. Vælg derefter **Backup og gendannelse → Båndbackup → Registrér mediesæt** som backupadministrator. Angiv drev, navn og den private age-gendannelsesidentitet. Gem mediesæt-id og gendannelsesnøgle separat fra værten.
+
+Vælg mediesættet under **Backupmål** og indsæt en tom kassette. Vælg **Klargør tom kassette**, angiv mærkat og eventuelt lagergrænse, og bekræft kassetten. BBHyper bekræfter kassettens tomme position inden mærkning. Et nyt mærket bånd bliver aktivt for kommende kopier, og det foregående lukkes for skrivning. Vælg mediesættet som destination for manuelle kopier eller i en backupplan.
+
+Ved et SCSI-båndbibliotek angiver du biblioteket og dets drevnummer, når mediesættet registreres. Første drev har nummer 0. Brug kassettens fysiske stregkode som mærkat. Operatøren sætter den tomme kassette i drevet, og registrerede kassetter kan lægges i fra kataloget via biblioteket. En kassette returneres til sin ledige oprindelige plads. Biblioteksstyring bruger Debians **mtx**. Brug en installation med pakken, hvis værten er opdateret fra et ældre installationsimage. [Linux’ SCSI-bånddriver](https://docs.kernel.org/scsi/st.html) [Debians mtx-manual](https://manpages.debian.org/trixie/mtx/mtx.1.en.html)
+
+Til gendannelse bruger du det samme mediesæt-id og den tilsvarende gendannelsesidentitet. Ved et mistet katalog registrerer du mediesættet på gendannelsesværten, indsætter kassetterne én ad gangen og vælger **Læs katalog fra bånd**. Vælg derefter gendannelsespunktet i kataloget, sæt den viste kassette i drevet, og kopiér punktet til et lokalt backupmål. Punktet kan gendannes som VM fra det lokale katalog.
+
+Hvert krypteret gendannelsespunkt ligger samlet på én kassette. Afsenderen skal have lokal arbejdsplads til det krypterede arkiv. Roter kassetten, hvis arkivet overskrider dens ledige plads. Test med emulerede bånd afprøver rotation, genopbygning af kataloget og gendannelse fra første og sidste kassette. Verifikation på et fysisk drev eller bibliotek afventer.
+
 ### Registrér WebDAV som backupmål
 
 Brug en dedikeret WebDAV-mappe over HTTPS. Kontoen skal kunne læse, oprette, flytte og fjerne prøvefiler i mappen. Som superadministrator vælger du **Backup og gendannelse → Tilføj backupmål → WebDAV / HTTPS** og angiver mappens URL. Brug et brugernavn med adgangskode eller et adgangstoken. Angiv certifikatmyndigheden som PEM, hvis serveren bruger en privat udsteder.

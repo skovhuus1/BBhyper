@@ -88,6 +88,11 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a backup copy job id")
 		}
 		return compute.RunBackupCopy(ctx, args[1])
+	case "backup-tape-job":
+		if len(args) != 2 {
+			return errors.New("provide a backup tape job id")
+		}
+		return compute.RunBackupTape(ctx, args[1])
 	case "backup-check-job":
 		if len(args) != 2 {
 			return errors.New("provide a backup check job id")

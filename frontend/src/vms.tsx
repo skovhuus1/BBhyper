@@ -1,6 +1,6 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
-import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
+import { errorText, quorumMembershipLabel, tapeActionLabel, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
 import { containerActionName } from "./containers";
@@ -682,6 +682,7 @@ const states: Record<string, [string, string]> = {
   vm_storage_move_paused: ["Flytning sat på pause", "Move paused"],
   backup_verify_on_host: ["Kontrolleres på værten", "Verifying on host"],
   backup_retention_on_host: ["Behandles på værten", "Processing on host"],
+  backup_tape_on_host: ["Båndopgave på værten", "Tape operation on host"],
   backup_create_on_host: ["Sikkerhedskopieres på værten", "Creating backup on host"],
   filesystem_snapshot_on_host: ["Værten tager snapshot", "Creating snapshot on host"],
   filesystem_restore_on_host: ["Værten gendanner VM fra snapshot", "Restoring VM from snapshot"],
@@ -698,7 +699,7 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
-  if (job.kind === "backup.retention" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if ((job.kind === "backup.retention" || job.kind === "backup.tape") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.filesystem.restore" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "host.restart" && job.phase && ["queued", "running", "retrying"].includes(job.status)) return job.phase;
   if (job.kind === "vm.storage.move") {
@@ -733,6 +734,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.import") return t("VM-import", "VM import");
   if (job.kind === "vm.export") return t("OVA-eksport", "OVA export");
   if (job.kind === "backup.verify") return t("Kontrollér backupintegritet", "Verify backup integrity");
+  if (job.kind === "backup.tape") return tapeActionLabel(job.request.action, t);
   if (job.kind === "backup.retention") {
     if (job.request.operation === "apply") return t("Udløb af gendannelsespunkter", "Expire recovery points");
     if (job.request.operation === "protect") return t("Ændring af backupbeskyttelse", "Change backup protection");
@@ -849,6 +851,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
     if (job.kind === "backup.retention") return job.request.operation === "protect" ? job.request.change.pointId : job.request.repositoryId;
+    if (job.kind === "backup.tape") return job.result?.volume.label ?? job.request.label ?? job.request.repositoryId;
     if (job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;
     if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
@@ -1327,6 +1330,13 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
           {detail.request.operation === "protect" && <><dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.change.pointId}</dd></>}
           {detail.result?.operation === "apply" && <><dt>{t("Udløbne punkter", "Expired points")}</dt><dd>{detail.result.expiredCount}</dd></>}
           {detail.result?.collection && <><dt>{t("Frigivne blokke", "Reclaimed blocks")}</dt><dd>{detail.result.collection.removedChunks}</dd></>}
+        </dl>}
+        {detail.kind === "backup.tape" && <dl className="properties">
+          <dt>{t("Mediesæt", "Media set")}</dt><dd className="mono">{detail.request.repositoryId}</dd>
+          {(detail.result?.volume.label || detail.request.label) && <>
+            <dt>{t("Kassette", "Cartridge")}</dt><dd>{detail.result?.volume.label ?? detail.request.label}</dd>
+          </>}
+          {detail.result && <><dt>{t("Gendannelsespunkter", "Recovery points")}</dt><dd>{detail.result.pointCount}</dd></>}
         </dl>}
         {detail.kind === "host.restart" && detail.result?.newBootId && <dl className="properties">
           <dt>{t("Bekræftet ny opstart", "Confirmed new boot")}</dt><dd className="mono">{detail.result.newBootId}</dd>

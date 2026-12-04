@@ -1333,12 +1333,14 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 Mediesæt, rotation og langtidsarkivering.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Emulerede kassetter er afprøvet med rotation, genopbygning af katalog og langtidsarkiverede data. Fysisk LTO-drev og båndbibliotek afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery, tape-hardware
 - Kompatibilitet — Kompatibelt LTO-drev eller tape library
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/73)
+- Verifikationsbevis — TestBBHyperTapeMediaSetRotationAndRecovery på Debian 13 skrev to krypterede arkiver, kørte kassetterotation og gendannede første og sidste kassette med deres oprindelige data og manifest-SHA-256. En afbrudt katalogpublicering kunne genoptages uden ny skrivning til båndet.
+- Verifikationsbevis — TestTapeChangerChecksSlotAndBarcode afviste ukendte og duplikerede stregkoder og en optaget returplads. Chromium på build-bærbaren afprøvede dansk og engelsk webpanel mod et simuleret management-API med mediesætsregistrering, bekræftelse af tom kassette, bibliotekskommando og valg af gendannelsespunkt.
 
 **Acceptkriterier**
 

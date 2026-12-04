@@ -16,6 +16,7 @@ type BackupHost struct {
 	RemoteRestoreCheckAvailable   bool   `json:"remoteRestoreCheckAvailable"`
 	OffsiteVerificationAvailable  bool   `json:"offsiteVerificationAvailable"`
 	RetentionAvailable            bool   `json:"retentionAvailable"`
+	TapeAvailable                 bool   `json:"tapeAvailable,omitempty"`
 	CopyAvailable                 bool   `json:"copyAvailable"`
 	SnapshotsAvailable            bool   `json:"snapshotsAvailable"`
 }
@@ -27,6 +28,7 @@ func (s *Service) BackupHosts(ctx context.Context, organization string) ([]Backu
 		h.status='reachable' AND h.capabilities @> '{"vmBackupRemoteCheck":true}',
 		h.status='reachable' AND h.capabilities @> '{"vmBackupOffsiteVerify":true}',
 		h.status='reachable' AND h.capabilities @> '{"vmBackupRetention":true}',
+		h.status='reachable' AND h.capabilities @> '{"vmBackupTape":true}',
 		h.status='reachable' AND h.capabilities @> '{"vmBackupCopy":true}',
 		h.status='reachable' AND h.capabilities @> '{"vmFilesystemSnapshots":true}' FROM host_connections h
 		JOIN datacenters d ON d.id=h.datacenter_id WHERE h.organization_id=$1 ORDER BY d.name,h.name,h.id`, organization)
@@ -37,7 +39,7 @@ func (s *Service) BackupHosts(ctx context.Context, organization string) ([]Backu
 		var host BackupHost
 		err := row.Scan(&host.ID, &host.Name, &host.Datacenter, &host.RestoreCheckAvailable,
 			&host.RestoreCheckScheduleAvailable, &host.RemoteRestoreCheckAvailable, &host.OffsiteVerificationAvailable,
-			&host.RetentionAvailable, &host.CopyAvailable, &host.SnapshotsAvailable)
+			&host.RetentionAvailable, &host.TapeAvailable, &host.CopyAvailable, &host.SnapshotsAvailable)
 		return host, err
 	})
 }

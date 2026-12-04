@@ -41,6 +41,9 @@ func (status VerificationStatus) Valid(input VerificationRequest) bool {
 }
 
 func VerificationFailure(code string) bool {
+	if TapeVolumeFailure(code) {
+		return true
+	}
 	switch code {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_verify_failed", "backup_sftp_host_key", "backup_s3_object_lock", "backup_rsync_host_key":
 		return true

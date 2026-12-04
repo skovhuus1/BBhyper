@@ -58,6 +58,9 @@ type NativeOperations struct {
 	VerifyBackup             func(context.Context, string, backup.VerificationRequest) (backup.VerificationStatus, error)
 	PreviewBackupRetention   func(context.Context, string, backup.RetentionPreviewQuery) (backup.RetentionPreviewPage, error)
 	RunBackupRetention       func(context.Context, string, backup.RetentionRequest) (backup.RetentionStatus, error)
+	BackupTapeInventory      func(context.Context, string, BackupTapeQuery) (BackupTapeInventory, error)
+	RegisterTapeRepository   func(context.Context, string, backup.TapeRepositoryRegistration) (struct{}, error)
+	RunBackupTape            func(context.Context, string, backup.TapeVolumeCommand) (backup.TapeVolumeStatus, error)
 	BackupCatalog            func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
 	TestS3Connection         func(context.Context, string, backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error)
 	RegisterS3Repository     func(context.Context, string, backup.S3RegistrationRequest) (backup.S3RepositoryCheck, error)
@@ -152,6 +155,15 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.RunBackupRetention != nil {
 		mux.HandleFunc("PUT /v1/backup-retention/{id}", backupRetentionHandler(agentID, operations.RunBackupRetention))
+	}
+	if operations.BackupTapeInventory != nil {
+		mux.HandleFunc("PUT /v1/backup-tape-inventory/{id}", backupTapeInventoryHandler(agentID, operations.BackupTapeInventory))
+	}
+	if operations.RegisterTapeRepository != nil {
+		mux.HandleFunc("PUT /v1/backup-tape-register/{id}", registerTapeRepositoryHandler(agentID, operations.RegisterTapeRepository))
+	}
+	if operations.RunBackupTape != nil {
+		mux.HandleFunc("PUT /v1/backup-tape-job/{id}", backupTapeJobHandler(agentID, operations.RunBackupTape))
 	}
 	if operations.BackupCatalog != nil {
 		mux.HandleFunc("PUT /v1/backup-catalog/{id}", backupCatalogHandler(agentID, operations.BackupCatalog))

@@ -1,7 +1,16 @@
-import { RequestError, type QuorumMembershipAction } from "./api";
+import { RequestError, type BackupTapeAction, type QuorumMembershipAction } from "./api";
 
 export type Language = "da" | "en";
 export type Translate = (da: string, en: string) => string;
+
+export function tapeActionLabel(action: BackupTapeAction, t: Translate) {
+  switch (action) {
+    case "label": return t("Klargør tom kassette", "Prepare blank cartridge");
+    case "load": return t("Læg kassette i drevet", "Load cartridge");
+    case "eject": return t("Skub kassette ud", "Eject cartridge");
+    case "import": return t("Læs katalog fra bånd", "Read tape catalog");
+  }
+}
 
 export function quorumMembershipLabel(action: QuorumMembershipAction, t: Translate) {
   switch (action) {
@@ -395,6 +404,18 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_retention_unavailable": return t("Værten kan ikke køre backupbevaring.", "The host cannot run backup retention.");
     case "backup_retention_unknown": return t("Værten har endnu ikke bekræftet resultatet. Genoptag opgaven for at hente den seneste status.", "The host has not confirmed the result. Resume the job to recover its latest status.");
     case "backup_retention_resume": return t("Opgaven kan kun genoptages, når den afventer genoptagelse.", "The job can only resume while it is awaiting recovery.");
+    case "invalid_backup_tape": return t("Kontrollér oplysningerne for mediesættet eller kassetten.", "Check the media set or cartridge details.");
+    case "backup_tape_load_volume": return t("Indsæt kassetten for det valgte gendannelsespunkt eller en aktiv kassette til nye kopier.", "Load the cartridge for the selected recovery point or an active cartridge for new copies.");
+    case "backup_tape_write_protected": return t("Kassetten er skrivebeskyttet.", "The cartridge is write protected.");
+    case "backup_tape_capacity": return t("Kassetten har nået kapacitetsgrænsen. Klargør næste kassette i mediesættet.", "The cartridge has reached its capacity limit. Prepare the next cartridge in the media set.");
+    case "backup_tape_media": return t("Kassetten eller dens katalog kunne ikke bekræftes.", "The cartridge or its catalog could not be verified.");
+    case "backup_tape_drive_unavailable": return t("Det valgte bånddrev er utilgængeligt.", "The selected tape drive is unavailable.");
+    case "backup_tape_registration_failed": return t("Værten kunne ikke registrere båndmediesættet.", "The host could not register the tape media set.");
+    case "backup_tape_unavailable": return t("Båndbackup er utilgængelig på den valgte vært.", "Tape backup is unavailable on the selected host.");
+    case "backup_tape_busy": return t("Mediesættet er optaget af en anden opgave.", "The media set is busy with another job.");
+    case "backup_tape_conflict": return t("Båndopgaven kunne ikke oprettes eller genoptages med de valgte oplysninger.", "The tape job could not be submitted or resumed with these details.");
+    case "backup_tape_unknown": return t("Værten har ikke bekræftet resultatet endnu. Genoptag opgaven for at hente status.", "The host has not confirmed the result yet. Resume the job to recover its status.");
+    case "backup_tape_operation_failed": return t("Bånddrevet kunne ikke gennemføre opgaven.", "The tape drive could not complete the job.");
     case "invalid_backup_retention_policy": return t("Angiv gyldige opbevaringsgrænser og fem cron-felter i UTC.", "Provide valid retention limits and five cron fields in UTC.");
     case "backup_retention_policy_changed": return t("Politikken er ændret. Luk formularen, og åbn den aktuelle politik igen.", "The policy changed. Close the form and reopen the current policy.");
     case "backup_retention_scope": return t("En aktiv politik dækker allerede dette omfang. Sæt den på pause, før du aktiverer den nye.", "An enabled policy already covers this scope. Pause it before enabling this one.");

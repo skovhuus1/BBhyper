@@ -91,6 +91,12 @@ func (r *Repository) CollectUnreferencedChunks(ctx context.Context) (GarbageColl
 		return GarbageCollectionResult{}, err
 	}
 	defer lock.Close()
+	if _, err := r.root.Lstat(retentionJournalName); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			err = ErrBusy
+		}
+		return GarbageCollectionResult{}, err
+	}
 	return r.collectUnreferencedChunks(ctx)
 }
 

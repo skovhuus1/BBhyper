@@ -53,6 +53,12 @@ type RetentionPlan struct {
 	Points     []RetentionPoint `json:"points"`
 }
 
+type RetentionResult struct {
+	PlanID          string   `json:"planId"`
+	ExpiredPointIDs []string `json:"expiredPointIds"`
+	KeptPointIDs    []string `json:"keptPointIds"`
+}
+
 func selectRetention(repository string, policy RetentionPolicy, now time.Time, points []RetentionPoint) (RetentionPlan, error) {
 	if !policy.Valid() || now.IsZero() {
 		return RetentionPlan{}, ErrRetentionPolicy

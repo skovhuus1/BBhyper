@@ -25,36 +25,53 @@ func (r *Repository) PlanRetention(ctx context.Context, policy RetentionPolicy, 
 		return RetentionPlan{}, err
 	}
 	defer lock.Close()
-	return r.planRetention(ctx, policy, now)
-}
-
-func (r *Repository) planRetention(ctx context.Context, policy RetentionPolicy, now time.Time) (RetentionPlan, error) {
+	lease, err := r.lockReaders(unix.LOCK_SH)
+	if err != nil {
+		return RetentionPlan{}, err
+	}
+	defer lease.Close()
 	identity, err := r.CheckpointNamespace()
 	if err != nil {
 		return RetentionPlan{}, err
 	}
-	ids, err := r.pointIDs()
+	points, err := r.retentionPoints(ctx)
 	if err != nil {
 		return RetentionPlan{}, err
+	}
+	return selectRetention(identity, policy, now, points)
+}
+
+func (r *Repository) retentionPoints(ctx context.Context) ([]RetentionPoint, error) {
+	ids, err := r.pointIDs()
+	if err != nil {
+		return nil, err
 	}
 	points := make([]RetentionPoint, 0, len(ids))
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
-			return RetentionPlan{}, err
+			return nil, err
 		}
-		point, err := r.OpenPoint(id)
+		point, err := r.retentionPoint(id, id)
 		if err != nil {
-			return RetentionPlan{}, fmt.Errorf("recovery point %s: %w", id, err)
+			return nil, fmt.Errorf("recovery point %s: %w", id, err)
 		}
-		protection, err := point.retentionProtection()
-		point.Close()
-		if err != nil {
-			return RetentionPlan{}, fmt.Errorf("recovery point %s: %w", id, err)
-		}
-		points = append(points, RetentionPoint{ID: id, VMID: point.Manifest.VMID, ManifestSHA256: point.SHA256,
-			CreatedAt: point.Manifest.CreatedAt, RetentionProtection: protection})
+		points = append(points, point)
 	}
-	return selectRetention(identity, policy, now, points)
+	return points, nil
+}
+
+func (r *Repository) retentionPoint(id, name string) (RetentionPoint, error) {
+	point, err := r.openPointDirectory(id, name)
+	if err != nil {
+		return RetentionPoint{}, err
+	}
+	defer point.Close()
+	protection, err := point.retentionProtection()
+	if err != nil {
+		return RetentionPoint{}, err
+	}
+	return RetentionPoint{ID: id, VMID: point.Manifest.VMID, ManifestSHA256: point.SHA256,
+		CreatedAt: point.Manifest.CreatedAt, RetentionProtection: protection}, nil
 }
 
 func (p *Point) retentionProtection() (RetentionProtection, error) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -48,21 +49,21 @@ func TestRepositoryRetentionProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repository.openPoint(first.Manifest.ID, unix.LOCK_EX); !errors.Is(err, ErrBusy) {
+	if _, err := repository.lockReaders(unix.LOCK_EX); !errors.Is(err, ErrBusy) {
 		t.Fatalf("an active reader did not protect its recovery point: %v", err)
 	}
 	point.Close()
-	exclusive, err := repository.openPoint(first.Manifest.ID, unix.LOCK_EX)
+	exclusive, err := repository.lockReaders(unix.LOCK_EX)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repository.OpenPoint(first.Manifest.ID); !errors.Is(err, ErrBusy) {
+	if _, err := repository.OpenPoint(second.Manifest.ID); !errors.Is(err, ErrBusy) {
 		t.Fatalf("an active maintenance lease did not block a new reader: %v", err)
 	}
-	if err := exclusive.root.WriteFile(retentionProtectionFile, []byte("{}"), 0600); err != nil {
+	exclusive.Close()
+	if err := repository.root.WriteFile(filepath.Join(first.Manifest.ID, retentionProtectionFile), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	exclusive.Close()
 	if _, err := repository.PlanRetention(t.Context(), policy, now); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("unreadable protection was treated as eligible: %v", err)
 	}
@@ -155,5 +156,123 @@ func TestCollectUnreferencedChunks(t *testing.T) {
 	}
 	if repeated, err := repository.CollectUnreferencedChunks(ctx); err != nil || repeated.RemovedChunks != 0 {
 		t.Fatalf("collection was not safe to repeat: %+v, %v", repeated, err)
+	}
+}
+
+func TestApplyRetentionKeepsSharedChunks(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the backup repository requires root-owned files")
+	}
+	repository, path := newChunkTestRepository(t)
+	ctx := t.Context()
+	disk := make([]byte, DiskChunkBytes+512)
+	disk[0], disk[len(disk)-1] = 'a', 'b'
+	first := publishChunkTestPoint(t, repository, chunkTestFull, bytes.NewReader(disk), uint64(len(disk)), nil, nil)
+	reader, err := repository.OpenPoint(first.Manifest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	changed := bytes.Clone(disk)
+	changed[len(changed)-1] = 'c'
+	second := publishChunkTestPoint(t, repository, chunkTestDelta, bytes.NewReader(changed), uint64(len(changed)), reader,
+		[]DiskRange{{Offset: DiskChunkBytes, Length: 512}})
+	policy, now := RetentionPolicy{KeepLast: 1}, time.Now().UTC()
+	plan, err := repository.PlanRetention(ctx, policy, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.ApplyRetention(ctx, policy, now, plan.ID); !errors.Is(err, ErrBusy) {
+		t.Fatalf("retention did not wait for an open recovery point: %v", err)
+	}
+	reader.Close()
+	if err := repository.SetRetentionProtection(ctx, first.Manifest.ID, first.SHA256, RetentionProtection{ManualHold: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.ApplyRetention(ctx, policy, now, plan.ID); !errors.Is(err, ErrRetentionChanged) {
+		t.Fatalf("an old preview bypassed a new hold: %v", err)
+	}
+	if err := repository.SetRetentionProtection(ctx, first.Manifest.ID, first.SHA256, RetentionProtection{}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := repository.ApplyRetention(ctx, policy, now, plan.ID)
+	if err != nil || !reflect.DeepEqual(result.ExpiredPointIDs, []string{first.Manifest.ID}) || len(result.KeptPointIDs) != 0 {
+		t.Fatalf("unexpected retention result: %+v, %v", result, err)
+	}
+	if _, err := repository.OpenPoint(first.Manifest.ID); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the expired backup stayed visible: %v", err)
+	}
+	if count, _ := testChunkStorage(t, path); count != 3 {
+		t.Fatalf("expiration removed chunks before inspecting live references: %d remain", count)
+	}
+	if collected, err := repository.CollectUnreferencedChunks(ctx); err != nil || collected.RemovedChunks != 1 {
+		t.Fatalf("did not reclaim exactly the unreferenced block: %+v, %v", collected, err)
+	}
+	point, err := repository.OpenPoint(second.Manifest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer point.Close()
+	if err := point.Verify(ctx); err != nil {
+		t.Fatalf("the incremental backup lost its shared block: %v", err)
+	}
+	if repeated, err := repository.ApplyRetention(ctx, policy, now, plan.ID); err != nil || !reflect.DeepEqual(repeated, result) {
+		t.Fatalf("retention did not return its original result: %+v, %v", repeated, err)
+	}
+}
+
+func TestResumeRetentionAfterRename(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the backup repository requires root-owned files")
+	}
+	repository, path := newChunkTestRepository(t)
+	ctx := t.Context()
+	data := bytes.NewReader(make([]byte, 512))
+	first := publishChunkTestPoint(t, repository, chunkTestFull, data, 512, nil, nil)
+	second := publishChunkTestPoint(t, repository, chunkTestDelta, data, 512, nil, nil)
+	latest := publishChunkTestPoint(t, repository, chunkTestFailed, data, 512, nil, nil)
+	policy, now := RetentionPolicy{KeepLast: 1}, time.Now().UTC()
+	plan, err := repository.PlanRetention(ctx, policy, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approval := retentionApproval{PlanID: plan.ID, Repository: plan.Repository, AsOf: plan.AsOf, Policy: policy}
+	if _, err := repository.prepareRetention(ctx, approval, plan.Points); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.root.Rename(first.Manifest.ID, retiredPointPrefix+first.Manifest.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.dir.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	repository.Close()
+	repository, err = OpenRepository(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if _, err := repository.Begin(first.Manifest.ID); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a new backup reused the ID of an unfinished expiration: %v", err)
+	}
+	if _, err := repository.CollectUnreferencedChunks(ctx); !errors.Is(err, ErrBusy) {
+		t.Fatalf("collection overlapped an unfinished expiration: %v", err)
+	}
+	if err := repository.SetRetentionProtection(ctx, second.Manifest.ID, second.SHA256, RetentionProtection{Protected: true}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := repository.ApplyRetention(ctx, policy, now, plan.ID)
+	if err != nil || !reflect.DeepEqual(result.ExpiredPointIDs, []string{first.Manifest.ID}) ||
+		!reflect.DeepEqual(result.KeptPointIDs, []string{second.Manifest.ID}) {
+		t.Fatalf("resumption lost either the receipt or the new protection: %+v, %v", result, err)
+	}
+	points, err := repository.List()
+	if err != nil || len(points) != 2 || points[0].Manifest.ID != latest.Manifest.ID || points[1].Manifest.ID != second.Manifest.ID {
+		t.Fatalf("unexpected catalog after resumption: %+v, %v", points, err)
+	}
+	for _, path := range []string{retentionJournalName, retiredPointPrefix + first.Manifest.ID} {
+		if _, err := repository.root.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("completed expiration retained %s: %v", path, err)
+		}
 	}
 }

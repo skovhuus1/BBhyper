@@ -249,21 +249,22 @@ entries:
 }
 
 func (r *Repository) pointSummaries(ctx context.Context, vmID string) ([]PointSummary, error) {
-	entries, err := r.dir.ReadDir(-1)
+	lease, err := r.lockReaders(unix.LOCK_SH)
+	if err != nil {
+		return nil, err
+	}
+	defer lease.Close()
+	ids, err := r.pointIDs()
 	if err != nil {
 		return nil, err
 	}
 	result := make([]PointSummary, 0)
-	for _, entry := range entries {
+	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		id := entry.Name()
-		if !ValidID(id) {
-			continue
-		}
 		item := PointSummary{ID: id}
-		if point, err := r.OpenPoint(id); err == nil {
+		if point, err := r.openPointDirectory(id, id); err == nil {
 			if vmID != "" && point.Manifest.VMID != vmID {
 				point.Close()
 				continue

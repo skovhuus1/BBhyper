@@ -153,15 +153,37 @@ func (r *Repository) lock(operation int) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := lockBackupDirectory(lock, operation); err != nil {
+	if err := tryBackupLock(lock, operation); err != nil {
 		lock.Close()
 		return nil, err
 	}
 	return lock, nil
 }
 
-func lockBackupDirectory(directory *os.File, operation int) error {
-	err := unix.Flock(int(directory.Fd()), operation|unix.LOCK_NB)
+// The repository marker carries read leases separately from the writer lock.
+// Staging a backup can read its previous point while holding the writer lock.
+func (r *Repository) lockReaders(operation int) (_ *os.File, err error) {
+	marker, err := r.root.OpenFile(repositoryName, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			marker.Close()
+		}
+	}()
+	data, err := readMetadataFile(marker, 1024)
+	if err != nil || !bytes.Equal(data, repositoryMarker) {
+		return nil, ErrRepository
+	}
+	if err := tryBackupLock(marker, operation); err != nil {
+		return nil, err
+	}
+	return marker, nil
+}
+
+func tryBackupLock(file *os.File, operation int) error {
+	err := unix.Flock(int(file.Fd()), operation|unix.LOCK_NB)
 	if errors.Is(err, unix.EWOULDBLOCK) {
 		return ErrBusy
 	}
@@ -208,6 +230,12 @@ func (r *Repository) Begin(id string) (_ *Stage, err error) {
 	if _, err := r.root.Lstat(id); !errors.Is(err, os.ErrNotExist) {
 		if err == nil {
 			err = os.ErrExist
+		}
+		return nil, err
+	}
+	if _, err := r.root.Lstat(retiredPointPrefix + id); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			err = ErrBusy
 		}
 		return nil, err
 	}
@@ -301,24 +329,36 @@ type Point struct {
 	rawManifest []byte
 	chunks      *os.Root
 	dir         *os.File
+	lease       *os.File
 }
 
 func (r *Repository) OpenPoint(id string) (*Point, error) {
-	return r.openPoint(id, unix.LOCK_SH)
-}
-
-func (r *Repository) openPoint(id string, operation int) (_ *Point, err error) {
 	if !ValidID(id) {
 		return nil, ErrRepository
 	}
-	entry, err := r.root.Lstat(id)
+	lease, err := r.lockReaders(unix.LOCK_SH)
+	if err != nil {
+		return nil, err
+	}
+	point, err := r.openPointDirectory(id, id)
+	if err != nil {
+		lease.Close()
+		return nil, err
+	}
+	point.lease = lease
+	return point, nil
+}
+
+// The caller holds a repository reader lease until it closes the point.
+func (r *Repository) openPointDirectory(id, name string) (_ *Point, err error) {
+	entry, err := r.root.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
 	if !entry.IsDir() {
 		return nil, ErrIntegrity
 	}
-	root, err := r.root.OpenRoot(id)
+	root, err := r.root.OpenRoot(name)
 	if err != nil {
 		return nil, err
 	}
@@ -338,16 +378,6 @@ func (r *Repository) openPoint(id string, operation int) (_ *Point, err error) {
 	}()
 	current, err := dir.Stat()
 	if err != nil || !os.SameFile(entry, current) {
-		return nil, ErrIntegrity
-	}
-	if err := lockBackupDirectory(dir, operation); err != nil {
-		return nil, err
-	}
-	latest, err := r.root.Lstat(id)
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(entry, latest) {
 		return nil, ErrIntegrity
 	}
 	raw, err := readMetadata(root, manifestName, maxManifest)
@@ -389,6 +419,9 @@ func (p *Point) Close() {
 	}
 	_ = p.root.Close()
 	_ = p.dir.Close()
+	if p.lease != nil {
+		_ = p.lease.Close()
+	}
 }
 
 func (r *Repository) pointIDs() ([]string, error) {
@@ -411,13 +444,18 @@ func (r *Repository) pointIDs() ([]string, error) {
 }
 
 func (r *Repository) List() ([]RecoveryPoint, error) {
+	lease, err := r.lockReaders(unix.LOCK_SH)
+	if err != nil {
+		return nil, err
+	}
+	defer lease.Close()
 	ids, err := r.pointIDs()
 	if err != nil {
 		return nil, err
 	}
 	points := make([]RecoveryPoint, 0, len(ids))
 	for _, id := range ids {
-		point, err := r.OpenPoint(id)
+		point, err := r.openPointDirectory(id, id)
 		if err != nil {
 			return nil, fmt.Errorf("recovery point %s: %w", id, err)
 		}
@@ -543,6 +581,10 @@ func readMetadata(root *os.Root, name string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
+	return readMetadataFile(file, limit)
+}
+
+func readMetadataFile(file *os.File, limit int64) ([]byte, error) {
 	info, err := privateStat(file, unix.S_IFREG)
 	if err != nil || info.Size > limit {
 		return nil, ErrIntegrity

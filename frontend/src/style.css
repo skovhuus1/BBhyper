@@ -249,6 +249,9 @@ tbody tr:hover { background: var(--soft); }
 tbody tr[data-selected="true"] { background: var(--selection); }
 tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--selection-ink); }
 .resource-table td:first-child { padding: .18rem .45rem; }
+.snapshot-plan-table { min-width: 42rem; }
+.snapshot-plan-table td small { margin-top: .23rem; }
+.snapshot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .resource-link { display: flex; align-items: center; gap: .54rem; width: 100%; min-height: 2.4rem; padding: .22rem .28rem; text-align: left; border-radius: .28rem; }
 .resource-link strong { font-weight: 680; overflow-wrap: anywhere; }
 .resource-link small { padding-top: 1px; }

@@ -368,6 +368,20 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_check_schedule_changed": return t("Testplanen er ændret. Luk formularen, og åbn planen igen.", "The schedule has changed. Close the form and open it again.");
     case "invalid_backup_plan": return t("Angiv en gyldig tidsplan med fem cron-felter i UTC.", "Provide a valid five-field UTC cron schedule.");
     case "backup_plan_changed": return t("Backupplanen er ændret. Åbn planen igen.", "The backup plan has changed. Open the plan again.");
+    case "invalid_snapshot_plan": return t("Kontrollér de fem cron-felter og antallet af snapshots, der skal bevares.", "Check the five cron fields and the number of snapshots to keep.");
+    case "snapshot_plan_changed": return t("Snapshotplanen er ændret. Åbn planen igen.", "The snapshot schedule has changed. Open it again.");
+    case "snapshot_plan_permission":
+    case "snapshot_authorization_revoked": return t("Den nødvendige snapshotrettighed mangler.", "The required snapshot permission is missing.");
+    case "snapshot_target_not_found":
+    case "snapshot_vm_not_found": return t("Kilde-VM’en eller dens vært blev ikke fundet.", "The source VM or its host was not found.");
+    case "snapshot_vm_waiting": return t("Afventer en kørende VM.", "Waiting for the VM to run.");
+    case "snapshot_guest_unavailable": return t("Snapshots kræver gæsteagent og lokal QCOW2-systemdisk.", "Snapshots require the guest agent and a local QCOW2 system disk.");
+    case "snapshot_rotation_conflict": return t("Opgaven er allerede bundet til andre snapshotindstillinger.", "The job is already bound to different snapshot settings.");
+    case "snapshot_job_changed":
+    case "snapshot_job_not_found": return t("Snapshotopgaven er ændret. Opdatér visningen.", "The snapshot job has changed. Refresh the view.");
+    case "snapshot_vm_busy": return t("VM’en har allerede en aktiv opgave.", "The VM already has an active job.");
+    case "snapshot_unconfirmed": return t("Værten har ikke bekræftet resultatet. Genoptag samme kørsel.", "The host has not confirmed the result. Resume the same run.");
+    case "snapshot_failed": return t("Snapshotkørslen mislykkedes på værten.", "The snapshot run failed on the host.");
     case "backup_plan_permission": return t("De nødvendige backuprettigheder mangler.", "The required backup permissions are missing.");
     case "backup_plan_vm_active": return t("VM’en var aktiv ved den planlagte kørsel.", "The VM was active at the scheduled time.");
     case "backup_plan_step_failed": return t("Et trin i backupforløbet kunne ikke gennemføres.", "A step in the backup sequence could not finish.");

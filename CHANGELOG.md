@@ -2,7 +2,7 @@
 
 ## Under udvikling
 
-- Management planlægger snapshotkørsler pr. vært og VM. API’et kan oprette og pausere planer, vise den seneste kørsel og genoptage en uafklaret opgave.
+- Under **Backup og gendannelse → Snapshotplaner** kan backupadministratorer vælge en VM, angive tidsplan og opbevaring, pausere planen og genoptage en uafklaret kørsel. Panelet viser næste kørsel og seneste bekræftede snapshot.
 - Værtsagenten kan modtage snapshotkørsler over mTLS, kontrollere VM-revisionen og genfinde afsluttede opgaver efter genstart.
 - Værtens CLI kan oprette en ny snapshotgeneration og håndhæve planens antal bevarede generationer i samme kørsel.
 - En bekræftet snapshotgeneration kan gendannes til en ny, selvstændig QCOW2-disk til VM-import.

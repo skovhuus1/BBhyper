@@ -733,7 +733,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "backups" && canReadBackups ? <Suspense fallback={<p className="empty" role="status">{t("Henter backup…", "Loading backups…")}</p>}>
             <Backups language={language} t={t} csrf={csrf} canVerify={user.permissions.includes("backups.verify")}
               canCreate={user.permissions.includes("backups.create")} canRestore={user.permissions.includes("backups.restore")}
-              canCheck={user.permissions.includes("backups.test")} canCopy={user.permissions.includes("backups.copy")} />
+              canCheck={user.permissions.includes("backups.test")} canCopy={user.permissions.includes("backups.copy")}
+              openJob={canReadJobs ? showJob : undefined} />
           </Suspense> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
             <MetricsExport csrf={csrf} language={language} t={t} />
@@ -761,7 +762,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
-            canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum} csrf={csrf}
+            canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}
+            canManageSnapshots={user.permissions.includes("backups.create")} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);
               setShowVM({hostID, exportID});

@@ -4,8 +4,27 @@ import (
 	"errors"
 	"net/http"
 
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/jobs"
 )
+
+func (s *Server) getFilesystemSnapshotSources(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, jobs.CreateBackupPermission)
+	if !ok {
+		return
+	}
+	host := r.PathValue("id")
+	if !agent.ValidID(host) {
+		s.writeFilesystemSnapshotPlanError(w, jobs.ErrInvalid)
+		return
+	}
+	sources, err := s.inventory.FilesystemSnapshotSources(r.Context(), user.OrganizationID, host)
+	if err != nil {
+		s.writeFilesystemSnapshotPlanError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sources)
+}
 
 func (s *Server) getFilesystemSnapshotPlans(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, backupReadPermission)

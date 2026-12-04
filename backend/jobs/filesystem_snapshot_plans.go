@@ -23,6 +23,7 @@ type FilesystemSnapshotPlanInput struct {
 type FilesystemSnapshotPlan struct {
 	ID             string     `json:"id"`
 	VMID           string     `json:"vmId"`
+	VMName         string     `json:"vmName,omitempty"`
 	NextRunAt      time.Time  `json:"nextRunAt"`
 	LastOutcome    string     `json:"lastOutcome,omitempty"`
 	LastJobID      string     `json:"lastJobId,omitempty"`
@@ -32,17 +33,18 @@ type FilesystemSnapshotPlan struct {
 	FilesystemSnapshotPlanInput
 }
 
-const filesystemSnapshotPlanSelect = `SELECT p.id::text,p.vm_id::text,p.revision::text,p.enabled,p.cron,p.keep_count,
+const filesystemSnapshotPlanSelect = `SELECT p.id::text,p.vm_id::text,COALESCE(r.observed_state->>'name',''),p.revision::text,p.enabled,p.cron,p.keep_count,
 	p.next_run_at,p.last_outcome,COALESCE(j.id::text,''),COALESCE(j.status,''),COALESCE(j.error_code,''),(
 		SELECT max(previous.finished_at) FROM jobs previous
 		WHERE previous.kind='vm.filesystem.snapshot' AND previous.status='completed'
 			AND previous.organization_id=p.organization_id AND previous.request->>'planId'=p.id::text)
 	FROM filesystem_snapshot_plans p
+	LEFT JOIN host_resources r ON r.host_id=p.host_id AND r.kind='vm' AND r.external_id=p.vm_id::text
 	LEFT JOIN jobs j ON j.id=p.last_job_id AND j.organization_id=p.organization_id`
 
 func scanFilesystemSnapshotPlan(row pgx.CollectableRow) (FilesystemSnapshotPlan, error) {
 	var plan FilesystemSnapshotPlan
-	err := row.Scan(&plan.ID, &plan.VMID, &plan.Revision, &plan.Enabled, &plan.Cron, &plan.Keep,
+	err := row.Scan(&plan.ID, &plan.VMID, &plan.VMName, &plan.Revision, &plan.Enabled, &plan.Cron, &plan.Keep,
 		&plan.NextRunAt, &plan.LastOutcome, &plan.LastJobID, &plan.LastRunStatus, &plan.LastRunError, &plan.LastSnapshotAt)
 	return plan, err
 }

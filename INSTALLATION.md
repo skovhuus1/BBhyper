@@ -448,9 +448,11 @@ Værtsagentens interne API binder en modtaget kørsel til værtens identitet, VM
 
 ### Planlæg snapshotkørsler fra management
 
-Brug `PUT /api/v1/hosts/{vært}/snapshot-plans/{vm}` med `enabled`, et femfelts `cron`-udtryk i UTC og `keep` for antallet af bevarede generationer. `GET /api/v1/hosts/{vært}/snapshot-plans` viser planens revision, næste kørsel og seneste bekræftede snapshot. Send den viste `revision` ved ændring eller pause. Ved pause kan allerede køsatte opgaver fortsætte.
+Åbn **Backup og gendannelse → Snapshotplaner**, vælg værten, og vælg derefter en VM. Nye planer kræver en tilsluttet vært med snapshotunderstøttelse og en registreret VM med QEMU Guest Agent og lokal QCOW2-systemdisk. Vælg et interval eller angiv fem cron-felter i UTC. Angiv, hvor mange bekræftede generationer planen skal bevare.
 
-Management udskyder en forfalden kørsel, mens værten er utilgængelig eller VM’en er stoppet eller optaget. En uafklaret kørsel kan genoptages med samme opgave-id via `POST /api/v1/jobs/{opgave}/filesystem-snapshot/resume`. Læseadgang kræver `backups.read`. Planændringer og genoptagelse kræver `backups.create`. Planstyring og gendannelse fra webpanelet er under udvikling.
+Åbn **Rediger** for at ændre planen eller slå **Aktiv plan** fra. Allerede køsatte opgaver kan fortsætte efter en pause. Management udskyder en forfalden kørsel, mens værten er utilgængelig eller VM’en er stoppet eller optaget. **Se opgave** åbner den seneste kørsel. **Genoptag** bruger samme opgave-id, hvis resultatet kræver kontrol.
+
+API’et viser kvalificerede VM’er via `GET /api/v1/hosts/{vært}/snapshot-sources`. Brug `PUT /api/v1/hosts/{vært}/snapshot-plans/{vm}` med `enabled`, `cron` og `keep`. Send den aktuelle `revision` fra `GET /api/v1/hosts/{vært}/snapshot-plans` ved ændring eller pause. Genoptag med `POST /api/v1/jobs/{opgave}/filesystem-snapshot/resume`. Læseadgang til planerne kræver `backups.read`. Kildevalg, planændringer og genoptagelse kræver `backups.create`. Opgavedetaljer kræver `tasks.read`.
 
 ### Gendan et disksnapshot
 

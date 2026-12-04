@@ -55,7 +55,7 @@ func TestNativeWebDAVRepository(t *testing.T) {
 			return
 		}
 		if ignoreOverwrite.Load() && r.Method == "MOVE" {
-			r.Header.Del("Overwrite")
+			r.Header.Set("Overwrite", "T")
 		}
 		filesystem.ServeHTTP(w, r)
 	}))

@@ -103,15 +103,16 @@ export function NativeBackupNode({ path, csrf, t, size }: {
           </div>
         </div>}
         {state.exports.length > 0 && <div className="table-wrap">
-          <table className="resource-table">
+          <table className="resource-table native-backup-exports">
             <thead><tr><th scope="col">{t("Eksport", "Export")}</th><th scope="col">Status</th>
               <th scope="col">{t("Lagergrænse", "Storage limit")}</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
             <tbody>{state.exports.map(item => <tr key={item.id}>
               <th scope="row">{item.name}{state.origin && <input className="native-backup-address" readOnly autoComplete="off"
                 aria-label={t("HTTPS-adresse for " + item.name, "HTTPS address for " + item.name)}
                 value={state.origin + exportPath + item.id + "/"} />}</th>
-              <td>{item.enabled ? t("Tilladt", "Allowed") : t("Deaktiveret", "Disabled")}</td>
-              <td>{item.limitBytes ? size(item.limitBytes) : t("Ledig plads", "Available space")}</td>
+              <td><span className="native-backup-mobile-label">Status</span>{item.enabled ? t("Tilladt", "Allowed") : t("Deaktiveret", "Disabled")}</td>
+              <td><span className="native-backup-mobile-label">{t("Lagergrænse", "Storage limit")}</span>
+                {item.limitBytes ? size(item.limitBytes) : t("Ledig plads", "Available space")}</td>
               <td><div className="actions">
                 <button type="button" className="secondary" disabled={pending}
                   onClick={() => item.enabled ? setConfirmation({ action: "disable-export", id: item.id }) :

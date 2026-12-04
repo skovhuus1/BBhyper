@@ -111,6 +111,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/webdav", s.registerWebDAVRepository)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/ftps/test", s.testFTPSConnection)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/ftps", s.registerFTPSRepository)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/rsync/test", s.testRsyncConnection)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/rsync", s.registerRsyncRepository)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points", s.getBackupCatalog)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/test-results", s.getBackupCatalog)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/verifications", s.getBackupVerificationHistory)

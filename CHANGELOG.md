@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Backupguiden kan teste og registrere Rsync over SSH med serverfingeraftryk, valgfri båndbredde og adgangskode eller SSH-nøgle. Krypterede kopier læses tilbage og verificeres før publicering.
 - Backupguiden kan teste og registrere FTPS med eksplicit eller implicit TLS. BBHyper publicerer krypterede kopier efter verifikation og afprøver serverens beskyttelse mod overskrivning.
 - Værtskonsollen kan forhåndsvise en lokal opbevaringspolitik, beskytte individuelle gendannelsespunkter, gennemføre godkendt oprydning og frigøre blokke, som ingen aktive punkter refererer til.
 - Backupadministratorer kan se den samme forhåndsvisning fra webpanelet og sætte udløb, beskyttelse og blokoprydning i kø. En uafklaret opgave kan genoptages med sit eksisterende opgave-id.

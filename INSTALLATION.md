@@ -1135,6 +1135,14 @@ Vælg **Backup og gendannelse → Tilføj backupmål → FTPS** som superadminis
 
 Vælg **Test forbindelse**, angiv navn og privat age-gendannelsesidentitet, og vælg **Registrér backupmål**. BBHyper læser og verificerer det krypterede arkiv på serveren før publicering. Brug målet til planlagte kopier, verifikation eller hentning til lokal gendannelse. Gem gendannelsesnøglen separat fra serveren. [FTP med TLS](https://www.rfc-editor.org/rfc/rfc4217.html)
 
+### Registrér Rsync som backupmål
+
+Brug en dedikeret, tom mappe på en Linux-server med OpenSSH, Rsync og almindelige Linux-filværktøjer. Kontoen skal kunne starte Rsync over SSH og have læse-, skrive- og hardlinkadgang til mappen. Serverens filsystem skal understøtte hardlinks og synkron lagring.
+
+Vælg **Backup og gendannelse → Tilføj backupmål → Rsync / SSH** som superadministrator. Angiv vært, port, mappe, brugernavn og serverens SHA-256-fingeraftryk. Brug en SSH-adgangskode eller en privat SSH-nøgle. Angiv eventuelt en grænse for overførselshastigheden.
+
+Test forbindelsen, og gem derefter målets navn og private age-gendannelsesidentitet. Brug målet til kopiering, integritetskontrol og lokal gendannelse. Værten bruger lokal arbejdsplads til det krypterede arkiv under overførsel og verifikation. Gem gendannelsesnøglen separat fra serveren. [Rsync via SSH](https://download.samba.org/pub/rsync/rsync.1)
+
 ### Registrér NFS som backupmål
 
 Brug en dedikeret, skrivbar NFSv4.1- eller NFSv4.2-eksport med synkron lagring og mulighed for hardlinks. Giv værtens NFS-identitet læse- og skriveadgang til mappen. Med `root_squash` skal den tilknyttede serverbruger have adgang.

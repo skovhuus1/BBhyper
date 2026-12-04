@@ -3,7 +3,7 @@ import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "webdav" | "ftps";
+type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "webdav" | "ftps" | "rsync";
 type LocalBackupStorage = { id: string; name: string; capacityBytes: number; freeBytes: number };
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
@@ -33,6 +33,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           immutableDays: Number(value("immutableDays")) };
         break;
       case "sftp":
+      case "rsync":
         connection = { repositoryId: id, host: value("host"), port: Number(value("port")), user: raw("user"), remotePath: raw("remotePath"),
           hostFingerprint: value("hostFingerprint"), password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
         break;
@@ -89,6 +90,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
         }}>
           <option value="s3">S3 / MinIO</option>
           <option value="sftp">SFTP</option>
+          <option value="rsync">Rsync / SSH</option>
           <option value="nfs">NFS</option>
           <option value="smb">SMB / Samba</option>
           <option value="local">{t("Lokalt lager", "Local storage")}</option>
@@ -97,7 +99,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
         </select>
       </label>
       {kind === "s3" && <S3SetupFields t={t} />}
-      {kind === "sftp" && <SFTPSetupFields t={t} />}
+      {(kind === "sftp" || kind === "rsync") && <SSHBackupSetupFields key={kind} t={t} rsync={kind === "rsync"} />}
       {kind === "nfs" && <NFSSetupFields t={t} />}
       {kind === "smb" && <SMBSetupFields t={t} />}
       {kind === "local" && <LocalSetupFields path={path} t={t} />}
@@ -179,12 +181,13 @@ function S3SetupFields({ t }: { t: Translate }) {
   </>;
 }
 
-function SFTPSetupFields({ t }: { t: Translate }) {
+function SSHBackupSetupFields({ t, rsync }: { t: Translate; rsync: boolean }) {
   const [key, setKey] = useState(false);
   return <>
     <label>{t("Værtsnavn eller IP", "Hostname or IP")}<input name="host" required maxLength={253} /></label>
     <label>{t("Port", "Port")}<input name="port" type="number" min={1} max={65535} step={1} defaultValue={22} required /></label>
-    <label>{t("SFTP-brugernavn", "SFTP username")}<input name="user" required maxLength={255} autoComplete="off" /></label>
+    <label>{rsync ? t("SSH-brugernavn", "SSH username") : t("SFTP-brugernavn", "SFTP username")}
+      <input name="user" required maxLength={255} autoComplete="off" /></label>
     <label>{t("Mappe på serveren", "Remote directory")}<input name="remotePath" required maxLength={2048} placeholder="/backup/bbhyper" /></label>
     <label>{t("Serverens SSH-fingeraftryk", "Server SSH fingerprint")}
       <input name="hostFingerprint" required maxLength={64} placeholder="SHA256:…" /></label>
@@ -200,7 +203,7 @@ function SFTPSetupFields({ t }: { t: Translate }) {
     </label>
     {key ? <label>{t("Privat SSH-nøgle uden passphrase", "Private SSH key without a passphrase")}
       <textarea name="privateKey" rows={3} maxLength={65536} autoComplete="off" required /></label> :
-      <label>{t("SFTP-adgangskode", "SFTP password")}
+      <label>{rsync ? t("SSH-adgangskode", "SSH password") : t("SFTP-adgangskode", "SFTP password")}
         <input name="password" type="password" autoComplete="off" maxLength={4096} required /></label>}
   </>;
 }

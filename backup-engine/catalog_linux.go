@@ -245,6 +245,14 @@ entries:
 			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "ftps", Available: true, FormatVersion: Version})
 			continue
 		}
+		if id, ok := strings.CutSuffix(entry.Name(), rsyncProfileSuffix); ok && ValidID(id) {
+			profile, err := loadRsyncProfile(registry.root, id)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "rsync", Available: true, FormatVersion: Version})
+			continue
+		}
 		for _, kind := range mountedRepositoryKinds {
 			id, ok := strings.CutSuffix(entry.Name(), kind.suffix())
 			if !ok || !ValidID(id) {

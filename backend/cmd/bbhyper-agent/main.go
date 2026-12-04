@@ -118,6 +118,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			RegisterWebDAVRepository: provider.RegisterWebDAVRepository,
 			TestFTPSConnection:       provider.TestFTPSConnection,
 			RegisterFTPSRepository:   provider.RegisterFTPSRepository,
+			TestRsyncConnection:      provider.TestRsyncConnection,
+			RegisterRsyncRepository:  provider.RegisterRsyncRepository,
 			TestNFSConnection:        provider.TestNFSConnection,
 			RegisterNFSRepository:    provider.RegisterNFSRepository,
 			TestSMBConnection:        provider.TestSMBConnection,

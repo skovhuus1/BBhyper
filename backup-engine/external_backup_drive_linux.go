@@ -50,7 +50,7 @@ func usbBlockDevice(block string, depth int) bool {
 		return true
 	}
 	for path := device; path != string(filepath.Separator); path = filepath.Dir(path) {
-		if subsystem, err := filepath.Readlink(filepath.Join(path, "subsystem")); err == nil && filepath.Base(subsystem) == "usb" {
+		if subsystem, err := os.Readlink(filepath.Join(path, "subsystem")); err == nil && filepath.Base(subsystem) == "usb" {
 			return true
 		}
 	}

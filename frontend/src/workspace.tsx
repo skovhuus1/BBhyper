@@ -9,6 +9,8 @@ import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 import { powerActionName, powerActionsFor, VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
 import { VMGuestAgent } from "./vm-guest-agent";
+import { VMNetworkDetails } from "./vm-network-details";
+import { VMSettingsDetails } from "./vm-settings-details";
 import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
@@ -1021,16 +1023,8 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   if (selectView && mode === "configuration") {
     return <VMWorkspacePanel title={t("VM-indstillinger", "VM settings")}
       actions={(exportAction || deleteAction) && <>{exportAction}{deleteAction}</>}>
-      <dl className="vm-settings-facts">
-        <div><dt>{t("Navn", "Name")}</dt><dd>{resource.name}</dd></div>
-        <div><dt>vCPU</dt><dd>{resource.cpuCapacity ?? "—"}</dd></div>
-        <div><dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd></div>
-        <div><dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd></div>
-        <div><dt>Secure Boot</dt><dd>{resource.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd></div>
-        <div><dt>{t("Virtuel TPM", "Virtual TPM")}</dt><dd>{resource.guestFirmware?.tpm2 ? "2.0" : "—"}</dd></div>
-        {host?.capabilities.vmGuestAgent && <div><dt>{t("Gæsteagent", "Guest agent")}</dt>
-          <dd>{resource.guestAgentEnabled ? t("Tilsluttet", "Connected") : t("Frakoblet", "Disconnected")}</dd></div>}
-      </dl>
+      <VMSettingsDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
+        vm={resource} host={host} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)} network={networkLabel} t={t} />
       {editAction && <div className="vm-workspace-editor">{editAction}</div>}
     </VMWorkspacePanel>;
   }
@@ -1039,11 +1033,8 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       <button type="button" className="secondary" onClick={() => selectView("configuration")}>
         {t("Redigér VM-netværk", "Edit VM network")}
       </button>}>
-      <dl className="properties">
-        <dt>{t("Portgruppe", "Port group")}</dt><dd>{networkLabel}</dd>
-        {host?.capabilities.vmGuestAgent && <VMGuestAgent vm={resource} host={host} t={t} showAddresses />}
-        {resource.networkVlan != null && resource.networkVlan > 0 && <><dt>VLAN</dt><dd>{resource.networkVlan}</dd></>}
-      </dl>
+      <VMNetworkDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
+        vm={resource} host={host} network={networkLabel} t={t} />
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "storage") {

@@ -25,7 +25,7 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
 	}
-	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil {
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.BootOrder == nil {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
 	if input.StoragePolicy != nil {
@@ -34,6 +34,15 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	}
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
+			if prior == nil && input.BootOrder != nil {
+				var supported bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmBootOrder":true}'::jsonb FROM host_connections WHERE id=$1`, host).Scan(&supported); err != nil {
+					return err
+				}
+				if !supported {
+					return ErrPowerUnavailable
+				}
+			}
 			if prior == nil && input.GuestAgentEnabled != nil {
 				if err := requireVMGuestAgent(ctx, tx, host); err != nil {
 					return err

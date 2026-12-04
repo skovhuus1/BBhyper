@@ -51,6 +51,7 @@ type Definition struct {
 	DiskLimits           DiskLimits              `json:"diskLimits,omitzero"`
 	LastDiskLimitsID     string                  `json:"lastDiskLimitsId,omitempty"`
 	GuestFirmware        GuestFirmware           `json:"guestFirmware,omitzero"`
+	BootOrder            BootOrder               `json:"bootOrder,omitempty"`
 	GuestAgentEnabled    bool                    `json:"guestAgentEnabled,omitempty"`
 	DiskBus              string                  `json:"diskBus,omitempty"`
 	ImportedDisk         ImportedDisk            `json:"importedDisk,omitzero"`
@@ -119,6 +120,9 @@ func (d Definition) Validate() error {
 	}
 	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
 		return errors.New("invalid VM firmware configuration")
+	}
+	if !d.BootOrder.Valid() {
+		return errors.New("invalid VM boot order")
 	}
 	if d.DiskBus != "" && d.DiskBus != DiskBusVirtIO && d.DiskBus != DiskBusSATA {
 		return errors.New("invalid VM disk controller")

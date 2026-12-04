@@ -3,15 +3,18 @@ package compute
 import (
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"time"
+
+	"virtualization-platform/network-engine"
 )
 
 func ReadGuestAgent(ctx context.Context, vm Definition) (GuestAgentReport, error) {
 	return readGuestAgent(ctx, vm, SocketPath(vm.ID), true)
 }
 
-func readGuestAgent(ctx context.Context, vm Definition, monitor string, readAddresses bool) (GuestAgentReport, error) {
+func readGuestAgent(ctx context.Context, vm Definition, monitor string, collectDetails bool) (GuestAgentReport, error) {
 	report := GuestAgentReport{VMID: vm.ID, State: GuestAgentDisabled}
 	if !vm.GuestAgentEnabled {
 		return report, nil
@@ -33,34 +36,13 @@ func readGuestAgent(ctx context.Context, vm Definition, monitor string, readAddr
 			return err
 		}
 		report.State = GuestAgentResponsive
-		if !readAddresses {
-			return nil
-		}
-		var interfaces []struct {
-			Addresses []struct {
-				IP     string `json:"ip-address"`
-				Prefix int    `json:"prefix"`
-			} `json:"ip-addresses"`
-		}
-		if err := client.call("guest-network-get-interfaces", nil, &interfaces); err != nil {
-			return err
-		}
-		report.AddressesKnown = true
-		seen := make(map[netip.Prefix]bool)
-		for _, device := range interfaces {
-			for _, item := range device.Addresses {
-				address, err := netip.ParseAddr(item.IP)
-				prefix := netip.PrefixFrom(address, item.Prefix)
-				if err != nil || !guestAddressUsable(address) || !prefix.IsValid() || seen[prefix] {
-					continue
-				}
-				if len(report.Addresses) == guestAgentAddressLimit {
-					report.AddressesKnown, report.Addresses = false, nil
-					return nil
-				}
-				seen[prefix] = true
-				report.Addresses = append(report.Addresses, prefix.String())
+		if collectDetails {
+			var mac string
+			if vm.NetworkVLAN != 0 {
+				mac = network.MAC(vm.ID)
 			}
+			report.readAddresses(client, mac)
+			report.readGuestSystem(client)
 		}
 		return nil
 	})
@@ -71,4 +53,69 @@ func readGuestAgent(ctx context.Context, vm Definition, monitor string, readAddr
 		return GuestAgentReport{}, ctx.Err()
 	}
 	return report, nil
+}
+
+func (report *GuestAgentReport) readAddresses(client *guestAgent, adapterMAC string) {
+	var interfaces []struct {
+		HardwareAddress string `json:"hardware-address"`
+		Addresses       []struct {
+			IP     string `json:"ip-address"`
+			Prefix int    `json:"prefix"`
+		} `json:"ip-addresses"`
+	}
+	if client.call("guest-network-get-interfaces", nil, &interfaces) != nil {
+		return
+	}
+	var addresses, adapterAddresses []string
+	seen := make(map[netip.Prefix]bool)
+	adapterSeen := make(map[netip.Prefix]bool)
+	for _, device := range interfaces {
+		mac, err := net.ParseMAC(device.HardwareAddress)
+		matchesAdapter := err == nil && mac.String() == adapterMAC
+		for _, item := range device.Addresses {
+			address, err := netip.ParseAddr(item.IP)
+			prefix := netip.PrefixFrom(address, item.Prefix)
+			if err != nil || !guestAddressUsable(address) || !prefix.IsValid() {
+				continue
+			}
+			if !seen[prefix] {
+				if len(addresses) == guestAgentAddressLimit {
+					return
+				}
+				seen[prefix] = true
+				addresses = append(addresses, prefix.String())
+			}
+			if matchesAdapter && !adapterSeen[prefix] {
+				adapterSeen[prefix] = true
+				adapterAddresses = append(adapterAddresses, prefix.String())
+			}
+		}
+	}
+	report.AddressesKnown, report.Addresses = true, addresses
+	report.AdapterMAC, report.AdapterAddresses = adapterMAC, adapterAddresses
+}
+
+func (report *GuestAgentReport) readGuestSystem(client *guestAgent) {
+	var info struct {
+		Version string `json:"version"`
+	}
+	if client.call("guest-info", nil, &info) == nil && validGuestInfo(info.Version) {
+		report.AgentVersion = info.Version
+	}
+	var os struct {
+		PrettyName    string `json:"pretty-name"`
+		Name          string `json:"name"`
+		KernelRelease string `json:"kernel-release"`
+	}
+	if client.call("guest-get-osinfo", nil, &os) != nil {
+		return
+	}
+	if os.PrettyName != "" && validGuestInfo(os.PrettyName) {
+		report.OSName = os.PrettyName
+	} else if validGuestInfo(os.Name) {
+		report.OSName = os.Name
+	}
+	if validGuestInfo(os.KernelRelease) {
+		report.KernelRelease = os.KernelRelease
+	}
 }

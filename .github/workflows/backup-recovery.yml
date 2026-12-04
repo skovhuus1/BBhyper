@@ -72,7 +72,7 @@ jobs:
                 }
               bash /build-restore-check-guest.sh /tmp/restore-guest.iso
               BBHYPER_TEST_RESTORE_GUEST=/tmp/restore-guest.iso \
-                /backup-recovery.test -test.v -test.run "^TestNative(RestoreHealthCheck|GuestAgentChannel)$" -test.timeout 5m
+                /backup-recovery.test -test.v -test.run "^TestNative(RestoreHealthCheck|GuestAgentChannel|VMBootOrder)$" -test.timeout 5m
               /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
               BBHYPER_TEST_MANAGED_BACKUP=1 /backup-catalog.test -test.v -test.run "^TestNativeManagedBackup(Catalog|Copy)$"
               BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server \

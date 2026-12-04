@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	netengine "virtualization-platform/network-engine"
 )
 
 func TestNativeGuestAgentChannel(t *testing.T) {
@@ -57,7 +59,8 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 		if nic < 0 {
 			t.Fatalf("could not select the fixture NIC in %v", args)
 		}
-		args[nic+1] = "user,model=virtio-net-pci,restrict=on"
+		args[nic+1] = "user,model=virtio-net-pci,restrict=on,mac=" + netengine.MAC(vm.ID)
+		vm.NetworkVLAN = 1
 	}
 	guest, err := startQEMU(ctx, args)
 	if err != nil {
@@ -79,10 +82,15 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 			if !report.Valid(vm.ID) || !report.AddressesKnown {
 				t.Fatalf("QEMU Guest Agent did not provide a valid address observation: %+v", report)
 			}
-			if network && !slices.Contains(report.Addresses, "192.0.2.15/24") {
+			if report.AgentVersion == "" || report.OSName == "" || report.KernelRelease == "" {
+				t.Fatalf("QEMU Guest Agent did not describe the fixture OS: %+v", report)
+			}
+			if network && (report.AdapterMAC != netengine.MAC(vm.ID) ||
+				!slices.Contains(report.Addresses, "192.0.2.15/24") || !slices.Contains(report.AdapterAddresses, "192.0.2.15/24") ||
+				!slices.Contains(report.AdapterAddresses, "2001:db8::15/64")) {
 				t.Fatalf("QEMU Guest Agent did not provide the fixture address: %+v", report)
 			}
-			if !network && len(report.Addresses) != 0 {
+			if !network && (len(report.Addresses) != 0 || report.AdapterMAC != "" || len(report.AdapterAddresses) != 0) {
 				t.Fatalf("a guest without a network device reported usable addresses: %+v", report)
 			}
 			break

@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - Båndbackup har separate mediesæt, kassetter og krypterede kopier. Kataloget kan læses fra båndene igen, og gendannelsespunkter kan kopieres til et lokalt backupmål.
+- En værtsgenstart, der er blokeret af en planlagt opdatering, viser en genvej til den berørte vært under Opdateringer. Genstart og installation skal stadig bekræftes dér.
 
 ## 0.1.0-dev.120
 

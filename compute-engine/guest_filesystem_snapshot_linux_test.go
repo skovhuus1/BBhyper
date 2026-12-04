@@ -1,7 +1,11 @@
 package compute
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,18 +89,8 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 		}
 	}
 
-	request, abort := context.WithCancel(ctx)
-	defer abort()
-	err = withManagedGuestAgent(request, socket, func(agent *guestAgent) error {
-		var count int
-		if err := agent.call("guest-fsfreeze-freeze-list", map[string][]string{"mountpoints": {"/bbh-data"}}, &count); err != nil {
-			return err
-		}
-		if count != 1 {
-			t.Fatalf("froze %d filesystems, want exactly one ext4 mount", count)
-		}
-		requireFixtureFreezeStatus(t, agent, "frozen")
-		return withMonitor(request, monitor, func(m *qmp) error {
+	err = withFrozenGuestFilesystems(ctx, paths, monitor, NewID(), func(work context.Context) error {
+		return withMonitor(work, monitor, func(m *qmp) error {
 			return m.callWith("blockdev-snapshot-internal-sync", map[string]string{
 				"device": systemDiskNode,
 				"name":   "bbh-filesystem-proof",
@@ -104,22 +98,26 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 		})
 	})
 	if err != nil {
-		t.Fatalf("take snapshot while guest is frozen: %v", err)
+		t.Fatalf("capture and thaw a guest snapshot: %v", err)
 	}
-	abort()
 
-	// Thaw on a new agent connection after the request context has ended.
-	cleanup, finish := context.WithTimeout(context.WithoutCancel(request), 6*time.Second)
+	request, abort := context.WithCancel(ctx)
+	defer abort()
+	err = withFrozenGuestFilesystems(request, paths, monitor, NewID(), func(work context.Context) error {
+		abort()
+		return work.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("snapshot did not reach cancellation: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(paths, guestFilesystemRecord)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("filesystem intent remained after cancellation: %v", err)
+	}
+	killFixtureSnapshotWorker(t, ctx, paths, monitor)
+
+	cleanup, finish := context.WithTimeout(ctx, 6*time.Second)
 	defer finish()
 	err = withManagedGuestAgent(cleanup, socket, func(agent *guestAgent) error {
-		requireFixtureFreezeStatus(t, agent, "frozen")
-		var count int
-		if err := agent.call("guest-fsfreeze-thaw", nil, &count); err != nil {
-			return err
-		}
-		if count != 1 {
-			t.Fatalf("thawed %d filesystems, want exactly one ext4 mount", count)
-		}
 		requireFixtureFreezeStatus(t, agent, "thawed")
 		return verifyRestoreApplication(cleanup, agent, "/bin/write-test-filesystem", nil)
 	})
@@ -146,6 +144,126 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 		if err != nil || strings.TrimSpace(string(output)) != proof.want {
 			t.Fatalf("check filesystem %s: got %q, want %q (%v)", filepath.Base(proof.path), output, proof.want, err)
 		}
+	}
+}
+
+func killFixtureSnapshotWorker(t *testing.T, ctx context.Context, dir, monitor string) {
+	t.Helper()
+	operation := NewID()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGuestFilesystemWorkerProcess$")
+	cmd.Env = append(os.Environ(),
+		"BBHYPER_TEST_FILESYSTEM_WORKER_DIR="+dir,
+		"BBHYPER_TEST_FILESYSTEM_MONITOR="+monitor,
+		"BBHYPER_TEST_FILESYSTEM_OPERATION="+operation)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	frozen := make(chan bool, 1)
+	go func() {
+		reader := bufio.NewScanner(stdout)
+		for reader.Scan() {
+			if reader.Text() == "GUEST_FILESYSTEM_FROZEN" {
+				frozen <- true
+				return
+			}
+		}
+		frozen <- false
+	}()
+	defer func() {
+		_ = cmd.Process.Kill()
+		if cmd.ProcessState == nil {
+			_ = cmd.Wait()
+		}
+	}()
+	deadline := time.NewTimer(9 * time.Second)
+	defer deadline.Stop()
+	select {
+	case ready := <-frozen:
+		if !ready {
+			t.Fatal("snapshot worker exited before freezing")
+		}
+	case <-deadline.C:
+		t.Fatal("snapshot worker did not report freeze")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+
+	cleanup, finish := context.WithTimeout(ctx, 7*time.Second)
+	defer finish()
+	if err := recoverGuestFilesystems(cleanup, dir, monitor, NewID()); !errors.Is(err, errGuestFilesystemInUse) {
+		t.Fatalf("a different operation was allowed to recover the guest: %v", err)
+	}
+	if err := withManagedGuestAgent(cleanup, guestAgentSocket(monitor), func(agent *guestAgent) error {
+		requireFixtureFreezeStatus(t, agent, "frozen")
+		return nil
+	}); err != nil {
+		t.Fatalf("verify state before recovery: %v", err)
+	}
+	if err := recoverGuestFilesystems(cleanup, dir, monitor, operation); err != nil {
+		t.Fatalf("recover filesystems after killing the worker: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, guestFilesystemRecord)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recovery left the applied intent behind: %v", err)
+	}
+}
+
+func TestGuestFilesystemWorkerProcess(t *testing.T) {
+	dir := os.Getenv("BBHYPER_TEST_FILESYSTEM_WORKER_DIR")
+	if dir == "" {
+		t.Skip("requires the native snapshot recovery test")
+	}
+	err := withFrozenGuestFilesystems(t.Context(), dir, os.Getenv("BBHYPER_TEST_FILESYSTEM_MONITOR"),
+		os.Getenv("BBHYPER_TEST_FILESYSTEM_OPERATION"), func(ctx context.Context) error {
+			fmt.Fprintln(os.Stdout, "GUEST_FILESYSTEM_FROZEN")
+			<-ctx.Done()
+			return ctx.Err()
+		})
+	t.Fatalf("snapshot worker expected to be killed: %v", err)
+}
+
+func TestGuestFilesystemRecoveryRejectsReplacementSocket(t *testing.T) {
+	dir, err := os.MkdirTemp("", "bbh-fs-recovery-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, "agent.sock")
+	address := &net.UnixAddr{Name: socket, Net: "unix"}
+	first, err := net.ListenUnix("unix", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	identity, err := guestFilesystemSocketIdentity(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation := NewID()
+	if err := writePrivateJobRecord(dir, guestFilesystemRecord, guestFilesystemIntent{operation, identity}); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := net.ListenUnix("unix", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replacement.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := thawGuestFilesystemsLocked(ctx, dir, socket, operation); !errors.Is(err, errGuestFilesystemStale) {
+		t.Fatalf("recovery attempted to use a replacement socket: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, guestFilesystemRecord)); err != nil {
+		t.Fatalf("recovery discarded the original guest's intent: %v", err)
 	}
 }
 

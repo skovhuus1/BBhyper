@@ -345,7 +345,7 @@ Direkte adgang til understøttede virtuelle PCI-funktioner.
 IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
 - Implementering — In development
-- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Frysning og optøning er afprøvet i QEMU. Integration med produktets snapshot- og backupopgaver afventer.
+- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. En afbrudt optøning kan genoptages fra en journal i QEMU-prøven. Integration med produktets snapshot- og backupopgaver og automatisk genoptagelse afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, QEMU Guest Agent
 - Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
 - Rolle — Infrastructure Operator
@@ -353,7 +353,8 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 - Verifikationsbevis — TestNativeGuestAgentChannel afprøvede en virkelig Linux-gæst i QEMU på buildbærbaren med et isoleret netkort og uden netkort. BBHyper aflæste den statiske gæsteadresse, viste svarstatus uden netkort og fjernede den aktuelle observation, da VM’en blev sat på pause.
 - Verifikationsbevis — TestVMGuestAgentRequiresHostAndVMIdentity bekræftede, at den valgte værts identitet, VM-id og klientcertifikat kræves, før en observation kan læses.
 - Verifikationsbevis — TestNativeGuestAgentChannel bekræftede via QEMU, at begge gæster stoppede efter nedlukningsanmodningen. TestGuestAgentShutdownSkipsDisabledCommand bekræftede, at en deaktiveret kommando ikke sendes.
-- Verifikationsbevis — TestNativeGuestFilesystemSnapshot frøs et monteret ext4-filsystem i en QEMU-gæst på buildbærbaren og tog et aktivt QCOW2-snapshot. Efter annullering af anmodningen optøede en ny agentforbindelse gæsten. Snapshottet viste den tidligere tekst, og den aktive disk viste den efterfølgende skrivning.
+- Verifikationsbevis — TestNativeGuestFilesystemSnapshot frøs et monteret ext4-filsystem i en QEMU-gæst på buildbærbaren og tog et aktivt QCOW2-snapshot. Prøven optøede efter annullering og genoptog optøningen fra journalen efter et tvunget processtop. Snapshottet viste den tidligere tekst, og den aktive disk viste den efterfølgende skrivning.
+- Verifikationsbevis — En fremmed opgave kunne ikke optø et filsystem. TestGuestFilesystemRecoveryRejectsReplacementSocket bekræftede, at genoptagelse ikke overføres til en erstattet gæsteagentsocket.
 
 **Acceptkriterier**
 

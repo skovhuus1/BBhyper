@@ -126,7 +126,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
 				{Kind: "vm", ExternalID: vmID, Name: "Stopped backup source", Node: "backup-fixture", Status: "stopped", ConfigurationRevision: vmRevision},
-				{Kind: "vm", ExternalID: runningVMID, Name: "Running VM", Node: "backup-fixture", Status: snapshotSourceStatus, ConfigurationRevision: vmRevision, GuestAgentEnabled: true},
+				{Kind: "vm", ExternalID: runningVMID, Name: "Running VM", Node: "backup-fixture", Status: snapshotSourceStatus,
+					ConfigurationRevision: vmRevision, GuestAgentEnabled: true, GuestFirmware: compute.GuestFirmware{Mode: compute.FirmwareUEFI, TPM2: true}},
 			}}
 		if restored := restoredVM.Load(); restored != nil {
 			result.Resources = append(result.Resources, *restored)

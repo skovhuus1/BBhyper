@@ -64,7 +64,7 @@ var errFilesystemSnapshotRevision = errors.New("the VM definition changed before
 var errFilesystemRotationConflict = errors.New("the snapshot operation is already bound to another rotation")
 var errFilesystemRestoreSourceChanged = errors.New("the source VM changed before snapshot restoration")
 var errFilesystemRestoreGeneration = errors.New("the selected generation is unavailable on the source disk")
-var errFilesystemRestoreUnsupported = errors.New("direct snapshot restoration requires a local QCOW2 disk and a source VM without a virtual TPM")
+var errFilesystemRestoreUnsupported = errors.New("snapshot restoration requires a local QCOW2 disk and compatible guest firmware state")
 
 func filesystemSnapshotName(id string) string { return "bbh-" + id }
 

@@ -69,7 +69,7 @@ func restoreGuestFilesystemDisk(ctx context.Context, vmID, revision, operation, 
 			return nil
 		})
 	}
-	return restoreGuestFilesystemView(ctx, filepath.Join(guestFilesystemJobs, vmID), source, vm.SystemDiskBytes(), operation, target)
+	return restoreGuestFilesystemView(ctx, filepath.Join(guestFilesystemJobs, vmID), source, vm.SystemDiskBytes(), vmID, operation, target)
 }
 
 func offlineGuestFilesystemSource(ctx context.Context, vmID string) (Definition, ManagedVMState, error) {
@@ -98,21 +98,25 @@ func offlineGuestFilesystemSource(ctx context.Context, vmID string) (Definition,
 }
 
 func restoreGuestFilesystemView(ctx context.Context, directory string, disk openDiskImport, capacity uint64,
-	operation, target string,
+	vmID, operation, target string,
 ) (DiskConversion, error) {
 	if !ValidID(operation) || !trustedImportDir(directory) {
 		return DiskConversion{}, os.ErrPermission
 	}
-	name := filesystemSnapshotName(operation)
-	var confirmed string
-	if err := readPrivateJobRecord(directory, filesystemSnapshotReceipt(operation), &confirmed); err != nil {
+	confirmed, err := readFilesystemCaptureReceipt(directory, operation)
+	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return DiskConversion{}, errFilesystemRestoreGeneration
 		}
 		return DiskConversion{}, fmt.Errorf("read filesystem snapshot receipt: %w", err)
 	}
-	if confirmed != name {
-		return DiskConversion{}, errors.New("the filesystem snapshot does not match its receipt")
+	generationCapacity := capacity
+	if confirmed.ID != "" {
+		state, err := readGuestFilesystemState(directory, vmID, operation)
+		if err != nil || state.SnapshotID != confirmed.ID {
+			return DiskConversion{}, errors.Join(errFilesystemRestoreGeneration, err)
+		}
+		generationCapacity = state.Definition.SystemDiskBytes()
 	}
 	root, targetName, err := openDiskConversionTarget(target)
 	if err != nil {
@@ -135,8 +139,8 @@ func restoreGuestFilesystemView(ctx context.Context, directory string, disk open
 	}
 	found := false
 	for _, entry := range info.Snapshots {
-		var snapshot struct{ Name string }
-		if json.Unmarshal(entry, &snapshot) == nil && snapshot.Name == name {
+		var snapshot blockSnapshot
+		if json.Unmarshal(entry, &snapshot) == nil && snapshot.Name == confirmed.Name && (confirmed.ID == "" || snapshot.ID == confirmed.ID) {
 			found = true
 			break
 		}
@@ -154,7 +158,7 @@ func restoreGuestFilesystemView(ctx context.Context, directory string, disk open
 	command := server.command(ctx, []*os.File{disk.file}, guestFilesystemNBD,
 		"--read-only", "--persistent", "--format=qcow2",
 		"--socket="+diskToolSocketDirectory+"/"+guestFilesystemNBDSocket,
-		"--load-snapshot=snapshot.name="+name, importSource)
+		"--load-snapshot=snapshot.name="+confirmed.Name, importSource)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	if err := command.Start(); err != nil {
@@ -176,10 +180,10 @@ func restoreGuestFilesystemView(ctx context.Context, directory string, disk open
 	view.driver = "raw"
 	view.argument = "nbd+unix:///?socket=" + diskToolSocketDirectory + "/" + guestFilesystemNBDSocket
 	view.extent = view.argument
-	view.size = int64(info.VirtualSize)
+	view.size = int64(generationCapacity)
 	view.managedSnapshots = false
 	view.sandbox = diskToolSandbox{socketDirectory: socketDir}
-	return convertOpenDiskAt(ctx, view, capacity, root, targetName)
+	return convertOpenDiskAt(ctx, view, generationCapacity, root, targetName)
 }
 
 // The sandbox maps the caller's root UID. A stopped DynamicUser VM can leave

@@ -21,6 +21,7 @@ while read -r library; do
 done < <(ldd "$agent" | awk '$1 ~ /^\// {print $1} $3 ~ /^\// {print $3}')
 
 modules=(virtio_pci virtio_console virtio_net)
+grub_options=(--directory=/usr/lib/grub/i386-pc)
 if [[ ${BBHYPER_TEST_GUEST_FILESYSTEM:-0} == 1 ]]; then
     modules+=(virtio_blk ext4)
     cat > "$root/etc/mount-test-filesystem" <<'EOF'
@@ -40,6 +41,50 @@ printf 'after snapshot\n' > /bbh-data/proof
 /bin/busybox sync
 EOF
     chmod +x "$root/bin/write-test-filesystem"
+fi
+if [[ ${BBHYPER_TEST_GUEST_FILESYSTEM_FIRMWARE:-0} == 1 ]]; then
+    modules+=(efivarfs tpm_tis)
+    grub_options=()
+    tpm_tool=/usr/bin/tpm2
+    tpm_driver=$(ldconfig -p | awk '$1 == "libtss2-tcti-device.so.0" { path=$NF } END { print path }')
+    test -n "$tpm_driver"
+    install -Dm0755 "$tpm_tool" "$root$tpm_tool"
+    install -Dm0755 "$tpm_driver" "$root$tpm_driver"
+    while read -r library; do
+        install -Dm0755 "$library" "$root$library"
+    done < <(ldd "$tpm_tool" "$tpm_driver" | awk 'NF > 1 && $1 ~ /^\// {print $1} $3 ~ /^\// {print $3}')
+    cat > "$root/bin/test-snapshot-firmware" <<'EOF'
+#!/bin/sh
+set -eu
+export TPM2TOOLS_TCTI=device:/dev/tpmrm0
+variables=/sys/firmware/efi/efivars
+if ! /bin/busybox grep -q ' efivarfs ' /proc/mounts; then
+    /bin/busybox mount -t efivarfs efivarfs "$variables"
+fi
+guid=d056ba20-bc54-470f-9066-0180c10ffab2
+before="$variables/BBHyperSnapshotBefore-$guid"
+after="$variables/BBHyperSnapshotAfter-$guid"
+index=0x1500010
+case "$1" in
+    initialize)
+        printf '\007\000\000\000original' > "$before"
+        /usr/bin/tpm2 nvdefine "$index" -C o -s 8 -a 'ownerread|ownerwrite'
+        printf 'original' | /usr/bin/tpm2 nvwrite "$index" -C o -i -
+        ;;
+    change)
+        printf '\007\000\000\000modified' > "$after"
+        printf 'modified' | /usr/bin/tpm2 nvwrite "$index" -C o -i -
+        ;;
+    verify)
+        test "$(/bin/busybox tail -c +5 "$before")" = original
+        test ! -e "$after"
+        /usr/bin/tpm2 nvread "$index" -C o -s 8 -o /run/snapshot-nv
+        test "$(/bin/busybox cat /run/snapshot-nv)" = original
+        ;;
+    *) exit 2 ;;
+esac
+EOF
+    chmod +x "$root/bin/test-snapshot-firmware"
 fi
 
 {
@@ -110,4 +155,4 @@ menuentry "BBHyper restore check fixture" {
     initrd /boot/guest.img
 }
 EOF
-grub-mkrescue --directory=/usr/lib/grub/i386-pc --output="$output" "$work/media"
+grub-mkrescue "${grub_options[@]}" --output="$output" "$work/media"

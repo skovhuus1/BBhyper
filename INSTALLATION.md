@@ -475,7 +475,9 @@ sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-restore-vm \
   "$vm_id" "$revision" "$operation_id" "$destination_id" 'Gendannet VM'
 ```
 
-BBHyper bruger kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser og gæsteagentindstilling fra den angivne revision. Den gendannede VM ligger på sin egen disk, er stoppet og har frakoblet netværk. En UEFI-VM får nye firmwarevariabler fra værtens skabelon. Direkte VM-gendannelse kræver en kilde uden virtuel TPM. Brug samme UUID og øvrige argumenter ved genforsøg.
+Nye snapshotgenerationer gemmer kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser, gæsteagentindstilling, EFI-variabler og vedvarende TPM-tilstand, hvor det er relevant. Gendannelse bruger generationens data. Den angivne revision identificerer den nuværende kilde-VM for at opdage ændringer under gendannelse. Den gendannede VM ligger på sin egen disk, er stoppet og har frakoblet netværk. Brug samme UUID og øvrige argumenter ved genforsøg.
+
+Ældre generationer bruger kildens nuværende VM-konfiguration. For en UEFI-kilde uden virtuel TPM opretter BBHyper firmwarevariabler fra værtens skabelon. En ældre generation fra en kilde med virtuel TPM kan gendannes som disk via `guest-filesystem-restore`. Tag en ny generation for at få VM-konfiguration og TPM med i en direkte VM-gendannelse.
 
 En registreret managementserver kan kalde værtsagentens interne `PUT /v1/filesystem-snapshot-restores/{vmId}` via mTLS. Anmodningen skal indeholde `sourceVmId`, `sourceRevision`, `generationId`, `vmId` og `name`. Værdien af `vmId` skal være den samme i URL og anmodning. Agenten kører opgaven i systemd og kan sende resultatet efter en ny forbindelse. Gentag anmodningen med samme destination og parametre for at hente den kvitterede tilstand. På opdaterede installationer klargør den signerede compute-binær systemd-enheden ved agentopstart. En aktiv snapshotgendannelse blokerer værtsgenstart gennem BBHyper.
 

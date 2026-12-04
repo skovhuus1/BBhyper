@@ -33,6 +33,8 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 	identity := fmt.Sprintf("%x", sha256.Sum256(encoded))
 	var vm Definition
 	var existing Definition
+	var captured guestFilesystemState
+	directory := filepath.Join(guestFilesystemJobs, request.SourceVMID)
 	err = WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
 		var err error
 		existing, err = existingDiskImport(DefinitionsDir, state, request.VMID, identity)
@@ -56,20 +58,37 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		if source.Revision() != request.SourceRevision {
 			return errFilesystemRestoreSourceChanged
 		}
-		if source.ZFSVolume.Valid() || source.GuestFirmware.TPM2 {
+		if source.ZFSVolume.Valid() {
+			return errFilesystemRestoreUnsupported
+		}
+		receipt, err := readFilesystemCaptureReceipt(directory, request.GenerationID)
+		if err != nil {
+			return errors.Join(errFilesystemRestoreGeneration, err)
+		}
+		captured = guestFilesystemState{Definition: source}
+		if receipt.ID != "" {
+			captured, err = readGuestFilesystemState(directory, source.ID, request.GenerationID)
+			if err != nil || captured.SnapshotID != receipt.ID {
+				return errors.Join(errFilesystemRestoreGeneration, err)
+			}
+		} else if source.GuestFirmware.TPM2 {
+			return errFilesystemRestoreUnsupported
+		}
+		original := captured.Definition
+		if !AvailableGuestFirmware().Supports(original.GuestFirmware) {
 			return errFilesystemRestoreUnsupported
 		}
 		vm = Definition{Version: Version, ID: request.VMID, Name: request.Name,
-			VCPUs: source.VCPUs, MemoryMiB: source.MemoryMiB, DiskGiB: 1,
-			DiskBus: source.DiskBus, DiskLimits: source.DiskLimits,
-			GuestFirmware: source.GuestFirmware, GuestAgentEnabled: source.GuestAgentEnabled}
+			VCPUs: original.VCPUs, MemoryMiB: original.MemoryMiB, DiskGiB: 1,
+			DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
+			GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled}
 		return vm.Validate()
 	})
 	if err != nil || existing.ID != "" {
 		return existing, err
 	}
 	return provisionVMWithDisk(ctx, vm, identity, DefinitionsDir, state, network.GroupsDir, func(stage string) (DiskConversion, error) {
-		if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
+		if err := restoreGuestFilesystemFirmware(ctx, directory, stage, captured); err != nil {
 			return DiskConversion{}, err
 		}
 		return restoreGuestFilesystemDisk(ctx, request.SourceVMID, request.SourceRevision,

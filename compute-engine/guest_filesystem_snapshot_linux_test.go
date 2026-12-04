@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -38,7 +39,7 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 			t.Fatalf("%s: %v: %s", name, err, output)
 		}
 	}
-	run(imageTool, "create", "-f", "raw", raw, "64M")
+	run(imageTool, "create", "-f", "raw", raw, "1G")
 	run("mkfs.ext4", "-F", "-q", raw)
 	run(imageTool, "convert", "-f", "raw", "-O", "qcow2", raw, disk)
 	vm := Definition{Version: Version, ID: NewID(), Name: "Filesystem snapshot fixture",
@@ -92,17 +93,32 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 	}
 
 	operation := NewID()
-	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm.ID, operation, ""); err != nil {
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm, operation, ""); err != nil {
 		t.Fatalf("capture and thaw a guest snapshot: %v", err)
 	}
-	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm.ID, operation, ""); err != nil {
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm, operation, ""); err != nil {
 		t.Fatalf("retry the confirmed snapshot: %v", err)
 	}
-	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, NewID(), NewID(), ""); !errors.Is(err, errFilesystemSnapshotUnavailable) {
+	receipt, err := readFilesystemCaptureReceipt(paths, operation)
+	if err != nil || receipt.ID == "" {
+		t.Fatalf("verify the QEMU snapshot identity: %+v, %v", receipt, err)
+	}
+	if err := os.Remove(filepath.Join(paths, filesystemSnapshotReceipt(operation))); err != nil {
+		t.Fatal(err)
+	}
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm, operation, ""); err != nil {
+		t.Fatalf("recreate a lost receipt from the committed capture: %v", err)
+	}
+	if recovered, err := readFilesystemCaptureReceipt(paths, operation); err != nil || recovered != receipt {
+		t.Fatalf("snapshot identity changed on retry: %+v, %v", recovered, err)
+	}
+	wrongVM := vm
+	wrongVM.ID = NewID()
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, wrongVM, NewID(), ""); !errors.Is(err, errFilesystemSnapshotUnavailable) {
 		t.Fatalf("snapshot did not require the expected VM identity: %v", err)
 	}
 	if os.Getenv("BBHYPER_TEST_FILESYSTEM_ROTATION") == "1" {
-		verifyFixtureSnapshotRotation(t, ctx, vm.ID, paths, monitor, disk, operation)
+		verifyFixtureSnapshotRotation(t, ctx, vm, paths, monitor, disk, operation)
 	}
 
 	request, abort := context.WithCancel(ctx)
@@ -154,19 +170,19 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 	}
 }
 
-func verifyFixtureSnapshotRotation(t *testing.T, ctx context.Context, vm, directory, monitor, disk, manual string) {
+func verifyFixtureSnapshotRotation(t *testing.T, ctx context.Context, vm Definition, directory, monitor, disk, manual string) {
 	t.Helper()
 	plan := NewID()
-	first := filesystemSnapshotJob{vm: vm, plan: plan, operation: NewID(), keep: 2}
-	second := filesystemSnapshotJob{vm: vm, plan: plan, operation: NewID(), keep: 2}
-	other := filesystemSnapshotJob{vm: vm, plan: NewID(), operation: NewID(), keep: 1}
-	third := filesystemSnapshotJob{vm: vm, plan: plan, operation: NewID(), keep: 2}
+	first := filesystemSnapshotJob{vm: vm.ID, plan: plan, operation: NewID(), keep: 2}
+	second := filesystemSnapshotJob{vm: vm.ID, plan: plan, operation: NewID(), keep: 2}
+	other := filesystemSnapshotJob{vm: vm.ID, plan: NewID(), operation: NewID(), keep: 1}
+	third := filesystemSnapshotJob{vm: vm.ID, plan: plan, operation: NewID(), keep: 2}
 	run := func(job filesystemSnapshotJob) error {
 		rotation, err := reserveFilesystemRotation(directory, job)
 		if err != nil || rotation.Complete {
 			return err
 		}
-		return rotateGuestFilesystemSnapshots(ctx, directory, monitor, disk, "", job, rotation)
+		return rotateGuestFilesystemSnapshots(ctx, directory, monitor, disk, "", vm, job, rotation)
 	}
 	for _, job := range []filesystemSnapshotJob{first, second, other} {
 		if err := run(job); err != nil {
@@ -187,6 +203,14 @@ func verifyFixtureSnapshotRotation(t *testing.T, ctx context.Context, vm, direct
 	if err := run(third); err != nil {
 		t.Fatalf("resume retention from a confirmed generation: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(directory, snapshotStatePrefix+first.operation)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired snapshot retained host state: %v", err)
+	}
+	for _, generation := range []string{second.operation, third.operation, other.operation, manual} {
+		if _, err := readGuestFilesystemState(directory, vm.ID, generation); err != nil {
+			t.Fatalf("retention removed generation %s state: %v", generation, err)
+		}
+	}
 	if err := run(first); err != nil {
 		t.Fatalf("retry an already completed generation: %v", err)
 	}
@@ -198,7 +222,7 @@ func verifyFixtureSnapshotRotation(t *testing.T, ctx context.Context, vm, direct
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = withGuestFilesystemDisk(ctx, monitor, disk, vm, identity, func(_ *qmp, medium blockMedium) error {
+	err = withGuestFilesystemDisk(ctx, monitor, disk, vm.ID, identity, func(_ *qmp, medium blockMedium) error {
 		got := make([]string, 0, len(medium.Image.Snapshots))
 		for _, snapshot := range medium.Image.Snapshots {
 			got = append(got, snapshot.Name)
@@ -227,9 +251,12 @@ func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Defi
 	if _, err := inspectImportDisk(ctx, []*os.File{file}, "qcow2", importSource, importSource); err == nil {
 		t.Fatal("external import accepted internal snapshots")
 	}
+	before, err := inspectConversionDisk(ctx, []*os.File{file}, "qcow2", importSource, importSource, true)
+	if err != nil || len(before.Snapshots) == 0 {
+		t.Fatalf("read the original snapshot catalog: %v", err)
+	}
 	source := diskConverterInput(file, info)
 	source.managedSnapshots = true
-	vm.ImportedDisk.VirtualBytes = 64 << 20
 	converted, err := convertOpenDisk(ctx, source, vm.SystemDiskBytes(), filepath.Join(directory, "backup.qcow2"))
 	if err != nil || converted.VirtualBytes != vm.SystemDiskBytes() {
 		t.Fatalf("managed backup conversion: %+v, %v", converted, err)
@@ -253,7 +280,7 @@ func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Defi
 		t.Fatal(err)
 	}
 	target := filepath.Join(directory, "restored.qcow2")
-	restored, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), operation, target)
+	restored, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), vm.ID, operation, target)
 	if err != nil || restored.VirtualBytes != vm.SystemDiskBytes() {
 		t.Fatalf("restore the selected snapshot: %+v, %v", restored, err)
 	}
@@ -265,11 +292,11 @@ func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Defi
 	if err != nil || strings.TrimSpace(string(output)) != "before snapshot" {
 		t.Fatalf("restore selected the wrong generation: %q, %v", output, err)
 	}
-	if _, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), operation, target); !errors.Is(err, os.ErrExist) {
+	if _, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), vm.ID, operation, target); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("restore did not protect the existing destination: %v", err)
 	}
 	unknown := filepath.Join(directory, "unknown.qcow2")
-	if _, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), NewID(), unknown); !errors.Is(err, os.ErrNotExist) {
+	if _, err := restoreGuestFilesystemView(ctx, directory, source, vm.SystemDiskBytes(), vm.ID, NewID(), unknown); !errors.Is(err, errFilesystemRestoreGeneration) {
 		t.Fatalf("restore did not require a recorded snapshot: %v", err)
 	}
 	if _, err := os.Lstat(unknown); !errors.Is(err, os.ErrNotExist) {
@@ -286,8 +313,8 @@ func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Defi
 		t.Fatal(err)
 	}
 	image, err := inspectConversionDisk(ctx, []*os.File{file}, "qcow2", importSource, importSource, true)
-	if err != nil || len(image.Snapshots) != 1 {
-		t.Fatalf("the managed source lost its snapshot after conversion: %v", err)
+	if err != nil || !reflect.DeepEqual(image.Snapshots, before.Snapshots) {
+		t.Fatalf("the managed source's snapshots changed after conversion: %v", err)
 	}
 }
 

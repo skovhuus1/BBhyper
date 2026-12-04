@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"virtualization-platform/host-os"
 )
 
@@ -159,9 +161,9 @@ func runGuestFilesystemSnapshot(ctx context.Context, job filesystemSnapshotJob) 
 		}
 		disk := SystemDiskPath(vm)
 		if job.plan != "" {
-			return rotateGuestFilesystemSnapshots(ctx, dir, monitor, disk, invocation, job, rotation)
+			return rotateGuestFilesystemSnapshots(ctx, dir, monitor, disk, invocation, d, job, rotation)
 		}
-		return captureGuestFilesystemSnapshot(ctx, dir, monitor, disk, vm, job.operation, invocation)
+		return captureGuestFilesystemSnapshot(ctx, dir, monitor, disk, d, job.operation, invocation)
 	})
 }
 
@@ -199,62 +201,212 @@ func recoverGuestFilesystemSnapshot(ctx context.Context, vm, operation string) e
 		// A later snapshot already owns the guest. Its unit handles its thaw.
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	pending := filepath.Join(dir, snapshotStagePrefix+operation)
+	if _, err := os.Lstat(pending); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return WithDefinitionLock(cleanup, DefinitionsDir, true, func() error {
+		if _, err := os.Lstat(pending); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		monitor, disk := SocketPath(vm), SystemDiskPath(vm)
+		identity, err := guestFilesystemSocketIdentity(monitor)
+		if err != nil {
+			return err
+		}
+		snapshot, err := namedGuestFilesystemSnapshot(cleanup, monitor, disk, vm, filesystemSnapshotName(operation), identity, false)
+		if err != nil {
+			return err
+		}
+		return discardUnconfirmedFilesystemSnapshot(cleanup, dir, pending, monitor, disk, vm, identity, snapshot)
+	})
 }
 
-func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket, disk, vm, operation, invocation string) error {
+func readFilesystemCaptureReceipt(dir, generation string) (blockSnapshot, error) {
+	var raw json.RawMessage
+	receipt := filesystemSnapshotReceipt(generation)
+	if err := readPrivateJobRecord(dir, receipt, &raw); err != nil {
+		return blockSnapshot{}, err
+	}
+	var snapshot blockSnapshot
+	if err := json.Unmarshal(raw, &snapshot.Name); err != nil {
+		if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot.ID == "" || len(snapshot.ID) > 128 {
+			return blockSnapshot{}, errors.New("invalid filesystem snapshot receipt")
+		}
+	}
+	if snapshot.Name != filesystemSnapshotName(generation) {
+		return blockSnapshot{}, errors.New("the filesystem snapshot does not match its receipt")
+	}
+	return snapshot, nil
+}
+
+func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket, disk string, vm Definition, operation, invocation string) error {
 	name := filesystemSnapshotName(operation)
 	identity, err := guestFilesystemSocketIdentity(socket)
 	if err != nil {
 		return err
 	}
 	receipt := filesystemSnapshotReceipt(operation)
-	var saved string
-	found, err := namedGuestFilesystemSnapshot(ctx, socket, disk, vm, name, identity, false)
+	pending := filepath.Join(dir, snapshotStagePrefix+operation)
+	found, err := namedGuestFilesystemSnapshot(ctx, socket, disk, vm.ID, name, identity, false)
 	if err != nil {
 		return err
 	}
-	if err := readPrivateJobRecord(dir, receipt, &saved); err == nil {
-		if saved != name || !found {
+	if saved, err := readFilesystemCaptureReceipt(dir, operation); err == nil {
+		if found.ID == "" || (saved.ID != "" && saved.ID != found.ID) {
 			return errors.New("the confirmed guest filesystem snapshot could not be found")
+		}
+		if saved.ID != "" {
+			if err := verifyFilesystemCaptureState(dir, vm.ID, operation, saved.ID); err != nil {
+				return err
+			}
 		}
 		return SyncDefinitions(dir)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if found {
-		return errors.New("the guest filesystem snapshot exists without a confirmed capture")
+	state, err := readGuestFilesystemState(dir, vm.ID, operation)
+	if err == nil {
+		if found.ID == "" || found.ID != state.SnapshotID {
+			return errors.New("the guest filesystem snapshot was replaced before confirmation")
+		}
+		return writePrivateJobRecord(dir, receipt, found)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := os.Lstat(pending); err == nil {
+		if err := discardUnconfirmedFilesystemSnapshot(ctx, dir, pending, socket, disk, vm.ID, identity, found); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	} else if found.ID != "" {
+		return errors.New("the guest filesystem snapshot exists without a capture record")
+	}
+	if err := os.Mkdir(pending, 0700); err != nil {
+		return err
+	}
+	if err := SyncDefinitions(dir); err != nil {
+		return err
 	}
 	err = withFrozenGuestFilesystems(ctx, dir, socket, operation, invocation, func(work context.Context) error {
-		_, err := namedGuestFilesystemSnapshot(work, socket, disk, vm, name, identity, true)
-		return err
+		snapshot, files, err := stageGuestFilesystemFirmware(work, vm, filepath.Dir(disk), pending, func() (blockSnapshot, error) {
+			return namedGuestFilesystemSnapshot(work, socket, disk, vm.ID, name, identity, true)
+		})
+		if err != nil {
+			return err
+		}
+		found = snapshot
+		state := guestFilesystemState{Definition: vm, Generation: operation, SnapshotID: found.ID, Files: files}
+		if !state.valid(vm.ID, operation) {
+			return errors.New("invalid filesystem snapshot state")
+		}
+		return writePrivateJobRecord(pending, snapshotStateFile, state)
 	})
+	if err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+		defer cancel()
+		snapshot, lookupErr := namedGuestFilesystemSnapshot(cleanup, socket, disk, vm.ID, name, identity, false)
+		if lookupErr == nil {
+			lookupErr = discardUnconfirmedFilesystemSnapshot(cleanup, dir, pending, socket, disk, vm.ID, identity, snapshot)
+		}
+		return errors.Join(err, lookupErr)
+	}
+	path := filepath.Join(dir, snapshotStatePrefix+operation)
+	if err := unix.Renameat2(unix.AT_FDCWD, pending, unix.AT_FDCWD, path, unix.RENAME_NOREPLACE); err != nil {
+		return err
+	}
+	if err := SyncDefinitions(dir); err != nil {
+		return err
+	}
+	return writePrivateJobRecord(dir, receipt, found)
+}
+
+func verifyFilesystemCaptureState(dir, vm, operation, diskID string) error {
+	state, err := readGuestFilesystemState(dir, vm, operation)
 	if err != nil {
 		return err
 	}
-	return writePrivateJobRecord(dir, receipt, name)
+	if state.SnapshotID != diskID {
+		return errors.New("snapshot state refers to a different disk snapshot")
+	}
+	return nil
+}
+
+func discardUnconfirmedFilesystemSnapshot(ctx context.Context, dir, pending, socket, disk, vm string,
+	identity guestFilesystemSocket, snapshot blockSnapshot,
+) error {
+	if !trustedImportDir(pending) {
+		return os.ErrPermission
+	}
+	if snapshot.ID != "" {
+		if err := withGuestFilesystemDisk(ctx, socket, disk, vm, identity, func(m *qmp, _ blockMedium) error {
+			return deleteGuestFilesystemSnapshot(m, snapshot)
+		}); err != nil {
+			return err
+		}
+	}
+	if err := os.RemoveAll(pending); err != nil {
+		return err
+	}
+	return SyncDefinitions(dir)
 }
 
 func namedGuestFilesystemSnapshot(ctx context.Context, socket, disk, vm, name string,
 	identity guestFilesystemSocket, create bool,
-) (bool, error) {
-	var found bool
+) (blockSnapshot, error) {
+	var found blockSnapshot
 	err := withGuestFilesystemDisk(ctx, socket, disk, vm, identity, func(m *qmp, medium blockMedium) error {
-		for _, snapshot := range medium.Image.Snapshots {
-			if snapshot.Name == name {
-				found = true
-				break
-			}
-		}
+		found = findGuestFilesystemSnapshot(medium, name)
 		if !create {
 			return nil
 		}
-		if found {
+		if found.ID != "" {
 			return errors.New("the guest filesystem snapshot name is already in use")
 		}
-		return m.callWith("blockdev-snapshot-internal-sync", map[string]string{"device": systemDiskNode, "name": name}, nil)
+		if err := m.callWith("blockdev-snapshot-internal-sync", map[string]string{"device": systemDiskNode, "name": name}, nil); err != nil {
+			return err
+		}
+		medium, err := qmpSystemDisk(m)
+		if err != nil {
+			return err
+		}
+		found = findGuestFilesystemSnapshot(medium, name)
+		if found.ID == "" {
+			return errors.New("QEMU did not confirm the created filesystem snapshot")
+		}
+		return nil
 	})
 	return found, err
+}
+
+func findGuestFilesystemSnapshot(medium blockMedium, name string) blockSnapshot {
+	for _, snapshot := range medium.Image.Snapshots {
+		if snapshot.Name == name {
+			return snapshot
+		}
+	}
+	return blockSnapshot{}
+}
+
+func deleteGuestFilesystemSnapshot(m *qmp, snapshot blockSnapshot) error {
+	args := map[string]string{"device": systemDiskNode, "id": snapshot.ID, "name": snapshot.Name}
+	var deleted blockSnapshot
+	if err := m.callWith("blockdev-snapshot-delete-internal-sync", args, &deleted); err != nil {
+		return fmt.Errorf("expire snapshot %s: %w", snapshot.Name, err)
+	}
+	if deleted != snapshot {
+		return fmt.Errorf("QEMU returned a different snapshot while expiring %s", snapshot.Name)
+	}
+	return nil
 }
 
 func withGuestFilesystemDisk(ctx context.Context, socket, disk, vm string, identity guestFilesystemSocket,

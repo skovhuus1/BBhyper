@@ -35,6 +35,9 @@ fi
 if [ -f /bbh-ci-filesystem-guest.iso ]; then
     install -m 0644 /bbh-ci-filesystem-guest.iso /target/usr/lib/bbhyper/bbh-ci-filesystem-guest.iso
 fi
+if [ -f /bbh-ci-filesystem-firmware ]; then
+    install -m 0644 /bbh-ci-filesystem-firmware /target/usr/lib/bbhyper/bbh-ci-filesystem-firmware
+fi
 if [ -f /bbh-ci-filesystem-compute ]; then
     install -m 0755 /bbh-ci-filesystem-compute /target/usr/lib/bbhyper/bbhyper-compute
 fi

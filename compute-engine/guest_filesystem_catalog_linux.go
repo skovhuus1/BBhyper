@@ -34,7 +34,7 @@ func ReadFilesystemSnapshotCatalog(ctx context.Context, query FilesystemSnapshot
 			return err
 		}
 		catalog.SourceRevision = vm.Revision()
-		catalog.RestoreCapable = VMFilesystemSnapshotRestoreReady() && !vm.GuestFirmware.TPM2
+		catalog.RestoreCapable = VMFilesystemSnapshotRestoreReady()
 		catalog.SourceState, err = PowerState(ctx, vm.ID)
 		if err != nil {
 			return err
@@ -72,10 +72,27 @@ func ReadFilesystemSnapshotCatalog(ctx context.Context, query FilesystemSnapshot
 		if err != nil {
 			return err
 		}
+		firmware := AvailableGuestFirmware()
+		var unavailable bool
 		for _, snapshot := range retained {
-			if snapshot.Complete {
-				catalog.Generations = append(catalog.Generations, strings.TrimPrefix(snapshot.Name, "bbh-"))
+			if !snapshot.Complete {
+				continue
 			}
+			generation := strings.TrimPrefix(snapshot.Name, "bbh-")
+			if snapshot.StatePresent {
+				state, err := readGuestFilesystemState(dir, vm.ID, generation)
+				if err != nil || state.SnapshotID != snapshot.ID || !firmware.Supports(state.Definition.GuestFirmware) {
+					unavailable = true
+					continue
+				}
+			} else if vm.GuestFirmware.TPM2 || !firmware.Supports(vm.GuestFirmware) {
+				unavailable = true
+				continue
+			}
+			catalog.Generations = append(catalog.Generations, generation)
+		}
+		if unavailable && len(catalog.Generations) == 0 {
+			catalog.RestoreCapable = false
 		}
 		return nil
 	})

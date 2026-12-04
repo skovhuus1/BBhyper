@@ -10,6 +10,8 @@ TimeoutStartSec=12h
 ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-verify-offsite-job %i
 ProtectSystem=strict
 ReadWritePaths=/etc/bbhyper/vms/.backup-verifications
+RuntimeDirectory=bbhyper/backup-verify-%i
+RuntimeDirectoryMode=0700
+Environment=BBHYPER_OFFSITE_INDEX_DIR=/run/bbhyper/backup-verify-%i
 NoNewPrivileges=yes
-PrivateTmp=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

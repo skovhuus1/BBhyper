@@ -6,7 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"os/exec"
+	"time"
 
 	"virtualization-platform/compute-engine"
 )
@@ -28,16 +28,10 @@ func (l Linux) VMBackupTracking(ctx context.Context, vm string, _ struct{}) (com
 	}
 	// Like disk import preview, the read-only service needs its own mount
 	// namespace so Bubblewrap can mount an isolated procfs for qemu-img.
-	command := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-		"-p", "Type=oneshot", "-p", "TimeoutStartSec=5s", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
-		"-p", "NoNewPrivileges=yes", "-p", "PrivateNetwork=yes", "-p", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
-		"--", "/usr/lib/bbhyper/bbhyper-compute", "backup-tracking", vm)
-	data, err := command.Output()
+	data, diagnostics, err := runLocalSystemService(ctx, defaultNodeUpdateTransactions, nil, 5*time.Second, true,
+		"/usr/lib/bbhyper/bbhyper-compute", "backup-tracking", vm)
 	if err != nil {
-		var failure *exec.ExitError
-		if errors.As(err, &failure) {
-			slog.Warn("could not read VM backup tracking", "vm", vm, "error", err, "worker", string(failure.Stderr))
-		}
+		slog.Warn("could not read VM backup tracking", "vm", vm, "error", err, "worker", diagnostics)
 		return compute.BackupTrackingReport{}, err
 	}
 	var report compute.BackupTrackingReport

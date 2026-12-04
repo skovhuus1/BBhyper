@@ -43,7 +43,7 @@ Den lokale backupmotor bruger repositoryformat version 1. Rodmappen har en `bbhy
 
 Repositoryet kan også indeholde gendannelsespunkter med manifestformat version 2. Disse punkter gemmer systemdiskens blokke i et fælles komprimeret lager, hvor SHA-256 identificerer hver blok. For en stoppet VM med en understøttet lokal QCOW2-disk kan backupjobbet genbruge uændrede blokke fra det seneste punkt. Backupjobbet validerer QEMUs persistente ændringskort, repository-id, diskidentitet og hele kortets blokintervaller. Ved en fuld læsning opretter det samme type gendannelsespunkt. Hvert punkt har sin egen komplette blokliste og kan gendannes uden at åbne det tidligere punkt.
 
-Management henter VM’ens ændringsstatus fra den registrerede værtsagent. Agenten starter en kortvarig, skrivebeskyttet systemd-tjeneste til aflæsningen. Tjenesten giver Bubblewrap mulighed for at montere et isoleret procfs til QEMU-værktøjet, samtidig med at agentens eksisterende systemd-beskyttelse gælder for agenten selv.
+Management henter VM’ens ændringsstatus fra den registrerede værtsagent. Agenten starter en kortvarig systemd-tjeneste gennem systemds private forbindelse, som også findes på en offline vært uden systemets D-Bus. Tjenesten har et skrivebeskyttet filsystem bortset fra sin egen svarmappe. Det giver Bubblewrap mulighed for at montere et isoleret procfs til QEMU-værktøjet, samtidig med at agentens eksisterende systemd-beskyttelse gælder for agenten selv.
 
 Diskgendannelse bruger den samme verificering og QEMU-sammenligning som VM-gendannelse. Den skriver på destinationsfilsystemet til en navnløs fil, genverificerer den åbne kildedisk og publicerer derefter den selvstændige QCOW2-fil uden overskrivning.
 

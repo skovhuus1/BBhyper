@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func runSystemBootCommand(ctx context.Context, command string, input any) ([]byte, string, error) {
@@ -20,6 +21,10 @@ func runSystemBootCommand(ctx context.Context, command string, input any) ([]byt
 }
 
 func runSystemBootService(ctx context.Context, stateDir string, input []byte, program string, args ...string) ([]byte, string, error) {
+	return runLocalSystemService(ctx, stateDir, input, 12*time.Minute, false, program, args...)
+}
+
+func runLocalSystemService(ctx context.Context, stateDir string, input []byte, timeout time.Duration, readOnly bool, program string, args ...string) ([]byte, string, error) {
 	work, err := os.MkdirTemp(stateDir, ".boot-control-")
 	if err != nil {
 		return nil, "", err
@@ -37,9 +42,14 @@ func runSystemBootService(ctx context.Context, stateDir string, input []byte, pr
 	// A oneshot start completes when the process exits, which lets the root agent
 	// use systemd's private connection even on an offline host without D-Bus.
 	dispatch := []string{"--quiet", "--collect", "--no-ask-password", "--service-type=oneshot",
-		"--property=PrivateNetwork=yes", "--property=TimeoutStartSec=12min",
+		"--property=PrivateNetwork=yes", "--property=TimeoutStartSec=" + timeout.String(),
 		"--property=StandardInput=file:" + request, "--property=StandardOutput=file:" + result,
-		"--property=StandardError=file:" + diagnostics, "--", program}
+		"--property=StandardError=file:" + diagnostics}
+	if readOnly {
+		dispatch = append(dispatch, "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+			"--property=NoNewPrivileges=yes", "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK", "--property=ReadWritePaths="+work)
+	}
+	dispatch = append(dispatch, "--", program)
 	output, runErr := exec.CommandContext(ctx, "/usr/bin/systemd-run", append(dispatch, args...)...).CombinedOutput()
 	stderr, logErr := readBootServiceFile(diagnostics, 1024)
 	reason := strings.TrimSpace(string(stderr))

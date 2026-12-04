@@ -74,7 +74,7 @@ func readOffsiteDiskChunks(ctx context.Context, archive *tar.Reader, index io.Re
 			return err
 		}
 		if store != nil {
-			if _, err := storeDiskChunk(store, decoder, id, length, buffer, func() []byte { return compressed }); err != nil {
+			if _, err := stage.storeDiskChunk(store, decoder, id, length, buffer, func() []byte { return compressed }); err != nil {
 				return err
 			}
 		}

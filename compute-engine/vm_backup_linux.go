@@ -73,7 +73,7 @@ func backupLocalVMWithPolicy(ctx context.Context, repository *backup.Repository,
 	if !ValidID(vmID) || !backup.ValidID(id) {
 		return backup.RecoveryPoint{}, backup.ErrRepository
 	}
-	stage, err := repository.Begin(id)
+	stage, err := repository.BeginWithContext(ctx, id)
 	if errors.Is(err, os.ErrExist) {
 		point, err := repository.OpenPoint(id)
 		if err != nil {

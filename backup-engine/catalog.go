@@ -13,9 +13,10 @@ const ManagedRepositoriesDir = "/etc/bbhyper/backup-repositories"
 var ErrManagedRepository = errors.New("the registered backup repository is unavailable or has a different identity")
 
 type ManagedRepository struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Path               string `json:"path"`
+	StorageFingerprint string `json:"storageFingerprint,omitempty"`
 }
 
 type RepositorySummary struct {

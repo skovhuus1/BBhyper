@@ -49,6 +49,8 @@ func RunBackupCopy(ctx context.Context, id string) error {
 
 func backupCopyError(err error) string {
 	switch {
+	case errors.Is(err, backup.ErrRepositoryCapacity):
+		return "backup_repository_capacity"
 	case errors.Is(err, backup.ErrSFTPHostKey):
 		return "backup_sftp_host_key"
 	case errors.Is(err, backup.ErrSFTPStorage):

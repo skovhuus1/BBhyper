@@ -172,6 +172,8 @@ Under **Backupbevaring** eller fra værtskonsollen kan du forhåndsvise en opbev
 
 **Planlagt backupbevaring** gemmer opbevaringspolitikker med UTC-tidsplan og viser næste kørsel, seneste resultat og opgaver for udløb og blokoprydning. [Planlæg backupbevaring](INSTALLATION.md#planlæg-backupbevaring)
 
+Superadministratorer kan registrere lokale backupmål på værtens eget backupområde eller et monteret datalager og vælge en grænse for gemte backupdata. Panelet viser ledig plads under den valgte grænse, og værtens katalog kontrollerer lagerets identitet, når målet genåbnes. [Registrér lokalt backupmål](INSTALLATION.md#registrér-lokalt-backupmål)
+
 Superadministratorer kan teste og registrere et SFTP-mål fra webpanelet med et bekræftet SSH-fingeraftryk, separat gendannelsesnøgle og valgfri båndbreddegrænse. Registrerede SFTP-mål kan modtage krypterede kopier og bruges til lokal gendannelse og automatiske gendannelsestests. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
 
 Superadministratorer kan teste og registrere et NFSv4.1- eller NFSv4.2-mål i backupguiden. Værten afprøver læsning og atomisk filpublicering og genopretter monteringen, når agenten starter. Brug målet til krypterede kopier, lokal hentning og isoleret gendannelsestest. [Registrér NFS som backupmål](INSTALLATION.md#registrér-nfs-som-backupmål)

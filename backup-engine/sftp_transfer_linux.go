@@ -172,7 +172,7 @@ func fetchSFTPPoint(ctx context.Context, config string, input CopyRequest) (Copy
 		return CopyReceipt{}, err
 	}
 	defer destination.Close()
-	stage, err := destination.Begin(input.PointID)
+	stage, err := destination.BeginWithContext(ctx, input.PointID)
 	if errors.Is(err, os.ErrExist) {
 		return reusePointCopy(ctx, destination, input)
 	}

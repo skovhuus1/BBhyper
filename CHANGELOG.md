@@ -11,6 +11,7 @@
 - Backupguiden kan teste og registrere SFTP-mål med bekræftet serverfingeraftryk, adgangskode eller SSH-nøgle og valgfri båndbreddegrænse.
 - Backupguiden kan afprøve en NFSv4-eksport, vise ledig plads og registrere den som krypteret kopimål. Værten monterer registrerede eksporter igen efter genstart.
 - Backupguiden kan teste og registrere SMB3-mål med domæne eller arbejdsgruppe, valgfri undermappe og krypteret transport som standard.
+- Backupguiden kan teste og oprette et lokalt backupmål på det valgte lager. Målet viser sin ledige plads og kan håndhæve en valgt grænse for gemte backupdata.
 
 ## 0.1.0-dev.117
 

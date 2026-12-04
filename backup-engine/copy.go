@@ -47,7 +47,7 @@ func (status CopyStatus) Valid(input CopyRequest) bool {
 func CopyFailure(code string) bool {
 	switch code {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_copy_failed",
-		"backup_copy_conflict", "vm_disk_capacity", "backup_sftp_host_key", "backup_sftp_capabilities", "backup_s3_object_lock":
+		"backup_copy_conflict", "vm_disk_capacity", "backup_repository_capacity", "backup_sftp_host_key", "backup_sftp_capabilities", "backup_s3_object_lock":
 		return true
 	default:
 		return false

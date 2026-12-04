@@ -1068,6 +1068,14 @@ sudo "$compute" backup copy --source-id "$source_repo_id" --destination-id "$cop
   --id "$point_id" --expect-manifest "$manifest_sha256"
 ```
 
+### Registrér lokalt backupmål
+
+Vælg **Backup og gendannelse → Tilføj backupmål → Lokalt lager** som superadministrator. Vælg vært og pladsen til backupdata. Værtens indbyggede backupområde er `/var/lib/bbhyper/backups`. Administratormonterede ext4-, XFS- og Btrfs-drev direkte under `/mnt/bbhyper-backup-volumes` kan bruges som særskilte mål. Start agenten efter monteringen, så den kan se drevet.
+
+Angiv en tom mappe relativt til lageret og en eventuel kapacitetsgrænse. **Test forbindelse** afprøver læsning og sikker publicering og viser ledig plads. Angiv navn og vælg derefter **Registrér backupmål**. Giv backupmål hver sin mappe.
+
+Kapacitetsgrænsen måler størrelsen af de gemte backupfiler og komprimerede blokke. Fælles blokke tæller én gang. En backup eller kopi, der overskrider grænsen, bliver afvist før publicering. Lageret skal også have ledig plads til arbejdsfiler under konvertering af ældre backupformater.
+
 ### Registrér SFTP som backupmål
 
 Brug en dedikeret mappe på en SFTP-server med OpenSSH-udvidelserne til hardlink og fsync. Få serverens SSH-fingeraftryk bekræftet via serveradministratoren, og opret en separat age X25519-gendannelsesidentitet på BBHyper-noden. Kommandoen viser den offentlige modtager, mens den private identitet gemmes i filen.

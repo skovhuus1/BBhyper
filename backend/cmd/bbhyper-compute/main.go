@@ -39,7 +39,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-restore|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch args[0] {
 	case "run-quorum-member":
@@ -117,6 +117,20 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a VM identifier and a snapshot operation identifier")
 		}
 		name, err := compute.StartGuestFilesystemSnapshot(ctx, args[1], args[2])
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(os.Stdout, name)
+		return err
+	case "guest-filesystem-roll":
+		if len(args) != 5 {
+			return errors.New("provide a VM identifier, snapshot operation identifier, plan identifier, and retention count")
+		}
+		keep, err := strconv.Atoi(args[4])
+		if err != nil || keep < 1 {
+			return errors.New("the snapshot retention count must be a positive integer")
+		}
+		name, err := compute.StartGuestFilesystemRotation(ctx, args[1], args[2], args[3], keep)
 		if err != nil {
 			return err
 		}

@@ -22,12 +22,15 @@ type blockMedium struct {
 	File     string `json:"file"`
 	ReadOnly bool   `json:"ro"`
 	Image    struct {
-		Format    string    `json:"format"`
-		Backing   *struct{} `json:"backing-image"`
-		Snapshots []struct {
-			Name string `json:"name"`
-		} `json:"snapshots"`
+		Format    string          `json:"format"`
+		Backing   *struct{}       `json:"backing-image"`
+		Snapshots []blockSnapshot `json:"snapshots"`
 	} `json:"image"`
+}
+
+type blockSnapshot struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type blockDevice struct {

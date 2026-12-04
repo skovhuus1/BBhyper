@@ -430,7 +430,19 @@ sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-snapshot "$vm_id" "$opera
 
 Kommandoen skriver snapshotnavnet, når værten har bekræftet både snapshot og optøning. Den starter en fast systemd-tjeneste og opretter tjenestefilen ved første brug på en ældre installation, der er opdateret. Systemd starter optøningskontrollen efter et processtop. Ved en ny opstart af VM-tjenesten kontrollerer værten den tidligere journal mod den aktuelle kørsel.
 
-Snapshottet er internt i systemdisken og dækker gæstens filsystemer på disken. Backup- og eksportjobs for en stoppet VM kopierer den aktive diskvisning. De interne snapshots forbliver på kilden, og diskudvidelse kræver en disk uden interne snapshots. Planlægning, retention og gendannelse via panelet er under udvikling.
+Snapshottet er internt i systemdisken og dækker gæstens filsystemer på disken. Backup- og eksportjobs for en stoppet VM kopierer den aktive diskvisning. De interne snapshots forbliver på kilden, og diskudvidelse kræver en disk uden interne snapshots.
+
+### Bevar de seneste snapshotgenerationer
+
+Gem et plan-UUID til de gentagne kørsler for den valgte VM. Brug et nyt opgave-id for hver generation. Denne kørsel bevarer planens tre senest bekræftede generationer.
+
+```bash
+plan_id='PLAN-UUID'
+operation_id=$(cat /proc/sys/kernel/random/uuid)
+sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-roll "$vm_id" "$operation_id" "$plan_id" 3
+```
+
+Værten rydder først ældre generationer op, når den nye generation er bekræftet og gæstens filsystemer er optøet. Manuelle snapshots og generationer fra andre planer bevares. Genbrug samme opgave-id, plan-id og antal, hvis en kørsel afbrydes. En gentaget afsluttet kørsel bruger sin oprindelige kvittering. Automatisk planlægning og gendannelse fra panelet er under udvikling.
 
 ### Gendan et disksnapshot
 

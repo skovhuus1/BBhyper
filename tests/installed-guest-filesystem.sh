@@ -117,6 +117,15 @@ operation=$(< /proc/sys/kernel/random/uuid)
 name=$("$compute" guest-filesystem-snapshot "$vm" "$operation")
 test "$name" = "bbh-$operation"
 test "$("$compute" guest-filesystem-snapshot "$vm" "$operation")" = "$name"
+plan=$(< /proc/sys/kernel/random/uuid)
+other_plan=$(< /proc/sys/kernel/random/uuid)
+expired=$(< /proc/sys/kernel/random/uuid)
+other=$(< /proc/sys/kernel/random/uuid)
+retained=$(< /proc/sys/kernel/random/uuid)
+test "$("$compute" guest-filesystem-roll "$vm" "$expired" "$plan" 1)" = "bbh-$expired"
+test "$("$compute" guest-filesystem-roll "$vm" "$other" "$other_plan" 1)" = "bbh-$other"
+test "$("$compute" guest-filesystem-roll "$vm" "$retained" "$plan" 1)" = "bbh-$retained"
+test "$("$compute" guest-filesystem-roll "$vm" "$expired" "$plan" 1)" = "bbh-$expired"
 qga write
 for ((waited=0; waited<80; waited++)); do
     if [[ $(systemctl show --property=ActiveState --value "$unit") == inactive ]]; then
@@ -125,12 +134,17 @@ for ((waited=0; waited<80; waited++)); do
     sleep 0.25
 done
 test "$(systemctl show --property=ActiveState --value "$unit")" = inactive
+test "$("$compute" guest-filesystem-roll "$vm" "$expired" "$plan" 1)" = "bbh-$expired"
+qemu-img info --output=json -f qcow2 "$disk" | python3 -c \
+    'import json,sys; assert {s["name"] for s in json.load(sys.stdin)["snapshots"]} == {"bbh-" + op for op in sys.argv[1:]}' \
+    "$operation" "$other" "$retained"
+echo BBHYPER_INSTALLED_FILESYSTEM_ROTATION_OK
 qemu-img convert -f qcow2 -l "snapshot.name=$name" -O raw "$disk" "$work/snapshot.raw"
 qemu-img convert -f qcow2 -O raw "$disk" "$work/active.raw"
 test "$(debugfs -R 'cat /proof' "$work/snapshot.raw" 2>/dev/null)" = 'before snapshot'
 test "$(debugfs -R 'cat /proof' "$work/active.raw" 2>/dev/null)" = 'after snapshot'
 echo BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK
-"$compute" guest-filesystem-restore "$vm" "$operation" "$work/restored.qcow2" > "$work/restore.json"
+"$compute" guest-filesystem-restore "$vm" "$retained" "$work/restored.qcow2" > "$work/restore.json"
 qemu-img convert -f qcow2 -O raw "$work/restored.qcow2" "$work/restored.raw"
 test "$(debugfs -R 'cat /proof' "$work/restored.raw" 2>/dev/null)" = 'before snapshot'
 "$compute" import-vm --name 'Restored filesystem fixture' --format qcow2 --disk-bus virtio \

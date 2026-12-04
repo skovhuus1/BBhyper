@@ -98,3 +98,39 @@ func TestSFTPRegistrationRequiresControllerIdentity(t *testing.T) {
 		t.Fatalf("a verified controller could not register the SFTP repository: %+v, %v", result, err)
 	}
 }
+
+func TestLocalBackupStorageRequiresControllerIdentity(t *testing.T) {
+	const host = "40e1e2ca-4bfc-4ed8-9948-48406755809f"
+	storage := backup.LocalBackupStorage{ID: "2d8e6751-2403-405a-9b72-54b3a5abf7b0", Name: "Local fixture", CapacityBytes: 2 << 30, FreeBytes: 1 << 30}
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{26}, 32))
+	handler, err := Handler(token, host, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{
+		ListLocalBackupStorage: func(_ context.Context, id string, _ struct{}) ([]backup.LocalBackupStorage, error) {
+			if id != host {
+				return nil, VMError{"invalid_backup_local_storage"}
+			}
+			return []backup.LocalBackupStorage{storage}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := httptest.NewRequest(http.MethodPut, "/v1/backup-repository-local-storage/"+host, strings.NewReader("{}"))
+	plain.Header.Set("Authorization", "Bearer "+token)
+	plain.Header.Set("X-BBHyper-Agent-ID", host)
+	plain.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, plain)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("an unverified controller could list local backup storage: %d", response.Code)
+	}
+	server, trust, identity := startTestAgentTLS(t, handler, true)
+	client, err := NewClient(server.URL, token, trust, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	result, err := client.ListLocalBackupStorage(t.Context(), host)
+	if err != nil || len(result) != 1 || result[0] != storage {
+		t.Fatalf("a verified controller could not list local backup storage: %+v, %v", result, err)
+	}
+}

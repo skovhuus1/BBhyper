@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"slices"
 	"strconv"
@@ -47,6 +46,7 @@ type mountedRepositoryProfile struct {
 	Subdirectory              string `json:"subdirectory,omitempty"`
 	AllowUnencryptedTransport bool   `json:"allowUnencryptedTransport,omitempty"`
 	ManagedMount              bool   `json:"managedMount,omitempty"`
+	CredentialsFile           string `json:"credentialsFile,omitempty"`
 }
 
 func (p mountedRepositoryProfile) valid() bool {
@@ -54,7 +54,7 @@ func (p mountedRepositoryProfile) valid() bool {
 		!validConfigPath(p.IdentityFile) || len(p.Source) > 4096 || strings.IndexFunc(p.Source, unicode.IsControl) >= 0 {
 		return false
 	}
-	if p.ManagedMount && !p.validManagedNFS() {
+	if p.ManagedMount && !p.validManagedMount() || !p.ManagedMount && p.CredentialsFile != "" {
 		return false
 	}
 	switch p.kind {
@@ -74,19 +74,6 @@ func (p mountedRepositoryProfile) valid() bool {
 	default:
 		return false
 	}
-}
-
-func validSMBPath(value string) bool {
-	if len(value) > 2048 || value == "." || !fs.ValidPath(value) || strings.ContainsAny(value, `\:*?"<>|`) ||
-		strings.IndexFunc(value, unicode.IsControl) >= 0 {
-		return false
-	}
-	for segment := range strings.SplitSeq(value, "/") {
-		if segment != strings.TrimSpace(segment) || strings.HasSuffix(segment, ".") {
-			return false
-		}
-	}
-	return true
 }
 
 func readMountedProfile(raw []byte, kind mountedRepositoryKind) (mountedRepositoryProfile, error) {
@@ -303,7 +290,7 @@ func (r *mountedRepository) checkMarker(create bool) error {
 		}
 		return nil
 	}
-	err := r.publish(marker, 0, writeMountedMetadata(want), verify)
+	err := r.publish(marker, "", 0, writeMountedMetadata(want), verify)
 	if errors.Is(err, os.ErrExist) {
 		return verify(marker)
 	}
@@ -333,7 +320,7 @@ func writeMountedMetadata(value string) func(io.Writer) error {
 	}
 }
 
-func (r *mountedRepository) publish(name string, _ uint64, write func(io.Writer) error, verify func(string) error) error {
+func (r *mountedRepository) publish(name, _ string, _ uint64, write func(io.Writer) error, verify func(string) error) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
@@ -396,7 +383,7 @@ func (r *mountedRepository) test() (MountedRepositoryTest, error) {
 	name := fmt.Sprintf(".bbhyper-probe-%x", random)
 	data := name + "\n"
 	verify := func(staging string) error { return r.verifyMetadata(staging, data) }
-	if err := r.publish(name, 0, writeMountedMetadata(data), verify); err != nil {
+	if err := r.publish(name, "", 0, writeMountedMetadata(data), verify); err != nil {
 		return MountedRepositoryTest{}, fmt.Errorf("%w: %w", ErrMountPublication, err)
 	}
 	err = r.testExistingName(name, verify)
@@ -413,7 +400,7 @@ func (r *mountedRepository) testExistingName(name string, verify func(string) er
 	}
 	other := name + "-other"
 	verifyOther := func(staging string) error { return r.verifyMetadata(staging, other) }
-	if err := r.publish(name, 0, writeMountedMetadata(other), verifyOther); !errors.Is(err, os.ErrExist) {
+	if err := r.publish(name, "", 0, writeMountedMetadata(other), verifyOther); !errors.Is(err, os.ErrExist) {
 		return errors.Join(ErrMountPublication, err)
 	}
 	return verify(name)

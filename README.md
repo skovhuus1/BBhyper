@@ -172,13 +172,19 @@ Under **Backupbevaring** eller fra værtskonsollen kan du forhåndsvise en opbev
 
 **Planlagt backupbevaring** gemmer opbevaringspolitikker med UTC-tidsplan og viser næste kørsel, seneste resultat og opgaver for udløb og blokoprydning. [Planlæg backupbevaring](INSTALLATION.md#planlæg-backupbevaring)
 
+Superadministratorer kan registrere lokale backupmål på værtens eget backupområde eller et monteret datalager og vælge en grænse for gemte backupdata. Panelet viser ledig plads under den valgte grænse, og værtens katalog kontrollerer lagerets identitet, når målet genåbnes. [Registrér lokalt backupmål](INSTALLATION.md#registrér-lokalt-backupmål)
+
 Superadministratorer kan teste og registrere et SFTP-mål fra webpanelet med et bekræftet SSH-fingeraftryk, separat gendannelsesnøgle og valgfri båndbreddegrænse. Registrerede SFTP-mål kan modtage krypterede kopier og bruges til lokal gendannelse og automatiske gendannelsestests. [Registrér SFTP som backupmål](INSTALLATION.md#registrér-sftp-som-backupmål)
+
+WebDAV over HTTPS kan modtage krypterede backupkopier og bruges til integritetskontrol og lokal gendannelse. Backupguiden understøtter login med adgangskode eller token og afprøver publicering uden overskrivning. [Registrér WebDAV som backupmål](INSTALLATION.md#registrér-webdav-som-backupmål)
 
 Superadministratorer kan teste og registrere et NFSv4.1- eller NFSv4.2-mål i backupguiden. Værten afprøver læsning og atomisk filpublicering og genopretter monteringen, når agenten starter. Brug målet til krypterede kopier, lokal hentning og isoleret gendannelsestest. [Registrér NFS som backupmål](INSTALLATION.md#registrér-nfs-som-backupmål)
 
-Et registreret SMB3-share kan bruges på samme måde. Værtskonsollen afprøver adgangen til den valgte mappe, og standardopsætningen kræver krypteret SMB-transport. [Registrér SMB som backupmål](INSTALLATION.md#registrér-smb-som-backupmål)
+Superadministratorer kan registrere et SMB3-share i backupguiden med domæne eller arbejdsgruppe og valgfri undermappe. Værten afprøver login og atomisk filpublicering. Krypteret SMB-transport er slået til som standard. Brug målet til krypterede kopier og gendannelse. [Registrér SMB som backupmål](INSTALLATION.md#registrér-smb-som-backupmål)
 
 Superadministratorer kan teste og registrere et S3-kompatibelt backupmål fra panelet. Adgangs- og gendannelsesmateriale gemmes privat på den valgte vært. Målet kan modtage krypterede kopier og bruges til integritetskontrol og lokal gendannelse. Store arkiver gemmes i dele, læses tilbage med deres afgrænsede version og bliver synlige efter en betinget katalogskrivning. [Registrér S3 som backupmål](INSTALLATION.md#registrér-s3-som-backupmål)
+
+Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner, der udgør et gendannelsespunkt. Backuphistorikken viser den bekræftede beskyttelsesdato efter kopiering eller integritetskontrol. [Konfigurér tidslåste S3-kopier](INSTALLATION.md#registrér-s3-som-backupmål)
 
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 

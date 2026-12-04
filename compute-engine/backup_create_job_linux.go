@@ -58,6 +58,8 @@ func RunBackupCreation(ctx context.Context, id string) error {
 
 func backupCreationError(err error) string {
 	switch {
+	case errors.Is(err, backup.ErrRepositoryCapacity):
+		return "backup_repository_capacity"
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"
 	case errors.Is(err, backup.ErrManagedRepository):

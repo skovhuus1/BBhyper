@@ -312,7 +312,32 @@ test "$(request --no-fail -o /dev/null -w '%{http_code}' "$quorum_url")" = 401
 echo BBHYPER_QUORUM_STATUS_API_OK
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
-if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
+local_backup_base="$origin/api/v1/hosts/$host/backup-repositories"
+local_backup_id=$(< /proc/sys/kernel/random/uuid)
+local_backup_directory="ci-repository-$local_backup_id"
+local_backup_storage=$(request -b "$cookiejar" "$local_backup_base/local/storage" | python3 -c \
+    'import json,sys; print(next(choice["id"] for choice in json.load(sys.stdin) if choice["name"] == "BBHyper"))')
+printf '{"repositoryId":"%s","storageId":"%s","directory":"%s","maximumBytes":1073741824}' \
+    "$local_backup_id" "$local_backup_storage" "$local_backup_directory" > "$temp/local-backup-test"
+local_backup_post() {
+    local file=$1 route=$2
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "@$file" "$local_backup_base/$route"
+}
+local_backup_post "$temp/local-backup-test" 'local/test' > "$temp/local-backup-tested"
+grep -q '"ready":true' "$temp/local-backup-tested"
+grep -q '"probeCleaned":true' "$temp/local-backup-tested"
+test ! -e "/var/lib/bbhyper/backups/$local_backup_directory"
+python3 -c 'import json,sys; data=json.load(sys.stdin); data["name"]="CI local backup"; print(json.dumps(data))' \
+    < "$temp/local-backup-test" > "$temp/local-backup-register"
+local_backup_post "$temp/local-backup-register" local > "$temp/local-backup-registered"
+local_backup_post "$temp/local-backup-register" local > "$temp/local-backup-retried"
+cmp "$temp/local-backup-registered" "$temp/local-backup-retried"
+test "$(stat -c '%u:%g %a' "/var/lib/bbhyper/backups/$local_backup_directory/bbhyper-capacity.json")" = '0:0 600'
+request -b "$cookiejar" "$local_backup_base" | python3 -c \
+    'import json,sys; repo=next(row for row in json.load(sys.stdin)["repositories"] if row["id"]==sys.argv[1]); assert repo["available"] and repo["capacityBytes"] == repo["freeBytes"] == 1073741824, repo' "$local_backup_id"
+echo BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK
+if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup && ! -c /dev/kvm ]]; then
     /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host"
 fi
 test "$(request --no-fail -o "$temp/quorum-provision" -w '%{http_code}' -b "$cookiejar" \
@@ -933,6 +958,22 @@ if [[ $start == true ]]; then
     incremental_backup=$(< /proc/sys/kernel/random/uuid)
     qemu-io -f qcow2 -c 'write -P 23 20M 64k' "$tracking_disk"
     check_backup_mode "$initial_backup" full ''
+    initial_manifest=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["manifestSha256"])' < "$temp/tracking-creation-job")
+    local_copy_job=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","destinationRepositoryId":"%s","manifestSha256":"%s"}' "$local_copy_job" "$local_backup_id" "$initial_manifest" > "$temp/local-copy"
+    local_backup_post "$temp/local-copy" "$tracking_repo_id/points/$initial_backup/copies" > "$temp/local-copy-queued"
+    wait_job "$local_copy_job" "$temp/local-copy-completed"
+    grep -Fq "\"destinationRepositoryId\":\"$local_backup_id\"" "$temp/local-copy-completed"
+    local_verify_job=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","manifestSha256":"%s"}' "$local_verify_job" "$initial_manifest" > "$temp/local-verify"
+    local_backup_post "$temp/local-verify" "$local_backup_id/points/$initial_backup/verifications" > "$temp/local-verify-queued"
+    wait_job "$local_verify_job" "$temp/local-verify-completed"
+    grep -Fq "\"manifestSha256\":\"$initial_manifest\"" "$temp/local-verify-completed"
+    echo BBHYPER_INSTALLED_LOCAL_REPOSITORY_VERIFY_OK
+    if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
+        /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host" \
+            "$tracking_repo_id" "$initial_backup" "$initial_manifest"
+    fi
     qemu-io -f qcow2 -c 'write -P 42 22M 64k' "$tracking_disk"
     check_backup_mode "$incremental_backup" incremental "$initial_backup"
     echo BBHYPER_VM_INCREMENTAL_BACKUP_OK

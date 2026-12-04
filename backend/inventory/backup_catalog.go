@@ -105,22 +105,85 @@ func (s *Service) RegisterSFTPRepository(ctx context.Context, organization, host
 	return client.RegisterSFTPRepository(ctx, expected, input)
 }
 
-func (s *Service) TestNFSConnection(ctx context.Context, organization, host string, input backup.NFSConnectionRequest) (backup.NFSRepositoryCheck, error) {
+func (s *Service) TestNFSConnection(ctx context.Context, organization, host string, input backup.NFSConnectionRequest) (backup.MountedRepositoryCheck, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {
-		return backup.NFSRepositoryCheck{}, err
+		return backup.MountedRepositoryCheck{}, err
 	}
 	defer client.Close()
 	return client.TestNFSConnection(ctx, expected, input)
 }
 
-func (s *Service) RegisterNFSRepository(ctx context.Context, organization, host string, input backup.NFSRegistrationRequest) (backup.NFSRepositoryCheck, error) {
+func (s *Service) RegisterNFSRepository(ctx context.Context, organization, host string, input backup.NFSRegistrationRequest) (backup.MountedRepositoryCheck, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {
-		return backup.NFSRepositoryCheck{}, err
+		return backup.MountedRepositoryCheck{}, err
 	}
 	defer client.Close()
 	return client.RegisterNFSRepository(ctx, expected, input)
+}
+
+func (s *Service) TestSMBConnection(ctx context.Context, organization, host string, input backup.SMBConnectionRequest) (backup.MountedRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.MountedRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestSMBConnection(ctx, expected, input)
+}
+
+func (s *Service) RegisterSMBRepository(ctx context.Context, organization, host string, input backup.SMBRegistrationRequest) (backup.MountedRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.MountedRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterSMBRepository(ctx, expected, input)
+}
+
+func (s *Service) ListLocalBackupStorage(ctx context.Context, organization, host string) ([]backup.LocalBackupStorage, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	return client.ListLocalBackupStorage(ctx, expected)
+}
+
+func (s *Service) TestLocalRepository(ctx context.Context, organization, host string, input backup.LocalRepositoryRequest) (backup.LocalRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.LocalRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestLocalRepository(ctx, expected, input)
+}
+
+func (s *Service) RegisterLocalRepository(ctx context.Context, organization, host string, input backup.LocalRepositoryRegistration) (backup.LocalRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.LocalRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterLocalRepository(ctx, expected, input)
+}
+
+func (s *Service) TestWebDAVConnection(ctx context.Context, organization, host string, input backup.WebDAVConnectionRequest) (backup.WebDAVRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.WebDAVRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestWebDAVConnection(ctx, expected, input)
+}
+
+func (s *Service) RegisterWebDAVRepository(ctx context.Context, organization, host string, input backup.WebDAVRegistrationRequest) (backup.WebDAVRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.WebDAVRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterWebDAVRepository(ctx, expected, input)
 }
 
 func (s *Service) VerifyBackup(ctx context.Context, organization, host, job string, input backup.VerificationRequest) (backup.VerificationStatus, error) {

@@ -34,7 +34,7 @@ func registerS3RepositoryFromRequest(ctx context.Context, config string, input S
 	defer clear(secret)
 	pem := []byte(input.CertificateAuthority)
 	profile := s3RepositoryProfile{ID: input.RepositoryID, Name: input.Name, Endpoint: input.Endpoint, Bucket: input.Bucket,
-		Region: input.Region, Prefix: input.Prefix, CredentialsFile: filepath.Join(config, "."+input.RepositoryID+".s3-key"),
+		Region: input.Region, Prefix: input.Prefix, ImmutableDays: input.ImmutableDays, CredentialsFile: filepath.Join(config, "."+input.RepositoryID+".s3-key"),
 		IdentityFile: filepath.Join(config, "."+input.RepositoryID+".s3-age")}
 	if len(pem) != 0 {
 		profile.CAFile = filepath.Join(config, "."+input.RepositoryID+".s3-ca")

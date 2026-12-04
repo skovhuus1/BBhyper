@@ -16,18 +16,25 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 type s3ArchiveRef struct {
-	ArchiveID string `json:"archiveId"`
-	ETag      string `json:"etag"`
-	VersionID string `json:"versionId,omitempty"`
+	ArchiveID      string `json:"archiveId"`
+	ETag           string `json:"etag"`
+	VersionID      string `json:"versionId,omitempty"`
+	RepositoryID   string `json:"repositoryId,omitempty"`
+	ManifestSHA256 string `json:"manifestSha256,omitempty"`
 }
 
 func (ref s3ArchiveRef) valid() bool {
 	if len(ref.ArchiveID) != 32 || ref.ArchiveID != strings.ToLower(ref.ArchiveID) || ref.ETag == "" ||
 		len(ref.ETag) > 256 || len(ref.VersionID) > 1024 {
+		return false
+	}
+	if (ref.RepositoryID != "" || ref.ManifestSHA256 != "") &&
+		(!ValidID(ref.RepositoryID) || !digestPattern.MatchString(ref.ManifestSHA256) || ref.VersionID == "" || ref.VersionID == "null") {
 		return false
 	}
 	_, err := hex.DecodeString(ref.ArchiveID)
@@ -46,6 +53,13 @@ func (r *s3Repository) checkMarker(create bool) error {
 	want := []byte(r.profile.ID + "\n")
 	verify := func() error {
 		data, err := r.readSmall(key, s3ArchiveRef{}, 64)
+		if r.profile.ImmutableDays != 0 && (errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrIntegrity) || err == nil && !bytes.Equal(data, want)) {
+			_, versionErr := r.matchingMarkerVersion(key, want)
+			if err == nil && errors.Is(versionErr, os.ErrNotExist) {
+				return ErrS3Repository
+			}
+			return versionErr
+		}
 		if err != nil {
 			return err
 		}
@@ -90,7 +104,7 @@ func (r *s3Repository) ensureEmptyRepositoryData() error {
 
 func (r *s3Repository) archiveKey(id string) string { return r.base + "archives/" + id + ".bbh.age" }
 
-func (r *s3Repository) publish(name string, maximumBytes uint64, write func(io.Writer) error, verify func(string) error) error {
+func (r *s3Repository) publish(name, manifest string, maximumBytes uint64, write func(io.Writer) error, verify func(string) error) error {
 	var random [16]byte
 	rand.Read(random[:])
 	id := hex.EncodeToString(random[:])
@@ -107,6 +121,9 @@ func (r *s3Repository) publish(name string, maximumBytes uint64, write func(io.W
 	if err := verify(ref.ArchiveID); err != nil {
 		r.removeS3Object(r.archiveKey(id), ref.VersionID)
 		return err
+	}
+	if r.profile.ImmutableDays != 0 {
+		return r.publishImmutablePointer(name, manifest, ref)
 	}
 	data, err := json.Marshal(ref)
 	if err != nil {
@@ -131,7 +148,11 @@ func (r *s3Repository) publish(name string, maximumBytes uint64, write func(io.W
 }
 
 func (r *s3Repository) readArchiveRef(name string) (s3ArchiveRef, error) {
-	data, err := r.readSmall(r.base+"points/"+name, s3ArchiveRef{}, 4096)
+	return r.readPointer(r.base+"points/"+name, s3ArchiveRef{})
+}
+
+func (r *s3Repository) readPointer(key string, version s3ArchiveRef) (s3ArchiveRef, error) {
+	data, err := r.readSmall(key, version, 4096)
 	if err != nil {
 		return s3ArchiveRef{}, err
 	}
@@ -147,6 +168,7 @@ func (r *s3Repository) readArchiveRef(name string) (s3ArchiveRef, error) {
 }
 
 func (r *s3Repository) readPoint(name string, input VerificationRequest, stage *Stage) (Manifest, error) {
+	r.protectedUntil = time.Time{}
 	var ref s3ArchiveRef
 	if r.staging != nil && name == r.staging.ArchiveID {
 		ref = *r.staging
@@ -155,7 +177,11 @@ func (r *s3Repository) readPoint(name string, input VerificationRequest, stage *
 			return Manifest{}, ErrIntegrity
 		}
 		var err error
-		ref, err = r.readArchiveRef(name)
+		if r.profile.ImmutableDays != 0 {
+			ref, r.protectedUntil, err = r.readImmutablePointer(name, input.ManifestSHA256)
+		} else {
+			ref, err = r.readArchiveRef(name)
+		}
 		if err != nil {
 			return Manifest{}, err
 		}
@@ -172,10 +198,20 @@ func (r *s3Repository) readPoint(name string, input VerificationRequest, stage *
 }
 
 func (r *s3Repository) putSmall(key string, data []byte) (s3ArchiveRef, error) {
-	result, err := r.client.PutObject(r.ctx, &s3.PutObjectInput{
+	return r.putSmallRetained(key, data, time.Time{})
+}
+
+func (r *s3Repository) putSmallRetained(key string, data []byte, until time.Time) (s3ArchiveRef, error) {
+	input := &s3.PutObjectInput{
 		Bucket: aws.String(r.profile.Bucket), Key: aws.String(key), Body: bytes.NewReader(data),
 		ContentLength: aws.Int64(int64(len(data))), IfNoneMatch: aws.String("*"), ContentType: aws.String("application/octet-stream"),
-	})
+	}
+	if !until.IsZero() {
+		input.ObjectLockMode = types.ObjectLockModeCompliance
+		input.ObjectLockRetainUntilDate = aws.Time(until)
+		input.ChecksumAlgorithm = types.ChecksumAlgorithmSha256
+	}
+	result, err := r.client.PutObject(r.ctx, input)
 	if err != nil {
 		return s3ArchiveRef{}, objectS3Error("publish object", err)
 	}

@@ -64,6 +64,8 @@ func writeS3SetupResult(w http.ResponseWriter, result backup.S3RepositoryCheck, 
 		writeError(w, http.StatusConflict, failure.Code, "The host could not verify the S3 connection, credentials or repository namespace.")
 	case errors.As(err, &failure) && failure.Code == "backup_s3_registration_failed":
 		writeError(w, http.StatusConflict, failure.Code, "The host could not register the S3 repository with these connection and recovery details.")
+	case errors.As(err, &failure) && failure.Code == "backup_s3_object_lock":
+		writeError(w, http.StatusConflict, failure.Code, "The host could not confirm S3 Object Lock on the selected bucket.")
 	default:
 		writeError(w, http.StatusServiceUnavailable, "backup_s3_connection_unavailable", "The selected host could not complete S3 setup.")
 	}

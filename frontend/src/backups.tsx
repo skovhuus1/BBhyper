@@ -9,7 +9,7 @@ type BackupHost = {
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
   retentionAvailable?: boolean;
 };
-type OffsiteKind = "sftp" | "nfs" | "smb" | "s3";
+type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
 type Report = {
@@ -29,6 +29,18 @@ const pageSize = 25;
 
 function backupModeLabel(mode: BackupMode, t: Translate) {
   return mode === "incremental" ? t("Inkrementel", "Incremental") : t("Fuld", "Full");
+}
+
+function backupProtocolLabel(kind: OffsiteKind) {
+  return kind === "webdav" ? "WebDAV" : kind.toUpperCase();
+}
+
+function BackupProtection({ until, date, t }: { until?: string; date: Intl.DateTimeFormat; t: Translate }) {
+  if (!until) return null;
+  const timestamp = new Date(until);
+  if (!Number.isFinite(timestamp.getTime())) return null;
+  const state = timestamp.getTime() > Date.now() ? t("Tidslåst til", "Locked until") : t("Tidslås udløb", "Lock expired");
+  return <div>{state} <time dateTime={until}>{date.format(timestamp)}</time></div>;
 }
 
 function useBackupRead<T>(path: string, revision: number) {
@@ -129,9 +141,9 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
                 <button className="secondary" aria-pressed={repo?.id === item.id} onClick={() => { setRepositoryId(item.id); resetPoint(); }}>{item.name}</button> :
                 item.name}</th>
               <td><span className="status" data-state={item.available ? "available" : "unavailable"}>
-                {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" || item.kind === "s3" ?
-                  t(`Registreret ${item.kind.toUpperCase()}`, `Registered ${item.kind.toUpperCase()}`) :
-                  item.kind ? t(`Monteret ${item.kind.toUpperCase()}`, `Mounted ${item.kind.toUpperCase()}`) :
+                {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" || item.kind === "s3" || item.kind === "webdav" ?
+                  t(`Registreret ${backupProtocolLabel(item.kind)}`, `Registered ${backupProtocolLabel(item.kind)}`) :
+                  item.kind ? t(`Monteret ${backupProtocolLabel(item.kind)}`, `Mounted ${backupProtocolLabel(item.kind)}`) :
                     t("Tilgængeligt", "Available")}</span></td>
               <td>{size(!item.kind && item.capacityBytes !== undefined ? item.freeBytes ?? 0 : undefined)}</td>
               <td>{size(item.kind ? undefined : item.capacityBytes)}</td>
@@ -267,7 +279,8 @@ function BackupVerification({ path, digest, date, csrf, canVerify, available = t
         <th scope="row"><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></th>
         <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
         <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
-          job.result ? `${job.result.files} ${t("filer verificeret", "files verified")}` :
+          job.result ? <>{job.result.files} {t("filer verificeret", "files verified")}
+            <BackupProtection until={job.result.protectedUntil} date={date} t={t} /></> :
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}
@@ -581,7 +594,7 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
   const valid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pointID) && /^[0-9a-f]{64}$/.test(sha256);
   const url = path + "/points/" + pointID;
   const pointKey = pointID + "/" + sha256;
-  const protocol = kind.toUpperCase();
+  const protocol = backupProtocolLabel(kind);
   const pointHeading = t(`${protocol}-gendannelsespunkt`, `${protocol} recovery point`);
   const checkHeading = t(`Gendannelsestest fra ${protocol}`, `Recovery check from ${protocol}`);
   return <>
@@ -672,7 +685,8 @@ function BackupCopy({ path, digest, csrf, available, repositories, date, size, t
         <td>{repositories.find(item => item.id === job.request.destinationRepositoryId)?.name || job.request.destinationRepositoryId}</td>
         <td>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</td>
         <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
-          job.result ? <>{size(job.result.storedBytes)} · {job.result.reused ? t("Eksisterende kopi verificeret", "Existing copy verified") : t("Kopi verificeret", "Copy verified")}</> :
+          job.result ? <>{size(job.result.storedBytes)} · {job.result.reused ? t("Eksisterende kopi verificeret", "Existing copy verified") : t("Kopi verificeret", "Copy verified")}
+            <BackupProtection until={job.result.protectedUntil} date={date} t={t} /></> :
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}

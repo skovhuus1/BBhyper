@@ -110,13 +110,20 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
-			TestS3Connection:       provider.TestS3Connection,
-			RegisterS3Repository:   provider.RegisterS3Repository,
-			TestSFTPConnection:     provider.TestSFTPConnection,
-			RegisterSFTPRepository: provider.RegisterSFTPRepository,
-			TestNFSConnection:      provider.TestNFSConnection,
-			RegisterNFSRepository:  provider.RegisterNFSRepository,
-			PreviewBackupRetention: provider.PreviewBackupRetention, RunBackupRetention: provider.RunBackupRetention,
+			TestS3Connection:         provider.TestS3Connection,
+			RegisterS3Repository:     provider.RegisterS3Repository,
+			TestSFTPConnection:       provider.TestSFTPConnection,
+			RegisterSFTPRepository:   provider.RegisterSFTPRepository,
+			TestWebDAVConnection:     provider.TestWebDAVConnection,
+			RegisterWebDAVRepository: provider.RegisterWebDAVRepository,
+			TestNFSConnection:        provider.TestNFSConnection,
+			RegisterNFSRepository:    provider.RegisterNFSRepository,
+			TestSMBConnection:        provider.TestSMBConnection,
+			RegisterSMBRepository:    provider.RegisterSMBRepository,
+			ListLocalBackupStorage:   provider.ListLocalBackupStorage,
+			TestLocalRepository:      provider.TestLocalRepository,
+			RegisterLocalRepository:  provider.RegisterLocalRepository,
+			PreviewBackupRetention:   provider.PreviewBackupRetention, RunBackupRetention: provider.RunBackupRetention,
 			FilesystemSnapshot: provider.FilesystemSnapshot,
 			SnapshotRestore:    provider.RestoreFilesystemSnapshot,
 			SnapshotCatalog:    provider.FilesystemSnapshotCatalog,
@@ -167,7 +174,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	defer endMonitor()
 	go provider.Disks.Run(monitor)
 	go compute.RunHAGuestChecks(monitor, logger)
-	go runManagedNFSMounts(monitor)
+	go runManagedBackupMounts(monitor)
 	started := make(chan struct{})
 	server.BaseContext = func(net.Listener) context.Context {
 		close(started)
@@ -210,12 +217,12 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	}
 }
 
-func runManagedNFSMounts(ctx context.Context) {
+func runManagedBackupMounts(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		attempt, cancel := context.WithTimeout(ctx, 20*time.Second)
-		backup.RefreshManagedNFSMounts(attempt)
+		backup.RefreshManagedBackupMounts(attempt)
 		cancel()
 		select {
 		case <-ctx.Done():

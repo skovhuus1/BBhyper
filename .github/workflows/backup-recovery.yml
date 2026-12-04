@@ -11,6 +11,7 @@ on:
       - 'host-os/packages.list.chroot'
       - 'tests/build-restore-check-guest.sh'
       - 'tests/native-nfs-repository.sh'
+      - 'tests/native-smb-repository.sh'
   pull_request:
     paths:
       - '.github/workflows/backup-recovery.yml'
@@ -20,6 +21,7 @@ on:
       - 'host-os/packages.list.chroot'
       - 'tests/build-restore-check-guest.sh'
       - 'tests/native-nfs-repository.sh'
+      - 'tests/native-smb-repository.sh'
 
 permissions:
   contents: read
@@ -41,6 +43,12 @@ jobs:
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-recovery.test" ./compute-engine
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-catalog.test" ./backup-engine
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
+          sudo env TMPDIR="$RUNNER_TEMP" "$RUNNER_TEMP/backup-catalog.test" -test.v \
+            -test.run '^TestNativeLocalRepositoryCapacity$' -test.timeout 1m | tee "$RUNNER_TEMP/local-backup-capacity.log"
+          grep -Fq -- '--- PASS: TestNativeLocalRepositoryCapacity' "$RUNNER_TEMP/local-backup-capacity.log"
+          sudo env TMPDIR="$RUNNER_TEMP" "$RUNNER_TEMP/backup-catalog.test" -test.v \
+            -test.run '^TestNativeWebDAVRepository$' -test.timeout 1m | tee "$RUNNER_TEMP/webdav-backup.log"
+          grep -Fq -- '--- PASS: TestNativeWebDAVRepository' "$RUNNER_TEMP/webdav-backup.log"
           docker run --rm --privileged \
             --mount "type=bind,src=$RUNNER_TEMP/backup-recovery.test,dst=/backup-recovery.test,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/backup-catalog.test,dst=/backup-catalog.test,readonly" \
@@ -80,3 +88,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends nfs-kernel-server nfs-common
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-nfs.test" ./backup-engine
           sudo bash tests/native-nfs-repository.sh "$RUNNER_TEMP/backup-nfs.test"
+  smb-repository:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+      - name: Afprøv krypteret SMB-registrering som systemd-tjeneste
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends samba cifs-utils
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-smb.test" ./backup-engine
+          sudo bash tests/native-smb-repository.sh "$RUNNER_TEMP/backup-smb.test"

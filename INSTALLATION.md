@@ -1068,6 +1068,14 @@ sudo "$compute" backup copy --source-id "$source_repo_id" --destination-id "$cop
   --id "$point_id" --expect-manifest "$manifest_sha256"
 ```
 
+### Registrér lokalt backupmål
+
+Vælg **Backup og gendannelse → Tilføj backupmål → Lokalt lager** som superadministrator. Vælg vært og pladsen til backupdata. Værtens indbyggede backupområde er `/var/lib/bbhyper/backups`. Administratormonterede ext4-, XFS- og Btrfs-drev direkte under `/mnt/bbhyper-backup-volumes` kan bruges som særskilte mål. Start agenten efter monteringen, så den kan se drevet.
+
+Angiv en tom mappe relativt til lageret og en eventuel kapacitetsgrænse. **Test forbindelse** afprøver læsning og sikker publicering og viser ledig plads. Angiv navn og vælg derefter **Registrér backupmål**. Giv backupmål hver sin mappe.
+
+Kapacitetsgrænsen måler størrelsen af de gemte backupfiler og komprimerede blokke. Fælles blokke tæller én gang. En backup eller kopi, der overskrider grænsen, bliver afvist før publicering. Lageret skal også have ledig plads til arbejdsfiler under konvertering af ældre backupformater.
+
 ### Registrér SFTP som backupmål
 
 Brug en dedikeret mappe på en SFTP-server med OpenSSH-udvidelserne til hardlink og fsync. Få serverens SSH-fingeraftryk bekræftet via serveradministratoren, og opret en separat age X25519-gendannelsesidentitet på BBHyper-noden. Kommandoen viser den offentlige modtager, mens den private identitet gemmes i filen.
@@ -1110,6 +1118,14 @@ sudo "$compute" backup sftp-fetch --source-id "$sftp_repo_id" --destination-id "
 ```
 
 Du kan også vælge **Start gendannelsestest** direkte på SFTP-målet med samme punkt-id og SHA-256. En backupplan med SFTP som kopimål kan køre testen automatisk efter en gennemført kopi. Værten skal have KVM og ledig plads til både den dekrypterede kopi og testgæstens disk. Resultatet viser integritet, opstart, gæsteagent, eventuel applikationskontrol og oprydning. Testen fjerner de midlertidige arbejdsfiler ved afslutning.
+
+### Registrér WebDAV som backupmål
+
+Brug en dedikeret WebDAV-mappe over HTTPS. Kontoen skal kunne læse, oprette, flytte og fjerne prøvefiler i mappen. Som superadministrator vælger du **Backup og gendannelse → Tilføj backupmål → WebDAV / HTTPS** og angiver mappens URL. Brug et brugernavn med adgangskode eller et adgangstoken. Angiv certifikatmyndigheden som PEM, hvis serveren bruger en privat udsteder.
+
+Vælg **Test forbindelse**. Værten afprøver login, læsning og publicering af en prøvefil uden at overskrive en eksisterende fil. Panelet viser ledig plads, når serveren rapporterer den. Angiv derefter navn og privat age-gendannelsesidentitet, og vælg **Registrér backupmål**.
+
+Brug målet til kopier, verifikation og lokal gendannelse. Værten bruger midlertidig lokal plads til det krypterede arkiv, før det uploades. Gem gendannelsesnøglen separat fra WebDAV-serveren. [WebDAV MOVE og Overwrite](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.9) [WebDAV-kvoter](https://www.rfc-editor.org/rfc/rfc4331.html)
 
 ### Registrér NFS som backupmål
 
@@ -1157,7 +1173,11 @@ En monteret NFS-eksport kan stå som klar i kataloget, selv om serveren efterfø
 
 ### Registrér SMB som backupmål
 
-Brug et SMB3-share med plads til backup og serverunderstøttelse af hardlinks og synkronisering. Opret den ønskede mappe på serveren, og giv backupkontoen læse- og skriveadgang til den. Værten skal have `mount.cifs` fra pakken `cifs-utils`, som følger med nye BBHyper-installationer. Eksemplet viser NTLMSSP og krypteret SMB-transport. Gem bruger, adgangskode og eventuelt domæne eller arbejdsgruppe i `/root/bbhyper-smb.credentials` som en root-ejet fil med rettighed `0600`. Formatet er `username=...`, `password=...` og eventuelt `domain=...` på hver sin linje.
+Brug et SMB3-share med plads til backup og serverunderstøttelse af hardlinks og synkronisering. Opret den ønskede mappe på serveren, og giv backupkontoen læse- og skriveadgang til den. Værten skal have `mount.cifs` fra pakken `cifs-utils`, som følger med nye BBHyper-installationer.
+
+Som superadministrator vælger du **Backup og gendannelse → Tilføj backupmål → SMB / Samba**. Angiv server, sharenavn, login og eventuelt domæne eller arbejdsgruppe. En undermappe angives relativt til sharets rod. Vælg SMB-version. Guiden kræver som standard en krypteret SMB-forbindelse. Vælg **Test forbindelse** for at kontrollere login og sikker filpublicering. Navngiv derefter mål, angiv den private age-gendannelsesidentitet og vælg **Registrér backupmål**. Agenten gemmer login og gendannelsesnøgle i hver sin private fil og genopretter monteringen efter en genstart.
+
+Det følgende kommandolinjeforløb bruges til manuelt monterede mål og recovery-noder med et eksisterende repository-id. Eksemplet viser NTLMSSP og krypteret SMB-transport. Gem bruger, adgangskode og eventuelt domæne eller arbejdsgruppe i `/root/bbhyper-smb.credentials` som en root-ejet fil med rettighed `0600`. Formatet er `username=...`, `password=...` og eventuelt `domain=...` på hver sin linje.
 
 ```bash
 compute=/usr/lib/bbhyper/bbhyper-compute
@@ -1200,7 +1220,9 @@ Brug en eksisterende bucket i S3 eller på en S3-kompatibel server som MinIO. V�
 
 Som superadministrator kan du åbne **Backup og gendannelse**, vælge værten og trykke **Tilføj S3-mål**. Angiv HTTPS-endpoint, bucket, region, præfiks og adgangsnøgler. Tilføj certifikatmyndighed i PEM-format ved privat TLS og et sessionstoken ved midlertidige adgangsnøgler. Tryk **Test forbindelse**. Når værten har bekræftet forbindelsen, angiver du et navn og den private age X25519-gendannelsesnøgle, før du registrerer målet.
 
-Gem en separat kopi af gendannelsesnøglen til brug ved tab af værten. Forbindelsesprøven opretter et kort testobjekt på destinationen. Registrering gemmer adgangs- og gendannelsesmateriale i root-ejede filer på den valgte vært. En bucket med Object Lock følger sin egen opsætning af låsning og opbevaring.
+Gem en separat kopi af gendannelsesnøglen til brug ved tab af værten. Forbindelsesprøven opretter et kort testobjekt på destinationen. Registrering gemmer adgangs- og gendannelsesmateriale i root-ejede filer på den valgte vært.
+
+For at kræve tidslåste kopier skal du bruge en bucket med Object Lock. Angiv **Object Lock i dage** mellem 1 og 3650, eller brug `immutableDays` i den lokale profil. Adgangsnøglen skal kunne læse bucketens Object Lock-konfiguration, liste og læse versioner samt læse og sætte retention på de konkrete versioner. BBHyper bruger COMPLIANCE-lås og bevarer en længere standardperiode fra bucketen. Brug 0 for at anvende bucketens normale politik. BBHyper viser først en tidslås på en kopi efter at have verificeret de konkrete objektversioner.
 
 #### Registrering fra værtskonsollen
 

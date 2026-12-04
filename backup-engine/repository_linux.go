@@ -36,6 +36,10 @@ func Initialize(path string) error {
 		return err
 	}
 	defer repository.Close()
+	return initializeRepository(repository)
+}
+
+func initializeRepository(repository *Repository) error {
 	if err := repository.checkFormat(); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -88,6 +92,10 @@ func OpenRepository(path string) (*Repository, error) {
 		return nil, err
 	}
 	if err := repository.checkFormat(); err != nil {
+		repository.Close()
+		return nil, fmt.Errorf("%w: %w", ErrRepository, err)
+	}
+	if _, err := repository.capacityLimit(); err != nil {
 		repository.Close()
 		return nil, fmt.Errorf("%w: %w", ErrRepository, err)
 	}
@@ -195,14 +203,17 @@ func tryBackupLock(file *os.File, operation int) error {
 }
 
 type Stage struct {
-	repository *Repository
-	root       *os.Root
-	dir        *os.File
-	lock       *os.File
-	id, name   string
-	sealed     bool
-	published  bool
-	chunkBytes uint64
+	repository    *Repository
+	root          *os.Root
+	dir           *os.File
+	lock          *os.File
+	id, name      string
+	sealed        bool
+	published     bool
+	chunkBytes    uint64
+	capacityBytes uint64
+	reservedBytes uint64
+	newChunks     []string
 }
 
 // CheckpointNamespace scopes QEMU bitmap names to this repository. A moved
@@ -218,7 +229,11 @@ func (r *Repository) CheckpointNamespace() (string, error) {
 
 func (s *Stage) ChunkedDiskStoredBytes() uint64 { return s.chunkBytes }
 
-func (r *Repository) Begin(id string) (_ *Stage, err error) {
+func (r *Repository) Begin(id string) (*Stage, error) {
+	return r.BeginWithContext(context.Background(), id)
+}
+
+func (r *Repository) BeginWithContext(ctx context.Context, id string) (_ *Stage, err error) {
 	if !ValidID(id) {
 		return nil, ErrRepository
 	}
@@ -255,6 +270,20 @@ func (r *Repository) Begin(id string) (_ *Stage, err error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	var used uint64
+	capacity, err := r.capacityLimit()
+	if err != nil {
+		return nil, err
+	}
+	if capacity != 0 {
+		used, err = storedBackupBytes(ctx, r.root)
+		if err != nil {
+			return nil, err
+		}
+		if used >= capacity {
+			return nil, ErrRepositoryCapacity
+		}
+	}
 	if err := r.root.Mkdir(name, 0700); err != nil {
 		return nil, err
 	}
@@ -267,7 +296,7 @@ func (r *Repository) Begin(id string) (_ *Stage, err error) {
 		root.Close()
 		return nil, err
 	}
-	return &Stage{repository: r, root: root, dir: dir, lock: lock, id: id, name: name}, nil
+	return &Stage{repository: r, root: root, dir: dir, lock: lock, id: id, name: name, capacityBytes: capacity, reservedBytes: used}, nil
 }
 
 func (s *Stage) Root() *os.Root { return s.root }
@@ -293,6 +322,9 @@ func (s *Stage) Seal(m Manifest) (RecoveryPoint, error) {
 // already validated by OpenPoint for a repository-to-repository copy.
 func (s *Stage) sealManifest(raw []byte) (string, error) {
 	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
+	if err := s.reserveCapacity(uint64(len(raw) + len(digest))); err != nil {
+		return "", err
+	}
 	if err := writeMetadata(s.root, manifestName, raw); err != nil {
 		return "", err
 	}
@@ -310,6 +342,15 @@ func (s *Stage) Publish() error {
 	if !s.sealed || s.published {
 		return ErrIntegrity
 	}
+	if s.capacityBytes != 0 {
+		used, err := storedBackupBytes(context.Background(), s.repository.root)
+		if err != nil {
+			return err
+		}
+		if used > s.capacityBytes {
+			return ErrRepositoryCapacity
+		}
+	}
 	fd := int(s.repository.dir.Fd())
 	if err := unix.Renameat2(fd, s.name, fd, s.id, unix.RENAME_NOREPLACE); err != nil {
 		return err
@@ -323,6 +364,9 @@ func (s *Stage) Close() {
 	s.root.Close()
 	if !s.published {
 		_ = s.repository.root.RemoveAll(s.name)
+		for _, chunk := range s.newChunks {
+			_ = s.repository.root.Remove(filepath.Join(chunkDirectory, chunk[:2], chunk))
+		}
 	}
 	s.lock.Close()
 }

@@ -250,6 +250,8 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .repository-setup { display: grid; gap: .75rem; padding: .8rem 1rem; border-bottom: 1px solid var(--line); }
 .repository-setup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .65rem; margin: 0; padding: 0; border: 0; min-width: 0; }
 .repository-setup-grid label { display: grid; align-content: start; gap: .25rem; min-width: 0; }
+.repository-setup-grid .repository-setup-checkbox { display: flex; align-items: center; align-self: end; gap: .5rem; min-height: 2rem; }
+.repository-setup-checkbox input { width: auto; margin: 0; }
 .repository-setup-grid details label { margin-top: .55rem; }
 .repository-setup-wide { grid-column: 1 / -1; margin: 0; }
 .retention-form > label { max-width: 26rem; }

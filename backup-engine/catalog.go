@@ -13,9 +13,10 @@ const ManagedRepositoriesDir = "/etc/bbhyper/backup-repositories"
 var ErrManagedRepository = errors.New("the registered backup repository is unavailable or has a different identity")
 
 type ManagedRepository struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Path               string `json:"path"`
+	StorageFingerprint string `json:"storageFingerprint,omitempty"`
 }
 
 type RepositorySummary struct {
@@ -88,7 +89,7 @@ func (c Catalog) Valid(q CatalogQuery) bool {
 	case q.RepositoryID == "":
 		return c.Repositories != nil && len(c.Points) == 0 && len(c.Reports) == 0 &&
 			validCatalogIDs(c.Repositories, func(item RepositorySummary) (string, bool) {
-				return item.ID, validRepositoryName(item.Name) && (item.Kind == "" || item.Kind == "sftp" || item.Kind == "nfs" || item.Kind == "smb" || item.Kind == "s3") &&
+				return item.ID, validRepositoryName(item.Name) && (item.Kind == "" || item.Kind == "sftp" || item.Kind == "nfs" || item.Kind == "smb" || item.Kind == "s3" || item.Kind == "webdav") &&
 					(item.Kind == "" || (item.CapacityBytes == 0 && item.FreeBytes == 0)) &&
 					((item.Available && item.FormatVersion == Version) ||
 						(!item.Available && item.FormatVersion == 0 && item.CapacityBytes == 0 && item.FreeBytes == 0)) &&

@@ -127,7 +127,7 @@ func (r *sftpRepository) testSetup() (SFTPRepositoryCheck, error) {
 		}
 		return nil
 	}
-	if err := r.publish(name, 0, func(output io.Writer) error { _, err := output.Write(probe[:]); return err }, verify); err != nil {
+	if err := r.publish(name, "", 0, func(output io.Writer) error { _, err := output.Write(probe[:]); return err }, verify); err != nil {
 		return SFTPRepositoryCheck{}, err
 	}
 	readErr := verify(name)

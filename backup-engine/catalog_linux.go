@@ -29,6 +29,10 @@ func registerManagedRepository(config string, input ManagedRepository) error {
 		return err
 	}
 	defer repository.Close()
+	return publishLocalRepository(config, input, repository, nil)
+}
+
+func publishLocalRepository(config string, input ManagedRepository, repository *Repository, prepare func() error) error {
 	if err := os.MkdirAll(config, 0700); err != nil {
 		return err
 	}
@@ -52,6 +56,11 @@ func registerManagedRepository(config string, input ManagedRepository) error {
 	}
 	if err := publishMatchingMetadata(repository, managedIdentity, []byte(input.ID)); err != nil {
 		return err
+	}
+	if prepare != nil {
+		if err := prepare(); err != nil {
+			return err
+		}
 	}
 	data, err := json.Marshal(input)
 	if err != nil {
@@ -77,7 +86,7 @@ func publishMatchingMetadata(repository *Repository, name string, data []byte) e
 
 func (r ManagedRepository) valid() bool {
 	return ValidID(r.ID) && validRepositoryName(r.Name) && filepath.IsAbs(r.Path) &&
-		filepath.Clean(r.Path) == r.Path && len(r.Path) <= 4096
+		filepath.Clean(r.Path) == r.Path && len(r.Path) <= 4096 && (r.StorageFingerprint == "" || digestPattern.MatchString(r.StorageFingerprint))
 }
 
 func readManagedRepository(config *os.Root, id string) (ManagedRepository, error) {
@@ -116,6 +125,15 @@ func (r ManagedRepository) open() (*Repository, error) {
 	repository, err := OpenRepository(r.Path)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrManagedRepository, err)
+	}
+	if r.StorageFingerprint != "" {
+		// Verification and restore can read the original repository from a
+		// read-only service namespace without changing its storage identity.
+		fingerprint, _, err := localFilesystem(repository.dir, true)
+		if err != nil || fingerprint != r.StorageFingerprint {
+			repository.Close()
+			return nil, errors.Join(ErrManagedRepository, ErrLocalBackupStorage, err)
+		}
 	}
 	id, err := readMetadata(repository.root, managedIdentity, 128)
 	if err != nil || string(id) != r.ID {
@@ -211,6 +229,14 @@ entries:
 			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "s3", Available: true, FormatVersion: Version})
 			continue
 		}
+		if id, ok := strings.CutSuffix(entry.Name(), webDAVProfileSuffix); ok && ValidID(id) {
+			profile, err := loadWebDAVProfile(registry.root, id)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "webdav", Available: true, FormatVersion: Version})
+			continue
+		}
 		for _, kind := range mountedRepositoryKinds {
 			id, ok := strings.CutSuffix(entry.Name(), kind.suffix())
 			if !ok || !ValidID(id) {
@@ -242,6 +268,15 @@ entries:
 			if unix.Fstatfs(int(repository.dir.Fd()), &stat) == nil {
 				item.CapacityBytes = stat.Blocks * uint64(stat.Bsize)
 				item.FreeBytes = stat.Bavail * uint64(stat.Bsize)
+				if maximum, err := repository.capacityLimit(); err == nil && maximum != 0 {
+					used, err := storedBackupBytes(ctx, repository.root)
+					if err != nil {
+						repository.Close()
+						return nil, err
+					}
+					item.CapacityBytes = min(item.CapacityBytes, maximum)
+					item.FreeBytes = min(item.FreeBytes, item.CapacityBytes-min(used, item.CapacityBytes))
+				}
 			}
 			repository.Close()
 		}

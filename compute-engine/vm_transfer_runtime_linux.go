@@ -20,6 +20,7 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-vm-export@.service",
 	"/etc/systemd/system/bbhyper-vm-storage-move@.service",
 	guestFilesystemUnitPath,
+	filesystemRestoreUnitPath,
 	"/etc/systemd/system/bbhyper-vm-disk.socket",
 	"/etc/systemd/system/bbhyper-vm-disk@.service",
 	"/etc/systemd/system/bbhyper-backup-verify@.service",

@@ -9,7 +9,8 @@ finish() {
     local status=$?
     if ((status != 0)); then
         if [[ -n $vm ]]; then
-            journalctl --boot --no-pager -n 36 -u "bbhyper-vm@$vm.service" -u 'bbhyper-guest-filesystem@*.service' -u bbh-agent.service || true
+            journalctl --boot --no-pager -n 36 -u "bbhyper-vm@$vm.service" -u 'bbhyper-guest-filesystem@*.service' \
+                -u 'bbhyper-snapshot-restore@*.service' -u bbh-agent.service || true
         fi
         echo BBHYPER_INSTALLED_FILESYSTEM_FAILED
     fi
@@ -291,4 +292,65 @@ assert restored["vcpus"] == 1 and restored["memoryMiB"] == 384 and restored["gue
 assert not restored.get("iso") and not restored.get("networkVlan")
 PYTHON
 echo BBHYPER_INSTALLED_FILESYSTEM_MANAGED_RESTORE_OK
+
+agent_request "$agent/v1/inventory" > "$work/restore-inventory.json"
+grep -Fq '"vmFilesystemSnapshotRestore":true' "$work/restore-inventory.json"
+restore_id=$(< /proc/sys/kernel/random/uuid)
+test "$(systemctl show --property=LoadState --value "bbhyper-snapshot-restore@$restore_id.service")" = loaded
+restore_name='Snapshot via management fixture'
+restore_payload() {
+    python3 - "$vm" "$current_revision" "$1" "$restore_id" "$2" <<'PYTHON'
+import json
+import sys
+
+print(json.dumps(dict(zip(("sourceVmId", "sourceRevision", "generationId", "vmId", "name"), sys.argv[1:]))))
+PYTHON
+}
+restore_api() {
+    agent_request -X PUT -H 'Content-Type: application/json' --data-binary "$1" \
+        -o "$work/agent-restore.json" -w '%{http_code}' "$agent/v1/filesystem-snapshot-restores/$restore_id"
+}
+restore_body=$(restore_payload "$retained" "$restore_name")
+test "$(restore_api "$restore_body")" = 200
+grep -Fq '"state":"pending"' "$work/agent-restore.json"
+wait_restore_receipt() {
+    local count
+    for ((count=0; count<80; count++)); do
+        test "$(restore_api "$restore_body")" = 200
+        if grep -Fq '"state":"completed"' "$work/agent-restore.json"; then
+            return 0
+        fi
+        if ! grep -Fq '"state":"pending"' "$work/agent-restore.json"; then
+            cat "$work/agent-restore.json" >&2
+            return 1
+        fi
+        sleep .25
+    done
+    return 1
+}
+wait_restore_receipt
+python3 - "$work/agent-restore.json" "$restore_body" <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    status = json.load(source)
+assert status == {"state": "completed", "receipt": json.loads(sys.argv[2]) | {"virtualBytes": 1024**3}}
+PYTHON
+cp -- "$work/agent-restore.json" "$work/agent-original-receipt.json"
+test "$(restore_api "$(restore_payload "$other" "$restore_name")")" = 409
+grep -Fq '"code":"snapshot_restore_conflict"' "$work/agent-restore.json"
+agent_restored_disk="/var/lib/private/bbhyper-guest-$restore_id/disk.qcow2"
+agent_disk_sha=$(sha256sum "$agent_restored_disk")
+rm -- "/etc/bbhyper/vms/.snapshot-restores/$restore_id/result.json"
+mv -- "/etc/bbhyper/vms/$restore_id.json" "$work/agent-published-definition.json"
+systemctl restart bbh-agent.service
+wait_restore_receipt
+cmp "$work/agent-original-receipt.json" "$work/agent-restore.json"
+test "$(sha256sum "$agent_restored_disk")" = "$agent_disk_sha"
+test "$(systemctl show --property=ActiveState --value "bbhyper-vm@$restore_id.service")" = inactive
+qemu-img convert -f qcow2 -O raw "$agent_restored_disk" "$work/agent-restored.raw"
+test "$(debugfs -R 'cat /proof' "$work/agent-restored.raw" 2>/dev/null)" = 'before snapshot'
+test "$(sha256sum "$disk")" = "$source_sha"
+echo BBHYPER_INSTALLED_FILESYSTEM_AGENT_RESTORE_OK
 echo BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK

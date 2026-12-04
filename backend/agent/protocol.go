@@ -73,6 +73,7 @@ type Capabilities struct {
 	VMStorageLiveMove     bool                         `json:"vmStorageLiveMove,omitempty"`
 	VMBackup              bool                         `json:"vmBackup,omitempty"`
 	VMFilesystemSnapshots bool                         `json:"vmFilesystemSnapshots,omitempty"`
+	VMSnapshotRestore     bool                         `json:"vmFilesystemSnapshotRestore,omitempty"`
 	VMRestore             bool                         `json:"vmRestore,omitempty"`
 	VMBackupCheck         bool                         `json:"vmBackupCheck,omitempty"`
 	VMBackupCheckSchedule bool                         `json:"vmBackupCheckSchedule,omitempty"`
@@ -191,7 +192,8 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
-	if (s.Capabilities.VMDiskImport || s.Capabilities.VMExport || s.Capabilities.VMBackup || s.Capabilities.VMRestore || s.Capabilities.VMBackupCheck) && !s.Capabilities.VMCreate {
+	if (s.Capabilities.VMDiskImport || s.Capabilities.VMExport || s.Capabilities.VMBackup || s.Capabilities.VMRestore ||
+		s.Capabilities.VMSnapshotRestore || s.Capabilities.VMBackupCheck) && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFilesystemSnapshots && (!s.Capabilities.VMCreate || !s.Capabilities.VMGuestAgent) {

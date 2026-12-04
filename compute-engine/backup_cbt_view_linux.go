@@ -17,12 +17,6 @@ const (
 	backupBitmapGranularity = 64 << 10
 )
 
-type qcow2DiskBitmap struct {
-	Name        string   `json:"name"`
-	Flags       []string `json:"flags"`
-	Granularity uint64   `json:"granularity"`
-}
-
 func (bitmap qcow2DiskBitmap) usable() bool {
 	return bitmap.Granularity == backupBitmapGranularity && slices.Equal(bitmap.Flags, []string{"auto"})
 }

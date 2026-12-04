@@ -11,15 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"filippo.io/age"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -33,11 +29,7 @@ import (
 const s3ProfileSuffix = ".s3.json"
 const s3Namespace = ".bbhyper-s3-v1/"
 
-var (
-	ErrS3Repository = errors.New("the S3 backup repository is unavailable or has a different identity")
-	s3BucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
-	s3RegionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-)
+var ErrS3Repository = errors.New("the S3 backup repository is unavailable or has a different identity")
 
 type s3RepositoryProfile struct {
 	ID              string `json:"id"`
@@ -54,22 +46,9 @@ type s3RepositoryProfile struct {
 }
 
 func (p s3RepositoryProfile) valid() bool {
-	endpoint, err := url.Parse(p.Endpoint)
-	if err != nil || len(p.Endpoint) > 1024 || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.Opaque != "" ||
-		endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || strings.Contains(p.Endpoint, "#") ||
-		(endpoint.EscapedPath() != "" && endpoint.EscapedPath() != "/") ||
-		(endpoint.Scheme != "https" && !(p.AllowHTTP && endpoint.Scheme == "http")) {
-		return false
-	}
-	return ValidID(p.ID) && validRepositoryName(p.Name) && s3BucketPattern.MatchString(p.Bucket) &&
-		net.ParseIP(p.Bucket) == nil && !strings.Contains(p.Bucket, "..") && s3RegionPattern.MatchString(p.Region) &&
-		validS3Prefix(p.Prefix) && validConfigPath(p.CredentialsFile) && validConfigPath(p.IdentityFile) &&
+	return ValidID(p.ID) && validRepositoryName(p.Name) && validS3Location(p.Endpoint, p.Bucket, p.Region, p.Prefix, p.AllowHTTP) &&
+		validConfigPath(p.CredentialsFile) && validConfigPath(p.IdentityFile) &&
 		(p.CAFile == "" || validConfigPath(p.CAFile)) && (p.SpoolDirectory == "" || validConfigPath(p.SpoolDirectory))
-}
-
-func validS3Prefix(prefix string) bool {
-	return prefix == "" || (len(prefix) <= 512 && prefix != "." && fs.ValidPath(prefix) &&
-		!strings.Contains(prefix, `\`) && strings.IndexFunc(prefix, unicode.IsControl) < 0)
 }
 
 func readS3Profile(data []byte) (s3RepositoryProfile, error) {
@@ -103,23 +82,17 @@ func readS3Credentials(filename string) (aws.Credentials, error) {
 		return aws.Credentials{}, fmt.Errorf("read private S3 credentials: %w", err)
 	}
 	defer clear(data)
-	var values struct {
-		AccessKey    string `json:"accessKey"`
-		SecretKey    string `json:"secretKey"`
-		SessionToken string `json:"sessionToken,omitempty"`
-	}
+	var values S3Credentials
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&values) != nil || decoder.Decode(new(any)) != io.EOF || values.AccessKey == "" || len(values.AccessKey) > 128 ||
-		values.SecretKey == "" || len(values.SecretKey) > 512 || len(values.SessionToken) > 8192 {
+	if decoder.Decode(&values) != nil || decoder.Decode(new(any)) != io.EOF || !values.valid() {
 		return aws.Credentials{}, errors.New("invalid private S3 credentials")
 	}
-	for _, value := range []string{values.AccessKey, values.SecretKey, values.SessionToken} {
-		if strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
-			return aws.Credentials{}, errors.New("invalid private S3 credentials")
-		}
-	}
-	return aws.Credentials{AccessKeyID: values.AccessKey, SecretAccessKey: values.SecretKey, SessionToken: values.SessionToken, Source: "BBHyper"}, nil
+	return s3AWSCredentials(values), nil
+}
+
+func s3AWSCredentials(values S3Credentials) aws.Credentials {
+	return aws.Credentials{AccessKeyID: values.AccessKey, SecretAccessKey: values.SecretKey, SessionToken: values.SessionToken, Source: "BBHyper"}
 }
 
 type s3Repository struct {
@@ -141,12 +114,27 @@ func connectS3Repository(ctx context.Context, profile s3RepositoryProfile) (*s3R
 	if err != nil {
 		return nil, err
 	}
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	var pem []byte
 	if profile.CAFile != "" {
-		pem, err := readPrivateConfig(profile.CAFile, 128<<10)
+		pem, err = readPrivateConfig(profile.CAFile, 128<<10)
 		if err != nil {
 			return nil, fmt.Errorf("read S3 certificate authority: %w", err)
 		}
+		if len(pem) == 0 {
+			return nil, errors.New("invalid S3 certificate authority")
+		}
+	}
+	remote, err := newS3Repository(ctx, profile, credentials, pem)
+	if err != nil {
+		return nil, err
+	}
+	remote.identity = identity
+	return remote, nil
+}
+
+func newS3Repository(ctx context.Context, profile s3RepositoryProfile, credentials aws.Credentials, pem []byte) (*s3Repository, error) {
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	if len(pem) != 0 {
 		tlsConfig.RootCAs = x509.NewCertPool()
 		if !tlsConfig.RootCAs.AppendCertsFromPEM(pem) {
 			return nil, errors.New("invalid S3 certificate authority")
@@ -170,17 +158,27 @@ func connectS3Repository(ctx context.Context, profile s3RepositoryProfile) (*s3R
 	if profile.Prefix != "" {
 		base = profile.Prefix + "/" + base
 	}
-	return &s3Repository{ctx: ctx, client: client, transport: transport, profile: profile, base: base, identity: identity}, nil
+	return &s3Repository{ctx: ctx, client: client, transport: transport, profile: profile, base: base}, nil
 }
 
 func (r *s3Repository) close() { r.transport.CloseIdleConnections() }
 
 func (r *s3Repository) recipient() age.Recipient { return r.identity.Recipient() }
 
-type S3RepositoryCheck struct {
-	Ready             bool  `json:"ready"`
-	ObjectLockEnabled *bool `json:"objectLockEnabled,omitempty"`
-	ProbeCleaned      bool  `json:"probeCleaned"`
+func TestS3Connection(ctx context.Context, input S3ConnectionRequest) (S3RepositoryCheck, error) {
+	if !input.Valid() {
+		return S3RepositoryCheck{}, ErrS3Repository
+	}
+	work, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	profile := s3RepositoryProfile{ID: input.RepositoryID, Endpoint: input.Endpoint, Bucket: input.Bucket,
+		Region: input.Region, Prefix: input.Prefix}
+	remote, err := newS3Repository(work, profile, s3AWSCredentials(input.S3Credentials), []byte(input.CertificateAuthority))
+	if err != nil {
+		return S3RepositoryCheck{}, err
+	}
+	defer remote.close()
+	return remote.testConnection()
 }
 
 func ConfigureManagedS3Repository(ctx context.Context, filename string, register bool) (S3RepositoryCheck, error) {
@@ -206,6 +204,10 @@ func configureS3Repository(ctx context.Context, config string, profile s3Reposit
 	if !register {
 		return remote.testConnection()
 	}
+	return registerS3Repository(config, profile, remote, nil)
+}
+
+func registerS3Repository(config string, profile s3RepositoryProfile, remote *s3Repository, saveSecrets func(*Repository) error) (S3RepositoryCheck, error) {
 	if err := os.MkdirAll(config, 0700); err != nil {
 		return S3RepositoryCheck{}, err
 	}
@@ -233,6 +235,11 @@ func configureS3Repository(ctx context.Context, config string, profile s3Reposit
 	}
 	if err := remote.checkMarker(true); err != nil {
 		return check, err
+	}
+	if saveSecrets != nil {
+		if err := saveSecrets(registry); err != nil {
+			return S3RepositoryCheck{}, err
+		}
 	}
 	data, err := json.Marshal(profile)
 	if err != nil {

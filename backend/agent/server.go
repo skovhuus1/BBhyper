@@ -59,6 +59,8 @@ type NativeOperations struct {
 	PreviewBackupRetention func(context.Context, string, backup.RetentionPreviewQuery) (backup.RetentionPreviewPage, error)
 	RunBackupRetention     func(context.Context, string, backup.RetentionRequest) (backup.RetentionStatus, error)
 	BackupCatalog          func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error)
+	TestS3Connection       func(context.Context, string, backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error)
+	RegisterS3Repository   func(context.Context, string, backup.S3RegistrationRequest) (backup.S3RepositoryCheck, error)
 	PreviewDiskImport      func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
 	ImportVM               func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM               func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
@@ -137,6 +139,12 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.BackupCatalog != nil {
 		mux.HandleFunc("PUT /v1/backup-catalog/{id}", backupCatalogHandler(agentID, operations.BackupCatalog))
+	}
+	if operations.TestS3Connection != nil {
+		mux.HandleFunc("PUT /v1/backup-repository-s3-test/{id}", backupS3TestHandler(agentID, operations.TestS3Connection))
+	}
+	if operations.RegisterS3Repository != nil {
+		mux.HandleFunc("PUT /v1/backup-repository-s3-register/{id}", backupS3RegistrationHandler(agentID, operations.RegisterS3Repository))
 	}
 	if operations.UpdateReceiver != nil {
 		deliver := updateDeliveryHandler(agentID, operations.UpdateReceiver)

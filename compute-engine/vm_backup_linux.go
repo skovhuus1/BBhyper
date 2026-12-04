@@ -65,8 +65,6 @@ func backupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id,
 	return backupLocalVMWithPolicy(ctx, repository, vmID, id, definitions, state, "", false)
 }
 
-var ErrBackupSourceChanged = errors.New("the VM or its state changed before or during backup")
-
 func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, vmID, id, definitions, state, expected string) (backup.RecoveryPoint, error) {
 	return backupLocalVMWithPolicy(ctx, repository, vmID, id, definitions, state, expected, true)
 }

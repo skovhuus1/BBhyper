@@ -312,6 +312,9 @@ test "$(request --no-fail -o /dev/null -w '%{http_code}' "$quorum_url")" = 401
 echo BBHYPER_QUORUM_STATUS_API_OK
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
+if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
+    /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host"
+fi
 test "$(request --no-fail -o "$temp/quorum-provision" -w '%{http_code}' -b "$cookiejar" \
     -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{}' \
     "$origin/api/v1/jobs/$host/provision-quorum-member")" = 400

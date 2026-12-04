@@ -109,6 +109,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 		provider.OpenConsole,
 		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
+			TestS3Connection:       provider.TestS3Connection,
+			RegisterS3Repository:   provider.RegisterS3Repository,
 			PreviewBackupRetention: provider.PreviewBackupRetention, RunBackupRetention: provider.RunBackupRetention,
 			FilesystemSnapshot: provider.FilesystemSnapshot,
 			SnapshotRestore:    provider.RestoreFilesystemSnapshot,

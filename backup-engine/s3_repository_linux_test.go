@@ -88,6 +88,25 @@ func testManagedS3Backup(t *testing.T, endpoint, ca string, versioned bool) {
 			VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled}})
 		must(s3OperationError("version the disposable test bucket", err))
 	}
+	pem, err := os.ReadFile(ca)
+	must(err)
+	connection := S3ConnectionRequest{
+		RepositoryID: profile.ID, Endpoint: profile.Endpoint, Bucket: profile.Bucket, Region: profile.Region, Prefix: profile.Prefix,
+		CertificateAuthority: string(pem), S3Credentials: S3Credentials{AccessKey: os.Getenv("BBHYPER_TEST_S3_ACCESS_KEY"),
+			SecretKey: os.Getenv("BBHYPER_TEST_S3_SECRET_KEY")},
+	}
+	verifiedConnection, err := TestS3Connection(ctx, connection)
+	must(err)
+	if !verifiedConnection.Ready || !verifiedConnection.ProbeCleaned {
+		t.Fatalf("the in-memory connection test failed: %+v", verifiedConnection)
+	}
+	if versioned {
+		connection.RepositoryID = "524defb5-b185-4aa9-819b-62945fc80451"
+		connection.Prefix += "/setup"
+		identity, err := os.ReadFile(profile.IdentityFile)
+		must(err)
+		checkS3RepositoryRegistration(t, ctx, filepath.Join(root, "setup"), connection, string(identity))
+	}
 	config := filepath.Join(root, "registry")
 	check, err := configureS3Repository(ctx, config, profile, false)
 	must(err)
@@ -207,6 +226,44 @@ func testManagedS3Backup(t *testing.T, endpoint, ca string, versioned bool) {
 		t.Run("installed", func(t *testing.T) {
 			checkInstalledS3Commands(t, profile, source, filepath.Join(root, "source"), point)
 		})
+	}
+}
+
+func checkS3RepositoryRegistration(t *testing.T, ctx context.Context, config string, connection S3ConnectionRequest, identity string) {
+	t.Helper()
+	input := S3RegistrationRequest{S3ConnectionRequest: connection, Name: "Browser setup", RecoveryIdentity: identity}
+	for i := 0; i < 2; i++ {
+		result, err := registerS3RepositoryFromRequest(ctx, config, input)
+		if err != nil || !result.Ready || !result.ProbeCleaned {
+			t.Fatalf("registered connection attempt %d failed: %+v, %v", i, result, err)
+		}
+	}
+	root, err := os.OpenRoot(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	profile, err := loadS3Profile(root, connection.RepositoryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{profile.CredentialsFile, profile.IdentityFile, profile.CAFile} {
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0600 || filepath.Dir(path) != config {
+			t.Fatalf("registered material is outside the private registry or has the wrong permissions: %v", err)
+		}
+	}
+	newConnection, err := connectS3Repository(ctx, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer newConnection.close()
+	if err := newConnection.checkMarker(false); err != nil {
+		t.Fatal(err)
+	}
+	input.Name = "Different repository"
+	if _, err := registerS3RepositoryFromRequest(ctx, config, input); !errors.Is(err, ErrManagedRepository) {
+		t.Fatalf("registration overwrote an existing profile: %v", err)
 	}
 }
 

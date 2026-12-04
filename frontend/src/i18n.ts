@@ -328,6 +328,11 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_catalog_integrity": return t("Gendannelsespunktets integritet kunne ikke bekræftes.", "The recovery point integrity could not be confirmed.");
     case "backup_repository_unavailable": return t("Det registrerede backupmål er utilgængeligt.", "The registered backup repository is unavailable.");
     case "backup_catalog_unavailable": return t("Backupkataloget kunne ikke læses på værten.", "The backup catalog could not be read from its host.");
+    case "invalid_backup_s3_connection": return t("Angiv HTTPS-endpoint, bucket, region og adgangsnøgler.", "Provide an HTTPS endpoint, bucket, region and access credentials.");
+    case "invalid_backup_s3_registration": return t("Angiv et navn og en privat age-gendannelsesnøgle.", "Provide a name and a private age recovery identity.");
+    case "backup_s3_connection_failed": return t("Værten kunne ikke bekræfte forbindelsen, tilladelserne eller præfikset.", "The host could not verify the connection, permissions or prefix.");
+    case "backup_s3_registration_failed": return t("Værten kunne ikke registrere målet med de angivne forbindelses- og gendannelsesoplysninger.", "The host could not register the repository with these connection and recovery details.");
+    case "backup_s3_connection_unavailable": return t("S3-opsætning er utilgængelig på den valgte vært.", "S3 setup is unavailable on the selected host.");
     case "invalid_backup_verification": return t("Vælg et gyldigt gendannelsespunkt.", "Select a valid recovery point.");
     case "backup_verify_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
     case "backup_verify_unavailable": return t("Værten kan ikke starte backupkontrollen.", "The host cannot start backup verification.");

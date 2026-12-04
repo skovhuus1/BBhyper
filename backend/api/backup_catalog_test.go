@@ -74,6 +74,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	owner, backupSession := user(organization, "backup-admin")
 	_, readOnlySession := user(organization, "read-only")
 	_, otherSession := user(otherOrganization, "backup-admin")
+	_, setupSession := user(organization, "super-admin")
+	_, otherSetupSession := user(otherOrganization, "super-admin")
 
 	key := bytes.Repeat([]byte{27}, 32)
 	vault, err := secrets.New(key)
@@ -84,6 +86,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	copyRepositoryID, sftpRepositoryID, nfsRepositoryID := compute.NewID(), compute.NewID(), compute.NewID()
 	vmID, runningVMID := compute.NewID(), compute.NewID()
 	vmRevision := strings.Repeat("d", 64)
+	s3Connection := backup.S3ConnectionRequest{RepositoryID: compute.NewID(), Endpoint: "https://minio.example",
+		Bucket: "bbh-fixture", Region: "us-east-1", S3Credentials: backup.S3Credentials{AccessKey: "fixture-access", SecretKey: "fixture-secret"}}
+	s3Registration := backup.S3RegistrationRequest{S3ConnectionRequest: s3Connection, Name: "S3 fixture", RecoveryIdentity: "fixture-recovery-secret"}
+	var setupConnections, setupRegistrations atomic.Int32
 	pointID := compute.NewID()
 	manifestDigest := strings.Repeat("a", 64)
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
@@ -143,6 +149,20 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		return result, nil
 	}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
+		TestS3Connection: func(_ context.Context, id string, input backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error) {
+			if id != agentID || input != s3Connection {
+				return backup.S3RepositoryCheck{}, agent.VMError{Code: "backup_s3_connection_failed"}
+			}
+			setupConnections.Add(1)
+			return backup.S3RepositoryCheck{Ready: true, ProbeCleaned: true}, nil
+		},
+		RegisterS3Repository: func(_ context.Context, id string, input backup.S3RegistrationRequest) (backup.S3RepositoryCheck, error) {
+			if id != agentID || input != s3Registration {
+				return backup.S3RepositoryCheck{}, agent.VMError{Code: "backup_s3_registration_failed"}
+			}
+			setupRegistrations.Add(1)
+			return backup.S3RepositoryCheck{Ready: true, ProbeCleaned: true}, nil
+		},
 		ResetVMBackupTracking: func(_ context.Context, id string, input compute.BackupTrackingReset) (compute.BackupTrackingReport, error) {
 			resetTrackingCalls.Add(1)
 			if id != vmID {
@@ -432,6 +452,26 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	postPath := func(path, token string, input any, withCSRF bool, status int) {
 		t.Helper()
 		mutate(http.MethodPost, path, token, input, withCSRF, status)
+	}
+	connectionURL, registrationURL := catalogURL+"/s3/test", catalogURL+"/s3"
+	postPath(connectionURL, setupSession, s3Connection, false, http.StatusForbidden)
+	postPath(connectionURL, otherSetupSession, s3Connection, true, http.StatusNotFound)
+	postPath(connectionURL, backupSession, s3Connection, true, http.StatusForbidden)
+	postPath(registrationURL, backupSession, s3Registration, true, http.StatusForbidden)
+	postPath(registrationURL, otherSetupSession, s3Registration, true, http.StatusNotFound)
+	for _, response := range [][]byte{
+		mutate(http.MethodPost, connectionURL, setupSession, s3Connection, true, http.StatusOK),
+		mutate(http.MethodPost, registrationURL, setupSession, s3Registration, true, http.StatusOK),
+	} {
+		var result backup.S3RepositoryCheck
+		must(json.Unmarshal(response, &result))
+		if !result.Ready || !result.ProbeCleaned || bytes.Contains(response, []byte(s3Connection.SecretKey)) ||
+			bytes.Contains(response, []byte(s3Registration.RecoveryIdentity)) {
+			t.Fatal("S3 setup exposed credentials or returned an invalid response")
+		}
+	}
+	if setupConnections.Load() != 1 || setupRegistrations.Load() != 1 {
+		t.Fatal("an unauthorized request reached the host agent")
 	}
 	retentionURL := catalogURL + "/" + repositoryID + "/retention"
 	retentionPolicy := backup.RetentionPolicy{VMID: vmID, KeepLast: 1}

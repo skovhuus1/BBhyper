@@ -21,6 +21,7 @@ cleanup() {
     if (( status != 0 )); then
         journalctl --no-pager -u "$unit" -u nfs-server.service --lines 50 >&2 || true
         journalctl --no-pager --unit='mnt-bbhyper*.mount' --lines 30 >&2 || true
+        journalctl --no-pager --unit='bbhyper-activate-backup-*.service' --lines 30 >&2 || true
         journalctl --no-pager --since "$started" --priority warning --lines 50 >&2 || true
         findmnt -t nfs,nfs4 >&2 || true
     fi

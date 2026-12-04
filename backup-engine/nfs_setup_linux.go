@@ -138,14 +138,18 @@ func nfsMountOptions(profile mountedRepositoryProfile) string {
 }
 
 func startNFSMount(ctx context.Context, profile mountedRepositoryProfile, wait bool) error {
-	args := []string{"--collect", "--automount=no", "--fsck=no", "--type=nfs4", "--options=" + nfsMountOptions(profile),
-		"--property=TimeoutSec=8s"}
-	if !wait {
+	// Start the permanent mount in the host namespace. The filesystem type
+	// and mount target have already been validated from the registered profile.
+	args := []string{"--quiet", "--no-ask-password", "--collect", "--service-type=oneshot", "--unit=bbhyper-activate-backup-" + profile.ID,
+		"--property=PrivateMounts=no", "--property=TimeoutStartSec=8s", "--property=TimeoutStopSec=3s"}
+	if wait {
+		args = append(args, "--wait", "--pipe")
+	} else {
 		args = append(args, "--no-block")
 	}
-	args = append(args, "--", profile.Source, profile.MountPath)
-	if output, err := exec.CommandContext(ctx, "/usr/bin/systemd-mount", args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("%w: systemd-mount: %w: %s", ErrNFSConnection, err, strings.TrimSpace(string(output)))
+	args = append(args, "--", "/usr/bin/mount", "--mkdir=0700", "-t", "nfs4", "-o", nfsMountOptions(profile), "--", profile.Source, profile.MountPath)
+	if output, err := exec.CommandContext(ctx, "/usr/bin/systemd-run", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: mount service: %w: %s", ErrNFSConnection, err, strings.TrimSpace(string(output)))
 	}
 	return nil
 }

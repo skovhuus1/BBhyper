@@ -1157,7 +1157,11 @@ En monteret NFS-eksport kan stå som klar i kataloget, selv om serveren efterfø
 
 ### Registrér SMB som backupmål
 
-Brug et SMB3-share med plads til backup og serverunderstøttelse af hardlinks og synkronisering. Opret den ønskede mappe på serveren, og giv backupkontoen læse- og skriveadgang til den. Værten skal have `mount.cifs` fra pakken `cifs-utils`, som følger med nye BBHyper-installationer. Eksemplet viser NTLMSSP og krypteret SMB-transport. Gem bruger, adgangskode og eventuelt domæne eller arbejdsgruppe i `/root/bbhyper-smb.credentials` som en root-ejet fil med rettighed `0600`. Formatet er `username=...`, `password=...` og eventuelt `domain=...` på hver sin linje.
+Brug et SMB3-share med plads til backup og serverunderstøttelse af hardlinks og synkronisering. Opret den ønskede mappe på serveren, og giv backupkontoen læse- og skriveadgang til den. Værten skal have `mount.cifs` fra pakken `cifs-utils`, som følger med nye BBHyper-installationer.
+
+Som superadministrator vælger du **Backup og gendannelse → Tilføj backupmål → SMB / Samba**. Angiv server, sharenavn, login og eventuelt domæne eller arbejdsgruppe. En undermappe angives relativt til sharets rod. Vælg SMB-version. Guiden kræver som standard en krypteret SMB-forbindelse. Vælg **Test forbindelse** for at kontrollere login og sikker filpublicering. Navngiv derefter mål, angiv den private age-gendannelsesidentitet og vælg **Registrér backupmål**. Agenten gemmer login og gendannelsesnøgle i hver sin private fil og genopretter monteringen efter en genstart.
+
+Det følgende kommandolinjeforløb bruges til manuelt monterede mål og recovery-noder med et eksisterende repository-id. Eksemplet viser NTLMSSP og krypteret SMB-transport. Gem bruger, adgangskode og eventuelt domæne eller arbejdsgruppe i `/root/bbhyper-smb.credentials` som en root-ejet fil med rettighed `0600`. Formatet er `username=...`, `password=...` og eventuelt `domain=...` på hver sin linje.
 
 ```bash
 compute=/usr/lib/bbhyper/bbhyper-compute

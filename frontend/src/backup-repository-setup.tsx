@@ -3,7 +3,7 @@ import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp" | "nfs";
+type RepositoryKind = "s3" | "sftp" | "nfs" | "smb";
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
   path: string; csrf?: string; t: Translate; onRegistered: (id: string) => void; close: () => void;
@@ -24,7 +24,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     const values = new FormData(form);
     const raw = (key: string) => String(values.get(key) ?? "");
     const value = (key: string) => raw(key).trim();
-    let connection: Record<string, string | number>;
+    let connection: Record<string, string | number | boolean>;
     switch (kind) {
       case "s3":
         connection = { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"), prefix: value("prefix"),
@@ -36,6 +36,10 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
         break;
       case "nfs":
         connection = { repositoryId: id, host: value("host"), export: raw("export"), version: value("version"), security: value("security") };
+        break;
+      case "smb":
+        connection = { repositoryId: id, host: value("host"), share: raw("share"), domain: raw("domain"), user: raw("user"), password: raw("password"),
+          subdirectory: raw("subdirectory"), version: value("version"), allowUnencryptedTransport: !values.has("transportEncryption") };
         break;
     }
     const destination = path + "/" + kind;
@@ -72,11 +76,13 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           <option value="s3">S3 / MinIO</option>
           <option value="sftp">SFTP</option>
           <option value="nfs">NFS</option>
+          <option value="smb">SMB / Samba</option>
         </select>
       </label>
       {kind === "s3" && <S3SetupFields t={t} />}
       {kind === "sftp" && <SFTPSetupFields t={t} />}
       {kind === "nfs" && <NFSSetupFields t={t} />}
+      {kind === "smb" && <SMBSetupFields t={t} />}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
         <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
@@ -159,6 +165,27 @@ function NFSSetupFields({ t }: { t: Translate }) {
         <option value="krb5p">{t("Kerberos med kryptering", "Kerberos with encryption")}</option>
       </select>
       <small>{t("Kerberos kræver, at værten er konfigureret til det på forhånd.", "Kerberos requires prior host configuration.")}</small>
+    </label>
+  </>;
+}
+
+function SMBSetupFields({ t }: { t: Translate }) {
+  return <>
+    <label>{t("Værtsnavn eller IP", "Hostname or IP")}<input name="host" required maxLength={253} /></label>
+    <label>{t("Sharenavn", "Share name")}<input name="share" required maxLength={255} /></label>
+    <label>{t("Domæne eller arbejdsgruppe", "Domain or workgroup")}<input name="domain" maxLength={255} /></label>
+    <label>{t("SMB-brugernavn", "SMB username")}<input name="user" required maxLength={255} autoComplete="off" /></label>
+    <label>{t("SMB-adgangskode", "SMB password")}
+      <input name="password" type="password" required maxLength={512} autoComplete="off" />
+    </label>
+    <label>{t("Undermappe", "Subdirectory")}<input name="subdirectory" maxLength={2048} placeholder="backup/bbhyper" /></label>
+    <label>{t("SMB-version", "SMB version")}
+      <select name="version" defaultValue="3.1.1">
+        <option value="3.1.1">3.1.1</option><option value="3.02">3.02</option><option value="3.0">3.0</option>
+      </select>
+    </label>
+    <label className="repository-setup-checkbox"><input name="transportEncryption" type="checkbox" defaultChecked />
+      {t("Kræv krypteret SMB-forbindelse", "Require an encrypted SMB connection")}
     </label>
   </>;
 }

@@ -344,6 +344,12 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_nfs_connection_failed": return t("Værten kunne ikke montere eller bekræfte NFS-eksporten.", "The host could not mount or verify the NFS export.");
     case "backup_nfs_registration_failed": return t("Værten kunne ikke registrere NFS-eksporten med de angivne oplysninger.", "The host could not register the NFS export with these details.");
     case "backup_nfs_connection_unavailable": return t("NFS-opsætning er utilgængelig på den valgte vært.", "NFS setup is unavailable on the selected host.");
+    case "invalid_backup_smb_connection": return t("Angiv gyldig server, share, SMB-version og login. Loginfelterne må ikke begynde med mellemrum.", "Provide a valid server, share, SMB version and credentials. Credential fields cannot start with spaces.");
+    case "invalid_backup_smb_registration": return t("Angiv SMB-forbindelse, navn og gendannelsesnøgle.", "Provide an SMB connection, name and recovery key.");
+    case "backup_smb_capabilities": return t("SMB-mappen bestod ikke prøven af sikker filpublicering og oprydning.", "The SMB directory failed the durable publication and cleanup test.");
+    case "backup_smb_connection_failed": return t("Værten kunne ikke bekræfte SMB-forbindelsen eller transportkrypteringen.", "The host could not verify the SMB connection or transport encryption.");
+    case "backup_smb_registration_failed": return t("Værten kunne ikke registrere SMB-målet med de angivne oplysninger.", "The host could not register the SMB destination with these details.");
+    case "backup_smb_connection_unavailable": return t("SMB-opsætning er utilgængelig på den valgte vært.", "SMB setup is unavailable on the selected host.");
     case "invalid_backup_verification": return t("Vælg et gyldigt gendannelsespunkt.", "Select a valid recovery point.");
     case "backup_verify_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
     case "backup_verify_unavailable": return t("Værten kan ikke starte backupkontrollen.", "The host cannot start backup verification.");

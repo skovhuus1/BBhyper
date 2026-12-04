@@ -29,3 +29,7 @@ func RecoverGuestFilesystemSnapshot(context.Context, string) error {
 func RestoreGuestFilesystemDisk(context.Context, string, string, string) (DiskConversion, error) {
 	return DiskConversion{}, errFilesystemSnapshotUnavailable
 }
+
+func RestoreGuestFilesystemVM(context.Context, FilesystemSnapshotRestoreRequest) (Definition, error) {
+	return Definition{}, errFilesystemSnapshotUnavailable
+}

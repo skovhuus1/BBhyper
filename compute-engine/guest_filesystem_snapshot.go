@@ -6,6 +6,16 @@ import (
 	"strings"
 )
 
+// FilesystemSnapshotRestoreRequest identifies the source generation and the new
+// VM. Its source revision protects the hardware settings used for restoration.
+type FilesystemSnapshotRestoreRequest struct {
+	SourceVMID     string `json:"sourceVmId"`
+	SourceRevision string `json:"sourceRevision"`
+	GenerationID   string `json:"generationId"`
+	VMID           string `json:"vmId"`
+	Name           string `json:"name"`
+}
+
 var errFilesystemSnapshotUnavailable = errors.New("filesystem snapshots require a running VM with QEMU Guest Agent and a standalone QCOW2 disk")
 var errFilesystemSnapshotRevision = errors.New("the VM definition changed before the snapshot")
 var errFilesystemRotationConflict = errors.New("the snapshot operation is already bound to another rotation")

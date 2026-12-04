@@ -178,6 +178,8 @@ Et registreret NFSv4.1- eller NFSv4.2-mål kan bruges til krypterede kopier, lok
 
 Et registreret SMB3-share kan bruges på samme måde. Værtskonsollen afprøver adgangen til den valgte mappe, og standardopsætningen kræver krypteret SMB-transport. [Registrér SMB som backupmål](INSTALLATION.md#registrér-smb-som-backupmål)
 
+Et registreret S3-kompatibelt mål kan modtage krypterede kopier og bruges til integritetskontrol og lokal gendannelse. Store arkiver gemmes i dele, læses tilbage med deres afgrænsede version og bliver synlige efter en betinget katalogskrivning. [Registrér S3 som backupmål](INSTALLATION.md#registrér-s3-som-backupmål)
+
 **Opret VM** kan køre unattended Ubuntu Server 24.04 med en privat NoCloud-profil. Installeren og den første opstart fra systemdisken sender hver sin validerede kvittering. Opgavehistorikken følger forløbet og viser den efterfølgende ISO-oprydning. [Ubuntu Autoinstall i VM-guiden](INSTALLATION.md#installér-ubuntu-server-automatisk-fra-vm-guiden)
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)

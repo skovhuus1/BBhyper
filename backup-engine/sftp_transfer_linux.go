@@ -40,7 +40,7 @@ func (r *sftpRepository) checkMarker(create bool) error {
 	if err := verify(sftpRepositoryMarker); !errors.Is(err, os.ErrNotExist) || !create {
 		return err
 	}
-	err = r.publish(sftpRepositoryMarker, func(output io.Writer) error {
+	err = r.publish(sftpRepositoryMarker, 0, func(output io.Writer) error {
 		_, err := io.WriteString(output, r.profile.ID+"\n")
 		return err
 	}, verify)
@@ -62,7 +62,7 @@ func (r *sftpRepository) openFile(name string) (io.ReadCloser, error) {
 	return r.client.Open(filename)
 }
 
-func (r *sftpRepository) publish(name string, write func(io.Writer) error, verify func(string) error) error {
+func (r *sftpRepository) publish(name string, _ uint64, write func(io.Writer) error, verify func(string) error) error {
 	var random [16]byte
 	rand.Read(random[:])
 	temp := fmt.Sprintf(".partial-%x", random)

@@ -203,6 +203,14 @@ entries:
 			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "sftp", Available: true, FormatVersion: Version})
 			continue
 		}
+		if id, ok := strings.CutSuffix(entry.Name(), s3ProfileSuffix); ok && ValidID(id) {
+			profile, err := loadS3Profile(registry.root, id)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, RepositorySummary{ID: id, Name: profile.Name, Kind: "s3", Available: true, FormatVersion: Version})
+			continue
+		}
 		for _, kind := range mountedRepositoryKinds {
 			id, ok := strings.CutSuffix(entry.Name(), kind.suffix())
 			if !ok || !ValidID(id) {

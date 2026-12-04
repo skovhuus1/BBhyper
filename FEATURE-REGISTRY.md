@@ -1227,7 +1227,7 @@ Tidslåste backups på understøttet storage.
 Krypteret backup til anden lokation.
 
 - Implementering — In development
-- Test — Krypteret off-site kopi og lokal hentning via SFTP, NFS og SMB med separat age-nøgle og forventet manifestdigest. SFTP kontrollerer SSH-fingeraftrykket, og NFS og SMB kontrollerer den registrerede montering. SMB bruger som standard krypteret transport. HTTPS/TLS-transport og gendannelse på fysisk separat lokation afventer.
+- Test — Krypteret off-site kopi og lokal hentning via SFTP, NFS, SMB og S3 med separat age-nøgle og forventet manifestdigest. S3 er afprøvet over HTTPS, og SMB bruger som standard krypteret transport. Gendannelse på en fysisk separat lokation afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Krypteringsnøgle og separat godkendt fjernplacering
 - Rolle — Backup Administrator
@@ -1236,6 +1236,7 @@ Krypteret backup til anden lokation.
 - Verifikationsbevis — Værtsprøven registrerede målet med CLI, verificerede en eksisterende SFTP-kopi gennem den installerede systemd-tjeneste og hentede punktet til et særskilt lokalt repository med recovery-CLI’en.
 - Verifikationsbevis — Debian 13-prøven gemte en krypteret kopi over NFSv4.2 og hentede den til et nyt lokalt backupmål efter at have flyttet det oprindelige mål. Gendannelsen bevarede samme manifest og checksums.
 - Verifikationsbevis — Samba og Linux CIFS på samme disponible Debian 13-node gemte den krypterede kopi i sharets valgte undermappe og hentede den til lokal gendannelse med samme manifest og verificerede checksums.
+- Verifikationsbevis — En isoleret MinIO-server over HTTPS på buildbærbaren gemte et krypteret arkiv i flere dele og gendannede det til et særskilt lokalt repository. Gendannelsen bevarede det oprindelige manifest og dets checksums.
 
 **Acceptkriterier**
 
@@ -1295,7 +1296,7 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Private lokale repositories understøtter lokal VM-backup. Registrerede SFTP-, NFSv4- og SMB3-mål understøtter krypteret kopiering og hentning til lokal gendannelse. Øvrige fjernprotokoller og webwizard til registrering afventer.
+- Test — Private lokale repositories understøtter lokal VM-backup. Registrerede SFTP-, NFSv4-, SMB3- og S3-kompatible mål understøtter krypteret kopiering og hentning til lokal gendannelse. Øvrige fjernprotokoller og webwizard til registrering afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
@@ -1306,6 +1307,7 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 - Verifikationsbevis — TestNativeManagedSFTPBackup gemte og hentede et krypteret punkt via OpenSSH. Chrome-prøven viste registreret SFTP, valg af kopimål og hentning via punkt-id og SHA-256 med testdata.
 - Verifikationsbevis — På Debian 13 afprøvede kørslen NFSv4.2-kopiering, lokal gendannelse og kapacitetsmåling mod Linux’ NFS-server på samme testvært. En særskilt NFSv4.1-prøve mod en undermappe bestod og afviste den lokale sti efter afmontering.
 - Verifikationsbevis — Samba og Linux CIFS på Debian 13 afviste forkert adgangskode. SMB 3.0, 3.02 og 3.1.1 bestod forbindelsesprøven med krypteret transport og afviste den lokale sti efter afmontering.
+- Verifikationsbevis — TestNativeManagedS3Backup verificerede HTTPS mod en isoleret MinIO-server med egen CA. Prøven dækkede betinget publicering, samtidige kopier, versioneret multipart-upload, afbrud og lokal gendannelse.
 
 **Acceptkriterier**
 

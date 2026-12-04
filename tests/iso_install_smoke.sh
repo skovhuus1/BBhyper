@@ -60,6 +60,12 @@ if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
+s3_minio=${BBHYPER_TEST_INSTALLED_S3_MINIO:-}
+if [[ -n $s3_minio ]]; then
+    install -m 0755 "$s3_minio" "$work/overlay/bbh-ci-s3-minio"
+    install -m 0755 "$tests/installed-s3-setup.sh" "$work/overlay/bbh-ci-s3-setup"
+    overlay+=(bbh-ci-s3-minio bbh-ci-s3-setup)
+fi
 installed_network=()
 if [[ -n $snapshot_web_driver ]]; then
     browser_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
@@ -226,6 +232,9 @@ for ((waited=0; waited<510; waited+=2)); do
     fi
     if grep -Fq 'BBHYPER_INSTALLED_SMOKE_OK' "$work/installed.log" 2>/dev/null; then
         echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment, VM creation and restart checks."
+        if [[ -n $s3_minio ]]; then
+            grep -F 'BBHYPER_INSTALLED_S3_SETUP_OK' "$work/installed.log"
+        fi
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"
         grep -F 'BBHYPER_PORT_GROUP_LIFECYCLE_API_OK' "$work/installed.log"

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,7 +61,9 @@ func RegisterNFSRepository(ctx context.Context, input NFSRegistrationRequest) (N
 	activation, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if profile.checkCatalogMount() != nil {
-		_ = startNFSMount(activation, profile, true)
+		if err := startNFSMount(activation, profile, true); err != nil {
+			slog.Warn("Could not activate managed NFS backup mount", "repositoryId", profile.ID, "error", err)
+		}
 	}
 	return result, nil
 }

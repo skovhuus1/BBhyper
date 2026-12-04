@@ -210,6 +210,7 @@ func run(ctx context.Context, args []string) error {
 		flags.Uint64Var(&definition.DiskGiB, "disk", 20, "Virtual disk capacity in GiB")
 		flags.StringVar(&definition.ISO, "iso", "", "ISO filename in "+compute.MediaDir)
 		flags.StringVar(&definition.ISOSHA256, "iso-sha256", "", "Verified SHA256 of the installation ISO")
+		flags.BoolVar(&definition.GuestAgentEnabled, "guest-agent", false, "Attach the private QEMU Guest Agent channel")
 		vlan := flags.Uint("network-vlan", 0, "Local port group VLAN (0 for disconnected)")
 		ubuntuProfile := flags.String("ubuntu-profile", "", "Private JSON profile for Ubuntu Server 24.04 Autoinstall")
 		if err := flags.Parse(args[1:]); err != nil {

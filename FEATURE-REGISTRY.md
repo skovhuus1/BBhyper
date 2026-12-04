@@ -356,6 +356,7 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 - Verifikationsbevis — TestNativeGuestFilesystemSnapshot frøs et monteret ext4-filsystem i en QEMU-gæst på buildbærbaren og tog et aktivt QCOW2-snapshot. Prøven optøede efter annullering og genoptog optøningen fra journalen efter et tvunget processtop. Snapshottet viste den tidligere tekst, og den aktive disk viste den efterfølgende skrivning.
 - Verifikationsbevis — En fremmed opgave kunne ikke optø et filsystem. TestGuestFilesystemRecoveryRejectsReplacementSocket bekræftede, at genoptagelse ikke overføres til en erstattet gæsteagentsocket.
 - Verifikationsbevis — På buildbærbaren stoppede systemd snapshotprøvens proces med SIGKILL. Den automatiske stopkommando optøede den samme QEMU-gæst, og efterfølgende skrivning på gæstens ext4-disk lykkedes.
+- Verifikationsbevis — En disponibel, installeret BBHyper-vært med den nye compute-binær oprettede snapshotet gennem den faste systemd-tjeneste. Gæsten skrev igen, efter at værtskommandoen bekræftede snapshotet.
 
 **Acceptkriterier**
 
@@ -1092,6 +1093,7 @@ Automatiske snapshots med retention.
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/62)
 - Verifikationsbevis — TestNativeGuestFilesystemSnapshot oprettede et internt QCOW2-snapshot, verificerede genkørsel med samme opgave-id og læste forskellige filversioner fra snapshot og aktiv disk.
 - Verifikationsbevis — Prøven kontrollerede, at kold backup og VMDK-eksport fortsat kopierer den aktive diskvisning, mens det interne snapshot bevares.
+- Verifikationsbevis — På buildbærbaren tog en installeret BBHyper-vært med den ændrede compute-binær snapshotet fra den dokumenterede værtskommando. Samme UUID blev genbrugt, og offline-aflæsning bekræftede forskellen mellem snapshot og aktiv disk.
 
 **Acceptkriterier**
 

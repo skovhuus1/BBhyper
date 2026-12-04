@@ -8,10 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"virtualization-platform/host-os"
 )
 
 const guestFilesystemJobs = DefinitionsDir + "/.guest-filesystems"
-const guestFilesystemCompute = "/usr/lib/bbhyper/bbhyper-compute"
+const guestFilesystemUnit = "bbhyper-guest-filesystem@"
+const guestFilesystemUnitPath = "/etc/systemd/system/" + guestFilesystemUnit + ".service"
 
 // StartGuestFilesystemSnapshot runs the capture outside the calling terminal.
 // PID 1 invokes cleanup even when the capture process has been killed.
@@ -25,18 +28,36 @@ func StartGuestFilesystemSnapshot(ctx context.Context, vm, operation string) (st
 	}
 	work, cancel := context.WithTimeout(ctx, 48*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(work, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-		"--unit=bbhyper-guest-filesystem-"+vm,
-		"-p", "Type=oneshot", "-p", "TimeoutStartSec=24s", "-p", "TimeoutStopSec=15s",
-		"-p", "AssertPathExists=!/run/bbh-update-reboot", "-p", "UMask=0077",
-		"-p", "ProtectSystem=full", "-p", "ReadWritePaths="+DefinitionsDir,
-		"-p", "ProtectHome=yes", "-p", "NoNewPrivileges=yes", "-p", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
-		"-p", "ExecStopPost="+guestFilesystemCompute+" guest-filesystem-snapshot-recover "+job,
-		"--", guestFilesystemCompute, "guest-filesystem-snapshot-run", job)
+	if err := ensureGuestFilesystemSnapshotUnit(work); err != nil {
+		return "", err
+	}
+	unit := guestFilesystemUnit + job + ".service"
+	cmd := exec.CommandContext(work, "/usr/bin/systemctl", "--no-ask-password", "start", unit)
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("run filesystem snapshot: %w: %s", err, output)
+		return "", fmt.Errorf("run filesystem snapshot %s: %w: %s", unit, err, output)
 	}
 	return filesystemSnapshotName(operation), nil
+}
+
+// Older update agents can install the new compute binary before they know this
+// template. The host command provisions it directly using PID 1's local link.
+func ensureGuestFilesystemSnapshotUnit(ctx context.Context) error {
+	return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		if err := runtimeFile(guestFilesystemUnitPath); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		data, err := hostos.VMTransfer.ReadFile("rootfs" + guestFilesystemUnitPath)
+		if err != nil {
+			return err
+		}
+		if err := installRuntimeFile(guestFilesystemUnitPath, data, 0644); err != nil {
+			return err
+		}
+		if output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "daemon-reload").CombinedOutput(); err != nil {
+			return fmt.Errorf("load filesystem snapshot unit: %w: %s", err, output)
+		}
+		return nil
+	})
 }
 
 func RunGuestFilesystemSnapshot(ctx context.Context, job string) error {
@@ -110,7 +131,15 @@ func RecoverGuestFilesystemSnapshot(ctx context.Context, job string) error {
 	}
 	cleanup, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	return recoverGuestFilesystems(cleanup, dir, SocketPath(vm), operation)
+	if !trustedImportDir(dir) {
+		return os.ErrPermission
+	}
+	err = recoverGuestFilesystems(cleanup, dir, SocketPath(vm), operation)
+	if errors.Is(err, errGuestFilesystemInUse) {
+		// A later snapshot already owns the guest. Its unit handles its thaw.
+		return nil
+	}
+	return err
 }
 
 func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket, disk, vm, operation, invocation string) error {

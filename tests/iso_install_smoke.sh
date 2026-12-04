@@ -6,6 +6,8 @@ test -s "$image"
 cache_probe=${2:-}
 console_probe=${3:-}
 graphical_guest=${4:-}
+filesystem_guest=${BBHYPER_TEST_INSTALLED_FILESYSTEM_GUEST:-}
+filesystem_compute=${BBHYPER_TEST_INSTALLED_FILESYSTEM_COMPUTE:-}
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$tests/boot-media.sh"
 work=$(mktemp -d)
@@ -40,6 +42,15 @@ if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
+if [[ -n $filesystem_guest ]]; then
+    install -m 0755 "$tests/installed-guest-filesystem.sh" "$work/overlay/bbh-ci-test"
+    install -m 0644 "$filesystem_guest" "$work/overlay/bbh-ci-filesystem-guest.iso"
+    overlay+=(bbh-ci-filesystem-guest.iso)
+    if [[ -n $filesystem_compute ]]; then
+        install -m 0755 "$filesystem_compute" "$work/overlay/bbh-ci-filesystem-compute"
+        overlay+=(bbh-ci-filesystem-compute)
+    fi
+fi
 if [[ -n $cache_probe ]]; then
     install -m 0755 -- "$cache_probe" "$work/overlay/bbh-ci-media"
     overlay+=(bbh-ci-media)
@@ -124,6 +135,13 @@ PYTHON
 first_f2_sent=false
 second_f2_sent=false
 for ((waited=0; waited<510; waited+=2)); do
+    if [[ -n $filesystem_guest ]] && grep -Fq 'BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK' "$work/installed.log" 2>/dev/null; then
+        echo BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK
+        exit 0
+    fi
+    if [[ -n $filesystem_guest ]] && grep -Fq 'BBHYPER_INSTALLED_FILESYSTEM_FAILED' "$work/installed.log" 2>/dev/null; then
+        break
+    fi
     if [[ $first_f2_sent == false ]] && grep -Fq 'BBHYPER_LOCAL_GUI_F2_FIRST' "$work/installed.log" 2>/dev/null; then
         send_console_f2
         first_f2_sent=true

@@ -420,7 +420,7 @@ Det versionerede API tager imod `POST /api/v1/vms/{vm}/start`, `/shutdown`, `/pa
 
 ### Tag et aktivt disksnapshot
 
-Brug VM’ens UUID på dens værts lokale konsol. Gæsten skal køre med QEMU Guest Agent og en selvstændig lokal QCOW2-systemdisk. Gem opgave-id’et, så du kan gentage den samme anmodning efter en afbrudt konsolforbindelse.
+Brug VM’ens UUID på dens værts lokale konsol. Gæsten skal køre med QEMU Guest Agent og en selvstændig lokal QCOW2-systemdisk. Ved oprettelse fra konsollen tilføjer `bbhyper-compute define --guest-agent` agentkanalen. Gem opgave-id’et, så du kan gentage den samme anmodning efter en afbrudt konsolforbindelse.
 
 ```bash
 vm_id='VM-UUID'
@@ -428,7 +428,7 @@ operation_id=$(cat /proc/sys/kernel/random/uuid)
 sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-snapshot "$vm_id" "$operation_id"
 ```
 
-Kommandoen skriver snapshotnavnet, når værten har bekræftet både snapshot og optøning. Systemd starter optøningskontrollen efter et processtop. Ved en ny opstart af VM-tjenesten kontrollerer værten den tidligere journal mod den aktuelle kørsel.
+Kommandoen skriver snapshotnavnet, når værten har bekræftet både snapshot og optøning. Den starter en fast systemd-tjeneste og opretter tjenestefilen ved første brug på en ældre installation, der er opdateret. Systemd starter optøningskontrollen efter et processtop. Ved en ny opstart af VM-tjenesten kontrollerer værten den tidligere journal mod den aktuelle kørsel.
 
 Snapshottet er internt i systemdisken og dækker gæstens filsystemer på disken. Backup- og eksportjobs for en stoppet VM kopierer den aktive diskvisning. De interne snapshots forbliver på kilden, og diskudvidelse kræver en disk uden interne snapshots. Planlægning, retention og gendannelse via panelet er under udvikling.
 

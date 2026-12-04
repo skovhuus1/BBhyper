@@ -1,0 +1,17 @@
+[Unit]
+Description=BBHyper guest filesystem snapshot %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=24s
+TimeoutStopSec=15s
+UMask=0077
+ExecStart=/usr/lib/bbhyper/bbhyper-compute guest-filesystem-snapshot-run %i
+ExecStopPost=/usr/lib/bbhyper/bbhyper-compute guest-filesystem-snapshot-recover %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms
+ProtectHome=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

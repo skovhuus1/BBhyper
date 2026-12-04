@@ -1,0 +1,17 @@
+[Unit]
+Description=BBHyper off-site backup verification %i
+AssertPathExists=!/run/bbh-update-reboot
+After=network.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-verify-offsite-job %i
+ProtectSystem=strict
+ReadWritePaths=/etc/bbhyper/vms/.backup-verifications
+RuntimeDirectory=bbhyper/backup-verify-%i
+RuntimeDirectoryMode=0700
+Environment=BBHYPER_OFFSITE_INDEX_DIR=/run/bbhyper/backup-verify-%i
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

@@ -255,7 +255,11 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		},
 		VerifyBackup: func(_ context.Context, _ string, query backup.VerificationRequest) (backup.VerificationStatus, error) {
 			created := isCreatedPoint(query.PointID)
-			if query.RepositoryID != repositoryID || (query.PointID != pointID && !created) || query.ManifestSHA256 != manifestDigest ||
+			expectedRepository := repositoryID
+			if query.Offsite {
+				expectedRepository = sftpRepositoryID
+			}
+			if query.RepositoryID != expectedRepository || (query.PointID != pointID && !created) || query.ManifestSHA256 != manifestDigest ||
 				(created && failPlanVerification.Load()) {
 				return backup.VerificationStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
 			}
@@ -425,7 +429,39 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	post(backupSession, jobID, strings.Repeat("b", 64), true, http.StatusConflict)
 	failedID := compute.NewID()
 	post(backupSession, failedID, strings.Repeat("b", 64), true, http.StatusAccepted)
-	queued, err := jobService.BackupVerificationHistory(ctx, organization, host, repositoryID, pointID)
+	remoteVerificationURL := catalogURL + "/" + sftpRepositoryID + "/points/" + pointID + "/verifications"
+	remoteVerificationID := compute.NewID()
+	remoteVerification := map[string]any{"id": remoteVerificationID, "manifestSha256": manifestDigest, "offsite": true}
+	postPath(remoteVerificationURL, backupSession, remoteVerification, true, http.StatusConflict)
+	var remoteHistory []jobs.Job
+	must(json.Unmarshal(read(remoteVerificationURL+"?offsite=true", backupSession, http.StatusOK), &remoteHistory))
+	if len(remoteHistory) != 0 {
+		t.Fatalf("an unsupported host persisted a verification job: %+v", remoteHistory)
+	}
+	_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmBackupOffsiteVerify":true}'::jsonb WHERE id=$1`, host)
+	must(err)
+	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
+	if len(hosts) != 1 || !hosts[0].OffsiteVerificationAvailable {
+		t.Fatalf("off-site verification capability was not published: %+v", hosts)
+	}
+	postPath(remoteVerificationURL, readOnlySession, remoteVerification, true, http.StatusForbidden)
+	postPath(remoteVerificationURL, backupSession, remoteVerification, false, http.StatusForbidden)
+	postPath(remoteVerificationURL, otherSession, remoteVerification, true, http.StatusNotFound)
+	postPath(remoteVerificationURL, backupSession, remoteVerification, true, http.StatusAccepted)
+	postPath(remoteVerificationURL, backupSession, remoteVerification, true, http.StatusAccepted)
+	remoteVerification["offsite"] = false
+	postPath(remoteVerificationURL, backupSession, remoteVerification, true, http.StatusConflict)
+	read(remoteVerificationURL+"?offsite=invalid", backupSession, http.StatusBadRequest)
+	must(json.Unmarshal(read(remoteVerificationURL, backupSession, http.StatusOK), &remoteHistory))
+	if len(remoteHistory) != 0 {
+		t.Fatalf("the local history included an off-site verification: %+v", remoteHistory)
+	}
+	must(json.Unmarshal(read(remoteVerificationURL+"?offsite=true", otherSession, http.StatusOK), &remoteHistory))
+	if len(remoteHistory) != 0 {
+		t.Fatal("another organization received off-site history")
+	}
+
+	queued, err := jobService.BackupVerificationHistory(ctx, organization, host, repositoryID, pointID, false)
 	must(err)
 	if len(queued) != 2 {
 		t.Fatalf("expected two persisted verification jobs after replay: %+v", queued)
@@ -514,6 +550,22 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("verification history did not settle: %+v", history)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	for {
+		must(json.Unmarshal(read(remoteVerificationURL+"?offsite=true", backupSession, http.StatusOK), &remoteHistory))
+		if len(remoteHistory) == 1 && remoteHistory[0].ID == remoteVerificationID && remoteHistory[0].Status == "completed" {
+			var receipt backup.VerificationReceipt
+			must(json.Unmarshal(remoteHistory[0].Result, &receipt))
+			if !receipt.Offsite || receipt.RepositoryID != sftpRepositoryID || receipt.PointID != pointID ||
+				receipt.ManifestSHA256 != manifestDigest || receipt.Files != 2 {
+				t.Fatalf("unexpected off-site verification result: %+v", receipt)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("off-site verification history did not settle: %+v", remoteHistory)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

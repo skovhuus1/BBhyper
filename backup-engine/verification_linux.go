@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -18,6 +19,18 @@ func verifyManagedPoint(ctx context.Context, config string, input VerificationRe
 		return VerificationReceipt{}, err
 	}
 	defer registry.Close()
+	if input.Offsite {
+		remote, err := openManagedOffsiteRepository(ctx, registry.root, input.RepositoryID, true)
+		if err != nil {
+			return VerificationReceipt{}, errors.Join(ErrManagedRepository, err)
+		}
+		defer remote.close()
+		manifest, err := readVerifiedOffsitePoint(ctx, remote, nil, input)
+		if err != nil {
+			return VerificationReceipt{}, err
+		}
+		return verificationReceipt(input, manifest), nil
+	}
 	repository, err := openManagedRepository(registry.root, input.RepositoryID)
 	if err != nil {
 		return VerificationReceipt{}, err
@@ -34,5 +47,9 @@ func verifyManagedPoint(ctx context.Context, config string, input VerificationRe
 	if err := point.Verify(ctx); err != nil {
 		return VerificationReceipt{}, err
 	}
-	return VerificationReceipt{VerificationRequest: input, VerifiedAt: time.Now().UTC(), Files: len(point.Manifest.Files)}, nil
+	return verificationReceipt(input, point.Manifest), nil
+}
+
+func verificationReceipt(input VerificationRequest, manifest Manifest) VerificationReceipt {
+	return VerificationReceipt{VerificationRequest: input, VerifiedAt: time.Now().UTC(), Files: len(manifest.Files)}
 }

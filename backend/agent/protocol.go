@@ -79,6 +79,7 @@ type Capabilities struct {
 	VMBackupCheck         bool                         `json:"vmBackupCheck,omitempty"`
 	VMBackupCheckSchedule bool                         `json:"vmBackupCheckSchedule,omitempty"`
 	VMBackupRemoteCheck   bool                         `json:"vmBackupRemoteCheck,omitempty"`
+	VMBackupOffsiteVerify bool                         `json:"vmBackupOffsiteVerify,omitempty"`
 	VMBackupCopy          bool                         `json:"vmBackupCopy,omitempty"`
 	VMExportImport        bool                         `json:"vmExportImport,omitempty"`
 	VMImportTransfer      bool                         `json:"vmImportTransfer,omitempty"`

@@ -113,16 +113,16 @@ func loadMountedProfile(root *os.Root, id string, kind mountedRepositoryKind) (m
 
 var mountInfoEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
-func (p mountedRepositoryProfile) checkMount(mountID uint64) error {
+func (p mountedRepositoryProfile) checkMount(mountID uint64, allowReadOnly bool) error {
 	table, err := os.Open("/proc/self/mountinfo")
 	if err != nil {
 		return err
 	}
 	defer table.Close()
-	return p.matchMount(table, mountID)
+	return p.matchMount(table, mountID, allowReadOnly)
 }
 
-func (p mountedRepositoryProfile) matchMount(table io.Reader, mountID uint64) error {
+func (p mountedRepositoryProfile) matchMount(table io.Reader, mountID uint64, allowReadOnly bool) error {
 	scanner := bufio.NewScanner(table)
 	scanner.Buffer(make([]byte, 4096), 128<<10)
 	matches := 0
@@ -140,13 +140,16 @@ func (p mountedRepositoryProfile) matchMount(table io.Reader, mountID uint64) er
 			return ErrBackupMount
 		}
 		options := strings.Split(mount[5], ",")
-		for _, required := range []string{"rw", "nodev", "nosuid", "noexec"} {
+		if !validMountAccess(options, allowReadOnly) {
+			return ErrBackupMount
+		}
+		for _, required := range []string{"nodev", "nosuid", "noexec"} {
 			if !slices.Contains(options, required) {
 				return ErrBackupMount
 			}
 		}
 		super := strings.Split(filesystem[2], ",")
-		if !p.matchesFilesystem(filesystem[0], super) {
+		if !p.matchesFilesystem(filesystem[0], super, allowReadOnly) {
 			return ErrBackupMount
 		}
 	}
@@ -159,8 +162,12 @@ func (p mountedRepositoryProfile) matchMount(table io.Reader, mountID uint64) er
 	return nil
 }
 
-func (p mountedRepositoryProfile) matchesFilesystem(filesystem string, options []string) bool {
-	if !slices.Contains(options, "rw") || !slices.Contains(options, "vers="+p.Version) || !slices.Contains(options, "sec="+p.Security) {
+func validMountAccess(options []string, allowReadOnly bool) bool {
+	return slices.Contains(options, "rw") || (allowReadOnly && slices.Contains(options, "ro"))
+}
+
+func (p mountedRepositoryProfile) matchesFilesystem(filesystem string, options []string, allowReadOnly bool) bool {
+	if !validMountAccess(options, allowReadOnly) || !slices.Contains(options, "vers="+p.Version) || !slices.Contains(options, "sec="+p.Security) {
 		return false
 	}
 	switch p.kind {
@@ -184,11 +191,11 @@ type mountedRepository struct {
 	profile  mountedRepositoryProfile
 }
 
-func openMountedRepository(ctx context.Context, profile mountedRepositoryProfile) (*mountedRepository, error) {
+func openMountedRepository(ctx context.Context, profile mountedRepositoryProfile, allowReadOnly bool) (*mountedRepository, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := profile.checkMount(0); err != nil {
+	if err := profile.checkMount(0, allowReadOnly); err != nil {
 		return nil, err
 	}
 	identity, err := readOffsiteIdentity(profile.IdentityFile)
@@ -206,7 +213,7 @@ func openMountedRepository(ctx context.Context, profile mountedRepositoryProfile
 		dir.Close()
 		return nil, ErrBackupMount
 	}
-	if err := profile.checkMount(opened.Mnt_id); err != nil {
+	if err := profile.checkMount(opened.Mnt_id, allowReadOnly); err != nil {
 		dir.Close()
 		return nil, err
 	}
@@ -401,7 +408,7 @@ func ConfigureManagedMountedRepository(ctx context.Context, protocol, filename s
 }
 
 func configureMountedRepository(ctx context.Context, config string, profile mountedRepositoryProfile, register bool) (MountedRepositoryTest, error) {
-	remote, err := openMountedRepository(ctx, profile)
+	remote, err := openMountedRepository(ctx, profile, false)
 	if err != nil {
 		return MountedRepositoryTest{}, err
 	}

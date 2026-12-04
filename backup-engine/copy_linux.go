@@ -27,7 +27,7 @@ func copyManagedPoint(ctx context.Context, config string, input CopyRequest) (Co
 	defer registry.Close()
 	destination, err := openManagedRepository(registry.root, input.DestinationRepositoryID)
 	if errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrManagedRepository) {
-		remote, err := openManagedOffsiteRepository(ctx, registry.root, input.DestinationRepositoryID)
+		remote, err := openManagedOffsiteRepository(ctx, registry.root, input.DestinationRepositoryID, false)
 		if err != nil {
 			return CopyReceipt{}, fmt.Errorf("%w: %w", ErrManagedRepository, err)
 		}
@@ -48,7 +48,7 @@ func copyManagedPoint(ctx context.Context, config string, input CopyRequest) (Co
 	defer stage.Close()
 	source, err := openManagedRepository(registry.root, input.RepositoryID)
 	if errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrManagedRepository) {
-		remote, err := openManagedOffsiteRepository(ctx, registry.root, input.RepositoryID)
+		remote, err := openManagedOffsiteRepository(ctx, registry.root, input.RepositoryID, false)
 		if err != nil {
 			return CopyReceipt{}, fmt.Errorf("%w: %w", ErrManagedRepository, err)
 		}

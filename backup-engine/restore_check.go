@@ -18,7 +18,7 @@ type RestoreCheckSettings struct {
 }
 
 func (input RestoreCheckRequest) Valid() bool {
-	return input.VerificationRequest.Valid() && input.RestoreCheckSettings.Valid()
+	return !input.Offsite && input.VerificationRequest.Valid() && input.RestoreCheckSettings.Valid()
 }
 
 func (input RestoreCheckSettings) Valid() bool {

@@ -14,7 +14,7 @@ type RestoreRequest struct {
 }
 
 func (input RestoreRequest) Valid() bool {
-	return input.VerificationRequest.Valid() && (input.Name == "" || validRepositoryName(input.Name)) &&
+	return !input.Offsite && input.VerificationRequest.Valid() && (input.Name == "" || validRepositoryName(input.Name)) &&
 		((input.NetworkVLAN == 0 && input.NetworkGeneration == "") ||
 			(input.NetworkVLAN > 0 && input.NetworkVLAN <= network.MaxVLAN && network.ValidRevision(input.NetworkGeneration)))
 }

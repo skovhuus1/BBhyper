@@ -110,7 +110,12 @@ func testNativeMountedRestoreCheck(t *testing.T, profile mountedRepositoryProfil
 func TestNFSMountIdentity(t *testing.T) {
 	profile := mountedRepositoryProfile{kind: mountedNFS, MountPath: "/mnt/backup share", Source: "backup:/recovery share", Version: "4.2", Security: "krb5p"}
 	mount := `19 30 0:44 / /mnt/backup\040share rw,nosuid,nodev,noexec,relatime shared:2 - nfs4 backup:/recovery\040share rw,vers=4.2,hard,sec=krb5p`
-	requireOffsiteTest(t, profile.matchMount(strings.NewReader(mount), 19))
+	requireOffsiteTest(t, profile.matchMount(strings.NewReader(mount), 19, false))
+	readOnlyMount := strings.Replace(mount, " rw,", " ro,", 1)
+	requireOffsiteTest(t, profile.matchMount(strings.NewReader(readOnlyMount), 19, true))
+	if err := profile.matchMount(strings.NewReader(readOnlyMount), 19, false); !errors.Is(err, ErrBackupMount) {
+		t.Fatalf("accepted a read-only mount for writing: %v", err)
+	}
 	for _, invalid := range []string{
 		strings.Replace(mount, "19 ", "21 ", 1),
 		strings.Replace(mount, "backup:/", "other:/", 1),
@@ -119,7 +124,7 @@ func TestNFSMountIdentity(t *testing.T) {
 		strings.Replace(mount, "sec=krb5p", "sec=sys", 1),
 		strings.Join([]string{mount, mount}, "\n"),
 	} {
-		if err := profile.matchMount(strings.NewReader(invalid), 19); !errors.Is(err, ErrBackupMount) {
+		if err := profile.matchMount(strings.NewReader(invalid), 19, true); !errors.Is(err, ErrBackupMount) {
 			t.Fatalf("accepted a different mount: %s (%v)", invalid, err)
 		}
 	}
@@ -129,7 +134,12 @@ func TestSMBMountIdentity(t *testing.T) {
 	profile := mountedRepositoryProfile{kind: mountedSMB, MountPath: "/mnt/backup", Source: "//backup/share", Version: "3.1.1",
 		Security: "ntlmssp", Subdirectory: "bbhyper"}
 	mount := `19 30 0:44 / /mnt/backup rw,nosuid,nodev,noexec,relatime - cifs //backup/share rw,vers=3.1.1,sec=ntlmssp,nodfs,cache=strict,seal`
-	requireOffsiteTest(t, profile.matchMount(strings.NewReader(mount), 19))
+	requireOffsiteTest(t, profile.matchMount(strings.NewReader(mount), 19, false))
+	readOnlyMount := strings.Replace(mount, " rw,", " ro,", 1)
+	requireOffsiteTest(t, profile.matchMount(strings.NewReader(readOnlyMount), 19, true))
+	if err := profile.matchMount(strings.NewReader(readOnlyMount), 19, false); !errors.Is(err, ErrBackupMount) {
+		t.Fatalf("accepted a read-only mount for writing: %v", err)
+	}
 	unsealed := strings.TrimSuffix(mount, ",seal")
 	for _, invalid := range []string{
 		unsealed,
@@ -138,12 +148,12 @@ func TestSMBMountIdentity(t *testing.T) {
 		strings.Replace(mount, "cache=strict", "cache=loose", 1),
 		strings.Replace(mount, ",nodfs", "", 1), mount + ",nostrictsync",
 	} {
-		if err := profile.matchMount(strings.NewReader(invalid), 19); !errors.Is(err, ErrBackupMount) {
+		if err := profile.matchMount(strings.NewReader(invalid), 19, true); !errors.Is(err, ErrBackupMount) {
 			t.Fatalf("accepted a different SMB mount: %s (%v)", invalid, err)
 		}
 	}
 	profile.AllowUnencryptedTransport = true
-	requireOffsiteTest(t, profile.matchMount(strings.NewReader(unsealed), 19))
+	requireOffsiteTest(t, profile.matchMount(strings.NewReader(unsealed), 19, false))
 	for _, invalid := range []string{"..", "repo/..", "repo/.. ", "repo/../other", "repo\\other", "repo/alternate:stream", "/repo"} {
 		if validSMBPath(invalid) {
 			t.Fatalf("accepted a non-repository subdirectory: %q", invalid)
@@ -245,6 +255,36 @@ func testNativeOffsiteRestoreCheck(t *testing.T, guest, binary string, register 
 		t.Fatal("repository stored readable backup metadata")
 	}
 	must(os.Rename(source.Path, source.Path+"-offline"))
+	verification := VerificationRequest{RepositoryID: remoteID, PointID: pointID, ManifestSHA256: point.SHA256, Offsite: true}
+	var verified VerificationReceipt
+	must(json.Unmarshal(run(binary, "backup", "verify-offsite", "--repository-id", remoteID,
+		"--id", pointID, "--expect-manifest", point.SHA256), &verified))
+	if verified.VerificationRequest != verification || verified.Files != 1 {
+		t.Fatalf("unexpected off-site CLI receipt: %+v", verified)
+	}
+	verify := func(id string) VerificationStatus {
+		t.Helper()
+		dir := filepath.Join("/etc/bbhyper/vms/.backup-verifications", id)
+		must(os.MkdirAll(dir, 0700))
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		raw, err := json.Marshal(verification)
+		must(err)
+		must(os.WriteFile(filepath.Join(dir, "request.json"), raw, 0600))
+		run("/usr/bin/systemctl", "start", "bbhyper-backup-verify-offsite@"+id+".service")
+		result, err := os.ReadFile(filepath.Join(dir, "result.json"))
+		must(err)
+		var status VerificationStatus
+		must(json.Unmarshal(result, &status))
+		if !status.Valid(verification) {
+			t.Fatalf("invalid off-site verification receipt: %+v", status)
+		}
+		return status
+	}
+	verificationID := newID()
+	confirmed := verify(verificationID)
+	if confirmed.State != "completed" || confirmed.Receipt.Files != 1 {
+		t.Fatalf("off-site systemd verification failed: %+v", confirmed)
+	}
 	target := ManagedRepository{ID: newID(), Path: filepath.Join(work, "recovery"), Name: "Recovery fixture"}
 	must(os.Mkdir(target.Path, 0700))
 	must(Initialize(target.Path))
@@ -313,6 +353,12 @@ func testNativeOffsiteRestoreCheck(t *testing.T, guest, binary string, register 
 	}
 	payload[len(payload)-1] ^= 1
 	must(os.WriteFile(remoteFile, payload, 0600))
+	if damaged := verify(newID()); damaged.State != "failed" || damaged.ErrorCode != "backup_catalog_integrity" {
+		t.Fatalf("off-site verification accepted a damaged archive: %+v", damaged)
+	}
+	if replayed := verify(verificationID); replayed.Receipt == nil || *replayed.Receipt != *confirmed.Receipt {
+		t.Fatalf("off-site verification replay changed an already confirmed receipt: %+v", replayed)
+	}
 	bad := newID()
 	rejected := check(bad, prepare(bad))
 	if rejected.State != "failed" || rejected.ErrorCode != "backup_catalog_integrity" || rejected.Report != nil {

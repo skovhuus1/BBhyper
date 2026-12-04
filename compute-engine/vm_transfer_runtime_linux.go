@@ -24,6 +24,7 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-vm-disk.socket",
 	"/etc/systemd/system/bbhyper-vm-disk@.service",
 	"/etc/systemd/system/bbhyper-backup-verify@.service",
+	"/etc/systemd/system/bbhyper-backup-verify-offsite@.service",
 	"/etc/systemd/system/bbhyper-backup-create@.service",
 	"/etc/systemd/system/bbhyper-backup-restore@.service",
 	"/etc/systemd/system/bbhyper-backup-check@.service",

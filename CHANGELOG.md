@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Backupadministratorer kan verificere krypterede gendannelsespunkter direkte på registrerede SFTP-, NFS- og SMB-mål. Panelet viser resultatet af integritetskontrollen under punktet.
+
 ## 0.1.0-dev.116
 
 - Backupjob for stoppede VM’er med lokal QCOW2 bruger QEMUs vedvarende ændringskort, når det seneste gendannelsespunkt kan genbruges. Værten tager automatisk en fuld backup, hvis ændringskortet mangler eller er ugyldigt, og gemmer komprimerede blokke, som gendannelsespunkter kan dele.

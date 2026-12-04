@@ -45,7 +45,7 @@ func (s *Service) BackupCopyHistory(ctx context.Context, org, host, repository, 
 	if !agent.ValidID(host) || !backup.ValidID(repository) || !backup.ValidID(point) {
 		return nil, ErrInvalid
 	}
-	return s.backupHistory(ctx, org, host, CopyBackup, repository, point)
+	return s.backupHistory(ctx, org, host, CopyBackup, repository, point, nil)
 }
 
 func (s *Service) runBackupCopy(ctx context.Context, job Job) (*backup.CopyReceipt, error) {

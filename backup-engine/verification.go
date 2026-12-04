@@ -6,6 +6,7 @@ type VerificationRequest struct {
 	RepositoryID   string `json:"repositoryId"`
 	PointID        string `json:"pointId"`
 	ManifestSHA256 string `json:"manifestSha256"`
+	Offsite        bool   `json:"offsite,omitempty"`
 }
 
 func (input VerificationRequest) Valid() bool {
@@ -40,7 +41,7 @@ func (status VerificationStatus) Valid(input VerificationRequest) bool {
 
 func VerificationFailure(code string) bool {
 	switch code {
-	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_verify_failed":
+	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_verify_failed", "backup_sftp_host_key":
 		return true
 	}
 	return false

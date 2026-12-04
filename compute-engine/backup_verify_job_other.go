@@ -12,4 +12,6 @@ func DispatchBackupVerification(context.Context, string, backup.VerificationRequ
 	return backup.VerificationStatus{}, ErrBackupJobUnavailable
 }
 
-func RunBackupVerification(context.Context, string) error { return ErrBackupJobUnavailable }
+func VMBackupOffsiteVerificationReady() bool { return false }
+
+func RunBackupVerification(context.Context, string, bool) error { return ErrBackupJobUnavailable }

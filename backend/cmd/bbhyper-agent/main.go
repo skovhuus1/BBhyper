@@ -111,6 +111,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
 			FilesystemSnapshot: provider.FilesystemSnapshot,
 			SnapshotRestore:    provider.RestoreFilesystemSnapshot,
+			SnapshotCatalog:    provider.FilesystemSnapshotCatalog,
 			HostRestart:        hostRestart,
 			HostConsole:        hostConsole,
 			QuorumObservation:  cluster.ObserveLocalQuorum,

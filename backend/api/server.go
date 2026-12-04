@@ -116,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hosts/{id}/snapshot-plans", s.getFilesystemSnapshotPlans)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/snapshot-sources", s.getFilesystemSnapshotSources)
 	mux.HandleFunc("PUT /api/v1/hosts/{id}/snapshot-plans/{vm}", s.saveFilesystemSnapshotPlan)
+	mux.HandleFunc("GET /api/v1/hosts/{id}/snapshot-plans/{vm}/generations", s.getFilesystemSnapshotGenerations)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/filesystem-snapshot/resume", s.resumeFilesystemSnapshot)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/snapshot-generations/{generation}/restores", s.getFilesystemSnapshotRestores)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/snapshot-generations/{generation}/restores", s.submitFilesystemSnapshotRestore)

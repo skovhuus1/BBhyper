@@ -192,6 +192,31 @@ wait_snapshot "$retained" "$plan" "$revision" completed
 wait_snapshot "$expired" "$plan" "$revision" completed
 test "$(snapshot_request "$expired" "$plan" 2 "$revision" -o "$work/conflict.json" -w '%{http_code}')" = 409
 grep -Fq '"code":"snapshot_rotation_conflict"' "$work/conflict.json"
+
+verify_generations() {
+    local state=$1 expected_revision=$2
+    if ! agent_request --fail-with-body -X PUT -H 'Content-Type: application/json' \
+        --data-binary "{\"vmId\":\"$vm\",\"planId\":\"$plan\"}" \
+        "$agent/v1/filesystem-snapshot-catalog/$vm" > "$work/snapshot-catalog.json"; then
+        printf 'Snapshot catalog failed for a %s VM.\n' "$state" >&2
+        cat "$work/snapshot-catalog.json" >&2
+        return 1
+    fi
+    python3 - "$work/snapshot-catalog.json" "$vm" "$plan" "$state" "$expected_revision" "$retained" <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    catalog = json.load(source)
+vm, plan, state, revision, retained = sys.argv[2:]
+assert catalog == dict(vmId=vm, planId=plan, sourceState=state, sourceRevision=revision,
+                       restoreCapable=True, generations=[retained]), catalog
+PYTHON
+}
+verify_generations running "$revision"
+"$compute" pause "$vm"
+verify_generations paused "$revision"
+"$compute" resume "$vm"
 wrong_revision=$(printf '%064d' 0)
 wait_snapshot "$(< /proc/sys/kernel/random/uuid)" "$plan" "$wrong_revision" failed
 destination=$(< /proc/sys/kernel/random/uuid)
@@ -250,6 +275,12 @@ assert uuid.UUID(restored["id"]) != uuid.UUID(sys.argv[2])
 assert restored["importedDisk"]["virtualBytes"] == 1024**3
 PYTHON
 current_revision=$("$compute" definition-revision "$vm")
+if [[ $(stat -c %u -- "$disk") -eq 0 ]]; then
+    chown 65500:65500 -- "$disk"
+fi
+test "$(stat -c %u -- "$disk")" -ne 0
+verify_generations stopped "$current_revision"
+echo BBHYPER_INSTALLED_FILESYSTEM_CATALOG_OK
 source_sha=$(sha256sum "$disk")
 target_disk="/var/lib/private/bbhyper-guest-$destination/disk.qcow2"
 target_definition="/etc/bbhyper/vms/$destination.json"

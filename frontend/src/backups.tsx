@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupRestoreJob, type BackupVerificationJob } from "./api";
+import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupRestoreJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
@@ -128,7 +128,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {host && <BackupPlans key={"plans:" + host.id} host={host} repositories={repositories?.data?.repositories ?? []}
       repository={repo?.kind ? undefined : repo} canManage={canCreate && canVerify} canCheck={canCheck} canCopy={canCopy}
       csrf={csrf} revision={revision} date={date} t={t} />}
-    {host && <SnapshotPlans key={"snapshots:" + host.id} host={host} canManage={canCreate}
+    {host && <SnapshotPlans key={"snapshots:" + host.id} host={host} canManage={canCreate} canRestore={canRestore}
       csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
     {host && repo?.kind && <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
       kind={repo.kind} available={repo.available} canCopy={canCopy} canCheck={canCheck} host={host}
@@ -506,8 +506,8 @@ type SnapshotPlan = {
 };
 type SnapshotPlanTarget = { vmId: string; name: string; existing?: SnapshotPlan };
 
-function SnapshotPlans({ host, canManage, csrf, revision, date, openJob, t }: {
-  host: BackupHost; canManage: boolean; csrf?: string; revision: number; date: Intl.DateTimeFormat;
+function SnapshotPlans({ host, canManage, canRestore, csrf, revision, date, openJob, t }: {
+  host: BackupHost; canManage: boolean; canRestore: boolean; csrf?: string; revision: number; date: Intl.DateTimeFormat;
   openJob?: (id: string) => void; t: Translate;
 }) {
   const [updates, setUpdates] = useState(0);
@@ -516,6 +516,7 @@ function SnapshotPlans({ host, canManage, csrf, revision, date, openJob, t }: {
   const sources = useBackupRead<PlanVM[]>(canManage && host.snapshotsAvailable ? "/hosts/" + host.id + "/snapshot-sources" : "", revision);
   const [selectedID, setSelectedID] = useState("");
   const [editor, setEditor] = useState<SnapshotPlanTarget>();
+  const [restoring, setRestoring] = useState<SnapshotPlan>();
   const [resuming, setResuming] = useState<string>();
   const [resumeError, setResumeError] = useState<unknown>(null);
   const available = sources?.data?.filter(vm => !plans?.some(plan => plan.vmId === vm.id));
@@ -544,7 +545,7 @@ function SnapshotPlans({ host, canManage, csrf, revision, date, openJob, t }: {
           {available?.map(vm => <option key={vm.id} value={vm.id}>{vm.name}</option>)}
         </select>
       </label>
-      <button className="secondary" type="button" disabled={!csrf || !selected || !plans || !!editor || failure !== null}
+      <button className="secondary" type="button" disabled={!csrf || !selected || !plans || !!editor || !!restoring || failure !== null}
         onClick={() => selected && setEditor({ vmId: selected.id, name: selected.name })}>
         {t("Opret snapshotplan", "Create snapshot schedule")}
       </button>
@@ -558,7 +559,7 @@ function SnapshotPlans({ host, canManage, csrf, revision, date, openJob, t }: {
       <thead><tr><th scope="col">VM</th><th scope="col">{t("Tidsplan og opbevaring", "Schedule and retention")}</th>
         <th scope="col">{t("Næste kørsel", "Next run")}</th><th scope="col">{t("Seneste snapshot", "Last snapshot")}</th>
         <th scope="col">{t("Seneste kørsel", "Last run")}</th>
-        {(canManage || openJob) && <th scope="col">{t("Handlinger", "Actions")}</th>}</tr></thead>
+        {(canManage || canRestore || openJob) && <th scope="col">{t("Handlinger", "Actions")}</th>}</tr></thead>
       <tbody>{plans.map(plan => {
         const jobID = plan.lastJobId;
         return <tr key={plan.id}>
@@ -570,9 +571,11 @@ function SnapshotPlans({ host, canManage, csrf, revision, date, openJob, t }: {
             {plan.lastRunError && <small>{errorText(new RequestError(409, plan.lastRunError), t)}</small>}
             {plan.lastOutcome && plan.lastOutcome !== "queued" && plan.lastOutcome !== plan.lastRunError &&
               <small>{errorText(new RequestError(409, plan.lastOutcome), t)}</small>}</td>
-          {(canManage || openJob) && <td><div className="snapshot-actions">
-            {canManage && <button className="secondary" type="button" disabled={!csrf || !!editor} onClick={() =>
+          {(canManage || canRestore || openJob) && <td><div className="snapshot-actions">
+            {canManage && <button className="secondary" type="button" disabled={!csrf || !!editor || !!restoring} onClick={() =>
               setEditor({ vmId: plan.vmId, name: plan.vmName || plan.vmId, existing: plan })}>{t("Rediger", "Edit")}</button>}
+            {canRestore && plan.lastSnapshotAt && <button className="secondary" type="button" disabled={!csrf || !!editor || !!restoring}
+              onClick={() => setRestoring(plan)}>{t("Gendan VM", "Restore VM")}</button>}
             {openJob && jobID && <button className="secondary" type="button" onClick={() => openJob(jobID)}>
               {t("Se opgave", "View job")}</button>}
             {canManage && plan.lastRunStatus === "recovery_required" && jobID &&
@@ -592,7 +595,124 @@ function SnapshotPlans({ host, canManage, csrf, revision, date, openJob, t }: {
         setSelectedID("");
         setUpdates(value => value + 1);
       }} />}
+    {restoring && <SnapshotRestoreForm key={restoring.id} hostID={host.id} plan={restoring} csrf={csrf}
+      date={date} t={t} openJob={openJob} onClose={() => setRestoring(undefined)} />}
   </section>;
+}
+
+type SnapshotGenerations = {
+  sourceRevision: string; sourceState: string; restoreCapable: boolean;
+  generations: { id: string; name: string; finishedAt: string }[];
+};
+
+function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose }: {
+  hostID: string; plan: SnapshotPlan; csrf?: string; date: Intl.DateTimeFormat; t: Translate;
+  openJob?: (id: string) => void; onClose: () => void;
+}) {
+  const base = "/hosts/" + hostID;
+  const [revision, setRevision] = useState(0);
+  const reading = useBackupRead<SnapshotGenerations>(base + "/snapshot-plans/" + plan.vmId + "/generations", revision);
+  const catalog = reading?.data;
+  const [generationID, setGeneration] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const [accepted, setAccepted] = useState<FilesystemSnapshotRestoreJob>();
+  const submitted = useRef<{ key: string; id: string } | undefined>(undefined);
+  const generation = catalog?.generations.find(item => item.id === generationID);
+  const clearName = name.trim();
+  const historyPath = base + "/snapshot-generations/" + (accepted?.request.generationId ?? generationID) + "/restores";
+  const canSubmit = !!csrf && !!generation && !!clearName && catalog?.restoreCapable && catalog.sourceState === "stopped";
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!csrf || !canSubmit || !catalog || !generation || busy || accepted) return;
+    const key = JSON.stringify([generation.id, catalog.sourceRevision, clearName]);
+    const attempt = submitted.current?.key === key ? submitted.current : { key, id: crypto.randomUUID() };
+    submitted.current = attempt;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const job = await api<FilesystemSnapshotRestoreJob>(historyPath, "POST", {
+        id: attempt.id, sourceRevision: catalog.sourceRevision, name: clearName,
+      }, csrf);
+      setAccepted(job);
+      openJob?.(job.id);
+    } catch (error) {
+      setFailure(error);
+    } finally { setBusy(false); }
+  }
+
+  return <section className="snapshot-restore" aria-label={t("Gendan VM fra snapshot", "Restore VM from snapshot")}>
+    <header className="section-heading"><h3>{t("Gendan VM fra snapshot", "Restore VM from snapshot")}</h3>
+      <span>{plan.vmName || plan.vmId}</span>
+    </header>
+    {reading?.failure !== undefined && !accepted && <p className="error" role="alert">{errorText(reading.failure, t)}</p>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {!accepted && !reading && <p className="empty" role="status">{t("Henter generationer fra værten…", "Loading generations from the host…")}</p>}
+    {!accepted && catalog && (catalog.generations.length === 0 || !catalog.restoreCapable || catalog.sourceState !== "stopped") &&
+      <p className="empty">{catalog.generations.length === 0 ? t("Ingen bevarede generationer på kildedisken.", "No retained generations on the source disk.") :
+        !catalog.restoreCapable ? errorText(new RequestError(409, "snapshot_restore_unavailable"), t) :
+        errorText(new RequestError(409, "snapshot_restore_source_running"), t)}</p>}
+    {!accepted && <form className="filters snapshot-restore-form" onSubmit={submit}>
+      {catalog && <>
+        <label>{t("Snapshotgeneration", "Snapshot generation")}
+          <select value={generation?.id ?? ""} disabled={busy || !catalog.generations.length} onChange={event => setGeneration(event.target.value)}>
+            <option value="">{t("Vælg en generation", "Select a generation")}</option>
+            {catalog.generations.map(item => <option key={item.id} value={item.id}>{date.format(new Date(item.finishedAt))} · {item.name}</option>)}
+          </select>
+        </label>
+        <label>{t("Navn på ny VM", "New VM name")}
+          <input value={name} onChange={event => setName(event.target.value)} required disabled={busy} maxLength={160} />
+        </label>
+        <button type="submit" disabled={!canSubmit || busy}>{busy ? t("Bestiller…", "Submitting…") : t("Gendan som ny VM", "Restore as new VM")}</button>
+      </>}
+      <button className="secondary" type="button" disabled={busy} onClick={() => {
+        setFailure(null);
+        setRevision(value => value + 1);
+      }}>{t("Opdatér generationer", "Refresh generations")}</button>
+      <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t("Luk", "Close")}</button>
+    </form>}
+    {(accepted || generation) && <SnapshotRestoreProgress key={historyPath} path={historyPath} accepted={accepted}
+      csrf={csrf} t={t} openJob={openJob} onClose={onClose} />}
+  </section>;
+}
+
+function SnapshotRestoreProgress({ path, accepted, csrf, t, openJob, onClose }: {
+  path: string; accepted?: FilesystemSnapshotRestoreJob; csrf?: string; t: Translate;
+  openJob?: (id: string) => void; onClose: () => void;
+}) {
+  const [revision, setRevision] = useState(0);
+  const { jobs, failure: historyFailure } = useBackupHistory<FilesystemSnapshotRestoreJob>(path, revision);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const status = accepted ? jobs?.find(job => job.id === accepted.id) ?? accepted : jobs?.[0];
+
+  async function resume() {
+    if (!csrf || busy || status?.status !== "recovery_required") return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api("/jobs/" + status.id + "/filesystem-snapshot-restore/resume", "POST", {}, csrf);
+      setRevision(value => value + 1);
+    } catch (error) {
+      setFailure(error);
+    } finally { setBusy(false); }
+  }
+
+  return <>
+    {historyFailure !== null && <p className="error" role="alert">{errorText(historyFailure, t)}</p>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {status && <div className="filters" aria-live="polite">
+      <strong>{status.request.name}</strong>
+      <span className="status" data-state={status.status}>{stateText(status.status, t)}</span>
+      {status.errorCode && <small>{errorText(new RequestError(409, status.errorCode), t)}</small>}
+      {openJob && <button className="secondary" type="button" onClick={() => openJob(status.id)}>{t("Se opgave", "View job")}</button>}
+      {status.status === "recovery_required" && <button className="secondary" type="button" disabled={!csrf || busy}
+        onClick={() => void resume()}>{t("Genoptag gendannelse", "Resume restore")}</button>}
+      {accepted && <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t("Luk", "Close")}</button>}
+    </div>}
+  </>;
 }
 
 function SnapshotPlanForm({ target, path, csrf, t, onCancel, onSave }: {

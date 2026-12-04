@@ -113,6 +113,7 @@ func readFilesystemRotation(dir string, job filesystemSnapshotJob) (filesystemRo
 type rotationSnapshot struct {
 	blockSnapshot
 	Sequence uint64
+	Complete bool
 }
 
 func confirmedRotationSnapshots(dir, plan string, diskSnapshots []blockSnapshot) ([]rotationSnapshot, error) {
@@ -142,7 +143,7 @@ func confirmedRotationSnapshots(dir, plan string, diskSnapshots []blockSnapshot)
 			return nil, errors.New("conflicting snapshot rotation evidence")
 		}
 		seen[rotation.Sequence] = true
-		confirmed = append(confirmed, rotationSnapshot{blockSnapshot: snapshot, Sequence: rotation.Sequence})
+		confirmed = append(confirmed, rotationSnapshot{blockSnapshot: snapshot, Sequence: rotation.Sequence, Complete: rotation.Complete})
 	}
 	slices.SortFunc(confirmed, func(a, b rotationSnapshot) int { return cmp.Compare(b.Sequence, a.Sequence) })
 	return confirmed, nil

@@ -105,6 +105,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			CreateBackup:       inventoryService.CreateBackup,
 			FilesystemSnapshot: inventoryService.FilesystemSnapshot,
 			SnapshotRestore:    inventoryService.RestoreFilesystemSnapshot,
+			SnapshotCatalog:    inventoryService.FilesystemSnapshotCatalog,
 			RestoreBackup:      inventoryService.RestoreBackup,
 			CheckBackup:        inventoryService.CheckBackup,
 			CopyBackup:         inventoryService.CopyBackup,

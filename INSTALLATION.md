@@ -481,6 +481,10 @@ En registreret managementserver kan kalde værtsagentens interne `PUT /v1/filesy
 
 ### Følg snapshotgendannelse i management
 
+Vælg **Backup og gendannelse → Snapshotplaner → Gendan VM** ved den ønskede VM. Vælg en generation fra listen og indtast navnet på den nye VM. Listen viser bekræftede generationer, som værtsagenten stadig kan finde på kildedisken. Stop kilde-VM’en, vælg **Opdatér generationer** og klik **Gendan som ny VM**. Når opgaven er accepteret, kan du følge den i **Opgaver** med `tasks.read`. Du kan også vælge generationen igen på snapshotplanen og følge eller genoptage dens seneste gendannelse der.
+
+API-klienter med `backups.read` kan hente kildens tilstand, revisions-id og de tilgængelige generationer på `GET /api/v1/hosts/{vært}/snapshot-plans/{vm}/generations`. Opslaget kræver en værtsagent, der understøtter kataloget.
+
 Managements `POST /api/v1/hosts/{vært}/snapshot-generations/{generation}/restores` kræver en bekræftet snapshotkørsel på den valgte vært. Brug snapshotkørslens opgave-id som `generation`, og send `id` for den nye VM, kildens aktuelle `sourceRevision` og destinationens `name`. Management kontrollerer den registrerede kilde-VM og dens aktuelle konfiguration, før opgaven køsættes. Værten kontrollerer, at generationen stadig findes på disken.
 
 Bestilling og genoptagelse kræver `backups.restore`. Når opgaven er accepteret til kørsel, kan management følge samme anmodning, hvis forbindelsen til værten afbrydes. Gentag den oprindelige bestilling med samme `id` og parametre for at hente opgaven, eller brug `GET` på samme sti til at hente generationens gendannelseshistorik med `backups.read`. Med `tasks.read` kan du også se kildens og destinationens identitet i **Opgaver**. Ved uafklaret status genoptager **Genoptag gendannelse** opgaven med samme id. Det tilsvarende API-kald er `POST /api/v1/jobs/{opgave}/filesystem-snapshot-restore/resume`.

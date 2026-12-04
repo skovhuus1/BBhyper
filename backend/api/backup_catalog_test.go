@@ -91,6 +91,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var snapshotRestoreCalls atomic.Int32
 	var snapshotSourceStopped atomic.Bool
 	var latestSnapshotGeneration atomic.Pointer[string]
+	var latestSnapshotPlan atomic.Pointer[string]
 	var restoreCalls atomic.Int32
 	var checkCalls atomic.Int32
 	var copyCalls atomic.Int32
@@ -141,9 +142,23 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				return compute.FilesystemSnapshotStatus{State: "pending"}, nil
 			}
 			latestSnapshotGeneration.Store(&id)
+			latestSnapshotPlan.Store(&input.PlanID)
 			return compute.FilesystemSnapshotStatus{State: "completed", Receipt: &compute.FilesystemSnapshotReceipt{
 				FilesystemSnapshotRequest: input, OperationID: id, Snapshot: "bbh-" + id,
 			}}, nil
+		},
+		SnapshotCatalog: func(_ context.Context, id string, query compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error) {
+			generation, plan := latestSnapshotGeneration.Load(), latestSnapshotPlan.Load()
+			if generation == nil || plan == nil || id != runningVMID || query.VMID != runningVMID || query.PlanID != *plan {
+				t.Errorf("unexpected snapshot catalog query: %s %+v", id, query)
+				return compute.FilesystemSnapshotCatalog{}, errors.New("unexpected plan or source")
+			}
+			state := "running"
+			if snapshotSourceStopped.Load() {
+				state = "stopped"
+			}
+			return compute.FilesystemSnapshotCatalog{FilesystemSnapshotCatalogQuery: query, SourceRevision: vmRevision, SourceState: state,
+				RestoreCapable: true, Generations: []string{compute.NewID(), *generation}}, nil
 		},
 		SnapshotRestore: func(_ context.Context, id string, input compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error) {
 			generation := latestSnapshotGeneration.Load()
@@ -276,6 +291,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		CopyBackup:         inventoryService.CopyBackup,
 		FilesystemSnapshot: inventoryService.FilesystemSnapshot,
 		SnapshotRestore:    inventoryService.RestoreFilesystemSnapshot,
+		SnapshotCatalog:    inventoryService.FilesystemSnapshotCatalog,
 	})
 	s := &Server{auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
 	handler := s.Handler()
@@ -635,6 +651,16 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 
 		restoreURL := "/api/v1/hosts/" + host + "/snapshot-generations/" + generation + "/restores"
+		generationsURL := targetURL + "/generations"
+		read(generationsURL, otherSession, http.StatusNotFound)
+		read(generationsURL, readOnlySession, http.StatusForbidden)
+		var available jobs.FilesystemSnapshotGenerations
+		must(json.Unmarshal(read(generationsURL, backupSession, http.StatusOK), &available))
+		if available.SourceState != "running" || !available.RestoreCapable || available.SourceRevision != vmRevision ||
+			len(available.Generations) != 1 || available.Generations[0].ID != generation || available.Generations[0].Name != "bbh-"+generation ||
+			available.Generations[0].FinishedAt.IsZero() {
+			t.Fatalf("catalog exposed generations without a management receipt: %+v", available)
+		}
 		restoreInput := jobs.FilesystemSnapshotRestoreInput{ID: compute.NewID(), SourceRevision: vmRevision, Name: "Snapshot restore fixture"}
 		read(restoreURL, otherSession, http.StatusNotFound)
 		mutate(http.MethodPost, restoreURL, otherSession, restoreInput, true, http.StatusNotFound)
@@ -652,6 +678,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			must(inventoryService.Refresh(ctx, owner, host))
 		}
 		changeSource(true)
+		must(json.Unmarshal(read(generationsURL, backupSession, http.StatusOK), &available))
+		if available.SourceState != "stopped" || len(available.Generations) != 1 {
+			t.Fatalf("catalog did not refresh the source power state: %+v", available)
+		}
 		stale := restoreInput
 		stale.SourceRevision = strings.Repeat("f", 64)
 		if result := mutate(http.MethodPost, restoreURL, backupSession, stale, true, http.StatusConflict); !bytes.Contains(result, []byte("snapshot_restore_source_changed")) {

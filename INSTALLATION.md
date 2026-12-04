@@ -477,7 +477,7 @@ sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-restore-vm \
 
 BBHyper bruger kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser og gæsteagentindstilling fra den angivne revision. Den gendannede VM ligger på sin egen disk, er stoppet og har frakoblet netværk. En UEFI-VM får nye firmwarevariabler fra værtens skabelon. Direkte VM-gendannelse kræver en kilde uden virtuel TPM. Brug samme UUID og øvrige argumenter ved genforsøg.
 
-En registreret managementserver kan kalde værtsagentens interne `PUT /v1/filesystem-snapshot-restores/{vmId}` via mTLS. Anmodningen skal indeholde `sourceVmId`, `sourceRevision`, `generationId`, `vmId` og `name`. Værdien af `vmId` skal være den samme i URL og anmodning. Agenten kører opgaven i systemd og kan sende resultatet efter en ny forbindelse. Gentag anmodningen med samme destination og parametre for at hente den kvitterede tilstand.
+En registreret managementserver kan kalde værtsagentens interne `PUT /v1/filesystem-snapshot-restores/{vmId}` via mTLS. Anmodningen skal indeholde `sourceVmId`, `sourceRevision`, `generationId`, `vmId` og `name`. Værdien af `vmId` skal være den samme i URL og anmodning. Agenten kører opgaven i systemd og kan sende resultatet efter en ny forbindelse. Gentag anmodningen med samme destination og parametre for at hente den kvitterede tilstand. På opdaterede installationer klargør den signerede compute-binær systemd-enheden ved agentopstart. En aktiv snapshotgendannelse blokerer værtsgenstart gennem BBHyper.
 
 Når VM-disken ejes af en isoleret systembruger, bruger gendannelsen en midlertidig kopi på destinationens filsystem. På et filsystem uden reflink kan kopien kræve op til den allokerede plads på kildedisken ud over pladsen til den gendannede disk.
 

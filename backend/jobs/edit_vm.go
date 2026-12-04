@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -13,6 +14,9 @@ import (
 )
 
 const EditVM = "vm.edit"
+const NetworkRatePermission = "network.portgroups.manage"
+
+var ErrNetworkRatePermission = errors.New("the actor cannot manage VM network rates")
 
 type VMEditRequest struct {
 	VMID string `json:"vmId"`
@@ -20,12 +24,16 @@ type VMEditRequest struct {
 }
 
 func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id string, input VMEditRequest) (Job, error) {
+	if input.NetworkEgressKBps != nil && !actor.Can(NetworkRatePermission) {
+		return Job{}, ErrNetworkRatePermission
+	}
 	input.Name = strings.TrimSpace(input.Name)
 	if !agent.ValidID(id) || (hostID != "" && !agent.ValidID(hostID)) || !input.Valid(input.VMID) ||
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
 	}
-	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.BootOrder == nil && input.Protection == nil {
+	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && !vmSettings {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
 	if input.StoragePolicy != nil {
@@ -34,13 +42,14 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	}
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
-			if prior == nil && (input.BootOrder != nil || input.Protection != nil) {
-				var bootOrder, protection bool
+			if prior == nil && vmSettings {
+				var bootOrder, protection, networkRate bool
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmBootOrder":true}'::jsonb,
-					capabilities @> '{"vmProtection":true}'::jsonb FROM host_connections WHERE id=$1`, host).Scan(&bootOrder, &protection); err != nil {
+					capabilities @> '{"vmProtection":true}'::jsonb, capabilities @> '{"vmNetworkRate":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&bootOrder, &protection, &networkRate); err != nil {
 					return err
 				}
-				if (input.BootOrder != nil && !bootOrder) || (input.Protection != nil && !protection) {
+				if (input.BootOrder != nil && !bootOrder) || (input.Protection != nil && !protection) || (input.NetworkEgressKBps != nil && !networkRate) {
 					return ErrPowerUnavailable
 				}
 			}

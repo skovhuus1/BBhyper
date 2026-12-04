@@ -17,7 +17,7 @@ func HasVLANPort(context.Context, uint16) (bool, error) { return false, errLinux
 
 func WithGroupLock(context.Context, string, func() error) error { return errLinux }
 
-func PreparePort(context.Context, string, uint16, string, string) error { return errLinux }
+func PreparePort(context.Context, string, uint16, string, string, uint32) error { return errLinux }
 
 func ReleasePort(context.Context, string) error { return errLinux }
 

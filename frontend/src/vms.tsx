@@ -747,7 +747,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
-  if (job.kind === "vm.edit") return t("Redigér VM", "Edit VM");
+  if (job.kind === "vm.edit") return job.request.networkRateOnly ? t("Indstil VM-netværksgrænse", "Set VM network limit") : t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
   if (job.kind === "vm.storage.move") return job.request.automaticPolicyRevision ?
     t("Automatisk lagerbalancering", "Automatic storage balancing") : job.request.live ?
@@ -1091,11 +1091,16 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         </dl>}
         {detail.kind === "vm.edit" && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
-          <dt>vCPU</dt><dd>{detail.request.vcpus}</dd>
-          <dt>RAM</dt><dd>{detail.request.memoryMiB} MiB</dd>
-          <dt>{t("Portgruppe", "Port group")}</dt><dd>{detail.request.networkVlan || t("Frakoblet", "Disconnected")}</dd>
-          {detail.request.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>
-            <dd>{detail.request.storagePolicy.placement?.policy.name ?? t("Fjern tilknytning", "Remove assignment")}</dd></>}
+          {detail.request.networkRateOnly ? <>
+            <dt>{t("Udgående netværksgrænse", "Outbound network limit")}</dt>
+            <dd>{detail.request.networkEgressKBps ? `${detail.request.networkEgressKBps} kB/s` : t("Ubegrænset", "Unlimited")}</dd>
+          </> : <>
+            <dt>vCPU</dt><dd>{detail.request.vcpus}</dd>
+            <dt>RAM</dt><dd>{detail.request.memoryMiB} MiB</dd>
+            <dt>{t("Portgruppe", "Port group")}</dt><dd>{detail.request.networkVlan || t("Frakoblet", "Disconnected")}</dd>
+            {detail.request.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>
+              <dd>{detail.request.storagePolicy.placement?.policy.name ?? t("Fjern tilknytning", "Remove assignment")}</dd></>}
+          </>}
           {detail.result?.revision && <><dt>{t("Konfigurationsrevision", "Configuration revision")}</dt><dd className="mono digest">{detail.result.revision}</dd></>}
         </dl>}
         {detail.kind === "vm.delete" && <>

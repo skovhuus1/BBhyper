@@ -96,10 +96,28 @@ func TestNativeGuestNetwork(t *testing.T) {
 	if err != nil || strings.Contains(string(output), network.TapName(peer)) {
 		t.Fatalf("OVS port survived the VM stop: %v, %s", err, output)
 	}
+	definition, err := compute.Load(compute.DefinitionsDir, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.EditVM(ctx, peer, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: definition.Revision(), NetworkRateOnly: true, NetworkEgressKBps: new(uint32(1250)),
+	}}); err != nil {
+		t.Fatalf("configure outbound limit on stopped VM: %v", err)
+	}
 	if err := compute.Start(ctx, peer); err != nil {
 		t.Fatal(err)
 	}
 	expectGuestNetworkMarker(t, ctx, peer, "BBHYPER_VLAN_READY")
+	tap := network.TapName(peer)
+	rate, err := exec.CommandContext(ctx, "/usr/bin/ovs-vsctl", "--timeout=3", "get", "Interface", tap, "ingress_policing_rate").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(rate)) != "10000" {
+		t.Fatalf("OVS did not restore the 1250 kB/s guest limit: %v %s", err, rate)
+	}
+	filters, err := exec.CommandContext(ctx, "/usr/sbin/tc", "filter", "show", "dev", tap, "ingress").CombinedOutput()
+	if err != nil || !strings.Contains(string(filters), "police") {
+		t.Fatalf("guest traffic has no kernel policer: %v %s", err, filters)
+	}
 	systemd(t, ctx, "stop", source)
 	if err := compute.Start(ctx, source); err != nil {
 		t.Fatal(err)

@@ -397,7 +397,8 @@ func run(ctx context.Context, args []string) error {
 			if definition.NetworkVLAN == 0 {
 				return nil
 			}
-			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, definition.NetworkGeneration, os.Getenv("RUNTIME_DIRECTORY"))
+			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, definition.NetworkGeneration,
+				os.Getenv("RUNTIME_DIRECTORY"), definition.NetworkEgressKBps)
 		case "network-down":
 			if definition.NetworkVLAN == 0 {
 				return nil

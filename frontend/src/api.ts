@@ -188,6 +188,7 @@ export interface Host {
     vmGuestAgent?: boolean;
     vmBootOrder?: boolean;
     vmProtection?: boolean;
+    vmNetworkRate?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -240,6 +241,7 @@ export interface Resource {
   networkSwitch?: string;
   networkMtu?: number;
   networkLinkUp?: boolean;
+  networkEgressKBps?: number;
   paused?: boolean;
   configurationRevision?: string;
   diskLimits?: DiskLimits;
@@ -449,6 +451,8 @@ export interface VMEditJob extends JobBase {
     guestAgentEnabled?: boolean;
     bootOrder?: VMBootOrder;
     protection?: VMProtection;
+    networkEgressKBps?: number;
+    networkRateOnly?: boolean;
     storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } } };
   result?: { id: string; revision: string };
 }

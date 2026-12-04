@@ -67,6 +67,7 @@ type Capabilities struct {
 	VMGuestAgent          bool                         `json:"vmGuestAgent,omitempty"`
 	VMBootOrder           bool                         `json:"vmBootOrder,omitempty"`
 	VMProtection          bool                         `json:"vmProtection,omitempty"`
+	VMNetworkRate         bool                         `json:"vmNetworkRate,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -111,6 +112,7 @@ type Resource struct {
 	UbuntuInstallPhase    string              `json:"ubuntuInstallPhase,omitempty"`
 	NetworkVLAN           uint16              `json:"networkVlan,omitempty"`
 	NetworkGeneration     string              `json:"networkGeneration,omitempty"`
+	NetworkEgressKBps     uint32              `json:"networkEgressKBps,omitempty"`
 	NetworkMTU            int                 `json:"networkMtu,omitempty"`
 	NetworkLinkUp         *bool               `json:"networkLinkUp,omitempty"`
 	Paused                bool                `json:"paused,omitempty"`
@@ -367,6 +369,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.NetworkGeneration != "" && (r.NetworkVLAN == 0 || !network.ValidRevision(r.NetworkGeneration)) {
+			return ErrProtocol
+		}
+		if r.NetworkEgressKBps > network.MaxGuestEgressKBps || (r.NetworkEgressKBps != 0 && r.Kind != "vm") {
 			return ErrProtocol
 		}
 		if r.NetworkMTU < 0 || r.NetworkMTU > 65535 || ((r.NetworkMTU != 0 || r.NetworkLinkUp != nil) && r.NetworkVLAN == 0) {

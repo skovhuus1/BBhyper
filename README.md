@@ -202,6 +202,8 @@ Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner,
 
 Under **VM → Netværk** viser BBHyper den konfigurerede MAC-adresse, portgruppe og VLAN. Ved drift vises værtens TAP-MTU og linkstatus, når værtsagenten kan aflæse dem. En aktiv QEMU Guest Agent kan rapportere IPv4 og IPv6. Adresser med en anden MAC vises for gæsten særskilt fra netkortet.
 
+På en stoppet VM kan en netværksadministrator vælge **Redigér udgående grænse** og sætte en grænse i kB/s. Open vSwitch installerer en policer på VM’ens port ved næste start. Den gælder trafik fra gæsten. Værdien 0 fjerner grænsen ved næste start.
+
 Under **VM → Indstillinger** kan en stoppet VM på en understøttet vært få en brugerdefineret opstartsorden for systemdisk, ISO og PXE. Automatisk opstart prioriterer et monteret ISO foran systemdisken. Ved brugerdefineret opstart springes manglende medier og frakoblede netkort over. PXE kræver et tilsluttet netkort og en bootserver på netværket. Gæsteagenten leverer operativsystem, kernel og agentversion, når gæsten understøtter opslagene.
 
 Under **VM → Indstillinger → Driftsbeskyttelse** kan en bruger med ret til at redigere VM’er blokere sletning og operatørens nedlukning, tvungne stop eller hårde genstart. Værten håndhæver beskyttelsen. Brugeren kan ændre den, mens VM’en kører. Gæstens egne handlinger og fysisk værtsstrøm følger deres normale adfærd.

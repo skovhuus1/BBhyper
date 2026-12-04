@@ -263,6 +263,9 @@ for ((waited=0; waited<510; waited+=2)); do
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_GUEST_GUARD_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log"
+        if [[ $acceleration == kvm ]]; then
+            grep -F 'BBHYPER_VM_AUTOSTART_REBOOT_OK' "$work/installed.log"
+        fi
         grep -F 'BBHYPER_BOOT_UPDATE_WITHOUT_DBUS_OK' "$work/installed.log"
         grep -F 'BBHYPER_BOOT_MENU_UPDATED_BEFORE_RESTART' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"

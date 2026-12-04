@@ -37,6 +37,7 @@ type Definition struct {
 	VCPUs                uint                    `json:"vcpus"`
 	CPUTopology          CPUTopology             `json:"cpuTopology,omitzero"`
 	CPUPolicy            CPUPolicy               `json:"cpuPolicy,omitzero"`
+	StartPolicy          VMStartPolicy           `json:"startPolicy,omitzero"`
 	MemoryMiB            uint64                  `json:"memoryMiB"`
 	DiskGiB              uint64                  `json:"diskGiB"`
 	ISO                  string                  `json:"iso,omitempty"`
@@ -163,6 +164,9 @@ func (d Definition) Validate() error {
 	}
 	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
 		return errors.New("invalid VM firmware configuration")
+	}
+	if !d.StartPolicy.Valid() {
+		return errors.New("invalid VM host-start policy")
 	}
 	if !d.BootOrder.Valid() {
 		return errors.New("invalid VM boot order")

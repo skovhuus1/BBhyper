@@ -47,6 +47,8 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch args[0] {
+	case "vm-autostart":
+		return runVMAutostart(ctx, args[1:])
 	case "check-backup-node":
 		if len(args) != 1 {
 			return errors.New("the backup node check takes no arguments")
@@ -398,6 +400,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		switch args[0] {
 		case "network-up":
+			recordHostVMStart(definition.ID)
 			if err := compute.ApplyVMCPUPolicy(ctx, definition); err != nil {
 				return err
 			}

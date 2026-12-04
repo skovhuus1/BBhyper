@@ -34,6 +34,11 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
         {device === "cdrom" && <small>{iso ?? t("Intet medie", "No media")}</small>}
         {device === "network" && <small>{vm.bootOrder ? network : t("Deaktiveret i automatisk rækkefølge", "Disabled in automatic order")}</small>}
       </li>)}</ol>
+      {(host?.capabilities.vmStartPolicy || vm.startPolicy) && <dl>
+        <div><dt>{t("Automatisk værtsopstart", "Automatic start at host boot")}</dt>
+          <dd>{vm.startPolicy?.autostart ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd></div>
+        <div><dt>{t("Startforsinkelse", "Start delay")}</dt><dd>{vm.startPolicy?.delaySeconds ?? 0} s</dd></div>
+      </dl>}
     </section>
     <SettingsGroup title={t("Virtualisering og firmware", "Virtualization and firmware")} facts={[
       [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu.available ? "QEMU" : unknown],

@@ -71,6 +71,7 @@ type Capabilities struct {
 	VMGuestPolicy         bool                         `json:"vmGuestPolicy,omitempty"`
 	VMCPUTopology         bool                         `json:"vmCpuTopology,omitempty"`
 	VMCPUPolicy           bool                         `json:"vmCpuPolicy,omitempty"`
+	VMStartPolicy         bool                         `json:"vmStartPolicy,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -131,6 +132,7 @@ type Resource struct {
 	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
 	CPUTopology           compute.CPUTopology             `json:"cpuTopology,omitzero"`
 	CPUPolicy             compute.CPUPolicy               `json:"cpuPolicy,omitzero"`
+	StartPolicy           compute.VMStartPolicy           `json:"startPolicy,omitzero"`
 	BootOrder             compute.BootOrder               `json:"bootOrder,omitempty"`
 	Protection            compute.VMProtection            `json:"protection,omitzero"`
 	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
@@ -351,6 +353,9 @@ func (s Snapshot) Validate() error {
 		if r.CPUPolicy != (compute.CPUPolicy{}) && (r.Kind != "vm" || r.CPUCapacity == nil ||
 			math.Trunc(*r.CPUCapacity) != *r.CPUCapacity || r.CPUPolicy.Weight == 0 || r.CPUPolicy.Weight > compute.MaxCPUWeight ||
 			float64(r.CPUPolicy.QuotaPercent) > *r.CPUCapacity*100) {
+			return ErrProtocol
+		}
+		if r.StartPolicy != (compute.VMStartPolicy{}) && (r.Kind != "vm" || !r.StartPolicy.Valid()) {
 			return ErrProtocol
 		}
 		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {

@@ -62,6 +62,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       protection: vm.protection,
       cpuTopology: vm.cpuTopology,
       cpuPolicy: vm.cpuPolicy,
+      startPolicy: vm.startPolicy,
     };
   }
 
@@ -137,6 +138,11 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       cpuPolicy = policy;
     }
     const bootOrder = data.get("bootOrder") as VMBootOrder | null;
+    const bootDelay = data.get("startDelay");
+    const startPolicy = host.capabilities.vmStartPolicy && bootDelay !== null ?
+      { autostart: data.has("autoStart"), delaySeconds: Number(bootDelay) } : undefined;
+    const changedStartPolicy = startPolicy &&
+      (startPolicy.autostart !== (base.startPolicy?.autostart ?? false) || startPolicy.delaySeconds !== (base.startPolicy?.delaySeconds ?? 0));
     const generation = groups.find(group => group.vlan === networkVlan)?.generation;
     const policyChoice = String(data.get("storagePolicy") ?? "");
     let storagePolicy: Submission["storagePolicy"];
@@ -156,6 +162,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
         ? data.has("guestAgentEnabled") : undefined,
       bootOrder: bootOrder !== null && bootOrder !== (base.bootOrder ?? "") ? bootOrder : undefined,
+      startPolicy: changedStartPolicy ? startPolicy : undefined,
       protection: protectionChange,
       storagePolicy,
     });
@@ -188,6 +195,14 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
             "100 % svarer til én værtskerne. Brug 0 for ubegrænset.", "100% is one host CPU core. Use 0 for unlimited.")}</small>
         </>}
         {host.capabilities.vmBootOrder && <VMBootOrderSelect value={base.bootOrder} t={t} />}
+        {host.capabilities.vmStartPolicy && <>
+          <label className="vm-start"><input type="checkbox" name="autoStart" defaultChecked={base.startPolicy?.autostart} />
+            {t("Start automatisk ved værtsopstart", "Start automatically at host boot")}
+          </label>
+          <label>{t("Startforsinkelse (sekunder)", "Start delay (seconds)")}
+            <input name="startDelay" type="number" min={0} max={3600} defaultValue={base.startPolicy?.delaySeconds ?? 0} required />
+          </label>
+        </>}
         <label><span id="edit-vm-network-label">{t("Portgruppe", "Port group")}</span>
           <select aria-labelledby="edit-vm-network-label" name="networkVlan" defaultValue={base.networkVlan} required>
             <option value={0}>{t("Frakoblet", "Disconnected")}</option>

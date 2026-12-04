@@ -200,6 +200,10 @@ Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner,
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)
 
+Under **VM → Netværk** viser BBHyper den konfigurerede MAC-adresse, portgruppe og VLAN. Ved drift vises værtens TAP-MTU og linkstatus, når værtsagenten kan aflæse dem. En aktiv QEMU Guest Agent kan rapportere IPv4 og IPv6. Adresser med en anden MAC vises for gæsten særskilt fra netkortet.
+
+Under **VM → Indstillinger** kan en stoppet VM på en understøttet vært få en brugerdefineret opstartsorden for systemdisk, ISO og PXE. Automatisk opstart prioriterer et monteret ISO foran systemdisken. Ved brugerdefineret opstart springes manglende medier og frakoblede netkort over. PXE kræver et tilsluttet netkort og en bootserver på netværket. Gæsteagenten leverer operativsystem, kernel og agentversion, når gæsten understøtter opslagene.
+
 **VXLAN mellem værter** forbinder to portgrupper fra webpanelet. Den fælles opgave kontrollerer begge aktive tunnelporte efter anvendelse. **Tjek forbindelse** viser aktuelle VNI’er, transportveje, MTU og pakketal. Værts-CLI’en kan også konfigurere et lokalt tunnelendepunkt. [Forbind to værter med VXLAN](INSTALLATION.md#forbind-to-værter-med-vxlan)
 
 VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **seriel konsol** til opstartsoutput og tekstlogin. Begge forbindelser går gennem management og værtsagent til VM’ens QEMU-proces. De virker også for gæster uden netkort. [VM-konsol i browseren](INSTALLATION.md#åbn-en-vm-konsol-i-browseren)

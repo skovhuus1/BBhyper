@@ -74,6 +74,7 @@ func TestEditVMRetainsDiskAndRejectsStaleRevision(t *testing.T) {
 	check := func(context.Context, compute.Definition) error { return checkErr }
 	request := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
 		Revision: initial.Revision(), Name: "Edited VM", VCPUs: 2, MemoryMiB: 512, NetworkVLAN: 3, NetworkGeneration: strings.Repeat("b", 64),
+		BootOrder: new(compute.BootOrder("network,disk,cdrom")),
 	}}
 	edit := func(input VMEditInput, reason string) VMEditResult {
 		t.Helper()
@@ -101,7 +102,7 @@ func TestEditVMRetainsDiskAndRejectsStaleRevision(t *testing.T) {
 	checkErr = nil
 	first := edit(request, "")
 	after, err := compute.Load(dir, initial.ID)
-	if err != nil || after.Name != "Edited VM" || after.VCPUs != 2 || after.MemoryMiB != 512 || after.NetworkVLAN != 3 ||
+	if err != nil || after.Name != "Edited VM" || after.VCPUs != 2 || after.MemoryMiB != 512 || after.NetworkVLAN != 3 || after.BootOrder != *request.BootOrder ||
 		after.DiskGiB != initial.DiskGiB || after.AttachedISO() != initial.AttachedISO() || after.FinishedInstallation != initial.FinishedInstallation ||
 		after.FinishedCacheID != initial.FinishedCacheID || after.Revision() != first.Revision || after.Revision() == initial.Revision() {
 		t.Fatalf("wrong persisted definition: %+v %v", after, err)
@@ -118,8 +119,17 @@ func TestEditVMRetainsDiskAndRejectsStaleRevision(t *testing.T) {
 	state = "stopped"
 	revert := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: first.Revision,
 		Name: initial.Name, VCPUs: initial.VCPUs, MemoryMiB: initial.MemoryMiB}}
-	if reverted := edit(revert, ""); reverted.Revision == initial.Revision() {
+	reverted := edit(revert, "")
+	if reverted.Revision == initial.Revision() {
 		t.Fatal("restoring earlier values also restored their old revision")
+	}
+	if saved, err := compute.Load(dir, initial.ID); err != nil || saved.BootOrder != *request.BootOrder {
+		t.Fatalf("an older client cleared the saved boot order: %+v %v", saved, err)
+	}
+	revert.OperationID, revert.Revision, revert.BootOrder = compute.NewID(), reverted.Revision, new(compute.BootOrder)
+	edit(revert, "")
+	if saved, err := compute.Load(dir, initial.ID); err != nil || saved.BootOrder != "" {
+		t.Fatalf("explicit automatic boot order was not saved: %+v %v", saved, err)
 	}
 	edit(request, "vm_revision_changed")
 }

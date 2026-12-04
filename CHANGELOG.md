@@ -2,6 +2,9 @@
 
 ## Under udvikling
 
+- VM’ens netværksfane viser netkortets MAC-adresse, portgruppe, VLAN, værts-MTU, forbindelsesstatus og de IPv4- og IPv6-adresser, som gæsteagenten rapporterer for det samme netkort.
+- VM-indstillinger samler opstartsorden, firmware, ressourcegrænser og oplysninger om gæste-OS. På understøttede værter kan operatøren vælge rækkefølgen for systemdisk, ISO og PXE på en stoppet VM.
+
 ## 0.1.0-dev.120
 
 - BBHyper-værter kan aktiveres som backupnoder i webpanelet. Separate eksporter med hvert sit token modtager krypterede, verificerede kopier fra BBHyper-værter på samme netværk eller et andet site. Kopierne kan hentes tilbage til et lokalt gendannelsesmål.

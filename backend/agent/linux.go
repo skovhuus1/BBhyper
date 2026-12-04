@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -112,6 +113,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	if result.Capabilities.VMCreate {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
 		result.Capabilities.VMGuestAgent = true
+		result.Capabilities.VMBootOrder = true
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport
@@ -267,6 +269,14 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 				ubuntuPhase = "unknown"
 			}
 		}
+		var mtu int
+		var linkUp *bool
+		if machine.NetworkVLAN != 0 && (status == "running" || status == "suspended") {
+			if tap, err := net.InterfaceByName(network.TapName(machine.ID)); err == nil {
+				mtu = tap.MTU
+				linkUp = new(tap.Flags&(net.FlagUp|net.FlagRunning) == net.FlagUp|net.FlagRunning)
+			}
+		}
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
@@ -279,10 +289,13 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			UbuntuInstallPhase:    ubuntuPhase,
 			NetworkVLAN:           machine.NetworkVLAN,
 			NetworkGeneration:     machine.NetworkGeneration,
+			NetworkMTU:            mtu,
+			NetworkLinkUp:         linkUp,
 			Paused:                state.State == "paused",
 			ConfigurationRevision: machine.Revision(),
 			GuestFirmware:         machine.GuestFirmware,
 			GuestAgentEnabled:     machine.GuestAgentEnabled,
+			BootOrder:             machine.BootOrder,
 			DiskLimits:            machine.DiskLimits,
 			Metrics:               metrics,
 		})

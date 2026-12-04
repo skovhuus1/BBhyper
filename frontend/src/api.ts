@@ -186,6 +186,7 @@ export interface Host {
     ubuntuAutoinstall?: boolean;
     guestFirmware?: { uefi?: boolean; secureBoot?: boolean; tpm2?: boolean };
     vmGuestAgent?: boolean;
+    vmBootOrder?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -234,6 +235,10 @@ export interface Resource {
   isoCanPin?: boolean;
   ubuntuInstallPhase?: string;
   networkVlan?: number;
+  networkMac?: string;
+  networkSwitch?: string;
+  networkMtu?: number;
+  networkLinkUp?: boolean;
   paused?: boolean;
   configurationRevision?: string;
   diskLimits?: DiskLimits;
@@ -243,6 +248,7 @@ export interface Resource {
   installationFinished?: boolean;
   guestFirmware?: GuestFirmware;
   guestAgentEnabled?: boolean;
+  bootOrder?: VMBootOrder;
 }
 
 export interface VMGuestAgentReport {
@@ -250,7 +256,15 @@ export interface VMGuestAgentReport {
   state: "disabled" | "inactive" | "unresponsive" | "responsive";
   addressesKnown: boolean;
   addresses?: string[];
+  adapterMac?: string;
+  adapterAddresses?: string[];
+  agentVersion?: string;
+  osName?: string;
+  kernelRelease?: string;
 }
+
+export type VMBootDevice = "disk" | "cdrom" | "network";
+export type VMBootOrder = "" | `${VMBootDevice},${VMBootDevice},${VMBootDevice}`;
 
 export interface Inventory {
   hosts: Host[];
@@ -430,6 +444,7 @@ export interface VMEditJob extends JobBase {
   kind: "vm.edit";
   request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
     guestAgentEnabled?: boolean;
+    bootOrder?: VMBootOrder;
     storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } } };
   result?: { id: string; revision: string };
 }

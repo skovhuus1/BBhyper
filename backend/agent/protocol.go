@@ -65,6 +65,7 @@ type Capabilities struct {
 
 	GuestFirmware         compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
 	VMGuestAgent          bool                         `json:"vmGuestAgent,omitempty"`
+	VMBootOrder           bool                         `json:"vmBootOrder,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -109,6 +110,8 @@ type Resource struct {
 	UbuntuInstallPhase    string              `json:"ubuntuInstallPhase,omitempty"`
 	NetworkVLAN           uint16              `json:"networkVlan,omitempty"`
 	NetworkGeneration     string              `json:"networkGeneration,omitempty"`
+	NetworkMTU            int                 `json:"networkMtu,omitempty"`
+	NetworkLinkUp         *bool               `json:"networkLinkUp,omitempty"`
 	Paused                bool                `json:"paused,omitempty"`
 	ConfigurationRevision string              `json:"configurationRevision,omitempty"`
 	DiskLimits            compute.DiskLimits  `json:"diskLimits,omitzero"`
@@ -118,6 +121,7 @@ type Resource struct {
 
 	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
 	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
+	BootOrder             compute.BootOrder               `json:"bootOrder,omitempty"`
 	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
 	SystemDiskZFSPoolGUID string                          `json:"systemDiskZfsPoolGuid,omitempty"`
 }
@@ -319,6 +323,9 @@ func (s Snapshot) Validate() error {
 		if !r.GuestFirmware.Valid() || !r.GuestFirmware.IsZero() && r.Kind != "vm" {
 			return ErrProtocol
 		}
+		if !r.BootOrder.Valid() || (r.BootOrder != "" && r.Kind != "vm") {
+			return ErrProtocol
+		}
 		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {
 			return ErrProtocol
 		}
@@ -355,6 +362,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.NetworkGeneration != "" && (r.NetworkVLAN == 0 || !network.ValidRevision(r.NetworkGeneration)) {
+			return ErrProtocol
+		}
+		if r.NetworkMTU < 0 || r.NetworkMTU > 65535 || ((r.NetworkMTU != 0 || r.NetworkLinkUp != nil) && r.NetworkVLAN == 0) {
 			return ErrProtocol
 		}
 		switch r.UbuntuInstallPhase {

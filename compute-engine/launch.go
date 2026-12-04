@@ -268,10 +268,11 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	diskIndex := "1"
-	if iso != "" {
-		diskIndex = "2"
+	order := d.BootOrder
+	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
+		order = ""
 	}
+	bootIndexes := order.indexes(iso != "", d.NetworkVLAN != 0)
 	machine := "q35"
 	if d.GuestFirmware.SecureBoot {
 		machine += ",smm=on"
@@ -295,7 +296,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-device", "qemu-xhci,id=consoleusb",
 		"-device", "usb-kbd,bus=consoleusb.0",
 		"-device", "usb-tablet,bus=consoleusb.0",
-		"-blockdev", diskJSON, "-device", diskDevice + ",bootindex=" + diskIndex,
+		"-blockdev", diskJSON, "-device", diskDevice + ",bootindex=" + bootIndexes[BootDisk],
 	}
 	if d.GuestFirmware.Mode == FirmwareUEFI {
 		code, _ := d.GuestFirmware.ovmf()
@@ -326,15 +327,19 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	if d.NetworkVLAN == 0 {
 		args = append(args, "-nic", "none")
 	} else {
+		nic := "virtio-net-pci,netdev=guestnet,mac=" + network.MAC(d.ID)
+		if index := bootIndexes[BootPXE]; index != "" {
+			nic += ",bootindex=" + index
+		}
 		args = append(args, "-netdev", "tap,id=guestnet,ifname="+network.TapName(d.ID)+",script=no,downscript=no",
-			"-device", "virtio-net-pci,netdev=guestnet,mac="+network.MAC(d.ID))
+			"-device", nic)
 	}
 	if iso != "" {
 		mediaJSON, err := fileBlock(installationBlockNode, "raw", iso, true, false)
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, "-blockdev", mediaJSON, "-device", "ide-cd,bus=ide.1,drive="+installationBlockNode+",bootindex=1")
+		args = append(args, "-blockdev", mediaJSON, "-device", "ide-cd,bus=ide.1,drive="+installationBlockNode+",bootindex="+bootIndexes[BootCD])
 	}
 	nextFD := 3
 	if d.ExternalISO.Valid() {

@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type Resource, type VMEditJob, type VMStoragePolicy } from "./api";
+import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMEditJob, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
+import { VMBootOrderSelect } from "./vm-boot-order";
 
 type Settings = Omit<VMEditJob["request"], "vmId">;
 type Submission = Settings & { id: string };
@@ -49,6 +50,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       memoryMiB: vm.totalMemory / 2 ** 20, networkVlan: vm.networkVlan ?? 0,
       networkGeneration: vm.networkGeneration, groups: host.capabilities.portGroups ?? [],
       guestAgentEnabled: vm.guestAgentEnabled,
+      bootOrder: vm.bootOrder,
     };
   }
 
@@ -88,6 +90,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       return;
     }
     const networkVlan = Number(option);
+    const bootOrder = data.get("bootOrder") as VMBootOrder | null;
     const generation = groups.find(group => group.vlan === networkVlan)?.generation;
     const policyChoice = String(data.get("storagePolicy") ?? "");
     let storagePolicy: Submission["storagePolicy"];
@@ -106,6 +109,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       networkGeneration: networkVlan === base.networkVlan ? base.networkGeneration ?? generation : generation,
       guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
         ? data.has("guestAgentEnabled") : undefined,
+      bootOrder: bootOrder !== null && bootOrder !== (base.bootOrder ?? "") ? bootOrder : undefined,
       storagePolicy,
     });
   }
@@ -116,6 +120,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
         <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
         <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>
         <label>RAM (MiB)<input name="memoryMiB" type="number" defaultValue={base.memoryMiB} min={1} required /></label>
+        {host.capabilities.vmBootOrder && <VMBootOrderSelect value={base.bootOrder} t={t} />}
         <label><span id="edit-vm-network-label">{t("Portgruppe", "Port group")}</span>
           <select aria-labelledby="edit-vm-network-label" name="networkVlan" defaultValue={base.networkVlan} required>
             <option value={0}>{t("Frakoblet", "Disconnected")}</option>

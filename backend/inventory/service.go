@@ -17,6 +17,7 @@ import (
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/network-engine"
 )
 
 var (
@@ -63,6 +64,8 @@ type ObservedResource struct {
 	ObservedAt time.Time `json:"observedAt"`
 	Stale      bool      `json:"stale"`
 	agent.Resource
+	NetworkMAC    string `json:"networkMac,omitempty"`
+	NetworkSwitch string `json:"networkSwitch,omitempty"`
 }
 
 type Inventory struct {
@@ -210,6 +213,10 @@ func (s *Service) List(ctx context.Context, organizationID string) (Inventory, e
 			}
 			if entry.Stale {
 				entry.Status = "unknown"
+			}
+			if entry.Kind == "vm" && entry.NetworkVLAN != 0 {
+				entry.NetworkMAC = network.MAC(entry.ExternalID)
+				entry.NetworkSwitch = network.Switch
 			}
 			return entry, nil
 		})

@@ -3,6 +3,10 @@ package compute
 import (
 	"net/netip"
 	"path/filepath"
+	"strings"
+	"unicode"
+
+	"virtualization-platform/network-engine"
 )
 
 const (
@@ -14,14 +18,22 @@ const (
 )
 
 type GuestAgentReport struct {
-	VMID           string   `json:"vmId"`
-	State          string   `json:"state"`
-	AddressesKnown bool     `json:"addressesKnown"`
-	Addresses      []string `json:"addresses,omitempty"`
+	VMID             string   `json:"vmId"`
+	State            string   `json:"state"`
+	AddressesKnown   bool     `json:"addressesKnown"`
+	Addresses        []string `json:"addresses,omitempty"`
+	AdapterMAC       string   `json:"adapterMac,omitempty"`
+	AdapterAddresses []string `json:"adapterAddresses,omitempty"`
+	AgentVersion     string   `json:"agentVersion,omitempty"`
+	OSName           string   `json:"osName,omitempty"`
+	KernelRelease    string   `json:"kernelRelease,omitempty"`
 }
 
 func (report GuestAgentReport) Valid(vm string) bool {
-	if !ValidID(vm) || report.VMID != vm || len(report.Addresses) > guestAgentAddressLimit {
+	if !ValidID(vm) || report.VMID != vm || len(report.Addresses) > guestAgentAddressLimit || len(report.AdapterAddresses) > guestAgentAddressLimit ||
+		(report.AdapterMAC != "" && (!report.AddressesKnown || report.AdapterMAC != network.MAC(vm))) ||
+		(len(report.AdapterAddresses) != 0 && report.AdapterMAC == "") ||
+		!validGuestInfo(report.AgentVersion) || !validGuestInfo(report.OSName) || !validGuestInfo(report.KernelRelease) {
 		return false
 	}
 	switch report.State {
@@ -30,7 +42,7 @@ func (report GuestAgentReport) Valid(vm string) bool {
 			return false
 		}
 	case GuestAgentDisabled, GuestAgentInactive, GuestAgentUnresponsive:
-		return !report.AddressesKnown && len(report.Addresses) == 0
+		return !report.AddressesKnown && len(report.Addresses) == 0 && report.AgentVersion == "" && report.OSName == "" && report.KernelRelease == ""
 	default:
 		return false
 	}
@@ -42,7 +54,18 @@ func (report GuestAgentReport) Valid(vm string) bool {
 		}
 		seen[address] = true
 	}
+	for _, value := range report.AdapterAddresses {
+		address, err := netip.ParsePrefix(value)
+		if err != nil || !seen[address] {
+			return false
+		}
+		delete(seen, address)
+	}
 	return true
+}
+
+func validGuestInfo(value string) bool {
+	return len(value) <= 256 && strings.IndexFunc(value, unicode.IsControl) == -1
 }
 
 func guestAddressUsable(address netip.Addr) bool {

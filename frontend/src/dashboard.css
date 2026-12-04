@@ -186,10 +186,24 @@
 .vm-workspace-panel > .section-heading { padding-inline: var(--vm-panel-pad); }
 .vm-workspace-panel-body { display: grid; align-content: start; gap: 1.15rem; flex: 1; min-width: 0; padding: var(--vm-panel-pad); }
 .vm-workspace-panel-body > .properties { padding-inline: 0; border-block: 0; grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr); }
-.vm-settings-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; margin: 0; font-size: .82rem; }
-.vm-settings-facts > div { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .4rem; border-bottom: 1px solid var(--line); padding-block: .58rem; }
-.vm-settings-facts dt { color: var(--muted); }
-.vm-settings-facts dd { margin: 0; overflow-wrap: anywhere; }
+.vm-settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.vm-settings-section { min-width: 0; border: 1px solid var(--line); border-radius: .55rem; overflow: hidden; }
+.vm-settings-section > header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding-right: .9rem; }
+.vm-settings-section h4 { margin: 0; padding: .85rem .9rem; font-size: .92rem; }
+.vm-settings-section dl, .vm-boot-devices { margin: 0; border-top: 1px solid var(--line); font-size: .83rem; }
+.vm-settings-section dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: .65rem; padding: .55rem .9rem; }
+.vm-settings-section dl > div + div, .vm-boot-devices li + li { border-top: 1px solid var(--line); }
+.vm-settings-section dt, .vm-settings-section small { color: var(--muted); }
+.vm-settings-section dd { margin: 0; overflow-wrap: anywhere; }
+.vm-boot-devices { padding-inline: 2rem .9rem; }
+.vm-boot-devices li { padding: .55rem 0; overflow-wrap: anywhere; }
+.vm-boot-devices small { display: block; }
+.vm-network-table { min-width: 0; border: 1px solid var(--line); border-radius: .55rem; }
+.vm-network-table th, .vm-network-table td { vertical-align: top; }
+.vm-network-table tbody th { white-space: nowrap; }
+.vm-network-table tbody td:nth-child(2) { white-space: nowrap; }
+.vm-network-table tbody small { display: block; }
+.vm-network-addresses { display: grid; gap: .2rem; padding: 0; margin: 0; list-style: none; }
 .vm-workspace-editor { border-top: 1px solid var(--line); padding-top: 1.15rem; }
 .vm-workspace-editor > .vm-edit-controls { padding: 0; }
 .vm-workspace-editor .vm-edit-fields { column-gap: 1.5rem; }
@@ -240,8 +254,7 @@
   .vm-workspace-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 0; overflow-x: hidden; }
   .vm-workspace-tabs button { justify-content: center; min-width: 0; min-height: 2.4rem; padding: .4rem .25rem; font-size: .78rem; white-space: normal; overflow-wrap: anywhere; }
   .vm-workspace-tabs .symbol { display: none; }
-  .vm-edit-form .vm-edit-fields, .vm-settings-facts > div { grid-template-columns: minmax(0, 1fr); }
-  .vm-settings-facts > div { gap: .2rem; padding-block: .4rem; }
+  .vm-edit-form .vm-edit-fields, .vm-settings-sections { grid-template-columns: minmax(0, 1fr); }
   .vm-workspace-panel-body > .properties { grid-template-columns: minmax(6rem, 40%) minmax(0, 1fr); }
   .dashboard-hero, .dashboard-side { grid-template-columns: minmax(0, 1fr); }
   .dashboard-hero::before { opacity: .63; }

@@ -10,6 +10,7 @@ kernel=$(find /boot -maxdepth 1 -type f -name 'vmlinuz-*' -print | sort -V | tai
 release=$(basename "$kernel")
 release=${release#vmlinuz-}
 mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys,run,sbin} "$boot/grub"
+install -m 0644 /etc/os-release "$root/etc/os-release"
 mknod -m 0600 "$root/dev/console" c 5 1
 mknod -m 0666 "$root/dev/null" c 1 3
 install -m 0755 /usr/bin/busybox "$root/bin/busybox"
@@ -136,6 +137,7 @@ fi
 if [ -d /sys/class/net/eth0 ]; then
     /bin/busybox ip link set eth0 up
     /bin/busybox ip addr add 192.0.2.15/24 dev eth0
+    /bin/busybox ip -6 addr add 2001:db8::15/64 dev eth0
     /bin/busybox ip route add default via 192.0.2.2
 fi
 for port in /sys/class/virtio-ports/*; do

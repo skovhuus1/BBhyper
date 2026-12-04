@@ -1,0 +1,67 @@
+import type { ReactNode } from "react";
+import type { Host, Resource } from "./api";
+import type { Translate } from "./i18n";
+import { bootDeviceName, bootDevices } from "./vm-boot-order";
+import { useVMGuestAgent } from "./vm-guest-agent";
+
+function SettingsGroup({ title, facts }: { title: string; facts: [string, ReactNode][] }) {
+  return <section className="vm-settings-section">
+    <h4>{title}</h4>
+    <dl>{facts.map(([label, value]) => <div key={label}>
+      <dt>{label}</dt><dd>{value}</dd>
+    </div>)}</dl>
+  </section>;
+}
+
+export function VMSettingsDetails({ vm, host, memory, network, t }: {
+  vm: Resource;
+  host?: Host;
+  memory: string;
+  network: string;
+  t: Translate;
+}) {
+  const { status, report } = useVMGuestAgent(vm, host, t);
+  const iso = vm.externalISO?.path ?? vm.iso;
+  const currentOrder = bootDevices(vm.bootOrder || (iso ? "cdrom,disk,network" : "disk,cdrom,network"));
+  const unknown = t("Ukendt", "Unknown");
+  return <div className="vm-settings-sections">
+    <section className="vm-settings-section">
+      <header><h4>{t("Opstartsorden", "Boot order")}</h4>
+        <small>{vm.bootOrder ? t("Brugerdefineret", "Custom") : t("Automatisk", "Automatic")}</small>
+      </header>
+      <ol className="vm-boot-devices">{currentOrder.map(device => <li key={device}>
+        <span>{bootDeviceName(device, t)}</span>
+        {device === "cdrom" && <small>{iso ?? t("Intet medie", "No media")}</small>}
+        {device === "network" && <small>{vm.bootOrder ? network : t("Deaktiveret i automatisk rækkefølge", "Disabled in automatic order")}</small>}
+      </li>)}</ol>
+    </section>
+    <SettingsGroup title={t("Virtualisering og firmware", "Virtualization and firmware")} facts={[
+      [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu.available ? "QEMU" : unknown],
+      [t("Opstartsfirmware", "Boot firmware"), vm.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"],
+      ["Secure Boot", vm.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
+      [t("Virtuel TPM", "Virtual TPM"), vm.guestFirmware?.tpm2 ? "2.0" : t("Ingen", "None")],
+      [t("Skærmkort", "Display adapter"), "VGA"],
+      [t("Netkorttype", "NIC type"), vm.networkVlan ? "VirtIO" : t("Ingen", "None")],
+    ]} />
+    <SettingsGroup title={t("VM-grænser", "VM limits")} facts={[
+      [t("Virtuelle CPU’er", "Virtual CPUs"), vm.cpuCapacity ?? unknown],
+      [t("Fast hukommelse", "Fixed memory"), memory],
+    ]} />
+    <SettingsGroup title={t("Gæste-OS", "Guest OS")} facts={[
+      [t("Gæsteagent", "Guest agent"), status],
+      [t("Agentversion", "Agent version"), report?.agentVersion || unknown],
+      [t("Operativsystem", "Operating system"), report?.osName || unknown],
+      [t("Kernel", "Kernel"), report?.kernelRelease || unknown],
+    ]} />
+    <SettingsGroup title={t("Tilsluttede enheder", "Attached devices")} facts={[
+      [t("USB-enheder fra værten", "Host USB devices"), t("Ingen tilsluttet", "None attached")],
+      [t("PCI- og GPU-enheder fra værten", "Host PCI and GPU devices"), t("Ingen tilsluttet", "None attached")],
+    ]} />
+    <SettingsGroup title={t("VM og placering", "VM and placement")} facts={[
+      [t("Navn", "Name"), vm.name],
+      [t("Vært", "Host"), host?.name || unknown],
+      ["UUID", <span className="mono">{vm.externalId}</span>],
+      [t("Lagerpolitik", "Storage policy"), vm.storagePolicy?.name || t("Ingen tilknytning", "No assignment")],
+    ]} />
+  </div>;
+}

@@ -20,6 +20,7 @@ type VMEdit struct {
 	NetworkVLAN       uint16               `json:"networkVlan"`
 	NetworkGeneration string               `json:"networkGeneration,omitempty"`
 	GuestAgentEnabled *bool                `json:"guestAgentEnabled,omitempty"`
+	BootOrder         *compute.BootOrder   `json:"bootOrder,omitempty"`
 	StoragePolicy     *VMStoragePolicyEdit `json:"storagePolicy,omitempty"`
 }
 
@@ -51,6 +52,9 @@ func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 	machine.NetworkVLAN, machine.NetworkGeneration = input.NetworkVLAN, input.NetworkGeneration
 	if input.GuestAgentEnabled != nil {
 		machine.GuestAgentEnabled = *input.GuestAgentEnabled
+	}
+	if input.BootOrder != nil {
+		machine.BootOrder = *input.BootOrder
 	}
 	return machine
 }

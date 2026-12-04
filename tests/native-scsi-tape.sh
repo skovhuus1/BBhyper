@@ -14,9 +14,9 @@ tgt_pid=
 alias_path=
 cleanup() {
     if [[ -n $alias_path ]]; then rm -f -- "$alias_path"; fi
-    iscsiadm -m node -T "$target" -p "$portal" --logout >/dev/null 2>&1 || true
-    iscsiadm -m node -T "$target" -p "$portal" -o delete >/dev/null 2>&1 || true
-    if [[ -n $tgt_pid ]]; then kill "$tgt_pid" 2>/dev/null || true; wait "$tgt_pid" 2>/dev/null || true; fi
+    timeout -k 2s 5s iscsiadm -m node -T "$target" -p "$portal" --logout >/dev/null 2>&1 || true
+    timeout -k 2s 5s iscsiadm -m node -T "$target" -p "$portal" -o delete >/dev/null 2>&1 || true
+    if [[ -n $tgt_pid ]]; then kill -KILL "$tgt_pid" 2>/dev/null || true; wait "$tgt_pid" 2>/dev/null || true; fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -80,5 +80,10 @@ if [[ $found == false ]]; then
 fi
 
 mtx -f "$library" status
-BBHYPER_TEST_TAPE_DRIVE="$drive" BBHYPER_TEST_TAPE_LIBRARY="$library" \
-    "$probe" -test.v -test.run '^TestBBHyperVirtualSCSITape$' -test.timeout 4m
+if ! BBHYPER_TEST_TAPE_DRIVE="$drive" BBHYPER_TEST_TAPE_LIBRARY="$library" \
+    strace -f -o "$work/tape.trace" -yy -e trace=read,write,ioctl \
+    "$probe" -test.v -test.run '^TestBBHyperVirtualSCSITape$' -test.timeout 4m; then
+    awk -v drive="$drive" 'index($0, drive) && / (read|write|ioctl)\(/' "$work/tape.trace" >&2
+    tail -40 "$work/tgtd.log" >&2
+    exit 1
+fi

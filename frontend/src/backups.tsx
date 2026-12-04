@@ -424,7 +424,8 @@ function BackupRetention({ path, available, vm, csrf, date, size, openJob, onCat
             {t("Godkend udløb af de viste kandidater", "Approve expiration of the previewed candidates")}</label>
           <button type="button" disabled={blocked || !approved} onClick={() => void submit({ operation: "apply",
             run: { planId: review.page.planId, asOf: review.page.asOf, policy } })}>
-            {t(`Udløb ${review.page.expireCount} punkter`, `Expire ${review.page.expireCount} points`)}
+            {review.page.expireCount === 1 ? t("Udløb 1 punkt", "Expire 1 point") :
+              t(`Udløb ${review.page.expireCount} punkter`, `Expire ${review.page.expireCount} points`)}
           </button>
         </div>}
       </>}
@@ -443,7 +444,8 @@ function BackupRetention({ path, available, vm, csrf, date, size, openJob, onCat
         </div></th>
         <td><span className="status" data-state={job.status}>{stateText(job.status, t)}</span></td>
         <td>{job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : job.result?.collection ?
-          t(`${job.result.collection.removedChunks} blokke · ${size(job.result.collection.removedStoredBytes)}`, `${job.result.collection.removedChunks} blocks · ${size(job.result.collection.removedStoredBytes)}`) :
+          <>{job.result.collection.removedChunks === 1 ? t("1 blok", "1 block") : t(`${job.result.collection.removedChunks} blokke`, `${job.result.collection.removedChunks} blocks`)}
+            {" · "}{size(job.result.collection.removedStoredBytes)}</> :
           job.result?.operation === "apply" ? t(`${job.result.expiredCount} udløbet · ${job.result.keptCount} bevaret efter ændringer`, `${job.result.expiredCount} expired · ${job.result.keptCount} kept after changes`) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}

@@ -959,6 +959,17 @@ if [[ $start == true ]]; then
     qemu-io -f qcow2 -c 'write -P 23 20M 64k' "$tracking_disk"
     check_backup_mode "$initial_backup" full ''
     initial_manifest=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["manifestSha256"])' < "$temp/tracking-creation-job")
+    local_copy_job=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","destinationRepositoryId":"%s","manifestSha256":"%s"}' "$local_copy_job" "$local_backup_id" "$initial_manifest" > "$temp/local-copy"
+    local_backup_post "$temp/local-copy" "$tracking_repo_id/points/$initial_backup/copies" > "$temp/local-copy-queued"
+    wait_job "$local_copy_job" "$temp/local-copy-completed"
+    grep -Fq "\"destinationRepositoryId\":\"$local_backup_id\"" "$temp/local-copy-completed"
+    local_verify_job=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","manifestSha256":"%s"}' "$local_verify_job" "$initial_manifest" > "$temp/local-verify"
+    local_backup_post "$temp/local-verify" "$local_backup_id/points/$initial_backup/verifications" > "$temp/local-verify-queued"
+    wait_job "$local_verify_job" "$temp/local-verify-completed"
+    grep -Fq "\"manifestSha256\":\"$initial_manifest\"" "$temp/local-verify-completed"
+    echo BBHYPER_INSTALLED_LOCAL_REPOSITORY_VERIFY_OK
     if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
         /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host" \
             "$tracking_repo_id" "$initial_backup" "$initial_manifest"

@@ -57,7 +57,7 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 	}
 	id := newID()
 	input := NFSConnectionRequest{RepositoryID: id, Host: "127.0.0.1", Export: export, Version: "4.2", Security: "sys"}
-	mount := filepath.Join(managedNFSMountRoot, id)
+	mount := managedMountPath(id)
 	marker := filepath.Join(serverDir, mountedNFS.marker())
 	identityPath := filepath.Join(ManagedRepositoriesDir, "."+id+".nfs-age")
 	profilePath := filepath.Join(ManagedRepositoriesDir, id+mountedNFS.suffix())
@@ -116,8 +116,9 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 	assertMount := func() {
 		t.Helper()
 		profile := nfsMountProfile(input, mount)
+		profile.ManagedMount = true
 		for {
-			if profile.checkMount(0, false) == nil {
+			if profile.checkCatalogMount() == nil {
 				return
 			}
 			select {
@@ -131,6 +132,6 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 	if output, err := exec.CommandContext(ctx, "/usr/bin/systemd-mount", "--quiet", "--umount", "--", mount).CombinedOutput(); err != nil {
 		t.Fatalf("could not unmount the test repository: %v: %s", err, output)
 	}
-	RefreshManagedNFSMounts(ctx)
+	RefreshManagedBackupMounts(ctx)
 	assertMount()
 }

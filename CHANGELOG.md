@@ -9,6 +9,7 @@
 - Superadministratorer kan teste en S3-forbindelse og registrere backupmålet direkte fra panelet. Adgangs- og gendannelsesmateriale gemmes på den valgte vært.
 - Backupguiden kan teste og registrere SFTP-mål med bekræftet serverfingeraftryk, adgangskode eller SSH-nøgle og valgfri båndbreddegrænse.
 - Backupguiden kan afprøve en NFSv4-eksport, vise ledig plads og registrere den som krypteret kopimål. Værten monterer registrerede eksporter igen efter genstart.
+- Backupguiden kan teste og registrere SMB3-mål med domæne eller arbejdsgruppe, valgfri undermappe og krypteret transport som standard.
 
 ## 0.1.0-dev.117
 

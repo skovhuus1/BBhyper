@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"slices"
 	"strconv"
@@ -47,6 +46,7 @@ type mountedRepositoryProfile struct {
 	Subdirectory              string `json:"subdirectory,omitempty"`
 	AllowUnencryptedTransport bool   `json:"allowUnencryptedTransport,omitempty"`
 	ManagedMount              bool   `json:"managedMount,omitempty"`
+	CredentialsFile           string `json:"credentialsFile,omitempty"`
 }
 
 func (p mountedRepositoryProfile) valid() bool {
@@ -54,7 +54,7 @@ func (p mountedRepositoryProfile) valid() bool {
 		!validConfigPath(p.IdentityFile) || len(p.Source) > 4096 || strings.IndexFunc(p.Source, unicode.IsControl) >= 0 {
 		return false
 	}
-	if p.ManagedMount && !p.validManagedNFS() {
+	if p.ManagedMount && !p.validManagedMount() || !p.ManagedMount && p.CredentialsFile != "" {
 		return false
 	}
 	switch p.kind {
@@ -74,19 +74,6 @@ func (p mountedRepositoryProfile) valid() bool {
 	default:
 		return false
 	}
-}
-
-func validSMBPath(value string) bool {
-	if len(value) > 2048 || value == "." || !fs.ValidPath(value) || strings.ContainsAny(value, `\:*?"<>|`) ||
-		strings.IndexFunc(value, unicode.IsControl) >= 0 {
-		return false
-	}
-	for segment := range strings.SplitSeq(value, "/") {
-		if segment != strings.TrimSpace(segment) || strings.HasSuffix(segment, ".") {
-			return false
-		}
-	}
-	return true
 }
 
 func readMountedProfile(raw []byte, kind mountedRepositoryKind) (mountedRepositoryProfile, error) {
@@ -117,7 +104,19 @@ func loadMountedProfile(root *os.Root, id string, kind mountedRepositoryKind) (m
 var mountInfoEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 func (p mountedRepositoryProfile) checkMount(mountID uint64, allowReadOnly bool) error {
-	table, err := os.Open("/proc/self/mountinfo")
+	return p.checkMountTable("/proc/self/mountinfo", mountID, allowReadOnly)
+}
+
+func (p mountedRepositoryProfile) checkCatalogMount() error {
+	if p.ManagedMount {
+		// The agent can have a private view of the host mount tree.
+		return p.checkMountTable("/proc/1/mountinfo", 0, false)
+	}
+	return p.checkMount(0, false)
+}
+
+func (p mountedRepositoryProfile) checkMountTable(path string, mountID uint64, allowReadOnly bool) error {
+	table, err := os.Open(path)
 	if err != nil {
 		return err
 	}

@@ -23,14 +23,14 @@ type NFSConnectionRequest struct {
 }
 
 func (request NFSConnectionRequest) Valid() bool {
-	return ValidID(request.RepositoryID) && validNFSHost(request.Host) &&
+	return ValidID(request.RepositoryID) && validBackupMountHost(request.Host) &&
 		path.IsAbs(request.Export) && path.Clean(request.Export) == request.Export && len(request.Export) <= 2048 &&
 		request.Export == strings.TrimSpace(request.Export) && strings.IndexFunc(request.Export, unicode.IsControl) < 0 &&
 		slices.Contains([]string{"4.1", "4.2"}, request.Version) &&
 		slices.Contains([]string{"sys", "krb5", "krb5i", "krb5p"}, request.Security)
 }
 
-func validNFSHost(value string) bool {
+func validBackupMountHost(value string) bool {
 	if address, err := netip.ParseAddr(value); err == nil {
 		return address.Zone() == ""
 	}
@@ -52,11 +52,14 @@ func validNFSHost(value string) bool {
 }
 
 func (request NFSConnectionRequest) source() string {
-	host := request.Host
+	return backupMountServer(request.Host) + ":" + request.Export
+}
+
+func backupMountServer(host string) string {
 	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
+		return "[" + host + "]"
 	}
-	return host + ":" + request.Export
+	return host
 }
 
 type NFSRegistrationRequest struct {
@@ -70,7 +73,7 @@ func (request NFSRegistrationRequest) Valid() bool {
 		len(request.RecoveryIdentity) > 0 && len(request.RecoveryIdentity) <= 1024
 }
 
-type NFSRepositoryCheck struct {
+type MountedRepositoryCheck struct {
 	Ready          bool   `json:"ready"`
 	ProbeCleaned   bool   `json:"probeCleaned"`
 	AvailableBytes uint64 `json:"availableBytes"`

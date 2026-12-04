@@ -63,8 +63,10 @@ type NativeOperations struct {
 	RegisterS3Repository   func(context.Context, string, backup.S3RegistrationRequest) (backup.S3RepositoryCheck, error)
 	TestSFTPConnection     func(context.Context, string, backup.SFTPConnectionRequest) (backup.SFTPRepositoryCheck, error)
 	RegisterSFTPRepository func(context.Context, string, backup.SFTPRegistrationRequest) (backup.SFTPRepositoryCheck, error)
-	TestNFSConnection      func(context.Context, string, backup.NFSConnectionRequest) (backup.NFSRepositoryCheck, error)
-	RegisterNFSRepository  func(context.Context, string, backup.NFSRegistrationRequest) (backup.NFSRepositoryCheck, error)
+	TestNFSConnection      func(context.Context, string, backup.NFSConnectionRequest) (backup.MountedRepositoryCheck, error)
+	RegisterNFSRepository  func(context.Context, string, backup.NFSRegistrationRequest) (backup.MountedRepositoryCheck, error)
+	TestSMBConnection      func(context.Context, string, backup.SMBConnectionRequest) (backup.MountedRepositoryCheck, error)
+	RegisterSMBRepository  func(context.Context, string, backup.SMBRegistrationRequest) (backup.MountedRepositoryCheck, error)
 	PreviewDiskImport      func(context.Context, string, DiskImportQuery) (compute.DiskImportSource, error)
 	ImportVM               func(context.Context, string, compute.VMImportSpec) (compute.VMImportStatus, error)
 	ExportVM               func(context.Context, string, compute.VMExportSpec) (compute.VMExportStatus, error)
@@ -161,6 +163,12 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.RegisterNFSRepository != nil {
 		mux.HandleFunc("PUT /v1/backup-repository-nfs-register/{id}", backupNFSRegistrationHandler(agentID, operations.RegisterNFSRepository))
+	}
+	if operations.TestSMBConnection != nil {
+		mux.HandleFunc("PUT /v1/backup-repository-smb-test/{id}", backupSMBTestHandler(agentID, operations.TestSMBConnection))
+	}
+	if operations.RegisterSMBRepository != nil {
+		mux.HandleFunc("PUT /v1/backup-repository-smb-register/{id}", backupSMBRegistrationHandler(agentID, operations.RegisterSMBRepository))
 	}
 	if operations.UpdateReceiver != nil {
 		deliver := updateDeliveryHandler(agentID, operations.UpdateReceiver)

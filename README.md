@@ -176,7 +176,7 @@ Superadministratorer kan teste og registrere et SFTP-mål fra webpanelet med et 
 
 Superadministratorer kan teste og registrere et NFSv4.1- eller NFSv4.2-mål i backupguiden. Værten afprøver læsning og atomisk filpublicering og genopretter monteringen, når agenten starter. Brug målet til krypterede kopier, lokal hentning og isoleret gendannelsestest. [Registrér NFS som backupmål](INSTALLATION.md#registrér-nfs-som-backupmål)
 
-Et registreret SMB3-share kan bruges på samme måde. Værtskonsollen afprøver adgangen til den valgte mappe, og standardopsætningen kræver krypteret SMB-transport. [Registrér SMB som backupmål](INSTALLATION.md#registrér-smb-som-backupmål)
+Superadministratorer kan registrere et SMB3-share i backupguiden med domæne eller arbejdsgruppe og valgfri undermappe. Værten afprøver login og atomisk filpublicering. Krypteret SMB-transport er slået til som standard. Brug målet til krypterede kopier og gendannelse. [Registrér SMB som backupmål](INSTALLATION.md#registrér-smb-som-backupmål)
 
 Superadministratorer kan teste og registrere et S3-kompatibelt backupmål fra panelet. Adgangs- og gendannelsesmateriale gemmes privat på den valgte vært. Målet kan modtage krypterede kopier og bruges til integritetskontrol og lokal gendannelse. Store arkiver gemmes i dele, læses tilbage med deres afgrænsede version og bliver synlige efter en betinget katalogskrivning. [Registrér S3 som backupmål](INSTALLATION.md#registrér-s3-som-backupmål)
 

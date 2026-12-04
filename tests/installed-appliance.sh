@@ -312,7 +312,7 @@ test "$(request --no-fail -o /dev/null -w '%{http_code}' "$quorum_url")" = 401
 echo BBHYPER_QUORUM_STATUS_API_OK
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
-if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
+if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup && ! -c /dev/kvm ]]; then
     /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host"
 fi
 test "$(request --no-fail -o "$temp/quorum-provision" -w '%{http_code}' -b "$cookiejar" \
@@ -933,6 +933,11 @@ if [[ $start == true ]]; then
     incremental_backup=$(< /proc/sys/kernel/random/uuid)
     qemu-io -f qcow2 -c 'write -P 23 20M 64k' "$tracking_disk"
     check_backup_mode "$initial_backup" full ''
+    if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
+        initial_manifest=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["manifestSha256"])' < "$temp/tracking-creation-job")
+        /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host" \
+            "$tracking_repo_id" "$initial_backup" "$initial_manifest"
+    fi
     qemu-io -f qcow2 -c 'write -P 42 22M 64k' "$tracking_disk"
     check_backup_mode "$incremental_backup" incremental "$initial_backup"
     echo BBHYPER_VM_INCREMENTAL_BACKUP_OK

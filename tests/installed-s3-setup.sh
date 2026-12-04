@@ -42,9 +42,12 @@ for attempt in $(seq 1 30); do
     sleep 1
 done
 empty_sha=$(printf '' | sha256sum | cut -d ' ' -f 1)
-curl --silent --show-error --fail --max-time 15 --cacert "$work/certs/public.crt" \
-    --aws-sigv4 'aws:amz:us-east-1:s3' --user "$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD" \
-    -H "x-amz-content-sha256: $empty_sha" -X PUT "$s3_url/bbh-appliance-wizard" >/dev/null
+s3_request() {
+    curl --silent --show-error --fail --max-time 15 --cacert "$work/certs/public.crt" \
+        --aws-sigv4 'aws:amz:us-east-1:s3' --user "$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD" \
+        -H "x-amz-content-sha256: $empty_sha" "$@"
+}
+s3_request -X PUT "$s3_url/bbh-appliance-wizard" >/dev/null
 /usr/lib/bbhyper/bbhyper-compute backup offsite-keygen --file "$work/identity" >/dev/null
 repository=$(cat /proc/sys/kernel/random/uuid)
 python3 - "$work" "$repository" "$s3_url" <<'PYTHON'
@@ -106,3 +109,87 @@ items = json.loads((work / 'catalog').read_bytes())['repositories']
 assert len([item for item in items if item['id'] == repository and item['kind'] == 's3' and item['name'] == 'BBHyper appliance S3']) == 1
 PYTHON
 echo BBHYPER_INSTALLED_S3_SETUP_OK
+
+if (( $# == 4 )); then exit 0; fi
+test "$#" = 7
+source_repository=$5
+source_point=$6
+source_manifest=$7
+locked_bucket=bbh-appliance-lock
+s3_request -X PUT -H 'x-amz-bucket-object-lock-enabled: true' "$s3_url/$locked_bucket" >/dev/null
+locked_repository=$(cat /proc/sys/kernel/random/uuid)
+copy_job=$(cat /proc/sys/kernel/random/uuid)
+python3 - "$work" "$locked_bucket" "$locked_repository" "$copy_job" "$source_manifest" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+work = Path(sys.argv[1])
+bucket, repository, job, manifest = sys.argv[2:]
+plain = json.loads((work / 'test').read_bytes())
+locked = dict(plain, repositoryId=repository, bucket=bucket, prefix='locked/' + repository, immutableDays=1)
+(work / 'plain-lock').write_text(json.dumps(dict(plain, repositoryId=repository, prefix='plain/' + repository, immutableDays=1)))
+(work / 'locked-test').write_text(json.dumps(locked))
+registered = json.loads((work / 'register').read_bytes())
+(work / 'locked-register').write_text(json.dumps(dict(registered, **locked)))
+(work / 'locked-copy').write_text(json.dumps({'id': job, 'manifestSha256': manifest, 'destinationRepositoryId': repository}))
+PYTHON
+
+test "$(post "$work/plain-lock" "$base/s3/test" --no-fail -o "$work/plain-rejected" -w '%{http_code}')" = 409
+grep -q '"code":"backup_s3_object_lock"' "$work/plain-rejected"
+post "$work/locked-test" "$base/s3/test" > "$work/locked-test-result"
+grep -q '"objectLockEnabled":true' "$work/locked-test-result"
+post "$work/locked-register" "$base/s3" > "$work/locked-register-result"
+grep -q '"objectLockEnabled":true' "$work/locked-register-result"
+post "$work/locked-copy" "$base/$source_repository/points/$source_point/copies" > "$work/queued"
+for attempt in $(seq 1 50); do
+    request "$origin/api/v1/jobs/$copy_job" > "$work/copy-job"
+    if grep -Fq '"status":"completed"' "$work/copy-job"; then break; fi
+    if (( attempt == 50 )) || grep -Eq '"status":"(failed|recovery_required)"' "$work/copy-job"; then
+        cat "$work/copy-job" >&2
+        exit 1
+    fi
+    sleep 1
+done
+python3 - "$work/copy-job" "$locked_repository" "$source_manifest" <<'PYTHON'
+import datetime
+import json
+import sys
+
+file, repository, manifest = sys.argv[1:]
+with open(file) as stream:
+    job = json.load(stream)
+result = job['result']
+assert job['kind'] == 'backup.copy', job
+assert result['destinationRepositoryId'] == repository and result['manifestSha256'] == manifest, result
+retain = datetime.datetime.fromisoformat(result['protectedUntil'])
+assert retain > datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=23), result
+PYTHON
+
+s3_request "$s3_url/$locked_bucket?versions=" > "$work/versions.xml"
+python3 - "$work/versions.xml" "$source_point" > "$work/versions" <<'PYTHON'
+import sys
+import xml.etree.ElementTree as ET
+from urllib.parse import quote
+
+file, point = sys.argv[1:]
+rows = [(item.findtext('{*}Key'), item.findtext('{*}VersionId')) for item in ET.parse(file).findall('{*}Version')]
+protected = {
+    'repository': [(key, version) for key, version in rows if key.endswith('/repository')],
+    'point': [(key, version) for key, version in rows if key.endswith('/points/' + point + '.bbh.age')],
+    'archive': [(key, version) for key, version in rows if '/archives/' in key and key.endswith('.bbh.age')],
+}
+assert all(len(value) == 1 for value in protected.values()), rows
+for key, version in (value[0] for value in protected.values()):
+    assert version and version != 'null', (key, version)
+    print(quote(key), quote(version, safe=''), sep='\t')
+PYTHON
+while IFS=$'\t' read -r key version; do
+    object="$s3_url/$locked_bucket/$key"
+    s3_request "$object?retention=&versionId=$version" > "$work/retention.xml"
+    grep -q '<Mode>COMPLIANCE</Mode>' "$work/retention.xml"
+    rejected=$(s3_request --no-fail -X DELETE "$object?versionId=$version" -o "$work/delete-rejected.xml" -w '%{http_code}')
+    [[ $rejected == 403 || $rejected == 400 ]]
+    grep -Eq '<Code>(AccessDenied|InvalidRequest)</Code>' "$work/delete-rejected.xml"
+done < "$work/versions"
+echo BBHYPER_INSTALLED_S3_OBJECT_LOCK_OK

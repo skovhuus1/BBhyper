@@ -1100,6 +1100,11 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
             <dt>{t("Trafikregler", "Traffic rules")}</dt><dd>{detail.request.guestPolicy.rules.length}</dd>
           </> : <>
             <dt>vCPU</dt><dd>{detail.request.vcpus}</dd>
+            {detail.request.cpuPolicy && <>
+              <dt>{t("CPU-vægt", "CPU weight")}</dt><dd>{detail.request.cpuPolicy.weight}</dd>
+              <dt>{t("CPU-loft", "CPU cap")}</dt><dd>{detail.request.cpuPolicy.quotaPercent > 0 ?
+                String(detail.request.cpuPolicy.quotaPercent) + "%" : t("Ubegrænset", "Unlimited")}</dd>
+            </>}
             {detail.request.cpuTopology && <>
               <dt>{t("Sokler × kerner × tråde", "Sockets × cores × threads")}</dt>
               <dd>{detail.request.cpuTopology.sockets ?

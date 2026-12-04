@@ -135,6 +135,8 @@ func parseVMPreflightError(line string) error {
 			return ErrVMHAReserve
 		case strconv.Itoa(HAAdmissionUnavailableExitCode):
 			return ErrVMHAAdmissionUnavailable
+		case strconv.Itoa(CPUPolicyExitCode):
+			return ErrVMCPUPolicyUnavailable
 		case strconv.Itoa(GuestPolicyExitCode):
 			return network.ErrGuestPolicyUnavailable
 		}

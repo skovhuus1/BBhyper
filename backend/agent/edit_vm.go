@@ -24,6 +24,7 @@ type VMEdit struct {
 	NetworkPolicyOnly bool                  `json:"networkPolicyOnly,omitempty"`
 	GuestPolicy       *network.GuestPolicy  `json:"guestPolicy,omitempty"`
 	CPUTopology       *compute.CPUTopology  `json:"cpuTopology,omitempty"`
+	CPUPolicy         *compute.CPUPolicy    `json:"cpuPolicy,omitempty"`
 	GuestAgentEnabled *bool                 `json:"guestAgentEnabled,omitempty"`
 	BootOrder         *compute.BootOrder    `json:"bootOrder,omitempty"`
 	Protection        *compute.VMProtection `json:"protection,omitempty"`
@@ -60,14 +61,14 @@ func (input VMEdit) Valid(id string) bool {
 		return ValidID(id) && compute.ValidMediaDigest(input.Revision) && (rateOnly || policyOnly) &&
 			input.Name == "" && input.VCPUs == 0 && input.MemoryMiB == 0 && input.NetworkVLAN == 0 &&
 			input.NetworkGeneration == "" && input.GuestAgentEnabled == nil && input.BootOrder == nil &&
-			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil
+			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil && input.CPUPolicy == nil
 	}
 	if input.GuestPolicy != nil {
 		return false
 	}
 	machine := input.apply(compute.Definition{ID: id, Version: compute.Version, DiskGiB: 1})
 	return compute.ValidMediaDigest(input.Revision) && machine.Validate() == nil &&
-		(input.StoragePolicy == nil || input.StoragePolicy.valid())
+		(input.StoragePolicy == nil || input.StoragePolicy.valid()) && (input.CPUPolicy == nil || input.CPUPolicy.Weight != 0)
 }
 
 func (input VMEdit) apply(machine compute.Definition) compute.Definition {
@@ -83,6 +84,9 @@ func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 	machine.Name, machine.VCPUs, machine.MemoryMiB = strings.TrimSpace(input.Name), input.VCPUs, input.MemoryMiB
 	if input.CPUTopology != nil {
 		machine.CPUTopology = *input.CPUTopology
+	}
+	if input.CPUPolicy != nil {
+		machine.CPUPolicy = *input.CPUPolicy
 	}
 	machine.NetworkVLAN, machine.NetworkGeneration = input.NetworkVLAN, input.NetworkGeneration
 	if input.GuestAgentEnabled != nil {
@@ -121,6 +125,9 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 		return VMEditResult{}, VMError{"compute_unavailable"}
 	}
 	check := func(ctx context.Context, next compute.Definition) error {
+		if input.CPUPolicy != nil && !compute.CPUControllerAvailable() {
+			return VMError{"vm_cpu_policy_unavailable"}
+		}
 		if input.StoragePolicy != nil && input.StoragePolicy.Placement != nil {
 			err := storage.CheckVMVolumeStoragePolicy(ctx, next.ID, next.ZFSVolume, next.SystemDiskBytes(), next.StoragePolicy.Constraints)
 			if err != nil {
@@ -218,6 +225,9 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	}
 	if !next.CPUTopology.Valid(next.VCPUs) {
 		return VMEditResult{}, VMError{"invalid_vm_cpu_topology"}
+	}
+	if !next.CPUPolicy.Valid(next.VCPUs) {
+		return VMEditResult{}, VMError{"invalid_vm_cpu_policy"}
 	}
 	if next.Validate() != nil {
 		return VMEditResult{}, VMError{"invalid_vm_edit"}

@@ -4,6 +4,7 @@
 
 - Backupjob for stoppede VM’er med lokal QCOW2 bruger QEMUs vedvarende ændringskort, når det seneste gendannelsespunkt kan genbruges. Værten tager automatisk en fuld backup, hvis ændringskortet mangler eller er ugyldigt, og gemmer komprimerede blokke, som gendannelsespunkter kan dele.
 - VM’ens **Lager** viser status for ændringssporing. Opgavehistorik og gendannelsespunkter viser, om backupkørslen var fuld eller inkrementel.
+- Backupadministratorer kan nulstille ændringssporingen fra **VM → Lager**. BBHyper bruger en fuld læsning næste gang disken sikkerhedskopieres, og eksisterende gendannelsespunkter bevares.
 
 ## 0.1.0-dev.115
 

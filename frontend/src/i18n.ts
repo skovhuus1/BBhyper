@@ -336,6 +336,10 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_verify_failed": return t("Værten kunne ikke verificere backupdata.", "The host could not verify the backup data.");
     case "invalid_backup_creation": return t("Vælg en kilde-VM og dens aktuelle revision.", "Select a source VM and its current revision.");
     case "backup_create_unavailable": return t("Værten kan ikke oprette backup.", "The host cannot create backups.");
+    case "vm_backup_tracking_changed": return t("Ændringssporingen er ændret. Kontrollér status, og bekræft igen.", "Change tracking has changed. Check its status and confirm again.");
+    case "vm_backup_tracking_unsupported": return t("Systemdisken understøtter ikke nulstilling af ændringssporing.", "The system disk does not support resetting change tracking.");
+    case "vm_backup_tracking_busy": return t("VM’en har en igangværende handling. Prøv igen, når den er færdig.", "An operation is using the VM. Retry when it finishes.");
+    case "vm_backup_tracking_unavailable": return t("Værten kunne ikke bekræfte ændringssporingen. Kontrollér status igen.", "The host could not confirm change tracking. Check its status again.");
     case "backup_create_conflict": return t("Backupopgavens id er allerede i brug.", "The backup job identifier is already in use.");
     case "backup_create_timeout": return t("Backupopgaven overskred tidsgrænsen.", "The backup job timed out.");
     case "backup_create_unknown": return t("Værten har endnu ikke bekræftet backupresultatet.", "The host has not confirmed the backup result.");

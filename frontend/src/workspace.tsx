@@ -466,6 +466,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               selectView={inWorkspace && selected ? view => openVM(selected.id, view) : undefined}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
+              backupResetCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
                 <VMPower key={power?.id} vm={selected} csrf={csrf} initialRequest={power} t={t}
                   onJob={showJob} onSettled={refreshInventory} /> : null}
@@ -949,7 +950,7 @@ function VMWorkspacePanel({ title, children, actions }: { title: string; childre
   </section>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, mode, selectView }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, mode, selectView }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -962,6 +963,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   deleteAction?: ReactNode;
   canOpenConsole: boolean;
   canReadMetrics: boolean;
+  backupResetCSRF?: string;
   mode: VMView;
   selectView?: (view: VMView) => void;
 }) {
@@ -1037,7 +1039,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     return <VMWorkspacePanel title={t("Diske og medier", "Disks and media")}>
       <dl className="properties">
         <dt>{t("Systemdiskens kapacitet", "System disk capacity")}</dt><dd>{resource.totalDisk === undefined ? "—" : units(resource.totalDisk)}</dd>
-        {host?.capabilities.vmBackupTracking && <VMBackupTracking key={resource.externalId} vm={resource} host={host} t={t} />}
+        {host?.capabilities.vmBackupTracking && <VMBackupTracking key={resource.hostId + "/" + resource.externalId} vm={resource} host={host} csrf={backupResetCSRF} t={t} />}
         {resource.diskAllocatedBytes !== undefined && <><dt>{t("Optaget på værten", "Allocated on host")}</dt><dd>{allocation(resource.diskAllocatedBytes)}</dd></>}
         {resource.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt><dd>{resource.storagePolicy.name}</dd></>}
         <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>

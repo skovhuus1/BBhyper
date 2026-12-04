@@ -21,10 +21,14 @@ func runSystemBootCommand(ctx context.Context, command string, input any) ([]byt
 }
 
 func runSystemBootService(ctx context.Context, stateDir string, input []byte, program string, args ...string) ([]byte, string, error) {
-	return runLocalSystemService(ctx, stateDir, input, 12*time.Minute, false, program, args...)
+	return runLocalSystemService(ctx, stateDir, input, 12*time.Minute, nil, program, args...)
 }
 
-func runLocalSystemService(ctx context.Context, stateDir string, input []byte, timeout time.Duration, readOnly bool, program string, args ...string) ([]byte, string, error) {
+type systemServiceSandbox struct {
+	writablePaths []string
+}
+
+func runLocalSystemService(ctx context.Context, stateDir string, input []byte, timeout time.Duration, sandbox *systemServiceSandbox, program string, args ...string) ([]byte, string, error) {
 	work, err := os.MkdirTemp(stateDir, ".boot-control-")
 	if err != nil {
 		return nil, "", err
@@ -45,9 +49,10 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 		"--property=PrivateNetwork=yes", "--property=TimeoutStartSec=" + timeout.String(),
 		"--property=StandardInput=file:" + request, "--property=StandardOutput=file:" + result,
 		"--property=StandardError=file:" + diagnostics}
-	if readOnly {
+	if sandbox != nil {
+		writable := append([]string{work}, sandbox.writablePaths...)
 		dispatch = append(dispatch, "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
-			"--property=NoNewPrivileges=yes", "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK", "--property=ReadWritePaths="+work)
+			"--property=NoNewPrivileges=yes", "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK", "--property=ReadWritePaths="+strings.Join(writable, " "))
 	}
 	dispatch = append(dispatch, "--", program)
 	output, runErr := exec.CommandContext(ctx, "/usr/bin/systemd-run", append(dispatch, args...)...).CombinedOutput()

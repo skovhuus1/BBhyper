@@ -88,7 +88,7 @@ func resetRuntimeBackupBitmaps(ctx context.Context, vm Definition, revision stri
 			return err
 		}
 		if current.Name != disk.Name || current.File != disk.File || len(inspectRuntimeBackupBitmaps(current).names) != 0 {
-			return ErrBackupTrackingChanged
+			return errors.New("QEMU did not confirm the runtime backup tracking reset")
 		}
 		return nil
 	})
@@ -129,7 +129,7 @@ func resetStoredBackupBitmaps(ctx context.Context, vm Definition, state, revisio
 		return err
 	}
 	if len(inspectStoredBackupBitmaps(current).names) != 0 {
-		return ErrBackupTrackingChanged
+		return errors.New("QEMU did not confirm the stored backup tracking reset")
 	}
 	return nil
 }

@@ -44,6 +44,23 @@ func (r BackupTrackingReset) Valid() bool {
 	return r.Confirmed && validBackupTrackingRevision(r.Revision)
 }
 
+type BackupTrackingResetResult struct {
+	Report    *BackupTrackingReport `json:"report,omitempty"`
+	ErrorCode string                `json:"errorCode,omitempty"`
+}
+
+func (result BackupTrackingResetResult) Valid(vm string) bool {
+	if result.Report != nil {
+		return result.ErrorCode == "" && result.Report.Valid(vm) && result.Report.State == BackupTrackingUnconfigured
+	}
+	switch result.ErrorCode {
+	case "vm_not_found", "vm_backup_tracking_changed", "vm_backup_tracking_unsupported", "vm_backup_tracking_busy":
+		return true
+	default:
+		return false
+	}
+}
+
 func validBackupTrackingRevision(value string) bool {
 	if len(value) != 64 {
 		return false

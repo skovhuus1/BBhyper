@@ -65,7 +65,7 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		_ = os.Remove(profilePath)
-		_ = exec.CommandContext(cleanup, "/usr/bin/systemd-mount", "--quiet", "--umount", "--", mount).Run()
+		_, _ = unmountNFSFixture(cleanup, mount)
 		_ = os.Remove(mount)
 		_ = os.Remove(identityPath)
 		if raw, err := os.ReadFile(marker); err == nil && string(raw) == id+"\n" {
@@ -133,9 +133,14 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 		}
 	}
 	assertMount()
-	if output, err := exec.CommandContext(ctx, "/usr/bin/systemd-mount", "--quiet", "--umount", "--", mount).CombinedOutput(); err != nil {
+	if output, err := unmountNFSFixture(ctx, mount); err != nil {
 		t.Fatalf("could not unmount the test repository: %v: %s", err, output)
 	}
 	RefreshManagedNFSMounts(ctx)
 	assertMount()
+}
+
+func unmountNFSFixture(ctx context.Context, mount string) ([]byte, error) {
+	return exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--pipe", "--service-type=oneshot",
+		"--property=TimeoutStartSec=8s", "--", "/usr/bin/umount", "--", mount).CombinedOutput()
 }

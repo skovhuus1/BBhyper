@@ -2,12 +2,14 @@ package compute
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"virtualization-platform/backup-engine"
 )
@@ -190,4 +192,76 @@ func TestNativeScheduledBackupCBT(t *testing.T) {
 	checkBitmaps(fallback.Manifest.ID, incremental.Manifest.ID)
 	checkTracking(BackupTrackingActive)
 	restore(fallback, "fallback-restore")
+
+	run(imageTool, "bitmap", "--add", "--enable", "-f", "qcow2", systemDisk, "unrelated-bitmap")
+	tracking, err := readBackupTracking(ctx, vm, definitions, state)
+	must(err)
+	reset := BackupTrackingReset{Revision: tracking.ResetRevision, Confirmed: true}
+	mustReset := func(request BackupTrackingReset) {
+		t.Helper()
+		report, err := resetBackupTracking(ctx, vm.ID, definitions, state, request)
+		must(err)
+		if !report.Valid(vm.ID) || report.State != BackupTrackingUnconfigured {
+			t.Fatalf("reset did not return unconfigured: %+v", report)
+		}
+	}
+	mustReset(reset)
+	mustReset(reset)
+	checkTracking(BackupTrackingUnconfigured)
+	run("/usr/bin/qemu-io", "-f", "qcow2", "-c", "write -P 42 14M 64k", systemDisk)
+	afterReset := create(NewID(), backup.FullDiskBackup, "")
+	if _, err := resetBackupTracking(ctx, vm.ID, definitions, state, reset); !errors.Is(err, ErrBackupTrackingChanged) {
+		t.Fatalf("a retry of an old reset was allowed to remove a new bitmap: %v", err)
+	}
+	checkBitmaps(afterReset.Manifest.ID, fallback.Manifest.ID)
+	restore(afterReset, "reset-restore")
+	previous, err := repository.OpenPoint(incremental.Manifest.ID)
+	must(err)
+	must(previous.Verify(ctx))
+	previous.Close()
+
+	socket := SocketPath(vm.ID)
+	must(os.Mkdir(filepath.Dir(socket), 0700))
+	t.Cleanup(func() {
+		_ = os.Remove(socket)
+		_ = os.Remove(filepath.Dir(socket))
+	})
+	qemu := exec.CommandContext(ctx, "/usr/bin/qemu-system-x86_64", "-machine", "q35,accel=tcg", "-m", "128M",
+		"-nodefaults", "-display", "none", "-qmp", "unix:"+socket+",server=on,wait=off",
+		"-drive", "if=none,id=sysdisk,file="+systemDisk+",format=qcow2",
+		"-device", "virtio-blk-pci,drive=sysdisk,id="+systemDiskDevice)
+	var qemuLog bytes.Buffer
+	qemu.Stderr = &qemuLog
+	must(qemu.Start())
+	t.Cleanup(func() {
+		_ = qemu.Process.Kill()
+		_ = qemu.Wait()
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		power, err := PowerState(ctx, vm.ID)
+		if err == nil && power == "running" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("QEMU did not start: %s (%v)", power, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	tracking, err = readBackupTracking(ctx, vm, definitions, state)
+	must(err)
+	mustReset(BackupTrackingReset{Revision: tracking.ResetRevision, Confirmed: true})
+	checkTracking(BackupTrackingUnconfigured)
+	must(withMonitor(ctx, socket, func(m *qmp) error { return m.call("quit", nil) }))
+	if err := qemu.Wait(); err != nil {
+		t.Fatalf("could not stop QEMU: %s (%v)", qemuLog.String(), err)
+	}
+	file, stat, err := openImportDisk(systemDisk)
+	must(err)
+	defer file.Close()
+	image, err := inspectBackupQCOW2(ctx, diskConverterInput(file, stat))
+	must(err)
+	if len(inspectStoredBackupBitmaps(image).names) != 0 || !hasBackupBitmap(image, "unrelated-bitmap") {
+		t.Fatalf("reset touched an unrelated bitmap or left a BBHyper bitmap: %+v", image.FormatSpecific.Data.Bitmaps)
+	}
 }

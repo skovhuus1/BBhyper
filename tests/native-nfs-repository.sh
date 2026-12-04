@@ -7,7 +7,7 @@ if [[ -n $(exportfs -s) ]]; then
     echo 'The NFS repository test requires a disposable host without existing exports.' >&2
     exit 1
 fi
-work=$(mktemp -d /var/tmp/bbh-ci-nfs.XXXXXX)
+work=$(mktemp -d /srv/bbh-ci-nfs.XXXXXX)
 id=${work##*/}
 exports="/etc/exports.d/$id.exports"
 config="/etc/nfs.conf.d/$id.conf"
@@ -33,6 +33,7 @@ cleanup() {
 trap cleanup EXIT
 
 chmod 0755 "$work"
+install -m 0755 "$probe" "$work/probe.test"
 install -d -o nobody -g nogroup -m 0700 "$work/share"
 install -d -m 0700 "$registry"
 install -d -m 0755 /etc/exports.d /etc/nfs.conf.d
@@ -47,5 +48,5 @@ systemd-run --unit "$unit" --quiet --collect --wait --pipe --service-type=exec \
     --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes --property=ProtectControlGroups=yes \
     '--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK' \
     --setenv=BBHYPER_TEST_NFS_SETUP_EXPORT=/ --setenv="BBHYPER_TEST_NFS_SETUP_SERVER_DIR=$work/share" \
-    "$probe" -test.v -test.run '^Test(NFSConnectionRequest|NativeNFSRepositorySetup)$' -test.timeout 65s
+    "$work/probe.test" -test.v -test.run '^Test(NFSConnectionRequest|NativeNFSRepositorySetup)$' -test.timeout 65s
 echo BBHYPER_NATIVE_NFS_SETUP_SYSTEMD_OK

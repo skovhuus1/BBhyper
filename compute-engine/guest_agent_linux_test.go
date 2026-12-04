@@ -63,7 +63,7 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 	}()
 	deadline := time.Now().Add(45 * time.Second)
 	for {
-		report, err := readGuestAgent(ctx, vm, monitor)
+		report, err := readGuestAgent(ctx, vm, monitor, true)
 		if err == nil && report.State == GuestAgentResponsive {
 			if !report.Valid(vm.ID) || !report.AddressesKnown {
 				t.Fatalf("QEMU Guest Agent did not provide a valid address observation: %+v", report)
@@ -84,12 +84,12 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 	if err := Apply(ctx, monitor, "pause"); err != nil {
 		t.Fatal(err)
 	}
-	report, err := readGuestAgent(ctx, vm, monitor)
+	report, err := readGuestAgent(ctx, vm, monitor, true)
 	if err != nil || report.State != GuestAgentInactive || !report.Valid(vm.ID) || len(report.Addresses) != 0 {
 		t.Fatalf("a paused VM retained live guest-agent status: %+v, %v", report, err)
 	}
 	vm.GuestAgentEnabled = false
-	report, err = readGuestAgent(ctx, vm, monitor)
+	report, err = readGuestAgent(ctx, vm, monitor, true)
 	if err != nil || report.State != GuestAgentDisabled || !report.Valid(vm.ID) {
 		t.Fatalf("a VM with a disabled guest-agent channel was probed: %+v, %v", report, err)
 	}

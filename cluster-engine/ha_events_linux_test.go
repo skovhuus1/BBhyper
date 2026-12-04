@@ -37,7 +37,7 @@ func TestNativeHAEventJournal(t *testing.T) {
 		if !written {
 			t.Fatal("could not initialize fixture ownership")
 		}
-		check(store.confirmHAStart(ctx, move))
+		check(store.confirmHAStart(ctx, move, nil))
 		expected = append(expected, move)
 	}
 	page, err := store.readHAEventPage(ctx, clusterID, destination.NodeID, HAEventCursor{})

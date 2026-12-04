@@ -765,6 +765,13 @@ etcdctl role grant-permission "$DESTINATION_ROLE" --prefix=true readwrite \
   "/bbhyper/v1/ha-events/$CLUSTER_UUID/$NODE_UUID/"
 ```
 
+Hvis VM’en har [QEMU Guest Agent](#tilslut-qemu-guest-agent) tilsluttet, skal destinationsrollen også have adgang til sin private kø til gæstetjek. BBHyper kontrollerer tilladelsen før parathedsmelding og fencing.
+
+```sh
+etcdctl role grant-permission "$DESTINATION_ROLE" --prefix=true readwrite \
+  "/bbhyper/v1/ha-guest-checks/$CLUSTER_UUID/$NODE_UUID/"
+```
+
 ```sh
 bbhyper-compute cluster-ha recover --cluster "$CLUSTER_UUID" --vm "$VM_UUID" \
     --approval "$HA_APPROVAL_UUID" --handoff "$HANDOFF_UUID" --confirm-power-off
@@ -774,9 +781,11 @@ Brug `--require-placement` for at kræve den aktuelle destination fra quorum. Qu
 
 Destinationen kontrollerer volumenets identitet, størrelse og skrivebeskyttelse før fencing. Efter bekræftet isolering og ejerskifte forsøger den at åbne det oprindelige OpenZFS-volumen til skrivning. Hvis adgangen ændres under overtagelsen, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
 
-Aktivér automatiske genforsøg på destinationsværten med `bbhyper-compute cluster-ha enable-activation`. Timeren bruger værtens quorumidentitet og læser de aktive politikker, hvor værten er godkendt som destination. Den kan genoptage VM-opstart fra samme boot efter bekræftet ejerskifte. Kør `bbhyper-compute cluster-ha resume-activations` for at gennemføre et check med det samme. Når QEMU har meldt VM’en kørende, gemmer quorum startbekræftelsen og HA-hændelsen atomisk. Senere genforsøg respekterer en bevidst nedlukning.
+Aktivér automatiske genforsøg på destinationsværten med `bbhyper-compute cluster-ha enable-activation`. Timeren bruger værtens quorumidentitet og læser de aktive politikker, hvor værten er godkendt som destination. Den kan genoptage VM-opstart fra samme boot efter bekræftet ejerskifte. Kør `bbhyper-compute cluster-ha resume-activations` for at gennemføre et tjek med det samme. Når QEMU har meldt VM’en kørende, gemmer quorum startbekræftelsen sammen med HA-hændelsen eller det ventende gæstetjek. Senere genforsøg respekterer en bevidst nedlukning.
 
-Se **HA-overtagelse gennemført** i webpanelets alarmer. Hændelsen viser VM, kildevært, destinationsvært og tidspunktet, hvor QEMU meldte VM’en kørende. Management indhenter gemte hændelser fra den tilsluttede destination efter et udfald. Ved kvittering flyttes hændelsen til historikken. Aktive notifikationskanaler får en levering pr. registreret hændelse.
+Se overtagelsen i webpanelets alarmer. Hændelsen viser VM, kildevært, destinationsvært og tidspunktet, hvor QEMU meldte VM’en kørende. Med gæsteagenten tilsluttet gemmer quorum et ventende tjek sammen med opstartsbekræftelsen. Destinationsagenten kontrollerer den samme systemd-opstart i op til to minutter og registrerer, om gæsteagenten svarer. Udløber tjekket, eller skifter VM’en opstart eller ejer, registreres en advarsel.
+
+Destinationsagenten kan gennemføre tjekket, mens management er offline. Management indhenter gemte hændelser fra den tilsluttede destination efter et udfald. Ved kvittering flyttes hændelsen til historikken. Aktive notifikationskanaler får én levering pr. registreret hændelse.
 
 
 ## Aktivér automatisk HA-failover

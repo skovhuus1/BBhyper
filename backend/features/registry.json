@@ -1597,7 +1597,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Heartbeat, politik, udfald, parathed og kapacitet indgår i quorumets reservation af en HA-destination. Værtstimeren kan gennemføre en på forhånd godkendt overtagelse uden managementserveren. Bekræftede opstarter indlæses efter et udfald og vises i alarmer og historik. Fysisk BMC-fencing og overtagelse under belastning afventer.",
+      "testStatus": "Heartbeat, politik, udfald, parathed og kapacitet indgår i quorumets reservation af en HA-destination. Værtstimeren kan gennemføre en på forhånd godkendt overtagelse uden managementserveren. Destinationsagenten tjekker tilsluttede gæsteagenter efter opstart og journalfører resultatet. Management indlæser journalen efter et udfald. Fysisk BMC-fencing og overtagelse under belastning afventer.",
       "validationEvidence": [
         "TestFailoverAdoptsOnlyTheOriginalDefinition kontrollerer at genforsøg bruger samme definition og at ændret volumen eller tidligere boot afvises.",
         "TestNativeHostPresence anvendte tre etcd-stemmer med mTLS og aktive roller. Testen bekræftede afslag ved tab af quorum og på en anden værts heartbeat eller VM-ejerskab. På buildbærbaren udløb heartbeaten for en suspenderet systemd-proces, og tjenesten registrerede samme boot igen efter genstart.",
@@ -1605,7 +1605,8 @@
         "TestNativeHAOutages aflæste et faktisk leaseudløb og godkendte destinationsværter ved samme revision på tre etcd-medlemmer. En ny kildeopstart og et igangværende handoff blev udeladt. Uden quorum returnerede prøven ingen gyldig observation.",
         "TestNativeHAFencingGate bestod på buildbærbaren med tre etcd 3.6.16-medlemmer. Én af to samtidige destinationer fik reservationen. Kildeopstart og ændret destinationsboot stoppede overdragelsen, og genforsøg bekræftede samme afsluttede ejerskifte.",
         "TestNativeHAEventJournal og TestNativeHAFencingGate bekræftede journal og opstart i samme quorumrevision, bevarelse af 35 hændelser over flere sider og en særskilt journal pr. destination.",
-        "TestInventoryHAFailoverEvents og TestNotificationLifecycle bekræftede PostgreSQL 17-import, originalt tidsstempel, én alarm og én levering ved genforsøg, organisationsisolering og historik ved kvittering."
+        "TestInventoryHAFailoverEvents og TestNotificationLifecycle bekræftede PostgreSQL 17-import, originalt tidsstempel, én alarm og én levering ved genforsøg, organisationsisolering og historik ved kvittering.",
+        "TestNativeHAGuestCheck afprøvede atomisk kø, afgrænset skriverolle, udløb og afvisning af et positivt svar efter ændret ejerskab eller Linux-opstart med etcd 3.6.16 på buildbærbaren."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Quorum, verificerbar fencing, redundant lager og kompatibel destination",

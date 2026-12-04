@@ -106,7 +106,12 @@ func activateTransferredVM(ctx context.Context, node cluster.NodeBoot, input Fai
 		}
 		move := ownership.Fenced.Handoff
 		if move.HAApproval != "" {
-			return cluster.ConfirmHostHAStart(ctx, ownershipDirectory, move)
+			var guest *cluster.HAGuestCheckTarget
+			if current.GuestAgentEnabled {
+				invocation, _ := haGuestVMInvocation(ctx, id)
+				guest = &cluster.HAGuestCheckTarget{InvocationID: invocation}
+			}
+			return cluster.ConfirmHostHAStart(ctx, ownershipDirectory, move, guest)
 		}
 		return CheckVMOwnership(ctx, current)
 	})
@@ -204,6 +209,11 @@ func checkHAStaging(ctx context.Context, policy cluster.HAProtection, move clust
 	}
 	if err := verifyFailoverHostLayout(staged); err != nil {
 		return Definition{}, err
+	}
+	if staged.GuestAgentEnabled {
+		if err := cluster.CheckHostHAGuestCheckAccess(ctx, ownershipDirectory, vm.ClusterID, move.Destination.NodeID); err != nil {
+			return Definition{}, err
+		}
 	}
 	if staged.Ownership == move.Previous {
 		state, err := PowerState(ctx, staged.ID)

@@ -11,7 +11,7 @@ import (
 )
 
 const maxAttempts = 5
-const clearedIncident = "a.kind <> 'ha.failover.completed' AND (a.resolved_at IS NOT NULL OR a.acknowledged_at IS NOT NULL)"
+const clearedIncident = "a.kind NOT LIKE 'ha.failover.%' AND (a.resolved_at IS NOT NULL OR a.acknowledged_at IS NOT NULL)"
 
 type delivery struct {
 	id, organization, channel, kind, lease string

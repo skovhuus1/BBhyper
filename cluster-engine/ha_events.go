@@ -15,8 +15,9 @@ const haEventPrefix = "/bbhyper/v1/ha-events/"
 const haEventPageSize = 32
 
 type HAFailoverEvent struct {
-	Handoff     Handoff   `json:"handoff"`
-	ConfirmedAt time.Time `json:"confirmedAt"`
+	Handoff     Handoff       `json:"handoff"`
+	ConfirmedAt time.Time     `json:"confirmedAt"`
+	GuestCheck  *HAGuestCheck `json:"guestCheck,omitempty"`
 }
 
 type HAEventCursor struct {
@@ -37,7 +38,8 @@ type HAEventPage struct {
 
 func (event HAFailoverEvent) Valid() bool {
 	return event.Handoff.valid() && event.Handoff.HAApproval != "" &&
-		!event.ConfirmedAt.IsZero() && event.ConfirmedAt.Year() >= 1 && event.ConfirmedAt.Year() < 10000
+		!event.ConfirmedAt.IsZero() && event.ConfirmedAt.Year() >= 1 && event.ConfirmedAt.Year() < 10000 &&
+		(event.GuestCheck == nil || event.GuestCheck.valid(event.ConfirmedAt))
 }
 
 func (event HAFailoverEvent) key() string {

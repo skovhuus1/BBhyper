@@ -123,7 +123,9 @@ func TestInventoryHAFailoverEvents(t *testing.T) {
 		t.Fatalf("an invalid page advanced the cursor: %+v", cursor)
 	}
 	event.Handoff.ID = compute.NewID()
+	event.GuestCheck = &cluster.HAGuestCheck{State: cluster.HAGuestTimedOut, CheckedAt: at.Add(2 * time.Minute)}
 	page.Entries[0].Event = event
+	check(apply(page))
 	check(apply(page))
 	check(db.QueryRow(ctx, "SELECT ha_event_cursor FROM host_connections WHERE id=$1", host).Scan(&cursor))
 	if cursor != page.Next {
@@ -131,7 +133,15 @@ func TestInventoryHAFailoverEvents(t *testing.T) {
 	}
 	active, _, err = alarms.ListAlerts(ctx, org, "", false)
 	check(err)
-	if len(active) != 1 || active[0].SubjectID == eventID {
-		t.Fatalf("expected the next HA event to be visible: %+v", active)
+	if len(active) != 1 || active[0].SubjectID == eventID || active[0].Kind != "ha.failover.guest-timeout" ||
+		active[0].Severity != "warning" || !active[0].FirstSeen.Equal(at) || !active[0].LastSeen.Equal(event.GuestCheck.CheckedAt) ||
+		active[0].Observations != 1 || active[0].Pending != 1 {
+		t.Fatalf("expected one dated guest health warning and delivery: %+v", active)
+	}
+	var persisted cluster.HAGuestCheck
+	check(db.QueryRow(ctx, "SELECT guest_check,guest_checked_at FROM ha_failover_events WHERE id=$1", active[0].SubjectID).
+		Scan(&persisted.State, &persisted.CheckedAt))
+	if persisted.State != event.GuestCheck.State || !persisted.CheckedAt.Equal(event.GuestCheck.CheckedAt) {
+		t.Fatalf("did not preserve the guest check evidence: %+v", persisted)
 	}
 }

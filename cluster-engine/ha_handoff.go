@@ -18,7 +18,7 @@ var (
 
 // confirmHAStart records that the destination observed its guest running. A
 // subsequent retry must not start a guest that has since been shut down.
-func (s *OwnershipStore) confirmHAStart(ctx context.Context, move Handoff) error {
+func (s *OwnershipStore) confirmHAStart(ctx context.Context, move Handoff, guest *HAGuestCheckTarget) error {
 	if !move.valid() || move.HAApproval == "" {
 		return ErrOwnershipConflict
 	}
@@ -33,14 +33,26 @@ func (s *OwnershipStore) confirmHAStart(ctx context.Context, move Handoff) error
 		return nil
 	}
 	receipt := HAFailoverEvent{Handoff: move, ConfirmedAt: time.Now().UTC()}
-	data, err := json.Marshal(receipt)
+	key := receipt.key()
+	target := key
+	var record any = receipt
+	conditions := []clientv3.Cmp{clientv3.Compare(clientv3.Version(key), "=", 0)}
+	if guest != nil {
+		if guest.valid() {
+			target = receipt.guestCheckKey()
+			record = pendingHAGuestCheck{Event: receipt, Target: *guest}
+			conditions = append(conditions, clientv3.Compare(clientv3.Version(target), "=", 0))
+		} else {
+			receipt.GuestCheck = &HAGuestCheck{State: HAGuestInterrupted, CheckedAt: receipt.ConfirmedAt}
+			record = receipt
+		}
+	}
+	data, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	key := receipt.key()
 	current.HAStartConfirmed = true
-	confirmed, err := s.writeOwnership(ctx, current, revision, []clientv3.Op{clientv3.OpPut(key, string(data))},
-		clientv3.Compare(clientv3.Version(key), "=", 0))
+	confirmed, err := s.writeOwnership(ctx, current, revision, []clientv3.Op{clientv3.OpPut(target, string(data))}, conditions...)
 	if err != nil || confirmed {
 		return err
 	}

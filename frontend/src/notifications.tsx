@@ -36,6 +36,9 @@ const alertKinds: Record<string, [string, string]> = {
   "storage.capacity": ["Lav ledig lagerplads", "Low storage space"],
   "job.failed": ["Job fejlet", "Job failed"],
   "ha.failover.completed": ["HA-overtagelse gennemført", "HA failover completed"],
+  "ha.failover.guest-responsive": ["Gæsteagent svarede efter HA-overtagelse", "Guest agent responded after HA failover"],
+  "ha.failover.guest-timeout": ["Gæsteagent svarede ikke efter HA-overtagelse", "Guest agent timed out after HA failover"],
+  "ha.failover.guest-interrupted": ["Gæstetjek afbrudt efter HA-overtagelse", "Guest check interrupted after HA failover"],
 };
 
 export default function Notifications({ csrf, hosts, resources, language, t, canAck, canManage, openResource, openJob }: {

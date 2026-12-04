@@ -153,6 +153,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	monitor, endMonitor := context.WithCancel(ctx)
 	defer endMonitor()
 	go provider.Disks.Run(monitor)
+	go compute.RunHAGuestChecks(monitor, logger)
 	started := make(chan struct{})
 	server.BaseContext = func(net.Listener) context.Context {
 		close(started)

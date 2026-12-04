@@ -17,6 +17,7 @@
 
 - Værter kan gennemføre på forhånd godkendt HA-failover uden managementserveren. Quorum reserverer en valideret destination, Redfish bekræfter isoleringen, og værten starter VM’en med det bekræftede skriveejerskab.
 - **Opgaver** bekræfter en værtsgenstart, når værten sender sin autentificerede slutkvittering, også hvis opgavekøen stadig har en aktiv lease fra før genstarten.
+- Værtsgenstart bevarer sin kvittering, hvis nedlukningen afbryder svaret fra systemd. Den nye Linux-opstart kan derefter bekræfte samme opgave.
 
 - Klyngen kan kontrollere N+1- og N+2-reserven for godkendte HA-VM’er. Quorum afviser en ny HA-godkendelse, hvis et af de tilladte udfald ikke kan dækkes af de godkendte destinationsværter.
 

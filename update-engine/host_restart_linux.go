@@ -243,14 +243,23 @@ func RunApprovedHostRestart(ctx context.Context, operation string) error {
 		}
 		return fail("host_restart_failed", err)
 	}
-	// Persist the handoff before creating the shutdown transaction. The timer
-	// never sends another reboot after this point, even when its reply is lost.
+	if err := ctx.Err(); err != nil {
+		return fail("host_restart_failed", err)
+	}
+	request, stopRequest := context.WithTimeout(ctx, 15*time.Second)
+	defer stopRequest()
+	return handoffHostRestart(request, system, *receipt, requestSystemReboot)
+}
+
+func handoffHostRestart(ctx context.Context, system *os.Root, receipt HostRestartReceipt, request func(context.Context) error) error {
 	receipt.State = "requested"
-	if err := saveHostRestart(system, *receipt); err != nil {
-		return fail("host_restart_failed", err)
+	if err := saveHostRestart(system, receipt); err != nil {
+		receipt.State, receipt.Code = "failed", "host_restart_failed"
+		return errors.Join(err, saveHostRestart(system, receipt), releaseGuestStarts(system, receipt.OperationID))
 	}
-	if err := requestSystemReboot(check); err != nil {
-		return fail("host_restart_failed", err)
-	}
-	return nil
+	// Shutdown can stop this service before either the command reply or a
+	// follow-up query reaches it. Keep the durable handoff and startup guard.
+	// A new boot confirms the request. An unchanged, idle boot is reconciled
+	// separately without sending a second request.
+	return request(ctx)
 }

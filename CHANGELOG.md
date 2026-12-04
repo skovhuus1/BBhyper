@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Værtsagenten kan modtage snapshotkørsler over mTLS, kontrollere VM-revisionen og genfinde afsluttede opgaver efter genstart.
 - Værtens CLI kan oprette en ny snapshotgeneration og håndhæve planens antal bevarede generationer i samme kørsel.
 - En bekræftet snapshotgeneration kan gendannes til en ny, selvstændig QCOW2-disk til VM-import.
 - Værtskonsollen kan tage et filsystemkonsistent snapshot af en kørende gæsts lokale QCOW2-systemdisk. Systemd starter optøningen igen, hvis snapshotprocessen stopper.

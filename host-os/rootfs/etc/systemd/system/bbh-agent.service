@@ -10,6 +10,7 @@ NotifyAccess=main
 WatchdogSec=30s
 WatchdogSignal=SIGKILL
 TimeoutStartSec=45s
+ExecStartPre=-+/usr/lib/bbhyper/bbhyper-compute prepare-vm-transfer-runtime
 ExecStart=/usr/lib/bbhyper/bbhyper-agent
 Restart=on-failure
 UMask=0077

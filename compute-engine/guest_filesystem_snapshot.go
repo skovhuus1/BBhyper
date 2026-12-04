@@ -7,14 +7,16 @@ import (
 )
 
 var errFilesystemSnapshotUnavailable = errors.New("filesystem snapshots require a running VM with QEMU Guest Agent and a standalone QCOW2 disk")
+var errFilesystemSnapshotRevision = errors.New("the VM definition changed before the snapshot")
+var errFilesystemRotationConflict = errors.New("the snapshot operation is already bound to another rotation")
 
 func filesystemSnapshotName(id string) string { return "bbh-" + id }
 
 func filesystemSnapshotReceipt(id string) string { return "snapshot-" + id + ".json" }
 
 type filesystemSnapshotJob struct {
-	vm, operation, plan string
-	keep                int
+	vm, operation, plan, revision string
+	keep                          int
 }
 
 func parseFilesystemSnapshotJob(instance string) (filesystemSnapshotJob, error) {

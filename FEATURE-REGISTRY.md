@@ -1086,7 +1086,7 @@ Reverse replication og kontrolleret tilbageflytning.
 Automatiske snapshots med retention.
 
 - Implementering — In development
-- Test — Værten kan tage et filsystemkonsistent snapshot af en aktiv QCOW2-systemdisk, bevare planens seneste generationer og gendanne en bekræftet generation til en selvstændig disk. Automatiske intervaller, planstyring og gendannelse gennem panelet afventer.
+- Test — Værten kan tage et filsystemkonsistent snapshot af en aktiv QCOW2-systemdisk, bevare planens seneste generationer og gendanne en bekræftet generation til en selvstændig disk. Værtsagenten kan modtage den revisionsbundne kørsel over mTLS. Automatiske intervaller, planstyring og gendannelse gennem panelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
@@ -1098,6 +1098,8 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — En disponibel, installeret dev.113-vært med den nye compute-binær gendannede den valgte generation fra systemd-VM’ens egen disk. Prøven læste det tidligere ext4-indhold på den gendannede disk og importerede disken som en selvstændig VM med nyt UUID og en kapacitet på 1 GiB.
 - Verifikationsbevis — Den native QEMU-prøve kørte tre generationer for én plan og en generation for en anden plan. Retention blev genoptaget efter bekræftelsen af den tredje generation. Første plans to seneste snapshots, den anden plans snapshot og et manuelt snapshot blev bevaret. Genbrug af en udløbet opgave genskabte ingen generation.
 - Verifikationsbevis — Den disponible dev.113-installation med den nye compute-binær kørte retention gennem CLI’en, genbrugte en udløbet operation med både kørende og stoppet gæst og gendannede den bevarede generation. Offlinelæsning bekræftede det tidligere ext4-indhold, og VM-import gav den gendannede disk et selvstændigt VM-id.
+- Verifikationsbevis — Agentens protokolprøve bekræftede køstatus og en operationsbundet kvittering. En kvittering for en anden plan samt anmodninger rettet mod en forkert vært og uden klientcertifikat blev afvist.
+- Verifikationsbevis — Den disponible dev.113-installation med de nye agent- og compute-binærer kørte snapshotretention over mTLS. En forældet revision og genbrug af et opgave-id med en anden retentionværdi blev afvist. Efter tab af resultatfilen, ændring af VM-definitionen og genstart af værtsagenten blev den oprindelige kvittering genoprettet. Den bevarede generation blev gendannet og importeret med et nyt VM-id.
 
 **Acceptkriterier**
 

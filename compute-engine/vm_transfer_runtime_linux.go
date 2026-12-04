@@ -19,6 +19,7 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-vm-import@.service",
 	"/etc/systemd/system/bbhyper-vm-export@.service",
 	"/etc/systemd/system/bbhyper-vm-storage-move@.service",
+	guestFilesystemUnitPath,
 	"/etc/systemd/system/bbhyper-vm-disk.socket",
 	"/etc/systemd/system/bbhyper-vm-disk@.service",
 	"/etc/systemd/system/bbhyper-backup-verify@.service",
@@ -36,14 +37,8 @@ var transferRuntimePaths = []string{
 // installation or an update. PID 1 gives the trusted Compute helper only the
 // write access needed to provision the fixed runtime paths.
 func EnsureVMTransferRuntime(ctx context.Context) error {
-	if runtimeFile(transferRuntimeMarker) == nil && trustedImportDir(DiskImportInbox) {
-		present := true
-		for _, path := range transferRuntimePaths {
-			present = present && runtimeFile(path) == nil
-		}
-		if present {
-			return nil
-		}
+	if vmTransferRuntimeReady() {
+		return nil
 	}
 	for _, path := range []string{imageTool, diskConverter, "/usr/lib/bbhyper/bbhyper-compute", "/run/systemd/system"} {
 		if _, err := os.Stat(path); err != nil {
@@ -70,6 +65,9 @@ func PrepareVMTransferRuntime(ctx context.Context) error {
 	if os.Geteuid() != 0 {
 		return errors.New("VM transfer runtime preparation requires root")
 	}
+	if vmTransferRuntimeReady() {
+		return nil
+	}
 	content := filepath.Dir(DiskImportInbox)
 	return WithDefinitionLock(ctx, content, true, func() error {
 		for _, path := range transferRuntimePaths {
@@ -92,6 +90,18 @@ func PrepareVMTransferRuntime(ctx context.Context) error {
 		}
 		return installRuntimeFile(transferRuntimeMarker, []byte("BBHyper VM transfer runtime\n"), 0600)
 	})
+}
+
+func vmTransferRuntimeReady() bool {
+	if runtimeFile(transferRuntimeMarker) != nil || !trustedImportDir(DiskImportInbox) {
+		return false
+	}
+	for _, path := range transferRuntimePaths {
+		if runtimeFile(path) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func runtimeFile(path string) error {

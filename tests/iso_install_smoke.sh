@@ -239,6 +239,9 @@ for ((waited=0; waited<510; waited+=2)); do
             fi
         fi
         grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
+        if [[ $acceleration == kvm ]]; then
+            grep -xF 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_VERIFY_OK' "$work/installed.log"
+        fi
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"
         grep -F 'BBHYPER_PORT_GROUP_LIFECYCLE_API_OK' "$work/installed.log"

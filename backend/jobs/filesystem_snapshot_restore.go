@@ -83,6 +83,10 @@ func filesystemSnapshotCapture(ctx context.Context, tx pgx.Tx, org, host, genera
 	if err != nil {
 		return compute.FilesystemSnapshotReceipt{}, err
 	}
+	return decodeFilesystemSnapshotCapture(generation, requestBytes, receiptBytes)
+}
+
+func decodeFilesystemSnapshotCapture(generation string, requestBytes, receiptBytes []byte) (compute.FilesystemSnapshotReceipt, error) {
 	var request compute.FilesystemSnapshotRequest
 	var receipt compute.FilesystemSnapshotReceipt
 	status := compute.FilesystemSnapshotStatus{State: "completed", Receipt: &receipt}

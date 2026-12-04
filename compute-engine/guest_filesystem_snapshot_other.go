@@ -41,3 +41,7 @@ func DispatchFilesystemSnapshotRestore(context.Context, string, FilesystemSnapsh
 }
 
 func RunFilesystemSnapshotRestore(context.Context, string) error { return ErrBackupJobUnavailable }
+
+func ReadFilesystemSnapshotCatalog(context.Context, FilesystemSnapshotCatalogQuery) (FilesystemSnapshotCatalog, error) {
+	return FilesystemSnapshotCatalog{}, errFilesystemSnapshotUnavailable
+}

@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- **Snapshotplaner → Gendan VM** viser generationer, som stadig findes på kildedisken. Vælg en generation, opret en ny VM, og følg eller genoptag opgaven fra panelet.
 - Management kan bestille snapshotgendannelse fra en bekræftet generation gennem API’et. **Opgaver** viser destinationen og kan genoptage en uafklaret gendannelse med samme VM-id.
 - Værtsagenten kan køre snapshotgendannelse som en vedvarende systemd-opgave over mTLS. Den binder anmodningen til generationen og den nye VM og gemmer resultatet til genforsøg.
 - Værtens CLI kan oprette en selvstændig VM direkte fra en bekræftet QCOW2-snapshotgeneration. Samme destinations-id genoptager gendannelsen ved et processtop.

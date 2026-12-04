@@ -260,6 +260,12 @@ func namedGuestFilesystemSnapshot(ctx context.Context, socket, disk, vm, name st
 func withGuestFilesystemDisk(ctx context.Context, socket, disk, vm string, identity guestFilesystemSocket,
 	work func(*qmp, blockMedium) error,
 ) error {
+	return withGuestFilesystemDiskState(ctx, socket, disk, vm, identity, false, work)
+}
+
+func withGuestFilesystemDiskState(ctx context.Context, socket, disk, vm string, identity guestFilesystemSocket, allowPaused bool,
+	work func(*qmp, blockMedium) error,
+) error {
 	return withMonitor(ctx, socket, func(m *qmp) error {
 		if err := requireGuestFilesystemSocket(socket, identity); err != nil {
 			return err
@@ -275,7 +281,7 @@ func withGuestFilesystemDisk(ctx context.Context, socket, disk, vm string, ident
 		if err := m.call("query-status", &status); err != nil {
 			return err
 		}
-		if !status.Running || status.State != "running" {
+		if !(status.Running && status.State == "running") && !(allowPaused && status.State == "paused") {
 			return errFilesystemSnapshotUnavailable
 		}
 		medium, err := qmpSystemDisk(m)

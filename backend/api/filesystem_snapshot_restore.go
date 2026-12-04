@@ -21,6 +21,19 @@ func (s *Server) getFilesystemSnapshotRestores(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, history)
 }
 
+func (s *Server) getFilesystemSnapshotGenerations(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, backupReadPermission)
+	if !ok {
+		return
+	}
+	result, err := s.jobs.FilesystemSnapshotGenerations(r.Context(), user.OrganizationID, r.PathValue("id"), r.PathValue("vm"))
+	if err != nil {
+		s.writeSnapshotRestoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) submitFilesystemSnapshotRestore(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, jobs.RestoreBackupPermission)
 	if !ok {

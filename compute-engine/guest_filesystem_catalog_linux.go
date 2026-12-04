@@ -1,0 +1,196 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+func ReadFilesystemSnapshotCatalog(ctx context.Context, query FilesystemSnapshotCatalogQuery) (FilesystemSnapshotCatalog, error) {
+	if !query.Valid() || os.Geteuid() != 0 {
+		return FilesystemSnapshotCatalog{}, os.ErrPermission
+	}
+	catalog := FilesystemSnapshotCatalog{FilesystemSnapshotCatalogQuery: query, Generations: []string{}}
+	err := WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
+		vm, err := Load(DefinitionsDir, query.VMID)
+		if err != nil {
+			return err
+		}
+		if vm.ZFSVolume.Valid() {
+			return errFilesystemSnapshotUnavailable
+		}
+		if err := EnsureVMStorageMoveIdle(DefinitionsDir, vm.ID); err != nil {
+			return err
+		}
+		if err := CheckVMOwnership(ctx, vm); err != nil {
+			return err
+		}
+		catalog.SourceRevision = vm.Revision()
+		catalog.RestoreCapable = VMFilesystemSnapshotRestoreReady() && !vm.GuestFirmware.TPM2
+		catalog.SourceState, err = PowerState(ctx, vm.ID)
+		if err != nil {
+			return err
+		}
+		var snapshots []blockSnapshot
+		switch catalog.SourceState {
+		case "stopped":
+			snapshots, err = readColdFilesystemSnapshots(ctx, vm)
+		case "running", "paused":
+			socket := SocketPath(vm.ID)
+			var identity guestFilesystemSocket
+			identity, err = guestFilesystemSocketIdentity(socket)
+			if err == nil {
+				err = withGuestFilesystemDiskState(ctx, socket, SystemDiskPath(vm.ID), vm.ID, identity, true, func(_ *qmp, medium blockMedium) error {
+					snapshots = medium.Image.Snapshots
+					return nil
+				})
+			}
+		default:
+			return ErrPowerState
+		}
+		if err != nil {
+			return err
+		}
+		dir := filepath.Join(guestFilesystemJobs, vm.ID)
+		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if !trustedImportDir(guestFilesystemJobs) || !trustedImportDir(dir) {
+			return os.ErrPermission
+		}
+		retained, err := confirmedRotationSnapshots(dir, query.PlanID, snapshots)
+		if err != nil {
+			return err
+		}
+		for _, snapshot := range retained {
+			if snapshot.Complete {
+				catalog.Generations = append(catalog.Generations, strings.TrimPrefix(snapshot.Name, "bbh-"))
+			}
+		}
+		return nil
+	})
+	return catalog, err
+}
+
+func readColdFilesystemSnapshots(ctx context.Context, vm Definition) ([]blockSnapshot, error) {
+	layout, err := InspectVMState("/var/lib", vm.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !layout.Disk {
+		return nil, nil
+	}
+	disk, err := openColdSystemDisk(ctx, vm, layout)
+	if err != nil {
+		return nil, err
+	}
+	defer disk.file.Close()
+	snapshots, err := readQCOW2SnapshotTable(ctx, disk.file, disk.info.Size, vm.SystemDiskBytes())
+	if err != nil {
+		return nil, err
+	}
+	var after unix.Stat_t
+	if err := unix.Fstat(int(disk.file.Fd()), &after); err != nil {
+		return nil, err
+	}
+	state, err := PowerState(ctx, vm.ID)
+	if err != nil {
+		return nil, err
+	}
+	if state != "stopped" || importDiskRevision(after) != importDiskRevision(disk.info) {
+		return nil, ErrBackupSourceChanged
+	}
+	return snapshots, nil
+}
+
+// Read the managed snapshot names from the pinned descriptor. The stopped
+// VM's disk can still belong to its systemd DynamicUser.
+func readQCOW2SnapshotTable(ctx context.Context, disk io.ReaderAt, size int64, capacity uint64) ([]blockSnapshot, error) {
+	const (
+		headerSize        = 72
+		v3FeaturesEnd     = 80
+		snapshotEntrySize = 40
+		managedNameSize   = len("bbh-00000000-0000-0000-0000-000000000000")
+		maxManagedIDSize  = 128
+		externalOrCorrupt = 1<<1 | 1<<2
+		knownIncompatible = 1<<5 - 1
+	)
+	invalid := errors.New("invalid or unsupported managed QCOW2 snapshot table")
+	var header [v3FeaturesEnd]byte
+	order := binary.BigEndian
+	if size < headerSize {
+		return nil, invalid
+	}
+	if _, err := disk.ReadAt(header[:headerSize], 0); err != nil {
+		return nil, err
+	}
+	version := order.Uint32(header[4:8])
+	clusterBits := order.Uint32(header[20:24])
+	if order.Uint32(header[:4]) != 0x514649fb || (version != 2 && version != 3) || clusterBits < 9 || clusterBits > 21 ||
+		order.Uint64(header[8:16]) != 0 || order.Uint32(header[16:20]) != 0 || order.Uint32(header[32:36]) != 0 ||
+		order.Uint64(header[24:32]) != capacity {
+		return nil, invalid
+	}
+	if version == 3 {
+		if size < 104 {
+			return nil, invalid
+		}
+		if _, err := disk.ReadAt(header[headerSize:], headerSize); err != nil {
+			return nil, err
+		}
+		features := order.Uint64(header[headerSize:])
+		if features&externalOrCorrupt != 0 || features&^uint64(knownIncompatible) != 0 {
+			return nil, invalid
+		}
+	}
+	count := order.Uint32(header[60:64])
+	if count == 0 {
+		return nil, nil
+	}
+	cluster := uint64(1) << clusterBits
+	table := order.Uint64(header[64:72])
+	if count > MaxFilesystemSnapshotGenerations || table < cluster || table%cluster != 0 || table >= uint64(size) {
+		return nil, invalid
+	}
+	var snapshots []blockSnapshot
+	var entry [snapshotEntrySize]byte
+	var stringsData [maxManagedIDSize + managedNameSize]byte
+	offset := int64(table)
+	for range count {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if _, err := disk.ReadAt(entry[:], offset); err != nil {
+			return nil, err
+		}
+		idSize := int64(order.Uint16(entry[12:14]))
+		nameSize := int64(order.Uint16(entry[14:16]))
+		extraSize := int64(order.Uint32(entry[36:40]))
+		entrySize := (snapshotEntrySize + extraSize + idSize + nameSize + 7) &^ 7
+		if entrySize > size-offset || idSize == 0 || (version == 3 && extraSize < 16) {
+			return nil, invalid
+		}
+		if nameSize == int64(managedNameSize) && idSize <= maxManagedIDSize {
+			payload := stringsData[:idSize+nameSize]
+			if _, err := disk.ReadAt(payload, offset+snapshotEntrySize+extraSize); err != nil {
+				return nil, err
+			}
+			name := string(payload[idSize:])
+			if operation, ok := strings.CutPrefix(name, "bbh-"); ok && ValidID(operation) {
+				snapshots = append(snapshots, blockSnapshot{ID: string(payload[:idSize]), Name: name})
+			}
+		}
+		offset += entrySize
+	}
+	return snapshots, nil
+}

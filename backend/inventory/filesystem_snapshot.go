@@ -46,3 +46,12 @@ func (s *Service) RestoreFilesystemSnapshot(ctx context.Context, organization, h
 	}
 	return result, err
 }
+
+func (s *Service) FilesystemSnapshotCatalog(ctx context.Context, organization, host string, query compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return compute.FilesystemSnapshotCatalog{}, err
+	}
+	defer client.Close()
+	return client.FilesystemSnapshotCatalog(ctx, expected, query)
+}

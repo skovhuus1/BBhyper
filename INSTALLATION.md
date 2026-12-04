@@ -1194,7 +1194,9 @@ Brug en eksisterende bucket i S3 eller på en S3-kompatibel server som MinIO. V�
 
 Som superadministrator kan du åbne **Backup og gendannelse**, vælge værten og trykke **Tilføj S3-mål**. Angiv HTTPS-endpoint, bucket, region, præfiks og adgangsnøgler. Tilføj certifikatmyndighed i PEM-format ved privat TLS og et sessionstoken ved midlertidige adgangsnøgler. Tryk **Test forbindelse**. Når værten har bekræftet forbindelsen, angiver du et navn og den private age X25519-gendannelsesnøgle, før du registrerer målet.
 
-Gem en separat kopi af gendannelsesnøglen til brug ved tab af værten. Forbindelsesprøven opretter et kort testobjekt på destinationen. Registrering gemmer adgangs- og gendannelsesmateriale i root-ejede filer på den valgte vært. En bucket med Object Lock følger sin egen opsætning af låsning og opbevaring.
+Gem en separat kopi af gendannelsesnøglen til brug ved tab af værten. Forbindelsesprøven opretter et kort testobjekt på destinationen. Registrering gemmer adgangs- og gendannelsesmateriale i root-ejede filer på den valgte vært.
+
+For at kræve tidslåste kopier skal du bruge en bucket med Object Lock. Angiv **Object Lock i dage** mellem 1 og 3650, eller brug `immutableDays` i den lokale profil. Adgangsnøglen skal kunne læse bucketens Object Lock-konfiguration, liste og læse versioner samt læse og sætte retention på de konkrete versioner. BBHyper bruger COMPLIANCE-lås og bevarer en længere standardperiode fra bucketen. Brug 0 for at anvende bucketens normale politik. BBHyper viser først en tidslås på en kopi efter at have verificeret de konkrete objektversioner.
 
 #### Registrering fra værtskonsollen
 

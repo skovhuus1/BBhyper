@@ -2098,9 +2098,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "MinIO med COMPLIANCE-lås er afprøvet. Kopiering og integritetskontrol bekræfter lås på de konkrete versioner. Gendannelse bruger samme arkiv efter nyere versioner og slettemarkører. Installeret test af låsepolitikken og særskilt WORM-lager afventer.",
+      "validationEvidence": [
+        "TestNativeImmutableS3Backup afviste sletning og forkortelse af retention for arkiv, gendannelsesreference og repository-id. Efter nyere versioner og slettemarkører kunne samme backup verificeres og gendannes med det oprindelige manifest. En bucket uden Object Lock blev afvist."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "S3 Object Lock, WORM eller tilsvarende reel slettebeskyttelse",
       "acceptanceCriteria": [

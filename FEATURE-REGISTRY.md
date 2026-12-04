@@ -1211,12 +1211,13 @@ Automatisk gendannelse og opstartstest.
 
 Tidslåste backups på understøttet storage.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — MinIO med COMPLIANCE-lås er afprøvet. Kopiering og integritetskontrol bekræfter lås på de konkrete versioner. Gendannelse bruger samme arkiv efter nyere versioner og slettemarkører. Installeret test af låsepolitikken og særskilt WORM-lager afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, storage-enforced-retention
 - Kompatibilitet — S3 Object Lock, WORM eller tilsvarende reel slettebeskyttelse
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/67)
+- Verifikationsbevis — TestNativeImmutableS3Backup afviste sletning og forkortelse af retention for arkiv, gendannelsesreference og repository-id. Efter nyere versioner og slettemarkører kunne samme backup verificeres og gendannes med det oprindelige manifest. En bucket uden Object Lock blev afvist.
 
 **Acceptkriterier**
 

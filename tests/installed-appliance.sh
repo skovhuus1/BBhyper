@@ -907,8 +907,32 @@ if [[ $start == true ]]; then
     request -b "$cookiejar" "$tracking_url" > "$temp/backup-tracking"
     grep -Fq "\"vmId\":\"$vm\",\"state\":\"unconfigured\"" "$temp/backup-tracking"
     echo BBHYPER_VM_BACKUP_TRACKING_OK
-    tracking_bitmap="bbh-cbt-0000000000000000-$(< /proc/sys/kernel/random/uuid)"
-    qemu-img bitmap --add --enable -g 65536 -f qcow2 "/var/lib/bbhyper-guest-$vm/disk.qcow2" "$tracking_bitmap"
+    tracking_disk="/var/lib/bbhyper-guest-$vm/disk.qcow2"
+    tracking_repository=/var/lib/bbhyper/bbh-ci-backup-tracking
+    tracking_repo_id=$(< /proc/sys/kernel/random/uuid)
+    install -d -m 0700 "$tracking_repository"
+    /usr/lib/bbhyper/bbhyper-compute backup init --repository "$tracking_repository"
+    /usr/lib/bbhyper/bbhyper-compute backup register --repository "$tracking_repository" --id "$tracking_repo_id" --name 'CI tracking repository'
+    refresh_alarms
+    backup_revision=$(request -b "$cookiejar" "$origin/api/v1/hosts/$host/backup-source-vms" | python3 -c \
+        'import json,sys; print(next(vm["revision"] for vm in json.load(sys.stdin) if vm["id"] == sys.argv[1]))' "$vm")
+    tracking_creation_url="$origin/api/v1/hosts/$host/backup-repositories/$tracking_repo_id/creations"
+    check_backup_mode() {
+        local id=$1 mode=$2 base=$3
+        printf '{"id":"%s","vmId":"%s","revision":"%s"}' "$id" "$vm" "$backup_revision" > "$temp/tracking-creation"
+        request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            --data-binary "@$temp/tracking-creation" "$tracking_creation_url" > "$temp/tracking-creation-job"
+        wait_job "$id" "$temp/tracking-creation-job"
+        python3 -c 'import json,sys; job=json.load(sys.stdin); result=job["result"]; assert job["kind"] == "backup.create"; assert (result["mode"],result.get("basePointId","")) == tuple(sys.argv[1:]), result' \
+            "$mode" "$base" < "$temp/tracking-creation-job"
+    }
+    initial_backup=$(< /proc/sys/kernel/random/uuid)
+    incremental_backup=$(< /proc/sys/kernel/random/uuid)
+    qemu-io -f qcow2 -c 'write -P 23 20M 64k' "$tracking_disk"
+    check_backup_mode "$initial_backup" full ''
+    qemu-io -f qcow2 -c 'write -P 42 22M 64k' "$tracking_disk"
+    check_backup_mode "$incremental_backup" incremental "$initial_backup"
+    echo BBHYPER_VM_INCREMENTAL_BACKUP_OK
     tracking_revision=$(request -b "$cookiejar" "$tracking_url" | python3 -c \
         'import json,sys; status=json.load(sys.stdin); assert status["state"] == "tracking"; print(status["resetRevision"])')
     printf '{"revision":"%s","confirmed":true}' "$tracking_revision" > "$temp/backup-tracking-reset"

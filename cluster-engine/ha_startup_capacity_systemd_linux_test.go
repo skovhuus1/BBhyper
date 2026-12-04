@@ -132,6 +132,12 @@ func TestNativeHAStartupAdmission(t *testing.T) {
 		}()
 	}
 	var running, blocked string
+	journal := func(id string) []byte {
+		t.Helper()
+		output, _ := exec.CommandContext(ctx, "journalctl", "--no-pager", "-n", "25", "-u",
+			"bbhyper-vm@"+id+".service").CombinedOutput()
+		return output
+	}
 	for range ordinary {
 		result := <-completed
 		var exit *exec.ExitError
@@ -141,7 +147,7 @@ func TestNativeHAStartupAdmission(t *testing.T) {
 		case errors.As(result.err, &exit) && exit.ExitCode() == 76 && blocked == "":
 			blocked = result.id
 		default:
-			t.Fatalf("unexpected result for %s: %v\n%s", result.id, result.err, result.output)
+			t.Fatalf("unexpected result for %s: %v\n%s\n%s", result.id, result.err, result.output, journal(result.id))
 		}
 	}
 	if running == "" || blocked == "" {
@@ -150,7 +156,7 @@ func TestNativeHAStartupAdmission(t *testing.T) {
 	start := func(id string) {
 		t.Helper()
 		if output, err := exec.CommandContext(ctx, compute, "start", id).CombinedOutput(); err != nil {
-			t.Fatalf("start %s: %v\n%s", id, err, output)
+			t.Fatalf("start %s: %v\n%s\n%s", id, err, output, journal(id))
 		}
 	}
 	start(protected.ID)

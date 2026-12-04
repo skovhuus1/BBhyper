@@ -40,7 +40,7 @@ const backupRetentionPolicySelect = `SELECT p.id::text,p.next_run_at,p.last_outc
 		ORDER BY scheduled_at DESC LIMIT 1
 	) r ON true`
 
-func scanBackupRetentionPolicy(row pgx.CollectableRow) (BackupRetentionPolicy, error) {
+func scanBackupRetentionPolicy(row pgx.Row) (BackupRetentionPolicy, error) {
 	var policy BackupRetentionPolicy
 	err := row.Scan(&policy.ID, &policy.NextRunAt, &policy.LastOutcome, &policy.Revision, &policy.Enabled, &policy.Cron, &policy.Policy,
 		&policy.ReclaimBlocks, &policy.LastRunStatus, &policy.LastError, &policy.LastExpiryJobID, &policy.LastReclaimID)
@@ -61,7 +61,9 @@ func (s *Service) BackupRetentionPolicies(ctx context.Context, organization, hos
 		if err != nil {
 			return err
 		}
-		policies, err = pgx.AppendRows(make([]BackupRetentionPolicy, 0), rows, scanBackupRetentionPolicy)
+		policies, err = pgx.AppendRows(make([]BackupRetentionPolicy, 0), rows, func(row pgx.CollectableRow) (BackupRetentionPolicy, error) {
+			return scanBackupRetentionPolicy(row)
+		})
 		return err
 	})
 	return policies, err

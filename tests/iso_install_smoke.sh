@@ -47,6 +47,10 @@ if [[ -n $filesystem_guest ]]; then
     install -m 0755 "$tests/installed-guest-filesystem.sh" "$work/overlay/bbh-ci-test"
     install -m 0644 "$filesystem_guest" "$work/overlay/bbh-ci-filesystem-guest.iso"
     overlay+=(bbh-ci-filesystem-guest.iso)
+    if [[ ${BBHYPER_TEST_INSTALLED_FILESYSTEM_FIRMWARE:-0} == 1 ]]; then
+        touch "$work/overlay/bbh-ci-filesystem-firmware"
+        overlay+=(bbh-ci-filesystem-firmware)
+    fi
     if [[ -n $filesystem_compute ]]; then
         install -m 0755 "$filesystem_compute" "$work/overlay/bbh-ci-filesystem-compute"
         overlay+=(bbh-ci-filesystem-compute)
@@ -146,6 +150,9 @@ for ((waited=0; waited<510; waited+=2)); do
         grep -F BBHYPER_INSTALLED_FILESYSTEM_ROTATION_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_SNAPSHOT_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_CATALOG_OK "$work/installed.log"
+        if [[ ${BBHYPER_TEST_INSTALLED_FILESYSTEM_FIRMWARE:-0} == 1 ]]; then
+            grep -F BBHYPER_INSTALLED_FILESYSTEM_FIRMWARE_OK "$work/installed.log"
+        fi
         grep -F BBHYPER_INSTALLED_FILESYSTEM_MANAGED_RESTORE_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_AGENT_RESTORE_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK "$work/installed.log"

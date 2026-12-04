@@ -25,14 +25,14 @@ func filesystemRotationRecord(operation string) string { return "rotation-" + op
 
 // The caller holds the definition lock across capture and retention. A capture
 // must have its usual filesystem receipt before it can count toward retention.
-func rotateGuestFilesystemSnapshots(ctx context.Context, dir, monitor, disk, invocation string, job filesystemSnapshotJob,
+func rotateGuestFilesystemSnapshots(ctx context.Context, dir, monitor, disk, invocation string, vm Definition, job filesystemSnapshotJob,
 	rotation filesystemRotation,
 ) error {
 	identity, err := guestFilesystemSocketIdentity(monitor)
 	if err != nil {
 		return err
 	}
-	if err := captureGuestFilesystemSnapshot(ctx, dir, monitor, disk, job.vm, job.operation, invocation); err != nil {
+	if err := captureGuestFilesystemSnapshot(ctx, dir, monitor, disk, vm, job.operation, invocation); err != nil {
 		return err
 	}
 	err = withGuestFilesystemDisk(ctx, monitor, disk, job.vm, identity, func(m *qmp, medium blockMedium) error {
@@ -44,26 +44,62 @@ func rotateGuestFilesystemSnapshots(ctx context.Context, dir, monitor, disk, inv
 			snapshots[0].Name != filesystemSnapshotName(job.operation) {
 			return errors.New("retention requires the newly confirmed snapshot on the active system disk")
 		}
+		present := make(map[string]bool, len(medium.Image.Snapshots))
+		for _, snapshot := range medium.Image.Snapshots {
+			present[snapshot.Name] = true
+		}
 		for _, snapshot := range snapshots[min(rotation.Keep, len(snapshots)):] {
 			if err := requireGuestFilesystemSocket(monitor, identity); err != nil {
 				return err
 			}
-			args := map[string]string{"device": systemDiskNode, "id": snapshot.ID, "name": snapshot.Name}
-			var deleted blockSnapshot
-			if err := m.callWith("blockdev-snapshot-delete-internal-sync", args, &deleted); err != nil {
-				return fmt.Errorf("expire snapshot %s: %w", snapshot.Name, err)
+			if err := deleteGuestFilesystemSnapshot(m, snapshot.blockSnapshot); err != nil {
+				return err
 			}
-			if deleted != snapshot.blockSnapshot {
-				return fmt.Errorf("QEMU returned a different snapshot while expiring %s", snapshot.Name)
-			}
+			delete(present, snapshot.Name)
 		}
-		return nil
+		return pruneExpiredFilesystemStates(dir, rotation.Plan, present)
 	})
 	if err != nil {
 		return err
 	}
 	rotation.Complete = true
 	return savePrivateJobRecord(dir, filesystemRotationRecord(job.operation), rotation, true)
+}
+
+// A retry also reclaims state for disks deleted by an interrupted rotation.
+func pruneExpiredFilesystemStates(dir, plan string, present map[string]bool) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var removed bool
+	for _, entry := range entries {
+		generation, ok := strings.CutPrefix(entry.Name(), snapshotStatePrefix)
+		if !ok || !entry.IsDir() || !ValidID(generation) || present[filesystemSnapshotName(generation)] {
+			continue
+		}
+		var rotation filesystemRotation
+		if err := readPrivateJobRecord(dir, filesystemRotationRecord(generation), &rotation); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if rotation.Plan != plan {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if !trustedImportDir(path) {
+			return os.ErrPermission
+		}
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+		removed = true
+	}
+	if removed {
+		return SyncDefinitions(dir)
+	}
+	return nil
 }
 
 func reserveFilesystemRotation(dir string, job filesystemSnapshotJob) (filesystemRotation, error) {
@@ -112,8 +148,9 @@ func readFilesystemRotation(dir string, job filesystemSnapshotJob) (filesystemRo
 
 type rotationSnapshot struct {
 	blockSnapshot
-	Sequence uint64
-	Complete bool
+	Sequence     uint64
+	Complete     bool
+	StatePresent bool
 }
 
 func confirmedRotationSnapshots(dir, plan string, diskSnapshots []blockSnapshot) ([]rotationSnapshot, error) {
@@ -133,17 +170,18 @@ func confirmedRotationSnapshots(dir, plan string, diskSnapshots []blockSnapshot)
 		if rotation.Plan != plan {
 			continue
 		}
-		var name string
-		if err := readPrivateJobRecord(dir, filesystemSnapshotReceipt(operation), &name); errors.Is(err, os.ErrNotExist) {
+		capture, err := readFilesystemCaptureReceipt(dir, operation)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
 			return nil, err
 		}
-		if snapshot.ID == "" || name != snapshot.Name || rotation.Sequence == 0 || seen[rotation.Sequence] {
+		if snapshot.ID == "" || (capture.ID != "" && capture.ID != snapshot.ID) || rotation.Sequence == 0 || seen[rotation.Sequence] {
 			return nil, errors.New("conflicting snapshot rotation evidence")
 		}
 		seen[rotation.Sequence] = true
-		confirmed = append(confirmed, rotationSnapshot{blockSnapshot: snapshot, Sequence: rotation.Sequence, Complete: rotation.Complete})
+		confirmed = append(confirmed, rotationSnapshot{blockSnapshot: snapshot, Sequence: rotation.Sequence,
+			Complete: rotation.Complete, StatePresent: capture.ID != ""})
 	}
 	slices.SortFunc(confirmed, func(a, b rotationSnapshot) int { return cmp.Compare(b.Sequence, a.Sequence) })
 	return confirmed, nil

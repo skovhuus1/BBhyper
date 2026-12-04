@@ -651,8 +651,8 @@ function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose }: 
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {!accepted && !reading && <p className="empty" role="status">{t("Henter generationer fra værten…", "Loading generations from the host…")}</p>}
     {!accepted && catalog && (catalog.generations.length === 0 || !catalog.restoreCapable || catalog.sourceState !== "stopped") &&
-      <p className="empty">{catalog.generations.length === 0 ? t("Ingen bevarede generationer på kildedisken.", "No retained generations on the source disk.") :
-        !catalog.restoreCapable ? errorText(new RequestError(409, "snapshot_restore_unavailable"), t) :
+      <p className="empty">{!catalog.restoreCapable ? errorText(new RequestError(409, "snapshot_restore_unavailable"), t) :
+        catalog.generations.length === 0 ? t("Ingen bevarede generationer på kildedisken.", "No retained generations on the source disk.") :
         errorText(new RequestError(409, "snapshot_restore_source_running"), t)}</p>}
     {!accepted && <form className="filters snapshot-restore-form" onSubmit={submit}>
       {catalog && <>

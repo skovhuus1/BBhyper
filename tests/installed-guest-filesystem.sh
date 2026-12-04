@@ -47,9 +47,27 @@ digest=${digest%% *}
     --iso "$iso" --iso-sha256 "$digest" --guest-agent > "$work/definition.json"
 vm=$(python3 -c 'import json,sys,uuid; machine=json.load(sys.stdin); assert machine["guestAgentEnabled"]; print(uuid.UUID(machine["id"]))' \
     < "$work/definition.json")
+firmware=false
+if [[ -f /usr/lib/bbhyper/bbh-ci-filesystem-firmware ]]; then
+    firmware=true
+    python3 - "/etc/bbhyper/vms/$vm.json" <<'PYTHON'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+definition = json.loads(path.read_text())
+definition["guestFirmware"] = {"mode": "uefi", "tpm2": True}
+path.write_text(json.dumps(definition))
+PYTHON
+fi
 unit="bbhyper-vm@$vm.service"
 disk="/var/lib/private/bbhyper-guest-$vm/disk.qcow2"
 install -d -m 0700 /var/lib/private "${disk%/*}"
+if $firmware; then
+    install -m 0600 /usr/share/OVMF/OVMF_VARS_4M.fd "${disk%/*}/efi-vars.fd"
+    install -d -m 0700 "${disk%/*}/tpm"
+fi
 truncate -s 1G "$work/data.raw"
 mkfs.ext4 -q -F "$work/data.raw"
 qemu-img convert -f raw -O qcow2 "$work/data.raw" "$disk"
@@ -65,7 +83,8 @@ systemctl daemon-reload
 "$compute" start "$vm"
 
 qga() {
-    python3 - "/run/bbhyper-guest-$vm/guest-agent.sock" "$1" <<'PYTHON'
+    python3 - "/run/bbhyper-guest-${2:-$vm}/guest-agent.sock" "$1" <<'PYTHON'
+import base64
 import json
 import socket
 import sys
@@ -105,34 +124,42 @@ def open_agent(path):
         raise
 
 
-for attempt in range(40):
+for attempt in range(100):
     try:
         conn, stream = open_agent(sys.argv[1])
         break
     except (OSError, RuntimeError):
-        if attempt == 39:
+        if attempt == 99:
             raise
         time.sleep(0.25)
 with conn, stream:
     send(stream, "guest-fsfreeze-status")
     assert receive(stream) == "thawed"
-    if sys.argv[2] == "write":
-        send(stream, "guest-exec", {"path": "/bin/write-test-filesystem"})
+    action = sys.argv[2]
+    if action != "ready":
+        arguments = {"path": "/bin/write-test-filesystem", "capture-output": True}
+        if action != "write":
+            arguments.update(path="/bin/test-snapshot-firmware", arg=[action])
+        send(stream, "guest-exec", arguments)
         pid = receive(stream)["pid"]
         for attempt in range(15):
             send(stream, "guest-exec-status", {"pid": pid})
             state = receive(stream)
             if state["exited"]:
-                assert state["exitcode"] == 0
+                assert state["exitcode"] == 0, base64.b64decode(state.get("err-data", "")).decode()
                 break
             time.sleep(0.15)
         else:
-            raise RuntimeError("guest did not write the post-snapshot marker")
+            raise RuntimeError("guest command did not finish")
+    if action == "write":
         send(stream, "guest-shutdown", {"mode": "powerdown"})
 PYTHON
 }
 
 qga ready
+if $firmware; then
+    qga initialize
+fi
 revision=$(agent_request "$agent/v1/inventory" | python3 -c \
     'import json,sys; print(next(r["configurationRevision"] for r in json.load(sys.stdin)["resources"] if r["externalId"] == sys.argv[1]))' "$vm")
 test "${#revision}" -eq 64
@@ -225,6 +252,9 @@ if "$compute" guest-filesystem-restore-vm "$vm" "$revision" "$retained" "$destin
     echo 'Restore unexpectedly accepted a running source' >&2
     exit 1
 fi
+if $firmware; then
+    qga change
+fi
 qga write
 for ((waited=0; waited<80; waited++)); do
     if [[ $(systemctl show --property=ActiveState --value "$unit") == inactive ]]; then
@@ -244,6 +274,7 @@ import sys
 path = pathlib.Path(sys.argv[1])
 definition = json.loads(path.read_text())
 definition["name"] = "Edited after the confirmed snapshot"
+definition["memoryMiB"] = 512
 path.write_text(json.dumps(definition))
 PYTHON
 systemctl restart bbh-agent.service
@@ -384,4 +415,36 @@ qemu-img convert -f qcow2 -O raw "$agent_restored_disk" "$work/agent-restored.ra
 test "$(debugfs -R 'cat /proof' "$work/agent-restored.raw" 2>/dev/null)" = 'before snapshot'
 test "$(sha256sum "$disk")" = "$source_sha"
 echo BBHYPER_INSTALLED_FILESYSTEM_AGENT_RESTORE_OK
+if $firmware; then
+    saved_firmware="/etc/bbhyper/vms/.guest-filesystems/$vm/snapshot-state-$retained"
+    live_firmware="${disk%/*}"
+    recovered_firmware="${agent_restored_disk%/*}"
+    for state_file in efi-vars.fd tpm/tpm2-00.permall; do
+        cmp "$saved_firmware/$state_file" "$recovered_firmware/$state_file"
+        if cmp -s "$saved_firmware/$state_file" "$live_firmware/$state_file"; then
+            echo "Guest did not change $state_file after capture" >&2
+            exit 1
+        fi
+    done
+    test ! -e "/etc/bbhyper/vms/.guest-filesystems/$vm/snapshot-state-$expired"
+    python3 - "/etc/bbhyper/vms/$restore_id.json" "$iso" "$digest" <<'PYTHON'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+definition = json.loads(path.read_text())
+assert definition["guestFirmware"] == {"mode": "uefi", "tpm2": True}
+definition.update(iso=sys.argv[2], isoSha256=sys.argv[3])
+path.write_text(json.dumps(definition))
+PYTHON
+    restored_unit="bbhyper-vm@$restore_id.service"
+    install -d -m 0755 "/etc/systemd/system/$restored_unit.d"
+    install -m 0644 "/etc/systemd/system/$unit.d/90-fixture-tcg.conf" "/etc/systemd/system/$restored_unit.d/"
+    systemctl daemon-reload
+    "$compute" start "$restore_id"
+    qga verify "$restore_id"
+    qga write "$restore_id"
+    echo BBHYPER_INSTALLED_FILESYSTEM_FIRMWARE_OK
+fi
 echo BBHYPER_INSTALLED_FILESYSTEM_RESTORE_OK

@@ -28,6 +28,7 @@
 | Snapshotgendannelse gennem værtsagenten | `TestFilesystemSnapshotRestoreBindsDestinationAndGeneration` og `tests/iso_install_smoke.sh` med `BBHYPER_TEST_INSTALLED_FILESYSTEM_GUEST` | Protokolprøven bestod tre gange på buildbærbaren. Den disponible dev.113-installation med nye binærer klargjorde systemd-enheden, gendannede en VM via mTLS og afviste ændrede parametre. Efter genstart af agenten og simuleret tab af resultatfil og VM-definition vendte den samme kvittering tilbage. Den gendannede disk havde det tidligere ext4-indhold, og kildens og destinationens checksums var de samme før og efter genforsøget. |
 | Managements snapshotgendannelse | `TestFilesystemSnapshotPlans`, `TestBackupCatalogOrganizationAccess` med `BBHYPER_TEST_BACKUP_DB` og Chrome mod produktionsbuild med simuleret API | PostgreSQL afprøvede tilbagekaldt rettighed ved afsendelse, reservationen af kilde-VM’en og genoptagelse efter uafklaret svar. HTTP-prøven med mTLS-testagent kontrollerede organisationsadgang, CSRF, kildens tilstand og revision samt samme kvittering efter en afbrydelse. Chrome viste generation og destination og genoptog samme job. Den engelske mobilprøve kontrollerede læserrollen. |
 | Vælg generation fra snapshotplanen | `TestReadQCOW2SnapshotTable`, `TestBackupCatalogOrganizationAccess`, den installerede snapshotprøve og Chrome mod produktionsbuild med simuleret API | På buildbærbaren returnerede den installerede dev.113-vært med nye binærer kun den bevarede generation fra planen over mTLS, mens kilde-VM’en var kørende, pauseret og stoppet. Den stoppede VM’s disk havde en ejer forskellig fra root. Managementsprøven filtrerede en generation uden kvittering og afviste adgang på tværs af organisationer. Chrome afprøvede valg af en ældre generation, samme opgave-id efter en fejl, genoptagelse fra en genåbnet plan og navigation til den nye opgave. |
+| VM-konfiguration, EFI og TPM i snapshot | `TestSnapshotFirmwareRejectsChangedSource`, `TestNativeGuestFilesystemSnapshot` med retention og eksport samt den installerede firmwareprøve beskrevet nedenfor | De lokale prøver afviste ændrede EFI-data og en udskiftet TPM-fil under optagelsen. BIOS-prøven genskabte en mistet kvittering og bekræftede oprydning efter retention samt uændrede snapshots efter konvertering. PostgreSQL afprøvede kølægning for en kilde med UEFI og virtuel TPM via en mTLS-testagent. En disponibel dev.113-installation med nye værtsbinærer på buildbærbaren gendannede 384 MiB RAM efter ændring af kilden til 512 MiB. Den gendannede UEFI-gæst startede og læste den oprindelige EFI-variabel og TPM-værdi. Offlinelæsning af destinationsdisken bekræftede den tidligere filversion. |
 | QEMU Guest Agent | `TestNativeGuestAgentChannel` med `BBHYPER_TEST_RESTORE_GUEST`, `TestGuestAgentShutdownSkipsDisabledCommand` og `TestVMGuestAgentRequiresHostAndVMIdentity` | Linux-gæsterne på buildbærbaren rapporterede status med og uden netkort og stoppede efter nedlukningsanmodningen. Prøverne kontrollerer også status under pause, uændrede virtuelle enheder i eksisterende definitioner, fravalg af deaktiveret nedlukning samt afvisning af forkert vært, forkert VM og forbindelse uden klientcertifikat. |
 | VM-ejerskab og quorum | `BBHYPER_TEST_ETCD_BINARY=/sti/til/etcd go test -v ./cluster-engine -run '^TestNativeOwnershipQuorum$'` på Linux | Tre disponible etcd-medlemmer afprøver en reserveret overdragelse over mTLS, forkert etcd-id, tab af stemmer og TCP-partition efter simuleret fencing. En ny TLS-forbindelse til en fungerende stemme skal genfinde den samme ventende overdragelse og genoptage den. Efter rettelsen bestod prøven syv gange i træk på buildbærbaren. |
 | Aktivering efter VM-overtagelse | `TestFailoverAdoptsOnlyTheOriginalDefinition` og `TestNativeClusterVMFailover` i GitHub-jobbet `zfs-inventory` | Kontrollerer den oprindelige definition og diskidentitet, afviser uafsluttet fencing og skrivebeskyttet lager og følger start fra det oprindelige zvol med et mærke på QEMU’s seriekonsol. Fencing simuleres i denne prøve. |
@@ -154,6 +155,20 @@
 | Upload af permanent ISO | `go test ./backend/media -run TestISOUpload` og `tests/installed-appliance.sh` | Afprøver genoptagelse fra en gemt position, gentagelse af en del, rettigheder, format og SHA-256, kolliderende filnavne og publicering som permanent medie. Prøven på den installerede vært genstarter agenten mellem to dele og kontrollerer ISO’ens bytes efter frakobling og VM-sletning. |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
+
+## Installeret snapshotprøve med UEFI og TPM
+
+Byg gæsteprøven på Debian 13 med `grub-efi-amd64-bin`, `mtools`, `tpm2-tools` og biblioteket `libtss2-tcti-device.so.0` ud over BIOS-prøvens pakker. Kør installationsprøven på en disponibel Linux-testvært med den almindelige BBHyper ISO.
+
+```bash
+BBHYPER_TEST_GUEST_FILESYSTEM=1 BBHYPER_TEST_GUEST_FILESYSTEM_FIRMWARE=1 \
+  bash tests/build-restore-check-guest.sh /sti/guest.iso
+sudo env BBHYPER_TEST_INSTALLED_FILESYSTEM_GUEST=/sti/guest.iso \
+  BBHYPER_TEST_INSTALLED_FILESYSTEM_FIRMWARE=1 \
+  bash tests/iso_install_smoke.sh /sti/BBHyper-amd64.iso
+```
+
+Prøven ændrer kilde-VM’ens EFI-variabler og vedvarende TPM-værdi efter snapshottet. Den sammenligner generationens filer med destinationens filer, starter destinationen og læser de oprindelige værdier gennem gæstens firmware og TPM. Markøren `BBHYPER_INSTALLED_FILESYSTEM_FIRMWARE_OK` kræver begge læsninger.
 
 ## Test af ZFS-inventar
 

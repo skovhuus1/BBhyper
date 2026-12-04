@@ -1086,7 +1086,7 @@ Reverse replication og kontrolleret tilbageflytning.
 Automatiske snapshots med retention.
 
 - Implementering — In development
-- Test — Webpanelet kan oprette, ændre og pausere snapshotplaner med automatiske UTC-intervaller. Fra snapshotplanen kan en backupadministrator vælge en bevaret QCOW2-generation og gendanne den som en selvstændig, stoppet VM. Gendannelsen kan følges og genoptages både fra snapshotplanen og fra Opgaver. Direkte gendannelse understøtter kilder uden virtuel TPM og opretter nye UEFI-variabler fra værtens skabelon.
+- Test — Webpanelet kan oprette, ændre og pausere snapshotplaner med automatiske UTC-intervaller. En backupadministrator kan gendanne en bevaret QCOW2-generation som en selvstændig, stoppet VM og følge den i Opgaver. Nye generationer gemmer VM-konfiguration, EFI-variabler og vedvarende TPM-tilstand. Den installerede vært gendannede en UEFI-gæst med dens tidligere EFI- og TPM-værdier. Den samlede prøve fra planlagte intervaller i panelet til en rigtig værtsagent afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
@@ -1111,6 +1111,8 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — Managements HTTP-prøve med PostgreSQL og en mTLS-testagent returnerede kun generationen med en kvittering fra den rigtige plan. Prøven hentede kilde-VM’ens aktuelle strømtilstand og afviste adgang fra en anden organisation og fra en rolle uden backuplæsning.
 - Verifikationsbevis — Den disponible dev.113-installation med nye agent- og compute-binærer på buildbærbaren returnerede over mTLS den bevarede generation for en kørende, pauseret og stoppet VM. Den udelod en udløbet generation, et manuelt snapshot og en anden plans generation. Den stoppede kilde havde et ikke-root disk-UID. Efter katalogopslaget bekræftede prøven gendannelse og tidligere ext4-indhold.
 - Verifikationsbevis — Chrome mod produktionsbuild og simuleret API valgte en ældre generation og krævede en stoppet kilde. Ved genforsøg efter en fejl blev det samme opgave-id sendt. Prøven genåbnede generationen og genoptog opgaven fra backupvisningen. En bruger med opgaveadgang kom direkte til opgavedetaljerne.
+- Verifikationsbevis — Den native BIOS-prøve på buildbærbaren genskabte en mistet kvittering med samme QEMU-snapshot-id, fjernede en udløbet generations private data og bekræftede uændret snapshotkatalog efter diskeksport og gendannelse.
+- Verifikationsbevis — På en disponibel dev.113-installation med de nye værtsbinærer ændrede kilde-VM’en en EFI-variabel, en vedvarende TPM-værdi og indhold på sin ext4-disk efter den bevarede generation. Gendannelse via mTLS oprettede en ny VM med samme firmwarefiler og den tidligere RAM-indstilling. Den startede som UEFI-gæst og læste den oprindelige EFI-variabel og TPM-værdi. Offlinelæsning af destinationsdisken bekræftede det tidligere ext4-indhold.
 
 **Acceptkriterier**
 

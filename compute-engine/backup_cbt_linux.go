@@ -17,7 +17,7 @@ import (
 var errBackupChunkedUnavailable = errors.New("chunked backup requires a local QCOW2 disk and the QEMU backup tools")
 
 func backupCBTAvailable() bool {
-	return runtimeFile(backupBitmapTool) == nil && runtimeFile(guestFilesystemNBD) == nil && runtimeFile(diskConverter) == nil
+	return runtimeFile(guestFilesystemNBD) == nil && runtimeFile(diskConverter) == nil
 }
 
 func backupChunkedVM(ctx context.Context, repository *backup.Repository, stage *backup.Stage, vmID, id, definitions, state, expected string) (backup.RecoveryPoint, error) {

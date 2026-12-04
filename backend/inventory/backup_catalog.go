@@ -87,6 +87,24 @@ func (s *Service) RegisterS3Repository(ctx context.Context, organization, host s
 	return client.RegisterS3Repository(ctx, expected, input)
 }
 
+func (s *Service) TestSFTPConnection(ctx context.Context, organization, host string, input backup.SFTPConnectionRequest) (backup.SFTPRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.SFTPRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestSFTPConnection(ctx, expected, input)
+}
+
+func (s *Service) RegisterSFTPRepository(ctx context.Context, organization, host string, input backup.SFTPRegistrationRequest) (backup.SFTPRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.SFTPRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterSFTPRepository(ctx, expected, input)
+}
+
 func (s *Service) VerifyBackup(ctx context.Context, organization, host, job string, input backup.VerificationRequest) (backup.VerificationStatus, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {

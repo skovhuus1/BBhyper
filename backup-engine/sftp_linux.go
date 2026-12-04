@@ -4,19 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"filippo.io/age"
 	"github.com/pkg/sftp"
@@ -27,10 +24,6 @@ import (
 
 const sftpProfileSuffix = ".sftp.json"
 const sftpRepositoryMarker = ".bbhyper-sftp-v1"
-
-var ErrSFTPHostKey = errors.New("SFTP server SSH fingerprint does not match")
-var ErrSFTPStorage = errors.New("SFTP server must support hardlink and fsync extensions")
-var ErrSFTPRepository = errors.New("invalid or uninitialized BBHyper SFTP repository")
 
 type sftpRepositoryProfile struct {
 	ID              string `json:"id"`
@@ -47,17 +40,12 @@ type sftpRepositoryProfile struct {
 }
 
 func (p sftpRepositoryProfile) valid() bool {
-	fingerprint, ok := strings.CutPrefix(p.HostFingerprint, "SHA256:")
-	sum, err := base64.RawStdEncoding.Strict().DecodeString(fingerprint)
 	secretPath := func(path string) bool {
 		return len(path) <= 4096 && filepath.IsAbs(path) && filepath.Clean(path) == path
 	}
-	return ValidID(p.ID) && validRepositoryName(p.Name) && p.Port != 0 && p.Host != "" && len(p.Host) <= 253 &&
-		(net.ParseIP(p.Host) != nil || !strings.ContainsAny(p.Host, ":/[]%")) &&
-		strings.IndexFunc(p.Host, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0 &&
-		p.User != "" && len(p.User) <= 255 && strings.IndexFunc(p.User, unicode.IsControl) < 0 &&
-		path.IsAbs(p.RemotePath) && path.Clean(p.RemotePath) == p.RemotePath && len(p.RemotePath) <= 2048 &&
-		strings.IndexFunc(p.RemotePath, unicode.IsControl) < 0 && ok && err == nil && len(sum) == 32 &&
+	location := SFTPConnectionRequest{RepositoryID: p.ID, Host: p.Host, Port: p.Port, User: p.User,
+		RemotePath: p.RemotePath, HostFingerprint: p.HostFingerprint}
+	return location.validLocation() && validRepositoryName(p.Name) &&
 		secretPath(p.IdentityFile) &&
 		((secretPath(p.SSHKeyFile) && p.PasswordFile == "") || (secretPath(p.PasswordFile) && p.SSHKeyFile == ""))
 }
@@ -108,6 +96,7 @@ func connectSFTPRepository(ctx context.Context, profile sftpRepositoryProfile) (
 		if err != nil {
 			return nil, fmt.Errorf("read SFTP authentication key: %w", err)
 		}
+		defer clear(raw)
 		signer, err := ssh.ParsePrivateKey(raw)
 		if err != nil {
 			return nil, fmt.Errorf("parse SFTP authentication key: %w", err)
@@ -118,13 +107,22 @@ func connectSFTPRepository(ctx context.Context, profile sftpRepositoryProfile) (
 		if err != nil {
 			return nil, fmt.Errorf("read SFTP password: %w", err)
 		}
+		defer clear(raw)
 		password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
 		if password == "" {
 			return nil, errors.New("SFTP password file is empty")
 		}
 		auth = ssh.Password(password)
 	}
+	remote, err := newSFTPRepository(ctx, profile, auth)
+	if err != nil {
+		return nil, err
+	}
+	remote.identity = identity
+	return remote, nil
+}
 
+func newSFTPRepository(ctx context.Context, profile sftpRepositoryProfile, auth ssh.AuthMethod) (*sftpRepository, error) {
 	address := net.JoinHostPort(profile.Host, strconv.Itoa(int(profile.Port)))
 	socket, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", address)
 	if err != nil {
@@ -167,7 +165,7 @@ func connectSFTPRepository(ctx context.Context, profile sftpRepositoryProfile) (
 		limiter = rate.NewLimiter(rate.Limit(float64(profile.BandwidthKiBps)*1024), sftpTransferChunk)
 	}
 	success = true
-	return &sftpRepository{client: client, ssh: sshClient, ctx: ctx, cancel: closed, profile: profile, identity: identity, limiter: limiter}, nil
+	return &sftpRepository{client: client, ssh: sshClient, ctx: ctx, cancel: closed, profile: profile, limiter: limiter}, nil
 }
 
 func (r *sftpRepository) close() {
@@ -201,6 +199,17 @@ func registerSFTPRepository(ctx context.Context, config string, profile sftpRepo
 	if !profile.valid() {
 		return ErrSFTPRepository
 	}
+	work, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	remote, err := connectSFTPRepository(work, profile)
+	if err != nil {
+		return err
+	}
+	defer remote.close()
+	return publishSFTPRepository(config, profile, remote, nil)
+}
+
+func publishSFTPRepository(config string, profile sftpRepositoryProfile, remote *sftpRepository, save func(*Repository) error) error {
 	if err := os.MkdirAll(config, 0700); err != nil {
 		return err
 	}
@@ -222,18 +231,16 @@ func registerSFTPRepository(ctx context.Context, config string, profile sftpRepo
 	if err == nil && original != profile {
 		return ErrManagedRepository
 	}
-	work, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	remote, err := connectSFTPRepository(work, profile)
-	if err != nil {
-		return err
-	}
-	defer remote.close()
 	if err := remote.checkDestination(); err != nil {
 		return err
 	}
 	if err := remote.checkMarker(true); err != nil {
 		return err
+	}
+	if save != nil {
+		if err := save(registry); err != nil {
+			return err
+		}
 	}
 	data, err := json.Marshal(profile)
 	if err != nil {

@@ -1,7 +1,9 @@
 package backup
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"runtime"
 	"time"
 	"unsafe"
@@ -57,7 +59,11 @@ func (t *linuxTape) confirmBlank(ctx context.Context) (bool, error) {
 	if timeout <= 0 {
 		return false, context.DeadlineExceeded
 	}
-	block := make([]byte, tapeBlockSize)
+	original := make([]byte, tapeBlockSize)
+	if _, err := rand.Read(original); err != nil {
+		return false, err
+	}
+	block := bytes.Clone(original)
 	sense := make([]byte, 64)
 	length := uint32(len(block))
 	command := [6]byte{0x08, 0, byte(length >> 16), byte(length >> 8), byte(length), 0}
@@ -72,8 +78,13 @@ func (t *linuxTape) confirmBlank(ctx context.Context) (bool, error) {
 		return false, errno
 	}
 	if request.status != scsiCheckCondition || request.hostStatus != 0 ||
-		(request.driverStatus != 0 && request.driverStatus != scsiDriverSense) || request.residual != int32(length) ||
+		(request.driverStatus != 0 && request.driverStatus != scsiDriverSense) ||
 		int(request.senseLength) > len(sense) || !isTapeBlankSense(sense[:request.senseLength]) {
+		return false, nil
+	}
+	// Some transports omit a residual on CHECK CONDITION. In that case the
+	// original random buffer confirms that the read transferred no data.
+	if request.residual != int32(length) && !bytes.Equal(block, original) {
 		return false, nil
 	}
 	return true, t.position(ctx, 0)

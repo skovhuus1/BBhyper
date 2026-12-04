@@ -176,6 +176,9 @@ func readOffsiteFile(ctx context.Context, archive *tar.Reader, stage *Stage, ent
 	writer := io.MultiWriter(digest, extra)
 	var file *os.File
 	if stage != nil {
+		if err := stage.reserveCapacity(uint64(entry.Bytes)); err != nil {
+			return err
+		}
 		file, err = stage.root.OpenFile(entry.Name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return err

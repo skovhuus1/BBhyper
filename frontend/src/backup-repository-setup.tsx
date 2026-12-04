@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp";
+type RepositoryKind = "s3" | "sftp" | "local";
+type LocalBackupStorage = { id: string; name: string; capacityBytes: number; freeBytes: number };
 
 export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
   path: string; csrf?: string; t: Translate; onRegistered: (id: string) => void; close: () => void;
@@ -24,17 +25,27 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     const values = new FormData(form);
     const raw = (key: string) => String(values.get(key) ?? "");
     const value = (key: string) => raw(key).trim();
-    const connection = kind === "s3" ? { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"),
-      prefix: value("prefix"), accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"),
-      certificateAuthority: value("certificateAuthority") } : { repositoryId: id, host: value("host"), port: Number(value("port")),
-      user: raw("user"), remotePath: raw("remotePath"), hostFingerprint: value("hostFingerprint"),
-      password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
+    let connection: Record<string, string | number>;
+    switch (kind) {
+      case "s3":
+        connection = { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"), prefix: value("prefix"),
+          accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"), certificateAuthority: value("certificateAuthority") };
+        break;
+      case "sftp":
+        connection = { repositoryId: id, host: value("host"), port: Number(value("port")), user: raw("user"), remotePath: raw("remotePath"),
+          hostFingerprint: value("hostFingerprint"), password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
+        break;
+      case "local":
+        connection = { repositoryId: id, storageId: value("storageId"), directory: raw("directory"), maximumBytes: Number(value("maximumGiB")) * 1024 ** 3 };
+        break;
+    }
     const destination = path + "/" + kind;
     setPending(register ? "register" : "test");
     setError("");
     if (!register) setTested(undefined);
     try {
-      const request = register ? { ...connection, name: value("repositoryName"), recoveryIdentity: value("recoveryIdentity") } : connection;
+      const request = register ? { ...connection, name: value("repositoryName"),
+        ...(kind !== "local" && { recoveryIdentity: value("recoveryIdentity") }) } : connection;
       const result = await api<ConnectionResult>(register ? destination : destination + "/test", "POST", request, csrf);
       if (register) {
         form.reset();
@@ -57,18 +68,21 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     <fieldset className="repository-setup-grid" disabled={!!pending}>
       <label className="repository-setup-wide">{t("Type af backupmål", "Repository type")}
         <select name="kind" value={kind} onChange={event => {
-          setKind(event.target.value === "sftp" ? "sftp" : "s3");
+          setKind(event.target.value as RepositoryKind);
           setId(crypto.randomUUID());
         }}>
           <option value="s3">S3 / MinIO</option>
           <option value="sftp">SFTP</option>
+          <option value="local">{t("Lokalt lager", "Local storage")}</option>
         </select>
       </label>
-      {kind === "s3" ? <S3SetupFields t={t} /> : <SFTPSetupFields t={t} />}
+      {kind === "s3" && <S3SetupFields t={t} />}
+      {kind === "sftp" && <SFTPSetupFields t={t} />}
+      {kind === "local" && <LocalSetupFields path={path} t={t} />}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
-        <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
-          <input name="recoveryIdentity" type="password" autoComplete="off" required maxLength={1024} /></label>
+        {kind !== "local" && <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
+          <input name="recoveryIdentity" type="password" autoComplete="off" required maxLength={1024} /></label>}
         <p className="repository-setup-wide" role="status">{t("Forbindelse, læsning og skrivning er bekræftet.", "Connection, reads and writes verified.")}
           {tested.objectLockEnabled === true && <> {t("Bucketen understøtter Object Lock.", "The bucket supports Object Lock.")}</>}
           {tested.availableBytes !== undefined && <> {t("Ledig plads", "Available space")} {new Intl.NumberFormat(undefined, {
@@ -89,6 +103,37 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
       <button type="button" className="secondary" disabled={!!pending} onClick={close}>{t("Annullér", "Cancel")}</button>
     </div>
   </form>;
+}
+
+function LocalSetupFields({ path, t }: { path: string; t: Translate }) {
+  const [choices, setChoices] = useState<LocalBackupStorage[]>();
+  const [failure, setFailure] = useState<unknown>();
+  useEffect(() => {
+    let current = true;
+    setChoices(undefined);
+    setFailure(undefined);
+    api<LocalBackupStorage[]>(path + "/local/storage").then(result => {
+      if (current) setChoices(result);
+    }).catch(error => {
+      if (current) setFailure(error);
+    });
+    return () => { current = false; };
+  }, [path]);
+  return <>
+    <label>{t("Lager på værten", "Storage on the host")}
+      <select name="storageId" required defaultValue="">
+        <option value="">{choices === undefined && !failure ? t("Finder lokalt lager…", "Finding local storage…") : t("Vælg lager", "Choose storage")}</option>
+        {choices?.map(choice => <option value={choice.id} key={choice.id}>{choice.name}</option>)}
+      </select>
+    </label>
+    {failure != null && <p className="error repository-setup-wide" role="alert">{errorText(failure, t)}</p>}
+    {choices?.length === 0 && <p className="repository-setup-wide" role="status">{t("Værten har intet lokalt lager til backup.", "The host has no local backup storage.")}</p>}
+    <label>{t("Mappe på lageret", "Directory on storage")}<input name="directory" required maxLength={1024} placeholder="backup/virtuel" /></label>
+    <label>{t("Maksimal backupkapacitet (GiB)", "Maximum backup capacity (GiB)")}
+      <input name="maximumGiB" type="number" min={0} max={262144} step={1} placeholder="0" />
+      <small>{t("Brug 0 for at anvende lagerets ledige plads.", "Use 0 to use the available storage space.")}</small>
+    </label>
+  </>;
 }
 
 function S3SetupFields({ t }: { t: Translate }) {

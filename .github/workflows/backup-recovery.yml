@@ -39,6 +39,9 @@ jobs:
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-recovery.test" ./compute-engine
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-catalog.test" ./backup-engine
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
+          sudo env TMPDIR="$RUNNER_TEMP" "$RUNNER_TEMP/backup-catalog.test" -test.v \
+            -test.run '^TestNativeLocalRepositoryCapacity$' -test.timeout 1m | tee "$RUNNER_TEMP/local-backup-capacity.log"
+          grep -Fq -- '--- PASS: TestNativeLocalRepositoryCapacity' "$RUNNER_TEMP/local-backup-capacity.log"
           docker run --rm --privileged \
             --mount "type=bind,src=$RUNNER_TEMP/backup-recovery.test,dst=/backup-recovery.test,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/backup-catalog.test,dst=/backup-catalog.test,readonly" \

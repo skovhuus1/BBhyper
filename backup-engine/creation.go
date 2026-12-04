@@ -57,7 +57,7 @@ func (receipt CreationReceipt) validMode() bool {
 func CreationFailure(code string) bool {
 	switch code {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_create_failed",
-		"backup_vm_active", "vm_revision_changed", "backup_create_conflict", "vm_disk_capacity", "backup_vm_no_disk":
+		"backup_vm_active", "vm_revision_changed", "backup_create_conflict", "vm_disk_capacity", "backup_repository_capacity", "backup_vm_no_disk":
 		return true
 	}
 	return false

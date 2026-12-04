@@ -105,6 +105,33 @@ func (s *Service) RegisterSFTPRepository(ctx context.Context, organization, host
 	return client.RegisterSFTPRepository(ctx, expected, input)
 }
 
+func (s *Service) ListLocalBackupStorage(ctx context.Context, organization, host string) ([]backup.LocalBackupStorage, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	return client.ListLocalBackupStorage(ctx, expected)
+}
+
+func (s *Service) TestLocalRepository(ctx context.Context, organization, host string, input backup.LocalRepositoryRequest) (backup.LocalRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.LocalRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.TestLocalRepository(ctx, expected, input)
+}
+
+func (s *Service) RegisterLocalRepository(ctx context.Context, organization, host string, input backup.LocalRepositoryRegistration) (backup.LocalRepositoryCheck, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.LocalRepositoryCheck{}, err
+	}
+	defer client.Close()
+	return client.RegisterLocalRepository(ctx, expected, input)
+}
+
 func (s *Service) VerifyBackup(ctx context.Context, organization, host, job string, input backup.VerificationRequest) (backup.VerificationStatus, error) {
 	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
 	if err != nil {

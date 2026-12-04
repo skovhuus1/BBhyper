@@ -327,6 +327,13 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_catalog_missing": return t("Backupmålet eller gendannelsespunktet er ikke længere tilgængeligt.", "The repository or recovery point is no longer available.");
     case "backup_catalog_integrity": return t("Gendannelsespunktets integritet kunne ikke bekræftes.", "The recovery point integrity could not be confirmed.");
     case "backup_repository_unavailable": return t("Det registrerede backupmål er utilgængeligt.", "The registered backup repository is unavailable.");
+    case "backup_repository_capacity": return t("Backupmålet har nået den konfigurerede kapacitetsgrænse.", "The backup repository has reached its configured capacity limit.");
+    case "invalid_backup_local_storage": return t("Vælg en gyldig backupvært.", "Choose a valid backup host.");
+    case "invalid_backup_local_connection": return t("Angiv lager, relativ mappesti og gyldig kapacitetsgrænse.", "Provide storage, a relative directory and a valid capacity limit.");
+    case "invalid_backup_local_registration": return t("Angiv lager, mappe og navn på backupmålet.", "Provide storage, a directory and repository name.");
+    case "backup_local_storage_unavailable": return t("Den valgte vært kunne ikke finde lageret til lokal backup.", "The selected host could not provide local backup storage.");
+    case "backup_local_connection_failed": return t("Værten kunne ikke bekræfte den lokale backupmappe.", "The host could not verify the local backup directory.");
+    case "backup_local_registration_failed": return t("Værten kunne ikke registrere den lokale backupmappe.", "The host could not register the local backup directory.");
     case "backup_catalog_unavailable": return t("Backupkataloget kunne ikke læses på værten.", "The backup catalog could not be read from its host.");
     case "invalid_backup_s3_connection": return t("Angiv HTTPS-endpoint, bucket, region og adgangsnøgler.", "Provide an HTTPS endpoint, bucket, region and access credentials.");
     case "invalid_backup_s3_registration": return t("Angiv et navn og en privat age-gendannelsesnøgle.", "Provide a name and a private age recovery identity.");

@@ -235,6 +235,7 @@ for ((waited=0; waited<510; waited+=2)); do
         if [[ -n $s3_minio ]]; then
             grep -F 'BBHYPER_INSTALLED_S3_SETUP_OK' "$work/installed.log"
         fi
+        grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"
         grep -F 'BBHYPER_PORT_GROUP_LIFECYCLE_API_OK' "$work/installed.log"

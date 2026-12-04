@@ -38,7 +38,7 @@ func copyManagedPoint(ctx context.Context, config string, input CopyRequest) (Co
 		return CopyReceipt{}, err
 	}
 	defer destination.Close()
-	stage, err := destination.Begin(input.PointID)
+	stage, err := destination.BeginWithContext(ctx, input.PointID)
 	if errors.Is(err, os.ErrExist) {
 		return reusePointCopy(ctx, destination, input)
 	}
@@ -120,6 +120,9 @@ func copyPointFile(ctx context.Context, stage *Stage, point *Point, entry File) 
 	before, err := privateStat(source, unix.S_IFREG)
 	if err != nil || before.Size != entry.Bytes {
 		return ErrIntegrity
+	}
+	if err := stage.reserveCapacity(uint64(entry.Bytes)); err != nil {
+		return err
 	}
 	destination, err := stage.root.OpenFile(entry.Name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {

@@ -153,7 +153,7 @@ func DownloadManagedOffsitePoint(ctx context.Context, input VerificationRequest,
 		return err
 	}
 	defer registry.Close()
-	stage, err := destination.Begin(input.PointID)
+	stage, err := destination.BeginWithContext(ctx, input.PointID)
 	if errors.Is(err, os.ErrExist) {
 		ready, err := destination.OpenPoint(input.PointID)
 		if err != nil {

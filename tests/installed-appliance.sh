@@ -312,6 +312,31 @@ test "$(request --no-fail -o /dev/null -w '%{http_code}' "$quorum_url")" = 401
 echo BBHYPER_QUORUM_STATUS_API_OK
 csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
 test -n "$csrf"
+local_backup_base="$origin/api/v1/hosts/$host/backup-repositories"
+local_backup_id=$(< /proc/sys/kernel/random/uuid)
+local_backup_directory="ci-repository-$local_backup_id"
+local_backup_storage=$(request -b "$cookiejar" "$local_backup_base/local/storage" | python3 -c \
+    'import json,sys; print(next(choice["id"] for choice in json.load(sys.stdin) if choice["name"] == "BBHyper"))')
+printf '{"repositoryId":"%s","storageId":"%s","directory":"%s","maximumBytes":1073741824}' \
+    "$local_backup_id" "$local_backup_storage" "$local_backup_directory" > "$temp/local-backup-test"
+local_backup_post() {
+    local file=$1 route=$2
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "@$file" "$local_backup_base/$route"
+}
+local_backup_post "$temp/local-backup-test" 'local/test' > "$temp/local-backup-tested"
+grep -q '"ready":true' "$temp/local-backup-tested"
+grep -q '"probeCleaned":true' "$temp/local-backup-tested"
+test ! -e "/var/lib/bbhyper/backups/$local_backup_directory"
+python3 -c 'import json,sys; data=json.load(sys.stdin); data["name"]="CI local backup"; print(json.dumps(data))' \
+    < "$temp/local-backup-test" > "$temp/local-backup-register"
+local_backup_post "$temp/local-backup-register" local > "$temp/local-backup-registered"
+local_backup_post "$temp/local-backup-register" local > "$temp/local-backup-retried"
+cmp "$temp/local-backup-registered" "$temp/local-backup-retried"
+test "$(stat -c '%u:%g %a' "/var/lib/bbhyper/backups/$local_backup_directory/bbhyper-capacity.json")" = '0:0 600'
+request -b "$cookiejar" "$local_backup_base" | python3 -c \
+    'import json,sys; repo=next(row for row in json.load(sys.stdin)["repositories"] if row["id"]==sys.argv[1]); assert repo["available"] and repo["capacityBytes"] == repo["freeBytes"] == 1073741824, repo' "$local_backup_id"
+echo BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK
 if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup ]]; then
     /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host"
 fi

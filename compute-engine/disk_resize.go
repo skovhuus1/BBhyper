@@ -20,6 +20,12 @@ var (
 
 func ValidDiskGiB(size uint64) bool { return size > 0 && size <= math.MaxInt64>>30 }
 
+type qcow2DiskBitmap struct {
+	Name        string   `json:"name"`
+	Flags       []string `json:"flags"`
+	Granularity uint64   `json:"granularity"`
+}
+
 type diskImage struct {
 	Format          string            `json:"format"`
 	VirtualSize     uint64            `json:"virtual-size"`

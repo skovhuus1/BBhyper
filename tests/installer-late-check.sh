@@ -32,6 +32,12 @@ if [ -f /bbh-ci-graphical.iso ]; then
     cp /bbh-ci-graphical.iso /target/usr/lib/bbhyper/bbh-ci-graphical.iso
     chmod 0644 /target/usr/lib/bbhyper/bbh-ci-graphical.iso
 fi
+if [ -f /bbh-ci-filesystem-guest.iso ]; then
+    install -m 0644 /bbh-ci-filesystem-guest.iso /target/usr/lib/bbhyper/bbh-ci-filesystem-guest.iso
+fi
+if [ -f /bbh-ci-filesystem-compute ]; then
+    install -m 0755 /bbh-ci-filesystem-compute /target/usr/lib/bbhyper/bbhyper-compute
+fi
 install -d /target/etc/systemd/system/bbh-state.service.d
 cat > /target/etc/systemd/system/bbh-state.service.d/90-ci-console.conf <<'UNIT'
 [Service]

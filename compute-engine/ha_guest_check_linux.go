@@ -51,7 +51,7 @@ func probeHAGuest(ctx context.Context, claim cluster.Claim, target cluster.HAGue
 	if definition.Ownership != claim || !definition.GuestAgentEnabled {
 		return cluster.HAGuestInterrupted, nil
 	}
-	invocation, err := haGuestVMInvocation(ctx, definition.ID)
+	invocation, err := vmServiceInvocation(ctx, definition.ID)
 	if err != nil {
 		return "", err
 	}
@@ -62,7 +62,7 @@ func probeHAGuest(ctx context.Context, claim cluster.Claim, target cluster.HAGue
 	if err != nil || report.State != GuestAgentResponsive {
 		return "", err
 	}
-	invocation, err = haGuestVMInvocation(ctx, definition.ID)
+	invocation, err = vmServiceInvocation(ctx, definition.ID)
 	if err != nil {
 		return "", err
 	}
@@ -72,7 +72,7 @@ func probeHAGuest(ctx context.Context, claim cluster.Claim, target cluster.HAGue
 	return cluster.HAGuestResponsive, nil
 }
 
-func haGuestVMInvocation(ctx context.Context, vm string) (string, error) {
+func vmServiceInvocation(ctx context.Context, vm string) (string, error) {
 	probe, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()
 	output, err := exec.CommandContext(probe, "/usr/bin/systemctl", "show", "--property=InvocationID",

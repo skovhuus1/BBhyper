@@ -26,7 +26,10 @@ func openColdSystemDisk(ctx context.Context, vm Definition, layout ManagedVMStat
 		if err != nil {
 			return openDiskImport{}, err
 		}
-		return diskConverterInput(file, info), nil
+		source := diskConverterInput(file, info)
+		// Copy the active disk view and leave historic snapshots on the source.
+		source.managedSnapshots = true
+		return source, nil
 	}
 	if layout.Disk {
 		return openDiskImport{}, ErrVMStateLayout

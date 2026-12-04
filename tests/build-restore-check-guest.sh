@@ -20,8 +20,30 @@ while read -r library; do
     install -Dm0755 "$library" "$root$library"
 done < <(ldd "$agent" | awk '$1 ~ /^\// {print $1} $3 ~ /^\// {print $3}')
 
+modules=(virtio_pci virtio_console virtio_net)
+if [[ ${BBHYPER_TEST_GUEST_FILESYSTEM:-0} == 1 ]]; then
+    modules+=(virtio_blk ext4)
+    cat > "$root/etc/mount-test-filesystem" <<'EOF'
+/bin/busybox mkdir -p /bbh-data
+attempt=0
+while [ ! -b /dev/vda ] && [ "$attempt" -lt 50 ]; do
+    /bin/busybox sleep 0.1
+    attempt=$((attempt + 1))
+done
+/bin/busybox mount -t ext4 /dev/vda /bbh-data
+printf 'before snapshot\n' > /bbh-data/proof
+EOF
+    cat > "$root/bin/write-test-filesystem" <<'EOF'
+#!/bin/sh
+set -eu
+printf 'after snapshot\n' > /bbh-data/proof
+/bin/busybox sync
+EOF
+    chmod +x "$root/bin/write-test-filesystem"
+fi
+
 {
-    for module in virtio_pci virtio_console virtio_net; do
+    for module in "${modules[@]}"; do
         modprobe --set-version "$release" --show-depends "$module"
     done
 } | awk '$1 == "insmod" && !seen[$2]++ {print $2}' > "$work/modules"
@@ -29,6 +51,8 @@ touch "$root/etc/load-devices"
 while read -r source; do
     module=$(basename "$source")
     case "$module" in
+        # The default TCG CPU uses the generic CRC32C driver.
+        crc32c-intel.ko|crc32c-intel.ko.*) continue ;;
         *.zst) module=${module%.zst}; zstd -qdc "$source" > "$root/lib/modules/$module" ;;
         *.xz)  module=${module%.xz}; xz -dc "$source" > "$root/lib/modules/$module" ;;
         *.gz)  module=${module%.gz}; gzip -dc "$source" > "$root/lib/modules/$module" ;;
@@ -45,6 +69,9 @@ set -eu
 /bin/busybox mount -t devtmpfs dev /dev
 exec > /dev/ttyS0 2>&1
 . /etc/load-devices
+if [ -f /etc/mount-test-filesystem ]; then
+    . /etc/mount-test-filesystem
+fi
 if [ -d /sys/class/net/eth0 ]; then
     /bin/busybox ip link set eth0 up
     /bin/busybox ip addr add 192.0.2.15/24 dev eth0

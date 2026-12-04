@@ -345,7 +345,7 @@ Direkte adgang til understøttede virtuelle PCI-funktioner.
 IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
 - Implementering — In development
-- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Sikker freeze og thaw afventer.
+- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Værtens lokale QCOW2-snapshot kan fryse og optø en gæst. Systemd-genoptagelse er afprøvet i et disponibelt QEMU-miljø. Planlagte backupjobs med frysning afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, QEMU Guest Agent
 - Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
 - Rolle — Infrastructure Operator
@@ -353,6 +353,10 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 - Verifikationsbevis — TestNativeGuestAgentChannel afprøvede en virkelig Linux-gæst i QEMU på buildbærbaren med et isoleret netkort og uden netkort. BBHyper aflæste den statiske gæsteadresse, viste svarstatus uden netkort og fjernede den aktuelle observation, da VM’en blev sat på pause.
 - Verifikationsbevis — TestVMGuestAgentRequiresHostAndVMIdentity bekræftede, at den valgte værts identitet, VM-id og klientcertifikat kræves, før en observation kan læses.
 - Verifikationsbevis — TestNativeGuestAgentChannel bekræftede via QEMU, at begge gæster stoppede efter nedlukningsanmodningen. TestGuestAgentShutdownSkipsDisabledCommand bekræftede, at en deaktiveret kommando ikke sendes.
+- Verifikationsbevis — TestNativeGuestFilesystemSnapshot frøs et monteret ext4-filsystem i en QEMU-gæst på buildbærbaren og tog et aktivt QCOW2-snapshot. Prøven optøede efter annullering og genoptog optøningen fra journalen efter et tvunget processtop. Snapshottet viste den tidligere tekst, og den aktive disk viste den efterfølgende skrivning.
+- Verifikationsbevis — En fremmed opgave kunne ikke optø et filsystem. TestGuestFilesystemRecoveryRejectsReplacementSocket bekræftede, at genoptagelse ikke overføres til en erstattet gæsteagentsocket.
+- Verifikationsbevis — På buildbærbaren stoppede systemd snapshotprøvens proces med SIGKILL. Den automatiske stopkommando optøede den samme QEMU-gæst, og efterfølgende skrivning på gæstens ext4-disk lykkedes.
+- Verifikationsbevis — En disponibel, installeret BBHyper-vært med den nye compute-binær oprettede snapshotet gennem den faste systemd-tjeneste. Gæsten skrev igen, efter at værtskommandoen bekræftede snapshotet.
 
 **Acceptkriterier**
 
@@ -1081,12 +1085,17 @@ Reverse replication og kontrolleret tilbageflytning.
 
 Automatiske snapshots med retention.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Et manuelt filsystemkonsistent snapshot af en aktiv QCOW2-systemdisk kan tages fra værten. En bekræftet generation kan gendannes til en selvstændig disk. Planlægning, retention og gendannelse gennem panelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/62)
+- Verifikationsbevis — TestNativeGuestFilesystemSnapshot oprettede et internt QCOW2-snapshot, verificerede genkørsel med samme opgave-id og læste forskellige filversioner fra snapshot og aktiv disk.
+- Verifikationsbevis — Prøven kontrollerede, at kold backup og VMDK-eksport fortsat kopierer den aktive diskvisning, mens det interne snapshot bevares.
+- Verifikationsbevis — På buildbærbaren tog en installeret BBHyper-vært med den ændrede compute-binær snapshotet fra den dokumenterede værtskommando. Samme UUID blev genbrugt, og offline-aflæsning bekræftede forskellen mellem snapshot og aktiv disk.
+- Verifikationsbevis — Native gendannelse på buildbærbaren læste den bekræftede generation gennem en skrivebeskyttet Unix-socket. Gendannelsen bevarede ejerskabet og snapshottet på en kildedisk med et UID uden for sandkassen. Den nye disk indeholdt generationens ext4-data. En eksisterende destination og et ukendt opgave-id blev afvist.
+- Verifikationsbevis — En disponibel, installeret dev.113-vært med den nye compute-binær gendannede den valgte generation fra systemd-VM’ens egen disk. Prøven læste det tidligere ext4-indhold på den gendannede disk og importerede disken som en selvstændig VM med nyt UUID og en kapacitet på 1 GiB.
 
 **Acceptkriterier**
 

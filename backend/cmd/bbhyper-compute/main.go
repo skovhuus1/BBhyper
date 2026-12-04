@@ -39,7 +39,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-restore|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch args[0] {
 	case "run-quorum-member":
@@ -112,6 +112,33 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a backup verification job id")
 		}
 		return compute.RunBackupVerification(ctx, args[1])
+	case "guest-filesystem-snapshot":
+		if len(args) != 3 {
+			return errors.New("provide a VM identifier and a snapshot operation identifier")
+		}
+		name, err := compute.StartGuestFilesystemSnapshot(ctx, args[1], args[2])
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(os.Stdout, name)
+		return err
+	case "guest-filesystem-restore":
+		if len(args) != 4 {
+			return errors.New("provide a VM identifier, snapshot operation identifier, and new QCOW2 destination")
+		}
+		restored, err := compute.RestoreGuestFilesystemDisk(ctx, args[1], args[2], args[3])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(restored)
+	case "guest-filesystem-snapshot-run", "guest-filesystem-snapshot-recover":
+		if len(args) != 2 {
+			return errors.New("provide the validated guest filesystem snapshot job")
+		}
+		if args[0] == "guest-filesystem-snapshot-run" {
+			return compute.RunGuestFilesystemSnapshot(ctx, args[1])
+		}
+		return compute.RecoverGuestFilesystemSnapshot(ctx, args[1])
 	case "prepare-vm-transfer-runtime":
 		if len(args) != 1 {
 			return errors.New("VM transfer runtime preparation takes no arguments")
@@ -192,6 +219,7 @@ func run(ctx context.Context, args []string) error {
 		flags.Uint64Var(&definition.DiskGiB, "disk", 20, "Virtual disk capacity in GiB")
 		flags.StringVar(&definition.ISO, "iso", "", "ISO filename in "+compute.MediaDir)
 		flags.StringVar(&definition.ISOSHA256, "iso-sha256", "", "Verified SHA256 of the installation ISO")
+		flags.BoolVar(&definition.GuestAgentEnabled, "guest-agent", false, "Attach the private QEMU Guest Agent channel")
 		vlan := flags.Uint("network-vlan", 0, "Local port group VLAN (0 for disconnected)")
 		ubuntuProfile := flags.String("ubuntu-profile", "", "Private JSON profile for Ubuntu Server 24.04 Autoinstall")
 		if err := flags.Parse(args[1:]); err != nil {

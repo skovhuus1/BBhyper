@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+if (( EUID != 0 )); then
+    echo 'Run the isolated S3 test as root to create private fixtures and clean up container-owned files.' >&2
+    exit 2
+fi
+
 test_bin=$(realpath -- "$1")
 compute=$(realpath -- "$2")
 minio=$(realpath -- "$3")

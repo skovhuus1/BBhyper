@@ -104,7 +104,7 @@ func TestNativeManagedSFTPBackup(t *testing.T) {
 		DestinationRepositoryID: profile.ID}
 	copy, err := copyManagedPoint(ctx, sender, upload)
 	must(err)
-	if copy.Reused || copy.Files != len(entries) {
+	if copy.Reused || copy.Files != len(entries) || !copy.ProtectedUntil.IsZero() {
 		t.Fatalf("unexpected SFTP receipt: %+v", copy)
 	}
 	encryptedPath := filepath.Join(path, offsiteObjectName(pointID))

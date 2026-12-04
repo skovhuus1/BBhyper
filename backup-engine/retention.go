@@ -59,6 +59,24 @@ type RetentionResult struct {
 	KeptPointIDs    []string `json:"keptPointIds"`
 }
 
+func (plan RetentionPlan) ValidApproval() bool {
+	if !plan.Policy.Valid() || plan.AsOf.IsZero() || !digestPattern.MatchString(plan.ID) {
+		return false
+	}
+	digest, err := plan.digest()
+	return err == nil && plan.ID == digest
+}
+
+func (plan RetentionPlan) digest() (string, error) {
+	plan.ID = ""
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 func selectRetention(repository string, policy RetentionPolicy, now time.Time, points []RetentionPoint) (RetentionPlan, error) {
 	if !policy.Valid() || now.IsZero() {
 		return RetentionPlan{}, ErrRetentionPolicy
@@ -104,13 +122,9 @@ func selectRetention(repository string, policy RetentionPolicy, now time.Time, p
 		}
 	}
 	plan := RetentionPlan{Repository: repository, AsOf: now, Policy: policy, Points: points}
-	data, err := json.Marshal(plan)
-	if err != nil {
-		return RetentionPlan{}, err
-	}
-	digest := sha256.Sum256(data)
-	plan.ID = hex.EncodeToString(digest[:])
-	return plan, nil
+	var err error
+	plan.ID, err = plan.digest()
+	return plan, err
 }
 
 func retentionBuckets(when time.Time) [5]time.Time {

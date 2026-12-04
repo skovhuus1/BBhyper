@@ -17,13 +17,15 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results|retention> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
 	}
 	command := args[0]
 	switch command {
+	case "retention":
+		return runBackupRetention(ctx, args[1:])
 	case "offsite-keygen", "sftp-keygen", "sftp-register", "nfs-test", "nfs-register", "smb-test", "smb-register":
 		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 		filename := flags.String("file", "", "Absolute path to the recovery key or private repository configuration")

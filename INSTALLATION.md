@@ -1012,6 +1012,33 @@ Vælg et gendannelsespunkt og derefter **Planlæg test for valgt VM** for at opr
 
 Under **Planlagte gendannelsestests** kan du redigere eller pausere værtsplaner og se næste kørsel og seneste jobstatus. Pause gælder kommende kørsler. Et job, der allerede er sat i kø, fortsætter i jobkøen. Efter nedetid behandler planlæggeren én forfalden kørsel og fortsætter derefter med det valgte interval.
 
+### Bevar og ryd op i lokale gendannelsespunkter
+
+På værten kan `backup retention preview` vise, hvilke gendannelsespunkter en politik bevarer. Angiv `--vm-id` for én VM. Ellers vurderes politikken for hver VM på backupmålet. Du kan kombinere `--keep-last`, `--keep-hourly`, `--keep-daily`, `--keep-weekly`, `--keep-monthly` og `--keep-yearly`. Hver UTC-periode med et gendannelsespunkt bidrager med det nyeste punkt i perioden. Punkter under manuel tilbageholdelse eller med beskyttelse bevares ud over kvoterne.
+
+```bash
+sudo "$compute" backup retention preview --repository "$repository" \
+  --keep-last 3 --keep-daily 14 --keep-weekly 8 > retention-preview.json
+```
+
+Gennemgå `points` i JSON-filen. Felterne `keep` og `manifestSha256` viser beslutningen og det konkrete manifest for hvert punkt. Brug den samme fil til at gennemføre oprydningen. Hvis kataloget eller beskyttelsen ændrede sig inden første kørsel, skal du lave en ny forhåndsvisning. Ved en afbrudt kørsel kan du genbruge den godkendte fil, og en ny beskyttelse på et punkt, der stadig ligger i kataloget, bliver respekteret.
+
+```bash
+sudo "$compute" backup retention apply --repository "$repository" \
+  --plan-file retention-preview.json
+sudo "$compute" backup retention collect --repository "$repository"
+```
+
+`apply` viser, hvilke punkter der blev fjernet eller bevaret, og `collect` viser, hvor mange blokke og bytes der blev frigivet efter kontrol af alle aktive blokreferencer. En igangværende gendannelse kan gøre backupmålet midlertidigt optaget for `apply`.
+
+Angiv begge beskyttelsesfelter, når du ændrer dem. Brug `off` til den beskyttelse, der skal være slået fra.
+
+```bash
+sudo "$compute" backup retention protect --repository "$repository" \
+  --id "$point_id" --expect-manifest "$manifest_sha256" \
+  --manual-hold on --protected off
+```
+
 ### Planlæg lokal VM-backup
 
 Vælg en vært, et backupmål og en kilde-VM under **Planlagte VM-backups**. Vælg en standardplan for hver time, dag, uge eller måned, eller indtast de fem cron-felter. Udtrykket evalueres i UTC. Tabellen viser næste kørsel, tidspunkt for seneste backup og seneste trin eller fejl.

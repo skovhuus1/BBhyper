@@ -189,6 +189,7 @@ export interface Host {
     vmBootOrder?: boolean;
     vmProtection?: boolean;
     vmNetworkRate?: boolean;
+    vmCpuTopology?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -221,6 +222,7 @@ export interface Resource {
   status: string;
   stale: boolean;
   cpuCapacity?: number;
+  cpuTopology?: VMCPUTopology;
   memoryBytes?: number;
   totalMemory?: number;
   memoryPressure?: number;
@@ -270,6 +272,7 @@ export interface VMGuestAgentReport {
 export type VMBootDevice = "disk" | "cdrom" | "network";
 export type VMBootOrder = "" | `${VMBootDevice},${VMBootDevice},${VMBootDevice}`;
 export type VMProtection = { delete: boolean; shutdown: boolean };
+export type VMCPUTopology = { sockets: number; cores: number; threads: number };
 
 export interface Inventory {
   hosts: Host[];
@@ -450,6 +453,7 @@ export interface VMEditJob extends JobBase {
   request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
     guestAgentEnabled?: boolean;
     bootOrder?: VMBootOrder;
+    cpuTopology?: VMCPUTopology;
     protection?: VMProtection;
     networkEgressKBps?: number;
     networkRateOnly?: boolean;

@@ -1096,6 +1096,11 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
             <dd>{detail.request.networkEgressKBps ? `${detail.request.networkEgressKBps} kB/s` : t("Ubegrænset", "Unlimited")}</dd>
           </> : <>
             <dt>vCPU</dt><dd>{detail.request.vcpus}</dd>
+            {detail.request.cpuTopology && <>
+              <dt>{t("Sokler × kerner × tråde", "Sockets × cores × threads")}</dt>
+              <dd>{detail.request.cpuTopology.sockets ?
+                `${detail.request.cpuTopology.sockets} × ${detail.request.cpuTopology.cores} × ${detail.request.cpuTopology.threads}` : t("Automatisk", "Automatic")}</dd>
+            </>}
             <dt>RAM</dt><dd>{detail.request.memoryMiB} MiB</dd>
             <dt>{t("Portgruppe", "Port group")}</dt><dd>{detail.request.networkVlan || t("Frakoblet", "Disconnected")}</dd>
             {detail.request.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>

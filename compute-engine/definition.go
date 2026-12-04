@@ -34,6 +34,7 @@ type Definition struct {
 	ID                   string                  `json:"id"`
 	Name                 string                  `json:"name"`
 	VCPUs                uint                    `json:"vcpus"`
+	CPUTopology          CPUTopology             `json:"cpuTopology,omitzero"`
 	MemoryMiB            uint64                  `json:"memoryMiB"`
 	DiskGiB              uint64                  `json:"diskGiB"`
 	ISO                  string                  `json:"iso,omitempty"`
@@ -124,6 +125,9 @@ func (d Definition) Validate() error {
 	if d.VCPUs == 0 || d.MemoryMiB == 0 || d.MemoryMiB > math.MaxInt64>>20 ||
 		!ValidDiskGiB(d.DiskGiB) {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
+	}
+	if !d.CPUTopology.Valid(d.VCPUs) {
+		return errors.New("the VM CPU topology must match its configured VCPUs")
 	}
 	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
 		return errors.New("invalid VM firmware configuration")

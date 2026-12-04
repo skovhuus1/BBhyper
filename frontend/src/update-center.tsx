@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type HostBootUpdate, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { bootActionName, stateText } from "./vms";
@@ -24,16 +24,18 @@ const bootLabels: Record<BootNodeUpdate["state"], [string, string]> = {
   not_scheduled: ["Ingen aktiv reservation", "No active reservation"],
 };
 
-function UpdateTable({ labelledBy, headers, rows }: {
+function UpdateTable({ labelledBy, headers, rows, focusRow }: {
   labelledBy: string;
   headers: string[];
   rows: { id: string; cells: ReactNode[] }[];
+  focusRow?: { id: string; ref: RefObject<HTMLTableRowElement | null> };
 }) {
   return <div className="table-wrap update-table">
     <table role="table" aria-labelledby={labelledBy}>
       <thead role="rowgroup"><tr role="row">{headers.map(header =>
         <th key={header} scope="col" role="columnheader">{header}</th>)}</tr></thead>
-      <tbody role="rowgroup">{rows.map(({ id, cells }) => <tr key={id} role="row">
+      <tbody role="rowgroup">{rows.map(({ id, cells }) => <tr key={id} role="row"
+        ref={focusRow?.id === id ? focusRow.ref : undefined} tabIndex={focusRow?.id === id ? -1 : undefined}>
         {headers.map((header, index) => {
           const value = cells[index];
           return <td key={header} role="cell" data-empty={value == null || value === false ? "true" : undefined}>
@@ -69,12 +71,13 @@ function BootObservation({ job, observation, locale, t }: {
   </>;
 }
 
-export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
+export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus }: {
   csrf?: string;
   hosts: Host[];
   language: Language;
   t: Translate;
   openJob?: (id: string) => void;
+  focus?: { hostId: string };
 }) {
   const [snapshot, setSnapshot] = useState<UpdateState | null>(null);
   const [channel, setChannel] = useState<UpdateChannel>("stable");
@@ -91,6 +94,14 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
   const planRequests = useRef(new Map<string, string>());
   const [approval, setApproval] = useState<{ jobId: string; revision: string; config: boolean } | null>(null);
   const [restartApproval, setRestartApproval] = useState<{ hostId: string; revision: string } | null>(null);
+  const focusedRow = useRef<HTMLTableRowElement>(null);
+  const hasFocusedHost = !!focus && !!snapshot?.bootHosts?.some(host => host.hostId === focus.hostId && host.boot.update);
+
+  useEffect(() => {
+    if (!hasFocusedHost) return;
+    focusedRow.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    focusedRow.current?.focus({ preventScroll: true });
+  }, [focus, hasFocusedHost]);
 
   useEffect(() => {
     let active = true;
@@ -378,6 +389,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob }: {
       {!!snapshot?.bootHosts?.some(host => host.boot.update) && <section className="surface">
         <header className="section-heading"><h2 id="update-boot-hosts-heading">{t("Værternes opstartopdateringer", "Host boot updates")}</h2></header>
         <UpdateTable labelledBy="update-boot-hosts-heading"
+          focusRow={focus ? { id: focus.hostId, ref: focusedRow } : undefined}
           headers={[t("Vært", "Host"), t("Version", "Version"), "Status", t("Observeret", "Observed"), t("Handlinger", "Actions")]}
           rows={snapshot.bootHosts.flatMap(host => {
             const update = host.boot.update;

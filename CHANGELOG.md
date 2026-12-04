@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- En værtsgenstart, der er blokeret af en planlagt opdatering, viser en genvej til den berørte vært under Opdateringer. Genstart og installation skal stadig bekræftes dér.
+
 ## 0.1.0-dev.120
 
 - BBHyper-værter kan aktiveres som backupnoder i webpanelet. Separate eksporter med hvert sit token modtager krypterede, verificerede kopier fra BBHyper-værter på samme netværk eller et andet site. Kopierne kan hentes tilbage til et lokalt gendannelsesmål.

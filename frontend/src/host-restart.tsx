@@ -4,13 +4,14 @@ import { errorText, type Translate } from "./i18n";
 
 type Approval = HostRestartJob["request"];
 
-export function HostRestartAction({ host, csrf, t, openJob }: {
-  host: Host; csrf?: string; t: Translate; openJob?: (id: string) => void;
+export function HostRestartAction({ host, csrf, t, openJob, openUpdate }: {
+  host: Host; csrf?: string; t: Translate; openJob?: (id: string) => void; openUpdate?: (hostId: string) => void;
 }) {
   const [approval, setApproval] = useState<Approval>();
   const [busy, setBusy] = useState(false);
   const [queued, setQueued] = useState<string>();
   const [failure, setFailure] = useState<unknown>(null);
+  const updatePending = failure instanceof RequestError && failure.code === "host_restart_update_pending";
   const bootId = host.capabilities.hostRestartBootId;
   const available = Boolean(csrf && bootId && host.status === "reachable");
   if (!bootId) return null;
@@ -52,7 +53,12 @@ export function HostRestartAction({ host, csrf, t, openJob }: {
       setFailure(null);
       setApproval({ operationId: crypto.randomUUID(), bootId });
     }}>{t("Genstart vært", "Restart host")}</button>}
-    {failure != null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {failure != null && <div>
+      <p className="error" role="alert">{errorText(failure, t)}</p>
+      {updatePending && openUpdate && <button type="button" className="secondary" onClick={() => openUpdate(host.id)}>
+        {t("Åbn opdateringen", "Open the update")}
+      </button>}
+    </div>}
     {queued && <div role="status">{t("Genstart sendt til opgaver.", "Restart queued.")}
       {openJob && <button type="button" className="secondary" onClick={() => openJob(queued)}>{t("Se opgave", "View task")}</button>}
     </div>}

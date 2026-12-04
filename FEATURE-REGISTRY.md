@@ -1148,8 +1148,8 @@ CBT, deduplikering og komprimering.
 
 Kontrol af backupdata og checksums.
 
-- Implementering — In development
-- Test — Værtskonsol og webpanel kan kontrollere manifest, deklarerede filer og diskblokke i lokale og eksterne VM-backupper. SFTP-læsning, afvisning af manipulerede data og managementforløbet er verificeret på buildbærbaren. End-to-end-prøver af monterede fjernmål samt selvstændig planlægning af gentagne integritetskontroller afventer.
+- Implementering — Implemented
+- Test — Værtskonsol og webpanel kontrollerer manifest, deklarerede filer og diskblokke i lokale VM-backupper og krypterede kopier på SFTP, NFS og SMB. Værtstjenesten og fejl ved beskadigede arkiver er verificeret på en disponibel installeret Debian 13-vært. Planlagte backupjob verificerer det primære punkt, før kopiering og gendannelsestest kan starte.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Gyldigt backupmanifest og tilgængelige data samt nøgler
 - Rolle — Backup Administrator
@@ -1157,6 +1157,7 @@ Kontrol af backupdata og checksums.
 - Verifikationsbevis — TestNativeVMBackup på en disponibel Debian 13-node afviste ændrede disk- og manifestbytes og verificerede en intakt backup. Prøven afviste gendannelse af den beskadigede disk uden at registrere en VM.
 - Verifikationsbevis — En disponibel Debian 13-node kørte den installerede systemd-tjeneste og gemte en kvittering. Den afviste forkert manifestdigest og ændrede diskbytes og genbrugte kvitteringen for samme opgave-id. Managementprøven med PGlite og mTLS afprøvede køstatus, afvisning efter organisation og rettighed samt både et afsluttet og et fejlet resultat.
 - Verifikationsbevis — Prøver på buildbærbaren læste en krypteret SFTP-backup uden at oprette et lokalt gendannelsespunkt. Prøverne afviste ændrede diskblokke og et ændret manifest i særskilt krypterede testarkiver. Managementprøven med PostgreSQL og mTLS afprøvede capability, rettigheder, CSRF, organisationsadskillelse, genafsendelse og en kvittering adskilt fra lokal verifikation. Chromium afprøvede visning og genafstemning mod et simuleret API.
+- Verifikationsbevis — En disponibel, installeret Debian 13-vært på buildbærbaren brugte den aktuelle agent til at klargøre off-site-verifikationstjenesten. CLI og systemd verificerede en krypteret SFTP-kopi fra en SFTP-server samt kopier på monterede NFS 4.2- og krypterede SMB 3.1.1-mål. Monteringsprøven afviste beskadigede arkiver og genbrugte kvitteringen ved samme opgave-id. Den almindelige planprøve bekræftede, at en verifikationsfejl afbrød kæden før kopiering.
 
 **Acceptkriterier**
 

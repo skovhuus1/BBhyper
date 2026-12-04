@@ -48,7 +48,7 @@ jobs:
       - name: Afprøv en virtuel LTO-enhed og et båndbibliotek gennem Linux
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends tgt open-iscsi mtx strace
+          sudo apt-get install -y --no-install-recommends tgt open-iscsi mtx strace sg3-utils
           if ! modinfo iscsi_tcp >/dev/null 2>&1 || ! modinfo st >/dev/null 2>&1; then
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
           fi

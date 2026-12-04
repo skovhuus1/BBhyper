@@ -84,6 +84,8 @@ if ! BBHYPER_TEST_TAPE_DRIVE="$drive" BBHYPER_TEST_TAPE_LIBRARY="$library" \
     strace -f -o "$work/tape.trace" -yy -e trace=read,write,ioctl \
     "$probe" -test.v -test.run '^TestBBHyperVirtualSCSITape$' -test.timeout 4m; then
     awk -v drive="$drive" 'index($0, drive) && / (read|write|ioctl)\(/' "$work/tape.trace" >&2
+    timeout -k 2s 5s sg_raw "$drive" 01 00 00 00 00 00 >&2 || true
+    timeout -k 2s 5s sg_raw -vv --request=65536 --outfile=/dev/null "$drive" 08 00 01 00 00 00 >&2 || true
     tail -40 "$work/tgtd.log" >&2
     exit 1
 fi

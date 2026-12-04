@@ -111,6 +111,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
 			TestS3Connection:       provider.TestS3Connection,
 			RegisterS3Repository:   provider.RegisterS3Repository,
+			TestSFTPConnection:     provider.TestSFTPConnection,
+			RegisterSFTPRepository: provider.RegisterSFTPRepository,
 			PreviewBackupRetention: provider.PreviewBackupRetention, RunBackupRetention: provider.RunBackupRetention,
 			FilesystemSnapshot: provider.FilesystemSnapshot,
 			SnapshotRestore:    provider.RestoreFilesystemSnapshot,

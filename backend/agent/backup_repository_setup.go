@@ -28,20 +28,20 @@ func backupS3TestHandler(agentID string, test func(context.Context, string, back
 	handler := boundedOperationHandler(agentID, make(chan struct{}, 2), "invalid_backup_s3_connection", test,
 		func(id string, input backup.S3ConnectionRequest) bool { return id == agentID && input.Valid() },
 		28*time.Second, backup.S3ConnectionRequestLimit)
-	return requireS3SetupController(handler)
+	return requireRepositorySetupController(handler, "backup_s3_connection_unavailable")
 }
 
 func backupS3RegistrationHandler(agentID string, register func(context.Context, string, backup.S3RegistrationRequest) (backup.S3RepositoryCheck, error)) http.HandlerFunc {
 	handler := boundedOperationHandler(agentID, make(chan struct{}, 2), "invalid_backup_s3_registration", register,
 		func(id string, input backup.S3RegistrationRequest) bool { return id == agentID && input.Valid() },
 		28*time.Second, backup.S3ConnectionRequestLimit)
-	return requireS3SetupController(handler)
+	return requireRepositorySetupController(handler, "backup_s3_connection_unavailable")
 }
 
-func requireS3SetupController(handler http.HandlerFunc) http.HandlerFunc {
+func requireRepositorySetupController(handler http.HandlerFunc, unavailable string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !verifiedControllerTLS(r) {
-			writeVM(w, http.StatusForbidden, VMError{"backup_s3_connection_unavailable"})
+			writeVM(w, http.StatusForbidden, VMError{unavailable})
 			return
 		}
 		handler(w, r)

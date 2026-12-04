@@ -9,6 +9,7 @@ import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
 import { powerActionName, powerActionsFor, VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
 import { VMGuestAgent } from "./vm-guest-agent";
+import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
 import { VMStorageMove } from "./vm-storage-move";
@@ -1036,6 +1037,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     return <VMWorkspacePanel title={t("Diske og medier", "Disks and media")}>
       <dl className="properties">
         <dt>{t("Systemdiskens kapacitet", "System disk capacity")}</dt><dd>{resource.totalDisk === undefined ? "—" : units(resource.totalDisk)}</dd>
+        {host?.capabilities.vmBackupTracking && <VMBackupTracking key={resource.externalId} vm={resource} host={host} t={t} />}
         {resource.diskAllocatedBytes !== undefined && <><dt>{t("Optaget på værten", "Allocated on host")}</dt><dd>{allocation(resource.diskAllocatedBytes)}</dd></>}
         {resource.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt><dd>{resource.storagePolicy.name}</dd></>}
         <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>

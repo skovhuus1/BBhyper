@@ -3,16 +3,21 @@ package backup
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
 	"strings"
 	"time"
 )
 
 const (
-	Version      = 1
-	DiskName     = "disk.qcow2"
-	EFIName      = "efi-vars.fd"
-	TPMDirectory = "tpm"
+	Version          = 1
+	ChunkedVersion   = 2
+	DiskName         = "disk.qcow2"
+	DiskIndexName    = "disk.index"
+	EFIName          = "efi-vars.fd"
+	TPMDirectory     = "tpm"
+	DiskChunkBytes   = 4 << 20
+	diskChunkRefSize = 32
 )
 
 var (
@@ -38,6 +43,19 @@ type Manifest struct {
 	Definition   json.RawMessage `json:"definition"`
 	VirtualBytes uint64          `json:"virtualBytes"`
 	Files        []File          `json:"files"`
+	ChunkedDisk  *ChunkedDisk    `json:"chunkedDisk,omitempty"`
+}
+
+const (
+	FullDiskBackup        = "full"
+	IncrementalDiskBackup = "incremental"
+)
+
+type ChunkedDisk struct {
+	Mode           string `json:"mode"`
+	BasePointID    string `json:"basePointId,omitempty"`
+	SourceIdentity string `json:"sourceIdentity,omitempty"`
+	StoredBytes    uint64 `json:"storedBytes"`
 }
 
 type RecoveryPoint struct {
@@ -52,7 +70,7 @@ func ValidStateName(name string) bool {
 }
 
 func validFileName(name string) bool {
-	if name == DiskName || name == EFIName {
+	if name == DiskName || name == DiskIndexName || name == EFIName {
 		return true
 	}
 	leaf, tpm := strings.CutPrefix(name, TPMDirectory+"/")
@@ -60,19 +78,71 @@ func validFileName(name string) bool {
 }
 
 func (m Manifest) Valid() bool {
-	if m.Version != Version || !ValidID(m.ID) || !ValidID(m.VMID) || m.CreatedAt.IsZero() ||
+	if (m.Version != Version && m.Version != ChunkedVersion) || !ValidID(m.ID) || !ValidID(m.VMID) || m.CreatedAt.IsZero() ||
 		m.VirtualBytes == 0 || m.VirtualBytes%512 != 0 || len(m.Definition) > 16<<10 || !json.Valid(m.Definition) ||
 		len(m.Files) == 0 || len(m.Files) > 34 {
 		return false
 	}
+	if disk := m.ChunkedDisk; disk != nil {
+		if m.Version != ChunkedVersion || disk.StoredBytes == 0 || disk.StoredBytes > math.MaxInt64 ||
+			(disk.SourceIdentity != "" && !digestPattern.MatchString(disk.SourceIdentity)) {
+			return false
+		}
+		switch disk.Mode {
+		case FullDiskBackup:
+			if disk.BasePointID != "" {
+				return false
+			}
+		case IncrementalDiskBackup:
+			if !ValidID(disk.BasePointID) || disk.BasePointID == m.ID {
+				return false
+			}
+		default:
+			return false
+		}
+	}
 	seen := make(map[string]bool, len(m.Files))
 	for _, file := range m.Files {
-		if !validFileName(file.Name) || seen[file.Name] || file.Bytes < 0 ||
-			!digestPattern.MatchString(file.SHA256) || (file.Name == DiskName && file.Bytes == 0) ||
-			(file.Name != DiskName && file.Bytes > 16<<20) {
+		if !validFileName(file.Name) || seen[file.Name] || file.Bytes < 0 || !digestPattern.MatchString(file.SHA256) {
 			return false
+		}
+		switch file.Name {
+		case DiskName:
+			if m.Version != Version || file.Bytes == 0 {
+				return false
+			}
+		case DiskIndexName:
+			if m.Version != ChunkedVersion || m.VirtualBytes > math.MaxInt64 || file.Bytes != diskIndexSize(m.VirtualBytes) {
+				return false
+			}
+		default:
+			if file.Bytes > 16<<20 {
+				return false
+			}
 		}
 		seen[file.Name] = true
 	}
-	return seen[DiskName]
+	return seen[m.diskFileName()]
+}
+
+func (m Manifest) StoredBytes() uint64 {
+	var bytes uint64
+	for _, file := range m.Files {
+		bytes += uint64(file.Bytes)
+	}
+	if m.ChunkedDisk != nil {
+		bytes += m.ChunkedDisk.StoredBytes
+	}
+	return bytes
+}
+
+func (m Manifest) diskFileName() string {
+	if m.Version == ChunkedVersion {
+		return DiskIndexName
+	}
+	return DiskName
+}
+
+func diskIndexSize(virtualBytes uint64) int64 {
+	return int64((virtualBytes+DiskChunkBytes-1)/DiskChunkBytes) * diskChunkRefSize
 }

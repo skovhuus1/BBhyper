@@ -156,6 +156,8 @@ Du kan eksportere en stoppet VM til OVA fra webpanelet eller værtskonsollen. We
 
 Værtskonsollen kan oprette og verificere lokale gendannelsespunkter for stoppede VM’er. En ny VM kan gendannes fra systemdisk, definition og gemt EFI- og vTPM-tilstand, også når management er utilgængeligt. Konsollen kan også gendanne systemdisken som en selvstændig QCOW2-fil eller hente en valgt fil fra et gæstefilsystem i backupen. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
+Backupjob for stoppede QCOW2-gæster kan genbruge uændrede diskblokke og falder automatisk tilbage til fuld backup, når QEMUs ændringskort ikke kan valideres. Panelet viser backuptypen i opgavehistorikken og ændringssporingen under VM’ens **Lager**. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
+
 En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontrollerer opstart og QEMU Guest Agent og kan køre en applikationskontrol. Rapporten gemmer resultaterne særskilt. [Gendannelsestest på værten](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
 **Backup og gendannelse** viser værtens registrerede backupmål, fri plads, gendannelsespunkter og gemte testrapporter. En backupadministrator kan sætte lokal backup, integritetskontrol, gendannelse som ny VM og en isoleret opstartstest i kø på samme vært. En testplan kan løbende vælge det seneste læsbare gendannelsespunkt for en VM på et bestemt backupmål. [Registrér og vis et backupmål](INSTALLATION.md#vis-lokale-backupmål-i-management)

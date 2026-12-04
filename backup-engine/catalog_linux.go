@@ -275,6 +275,9 @@ func (r *Repository) pointSummaries(ctx context.Context, vmID string) ([]PointSu
 				item.VMName = definition.Name
 			}
 			item.VMID, item.VirtualBytes = point.Manifest.VMID, point.Manifest.VirtualBytes
+			if point.Manifest.ChunkedDisk != nil {
+				item.Mode = point.Manifest.ChunkedDisk.Mode
+			}
 			item.CreatedAt, item.ManifestSHA256, item.Readable = &point.Manifest.CreatedAt, point.SHA256, true
 			point.Close()
 		}

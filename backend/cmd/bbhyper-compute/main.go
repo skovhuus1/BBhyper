@@ -107,6 +107,19 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a backup creation job id")
 		}
 		return compute.RunBackupCreation(ctx, args[1])
+	case "backup-tracking":
+		if len(args) != 2 {
+			return errors.New("provide a VM identifier")
+		}
+		definition, err := compute.Load(compute.DefinitionsDir, args[1])
+		if err != nil {
+			return err
+		}
+		report, err := compute.ReadBackupTracking(ctx, definition)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
 	case "backup-verify-job":
 		if len(args) != 2 {
 			return errors.New("provide a backup verification job id")

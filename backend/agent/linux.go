@@ -117,6 +117,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMStorageMove = zfs.Datasets && compute.ZFSSystemDiskReady() && compute.VMStorageMoveReady()
 		result.Capabilities.VMStorageLiveMove = result.Capabilities.VMStorageMove
 		result.Capabilities.VMBackup = compute.VMBackupReady()
+		result.Capabilities.VMBackupTracking = result.Capabilities.VMBackup && compute.VMBackupTrackingReady()
 		result.Capabilities.VMFilesystemSnapshots = compute.VMFilesystemSnapshotsReady()
 		result.Capabilities.VMSnapshotRestore = compute.VMFilesystemSnapshotRestoreReady()
 		result.Capabilities.VMRestore = compute.VMRestoreReady()

@@ -18,9 +18,10 @@ const externalISOFDSet = 1
 var externalISODevicePath = "/dev/fdset/" + strconv.Itoa(externalISOFDSet)
 
 type blockMedium struct {
-	Name     string `json:"node-name"`
-	File     string `json:"file"`
-	ReadOnly bool   `json:"ro"`
+	Name     string              `json:"node-name"`
+	File     string              `json:"file"`
+	ReadOnly bool                `json:"ro"`
+	Bitmaps  []runtimeDiskBitmap `json:"dirty-bitmaps"`
 	Image    struct {
 		Format    string          `json:"format"`
 		Backing   *struct{}       `json:"backing-image"`

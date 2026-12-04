@@ -65,6 +65,7 @@ type NativeOperations struct {
 	PowerVM               func(context.Context, string, PowerInput) (VMResult, error)
 	EditVM                func(context.Context, string, VMEditInput) (VMEditResult, error)
 	VMGuestAgent          func(context.Context, string, struct{}) (compute.GuestAgentReport, error)
+	VMBackupTracking      func(context.Context, string, struct{}) (compute.BackupTrackingReport, error)
 	ResizeVMDisk          func(context.Context, string, DiskResizeInput) (DiskResizeResult, error)
 	SetVMDiskLimits       func(context.Context, string, DiskLimitsInput) (DiskLimitsResult, error)
 	DeleteVM              func(context.Context, string, VMDeleteInput) (VMDeleteResult, error)
@@ -295,6 +296,11 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/vms/{id}/guest-agent",
 			timedOperationHandler(agentID, make(chan struct{}, 8), "vm_not_found", operations.VMGuestAgent,
 				func(_ string, _ struct{}) bool { return true }, 5*time.Second))
+	}
+	if operations.VMBackupTracking != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}/backup-tracking",
+			timedOperationHandler(agentID, make(chan struct{}, 4), "vm_not_found", operations.VMBackupTracking,
+				func(_ string, _ struct{}) bool { return true }, 8*time.Second))
 	}
 	if operations.VXLAN.Inspect != nil {
 		statusSlots := make(chan struct{}, 2)

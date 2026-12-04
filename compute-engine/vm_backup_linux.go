@@ -41,8 +41,11 @@ func (s *backupSource) close() {
 }
 
 func (s *backupSource) matches(current *backupSource) bool {
-	if s.vm.Revision() != current.vm.Revision() || len(s.files) != len(current.files) ||
-		importDiskRevision(s.disk.info) != importDiskRevision(current.disk.info) {
+	return importDiskRevision(s.disk.info) == importDiskRevision(current.disk.info) && s.matchesVMState(current)
+}
+
+func (s *backupSource) matchesVMState(current *backupSource) bool {
+	if s.vm.Revision() != current.vm.Revision() || len(s.files) != len(current.files) {
 		return false
 	}
 	for i, file := range s.files {
@@ -59,12 +62,16 @@ func BackupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id 
 }
 
 func backupLocalVM(ctx context.Context, repository *backup.Repository, vmID, id, definitions, state string) (backup.RecoveryPoint, error) {
-	return backupLocalVMRevision(ctx, repository, vmID, id, definitions, state, "")
+	return backupLocalVMWithPolicy(ctx, repository, vmID, id, definitions, state, "", false)
 }
 
 var ErrBackupSourceChanged = errors.New("the VM or its state changed before or during backup")
 
 func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, vmID, id, definitions, state, expected string) (backup.RecoveryPoint, error) {
+	return backupLocalVMWithPolicy(ctx, repository, vmID, id, definitions, state, expected, true)
+}
+
+func backupLocalVMWithPolicy(ctx context.Context, repository *backup.Repository, vmID, id, definitions, state, expected string, allowChunked bool) (backup.RecoveryPoint, error) {
 	if !ValidID(vmID) || !backup.ValidID(id) {
 		return backup.RecoveryPoint{}, backup.ErrRepository
 	}
@@ -90,6 +97,12 @@ func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, v
 		return backup.RecoveryPoint{}, err
 	}
 	defer stage.Close()
+	if allowChunked && backupCBTAvailable() {
+		point, err := backupChunkedVM(ctx, repository, stage, vmID, id, definitions, state, expected)
+		if !errors.Is(err, errBackupChunkedUnavailable) {
+			return point, err
+		}
+	}
 	var source *backupSource
 	if err := WithDefinitionLock(ctx, definitions, false, func() error {
 		var err error
@@ -107,30 +120,13 @@ func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, v
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
-	if source.vm.GuestFirmware.TPM2 {
-		if err := stage.Root().Mkdir(backup.TPMDirectory, 0700); err != nil {
-			return backup.RecoveryPoint{}, err
-		}
-	}
 	diskEntry, err := stage.Fingerprint(ctx, backup.DiskName)
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
-	files := []backup.File{diskEntry}
-	for _, file := range source.files {
-		if err := copyBackupFile(ctx, stage.Root(), file.name, file.file, file.info.Size); err != nil {
-			return backup.RecoveryPoint{}, err
-		}
-		entry, err := stage.Fingerprint(ctx, file.name)
-		if err != nil {
-			return backup.RecoveryPoint{}, err
-		}
-		files = append(files, entry)
-	}
-	if source.vm.GuestFirmware.TPM2 {
-		if err := syncBackupTPMDirectory(stage.Root()); err != nil {
-			return backup.RecoveryPoint{}, err
-		}
+	files, err := copyBackupState(ctx, stage, source, diskEntry)
+	if err != nil {
+		return backup.RecoveryPoint{}, err
 	}
 	metadata, err := json.Marshal(source.vm)
 	if err != nil {
@@ -161,6 +157,31 @@ func backupLocalVMRevision(ctx context.Context, repository *backup.Repository, v
 		return backup.RecoveryPoint{}, err
 	}
 	return point, nil
+}
+
+func copyBackupState(ctx context.Context, stage *backup.Stage, source *backupSource, diskEntry backup.File) ([]backup.File, error) {
+	if source.vm.GuestFirmware.TPM2 {
+		if err := stage.Root().Mkdir(backup.TPMDirectory, 0700); err != nil {
+			return nil, err
+		}
+	}
+	files := []backup.File{diskEntry}
+	for _, file := range source.files {
+		if err := copyBackupFile(ctx, stage.Root(), file.name, file.file, file.info.Size); err != nil {
+			return nil, err
+		}
+		entry, err := stage.Fingerprint(ctx, file.name)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, entry)
+	}
+	if source.vm.GuestFirmware.TPM2 {
+		if err := syncBackupTPMDirectory(stage.Root()); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
 }
 
 func captureBackupSource(ctx context.Context, definitions, state, vmID string, previous *backupSource) (_ *backupSource, err error) {
@@ -332,7 +353,7 @@ func RestoreLocalBackupDisk(ctx context.Context, point *backup.Point, target str
 		return DiskConversion{}, errors.New("use an absolute .qcow2 destination path")
 	}
 	for _, entry := range point.Manifest.Files {
-		if entry.Name == backup.DiskName {
+		if entry.Name == backup.DiskName || entry.Name == backup.DiskIndexName {
 			return restoreBackupDisk(ctx, point, entry, target)
 		}
 	}
@@ -340,6 +361,30 @@ func RestoreLocalBackupDisk(ctx context.Context, point *backup.Point, target str
 }
 
 func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, target string) (DiskConversion, error) {
+	if entry.Name == backup.DiskIndexName {
+		root, name, err := openDiskConversionTarget(target)
+		if err != nil {
+			return DiskConversion{}, err
+		}
+		defer root.Close()
+		directory, err := root.Open(".")
+		if err != nil {
+			return DiskConversion{}, err
+		}
+		defer directory.Close()
+		file, err := point.MaterializeChunkedDisk(ctx, fmt.Sprintf("/proc/self/fd/%d", directory.Fd()))
+		if err != nil {
+			return DiskConversion{}, err
+		}
+		defer file.Close()
+		var info unix.Stat_t
+		if err := unix.Fstat(int(file.Fd()), &info); err != nil {
+			return DiskConversion{}, err
+		}
+		source := diskConverterInput(file, info)
+		source.format, source.driver, source.managedSnapshots = "raw", "raw", false
+		return convertOpenDiskAt(ctx, source, point.Manifest.VirtualBytes, root, name)
+	}
 	file, err := point.OpenVerified(ctx, entry)
 	if err != nil {
 		return DiskConversion{}, err
@@ -434,7 +479,7 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 	}
 	var result DiskConversion
 	for _, entry := range point.Manifest.Files {
-		if entry.Name == backup.DiskName {
+		if entry.Name == backup.DiskName || entry.Name == backup.DiskIndexName {
 			result, err = restoreBackupDisk(ctx, point, entry, filepath.Join(stage, backup.DiskName))
 			if err != nil {
 				return DiskConversion{}, err

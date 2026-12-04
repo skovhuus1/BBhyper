@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupRestoreJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob } from "./api";
+import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
@@ -9,7 +9,7 @@ type BackupHost = {
 };
 type OffsiteKind = "sftp" | "nfs" | "smb";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
-type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; readable: boolean };
+type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
 type Report = {
   id: string;
   startedAt: string;
@@ -24,6 +24,10 @@ type Report = {
 type Catalog = { repositories?: Repository[]; points?: Point[]; reports?: Report[]; nextOffset?: number };
 type Reading<T> = { path: string; revision: number; data?: T; failure?: unknown };
 const pageSize = 25;
+
+function backupModeLabel(mode: BackupMode, t: Translate) {
+  return mode === "incremental" ? t("Inkrementel", "Incremental") : t("Fuld", "Full");
+}
 
 function useBackupRead<T>(path: string, revision: number) {
   const [reading, setReading] = useState<Reading<T>>();
@@ -142,10 +146,11 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       {!!points?.data?.points?.length && <div className="table-wrap">
         <table className="resource-table">
           <thead><tr><th scope="col">VM</th><th scope="col">{t("Oprettet", "Created")}</th><th scope="col">{t("Disk", "Disk")}</th>
-            <th scope="col">{t("Testresultater", "Test results")}</th></tr></thead>
+            <th scope="col">{t("Backuptype", "Backup type")}</th><th scope="col">{t("Testresultater", "Test results")}</th></tr></thead>
           <tbody>{points.data.points.map(item => <tr key={item.id}>
             <th scope="row">{item.vmName || item.vmId || item.id}</th>
             <td>{item.createdAt ? time(item.createdAt) : "—"}</td><td>{size(item.virtualBytes)}</td>
+            <td>{item.mode ? backupModeLabel(item.mode, t) : "—"}</td>
             <td>{item.readable ?
                 <button className="secondary" aria-pressed={point?.id === item.id} onClick={() => { setPointId(item.id); setReportOffset(0); }}>{t("Åbn punkt", "Open recovery point")}</button> :
               <span className="status" data-state="unavailable">{t("Manifest ulæseligt", "Unreadable manifest")}</span>}</td>
@@ -1168,7 +1173,8 @@ function BackupCreation({ path, sourcePath, revision, date, csrf, canCreate, onP
         <td><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></td>
         <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
         <td>{job.result ? <><button type="button" className="secondary" onClick={() => job.result && onPoint(job.result.pointId)}>
-          {t("Vis gendannelsespunkt", "View recovery point")}</button> <span>{size(job.result.storedBytes)}</span></> :
+          {t("Vis gendannelsespunkt", "View recovery point")}</button> <span>
+          {job.result.mode && <>{backupModeLabel(job.result.mode, t)} · </>}{size(job.result.storedBytes)}</span></> :
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}

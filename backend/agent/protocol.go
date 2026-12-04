@@ -65,6 +65,7 @@ type Capabilities struct {
 
 	GuestFirmware         compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
 	VMGuestAgent          bool                         `json:"vmGuestAgent,omitempty"`
+	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
 	VMXVAImport           bool                         `json:"vmXvaImport,omitempty"`
@@ -197,6 +198,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFilesystemSnapshots && (!s.Capabilities.VMCreate || !s.Capabilities.VMGuestAgent) {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMBackupTracking && !s.Capabilities.VMBackup {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMStorageMove && (!s.Capabilities.VMCreate || s.Capabilities.ZFS == nil || !s.Capabilities.ZFS.Datasets) {

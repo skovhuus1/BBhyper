@@ -248,6 +248,7 @@ for ((waited=0; waited<510; waited+=2)); do
         fi
         grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
         grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_TAPE_DISCOVERY_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_VERIFY_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_RECOVERY_OK' "$work/installed.log"

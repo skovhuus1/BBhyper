@@ -20,6 +20,9 @@ func TestTapeChangerChecksSlotAndBarcode(t *testing.T) {
 	if slot, ok := status.source("LAST-L9"); !ok || slot != 2 {
 		t.Fatalf("normal carousel slot returned %d, %t", slot, ok)
 	}
+	if slot, ok := status.source("UNKNOWN"); ok || slot != 0 {
+		t.Fatal("an unknown library barcode was accepted")
+	}
 	if slot, err := status.unload(0, "FIRST-L9"); slot != 1 || err != nil {
 		t.Fatalf("original empty slot was not verified: %d, %v", slot, err)
 	}

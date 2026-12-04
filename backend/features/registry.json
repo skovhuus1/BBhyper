@@ -2308,9 +2308,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Emulerede kassetter er afprøvet med rotation, genopbygning af katalog og langtidsarkiverede data. Fysisk LTO-drev og båndbibliotek afventer.",
+      "validationEvidence": [
+        "TestBBHyperTapeMediaSetRotationAndRecovery på Debian 13 skrev to krypterede arkiver, kørte kassetterotation og gendannede første og sidste kassette med deres oprindelige data og manifest-SHA-256. En afbrudt katalogpublicering kunne genoptages uden ny skrivning til båndet.",
+        "TestTapeChangerChecksSlotAndBarcode afviste ukendte og duplikerede stregkoder og en optaget returplads. Chromium på build-bærbaren afprøvede dansk og engelsk webpanel mod et simuleret management-API med mediesætsregistrering, bekræftelse af tom kassette, bibliotekskommando og valg af gendannelsespunkt."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibelt LTO-drev eller tape library",
       "acceptanceCriteria": [

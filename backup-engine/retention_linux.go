@@ -97,6 +97,10 @@ func (p *Point) retentionProtection() (RetentionProtection, error) {
 }
 
 func (r *Repository) SetRetentionProtection(ctx context.Context, id, digest string, protection RetentionProtection) error {
+	return r.setRetentionProtection(ctx, id, digest, nil, protection)
+}
+
+func (r *Repository) setRetentionProtection(ctx context.Context, id, digest string, expected *RetentionProtection, protection RetentionProtection) error {
 	if !ValidID(id) || !digestPattern.MatchString(digest) {
 		return ErrRetentionPolicy
 	}
@@ -122,6 +126,9 @@ func (r *Repository) SetRetentionProtection(ctx context.Context, id, digest stri
 	}
 	if previous == protection {
 		return nil
+	}
+	if expected != nil && previous != *expected {
+		return ErrRetentionChanged
 	}
 	data, err := json.Marshal(protection)
 	if err != nil {

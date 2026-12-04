@@ -135,6 +135,11 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a backup verification job id")
 		}
 		return compute.RunBackupVerification(ctx, args[1], args[0] == "backup-verify-offsite-job")
+	case "backup-retention-job":
+		if len(args) != 2 {
+			return errors.New("provide the backup retention job ID")
+		}
+		return compute.RunBackupRetention(ctx, args[1])
 	case "guest-filesystem-snapshot":
 		if len(args) != 3 {
 			return errors.New("provide a VM identifier and a snapshot operation identifier")

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob } from "./api";
+import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
+  retentionAvailable?: boolean;
 };
 type OffsiteKind = "sftp" | "nfs" | "smb";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
@@ -54,8 +55,9 @@ function Pagination({ offset, next, onOffset, t }: {
   </div>;
 }
 
-export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore, canCheck, canCopy, openJob }: {
+export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore, canCheck, canCopy, canRetain, openJob }: {
   t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean; canRestore: boolean; canCheck: boolean; canCopy: boolean;
+  canRetain: boolean;
   openJob?: (id: string) => void;
 }) {
   const [revision, setRevision] = useState(0);
@@ -67,6 +69,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   const [reportRevision, setReportRevision] = useState(0);
   const refreshReports = useCallback(() => setReportRevision(value => value + 1), []);
   const [pointsRevision, setPointsRevision] = useState(0);
+  const refreshPoints = useCallback(() => setPointsRevision(value => value + 1), []);
   const hosts = useBackupRead<BackupHost[]>("/backup-hosts", revision);
   const host = hosts?.data?.find(row => row.id === hostId) ?? hosts?.data?.[0];
   const repoURL = host ? "/hosts/" + host.id + "/backup-repositories" : "";
@@ -129,6 +132,9 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       sourcePath={"/hosts/" + host.id + "/backup-source-vms"} revision={revision} canCreate={canCreate} csrf={csrf}
       onPoint={id => { setPointOffset(0); setPointId(id); setReportOffset(0); setPointsRevision(value => value + 1); }}
       date={date} size={size} t={t} />}
+    {repo && host && !repo.kind && canRetain && <BackupRetention key={"retention:" + host.id + "/" + repo.id}
+      path={repoURL + "/" + repo.id + "/retention"} available={!!host.retentionAvailable} vm={point?.vmId ? { id: point.vmId, name: point.vmName } : undefined}
+      csrf={csrf} date={date} size={size} openJob={openJob} onCatalogChanged={refreshPoints} t={t} />}
     {host && <BackupPlans key={"plans:" + host.id} host={host} repositories={repositories?.data?.repositories ?? []}
       repository={repo?.kind ? undefined : repo} canManage={canCreate && canVerify} canCheck={canCheck} canCopy={canCopy}
       csrf={csrf} revision={revision} date={date} t={t} />}
@@ -276,6 +282,172 @@ function useBackupHistory<T>(path: string, revision = 0) {
     return () => { active = false; clearTimeout(next); };
   }, [path, revision]);
   return { jobs, setJobs, failure };
+}
+
+const retentionLimits = [
+  ["keepLast", "Seneste", "Latest"], ["keepHourly", "Timer", "Hours"], ["keepDaily", "Dage", "Days"],
+  ["keepWeekly", "Uger", "Weeks"], ["keepMonthly", "Måneder", "Months"], ["keepYearly", "År", "Years"],
+] as const;
+
+function BackupRetention({ path, available, vm, csrf, date, size, openJob, onCatalogChanged, t }: {
+  path: string; available: boolean; vm?: { id: string; name?: string }; csrf?: string; date: Intl.DateTimeFormat;
+  size: (bytes: number | undefined) => string; openJob?: (id: string) => void; onCatalogChanged: () => void; t: Translate;
+}) {
+  const { jobs, setJobs, failure } = useBackupHistory<BackupRetentionJob>(path + "/jobs");
+  const [policy, setPolicy] = useState<RetentionPolicy>({ keepLast: 3 });
+  const [preview, setPreview] = useState<{ page: RetentionPreviewPage; offset: number; revision?: string }>();
+  const [approved, setApproved] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const submissions = useRef(new Map<string, string>());
+  const completed = jobs?.find(job => job.status === "completed" && job.request.operation !== "collect")?.id;
+  const priorCompletion = useRef<string | null>(null);
+  const review = preview?.revision === completed ? preview : undefined;
+  const active = jobs?.some(job => job.status === "queued" || job.status === "running" || job.status === "retrying");
+  const blocked = working || active || !available;
+
+  useEffect(() => {
+    if (!jobs) return;
+    if (priorCompletion.current !== null && completed && completed !== priorCompletion.current) onCatalogChanged();
+    priorCompletion.current = completed ?? "";
+  }, [jobs, completed, onCatalogChanged]);
+
+  function changePolicy(next: RetentionPolicy) {
+    setPolicy(next);
+    setApproved(false);
+    setPreview(undefined);
+    setError(undefined);
+  }
+
+  async function loadPreview(offset: number, anchor?: RetentionPreviewPage) {
+    setWorking(true);
+    setError(undefined);
+    setApproved(false);
+    if (!anchor) setPreview(undefined);
+    try {
+      const page = await api<RetentionPreviewPage>(path + "/preview", "POST", {
+        policy, offset, asOf: anchor?.asOf, expectedPlanId: anchor?.planId,
+      }, csrf);
+      setPreview({ page, offset, revision: completed });
+    } catch (issue) {
+      if (issue instanceof RequestError && issue.code === "backup_retention_changed") setPreview(undefined);
+      setError(issue);
+    } finally { setWorking(false); }
+  }
+
+  async function submit(request: RetentionSubmission) {
+    const key = JSON.stringify(request);
+    const id = submissions.current.get(key) ?? crypto.randomUUID();
+    submissions.current.set(key, id);
+    setWorking(true);
+    setError(undefined);
+    try {
+      const job = await api<BackupRetentionJob>(path + "/jobs", "POST", { id, ...request }, csrf);
+      submissions.current.delete(key);
+      setJobs(previous => [job, ...(previous ?? []).filter(saved => saved.id !== job.id)]);
+      if (request.operation !== "collect") {
+        setApproved(false);
+        setPreview(undefined);
+      }
+    } catch (issue) { setError(issue); }
+    finally { setWorking(false); }
+  }
+
+  function protect(point: RetentionPoint, flag: keyof RetentionProtection) {
+    const previous = { manualHold: point.manualHold, protected: point.protected };
+    void submit({ operation: "protect", change: { pointId: point.id, manifestSha256: point.manifestSha256,
+      previous, protection: { ...previous, [flag]: !previous[flag] } } });
+  }
+
+  async function resume(job: BackupRetentionJob) {
+    setWorking(true);
+    setError(undefined);
+    try {
+      await api<void>("/jobs/" + job.id + "/resume-backup-retention", "POST", {}, csrf);
+      setJobs(previous => previous?.map(item => item.id === job.id ? { ...item, status: "queued", errorCode: undefined } : item));
+    } catch (issue) { setError(issue); }
+    finally { setWorking(false); }
+  }
+
+  const actions = {
+    apply: t("Udløb af gendannelsespunkter", "Expire recovery points"),
+    protect: t("Ændring af beskyttelse", "Change protection"),
+    collect: t("Frigivelse af ubrugte blokke", "Reclaim unused blocks"),
+  };
+
+  return <section className="surface" aria-label={t("Backupbevaring", "Backup retention")}>
+    <header className="section-heading"><h2>{t("Backupbevaring", "Backup retention")}</h2></header>
+    {!available ? <p className="empty">{t("Værten understøtter endnu ikke backupbevaring fra panelet.", "The host does not currently support retention from the panel.")}</p> : <>
+      <form className="retention-form" onSubmit={event => { event.preventDefault(); void loadPreview(0); }}>
+        <label>{t("Omfang", "Scope")}
+          <select value={policy.vmId ?? ""} disabled={blocked} onChange={event => changePolicy({ ...policy, vmId: event.target.value || undefined })}>
+            <option value="">{t("Alle VM’er på backupmålet", "All VMs in the repository")}</option>
+            {vm && <option value={vm.id}>{vm.name || vm.id}</option>}
+            {policy.vmId && policy.vmId !== vm?.id && <option value={policy.vmId}>{policy.vmId}</option>}
+          </select>
+        </label>
+        <div className="retention-limits">
+          {retentionLimits.map(([limit, da, en]) => <label key={limit}>{t(da, en)}
+            <input type="number" min="0" max="65535" step="1" value={policy[limit] ?? 0} disabled={blocked}
+              onChange={event => changePolicy({ ...policy, [limit]: Number(event.target.value) || 0 })} />
+          </label>)}
+        </div>
+        <div className="filters">
+          <button type="submit" disabled={blocked || !retentionLimits.some(([key]) => (policy[key] ?? 0) > 0)}>{t("Forhåndsvis", "Preview")}</button>
+          <button className="secondary" type="button" disabled={blocked} onClick={() => void submit({ operation: "collect" })}>
+            {t("Frigiv ubrugte blokke", "Reclaim unused blocks")}
+          </button>
+        </div>
+      </form>
+      {review && <>
+        <p className="retention-summary" role="status">{t(`${review.page.expireCount} af ${review.page.pointCount} punkter kan udløbe.`, `${review.page.expireCount} of ${review.page.pointCount} points can expire.`)}</p>
+        {review.page.points.length > 0 && <div className="table-wrap"><table className="resource-table">
+          <thead><tr><th scope="col">VM</th><th scope="col">{t("Gendannelsespunkt", "Recovery point")}</th><th scope="col">{t("Beslutning", "Decision")}</th><th scope="col">{t("Beskyttelse", "Protection")}</th></tr></thead>
+          <tbody>{review.page.points.map(item => <tr key={item.id}>
+            <th scope="row">{vm?.id === item.vmId ? vm.name || item.vmId : item.vmId}</th>
+            <td><time dateTime={item.createdAt}>{date.format(new Date(item.createdAt))}</time></td>
+            <td>{item.keep ? t("Bevar", "Keep") : t("Udløb", "Expire")}</td>
+            <td><div className="retention-point-actions">
+              <button type="button" className="secondary" aria-pressed={item.manualHold} disabled={blocked} onClick={() => protect(item, "manualHold")}>
+                {item.manualHold ? t("Fjern tilbageholdelse", "Remove manual hold") : t("Tilbagehold", "Set manual hold")}
+              </button>
+              <button type="button" className="secondary" aria-pressed={item.protected} disabled={blocked} onClick={() => protect(item, "protected")}>
+                {item.protected ? t("Fjern beskyttelse", "Remove protection") : t("Beskyt", "Protect")}
+              </button>
+            </div></td>
+          </tr>)}</tbody>
+        </table></div>}
+        {!working && <Pagination offset={review.offset} next={review.page.nextOffset}
+          onOffset={value => void loadPreview(value, review.page)} t={t} />}
+        {review.page.expireCount > 0 && <div className="filters retention-approval">
+          <label><input type="checkbox" checked={approved} disabled={blocked} onChange={event => setApproved(event.target.checked)} />
+            {t("Godkend udløb af de viste kandidater", "Approve expiration of the previewed candidates")}</label>
+          <button type="button" disabled={blocked || !approved} onClick={() => void submit({ operation: "apply",
+            run: { planId: review.page.planId, asOf: review.page.asOf, policy } })}>
+            {t(`Udløb ${review.page.expireCount} punkter`, `Expire ${review.page.expireCount} points`)}
+          </button>
+        </div>}
+      </>}
+    </>}
+    {!!error && <p className="error" role="alert">{errorText(error, t)}</p>}
+    {!!failure && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {!!jobs?.length && <div className="table-wrap"><table className="resource-table">
+      <thead><tr><th scope="col">{t("Oprettet", "Created")}</th><th scope="col">{t("Opgave", "Job")}</th><th scope="col">Status</th><th scope="col">{t("Resultat", "Result")}</th></tr></thead>
+      <tbody>{jobs.map(job => <tr key={job.id}>
+        <td><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></td>
+        <th scope="row"><div className="retention-point-actions">
+          {openJob ? <button className="secondary" onClick={() => openJob(job.id)}>{actions[job.request.operation]}</button> : actions[job.request.operation]}
+          {job.status === "recovery_required" && <button className="secondary" disabled={blocked} onClick={() => void resume(job)}>
+            {t("Genoptag", "Resume")}
+          </button>}
+        </div></th>
+        <td><span className="status" data-state={job.status}>{stateText(job.status, t)}</span></td>
+        <td>{job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : job.result?.collection ?
+          t(`${job.result.collection.removedChunks} blokke · ${size(job.result.collection.removedStoredBytes)}`, `${job.result.collection.removedChunks} blocks · ${size(job.result.collection.removedStoredBytes)}`) :
+          job.result?.operation === "apply" ? t(`${job.result.expiredCount} udløbet · ${job.result.keptCount} bevaret efter ændringer`, `${job.result.expiredCount} expired · ${job.result.keptCount} kept after changes`) : "—"}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </section>;
 }
 
 type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };

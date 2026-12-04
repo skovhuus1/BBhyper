@@ -334,6 +334,13 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_verify_timeout": return t("Backupkontrollen overskred tidsgrænsen.", "Backup verification timed out.");
     case "backup_verify_unknown": return t("Værten har endnu ikke bekræftet resultatet.", "The host has not confirmed the result.");
     case "backup_verify_failed": return t("Værten kunne ikke verificere backupdata.", "The host could not verify the backup data.");
+    case "invalid_backup_retention": return t("Angiv gyldige opbevaringsgrænser.", "Provide valid retention limits.");
+    case "backup_retention_changed": return t("Gendannelsespunkterne eller deres beskyttelse er ændret. Lav en ny forhåndsvisning.", "Recovery points or their protection have changed. Generate a new preview.");
+    case "backup_retention_busy": return t("Backupmålet er optaget. Prøv igen, når den aktuelle opgave er færdig.", "The repository is busy. Retry when the current operation finishes.");
+    case "backup_retention_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
+    case "backup_retention_unavailable": return t("Værten kan ikke køre backupbevaring.", "The host cannot run backup retention.");
+    case "backup_retention_unknown": return t("Værten har endnu ikke bekræftet resultatet. Genoptag opgaven for at hente den seneste status.", "The host has not confirmed the result. Resume the job to recover its latest status.");
+    case "backup_retention_resume": return t("Opgaven kan kun genoptages, når den afventer genoptagelse.", "The job can only resume while it is awaiting recovery.");
     case "invalid_backup_creation": return t("Vælg en kilde-VM og dens aktuelle revision.", "Select a source VM and its current revision.");
     case "backup_create_unavailable": return t("Værten kan ikke oprette backup.", "The host cannot create backups.");
     case "vm_backup_tracking_changed": return t("Ændringssporingen er ændret. Kontrollér status, og bekræft igen.", "Change tracking has changed. Check its status and confirm again.");

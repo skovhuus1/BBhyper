@@ -14,11 +14,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type GarbageCollectionResult struct {
-	RemovedChunks      uint64 `json:"removedChunks"`
-	RemovedStoredBytes uint64 `json:"removedStoredBytes"`
-}
-
 type chunkMarkShard struct {
 	file   *os.File
 	buffer *bufio.Writer

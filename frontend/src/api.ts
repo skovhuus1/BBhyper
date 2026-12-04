@@ -842,6 +842,39 @@ export interface BackupVerificationJob extends JobBase {
   result?: BackupVerificationRequest & { files: number; verifiedAt: string };
 }
 
+export type RetentionPolicy = {
+  vmId?: string;
+  keepLast?: number;
+  keepHourly?: number;
+  keepDaily?: number;
+  keepWeekly?: number;
+  keepMonthly?: number;
+  keepYearly?: number;
+};
+
+export type RetentionProtection = { manualHold: boolean; protected: boolean };
+export type RetentionPoint = RetentionProtection & {
+  id: string; vmId: string; manifestSha256: string; createdAt: string; keep: boolean;
+};
+export type RetentionPreviewPage = {
+  planId: string; asOf: string; pointCount: number; expireCount: number; nextOffset?: number; points: RetentionPoint[];
+};
+
+export type RetentionSubmission =
+  { operation: "apply"; run: { planId: string; asOf: string; policy: RetentionPolicy } } |
+  { operation: "protect"; change: { pointId: string; manifestSha256: string; previous: RetentionProtection; protection: RetentionProtection } } |
+  { operation: "collect" };
+
+export interface BackupRetentionJob extends JobBase {
+  kind: "backup.retention";
+  phase?: "backup_retention_on_host";
+  request: RetentionSubmission & { repositoryId: string };
+  result?: {
+    operation: RetentionSubmission["operation"]; expiredCount: number; keptCount: number;
+    protection?: RetentionProtection; collection?: { removedChunks: number; removedStoredBytes: number };
+  };
+}
+
 export type BackupMode = "full" | "incremental";
 
 export type VMBackupTrackingReport = {
@@ -967,7 +1000,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

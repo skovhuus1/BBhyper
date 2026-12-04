@@ -20,6 +20,7 @@ cleanup() {
     local status=$?
     if (( status != 0 )); then
         journalctl --no-pager -u "$unit" --lines 50 >&2 || true
+        journalctl --no-pager --unit='bbhyper-activate-backup-*.service' --lines 30 >&2 || true
         tail -n 50 "$work/smb.log" >&2 || true
         findmnt -t cifs,smb3 >&2 || true
     fi
@@ -35,7 +36,7 @@ trap cleanup EXIT
 
 chmod 0755 "$work"
 install -m 0755 "$probe" "$work/probe.test"
-install -d -m 0700 "$registry" "$work/private" "$work/state" "$work/cache" "$work/lock" "$work/pid"
+install -d -m 0700 "$registry" /mnt/bbhyper-backups "$work/private" "$work/state" "$work/cache" "$work/lock" "$work/pid"
 useradd --system --no-create-home --shell /usr/sbin/nologin "$user"
 created_user=true
 install -d -o "$user" -g "$(id -gn "$user")" -m 0700 "$work/share" "$work/share/backup data"

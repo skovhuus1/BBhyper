@@ -1,0 +1,231 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+)
+
+func TestS3ProfileChecksEndpoint(t *testing.T) {
+	profile := s3RepositoryProfile{ID: "ed115b8b-33ca-4c44-8a37-51f7fcb2b310", Name: "S3 fixture", Endpoint: "https://minio.example:9000",
+		Bucket: "bbh-backups", Region: "us-east-1", Prefix: "office/backups", CredentialsFile: "/etc/bbh/s3.json", IdentityFile: "/etc/bbh/recovery.key"}
+	if !profile.valid() {
+		t.Fatal("valid S3 profile rejected")
+	}
+	for _, endpoint := range []string{"http://minio.example:9000", "https://user:pass@minio.example", "https://minio.example/key",
+		"https://minio.example/?token=one", "https://minio.example/#", "file:///etc/passwd", "https://"} {
+		t.Run(endpoint, func(t *testing.T) {
+			invalid := profile
+			invalid.Endpoint = endpoint
+			if invalid.valid() {
+				t.Fatal("invalid endpoint accepted")
+			}
+		})
+	}
+	profile.Endpoint, profile.AllowHTTP = "http://minio.example:9000", true
+	if !profile.valid() {
+		t.Fatal("explicit HTTP was rejected")
+	}
+	profile.Prefix = "tenant/../other"
+	if profile.valid() {
+		t.Fatal("a traversal segment in the backup prefix was accepted")
+	}
+}
+
+func TestNativeManagedS3Backup(t *testing.T) {
+	endpoint, ca := os.Getenv("BBHYPER_TEST_S3_ENDPOINT"), os.Getenv("BBHYPER_TEST_S3_CA")
+	if endpoint == "" || ca == "" || os.Geteuid() != 0 {
+		t.Skip("requires an isolated, TLS-enabled S3 server and a root test process")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	var bucketNonce [8]byte
+	rand.Read(bucketNonce[:])
+	profile := s3RepositoryProfile{ID: "ed115b8b-33ca-4c44-8a37-51f7fcb2b310", Name: "S3 fixture", Endpoint: endpoint,
+		Bucket: "bbh-s3-" + hex.EncodeToString(bucketNonce[:]), Region: "us-east-1", Prefix: "office/backups", CAFile: ca,
+		CredentialsFile: filepath.Join(root, "credentials.json"), IdentityFile: filepath.Join(root, "identity.key"), SpoolDirectory: root}
+	credentials, err := json.Marshal(map[string]string{"accessKey": os.Getenv("BBHYPER_TEST_S3_ACCESS_KEY"), "secretKey": os.Getenv("BBHYPER_TEST_S3_SECRET_KEY")})
+	must(err)
+	must(os.WriteFile(profile.CredentialsFile, credentials, 0600))
+	_, err = GenerateOffsiteRecoveryKey(profile.IdentityFile)
+	must(err)
+	remote, err := connectS3Repository(ctx, profile)
+	must(err)
+	defer remote.close()
+	_, err = remote.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(profile.Bucket)})
+	must(s3OperationError("create disposable test bucket", err))
+	_, err = remote.client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{Bucket: aws.String(profile.Bucket),
+		VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled}})
+	must(s3OperationError("version the disposable test bucket", err))
+	config := filepath.Join(root, "registry")
+	check, err := configureS3Repository(ctx, config, profile, false)
+	must(err)
+	if !check.Ready || !check.ProbeCleaned {
+		t.Fatalf("test connection did not prove conditional publication: %+v", check)
+	}
+	if _, err := os.Stat(config); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("test connection registered its profile: %v", err)
+	}
+	check, err = configureS3Repository(ctx, config, profile, true)
+	must(err)
+	if !check.Ready || !check.ProbeCleaned {
+		t.Fatalf("registration did not verify the remote repository: %+v", check)
+	}
+	must(remote.checkMarker(false))
+	foreign := profile
+	foreign.ID = "78606970-54e6-412a-93c0-3de57a27e243"
+	if _, err := configureS3Repository(ctx, config, foreign, true); !errors.Is(err, ErrS3Repository) {
+		t.Fatalf("a foreign ID took over the repository: %v", err)
+	}
+
+	source, destination := "9eb91ec6-dafd-43c9-84aa-1b9648f700e0", "41694531-c396-43d9-be22-da88fd31bc33"
+	for _, item := range []ManagedRepository{
+		{ID: source, Name: "Source", Path: filepath.Join(root, "source")},
+		{ID: destination, Name: "Destination", Path: filepath.Join(root, "destination")},
+	} {
+		must(os.Mkdir(item.Path, 0700))
+		must(Initialize(item.Path))
+		must(registerManagedRepository(config, item))
+	}
+	point := seedS3MultipartPoint(t, ctx, filepath.Join(root, "source"))
+	catalog, err := readManagedCatalog(ctx, config, CatalogQuery{})
+	must(err)
+	if !catalog.Valid(CatalogQuery{}) || len(catalog.Repositories) != 3 || catalog.Repositories[1].Kind != "s3" {
+		t.Fatalf("unexpected registered S3 catalog: %+v", catalog)
+	}
+	local := VerificationRequest{RepositoryID: source, PointID: point.Manifest.ID, ManifestSHA256: point.SHA256}
+	input := CopyRequest{VerificationRequest: local, DestinationRepositoryID: profile.ID}
+	type result struct {
+		receipt CopyReceipt
+		err     error
+	}
+	results := make([]result, 2)
+	var writers sync.WaitGroup
+	for i := range results {
+		writers.Go(func() { results[i].receipt, results[i].err = copyManagedPoint(ctx, config, input) })
+	}
+	writers.Wait()
+	for _, result := range results {
+		must(result.err)
+		if result.receipt.CopyRequest != input || result.receipt.StoredBytes != point.Manifest.StoredBytes() {
+			t.Fatalf("unexpected round-trip copy result: %+v", result.receipt)
+		}
+	}
+	if results[0].receipt.Reused == results[1].receipt.Reused {
+		t.Fatalf("expected a single new S3 backup: %+v", results)
+	}
+	ref, err := remote.readArchiveRef(offsiteObjectName(point.Manifest.ID))
+	must(err)
+	if ref.VersionID == "" || !strings.Contains(ref.ETag, "-2") {
+		t.Fatalf("expected a versioned multipart archive: %+v", ref)
+	}
+	checked := VerificationRequest{RepositoryID: profile.ID, PointID: point.Manifest.ID, ManifestSHA256: point.SHA256, Offsite: true}
+	verify, err := verifyManagedPoint(ctx, config, checked)
+	must(err)
+	if verify.VerificationRequest != checked {
+		t.Fatalf("the integrity receipt points to another backup: %+v", verify)
+	}
+	checked.Offsite = false
+	_, err = copyManagedPoint(ctx, config, CopyRequest{VerificationRequest: checked, DestinationRepositoryID: destination})
+	must(err)
+	restored, err := OpenRepository(filepath.Join(root, "destination"))
+	must(err)
+	defer restored.Close()
+	copy, err := restored.OpenPoint(point.Manifest.ID)
+	must(err)
+	defer copy.Close()
+	if !reflect.DeepEqual(copy.RecoveryPoint, point) {
+		t.Fatalf("S3 restore changed the manifest: %+v", copy.RecoveryPoint)
+	}
+	must(copy.Verify(ctx))
+
+	// An unrelated latest version cannot replace the verified version in a pointer.
+	key := remote.archiveKey(ref.ArchiveID)
+	_, err = remote.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(profile.Bucket), Key: aws.String(key), Body: bytes.NewReader([]byte("damaged test version")),
+	})
+	must(err)
+	checked.Offsite = true
+	_, err = verifyManagedPoint(ctx, config, checked)
+	must(err)
+	if !remote.removeS3Object(key, ref.VersionID) {
+		t.Fatal("could not remove the archive version in the disposable test bucket")
+	}
+	if _, err := verifyManagedPoint(ctx, config, checked); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("unavailable archive version was substituted for a verified one: %v", err)
+	}
+	interrupted := errors.New("fixture ends during the multipart upload")
+	if _, err := remote.uploadArchive("07070707070707070707070707070707", 32<<20, func(output io.Writer) error {
+		if _, err := io.Copy(output, bytes.NewReader(make([]byte, s3MinimumPartBytes+512))); err != nil {
+			return err
+		}
+		return interrupted
+	}); !errors.Is(err, interrupted) {
+		t.Fatalf("interrupted multipart test returned %v", err)
+	}
+	remaining, err := remote.client.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{
+		Bucket: aws.String(profile.Bucket), Prefix: aws.String(remote.base + "archives/"),
+	})
+	must(err)
+	if len(remaining.Uploads) != 0 {
+		t.Fatalf("interrupted upload left staged parts: %+v", remaining.Uploads)
+	}
+}
+
+func seedS3MultipartPoint(t *testing.T, ctx context.Context, path string) RecoveryPoint {
+	t.Helper()
+	repo, err := OpenRepository(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	id := "63bec87f-c2c0-40be-b9db-352192b8c81a"
+	stage, err := repo.Begin(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Close()
+	const size = 20 << 20
+	file, err := stage.Root().OpenFile(DiskName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(file.Truncate(size), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := stage.Fingerprint(ctx, DiskName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	point, err := stage.Seal(Manifest{ID: id, VMID: "d7e5d7fd-54bf-4f97-bf43-cea90dc07733", Version: Version,
+		CreatedAt: time.Now().UTC(), Definition: json.RawMessage(`{"name":"s3-fixture"}`), VirtualBytes: size, Files: []File{entry}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stage.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	return point
+}

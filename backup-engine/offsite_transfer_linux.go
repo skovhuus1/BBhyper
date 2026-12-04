@@ -14,13 +14,13 @@ type offsiteRepository interface {
 	close()
 	checkMarker(create bool) error
 	checkDestination() error
-	publish(name string, write func(io.Writer) error, verify func(string) error) error
+	publish(name string, maximumBytes uint64, write func(io.Writer) error, verify func(string) error) error
 	readPoint(name string, input VerificationRequest, stage *Stage) (Manifest, error)
 	recipient() age.Recipient
 }
 
 func checkRepositoryIDAvailable(root *os.Root, id, ownSuffix string) error {
-	for _, suffix := range []string{".json", sftpProfileSuffix, mountedNFS.suffix(), mountedSMB.suffix()} {
+	for _, suffix := range []string{".json", sftpProfileSuffix, mountedNFS.suffix(), mountedSMB.suffix(), s3ProfileSuffix} {
 		if suffix == ownSuffix {
 			continue
 		}
@@ -46,6 +46,9 @@ func IsManagedOffsiteRepository(id string) bool {
 	if _, err := loadSFTPProfile(root, id); err == nil {
 		return true
 	}
+	if _, err := loadS3Profile(root, id); err == nil {
+		return true
+	}
 	for _, kind := range mountedRepositoryKinds {
 		if _, err := loadMountedProfile(root, id, kind); err == nil {
 			return true
@@ -61,6 +64,13 @@ func openManagedOffsiteRepository(ctx context.Context, root *os.Root, id string,
 			return nil, err
 		}
 		return connectSFTPRepository(ctx, sftp)
+	}
+	s3, err := loadS3Profile(root, id)
+	if !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return connectS3Repository(ctx, s3)
 	}
 	for _, kind := range mountedRepositoryKinds {
 		profile, err := loadMountedProfile(root, id, kind)
@@ -106,7 +116,7 @@ func copyPointOffsite(ctx context.Context, registry *Repository, remote offsiteR
 	if point.SHA256 != input.ManifestSHA256 {
 		return CopyReceipt{}, ErrIntegrity
 	}
-	err = remote.publish(name, func(output io.Writer) error {
+	err = remote.publish(name, offsiteArchiveSizeBound(point.Manifest), func(output io.Writer) error {
 		return writeOffsiteArchive(ctx, output, point, remote.recipient())
 	}, func(staging string) error {
 		_, err := remote.readPoint(staging, input.VerificationRequest, nil)

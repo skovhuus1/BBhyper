@@ -7,7 +7,7 @@ type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
 };
-type OffsiteKind = "sftp" | "nfs" | "smb";
+type OffsiteKind = "sftp" | "nfs" | "smb" | "s3";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
 type Report = {
@@ -115,7 +115,8 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
                 <button className="secondary" aria-pressed={repo?.id === item.id} onClick={() => { setRepositoryId(item.id); resetPoint(); }}>{item.name}</button> :
                 item.name}</th>
               <td><span className="status" data-state={item.available ? "available" : "unavailable"}>
-                {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" ? t("Registreret SFTP", "Registered SFTP") :
+                {!item.available ? t("Utilgængeligt", "Unavailable") : item.kind === "sftp" || item.kind === "s3" ?
+                  t(`Registreret ${item.kind.toUpperCase()}`, `Registered ${item.kind.toUpperCase()}`) :
                   item.kind ? t(`Monteret ${item.kind.toUpperCase()}`, `Mounted ${item.kind.toUpperCase()}`) :
                     t("Tilgængeligt", "Available")}</span></td>
               <td>{size(!item.kind && item.capacityBytes !== undefined ? item.freeBytes ?? 0 : undefined)}</td>

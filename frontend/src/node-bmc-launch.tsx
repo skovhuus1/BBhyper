@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { ManagedHostProfile, type ManagedJoinStatus } from "./managed-host-profile";
 
 type LaunchStatus = "queued" | "running" | "started" | "failed" | "needs_check" | "closed";
 type Launch = {
@@ -17,7 +18,7 @@ type Launch = {
   createdAt: string;
 };
 type Media = { id: string; version: string; sha256: string };
-type Summary = { media?: Media; launches: Launch[] };
+type Summary = { media?: Media; launches: Launch[]; joins?: ManagedJoinStatus[] };
 
 export type InspectedTarget = {
   origin: string;
@@ -38,6 +39,7 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
   const [failure, setFailure] = useState<unknown>(null);
   const [refresh, setRefresh] = useState(0);
   const [checking, setChecking] = useState<string>();
+  const [issuing, setIssuing] = useState<string>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -99,7 +101,11 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
         onResult={launch => { record(launch); onQueued(); }} />
       : <p>{t("Optisk engangsopstart kræver en slukket vært, der understøtter funktionen.", "One-time optical boot requires a powered-off host with that capability.")}</p>)}
     {!!summary?.launches.length && <ul className="bmc-launches" aria-label={t("BMC-opstartsopgaver", "BMC startup requests")}>
-      {summary.launches.map(launch => <li key={launch.id}>
+      {summary.launches.map(launch => {
+        const join = summary.joins?.find(item => item.launchId === launch.id);
+        const canIssue = !join?.enrolledAt && launch.status !== "failed" && launch.status !== "closed";
+        const expired = join && Date.parse(join.expiresAt) <= Date.now();
+        return <li key={launch.id}>
         <div className="bmc-launch-row">
           <div><strong>{launch.origin}</strong><small className="digest">{launch.uuid}</small></div>
           <div>
@@ -112,10 +118,22 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
         </div>
         {launch.powerState && <p>{t("Senest bekræftede strømstatus", "Last confirmed power state")} <strong>{powerLabels[launch.powerState] ?? launch.powerState}</strong></p>}
         {launch.reason && <p>{reasons[launch.reason]}</p>}
-        {launch.status === "started" && <p>{t("Fortsæt i værtens installationskonsol.", "Continue in the host's installer console.")}</p>}
+        {launch.status === "started" && !join?.enrolledAt &&
+          <p>{t("Fortsæt i værtens installationskonsol.", "Continue in the host's installer console.")}</p>}
+        {join && <p>{join.enrolledAt
+          ? <>{join.name} · <strong>{join.hostStatus === "reachable" ? t("Registreret, agent online", "Enrolled, agent online")
+            : join.hostId ? t("Registreret, afventer agent", "Enrolled, awaiting agent") : t("Tidligere registreret", "Previously enrolled")}</strong></>
+          : expired ? t("Værtsprofil udløbet", "Host profile expired") : t("Afventer værtsregistrering", "Awaiting host registration")}</p>}
+        {canIssue && <button className="secondary" type="button" aria-expanded={issuing === launch.id}
+          onClick={() => setIssuing(issuing === launch.id ? undefined : launch.id)}>
+          {t("Klargør værtsregistrering", "Prepare host registration")}
+        </button>}
+        {canIssue && issuing === launch.id && <ManagedHostProfile launch={launch.id} csrf={csrf} t={t}
+          onIssued={() => { setIssuing(undefined); setRefresh(value => value + 1); }} />}
         {launch.status === "needs_check" && checking === launch.id &&
           <CheckForm launch={launch} target={target?.uuid === launch.uuid ? target : undefined} csrf={csrf} t={t} onResult={record} />}
-      </li>)}
+        </li>;
+      })}
     </ul>}
   </section>;
 }

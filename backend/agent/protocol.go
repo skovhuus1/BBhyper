@@ -144,6 +144,7 @@ type Resource struct {
 type Snapshot struct {
 	Protocol      int                         `json:"protocol"`
 	AgentID       string                      `json:"agentId"`
+	SystemUUID    string                      `json:"systemUuid,omitempty"`
 	Hostname      string                      `json:"hostname"`
 	Version       string                      `json:"version"`
 	Kernel        string                      `json:"kernel"`
@@ -175,7 +176,7 @@ func ValidToken(value string) bool {
 
 func (s Snapshot) Validate() error {
 	if s.Protocol != ProtocolVersion || !ValidID(s.AgentID) || !validLabel(s.Hostname, 253) ||
-		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil {
+		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil || (s.SystemUUID != "" && !ValidID(s.SystemUUID)) {
 		return ErrProtocol
 	}
 	if receipt := s.UpdateInstall; receipt != nil && (!receipt.Valid() || receipt.Version != s.Version) {

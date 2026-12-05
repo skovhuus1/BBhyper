@@ -1,0 +1,20 @@
+[Unit]
+Description=Register the installed BBHyper host with its approved management server
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=/etc/bbhyper/management-join.json
+Wants=network-online.target bbh-agent.service
+After=network-online.target bbh-agent.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbhyper-release apply-management-join
+TimeoutStartSec=50s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/bbhyper /etc/bbhyper-agent
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

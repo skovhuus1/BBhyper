@@ -128,6 +128,8 @@ func run(args []string) error {
 		return fetchISO(flags, args[1:])
 	case "inspect-bmc", "stage-bmc-media":
 		return bmcMediaCommand(flags, args[1:], args[0] == "stage-bmc-media")
+	case "stage-management-join", "apply-management-join":
+		return managedJoinCommand(flags, args[1:], args[0] == "stage-management-join")
 	default:
 		return errors.New("unknown release command")
 	}

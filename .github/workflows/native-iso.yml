@@ -69,7 +69,7 @@ jobs:
       - name: Afprøv QEMU og QMP
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils busybox-static cpio e2fsprogs grub-pc-bin ovmf python3-pil qemu-system-x86 qemu-utils squashfs-tools tesseract-ocr tesseract-ocr-eng xorriso zstd
+          sudo apt-get install -y --no-install-recommends binutils busybox-static cpio dosfstools e2fsprogs grub-pc-bin mtools ovmf python3-pil qemu-system-x86 qemu-utils squashfs-tools tesseract-ocr tesseract-ocr-eng xorriso zstd
           sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
@@ -121,7 +121,7 @@ jobs:
           curl --fail --location --silent --show-error --retry 3 --output "$minio" \
             https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
           printf '%s  %s\n' 7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f "$minio" | sha256sum --check
-          sudo env BBHYPER_TEST_INSTALLED_S3_MINIO="$minio" bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso \
+          sudo env BBHYPER_TEST_INSTALLED_S3_MINIO="$minio" BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso \
             .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
             .bbhyper-build/console-guest-debian.iso
       - name: Start RAID 1 fra hvert systemmedlem

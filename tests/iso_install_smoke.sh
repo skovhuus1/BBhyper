@@ -60,6 +60,20 @@ if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
+join_fixture=()
+join_kernel=
+join_vm=()
+if [[ ${BBHYPER_TEST_MANAGED_JOIN_MEDIA:-0} == 1 ]]; then
+    hardware=b722461b-eca0-4aeb-88e8-c82e92f84435
+    bash "$tests/create-join-media.sh" "$work/join-media" "$installed_version" "$hardware"
+    sha256sum "$work/join-media/bbhyper-management-join.json" | cut -d ' ' -f 1 > "$work/overlay/bbh-ci-managed-join-sha"
+    install -m 0755 "$tests/installed-managed-join.sh" "$work/overlay/bbh-ci-managed-join"
+    overlay+=(bbh-ci-managed-join bbh-ci-managed-join-sha)
+    join_vm=(-uuid "$hardware")
+    join_fixture=(-drive "file=$work/join-media/profile.raw,if=none,format=raw,id=joinmedia,readonly=on"
+        -device virtio-blk-pci,drive=joinmedia,serial=bbh-ci-join-media)
+    join_kernel=' bbhyper.join-partuuid=c61dd02f-01'
+fi
 s3_minio=${BBHYPER_TEST_INSTALLED_S3_MINIO:-}
 if [[ -n $s3_minio ]]; then
     install -m 0755 "$s3_minio" "$work/overlay/bbh-ci-s3-minio"
@@ -138,14 +152,15 @@ fi
 common=(-machine q35 -accel "$acceleration" -m 2048 -smp 2 -nic none -vga std -display none -monitor none
     -drive "file=$work/empty-system.qcow2,if=none,format=qcow2,id=systemdisk"
     -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
+common+=("${join_vm[@]}")
 if [[ $acceleration == kvm ]]; then
     common+=(-cpu host)
 fi
 
-if ! timeout 780 qemu-system-x86_64 "${common[@]}" -no-reboot -serial "file:$work/install.log" -cdrom "$image" \
+if ! timeout 780 qemu-system-x86_64 "${common[@]}" "${join_fixture[@]}" -no-reboot -serial "file:$work/install.log" -cdrom "$image" \
     -drive "file=$work/existing-storage.raw,if=none,format=raw,id=existingstorage" \
     -device virtio-blk-pci,drive=existingstorage,serial=bbh-ci-existing \
-    -kernel "$kernel" -initrd "$work/initrd" -append 'auto=true priority=critical console=ttyS0,115200'; then
+    -kernel "$kernel" -initrd "$work/initrd" -append "auto=true priority=critical console=ttyS0,115200$join_kernel"; then
     tail -100 "$work/install.log" >&2
     exit 1
 fi

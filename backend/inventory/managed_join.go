@@ -1,0 +1,270 @@
+package inventory
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/x509"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/jackc/pgx/v5"
+	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/nodejoin"
+	update "virtualization-platform/update-engine"
+)
+
+var (
+	ErrJoinDenied    = errors.New("managed host profile is unavailable or expired")
+	ErrJoinPlacement = errors.New("managed host placement is unavailable")
+)
+
+type ManagedJoinTarget struct {
+	Name         string `json:"name"`
+	Address      string `json:"address"`
+	DatacenterID string `json:"datacenterId"`
+	ClusterID    string `json:"clusterId"`
+}
+
+type ManagedJoinPlacement struct {
+	DatacenterID string `json:"datacenterId"`
+	Datacenter   string `json:"datacenter"`
+	ClusterID    string `json:"clusterId,omitempty"`
+	Cluster      string `json:"cluster,omitempty"`
+}
+
+type ManagedJoinStatus struct {
+	LaunchID   string     `json:"launchId"`
+	Name       string     `json:"name"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	HostID     *string    `json:"hostId,omitempty"`
+	EnrolledAt *time.Time `json:"enrolledAt,omitempty"`
+	HostStatus string     `json:"hostStatus,omitempty"`
+}
+
+type joinApproval struct {
+	ManagedJoinTarget
+	organization, actor, uuid, version, status string
+	requested, enrolled                        bool
+	expires                                    time.Time
+	host, enrolledAgent                        string
+	secret, nodeToken, nodeCertificate         []byte
+}
+
+func (s *Service) ManagedJoinPlacements(ctx context.Context, organization string) ([]ManagedJoinPlacement, error) {
+	rows, err := s.db.Query(ctx, `SELECT d.id::text,d.name,COALESCE(c.id::text,''),COALESCE(c.name,'')
+		FROM datacenters d LEFT JOIN host_clusters c ON c.datacenter_id=d.id AND c.organization_id=d.organization_id
+		WHERE d.organization_id=$1 ORDER BY d.name,c.name,d.id,c.id`, organization)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ManagedJoinPlacement, error) {
+		var placement ManagedJoinPlacement
+		err := row.Scan(&placement.DatacenterID, &placement.Datacenter, &placement.ClusterID, &placement.Cluster)
+		return placement, err
+	})
+}
+
+func (s *Service) ManagedJoinStatuses(ctx context.Context, organization string, launches []string) ([]ManagedJoinStatus, error) {
+	if len(launches) == 0 {
+		return []ManagedJoinStatus{}, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT j.launch_id::text,j.name,j.expires_at,j.host_id::text,j.enrolled_at,COALESCE(h.status,'')
+		FROM managed_node_joins j JOIN bmc_installer_launches l ON l.id=j.launch_id
+		LEFT JOIN host_connections h ON h.id=j.host_id AND h.organization_id=l.organization_id
+		WHERE l.organization_id=$1 AND j.launch_id::text=ANY($2)`, organization, launches)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ManagedJoinStatus, error) {
+		var status ManagedJoinStatus
+		err := row.Scan(&status.LaunchID, &status.Name, &status.ExpiresAt, &status.HostID, &status.EnrolledAt, &status.HostStatus)
+		return status, err
+	})
+}
+
+func (s *Service) IssueManagedJoin(ctx context.Context, actor auth.User, launchID string,
+	target ManagedJoinTarget, origin, webTrust string) (nodejoin.Profile, error) {
+	target.Name = strings.TrimSpace(target.Name)
+	if !agent.ValidID(launchID) || !agent.ValidID(target.DatacenterID) ||
+		(target.ClusterID != "" && !agent.ValidID(target.ClusterID)) ||
+		target.Name == "" || len(target.Name) > 160 || strings.ContainsFunc(target.Name, unicode.IsControl) {
+		return nodejoin.Profile{}, ErrInput
+	}
+	if _, ok := nodejoin.Address(target.Address); !ok {
+		return nodejoin.Profile{}, ErrInput
+	}
+	controller, err := s.BootstrapController()
+	if err != nil {
+		return nodejoin.Profile{}, err
+	}
+	secret, err := nodejoin.RandomSecret()
+	if err != nil {
+		return nodejoin.Profile{}, err
+	}
+	digest, _ := nodejoin.SecretDigest(secret)
+	p := nodejoin.Profile{Schema: 1, LaunchID: launchID, NodeAddress: target.Address,
+		Origin: origin, WebTrust: webTrust, ControllerCert: string(controller), Secret: secret}
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var status string
+		err := tx.QueryRow(ctx, `SELECT system_uuid::text,version,status,now()+interval '24 hours'
+			FROM bmc_installer_launches WHERE id=$1 AND organization_id=$2 FOR UPDATE`, launchID, actor.OrganizationID).
+			Scan(&p.SystemUUID, &p.Version, &status, &p.ExpiresAt)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (status == "closed" || status == "failed")) {
+			return ErrJoinDenied
+		}
+		if err != nil {
+			return err
+		}
+		if err := p.Validate(); err != nil {
+			return err
+		}
+		if _, _, err := managedPlacement(ctx, tx, actor.OrganizationID, target); err != nil {
+			return err
+		}
+		result, err := tx.Exec(ctx, `INSERT INTO managed_node_joins
+			(launch_id,actor_id,datacenter_id,datacenter_organization_id,cluster_id,name,node_address,grant_digest,expires_at)
+			VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9)
+			ON CONFLICT (launch_id) DO UPDATE SET actor_id=EXCLUDED.actor_id,datacenter_id=EXCLUDED.datacenter_id,
+				cluster_id=EXCLUDED.cluster_id,name=EXCLUDED.name,node_address=EXCLUDED.node_address,grant_digest=EXCLUDED.grant_digest,
+				issued_at=now(),expires_at=EXCLUDED.expires_at
+			WHERE managed_node_joins.enrolled_at IS NULL`,
+			launchID, actor.ID, target.DatacenterID, actor.OrganizationID, target.ClusterID, target.Name, target.Address, digest[:], p.ExpiresAt)
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected() != 1 {
+			return ErrExists
+		}
+		return audit(ctx, tx, actor, launchID, "node.join.issue", "approved")
+	})
+	if err != nil {
+		return nodejoin.Profile{}, err
+	}
+	return p, nil
+}
+
+func managedPlacement(ctx context.Context, tx pgx.Tx, org string, target ManagedJoinTarget) (datacenter, cluster string, err error) {
+	err = tx.QueryRow(ctx, `SELECT name FROM datacenters WHERE id=$1 AND organization_id=$2 FOR UPDATE`,
+		target.DatacenterID, org).Scan(&datacenter)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrJoinPlacement
+	}
+	if err != nil || target.ClusterID == "" {
+		return datacenter, "", err
+	}
+	err = tx.QueryRow(ctx, `SELECT name FROM host_clusters WHERE id=$1 AND datacenter_id=$2 AND organization_id=$3 FOR UPDATE`,
+		target.ClusterID, target.DatacenterID, org).Scan(&cluster)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrJoinPlacement
+	}
+	return datacenter, cluster, err
+}
+
+func managedApproval(ctx context.Context, query bootstrapQuery, launchID string, lock bool) (joinApproval, error) {
+	statement := `SELECT l.organization_id::text,j.actor_id::text,l.system_uuid::text,l.version,l.status,l.power_requested_at IS NOT NULL,
+		j.name,j.node_address,j.datacenter_id::text,COALESCE(j.cluster_id::text,''),j.grant_digest,j.expires_at,j.enrolled_at IS NOT NULL,
+		COALESCE(j.host_id::text,''),COALESCE(j.agent_id::text,''),j.agent_token_digest,j.agent_certificate_digest
+		FROM managed_node_joins j JOIN bmc_installer_launches l ON l.id=j.launch_id WHERE j.launch_id=$1`
+	if lock {
+		statement += ` FOR UPDATE OF l,j`
+	}
+	var result joinApproval
+	err := query.QueryRow(ctx, statement, launchID).Scan(&result.organization, &result.actor, &result.uuid, &result.version, &result.status,
+		&result.requested, &result.Name, &result.Address, &result.DatacenterID, &result.ClusterID, &result.secret, &result.expires, &result.enrolled,
+		&result.host, &result.enrolledAgent, &result.nodeToken, &result.nodeCertificate)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return joinApproval{}, ErrJoinDenied
+	}
+	return result, err
+}
+
+func (j joinApproval) allows(digest [sha256.Size]byte) bool {
+	return !j.enrolled && j.requested && (j.status == "running" || j.status == "started" || j.status == "needs_check") &&
+		time.Now().Before(j.expires) && subtle.ConstantTimeCompare(digest[:], j.secret) == 1
+}
+
+func claimedHost(j joinApproval, id string, token, certificate [sha256.Size]byte) (nodejoin.Receipt, error) {
+	tokenMatch := subtle.ConstantTimeCompare(j.nodeToken, token[:])
+	certMatch := subtle.ConstantTimeCompare(j.nodeCertificate, certificate[:])
+	if j.host == "" || j.enrolledAgent != id || tokenMatch&certMatch != 1 {
+		return nodejoin.Receipt{}, ErrJoinDenied
+	}
+	return nodejoin.Receipt{HostID: j.host}, nil
+}
+
+func (s *Service) ClaimManagedJoin(ctx context.Context, launchID, secret string, request nodejoin.Claim) (nodejoin.Receipt, error) {
+	digest, valid := nodejoin.SecretDigest(secret)
+	token, validToken := nodejoin.SecretDigest(request.Token)
+	if !agent.ValidID(launchID) || !agent.ValidID(request.AgentID) || !valid || !validToken || len(request.Certificate) > 16<<10 {
+		return nodejoin.Receipt{}, ErrJoinDenied
+	}
+	approval, err := managedApproval(ctx, s.db, launchID, false)
+	if err != nil {
+		return nodejoin.Receipt{}, err
+	}
+	if !approval.enrolled && !approval.allows(digest) {
+		return nodejoin.Receipt{}, ErrJoinDenied
+	}
+	cert, err := nodejoin.Leaf(request.Certificate, x509.ExtKeyUsageServerAuth, approval.Address)
+	if err != nil {
+		return nodejoin.Receipt{}, ErrJoinDenied
+	}
+	certDigest := sha256.Sum256(cert.Raw)
+	if approval.enrolled {
+		return claimedHost(approval, request.AgentID, token, certDigest)
+	}
+	if !update.ValidVersion(approval.version) || !nodejoin.PhysicalID(approval.uuid) {
+		return nodejoin.Receipt{}, ErrJoinDenied
+	}
+	endpoint := nodejoin.Endpoint(approval.Address)
+	key := credential{Token: request.Token, TLS: strings.TrimSpace(request.Certificate)}
+	snapshot, err := s.discover(ctx, endpoint, key)
+	if err != nil {
+		return nodejoin.Receipt{}, err
+	}
+	if snapshot.AgentID != request.AgentID || snapshot.Version != approval.version || snapshot.SystemUUID != approval.uuid ||
+		!slices.ContainsFunc(snapshot.Resources, func(resource agent.Resource) bool {
+			return resource.Kind == "host" && resource.ExternalID == snapshot.AgentID && resource.Status == "online"
+		}) {
+		return nodejoin.Receipt{}, ErrIdentity
+	}
+	var receipt nodejoin.Receipt
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		current, err := managedApproval(ctx, tx, launchID, true)
+		if err != nil {
+			return err
+		}
+		if current.enrolled {
+			receipt, err = claimedHost(current, request.AgentID, token, certDigest)
+			return err
+		}
+		if !current.allows(digest) || current.ManagedJoinTarget != approval.ManagedJoinTarget ||
+			current.version != snapshot.Version || current.uuid != snapshot.SystemUUID {
+			return ErrJoinDenied
+		}
+		dc, cluster, err := managedPlacement(ctx, tx, current.organization, current.ManagedJoinTarget)
+		if err != nil {
+			return err
+		}
+		actor := auth.User{ID: current.actor, OrganizationID: current.organization}
+		id, err := s.insertHost(ctx, tx, actor, enrollment{name: current.Name, datacenter: dc, cluster: cluster,
+			endpoint: endpoint, key: key, snapshot: snapshot})
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE managed_node_joins SET grant_digest=NULL,host_id=$2,enrolled_at=now(),
+			agent_id=$3,agent_token_digest=$4,agent_certificate_digest=$5 WHERE launch_id=$1`,
+			launchID, id, snapshot.AgentID, token[:], certDigest[:])
+		if err != nil {
+			return err
+		}
+		receipt.HostID = id
+		return audit(ctx, tx, actor, launchID, "node.join.complete", "registered")
+	})
+	return receipt, err
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry approved BBHyper management registration
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnBootSec=15s
+OnCalendar=minutely
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

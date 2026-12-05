@@ -336,6 +336,9 @@ grep -q '"code":"setup_complete"' "$temp/setup-used"
 request -b "$cookiejar" "$origin/api/v1/session" > "$temp/first-admin"
 grep -q '"username":"bbhyper-ci"' "$temp/first-admin"
 first_csrf=$(sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p' "$temp/first-admin")
+if [[ -f /usr/lib/bbhyper/bbh-ci-managed-join-sha ]]; then
+    /usr/lib/bbhyper/bbh-ci-managed-join
+fi
 test -n "$first_csrf"
 request -b "$cookiejar" -c "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $first_csrf" \
     -X POST "$origin/api/v1/logout"

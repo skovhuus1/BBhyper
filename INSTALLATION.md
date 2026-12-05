@@ -73,6 +73,24 @@ Log ind som superadministrator, læs BMC-status for den slukkede vært, og vælg
 
 Hvis tændingen er registreret, og BMC’en endnu ikke har bekræftet resultatet, kan **Kontrollér opstart** læse strømstatus med den samme TLS-tillid. Læsningen sender ingen tændkommando. Efter fysisk kontrol kan du afslutte forsøget, når BMC’en læser `Off`, og mindst to minutter er gået. Åbn værtens konsol, når strømstatus er bekræftet, og gennemfør diskvalg og installation. Denne status bekræfter tændingen. Installationsforløbet og registrering i klyngen følges gennem værtskonsollen og værtsoversigten.
 
+### Registrér den installerede vært med en værtsprofil
+
+Vælg **Klargør værtsregistrering** på BMC-opgaven. Angiv værtsnavn, management-IPv4 og det eksisterende datacenter og den eventuelle klynge. **Hent værtsprofil** downloader en engangsprofil til det kontrollerede system-UUID og den valgte installerudgave. En ny profil erstatter den tidligere til samme opstart, og hver profil udløber efter 24 timer. Opbevar filen sammen med installationsmediet under installationen og fjern arbejdskopierne efter bekræftet registrering.
+
+Brug samme management-IPv4 i installationsguiden, og sørg for, at management kan nå værten på TCP 9450. ISO-installationens egne HTTPS- og klientcertifikater bruges som standard. Ved en ekstern TLS-proxy angives dens betroede servercertifikat eller CA via `BBHYPER_NODE_JOIN_WEB_CERT_FILE` i managementservicen.
+
+Profilen kan bruges ved første opstart på to måder.
+
+- Læg `bbhyper-management-join.json` i roden på en separat FAT-partition. Tilføj `bbhyper.join-partuuid=<PARTUUID>` til installerens kernellinje. Vælg den særskilte profilpartition, når du læser PARTUUID med `lsblk -o NAME,FSTYPE,PARTUUID`. Installeren læser den valgte partition skrivebeskyttet og klargør profilen efter installation. Systemdisken vælges og bekræftes særskilt i guiden.
+- På en allerede installeret, kompatibel vært kan den lokale administrator klargøre samme profil fra konsollen.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-release stage-management-join \
+  --profile /sti/til/bbhyper-management-join.json
+```
+
+Værten opretter en TLS-nøgle og særskilt agentadgang til managementforbindelsen og genoptager registreringen, når tjenesten og netværket er klar. Management læser hardwareidentitet, installeret version og inventar over mTLS, gemmer værten på den godkendte placering og fjerner registreringsbevillingens digest. Værten fjerner den midlertidige arbejdsprofil efter kvittering. **Registreret, agent online** i BMC-opgaven viser den bekræftede agentforbindelse. Ved senere udfald viser opgaven, at den registrerede vært afventer agenten.
+
 ### Klargør mediet fra kommandolinjen
 
 Brug `bbhyper-release` fra en administrationsmaskine med adgang til BMC’ens HTTPS-interface. Sammenlign systemstien og UUID’et med den fysiske servers inventar. Brug et betroet BMC-certifikat og en særskilt Redfish-konto med adgang til systemstatus og virtuelt medie. Opbevar adgangskoden i en fil, som kun operatøren kan læse.

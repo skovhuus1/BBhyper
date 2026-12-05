@@ -164,6 +164,24 @@ func testNativeMultipleNetworkAdapters(t *testing.T, ctx context.Context, provid
 	if err != nil || replayed != edit {
 		t.Fatalf("replay additional NIC operation: %v, %v", replayed, err)
 	}
+	verifyPolicy := os.Getenv("BBHYPER_TEST_GUEST_POLICY") == "1"
+	var policy network.GuestPolicy
+	if verifyPolicy {
+		policy.Addresses[0] = netip.MustParseAddr("10.77.0.2")
+		policy.Rules[0] = network.GuestRule{Direction: "out", Action: "drop", Protocol: "tcp", Port: 9999}
+		edit, err = provider.EditVM(ctx, vm, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+			Revision: edit.Revision, NetworkAdapterSlot: 1, NetworkRateOnly: true, NetworkEgressKBps: new(uint32(512)),
+		}})
+		if err != nil {
+			t.Fatalf("set the additional adapter rate: %v", err)
+		}
+		edit, err = provider.EditVM(ctx, vm, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+			Revision: edit.Revision, NetworkAdapterSlot: 1, NetworkPolicyOnly: true, GuestPolicy: &policy,
+		}})
+		if err != nil {
+			t.Fatalf("set the additional adapter traffic policy: %v", err)
+		}
+	}
 	primary := network.TapName(vm)
 	secondaryID := network.VMPortID(vm, 1)
 	secondary := network.TapName(secondaryID)
@@ -204,6 +222,14 @@ func testNativeMultipleNetworkAdapters(t *testing.T, ctx context.Context, provid
 				t.Fatalf("unexpected VLAN for %s: %q, %v", tap, tag, err)
 			}
 		}
+		if verifyPolicy {
+			for tap, limit := range map[string]string{primary: "0", secondary: "4096"} {
+				rate, err := exec.CommandContext(ctx, "/usr/bin/ovs-vsctl", "--timeout=3", "get", "Interface", tap, "ingress_policing_rate").CombinedOutput()
+				if err != nil || strings.TrimSpace(string(rate)) != limit {
+					t.Fatalf("unexpected rate limit for %s: %q, %v", tap, rate, err)
+				}
+			}
+		}
 		inventory, err := provider.Inventory(ctx)
 		if err != nil || inventory.Validate() != nil {
 			t.Fatalf("read inventory with multiple NICs: %v", err)
@@ -213,6 +239,13 @@ func testNativeMultipleNetworkAdapters(t *testing.T, ctx context.Context, provid
 			if resource.ExternalID == vm {
 				found = resource.NetworkVLAN == 203 && len(resource.AdditionalNetworkAdapters) == 1 &&
 					resource.AdditionalNetworkAdapters[0].VLAN == 204 && resource.AdditionalNetworkAdapters[0].MACAddress == network.MAC(secondaryID)
+				if found && verifyPolicy {
+					adapter := resource.AdditionalNetworkAdapters[0]
+					if adapter.PolicyActive == nil || !*adapter.PolicyActive || adapter.Policy != policy ||
+						adapter.EgressKBps != 512 || resource.GuestPolicy != (network.GuestPolicy{}) {
+						t.Fatalf("the extra adapter policy is not active on the intended port: %+v", adapter)
+					}
+				}
 				break
 			}
 		}
@@ -234,6 +267,9 @@ func testNativeMultipleNetworkAdapters(t *testing.T, ctx context.Context, provid
 	after, err := compute.Load(compute.DefinitionsDir, vm)
 	if err != nil || after.AdditionalNetworkAdapters != "" || after.NetworkVLAN != before.NetworkVLAN || after.NetworkGeneration != before.NetworkGeneration {
 		t.Fatalf("detach did not preserve the primary NIC: %+v, %v", after, err)
+	}
+	if verifyPolicy {
+		t.Log("BBHYPER_MULTIPLE_VM_NETWORK_POLICIES_OK")
 	}
 	t.Log("BBHYPER_MULTIPLE_VM_NETWORK_ADAPTERS_OK")
 }

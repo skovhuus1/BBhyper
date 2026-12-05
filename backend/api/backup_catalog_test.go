@@ -628,6 +628,14 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	create := map[string]string{"id": createID, "vmId": vmID, "revision": vmRevision}
 	postPath(creationURL, otherSession, create, true, http.StatusNotFound)
 	postPath(creationURL, readOnlySession, create, true, http.StatusForbidden)
+	_, err = db.Exec(ctx, "UPDATE host_connections SET status='unreachable' WHERE id=$1", host)
+	must(err)
+	var unavailable errorResponse
+	must(json.Unmarshal(mutate(http.MethodPost, creationURL, backupSession, create, true, http.StatusConflict), &unavailable))
+	if unavailable.Code != "backup_create_unavailable" {
+		t.Fatalf("unexpected backup error while the host inventory is stale: %+v", unavailable)
+	}
+	postPath("/api/v1/hosts/"+host+"/refresh", setupSession, nil, true, http.StatusNoContent)
 	postPath(creationURL, backupSession, create, true, http.StatusAccepted)
 	postPath(creationURL, backupSession, create, true, http.StatusAccepted)
 	postPath(creationURL, backupSession, map[string]string{"id": compute.NewID(), "vmId": vmID, "revision": vmRevision}, true, http.StatusConflict)

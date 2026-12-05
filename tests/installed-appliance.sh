@@ -1003,7 +1003,7 @@ if [[ -x $console_probe ]]; then
 fi
 if [[ $start == true ]]; then
     test_unit="bbhyper-vm@$vm.service"
-    refresh_alarms() {
+    refresh_host_inventory() {
         request -X POST -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" \
             "$origin/api/v1/hosts/$host/refresh"
     }
@@ -1016,7 +1016,7 @@ if [[ $start == true ]]; then
         return 1
     }
     systemctl stop "$test_unit"
-    refresh_alarms
+    refresh_host_inventory
     request -b "$cookiejar" "$origin/api/v1/alerts" > "$temp/normal-stop-alerts"
     if grep -o '{[^{}]*}' "$temp/normal-stop-alerts" | grep -F '"kind":"vm.crashed"' | grep -F '"source":"CI VM"' >/dev/null; then
         echo "Clean VM shutdown opened a crash alert" >&2
@@ -1040,15 +1040,23 @@ if [[ $start == true ]]; then
     install -d -m 0700 "$tracking_repository"
     /usr/lib/bbhyper/bbhyper-compute backup init --repository "$tracking_repository"
     /usr/lib/bbhyper/bbhyper-compute backup register --repository "$tracking_repository" --id "$tracking_repo_id" --name 'CI tracking repository'
-    refresh_alarms
+    refresh_host_inventory
     backup_revision=$(request -b "$cookiejar" "$origin/api/v1/hosts/$host/backup-source-vms" | python3 -c \
         'import json,sys; print(next(vm["revision"] for vm in json.load(sys.stdin) if vm["id"] == sys.argv[1]))' "$vm")
     tracking_creation_url="$origin/api/v1/hosts/$host/backup-repositories/$tracking_repo_id/creations"
     check_backup_mode() {
         local id=$1 mode=$2 base=$3
+        local status
         printf '{"id":"%s","vmId":"%s","revision":"%s"}' "$id" "$vm" "$backup_revision" > "$temp/tracking-creation"
-        request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
-            --data-binary "@$temp/tracking-creation" "$tracking_creation_url" > "$temp/tracking-creation-job"
+        status=$(request --no-fail -o "$temp/tracking-creation-job" -w '%{http_code}' \
+            -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            --data-binary "@$temp/tracking-creation" "$tracking_creation_url")
+        if [[ $status != 202 ]]; then
+            printf 'The %s backup request returned HTTP %s.\n' "$mode" "$status" >&2
+            python3 -c 'import json,sys; print(json.load(sys.stdin).get("code","missing_api_error_code"))' \
+                < "$temp/tracking-creation-job" >&2 || true
+            return 1
+        fi
         wait_job "$id" "$temp/tracking-creation-job"
         python3 -c 'import json,sys; job=json.load(sys.stdin); result=job["result"]; assert job["kind"] == "backup.create"; assert (result["mode"],result.get("basePointId","")) == tuple(sys.argv[1:]), result' \
             "$mode" "$base" < "$temp/tracking-creation-job"
@@ -1107,6 +1115,7 @@ if [[ $start == true ]]; then
         install -d -m 0700 "$usb_mount"
         mount -t ext4 -o nosuid,nodev,noexec /dev/disk/by-label/BBH_CI_USB "$usb_mount"
         systemctl restart bbh-agent.service
+        refresh_host_inventory
         usb_storage=$(request -b "$cookiejar" "$local_backup_base/local/storage" | python3 -c \
             'import json,sys; print(next(row["id"] for row in json.load(sys.stdin) if row["name"]=="ci-usb" and row.get("externalDrive")))')
         usb_repository=$(< /proc/sys/kernel/random/uuid)
@@ -1130,10 +1139,12 @@ if [[ $start == true ]]; then
         check_usb_catalog true
         umount "$usb_mount"
         systemctl restart bbh-agent.service
+        refresh_host_inventory
         check_usb_catalog false
         test ! -e "$usb_mount/backups"
         mount -t ext4 -o nosuid,nodev,noexec /dev/disk/by-label/BBH_CI_USB "$usb_mount"
         systemctl restart bbh-agent.service
+        refresh_host_inventory
         check_usb_catalog true
         usb_verify=$(< /proc/sys/kernel/random/uuid)
         printf '{"id":"%s","manifestSha256":"%s"}' "$usb_verify" "$initial_manifest" > "$temp/usb-verify"
@@ -1162,14 +1173,14 @@ if [[ $start == true ]]; then
         sleep 1
     done
     systemctl is-failed --quiet "$test_unit"
-    refresh_alarms
+    refresh_host_inventory
     request -b "$cookiejar" "$origin/api/v1/alerts" > "$temp/crash-alerts"
     incident=$(grep -o '{[^{}]*}' "$temp/crash-alerts" | grep -F '"kind":"vm.crashed"' |
         grep -F '"source":"CI VM"' | sed -n 's/^{"id":"\([0-9a-f-]*\)".*/\1/p')
     test "${#incident}" -eq 36
     power_job "$vm" start running
     wait_vm_running
-    refresh_alarms
+    refresh_host_inventory
     request -b "$cookiejar" "$origin/api/v1/alerts?view=history" > "$temp/recovered-alerts"
     grep -o '{[^{}]*}' "$temp/recovered-alerts" | grep -F "\"id\":\"$incident\"" | grep -vq '"resolvedAt":null'
     echo BBHYPER_VM_CRASH_ALERT_OK

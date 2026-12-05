@@ -142,14 +142,14 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	}
 	const additionalVLAN = 3425
 	destinationGroup := network.PortGroup{VLAN: additionalVLAN, Name: "Failover fixture", Generation: network.GroupRevision("ha-secondary")}
+	groupFile := filepath.Join(network.GroupsDir, fmt.Sprintf("%d.json", additionalVLAN))
 	if checkAdapters {
 		if err := os.MkdirAll(network.GroupsDir, 0755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := network.Group(network.GroupsDir, additionalVLAN); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("the destination port group must start absent: %v", err)
+		if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: destinationGroup, Revision: destinationGroup.Generation}, false); err != nil {
+			t.Fatal(err)
 		}
-		groupFile := filepath.Join(network.GroupsDir, fmt.Sprintf("%d.json", additionalVLAN))
 		t.Cleanup(func() { _ = os.Remove(groupFile) })
 		machine["version"] = 5 // Definition version for a VM with additional network adapters.
 		machine["networkVlan"] = 1
@@ -259,6 +259,9 @@ func testNativeVMFailover(t *testing.T, mode string) {
 				t.Fatal(err)
 			}
 			if checkAdapters {
+				if err := os.Remove(groupFile); err != nil {
+					t.Fatal(err)
+				}
 				missing, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
 				if err == nil || !strings.Contains(string(missing), "no such file or directory") || posts.Load() != 0 || revision() != before {
 					t.Fatalf("HA accepted an absent secondary port group or requested fencing: %v\n%s", err, missing)

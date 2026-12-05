@@ -2,7 +2,16 @@
 
 ## Under udvikling
 
-- VM’ens netværksfane viser gæsteagentens status sammen med IP-adresserne. Tidligere adresser fjernes efter et mislykket opslag, og en rapporteret MAC knyttes til netkortet, når gæsteagenten faktisk observerer den.
+## 0.1.0-dev.127
+
+- **VM → Netværk** viser gæsteagentens status ved IP-adresserne. Tidligere adresser fjernes ved et mislykket opslag, og en rapporteret MAC knyttes til netkortet, når gæsteagenten observerer den.
+- En superadministrator kan hente en tidsbegrænset engangsprofil til et godkendt BMC-system og en eksisterende klynge. Profilen kan overføres fra en valgt FAT-partition under installationen eller klargøres lokalt på en installeret vært.
+- Management verificerer værtens system-UUID, installerede version og agentens TLS-identitet før registrering. Registreringen kan genoptages efter en mistet kvittering, og panelet viser senest bekræftede agentstatus.
+
+### Kompatibilitet
+
+- Netkortets IP-adresser kræver en svarende QEMU Guest Agent. Portgruppe, VLAN, MAC og værtslink kommer fra værtsagenten.
+- Værtsprofilen kræver en godkendt management-TLS-identitet og adgang fra management til værtens agent på TCP 9450. Første administrators konto oprettes i den guidede installation. [Registrér en ISO-installeret vært](INSTALLATION.md#registrér-en-iso-installeret-vært-i-management)
 
 ## 0.1.0-dev.126
 

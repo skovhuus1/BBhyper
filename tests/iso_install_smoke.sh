@@ -254,6 +254,9 @@ for ((waited=0; waited<510; waited+=2)); do
         second_f2_sent=true
     fi
     if grep -Fq 'BBHYPER_INSTALLED_SMOKE_OK' "$work/installed.log" 2>/dev/null; then
+        if [[ ${BBHYPER_TEST_MANAGED_JOIN_MEDIA:-0} == 1 ]]; then
+            grep -F 'BBHYPER_INSTALLED_MANAGED_JOIN_OK' "$work/installed.log"
+        fi
         echo "BBHyper was installed and the installed appliance passed HTTPS, local enrollment, VM creation and restart checks."
         if [[ -n $s3_minio ]]; then
             grep -F 'BBHYPER_INSTALLED_S3_SETUP_OK' "$work/installed.log"

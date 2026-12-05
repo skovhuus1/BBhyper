@@ -99,6 +99,7 @@ class Fixture:
         screen = self.work / "screen.ppm"
         input_file = self.work / "ocr.png"
         last_text = ""
+        ocr_timeouts = 0
         deadline = time.monotonic() + 150
         while time.monotonic() < deadline:
             if self.process is None or self.process.poll() is not None:
@@ -111,15 +112,22 @@ class Fixture:
             with Image.open(screen) as capture:
                 gray = ImageOps.autocontrast(capture.convert("L"))
                 gray.resize((gray.width * 2, gray.height * 2)).save(input_file)
-            last_text = subprocess.check_output(
-                ["tesseract", str(input_file), "stdout", "--psm", "11"],
-                text=True, stderr=subprocess.DEVNULL, timeout=10,
-            )
-            text = "".join(filter(str.isalnum, last_text.lower()))
-            if "welcometobbhyper" in text or "velkommentilbbhyper" in text:
-                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                last_text = subprocess.check_output(
+                    ["tesseract", str(input_file), "stdout", "--psm", "11"],
+                    text=True, stderr=subprocess.DEVNULL, timeout=min(10, remaining),
+                )
+            except subprocess.TimeoutExpired:
+                ocr_timeouts += 1
+            else:
+                text = "".join(filter(str.isalnum, last_text.lower()))
+                if "welcometobbhyper" in text or "velkommentilbbhyper" in text:
+                    return
             time.sleep(2)
-        raise AssertionError(f"BBHyper's installer welcome screen did not appear. Last screen:\n{last_text}")
+        raise AssertionError(f"BBHyper's installer welcome screen did not appear. OCR timeouts: {ocr_timeouts}. Last screen:\n{last_text}")
 
 
 class Server(http.server.ThreadingHTTPServer):

@@ -40,7 +40,7 @@ Konfigurér GitHub-miljøet `bbh-release` med `BBHYPER_RELEASE_SIGNING_KEY` som 
 
 Workflowet signerer manifestet efter de native tests. Det opretter en kladde, uploader ISO, opdateringspakke, manifest, signatur, SHA-256-liste og SBOM og kontrollerer filstørrelser og SHA-256 i GitHubs svar. En afbrudt upload kan genoptages med den allerede testede buildartefakt. Udgivelsen publiceres først, når alle filer matcher og tagget stadig peger på den testede commit. [GitHub Releases](https://cli.github.com/manual/gh_release_create)
 
-Tilføj en versionspost i [versionshistorikken](CHANGELOG.md) som del af den commit, der skal bygges og testes. Brug samme ændringer i GitHub-release-noterne, og link til de beståede prøver. Fremfør `main` med fast-forward til den commit, der har bestået releasebuild og installationsprøve. Kontrollér, at den på GitHub matcher releasetaggets commit.
+Tilføj en versionspost i [versionshistorikken](CHANGELOG.md) som del af den commit, der skal bygges og testes. Workflowet afviser et tag uden en entydig versionspost. Brug samme ændringer i GitHub-release-noterne, og link til de beståede prøver. Når GitHub har bekræftet de signerede filer i kladden, fremfører workflowet `main` med fast-forward til den testede commit og kontrollerer referencen før publicering.
 
 Efter vellykket publicering bevarer udgivelsesværktøjet de tre senest publicerede releases på tværs af kanalerne, målt efter GitHubs publiceringstidspunkt. Det sletter overskydende GitHub-releases og bevarer kladder og Git-tags.
 
@@ -56,7 +56,7 @@ En ny commit på en pull request erstatter dens tidligere native ISO-kørsel. Pu
 
 Kør `packaging/sign-release.sh` på de testede filer med den eksisterende nøgle til udviklingskanalen. Bevar den private nøgle i den lokale signeringsopsætning, og brug den offentlige nøgle som tillidsanker på værterne. Forbered release-noterne fra changelog med testmiljø, testresultater og kendte begrænsninger.
 
-Push tagget til GitHub, når det matcher det verificerede manifest. Kør `packaging/publish-github-release.py` med repository, filmappe, tag, commit, kanal, noter, verifikationsværktøj og den betroede offentlige nøgle. Værktøjet uploader og verificerer filerne i en kladde, publicerer release og håndhæver grænsen på tre publicerede releases. Fremfør derefter `main` med fast-forward til udgivelsescommittet, når build og installationsprøve er bestået.
+Push tagget til GitHub, når det matcher det verificerede manifest. Kør `packaging/publish-github-release.py` med repository, filmappe, tag, commit, kanal, noter, verifikationsværktøj og den betroede offentlige nøgle. Brug `--advance-main`, når build og installationsprøve er bestået for committet. Værktøjet verificerer filerne i en kladde, fast-forwarder `main`, publicerer releasen og håndhæver grænsen på tre publicerede releases.
 
 Ved lokal publicering bruges GitHub til tag, versionshistorik og download. [ISO-build og installationsprøver](.github/workflows/native-iso.yml) [Signeringsværktøj](packaging/sign-release.sh) [Publiceringsværktøj](packaging/publish-github-release.py)
 

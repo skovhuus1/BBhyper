@@ -48,6 +48,24 @@ def commit_at_tag(repository: str, tag: str) -> str:
     return target["sha"]
 
 
+def main_commit(repository: str) -> str:
+    return api(repository, "git/ref/heads/main")["object"]["sha"]
+
+
+def require_main_fast_forward(repository: str, commit: str) -> None:
+    current = main_commit(repository)
+    if current != commit and api(repository, f"compare/{current}...{commit}")["status"] != "ahead":
+        raise ValueError("The tested release commit cannot fast-forward main.")
+
+
+def advance_main(repository: str, commit: str) -> None:
+    if main_commit(repository) != commit:
+        gh("api", "--method", "PATCH", f"repos/{repository}/git/refs/heads/main",
+           "-f", f"sha={commit}", "-F", "force=false", "--silent")
+    if main_commit(repository) != commit:
+        raise ValueError("GitHub has not confirmed main at the tested release commit.")
+
+
 def inspect_asset(path: Path, allow_large: bool = False) -> tuple[int, str]:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"Missing regular release file {path.name}.")
@@ -164,6 +182,8 @@ def update_release(args: argparse.Namespace) -> str:
         raise ValueError("Release tag, channel or commit differs from the verified manifest.")
     if commit_at_tag(args.repository, args.tag) != args.commit:
         raise ValueError("The remote release tag does not point to the verified commit.")
+    if args.advance_main:
+        require_main_fast_forward(args.repository, args.commit)
     with tempfile.TemporaryDirectory() as work:
         paths, physical, split = prepare_upload(args, assets, Path(work))
         return publish_assets(args, paths, physical, split, Path(work))
@@ -208,6 +228,8 @@ def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: b
         raise ValueError("GitHub has not confirmed the full release.")
     if commit_at_tag(args.repository, args.tag) != args.commit:
         raise ValueError("The remote release tag changed before publication.")
+    if args.advance_main:
+        advance_main(args.repository, args.commit)
     if release["draft"]:
         gh("release", "edit", args.tag, "--repo", args.repository, "--draft=false")
     published = api(args.repository, f"releases/{release_id}")
@@ -228,6 +250,7 @@ def main() -> None:
     parser.add_argument("notes", type=Path)
     parser.add_argument("--release-tool", type=Path, required=True)
     parser.add_argument("--public-key", type=Path, required=True)
+    parser.add_argument("--advance-main", action="store_true", help="Fast-forward main to the verified commit before making the release public.")
     args = parser.parse_args()
     try:
         print(update_release(args))

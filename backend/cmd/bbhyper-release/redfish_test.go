@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,28 +27,47 @@ func TestBMCReleaseCommandUsesSignedISO(t *testing.T) {
 		list   = system + "/VirtualMedia"
 		slot   = list + "/CD"
 		action = slot + "/Actions/VirtualMedia.InsertMedia"
+		reset  = system + "/Actions/ComputerSystem.Reset"
+		info   = system + "/ResetActionInfo"
 		iso    = "installer media"
 	)
+	dir := t.TempDir()
+	record := filepath.Join(dir, "start.json")
 	var mounted atomic.Bool
-	var bootPatches atomic.Int32
+	var shutDown atomic.Bool
+	var bootPatches, powerPosts, powerPolls, isoGets atomic.Int32
 	handler := http.NewServeMux()
 	handler.HandleFunc("GET /BBHyper-amd64.iso", func(w http.ResponseWriter, r *http.Request) {
+		isoGets.Add(1)
 		if r.Header.Get("Authorization") != "" {
 			t.Error("the ISO request included BMC credentials")
 		}
 		fmt.Fprint(w, iso)
 	})
 	handler.HandleFunc("GET "+system, func(w http.ResponseWriter, r *http.Request) {
-		enabled := "Disabled"
+		enabled, power := "Disabled", "Off"
 		tag := `"initial"`
 		if bootPatches.Load() > 0 {
 			enabled = "Once"
 			tag = `"configured"`
 		}
+		if powerPosts.Load() > 0 {
+			enabled = "Disabled"
+			if !shutDown.Load() {
+				power = "PoweringOn"
+				if powerPolls.Add(1) > 1 {
+					power = "On"
+				}
+			}
+		}
 		w.Header().Set("ETag", tag)
-		fmt.Fprintf(w, `{"@odata.id":%q,"UUID":%q,"SystemType":"Physical","PowerState":"Off","VirtualMedia":{"@odata.id":%q},
+		fmt.Fprintf(w, `{"@odata.id":%q,"UUID":%q,"SystemType":"Physical","PowerState":%q,"VirtualMedia":{"@odata.id":%q},
 			"Boot":{"BootSourceOverrideEnabled":%q,"BootSourceOverrideTarget":"Cd",
-				"BootSourceOverrideTarget@Redfish.AllowableValues":["Cd","Pxe"],"BootSourceOverrideMode":"UEFI"}}`, system, uuid, list, enabled)
+				"BootSourceOverrideTarget@Redfish.AllowableValues":["Cd","Pxe"],"BootSourceOverrideMode":"UEFI"},
+			"Actions":{"#ComputerSystem.Reset":{"target":%q,"@Redfish.ActionInfo":%q}}}`, system, uuid, power, list, enabled, reset, info)
+	})
+	handler.HandleFunc("GET "+info, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"@odata.id":%q,"Parameters":[{"Name":"ResetType","AllowableValues":["On","ForceRestart"]}]}`, info)
 	})
 	handler.HandleFunc("GET "+list, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"@odata.id":%q,"Members":[{"@odata.id":%q}]}`, list, slot)
@@ -87,10 +107,27 @@ func TestBMCReleaseCommandUsesSignedISO(t *testing.T) {
 		bootPatches.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	})
+	handler.HandleFunc("POST "+reset, func(w http.ResponseWriter, r *http.Request) {
+		var input map[string]string
+		attempt, recordErr := readBMCStartRecord(record)
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || len(input) != 1 || input["ResetType"] != "On" ||
+			recordErr != nil || attempt == nil || attempt.System != system || attempt.UUID != uuid || attempt.Slot != slot ||
+			attempt.SHA256 == "" || !mounted.Load() || bootPatches.Load() != 1 {
+			t.Errorf("unexpected power request %v, %v; record %+v, %v", input, err, attempt, recordErr)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		powerPosts.Add(1)
+		connection, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		connection.Close()
+	})
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
 
-	dir := t.TempDir()
 	put := func(name string, data []byte) string {
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, data, 0600); err != nil {
@@ -146,5 +183,19 @@ func TestBMCReleaseCommandUsesSignedISO(t *testing.T) {
 		if err := run(append(stage, "--boot-once")); err != nil || bootPatches.Load() != 1 {
 			t.Fatalf("one-time boot returned %v, PATCH count = %d", err, bootPatches.Load())
 		}
+	}
+	start := append(slices.Clone(stage), "--boot-once", "--power-on", "--start-record", record)
+	if err := run(start); err != nil || powerPosts.Load() != 1 || powerPolls.Load() < 2 {
+		t.Fatalf("power-on with a lost response returned %v, POST count = %d, poll count = %d", err, powerPosts.Load(), powerPolls.Load())
+	}
+	readBeforeRetry := isoGets.Load()
+	shutDown.Store(true)
+	mounted.Store(false)
+	if err := run(start); err != nil || bootPatches.Load() != 1 || powerPosts.Load() != 1 || isoGets.Load() != readBeforeRetry {
+		t.Fatalf("reading a completed attempt after shutdown changed state: %v", err)
+	}
+	wrongSlot := append(slices.Clone(start), "--slot", list+"/Other")
+	if err := run(wrongSlot); err == nil || powerPosts.Load() != 1 {
+		t.Fatalf("reading a different optical attempt returned %v", err)
 	}
 }

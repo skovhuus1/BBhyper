@@ -69,7 +69,7 @@ jobs:
       - name: Afprøv QEMU og QMP
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils busybox-static cpio e2fsprogs grub-pc-bin ovmf qemu-system-x86 qemu-utils squashfs-tools xorriso zstd
+          sudo apt-get install -y --no-install-recommends binutils busybox-static cpio e2fsprogs grub-pc-bin ovmf python3-pil qemu-system-x86 qemu-utils squashfs-tools tesseract-ocr tesseract-ocr-eng xorriso zstd
           sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
@@ -93,6 +93,20 @@ jobs:
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
       - name: Start det byggede system uden netværk
         run: sudo bash tests/iso_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso "$BBHYPER_VERSION"
+      - name: Afprøv guidet optisk opstart gennem Redfish i BIOS og UEFI
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d "$RUNNER_TEMP/redfish-fixture.XXXXXXXX")
+          trap 'rm -rf -- "$fixture"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$fixture/key.pem"
+          openssl pkey -in "$fixture/key.pem" -pubout -out "$fixture/public.pem"
+          image="$PWD/.bbhyper-build/image"
+          tool="$PWD/.bbhyper-build/appliance/bbhyper-release"
+          "$tool" sign --manifest "$image/release-manifest.json" --private-key "$fixture/key.pem" > "$fixture/manifest.sig"
+          for firmware in bios uefi; do
+            sudo /usr/bin/python3 tests/redfish-installer-probe.py "$tool" "$image/BBHyper-amd64.iso" \
+              "$image/release-manifest.json" "$fixture/manifest.sig" "$fixture/public.pem" "$firmware"
+          done
       - name: Byg og afprøv grafisk gæst med appliance-kernen
         run: |
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest-debian.iso .bbhyper-build/image/BBHyper-amd64.iso

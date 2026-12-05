@@ -72,6 +72,7 @@ type computer struct {
 	Links                        struct{ ManagedBy []reference }
 	ETag                         string `json:"@odata.etag"`
 	Boot                         bootOverride
+	Actions                      map[string]resetAction
 }
 
 type manager struct {

@@ -251,6 +251,8 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
               <input name="startDelay" type="number" min={0} max={3600} defaultValue={base.startPolicy?.delaySeconds ?? 0} required />
             </label>
             {host.capabilities.vmStartDependencies && <div className="full vm-start-dependencies">
+              {availableDependencies.length === 0 && startDependencies.length > 0 &&
+                <span className="vm-start-dependencies-label">{t("Start efter", "Start after")}</span>}
               {availableDependencies.length > 0 && <div className="form-actions">
                 <label>{t("Start efter", "Start after")}
                   <select value={dependencyToAdd} onChange={event => setDependencyToAdd(event.target.value)}>

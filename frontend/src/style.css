@@ -437,6 +437,7 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-edit-fields.vm-start-settings { border-top: 1px solid var(--line); padding-block-start: .65rem; }
 .vm-start-settings legend { padding-inline-end: .55rem; font-weight: 600; }
 .vm-start-dependencies { display: grid; gap: .55rem; }
+.vm-start-dependencies-label { color: var(--muted); font-size: .78rem; }
 .vm-start-dependencies .form-actions { align-items: flex-end; }
 .vm-start-dependencies label { flex: 1 1 14rem; }
 .vm-start-dependencies ul { display: grid; gap: .35rem; padding: 0; margin: 0; list-style: none; }

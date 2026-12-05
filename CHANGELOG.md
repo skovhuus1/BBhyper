@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- VM’ens netværksfane samler enhed, MAC, værts-MTU, portgruppe, IP-adresser, udgående grænse, kilde-IP’er, trafikregler og linkstatus pr. netkort. På mobil vises felterne uden vandret rulning, og udgående grænse og trafikpolitik åbner i egne formularer i samme fane.
+
 ## 0.1.0-dev.123
 
 - VM-indstillinger kan aktivere automatisk opstart når værten starter og tilføje en forsinkelse. Planen gemmes for den aktuelle værtsopstart.

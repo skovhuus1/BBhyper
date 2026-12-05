@@ -6,8 +6,8 @@ type Request = { id: string; revision: string; guestPolicy: VMGuestPolicy };
 const maxAddresses = 16;
 const maxRules = 12;
 
-export function VMNetworkPolicy({ vm, csrf, t, onQueued, onClose }: {
-  vm: Resource; csrf: string; t: Translate; onQueued: (id: string) => void; onClose: () => void;
+export function VMNetworkPolicy({ id, vm, csrf, t, mutable, onQueued, onClose }: {
+  id: string; vm: Resource; csrf: string; t: Translate; mutable: boolean; onQueued: (id: string) => void; onClose: () => void;
 }) {
   const [revision] = useState(vm.configurationRevision);
   const [addresses, setAddresses] = useState(vm.guestPolicy?.allowedIPs.join("\n") ?? "");
@@ -16,8 +16,7 @@ export function VMNetworkPolicy({ vm, csrf, t, onQueued, onClose }: {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const [retry, setRetry] = useState<Request>();
-  const available = !!revision && revision === vm.configurationRevision && !vm.stale &&
-    (vm.status === "stopped" || vm.status === "failed");
+  const available = mutable && revision === vm.configurationRevision;
 
   function updateRule(id: number, patch: Partial<VMGuestRule>) {
     setRules(items => items.map(item => item.id === id ? { id, rule: { ...item.rule, ...patch } } : item));
@@ -61,13 +60,13 @@ export function VMNetworkPolicy({ vm, csrf, t, onQueued, onClose }: {
     })) } });
   }
 
-  return <form className="vm-network-policy-form" onSubmit={save} aria-label={t("Trafikpolitik", "Traffic policy")}>
-    <h4>{t("Trafikpolitik for VIF 0", "Traffic policy for VIF 0")}</h4>
-    {!available && <p className="error" role="alert">{t("VM’ens tilstand eller revision er ændret. Åbn redigeringen igen.",
-      "The VM state or revision has changed. Open the editor again.")}</p>}
+  return <form id={id} className="vm-network-policy-form" onSubmit={save} aria-labelledby={id + "-title"}>
+    <h4 id={id + "-title"}>{t("Trafikpolitik for VIF #0", "Traffic policy for VIF #0")}</h4>
+    {!available && <p className="error" role="alert">{t("Værtens forbindelse eller VM’ens tilstand er ændret. Åbn redigeringen igen.",
+      "The host connection or VM state has changed. Open the editor again.")}</p>}
     <fieldset disabled={busy || !!retry || !available}>
       <label>{t("Tilladte kilde-IP’er", "Allowed source IPs")}
-        <textarea value={addresses} onChange={event => setAddresses(event.target.value)} rows={3}
+        <textarea value={addresses} onChange={event => setAddresses(event.target.value)} rows={3} autoFocus
           maxLength={1024} aria-describedby="vif-source-address-note" spellCheck={false} />
       </label>
       <p className="field-note" id="vif-source-address-note">{t(

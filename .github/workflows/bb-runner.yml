@@ -18,16 +18,16 @@ jobs:
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 10
     steps:
-      - name: Afprøv TLS-registrering med software-TPM og PostgreSQL i RAM
+      - name: Afprøv Debian-installeren med KVM og software-TPM i RAM
         shell: powershell
         run: |
           $bootstrap = @'
           set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.uzXa3Qmy'
-          printf '%s  %s\n' 'b2951c1aefaea4ce7d7e3115b93227dbfc2c6b93367f52454913f6332e562fef' proof.sh '28e505e22f6f793eecb56e4a129691e532845f1cb842e2813feb13c0bb50d75f' managed-pxe-tpm.test | sha256sum --check
+          cd '/dev/shm/bbh-pxe-tpm-ci.c7iqvc6a'
+          printf '%s  %s\n' '66bed33c07f824dd5d3b28f15bd02d579ab6fb161b4087dbf581916fc1657170' proof.sh '5ceb742ce27e768e33d04438657a8688a73647b4c1072d2649847b2db0a70b7e' managed-pxe-tpm.test | sha256sum --check
           bash proof.sh | tee verified.log
-          grep -q '^--- PASS: TestManagedJoinTPMBindsAndConsumesApproval ' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 28e505e22f6f793eecb56e4a129691e532845f1cb842e2813feb13c0bb50d75f'
+          grep -q '^BBHYPER_TEST_PXE_TPM_INSTALLER_VERIFIED$' verified.log
+          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 5ceb742ce27e768e33d04438657a8688a73647b4c1072d2649847b2db0a70b7e'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
           wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"

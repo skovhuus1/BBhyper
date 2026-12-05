@@ -42,14 +42,16 @@ def guided(console, language, role):
     console.send("Serverens tidszone" if da else "Server time zone", "1")
     console.send("BBHyper-servernavn" if da else "BBHyper server name", "fixture-node")
     console.send("Managementnetværk" if da else "Management network", "3")
-    if role == "backup":
+    if role == "quorum":
+        console.send("Quorumvært" if da else "Quorum host", "4")
+    elif role == "backup":
         console.send("Backupvært" if da else "Backup host", "3")
     else:
         console.send("Virtualiseringsvært" if da else "Virtualization host", "2" if role == "compute" else "1")
     console.send("Brugernavn til lokal administrator" if da else "Local administrator username", "fixtureadmin")
     console.send("Adgangskode til lokal administrator" if da else "Local administrator password", "testgain-492")
     console.send("Gentag administratorens adgangskode" if da else "Repeat the administrator password", "testgain-492")
-    if role in {"compute", "backup"}:
+    if role != "all-in-one":
         console.send("BBHyper-registreringskode" if da else "BBHyper host registration code")
 
 
@@ -106,10 +108,13 @@ def main(image):
         boot(directory, "compute-en", "bbhyper.guided=1", "compute", "en")
         boot(directory, "backup-da", "bbhyper.guided=1", "backup", "da")
         boot(directory, "backup-en", "bbhyper.guided=1", "backup", "en")
+        boot(directory, "quorum-da", "bbhyper.guided=1", "quorum", "da")
+        boot(directory, "quorum-en", "bbhyper.guided=1", "quorum", "en")
         boot(directory, "all-in-one-en", "bbhyper.guided=1", "all-in-one", "en")
         boot(directory, "unattended-default", "", "all-in-one")
         boot(directory, "unattended-compute", "bbhyper.role=compute", "compute")
         boot(directory, "unattended-backup", "bbhyper.role=backup", "backup")
+        boot(directory, "unattended-quorum", "bbhyper.role=quorum", "quorum")
         boot(directory, "invalid", "bbh.test-invalid-role=1 bbhyper.role=unknown", "invalid")
         boot(directory, "duplicate", "bbh.test-invalid-role=1 bbhyper.role=all-in-one bbhyper.role=compute", "invalid")
 

@@ -266,6 +266,8 @@ Lokale kommandoer kan starte en ny quorumtjeneste med mTLS og overdrage klyngebe
 
 I **Klyngequorum** kan man vælge en tilsluttet vært og følge stemmer, den bekræftede leder og kontakt til hvert medlem. Administratorer kan tilføje medlemmer, give stemmeret og fjerne medlemmer via den vedvarende opgavekø. Ved tab af quorum skjuler panelet den hidtidige medlemsstatus. [Læs quorumstatus](INSTALLATION.md#læs-quorumstatus) · [Medlemsadministration](INSTALLATION.md#administrér-quorumets-stemmer)
 
+Vælg **Quorumvært** i BBHyper-installationsguiden for at dedikere en separat vært til en stemme. Den kører værtsagent, SSH og den klargjorte quorumtjeneste. Registrér værten i management, tilføj den som medlem uden stemmeret, og tildel den stemmeret, når klargøringen er bekræftet. [Klargør et quorum-medlem](INSTALLATION.md#klargør-et-reserveret-medlem-fra-panelet)
+
 Et reserveret medlem kan klargøres fra den afsluttede medlemsopgave. Destinationsværten danner sine egne nøgler, og certifikatadministratoren underskriver de offentlige anmodninger på sin signeringsmaskine. BBHyper afslutter opgaven, når den kørende tjeneste bekræfter det reserverede medlems-id. [Klargør et reserveret medlem](INSTALLATION.md#klargør-et-reserveret-medlem-fra-panelet)
 
 Efter bekræftet fencing kan destinationsværten starte en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen. Aktiveringen kontrollerer definitionens revision, lageridentitet og quorumets ejerskab og bekræfter resultatet gennem QEMU. [Start den overtagne VM](INSTALLATION.md#start-den-overtagne-vm)

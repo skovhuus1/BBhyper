@@ -36,7 +36,7 @@ func TestInstalledHostConsole(t *testing.T) {
 			_ = ws.CloseNow()
 		}
 		if err == nil || status != rejection.status {
-			t.Fatalf("host console handshake returned %d, want %d", status, rejection.status)
+			t.Fatalf("host console handshake returned %d, want %d: %v", status, rejection.status, err)
 		}
 	}
 	ws, status, err := dial(endpoint, origin, admin)

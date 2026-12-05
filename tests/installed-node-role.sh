@@ -4,7 +4,7 @@ set -euo pipefail
 trap 'echo BBHYPER_INSTALLED_SMOKE_FAILED >&2' ERR
 umask 077
 role=$(< /usr/lib/bbhyper/bbh-ci-role)
-case "$role" in compute|backup) ;; *) exit 1 ;; esac
+case "$role" in compute|backup|quorum) ;; *) exit 1 ;; esac
 test "$(stat -c '%u:%a' "/etc/bbhyper/$role-only")" = 0:644
 for service in bbh-init.service bbh-agent.service ssh.service openvswitch-switch.service bbh-managed-join.timer; do
     systemctl is-active --quiet "$service"
@@ -42,6 +42,8 @@ boot_id=$(< /proc/sys/kernel/random/boot_id)
 receipt="/var/lib/bbhyper/bbh-ci-$role-boot"
 if [[ $role == backup ]]; then
     /usr/lib/bbhyper/bbh-ci-backup-receiver "$receipt"
+elif [[ $role == quorum ]]; then
+    /usr/lib/bbhyper/bbh-ci-quorum-member "$receipt"
 fi
 if [[ ! -s $receipt ]]; then
     echo "$boot_id" > "$receipt"

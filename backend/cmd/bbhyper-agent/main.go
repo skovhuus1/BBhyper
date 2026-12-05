@@ -78,7 +78,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	if err != nil {
 		return err
 	}
-	guestRuntime := hostos.InstallationRole() != hostos.RoleBackup
+	role := hostos.InstallationRole()
+	guestRuntime := hostos.GuestRuntimeAllowed(role)
 	var importer *media.Downloader
 	if guestRuntime {
 		importer, err = media.NewDownloaderWithApprovedOrigins(compute.MediaDir, os.Getenv("BBHYPER_ISO_HTTPS_ORIGINS"))
@@ -157,14 +158,22 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		VXLAN:                 agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}}
 	newHandler := func(token string, control *tls.Config) (http.Handler, *tls.Config, error) {
 		if !guestRuntime {
-			backupOperations := agent.NativeOperations{
-				NativeBackupNode: operations.NativeBackupNode,
-				HostRestart:      operations.HostRestart,
-				HostConsole:      operations.HostConsole,
-				SSHAccess:        operations.SSHAccess,
-				UpdateReceiver:   operations.UpdateReceiver,
+			nodeOperations := agent.NativeOperations{
+				HostRestart:    operations.HostRestart,
+				HostConsole:    operations.HostConsole,
+				SSHAccess:      operations.SSHAccess,
+				UpdateReceiver: operations.UpdateReceiver,
 			}
-			handler, err := agent.Handler(token, provider.AgentID, provider.Inventory, nil, nil, nil, nil, nil, nil, nil, backupOperations)
+			switch role {
+			case hostos.RoleBackup:
+				nodeOperations.NativeBackupNode = operations.NativeBackupNode
+			case hostos.RoleQuorum:
+				nodeOperations.QuorumObservation = operations.QuorumObservation
+				nodeOperations.QuorumMembership = operations.QuorumMembership
+				nodeOperations.QuorumProvision = operations.QuorumProvision
+				nodeOperations.QuorumCertificates = operations.QuorumCertificates
+			}
+			handler, err := agent.Handler(token, provider.AgentID, provider.Inventory, nil, nil, nil, nil, nil, nil, nil, nodeOperations)
 			return handler, control, err
 		}
 		peer, err := agent.NewISOPeer(control.ClientCAs)

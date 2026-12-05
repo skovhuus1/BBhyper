@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.131
+
 - Tilslut, skift eller frakobl en portgruppe direkte under **Netværk** på en stoppet VM.
 
 ## 0.1.0-dev.130

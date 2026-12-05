@@ -12,33 +12,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  native-bb:
+  usb-registration-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Installation og KVM på BB
+    name: USB-registrering på BB
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
-    timeout-minutes: 90
+    timeout-minutes: 10
     steps:
-      - name: Byg og afprøv dev.129 i Debian på BB
+      - name: Afprøv installationsfilerne i KVM med RAM-baseret arbejdsmappe
         shell: powershell
         run: |
-          $sha = $env:GITHUB_SHA
-          if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Ugyldig CI-commit.' }
           $bootstrap = @'
           set -euo pipefail
-          workspace=$(mktemp -d /var/tmp/bbhyper-dev129-ci.XXXXXXXX)
-          trap 'rm -rf -- "$workspace"' EXIT
           test -c /dev/kvm
-          docker info --format '{{.ServerVersion}}'
-          git init --quiet "$workspace/source"
-          git -C "$workspace/source" fetch --quiet --depth=2 --no-tags https://github.com/skovhuus1/BBhyper.git "$1"
-          git -C "$workspace/source" checkout --quiet --detach FETCH_HEAD
-          cd "$workspace/source"
-          test "$(git rev-parse HEAD)" = "$1"
-          test "$(git rev-parse HEAD^)" = 0febb72fb57519cb07e196c0b3d338a7577fa209
-          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/bb-runner.yml tests/bb-runner.sh)"
-          printf 'TEST_SOURCE %s\n' "$(git rev-parse HEAD^)"
-          bash tests/bb-runner.sh native 0.1.0-dev.129
+          stage=/dev/shm/bbh-usb-ci.P6OB3mWH
+          cd "$stage"
+          printf '%s  %s\n' '7f6447ff010db29ab326cc48bc7231516ff1c1e71bfd2834180590b910e98b8f' native-usb.sh 'cd74d359771375f1069ab5457f9ccf84aaa2ac320f40cff5ce15c1dee1c85b71' input.tar.gz | sha256sum --check
+          bash native-usb.sh 'cd74d359771375f1069ab5457f9ccf84aaa2ac320f40cff5ce15c1dee1c85b71' 'overlay' < input.tar.gz | tee verified.log
+          grep -q '^BBHYPER_NATIVE_USB_REGISTRATION_OK ' verified.log
+          printf '%s\n' 'BBHYPER_BB_RUNNER_USB_OK overlay cd74d359771375f1069ab5457f9ccf84aaa2ac320f40cff5ce15c1dee1c85b71'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
-          wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash -s -- $sha"
+          wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

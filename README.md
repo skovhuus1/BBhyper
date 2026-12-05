@@ -210,6 +210,8 @@ Under **VM → Indstillinger** kan en stoppet VM på en understøttet vært få 
 
 Under **VM → Indstillinger** kan en stoppet VM også få en fast CPU-topologi. Antal sokler × kerner pr. sokkel × tråde pr. kerne skal være lig med antallet af vCPU’er. Automatisk topologi bruger QEMU’s standard. Den gemte indstilling anvendes ved næste VM-start og bevares i BBHyper-backup.
 
+Under **VM → Indstillinger → Netkorttype** kan en stoppet VM vælge VirtIO, Intel PRO/1000 MT, Intel 82574L eller Realtek RTL8139, når modellen findes i værtens QEMU. VirtIO er standard for eksisterende og nye VM’er. Det valgte netkort beholder VM’ens MAC-adresse og portgruppe og anvendes ved næste opstart. BBHyper-backup bevarer den gemte model.
+
 På værter med cgroup v2 kan en stoppet VM få en relativ CPU-vægt og et CPU-loft. Vægt 100 er standard. Loftet 100 % svarer til én logisk værtskerne og værdien 0 giver ubegrænset CPU-tid. Værten kontrollerer cgroup-værdierne før QEMU-opstart.
 
 Under **VM → Indstillinger → Driftsbeskyttelse** kan en bruger med ret til at redigere VM’er blokere sletning og operatørens nedlukning, tvungne stop eller hårde genstart. Værten håndhæver beskyttelsen. Brugeren kan ændre den, mens VM’en kører. Gæstens egne handlinger og fysisk værtsstrøm følger deres normale adfærd.

@@ -50,6 +50,7 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
           sudo install -m 0644 host-os/rootfs/etc/systemd/system/bbhyper-vm@.service /etc/systemd/system/bbhyper-vm@.service
           sudo systemctl daemon-reload
+          export BBHYPER_TEST_NIC_MODELS=1
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-isolated.iso" 10.76.0.4
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-peer.iso" 10.76.0.3
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-source.iso" 10.76.0.2 10.76.0.3 10.76.0.4
@@ -60,7 +61,7 @@ jobs:
             -test.v -test.run '^TestNativeGuestPolicy' -test.timeout 2m
       - name: Kontrollér VLAN-trafik, isolation og genstart
         run: |
-          sudo env BBHYPER_TEST_GUEST_NETWORK=1 BBHYPER_TEST_GUEST_POLICY=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
+          sudo env BBHYPER_TEST_GUEST_NETWORK=1 BBHYPER_TEST_GUEST_POLICY=1 BBHYPER_TEST_NIC_MODELS=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
             -test.v -test.run '^TestNativeGuestNetwork$' -test.timeout 6m
       - name: Kontrollér VXLAN mellem to isolerede KVM-miljøer
         run: sudo bash tests/native-vxlan.sh /usr/lib/bbhyper/bbhyper-compute

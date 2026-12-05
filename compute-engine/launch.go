@@ -139,6 +139,8 @@ func parseVMPreflightError(line string) error {
 			return ErrVMCPUPolicyUnavailable
 		case strconv.Itoa(GuestPolicyExitCode):
 			return network.ErrGuestPolicyUnavailable
+		case strconv.Itoa(NICModelExitCode):
+			return ErrVMNICModelUnavailable
 		}
 	}
 	return nil
@@ -332,7 +334,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	if d.NetworkVLAN == 0 {
 		args = append(args, "-nic", "none")
 	} else {
-		nic := "virtio-net-pci,netdev=guestnet,mac=" + network.MAC(d.ID)
+		nic := string(d.NICModel.Effective()) + ",netdev=guestnet,mac=" + network.MAC(d.ID)
 		if index := bootIndexes[BootPXE]; index != "" {
 			nic += ",bootindex=" + index
 		}

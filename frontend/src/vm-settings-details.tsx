@@ -3,6 +3,7 @@ import type { Host, Resource } from "./api";
 import type { Translate } from "./i18n";
 import { bootDeviceName, bootDevices } from "./vm-boot-order";
 import { useVMGuestAgent } from "./vm-guest-agent";
+import { nicModelLabel } from "./vm-nic-model";
 
 function SettingsGroup({ title, facts }: { title: string; facts: [string, ReactNode][] }) {
   return <section className="vm-settings-section">
@@ -41,7 +42,7 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
       ["Secure Boot", vm.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
       [t("Virtuel TPM", "Virtual TPM"), vm.guestFirmware?.tpm2 ? "2.0" : t("Ingen", "None")],
       [t("Skærmkort", "Display adapter"), "VGA"],
-      [t("Netkorttype", "NIC type"), vm.networkVlan ? "VirtIO" : t("Ingen", "None")],
+      [t("Netkorttype", "NIC model"), vm.networkVlan ? nicModelLabel(vm.nicModel) : t("Ingen", "None")],
     ]} />
     <SettingsGroup title={t("VM-grænser", "VM limits")} facts={[
       [t("Virtuelle CPU’er", "Virtual CPUs"), vm.cpuCapacity ?? unknown],

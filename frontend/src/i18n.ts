@@ -310,6 +310,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_ha_admission_unavailable": return t("Værten kunne ikke bekræfte HA-budgettet for VM-opstart.", "The host could not verify the HA budget for VM startup.");
     case "invalid_vm_guest_policy": return t("Kontrollér de tilladte IP-adresser og trafikreglerne.", "Check the allowed IP addresses and the traffic rules.");
     case "vm_guest_policy_unavailable": return t("Værten kunne ikke anvende VM’ens trafikpolitik.", "The host could not enforce the VM traffic policy.");
+    case "vm_nic_model_unavailable": return t("Værten understøtter ikke den valgte netkorttype.", "The host does not support the selected NIC model.");
     case "vm_firmware_unavailable": return t("Værten understøtter ikke de valgte firmwareindstillinger.", "The host does not support the selected firmware settings.");
     case "vm_guest_agent_unsupported": return t("Værten understøtter endnu ikke gæsteagenten.", "The host does not yet support the guest agent.");
     case "invalid_vm_import": return t("Kontrollér diskens filnavn og de valgte VM-indstillinger.", "Check the disk filename and VM settings.");

@@ -25,6 +25,7 @@ type VMEdit struct {
 	GuestPolicy       *network.GuestPolicy  `json:"guestPolicy,omitempty"`
 	CPUTopology       *compute.CPUTopology  `json:"cpuTopology,omitempty"`
 	CPUPolicy         *compute.CPUPolicy    `json:"cpuPolicy,omitempty"`
+	NICModel          *compute.VMNICModel   `json:"nicModel,omitempty"`
 	GuestAgentEnabled *bool                 `json:"guestAgentEnabled,omitempty"`
 	BootOrder         *compute.BootOrder    `json:"bootOrder,omitempty"`
 	Protection        *compute.VMProtection `json:"protection,omitempty"`
@@ -61,7 +62,7 @@ func (input VMEdit) Valid(id string) bool {
 		return ValidID(id) && compute.ValidMediaDigest(input.Revision) && (rateOnly || policyOnly) &&
 			input.Name == "" && input.VCPUs == 0 && input.MemoryMiB == 0 && input.NetworkVLAN == 0 &&
 			input.NetworkGeneration == "" && input.GuestAgentEnabled == nil && input.BootOrder == nil &&
-			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil && input.CPUPolicy == nil
+			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil && input.CPUPolicy == nil && input.NICModel == nil
 	}
 	if input.GuestPolicy != nil {
 		return false
@@ -87,6 +88,9 @@ func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 	}
 	if input.CPUPolicy != nil {
 		machine.CPUPolicy = *input.CPUPolicy
+	}
+	if input.NICModel != nil {
+		machine.NICModel = *input.NICModel
 	}
 	machine.NetworkVLAN, machine.NetworkGeneration = input.NetworkVLAN, input.NetworkGeneration
 	if input.GuestAgentEnabled != nil {
@@ -125,6 +129,9 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 		return VMEditResult{}, VMError{"compute_unavailable"}
 	}
 	check := func(ctx context.Context, next compute.Definition) error {
+		if input.NICModel != nil && !next.NICModel.Supported(ctx) {
+			return VMError{"vm_nic_model_unavailable"}
+		}
 		if input.CPUPolicy != nil && !compute.CPUControllerAvailable() {
 			return VMError{"vm_cpu_policy_unavailable"}
 		}

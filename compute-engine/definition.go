@@ -49,6 +49,7 @@ type Definition struct {
 	UbuntuAutoinstall    bool                    `json:"ubuntuAutoinstall,omitempty"`
 	NetworkVLAN          uint16                  `json:"networkVlan,omitempty"`
 	NetworkGeneration    string                  `json:"networkGeneration,omitempty"`
+	NICModel             VMNICModel              `json:"nicModel,omitempty"`
 	GuestPolicy          network.GuestPolicy     `json:"guestPolicy,omitzero"`
 	NetworkEgressKBps    uint32                  `json:"networkEgressKBps,omitempty"`
 	LastEditID           string                  `json:"lastEditId,omitempty"`
@@ -194,6 +195,9 @@ func (d Definition) Validate() error {
 	}
 	if d.NetworkEgressKBps > network.MaxGuestEgressKBps {
 		return errors.New("invalid VM network rate")
+	}
+	if !d.NICModel.Valid() {
+		return errors.New("invalid VM network adapter model")
 	}
 	attachment := d.AttachedISO()
 	if attachment != (ISOAttachment{}) && !attachment.Valid() {

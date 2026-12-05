@@ -71,6 +71,7 @@ type Capabilities struct {
 	VMGuestPolicy         bool                         `json:"vmGuestPolicy,omitempty"`
 	VMCPUTopology         bool                         `json:"vmCpuTopology,omitempty"`
 	VMCPUPolicy           bool                         `json:"vmCpuPolicy,omitempty"`
+	VMNICModels           []compute.VMNICModel         `json:"vmNicModels,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -119,6 +120,7 @@ type Resource struct {
 	NetworkMTU            int                 `json:"networkMtu,omitempty"`
 	GuestPolicy           network.GuestPolicy `json:"guestPolicy,omitzero"`
 	GuestPolicyActive     *bool               `json:"guestPolicyActive,omitempty"`
+	NICModel              compute.VMNICModel  `json:"nicModel,omitempty"`
 	NetworkLinkUp         *bool               `json:"networkLinkUp,omitempty"`
 	Paused                bool                `json:"paused,omitempty"`
 	ConfigurationRevision string              `json:"configurationRevision,omitempty"`
@@ -295,6 +297,16 @@ func (s Snapshot) Validate() error {
 		(len(s.Capabilities.PortGroups) > 0 && !s.Capabilities.VMCreate) {
 		return ErrProtocol
 	}
+	if len(s.Capabilities.VMNICModels) > 0 && !s.Capabilities.VMEdit {
+		return ErrProtocol
+	}
+	seenNICs := make(map[compute.VMNICModel]bool, len(s.Capabilities.VMNICModels))
+	for _, model := range s.Capabilities.VMNICModels {
+		if model == "" || !model.Valid() || seenNICs[model] {
+			return ErrProtocol
+		}
+		seenNICs[model] = true
+	}
 	groups := make(map[uint16]bool, len(s.Capabilities.PortGroups))
 	for _, group := range s.Capabilities.PortGroups {
 		if !group.Valid() || groups[group.VLAN] || (s.Capabilities.PortGroupLifecycle && group.Generation == "") {
@@ -332,6 +344,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if !r.GuestFirmware.Valid() || !r.GuestFirmware.IsZero() && r.Kind != "vm" {
+			return ErrProtocol
+		}
+		if r.NICModel != "" && (r.Kind != "vm" || !r.NICModel.Valid()) {
 			return ErrProtocol
 		}
 		if !r.BootOrder.Valid() || (r.BootOrder != "" && r.Kind != "vm") {

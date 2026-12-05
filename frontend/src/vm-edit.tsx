@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUPolicy, type VMCPUTopology, type VMEditJob, type VMProtection, type VMStoragePolicy } from "./api";
+import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUPolicy, type VMCPUTopology, type VMEditJob, type VMNICModel, type VMProtection, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
 import { VMBootOrderSelect } from "./vm-boot-order";
+import { defaultNICModel, nicModelLabel } from "./vm-nic-model";
 
 type Settings = Omit<VMEditJob["request"], "vmId">;
 type Submission = Settings & { id: string };
@@ -62,6 +63,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       protection: vm.protection,
       cpuTopology: vm.cpuTopology,
       cpuPolicy: vm.cpuPolicy,
+      nicModel: vm.nicModel,
     };
   }
 
@@ -137,6 +139,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       cpuPolicy = policy;
     }
     const bootOrder = data.get("bootOrder") as VMBootOrder | null;
+    const nicModel = data.get("nicModel") as VMNICModel | null;
     const generation = groups.find(group => group.vlan === networkVlan)?.generation;
     const policyChoice = String(data.get("storagePolicy") ?? "");
     let storagePolicy: Submission["storagePolicy"];
@@ -156,6 +159,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
         ? data.has("guestAgentEnabled") : undefined,
       bootOrder: bootOrder !== null && bootOrder !== (base.bootOrder ?? "") ? bootOrder : undefined,
+      nicModel: nicModel !== null && nicModel !== (base.nicModel ?? defaultNICModel) ? nicModel : undefined,
       protection: protectionChange,
       storagePolicy,
     });
@@ -196,6 +200,13 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{group.name} · VLAN {group.vlan}</option>)}
           </select>
         </label>
+        {!!host.capabilities.vmNicModels?.length && <label>{t("Netkorttype", "NIC model")}
+          <select name="nicModel" defaultValue={base.nicModel ?? defaultNICModel}>
+            {!host.capabilities.vmNicModels.includes(base.nicModel ?? defaultNICModel) &&
+              <option value={base.nicModel ?? defaultNICModel} disabled>{nicModelLabel(base.nicModel)} · {t("Utilgængelig", "Unavailable")}</option>}
+            {host.capabilities.vmNicModels.map(model => <option key={model} value={model}>{nicModelLabel(model)}</option>)}
+          </select>
+        </label>}
         {host.capabilities.vmGuestAgent && <label className="vm-start">
           <input type="checkbox" name="guestAgentEnabled" defaultChecked={base.guestAgentEnabled} />
           {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}

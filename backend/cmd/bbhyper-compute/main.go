@@ -34,6 +34,8 @@ func main() {
 			os.Exit(compute.CPUPolicyExitCode)
 		case errors.Is(err, network.ErrGuestPolicyUnavailable):
 			os.Exit(compute.GuestPolicyExitCode)
+		case errors.Is(err, compute.ErrVMNICModelUnavailable):
+			os.Exit(compute.NICModelExitCode)
 		}
 		os.Exit(1)
 	}
@@ -403,6 +405,9 @@ func run(ctx context.Context, args []string) error {
 			}
 			if definition.NetworkVLAN == 0 {
 				return nil
+			}
+			if definition.NICModel.Effective() != compute.NICVirtIO && !definition.NICModel.Supported(ctx) {
+				return compute.ErrVMNICModelUnavailable
 			}
 			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, definition.NetworkGeneration,
 				os.Getenv("RUNTIME_DIRECTORY"), definition.NetworkEgressKBps, definition.GuestPolicy)

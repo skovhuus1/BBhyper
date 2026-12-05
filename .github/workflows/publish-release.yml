@@ -157,4 +157,4 @@ jobs:
           } > "$notes"
           python3 packaging/publish-github-release.py "$GITHUB_REPOSITORY" .bbhyper-build/approved \
             "$GITHUB_REF_NAME" "$BBHYPER_COMMIT" "$BBHYPER_CHANNEL" "$notes" \
-            --release-tool .bbhyper-build/bbhyper-release --public-key "$work/public.pem"
+            --release-tool .bbhyper-build/bbhyper-release --public-key "$work/public.pem" --advance-main

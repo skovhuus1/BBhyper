@@ -204,7 +204,9 @@ Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner,
 
 Under **VM → Netværk** viser BBHyper den konfigurerede MAC-adresse, portgruppe og VLAN. Ved drift vises værtens TAP-MTU og linkstatus, når værtsagenten kan aflæse dem. En aktiv QEMU Guest Agent kan rapportere IPv4 og IPv6. Adresser med en anden MAC vises for gæsten særskilt fra netkortet.
 
-På en stoppet VM kan en netværksadministrator vælge **Redigér udgående grænse** og sætte en grænse i kB/s. Open vSwitch installerer en policer på VM’ens port ved næste start. Den gælder trafik fra gæsten. Værdien 0 fjerner grænsen ved næste start.
+Under **VM → Netværk** viser tabellen MAC, værts-MTU, portgruppe og VLAN, IP-adresser fra gæsteagenten, udgående grænse, tilladte kilde-IP’er, trafikregler og linkstatus. På smalle skærme vises de samme oplysninger som felter under netkortet. Tabellen knytter kun IPv4- og IPv6-adresser til netkortet, når gæsteagenten rapporterer den samme MAC-adresse. Øvrige adresser vises for sig.
+
+På en stoppet VM kan en netværksadministrator vælge **Redigér grænse** og sætte en udgående grænse i kB/s. Open vSwitch installerer en policer på VM’ens port ved næste start. Værdien 0 fjerner grænsen ved næste start.
 
 Under **VM → Netværk → Redigér politik** kan en netværksadministrator gemme tilladte IPv4- og IPv6-kildeadresser og regler for indgående og udgående IP-trafik. Reglerne afprøves i den viste rækkefølge og kan matche alle IP-pakker eller TCP/UDP med valgfri modpart i CIDR-format og destinationsport. En tom adresseliste lader alle kildeadresser passere. Vælg også de IPv6-link-local-adresser, som gæsten skal sende fra. Kildeadressefilteret håndterer DHCP-opstart på IPv4 og adresseopslag for de valgte adresser særskilt fra trafikreglerne. Værten installerer politikken på VM’ens virtuelle netkort før opstart og afviser opstarten, hvis installationen ikke lykkes. Netværksfanen viser, når værten har observeret den gemte politik på netkortet. Konfigurationen kræver en værtsversion med nftables-understøttelse.
 

@@ -609,6 +609,7 @@
       "status": "In development",
       "testStatus": "BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Værtens lokale QCOW2-snapshot kan fryse og optø en gæst. Systemd-genoptagelse er afprøvet i et disponibelt QEMU-miljø. Planlagte backupjobs med frysning afventer.",
       "validationEvidence": [
+        "Chromium med simuleret management-API viste IPv4 og IPv6 ved matchende MAC i VM’ens netværkstabel. Prøven viste ingen netkort-IP ved en fremmed MAC eller en pauset VM og kontrollerede dansk og engelsk uden vandret rulning fra 320 til 1536 px.",
         "TestNativeGuestAgentChannel bekræftede i QEMU på buildbærbaren, at IPv4 og IPv6 knyttes til det konfigurerede MAC, og at gæsteagenten rapporterer agentversion, OS og kernel. Chromium afprøvede dansk, engelsk, mobilvisning og ældre agenters gæsteadresser uden MAC-kobling.",
         "TestNativeGuestAgentChannel afprøvede en virkelig Linux-gæst i QEMU på buildbærbaren med et isoleret netkort og uden netkort. BBHyper aflæste den statiske gæsteadresse, viste svarstatus uden netkort og fjernede den aktuelle observation, da VM’en blev sat på pause.",
         "TestVMGuestAgentRequiresHostAndVMIdentity bekræftede, at den valgte værts identitet, VM-id og klientcertifikat kræves, før en observation kan læses.",
@@ -1053,9 +1054,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler. Værten anvender politikken med nftables ved VM-opstart. Kontroller for containere, værter og klynger afventer.",
+      "validationEvidence": [
+        "Chromium med simuleret management-API åbnede aktiv politik i netværkstabellen, viste reglen og indsendte en ny IPv4- og IPv6-kildeliste med en TCP-regel og VM-konfigurationens revision. Redigeringen var skjult ved ren læseadgang."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kontrollerede firewall- og dataplanregler til alle fire ressourceomfang",
       "acceptanceCriteria": [
@@ -1165,7 +1168,8 @@
       "testStatus": "En stoppet VM kan gemme en udgående netkortgrænse. Værten installerer grænsen gennem Open vSwitch ved næste start. Trafikprioritering og belastning med konkurrerende VM’er afventer.",
       "validationEvidence": [
         "Open vSwitch-prøven på buildbærbaren bekræftede, at 1250 kB/s installerede en 10 Mbit/s Linux-policer, som droppede overskydende testpakker. En værdi uden for intervallet ændrede ikke OVS-konfigurationen, og porten blev genskabt uden policeren efter nulstilling.",
-        "Chromium på buildbærbaren afprøvede dansk, engelsk, mobilvisning og ændring af hastighedsgrænsen med VM-konfigurationens revision."
+        "Chromium på buildbærbaren afprøvede dansk, engelsk, mobilvisning og ændring af hastighedsgrænsen med VM-konfigurationens revision.",
+        "Chromium med simuleret management-API indsendte 1250 kB/s fra netværksfanen og genbrugte job-id og revision, da den første forespørgsel gav et midlertidigt serverproblem."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Trafikstyring understøttet af OVS- eller Linux-dataplan",

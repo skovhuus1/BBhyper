@@ -3,24 +3,26 @@ import { api, type Host, type Resource, type VMGuestAgentReport } from "./api";
 import type { Translate } from "./i18n";
 
 export function useVMGuestAgent(vm: Resource, host: Host | undefined, t: Translate) {
-  const [report, setReport] = useState<VMGuestAgentReport>();
+  const [observation, setObservation] = useState<{ report: VMGuestAgentReport; revision?: string }>();
   const [failed, setFailed] = useState(false);
   const reachable = host?.status === "reachable" && !vm.stale;
   const supported = host?.capabilities.vmGuestAgent;
   const check = supported && reachable && vm.guestAgentEnabled && vm.status === "running" && !vm.paused;
   const hostId = host?.id;
+  const revision = vm.configurationRevision;
+  const report = observation?.report.vmId === vm.externalId && observation?.revision === revision ? observation.report : undefined;
   useEffect(() => {
     if (!check || !hostId) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const request = new AbortController();
     const path = "/hosts/" + hostId + "/vms/" + vm.externalId + "/guest-agent";
-    setReport(undefined);
+    setObservation(undefined);
     setFailed(false);
     async function refresh() {
       try {
         const next = await api<VMGuestAgentReport>(path, "GET", undefined, undefined, { signal: request.signal });
         if (!request.signal.aborted && next.vmId === vm.externalId) {
-          setReport(next);
+          setObservation({ report: next, revision });
           setFailed(false);
         }
       } catch {
@@ -34,7 +36,7 @@ export function useVMGuestAgent(vm: Resource, host: Host | undefined, t: Transla
       request.abort();
       clearTimeout(timer);
     };
-  }, [check, hostId, vm.externalId, vm.configurationRevision]);
+  }, [check, hostId, vm.externalId, revision]);
 
   const status = !supported ? t("Gæsteagent ikke tilgængelig på værten", "Guest agent unavailable on this host") :
     !reachable || (check && failed) ? t("Status utilgængelig", "Status unavailable") :

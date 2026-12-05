@@ -199,20 +199,23 @@
 .vm-boot-devices li { padding: .55rem 0; overflow-wrap: anywhere; }
 .vm-boot-devices li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
 .vm-boot-devices small { display: block; }
-.vm-network-table { min-width: 0; border: 1px solid var(--line); border-radius: .55rem; }
-.vm-network-table th, .vm-network-table td { vertical-align: top; }
-.vm-network-table tbody th { white-space: nowrap; }
-.vm-network-table tbody td:nth-child(2) { white-space: nowrap; }
-.vm-network-link-state { white-space: nowrap; }
-.vm-network-table tbody small { display: block; }
-.vm-network-table tbody small.mono { white-space: nowrap; }
-.vm-network-addresses { display: grid; gap: .2rem; padding: 0; margin: 0; list-style: none; }
-.vm-network-table td > button { display: block; margin-top: .45rem; }
-.vm-network-rate-form { display: grid; gap: .4rem; margin-top: .45rem; }
-.vm-network-rate-form input { display: block; width: 100%; }
-.vm-network-rule-cell details { min-width: max-content; }
-.vm-network-rule-cell ol { margin: .4rem 0 0; padding-inline-start: 1.15rem; }
-.vm-network-rule-cell summary { cursor: pointer; }
+.vm-network-table { container-type: inline-size; min-width: 0; border: 1px solid var(--line); border-radius: .55rem; }
+.vm-network-summary { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .8rem 1rem; }
+.vm-network-summary h4 { margin: 0; }
+.vm-network-summary span { flex: none; font-size: .79rem; }
+.vm-network-table th, .vm-network-table td { vertical-align: top; padding: .7rem .75rem; white-space: normal; overflow-wrap: anywhere; }
+.vm-network-table tbody tr:last-child > * { border-bottom: 0; }
+.vm-network-table th.vm-network-device { color: var(--ink); background: transparent; font-size: .8rem; }
+.vm-network-device small, .vm-network-cell-value small { display: block; color: var(--muted); font-weight: normal; }
+.vm-network-cell-value { display: grid; justify-items: start; gap: .26rem; min-width: 0; }
+.vm-network-cell-label { display: none; }
+.vm-network-table .status { white-space: normal; }
+.vm-network-table .status i { flex: none; }
+.vm-network-addresses { display: grid; gap: .2rem; padding: 0; margin: 0; list-style: none; overflow-wrap: anywhere; }
+.vm-network-edit { font-size: .73rem; }
+.vm-network-rules-preview ol { margin: .4rem 0 0; padding-inline-start: 1.15rem; }
+.vm-network-rate-form label { display: grid; gap: .3rem; max-width: 18rem; }
+.vm-network-rate-form input { width: 100%; }
 .vm-network-policy-form { border: 1px solid var(--line); border-radius: .55rem; padding: 1rem; display: grid; gap: .75rem; }
 .vm-network-policy-form fieldset { display: grid; gap: .5rem; min-width: 0; }
 .vm-network-policy-form h4, .vm-network-policy-form h5, .vm-network-policy-form p { margin: 0; }
@@ -222,6 +225,18 @@
 .vm-network-rules li { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .5rem; align-items: end; }
 .vm-network-rules .form-actions { grid-column: 1 / -1; }
 .vm-network-rules label > input, .vm-network-rules label > select { width: 100%; }
+@container (max-width: 64rem) {
+  .vm-network-table table, .vm-network-table tbody { display: block; }
+  .vm-network-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .vm-network-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vm-network-table tbody td { display: grid; align-content: start; gap: .25rem; border-top: 1px solid var(--line); }
+  .vm-network-table th.vm-network-device { grid-column: 1 / -1; display: flex; align-items: baseline; gap: .55rem; background: var(--soft); }
+  .vm-network-cell-label { display: block; color: var(--muted); font-size: .72rem; font-weight: 690; }
+}
+@container (max-width: 31rem) {
+  .vm-network-table tbody tr { grid-template-columns: minmax(0, 1fr); }
+  .vm-network-table tbody td { grid-template-columns: minmax(0, 41%) minmax(0, 1fr); align-items: start; gap: .6rem; }
+}
 .vm-workspace-editor { border-top: 1px solid var(--line); padding-top: 1.15rem; }
 .vm-workspace-editor > .vm-edit-controls { padding: 0; }
 .vm-workspace-editor .vm-edit-fields { column-gap: 1.5rem; }

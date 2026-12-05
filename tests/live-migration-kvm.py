@@ -72,16 +72,16 @@ def assert_disk_integrity(image, latest):
 
 
 def run(scratch, scenario):
-    migration_socket = "tcp:192.0.2.2:49280"
     disk = scratch / "disk.raw"
     with disk.open("wb") as handle:
         handle.truncate(8 * 1024 * 1024)
 
     with contextlib.ExitStack() as stack:
-        def start(role):
-            qmp_socket = scratch / f"{role}.qmp"
-            serial = scratch / f"{role}.serial"
-            log = stack.enter_context((scratch / f"{role}.log").open("w"))
+        def start(role, label=None):
+            label = label or role
+            qmp_socket = scratch / f"{label}.qmp"
+            serial = scratch / f"{label}.serial"
+            log = stack.enter_context((scratch / f"{label}.log").open("w"))
             command = [
                 "qemu-system-x86_64", "-nodefaults", "-machine", "pc-q35-10.0,accel=kvm",
                 "-cpu", "qemu64", "-smp", "2", "-m", "192", "-display", "none", "-no-reboot",
@@ -114,27 +114,38 @@ def run(scratch, scenario):
                 return qmp_socket.exists()
 
             wait_for(f"{role} QMP startup", ready)
-            qmp = QMP(qmp_socket)
-            stack.callback(qmp.close)
-            return process, qmp, serial
+            return process, qmp_socket, serial
 
-        source_process, source, source_serial = start("source")
+        source_process, source_socket, source_serial = start("source")
         wait_for("source guest writing", lambda: len(writes(source_serial)) >= 68, 60)
-        target_process, target, target_serial = start("target")
-        for role, qmp in (("client", source), ("server", target)):
-            qmp.run("object-add", **{"qom-type": "tls-creds-x509", "id": "tls",
-                                    "dir": str(scratch.parent / role), "endpoint": role, "verify-peer": True})
-            tls = {"tls-creds": "tls"}
-            if role == "client":
-                tls["tls-hostname"] = "wrong-target" if scenario == "wrong-name" else "bbh-migration-target"
-            qmp.run("migrate-set-parameters", **tls)
-        capabilities = [{"capability": "late-block-activate", "state": True}]
-        target.run("migrate-set-capabilities", capabilities=capabilities)
-        source.run("migrate-set-capabilities", capabilities=capabilities + [
-            {"capability": "pause-before-switchover", "state": True},
-        ])
-        target.run("migrate-incoming", uri=migration_socket)
-        source.run("migrate", uri=migration_socket)
+        target_process, target_socket, target_serial = start("target")
+
+        def start_endpoint(side, descriptor, monitor, credential_name, destination=""):
+            environment = dict(os.environ)
+            environment.update(
+                BBHYPER_TEST_QMP_MIGRATION_FD=str(descriptor),
+                BBHYPER_TEST_QMP_MIGRATION_ROLE=side,
+                BBHYPER_TEST_QMP_MIGRATION_MONITOR=str(monitor),
+                BBHYPER_TEST_QMP_MIGRATION_CREDS=str(scratch.parent / credential_name),
+                BBHYPER_TEST_QMP_MIGRATION_NAME=destination,
+            )
+            subprocess.run([os.environ["BBHYPER_TEST_MIGRATION_MONITOR"],
+                            "-test.run=^TestNativeQMPMigrationEndpoint$"],
+                           env=environment, pass_fds=(descriptor,), timeout=15, check=True)
+
+        def connect(target_monitor, name):
+            # Both endpoints are connected outside the guests' namespaces.
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                with socket.create_connection(listener.getsockname(), timeout=4) as outgoing:
+                    incoming, _ = listener.accept()
+                    with incoming:
+                        start_endpoint("target", incoming.fileno(), target_monitor, "server")
+                        start_endpoint("source", outgoing.fileno(), source_socket, "client", name)
+
+        destination_name = "bbh-migration-target"
+        connect(target_socket, "wrong-target" if scenario == "wrong-name" else destination_name)
+        source = QMP(source_socket)
+        stack.callback(source.close)
         if scenario == "wrong-name":
             failure = wait_for("TLS identity must fail before switchover", lambda: observed_failure(source))
             assert "certificate" in failure.lower() and "wrong-target" in failure.lower(), failure
@@ -142,7 +153,13 @@ def run(scratch, scenario):
             wait_for("source keeps writing after TLS rejection", lambda: writes(source_serial)[-1] > previous)
             assert not writes(target_serial)
             print(f"BBH_MIGRATION_TLS_IDENTITY_REJECTED {failure}", flush=True)
-            return
+            source.close()
+            target_process, target_socket, target_serial = start("target", "retry-target")
+            connect(target_socket, destination_name)
+            source = QMP(source_socket)
+            stack.callback(source.close)
+        target = QMP(target_socket)
+        stack.callback(target.close)
         wait_for("migration reaches pre-switchover", lambda: migration_state(source).get("status") == "pre-switchover")
         assert not source.run("query-status")["running"]
         assert not target.run("query-status")["running"]
@@ -177,6 +194,8 @@ def run(scratch, scenario):
         target.run("quit")
         assert target_process.wait(timeout=5) == 0
         assert_disk_integrity(disk, destination_writes[-1])
+        if scenario == "wrong-name":
+            print("BBH_MIGRATION_TLS_RETRY_SAME_SOURCE", flush=True)
         print(f"BBH_MIGRATION_SHARED_DISK_INTEGRITY tls {source_latest} {first_destination} {destination_writes[-1]} {elapsed_ms}ms", flush=True)
 
 

@@ -1653,12 +1653,13 @@ Diskkryptering og central nøglestyring.
 Krypteret overførsel af VM-data.
 
 - Implementering — In development
-- Test — QEMU har overført gæstens tilstand med gensidigt verificeret TLS og afvist forkert destinationsnavn. Krypteret diskoverførsel og klyngeintegration afventer.
+- Test — Native QMP-kode har overført gæstens tilstand med gensidigt verificeret TLS, afvist forkert destinationsnavn og genoptaget samme kildegæst med korrekt certifikat. Krypteret diskoverførsel og klyngeintegration afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
 - Verifikationsbevis — Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager.
+- Verifikationsbevis — På buildbærbaren afleverede den native Go-kode en tilsluttet TCP-socket til hver isoleret QEMU-proces via Unix QMP. En rettet TLS-identitet kunne genbruge den samme kørende kilde. Sekvens 98 fortsatte med 99, og diskprøvens 64 blokke matchede. Den særskilte prøve af annullering bevarede kildens skrivninger.
 
 **Acceptkriterier**
 

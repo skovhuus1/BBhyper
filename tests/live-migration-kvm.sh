@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-if [[ $# != 1 || ! -r $1 || ! -c /dev/kvm || $EUID != 0 ]]; then
-    printf 'Run as root with /dev/kvm and a guest ISO from build-console-guest.sh.\n' >&2
+if [[ $# != 2 || ! -r $1 || ! -x $2 || ! -c /dev/kvm || $EUID != 0 ]]; then
+    printf 'Run as root with /dev/kvm, a guest ISO from build-console-guest.sh and the compute-engine test binary.\n' >&2
     exit 2
 fi
 fixture=$(realpath -- "$1")
+export BBHYPER_TEST_MIGRATION_MONITOR
+BBHYPER_TEST_MIGRATION_MONITOR=$(realpath -- "$2")
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/bbh-migration.XXXXXXXX")
 source_created=false
 target_created=false
-link_in_default_namespace=false
 cleanup() {
-    if $link_in_default_namespace; then
-        ip link del "$source_link" 2>/dev/null || true
-    fi
     if $source_created; then
         ip netns del "$BBH_MIG_SOURCE_NAMESPACE" 2>/dev/null || true
     fi
@@ -62,21 +60,10 @@ done
 suffix=${PWD##*.}
 export BBH_MIG_SOURCE_NAMESPACE="bbhm-${suffix}-source"
 export BBH_MIG_TARGET_NAMESPACE="bbhm-${suffix}-target"
-source_link="ms${suffix}"
-target_link="mt${suffix}"
 ip netns add "$BBH_MIG_SOURCE_NAMESPACE"
 source_created=true
 ip netns add "$BBH_MIG_TARGET_NAMESPACE"
 target_created=true
-ip link add "$source_link" type veth peer name "$target_link"
-link_in_default_namespace=true
-ip link set "$source_link" netns "$BBH_MIG_SOURCE_NAMESPACE"
-link_in_default_namespace=false
-ip link set "$target_link" netns "$BBH_MIG_TARGET_NAMESPACE"
-ip -n "$BBH_MIG_SOURCE_NAMESPACE" address add 192.0.2.1/24 dev "$source_link"
-ip -n "$BBH_MIG_TARGET_NAMESPACE" address add 192.0.2.2/24 dev "$target_link"
-ip -n "$BBH_MIG_SOURCE_NAMESPACE" link set "$source_link" up
-ip -n "$BBH_MIG_TARGET_NAMESPACE" link set "$target_link" up
 scenarios=(wrong-name cancel commit)
 for scenario in "${scenarios[@]}"; do
     if ! python3 -I -u "$tests/live-migration-kvm.py" "$PWD/$scenario" "$scenario"; then

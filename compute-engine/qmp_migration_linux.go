@@ -1,0 +1,143 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	liveMigrationFD  = "bbhyper-migration"
+	liveMigrationTLS = "bbhyper-migration-tls"
+)
+
+var errMigrationMonitorState = errors.New("QEMU is not in the expected live migration state")
+
+type liveMigrationEndpoint struct {
+	incoming        bool
+	credentials     string
+	destinationName string
+}
+
+// startQEMULiveMigration hands a connected host socket to a local QEMU process.
+// It keeps the VM service restricted to Unix sockets. The certificate directory
+// must be provisioned by the caller for this exact migration and VM invocation.
+func startQEMULiveMigration(ctx context.Context, socket string, stream *os.File, endpoint liveMigrationEndpoint) error {
+	if stream == nil || !filepath.IsAbs(endpoint.credentials) ||
+		(endpoint.incoming && endpoint.destinationName != "") || (!endpoint.incoming && endpoint.destinationName == "") {
+		return errors.New("invalid live migration endpoint")
+	}
+	if err := requireConnectedMigrationSocket(stream); err != nil {
+		return err
+	}
+	return withMonitor(ctx, socket, func(monitor *qmp) error {
+		var machine Status
+		var migration struct {
+			Status string `json:"status"`
+		}
+		if err := monitor.call("query-status", &machine); err != nil {
+			return err
+		}
+		if err := monitor.call("query-migrate", &migration); err != nil {
+			return err
+		}
+		if (endpoint.incoming && (machine.Running || machine.State != "inmigrate")) ||
+			(!endpoint.incoming && (!machine.Running || machine.State != "running")) {
+			return errMigrationMonitorState
+		}
+		switch migration.Status {
+		case "", "none":
+		case "failed", "cancelled":
+			if err := clearQEMULiveMigrationTLS(monitor); err != nil {
+				return err
+			}
+		default:
+			return errMigrationMonitorState
+		}
+
+		capabilities := []map[string]any{
+			{"capability": "late-block-activate", "state": true},
+			{"capability": "postcopy-ram", "state": false},
+			{"capability": "pause-before-switchover", "state": !endpoint.incoming},
+		}
+		if err := monitor.callWith("migrate-set-capabilities", map[string]any{"capabilities": capabilities}, nil); err != nil {
+			return err
+		}
+		role, command := "client", "migrate"
+		if endpoint.incoming {
+			role, command = "server", "migrate-incoming"
+		}
+		if err := monitor.callWith("object-add", map[string]any{
+			"qom-type": "tls-creds-x509", "id": liveMigrationTLS, "dir": endpoint.credentials,
+			"endpoint": role, "verify-peer": true,
+		}, nil); err != nil {
+			return err
+		}
+		parameters := map[string]string{"tls-creds": liveMigrationTLS}
+		if !endpoint.incoming {
+			parameters["tls-hostname"] = endpoint.destinationName
+		}
+		if err := monitor.callWith("migrate-set-parameters", parameters, nil); err != nil {
+			_ = monitor.callWith("object-del", map[string]string{"id": liveMigrationTLS}, nil)
+			return err
+		}
+		if err := monitor.callWithFile("getfd", map[string]string{"fdname": liveMigrationFD}, stream, nil); err != nil {
+			_ = monitor.callWith("closefd", map[string]string{"fdname": liveMigrationFD}, nil)
+			_ = monitor.callWith("migrate-set-parameters", map[string]string{"tls-creds": ""}, nil)
+			_ = monitor.callWith("object-del", map[string]string{"id": liveMigrationTLS}, nil)
+			return err
+		}
+		// If the reply is lost, the caller must reconcile query-migrate before
+		// closing the endpoint or attempting a different operation.
+		return monitor.callWith(command, map[string]string{"uri": "fd:" + liveMigrationFD}, nil)
+	})
+}
+
+// clearQEMULiveMigrationTLS is used only after QEMU confirms a terminal outcome.
+// A different monitor caller's TLS configuration must never be replaced.
+func clearQEMULiveMigrationTLS(monitor *qmp) error {
+	var parameters struct {
+		Credentials string `json:"tls-creds"`
+	}
+	if err := monitor.call("query-migrate-parameters", &parameters); err != nil {
+		return err
+	}
+	if parameters.Credentials != liveMigrationTLS {
+		return errMigrationMonitorState
+	}
+	if err := monitor.callWith("migrate-set-parameters", map[string]string{"tls-creds": "", "tls-hostname": ""}, nil); err != nil {
+		return err
+	}
+	return monitor.callWith("object-del", map[string]string{"id": liveMigrationTLS}, nil)
+}
+
+func requireConnectedMigrationSocket(stream *os.File) error {
+	var port int
+	defer runtime.KeepAlive(stream)
+	descriptor := int(stream.Fd())
+	kind, err := unix.GetsockoptInt(descriptor, unix.SOL_SOCKET, unix.SO_TYPE)
+	if err != nil || kind != unix.SOCK_STREAM {
+		return errors.New("live migration requires a connected TCP stream")
+	}
+	peer, err := unix.Getpeername(descriptor)
+	if err != nil {
+		return fmt.Errorf("live migration TCP connection: %w", err)
+	}
+	switch address := peer.(type) {
+	case *unix.SockaddrInet4:
+		port = address.Port
+	case *unix.SockaddrInet6:
+		port = address.Port
+	}
+	if port == 0 {
+		return errors.New("live migration requires a connected TCP peer")
+	}
+	return nil
+}

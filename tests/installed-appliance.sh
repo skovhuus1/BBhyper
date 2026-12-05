@@ -35,6 +35,60 @@ request() {
     curl --silent --show-error --fail --max-time 15 --cacert "$credentials/tls.crt" "$@"
 }
 
+guest_boot_diagnostics() {
+    local vm=$1
+    python3 - "$vm" <<'PY'
+import base64
+import gzip
+import json
+from pathlib import Path
+import socket
+import sys
+
+vm = sys.argv[1]
+prefix = f"BBHYPER_GRAPHICAL_TEST: {vm}"
+runtime = Path(f"/run/bbhyper-guest-{vm}")
+try:
+    with socket.socket(socket.AF_UNIX) as qmp:
+        qmp.settimeout(4)
+        qmp.connect(str(runtime / "qmp.sock"))
+        with qmp.makefile("rwb", buffering=0) as messages:
+            json.loads(messages.readline())
+
+            def execute(command, arguments=None):
+                request = {"execute": command, "id": command}
+                if arguments is not None:
+                    request["arguments"] = arguments
+                qmp.sendall(json.dumps(request).encode() + b"\n")
+                while True:
+                    response = json.loads(messages.readline())
+                    if response.get("id") == command:
+                        if "error" in response:
+                            raise ValueError(f"{command}: {response['error']}")
+                        return response["return"]
+
+            execute("qmp_capabilities")
+            print(f"{prefix} QMP state {json.dumps(execute('query-status'))}")
+            devices = []
+            for block in execute("query-block"):
+                media = block.get("inserted", {})
+                devices.append({"device": block["device"], "removable": block["removable"],
+                                "filename": media.get("file"), "status": block.get("io-status")})
+            print(f"{prefix} QMP media {json.dumps(devices)}")
+            screenshot = runtime / "ci-boot-failure.ppm"
+            execute("screendump", {"filename": str(screenshot)})
+            encoded = base64.b64encode(gzip.compress(screenshot.read_bytes())).decode()
+            screenshot.unlink()
+            if len(encoded) > 65536:
+                print(f"{prefix} screenshot exceeded the serial log limit")
+            else:
+                for index in range(0, len(encoded), 1600):
+                    print(f"{prefix} SCREEN {index // 1600:03d} {encoded[index:index + 1600]}")
+except (OSError, ValueError, KeyError) as error:
+    print(f"{prefix} could not collect QMP diagnostics: {error}")
+PY
+}
+
 for path in / /etc /usr /usr/lib /usr/share; do
     access=$(stat -c '%u:%g %a' "$path")
     if [[ "$access" != '0:0 755' ]]; then
@@ -157,6 +211,7 @@ PY
             systemctl list-timers --all 'bbhyper-vm-autostart-*' >&2 || true
             journalctl --boot --no-pager -n 30 -u bbh-agent.service -u bbhhyper-boot-vm-plan.service >&2 || true
             for id in "${ordered[@]}"; do
+                guest_boot_diagnostics "$id" >&2 || true
                 /usr/lib/bbhyper/bbhyper-compute status "$id" >&2 || true
                 journalctl --boot --no-pager -n 24 -u "bbhyper-vm-autostart-$id.service" -u "bbhyper-vm@$id.service" >&2 || true
             done
@@ -917,6 +972,7 @@ if [[ -x $console_probe && $start == true ]]; then
         else
             graphical_failure=1
             sed 's/^/BBHYPER_GRAPHICAL_TEST: /' "$temp/graphical-console.log" >&2
+            guest_boot_diagnostics "$graphical_vm" >&2 || true
             journalctl --boot --unit "bbhyper-vm@$graphical_vm.service" --no-pager --lines 24 |
                 sed 's/^/BBHYPER_GRAPHICAL_TEST: /' >&2
         fi

@@ -16,9 +16,10 @@ import (
 var ErrMedia = errors.New("trusted BMC installer media is unavailable")
 
 type Media struct {
-	ID      string `json:"id"`
-	Version string `json:"version"`
-	SHA256  string `json:"sha256"`
+	ID                string `json:"id"`
+	Version           string `json:"version"`
+	SHA256            string `json:"sha256"`
+	RegistrationMedia bool   `json:"registrationMedia,omitempty"`
 }
 
 type mediaSource struct {
@@ -83,7 +84,8 @@ func (s *Service) signedMedia() (signedMedia, error) {
 		for _, asset := range release.Artifacts {
 			if asset.Name == update.Image {
 				digest := sha256.Sum256(manifest)
-				return signedMedia{Media: Media{ID: hex.EncodeToString(digest[:]), Version: release.Version, SHA256: asset.SHA256},
+				return signedMedia{Media: Media{ID: hex.EncodeToString(digest[:]), Version: release.Version, SHA256: asset.SHA256,
+					RegistrationMedia: s.inventory != nil && update.VersionAtLeast(release.Version, "0.1.0-dev.129")},
 					address: source.address, manifest: manifest, sig: sig, key: key, ca: ca}, nil
 			}
 		}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
-import { ManagedHostProfile, managedJoinLabel, type ManagedJoinStatus } from "./managed-host-profile";
+import { ManagedHostPlacementFields, ManagedHostProfile, managedJoinLabel, useManagedHostPlacements, type ManagedJoinStatus } from "./managed-host-profile";
 
 type LaunchStatus = "queued" | "running" | "started" | "failed" | "needs_check" | "closed";
 type Launch = {
@@ -10,6 +10,7 @@ type Launch = {
   system: string;
   uuid: string;
   slot: string;
+  registrationSlot?: string;
   version: string;
   status: LaunchStatus;
   reason?: string;
@@ -17,7 +18,7 @@ type Launch = {
   powerRequestedAt?: string;
   createdAt: string;
 };
-type Media = { id: string; version: string; sha256: string };
+type Media = { id: string; version: string; sha256: string; registrationMedia?: boolean };
 type Summary = { media?: Media; launches: Launch[]; joins?: ManagedJoinStatus[] };
 
 export type InspectedTarget = {
@@ -28,6 +29,7 @@ export type InspectedTarget = {
   certificate: string;
   canSetBootOnce: boolean;
   slots: { path: string; canInsert: boolean; inserted?: boolean }[];
+  registrationSlots?: { path: string }[];
 };
 
 const launchesPath = "/nodes/bmc/launches";
@@ -85,6 +87,8 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
     media_unavailable: t("Det signerede installationsmedie er utilgængeligt eller ændret.", "The signed installer media is unavailable or changed."),
     media_unverified: t("ISO-filen over HTTPS kunne ikke verificeres mod det signerede manifest.", "The ISO over HTTPS could not be verified against the signed manifest."),
     media_not_mounted: t("BMC’en kunne ikke bekræfte den skrivebeskyttede montering.", "The BMC could not confirm a read-only mount."),
+    registration_media_unavailable: t("Registreringsdisken kunne ikke klargøres.", "The registration disk could not be prepared."),
+    registration_media_not_mounted: t("BMC’en kunne ikke montere registreringsdisken skrivebeskyttet via HTTPS.", "The BMC could not mount the registration disk read-only over HTTPS."),
     boot_not_confirmed: t("BMC’en kunne ikke bekræfte det optiske engangsvalg.", "The BMC could not confirm the one-time optical boot setting."),
     power_not_requested: t("Tændkommandoen kunne ikke klargøres. Kontrollér BMC’ens strømfunktion.", "The power-on request could not be prepared. Check the BMC power capability."),
     power_unconfirmed: t("Tændforsøget er registreret. Læs strømstatus igen med BMC-kontoen.", "The power-on attempt was recorded. Read the power state again with the BMC account."),
@@ -103,7 +107,7 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
     {!!summary?.launches.length && <ul className="bmc-launches" aria-label={t("BMC-opstartsopgaver", "BMC startup requests")}>
       {summary.launches.map(launch => {
         const join = summary.joins?.find(item => item.launchId === launch.id);
-        const canIssue = !join?.enrolledAt && launch.status !== "failed" && launch.status !== "closed";
+        const canIssue = !launch.registrationSlot && !join?.enrolledAt && launch.status !== "failed" && launch.status !== "closed";
         return <li key={launch.id}>
         <div className="bmc-launch-row">
           <div><strong>{launch.origin}</strong><small className="digest">{launch.uuid}</small></div>
@@ -117,8 +121,9 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
         </div>
         {launch.powerState && <p>{t("Senest bekræftede strømstatus", "Last confirmed power state")} <strong>{powerLabels[launch.powerState] ?? launch.powerState}</strong></p>}
         {launch.reason && <p>{reasons[launch.reason]}</p>}
-        {launch.status === "started" && !join?.enrolledAt &&
-          <p>{t("Fortsæt i værtens installationskonsol.", "Continue in the host's installer console.")}</p>}
+        {launch.status === "started" && !join?.enrolledAt && <p>{launch.registrationSlot
+          ? t("Registreringsdisken er monteret. Vælg installation med værtsregistrering i opstartsmenuen.", "The registration disk is mounted. Choose installation with host registration in the boot menu.")
+          : t("Fortsæt i værtens installationskonsol.", "Continue in the host's installer console.")}</p>}
         {join && <p>{join.enrolledAt && <>{join.name} · </>}<strong>{managedJoinLabel(join, t)}</strong></p>}
         {canIssue && <button className="secondary" type="button" aria-expanded={issuing === launch.id}
           onClick={() => setIssuing(issuing === launch.id ? undefined : launch.id)}>
@@ -139,8 +144,11 @@ function StartForm({ target, media, csrf, t, onResult }: {
 }) {
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const pending = useRef<{ slot: string; id: string }>(undefined);
+  const [registrationSlot, setRegistrationSlot] = useState("");
+  const pending = useRef<{ selection: string; id: string }>(undefined);
   const slots = target.slots.filter(slot => slot.canInsert || slot.inserted);
+  const registrationSlots = media.registrationMedia ? target.registrationSlots ?? [] : [];
+  const { placements, failure: placementFailure } = useManagedHostPlacements(registrationSlot ? "/nodes/bmc" : undefined);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!csrf || busy) return;
@@ -148,7 +156,13 @@ function StartForm({ target, media, csrf, t, onResult }: {
     const slot = String(data.get("slot") ?? "");
     const confirmed = data.get("confirmed") === "on";
     if (!confirmed || !slot) return;
-    if (pending.current?.slot !== slot) pending.current = { slot, id: crypto.randomUUID() };
+    const registration = registrationSlot ? {
+      slot: registrationSlot, name: String(data.get("name") ?? ""), address: String(data.get("address") ?? ""),
+      datacenterId: String(data.get("datacenterId") ?? ""), clusterId: String(data.get("clusterId") ?? ""),
+    } : undefined;
+    if (registration && !registration.datacenterId) return;
+    const selection = JSON.stringify({ slot, registration });
+    if (pending.current?.selection !== selection) pending.current = { selection, id: crypto.randomUUID() };
     const password = event.currentTarget.elements.namedItem("launchPassword");
     if (password instanceof HTMLInputElement) password.value = "";
     setBusy(true);
@@ -157,7 +171,7 @@ function StartForm({ target, media, csrf, t, onResult }: {
       const { origin, uuid, system, username, certificate } = target;
       const launch = await api<Launch>(launchesPath, "POST", {
         id: pending.current.id, origin, uuid, system, slot, manifestId: media.id, confirmed, username,
-        certificate, password: String(data.get("launchPassword") ?? ""),
+        certificate, password: String(data.get("launchPassword") ?? ""), registration,
       }, csrf);
       onResult(launch);
     } catch (error) {
@@ -179,13 +193,25 @@ function StartForm({ target, media, csrf, t, onResult }: {
       <label>{t("Bekræft BMC-adgangskode", "Confirm BMC password")}
         <input name="launchPassword" type="password" autoComplete="off" maxLength={4096} required disabled={busy} />
       </label>
+      {registrationSlots.length > 0 && <label className="full">{t("Automatisk værtsregistrering", "Automatic host registration")}
+        <select value={registrationSlot} onChange={event => setRegistrationSlot(event.target.value)} disabled={busy}>
+          <option value="">{t("Brug en registreringskode i guiden", "Use a registration code in the installer")}</option>
+          {registrationSlots.map(slot => <option value={slot.path} key={slot.path}>{slot.path}</option>)}
+        </select>
+      </label>}
+      {registrationSlot && <>
+        <p className="full">{t("Vælg installation med værtsregistrering ved opstart og brug samme management-IPv4 i guiden.",
+          "Choose installation with host registration at boot and use the same management IPv4 address in the installer.")}</p>
+        <ManagedHostPlacementFields placements={placements} disabled={busy} t={t} />
+      </>}
     </div>
     <label className="bmc-approval"><input name="confirmed" type="checkbox" required disabled={busy} />
       <span>{t("Montér ISO’en og tænd den kontrollerede vært én gang.", "Mount the ISO and power on the inspected host once.")}</span>
     </label>
-    <button type="submit" className="primary" disabled={!csrf || busy}>{busy
+    <button type="submit" className="primary" disabled={!csrf || busy || (!!registrationSlot && !placements?.length)}>{busy
       ? t("Registrerer…", "Submitting…") : t("Start installationsguiden", "Start the installer")}</button>
     {failure != null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {registrationSlot && placementFailure != null && <p className="error" role="alert">{errorText(placementFailure, t)}</p>}
   </form>;
 }
 

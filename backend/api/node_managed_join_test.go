@@ -120,7 +120,7 @@ func testManagedJoin(t *testing.T, pxe bool) {
 	inv := inventory.New(db, vault, identity, time.Hour)
 	var bmc *bmcinstall.Service
 	if !pxe {
-		bmc = bmcinstall.New(db, vault, nil)
+		bmc = bmcinstall.New(db, vault, nil, inv)
 	}
 	var handler http.Handler
 	var deliveryRequests atomic.Int32

@@ -75,7 +75,11 @@ Hvis tændingen er registreret, og BMC’en endnu ikke har bekræftet resultatet
 
 ### Registrér den installerede vært med en værtsprofil
 
-På en BMC-opgave vælger du **Klargør værtsregistrering**. Management bruger det kontrollerede system-UUID og udgaven fra det signerede installationsmedie. På et PXE-net vælger du **Værtstilslutning → PXE-registrering → Godkend PXE-vært** og angiver det fysiske system-UUID og versionen på det signerede ISO. For begge forløb angiver du værtsnavn, management-IPv4, datacenter og eventuel klynge.
+Med en kompatibel ISO fra dev.129 kan du vælge en ledig, separat virtuel USB-plads under **Automatisk værtsregistrering**, inden du starter BMC-opgaven. Vælg værtsnavn, management-IPv4 og placering. BMC’en skal kunne hente en USB-disk med HTTP Basic over HTTPS og stole på managementserverens certifikat. BBHyper monterer USB-disken skrivebeskyttet og bekræfter både USB-disken og det signerede optiske medie, før den tænder værten.
+
+Vælg **Install BBHyper with host registration** i opstartsmenuen og brug den godkendte management-IPv4 i guiden. Efter diskvalget og installationen læser installeren automatisk koden fra den ene skrivebeskyttede USB-disk og kontrollerer managements certifikat, inden den henter profilen. USB-diskens midlertidige adgang udløber ved registrering, hvis BMC-opstartsopgaven fejler eller lukkes, eller efter 24 timer. Frakobl den virtuelle USB-disk i BMC’en efter installationen, så pladsen er ledig næste gang.
+
+Ved manuel levering på BMC vælger du **Klargør værtsregistrering**. Management bruger det kontrollerede system-UUID og udgaven fra det signerede installationsmedie. På et PXE-net vælger du **Værtstilslutning → PXE-registrering → Godkend PXE-vært** og angiver det fysiske system-UUID og versionen på det signerede ISO. For begge forløb angiver du værtsnavn, management-IPv4, datacenter og eventuel klynge.
 
 Vælg **Opret registreringskode** i panelet og **Install BBHyper with host registration** i bootmenuen. Brug samme management-IPv4 i guiden. Efter diskvalget og installationen viser guiden system-UUID og version og beder om koden. Installeren verificerer managements præcise HTTPS-certifikat, henter profilen og gemmer den med root-adgang til første opstart. Management skal være tilgængelig fra installeren over HTTPS og kunne nå værtens agent på TCP 9450.
 

@@ -80,12 +80,12 @@ func (c *Client) opticalAttachment(ctx context.Context, system, uuid, slotPath s
 		return computer{}, err
 	}
 	if !slices.ContainsFunc(slots, func(slot mediaSlot) bool {
-		return slot.Path == slotPath && slot.attached(image.url)
+		return slot.optical() && slot.Path == slotPath && slot.attached(image.url)
 	}) {
 		return computer{}, errors.New("the chosen optical slot does not contain the verified read-only ISO")
 	}
 	if slices.ContainsFunc(slots, func(slot mediaSlot) bool {
-		return slot.Path != slotPath && (slot.Inserted == nil || *slot.Inserted || slot.Image != "")
+		return slot.optical() && slot.Path != slotPath && !slot.empty()
 	}) {
 		return computer{}, errors.New("the one-time optical boot target is ambiguous because another slot may contain media")
 	}

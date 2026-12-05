@@ -2,6 +2,15 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.129
+
+- **Installation fra BMC** kan levere registreringskoden på en midlertidig, skrivebeskyttet USB-disk via godkendt HTTPS. Vælg den dedikerede USB-plads og værtens placering i panelet. Installeren læser koden automatisk efter valg af installation med værtsregistrering.
+- BBHyper godkender profil og opstart samlet, stopper ved en afvist USB-montering og tilbagekalder diskens adgang efter den verificerede mTLS-registrering.
+
+### Kompatibilitet
+
+- BMC’en skal understøtte en separat, skrivebeskyttet virtuel USB-disk via godkendt HTTPS. Diskvalget sker i den guidede installation. BMC og PXE kan fortsat bruge registreringskode i guiden. [Registrér en installeret vært](INSTALLATION.md#registrér-den-installerede-vært-med-en-værtsprofil)
+
 ## 0.1.0-dev.128
 
 - En superadministrator kan oprette en registreringskode til en ekstra vært fra en BMC-opgave eller fra **Værtstilslutning → PXE-registrering**. Godkendelsen binder den fysiske identitet, ISO-version, management-IPv4 og det valgte datacenter og den valgte klynge.

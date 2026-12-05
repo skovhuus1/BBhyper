@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -61,12 +62,42 @@ func (s *Server) queueBMCLaunch(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body, 144<<10) {
 		return
 	}
-	launch, err := s.bmcInstaller.Queue(r.Context(), actor, body)
+	var trust string
+	if body.Registration != nil {
+		if !s.secure || s.inventory == nil {
+			s.managedJoinError(w, inventory.ErrBootstrapController)
+			return
+		}
+		var err error
+		trust, err = joinWebTrust()
+		if err != nil {
+			s.managedJoinError(w, err)
+			return
+		}
+	}
+	launch, err := s.bmcInstaller.Queue(r.Context(), actor, body, s.origin, trust)
 	if err != nil {
 		s.bmcLaunchError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, launch)
+}
+
+func (s *Server) getBMCRegistrationImage(w http.ResponseWriter, r *http.Request) {
+	if !s.secure || s.bmcInstaller == nil {
+		http.NotFound(w, r)
+		return
+	}
+	user, password, _ := r.BasicAuth()
+	image, issued, err := s.bmcInstaller.ReadRegistrationImage(r.Context(), r.PathValue("id"), user, password)
+	if err != nil {
+		w.Header().Set("WWW-Authenticate", `Basic realm="BBHyper registration media"`)
+		http.Error(w, "Registration media unavailable", http.StatusUnauthorized)
+		return
+	}
+	defer clear(image)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, "registration.img", issued, bytes.NewReader(image))
 }
 
 func (s *Server) checkBMCLaunch(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +128,11 @@ func (s *Server) bmcLaunchError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "node_bmc_launch_input", "Select an optical slot and approve starting the verified physical system.")
 	case errors.Is(err, bmcinstall.ErrMedia):
 		writeError(w, http.StatusServiceUnavailable, "node_bmc_media", "The configured signed installer is unavailable or changed.")
+	case errors.Is(err, bmcinstall.ErrRegistrationMedia):
+		writeError(w, http.StatusConflict, "node_bmc_registration_media", "Choose a compatible signed installer and dedicated Redfish USB slot.")
+	case errors.Is(err, inventory.ErrJoinPlacement), errors.Is(err, inventory.ErrInput), errors.Is(err, inventory.ErrBootstrapController),
+		errors.Is(err, inventory.ErrJoinDenied):
+		s.managedJoinError(w, err)
 	case errors.Is(err, bmcinstall.ErrConflict):
 		writeError(w, http.StatusConflict, "node_bmc_launch_conflict", "This physical system or request already has a launch.")
 	case errors.Is(err, bmcinstall.ErrMissing):

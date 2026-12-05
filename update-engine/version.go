@@ -76,6 +76,12 @@ func ValidVersion(value string) bool {
 	return err == nil
 }
 
+func VersionAtLeast(value, minimum string) bool {
+	actual, err := parseVersion(value)
+	required, minimumErr := parseVersion(minimum)
+	return err == nil && minimumErr == nil && compareVersions(actual, required) >= 0
+}
+
 func ValidChannel(channel string) bool {
 	return channel == "stable" || channel == "beta" || channel == "development"
 }

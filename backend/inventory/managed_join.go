@@ -99,11 +99,24 @@ func (s *Service) ManagedJoinStatuses(ctx context.Context, organization string, 
 
 func (s *Service) IssueManagedJoin(ctx context.Context, actor auth.User, launchID string,
 	target ManagedJoinTarget, origin, webTrust string) (nodejoin.Profile, error) {
-	return s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, "", nil)
+	return s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, "", nil, nil)
 }
 
 func (s *Service) IssueManagedJoinCode(ctx context.Context, actor auth.User, launchID string,
 	target ManagedJoinTarget, origin, webTrust string, pxe *nodejoin.PairingTarget) (code string, expires time.Time, err error) {
+	return s.issueManagedJoinCode(ctx, actor, launchID, target, origin, webTrust, pxe, nil)
+}
+
+// PrepareManagedBMCCode runs inside the launch transaction so the worker
+// cannot see the BMC launch before its host profile is ready.
+func (s *Service) PrepareManagedBMCCode(ctx context.Context, tx pgx.Tx, actor auth.User, launchID string,
+	target ManagedJoinTarget, origin, webTrust string) (string, error) {
+	code, _, err := s.issueManagedJoinCode(ctx, actor, launchID, target, origin, webTrust, nil, tx)
+	return code, err
+}
+
+func (s *Service) issueManagedJoinCode(ctx context.Context, actor auth.User, launchID string,
+	target ManagedJoinTarget, origin, webTrust string, pxe *nodejoin.PairingTarget, tx pgx.Tx) (code string, expires time.Time, err error) {
 	secret, err := nodejoin.RandomSecret()
 	if err != nil {
 		return "", expires, err
@@ -112,7 +125,7 @@ func (s *Service) IssueManagedJoinCode(ctx context.Context, actor auth.User, lau
 	if err != nil {
 		return "", expires, err
 	}
-	profile, err := s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, secret, pxe)
+	profile, err := s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, secret, pxe, tx)
 	if err != nil {
 		return "", expires, err
 	}
@@ -120,7 +133,7 @@ func (s *Service) IssueManagedJoinCode(ctx context.Context, actor auth.User, lau
 }
 
 func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchID string,
-	target ManagedJoinTarget, origin, webTrust, deliverySecret string, pxe *nodejoin.PairingTarget) (nodejoin.Profile, error) {
+	target ManagedJoinTarget, origin, webTrust, deliverySecret string, pxe *nodejoin.PairingTarget, tx pgx.Tx) (nodejoin.Profile, error) {
 	target.Name = strings.TrimSpace(target.Name)
 	if !agent.ValidID(launchID) || !agent.ValidID(target.DatacenterID) ||
 		(target.ClusterID != "" && !agent.ValidID(target.ClusterID)) ||
@@ -141,8 +154,9 @@ func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchI
 	digest, _ := nodejoin.SecretDigest(secret)
 	p := nodejoin.Profile{Schema: 1, LaunchID: launchID, NodeAddress: target.Address,
 		Origin: origin, WebTrust: webTrust, ControllerCert: string(controller), Secret: secret}
-	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := prepareJoinInstallation(ctx, tx, actor, launchID, &p, pxe); err != nil {
+	automatic := tx != nil
+	prepare := func(tx pgx.Tx) error {
+		if err := prepareJoinInstallation(ctx, tx, actor, launchID, &p, pxe, automatic); err != nil {
 			return err
 		}
 		if err := p.Validate(); err != nil {
@@ -185,7 +199,12 @@ func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchI
 			return ErrExists
 		}
 		return audit(ctx, tx, actor, launchID, "node.join.issue", "approved")
-	})
+	}
+	if automatic {
+		err = prepare(tx)
+	} else {
+		err = pgx.BeginFunc(ctx, s.db, prepare)
+	}
 	if err != nil {
 		return nodejoin.Profile{}, err
 	}
@@ -193,7 +212,7 @@ func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchI
 }
 
 func prepareJoinInstallation(ctx context.Context, tx pgx.Tx, actor auth.User, launchID string,
-	profile *nodejoin.Profile, pxe *nodejoin.PairingTarget) error {
+	profile *nodejoin.Profile, pxe *nodejoin.PairingTarget, automatic bool) error {
 	var bmcID any
 	if pxe != nil {
 		profile.SystemUUID = strings.ToLower(strings.TrimSpace(pxe.SystemUUID))
@@ -204,7 +223,8 @@ func prepareJoinInstallation(ctx context.Context, tx pgx.Tx, actor auth.User, la
 	} else {
 		var status string
 		err := tx.QueryRow(ctx, `SELECT system_uuid::text,version,status
-			FROM bmc_installer_launches WHERE id=$1 AND organization_id=$2 FOR UPDATE`, launchID, actor.OrganizationID).
+			FROM bmc_installer_launches WHERE id=$1 AND organization_id=$2 AND (registration_slot<>'')=$3 FOR UPDATE`,
+			launchID, actor.OrganizationID, automatic).
 			Scan(&profile.SystemUUID, &profile.Version, &status)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (status == "closed" || status == "failed")) {
 			return ErrJoinDenied
@@ -395,7 +415,8 @@ func (s *Service) ClaimManagedJoin(ctx context.Context, launchID, secret string,
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE managed_node_joins SET grant_digest=NULL,delivery_digest=NULL,delivery_payload=NULL,host_id=$2,enrolled_at=now(),
+		_, err = tx.Exec(ctx, `UPDATE managed_node_joins SET grant_digest=NULL,delivery_digest=NULL,delivery_payload=NULL,registration_media=NULL,
+			host_id=$2,enrolled_at=now(),
 			agent_id=$3,agent_token_digest=$4,agent_certificate_digest=$5 WHERE launch_id=$1`,
 			launchID, id, snapshot.AgentID, token[:], certDigest[:])
 		if err != nil {

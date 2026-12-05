@@ -61,6 +61,7 @@ export function errorText(error: unknown, t: Translate) {
     case "node_bmc_unverified": return t("BMC’en kunne ikke bekræfte systemet og dets mediepladser. Kontrollér certifikat og system-UUID.", "The BMC could not confirm the system and its media slots. Check the certificate and system UUID.");
     case "node_bmc_launch_input": return t("Kontrollér systemidentiteten, mediepladsen og godkendelsen.", "Check the system identity, media slot and approval.");
     case "node_bmc_media": return t("Det signerede installationsmedie er utilgængeligt eller ændret.", "The signed installer media is unavailable or changed.");
+    case "node_bmc_registration_media": return t("Vælg en ISO-version og en separat virtuel USB-plads, der understøtter registreringsdisken.", "Choose an ISO version and a dedicated virtual USB slot that support the registration disk.");
     case "node_bmc_launch_conflict": return t("Værten eller forespørgslen har allerede en opstartsopgave. Se listen nedenfor.", "The host or request already has a startup request. Check the list below.");
     case "node_bmc_launch_missing": return t("BMC-opstartsopgaven blev ikke fundet.", "The BMC startup request was not found.");
     case "node_bmc_launch_state": return t("Opgavens status eller værtens strømstatus tillader ikke handlingen lige nu.", "The request or host power state prevents this action right now.");

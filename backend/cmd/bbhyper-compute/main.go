@@ -49,13 +49,22 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
-	if hostos.InstallationRole() == hostos.RoleBackup {
+	switch hostos.InstallationRole() {
+	case hostos.RoleBackup:
 		switch args[0] {
 		case "local-console", "check-backup-node", "run-backup-node":
 		case "vm-autostart", "prepare-vm-transfer-runtime":
 			return nil
 		default:
 			return errors.New("this operation is unavailable on a dedicated BBHyper backup host")
+		}
+	case hostos.RoleQuorum:
+		switch args[0] {
+		case "local-console", "run-quorum-member", "quorum-node", "cluster-membership", "vm-ownership-enroll":
+		case "vm-autostart", "prepare-vm-transfer-runtime":
+			return nil
+		default:
+			return errors.New("this operation is unavailable on a dedicated BBHyper quorum host")
 		}
 	}
 	switch args[0] {

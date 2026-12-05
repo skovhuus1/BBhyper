@@ -160,9 +160,12 @@ class Host:
         definitions = SERVICES
         if not self.preview:
             backup = Path("/etc/bbhyper/backup-only").is_file()
-            if backup or Path("/etc/bbhyper/compute-only").is_file():
+            quorum = Path("/etc/bbhyper/quorum-only").is_file()
+            if backup or quorum or Path("/etc/bbhyper/compute-only").is_file():
                 definitions = tuple(service for service in SERVICES if service[0] in {"bbh-agent", "openvswitch-switch", "ssh"})
-            if backup:
+            if quorum:
+                definitions += (("bbh-quorum", "Quorumtjeneste", "Quorum service"),)
+            elif backup:
                 definitions += (("bbh-backup-node", "Backupmodtager", "Backup receiver"),)
         if self.preview:
             return [(da, en, "active") for _, da, en in definitions]
@@ -422,10 +425,11 @@ class Console:
         web = self.snapshot.get("Web", "")
         ready = web.startswith("https://")
         role = self.snapshot.get("Role")
-        node = role in ("compute", "backup")
+        node_roles = {"compute": ("Virtualiseringsvært", "Virtualization host"),
+                      "backup": ("Backupvært", "Backup host"), "quorum": ("Quorumvært", "Quorum host")}
+        node = role in node_roles
         if node:
-            label = self.tr("Backupvært", "Backup host") if role == "backup" else self.tr("Virtualiseringsvært", "Virtualization host")
-            self.status_row(self.panel, self.tr("Rolle", "Role"), label)
+            self.status_row(self.panel, self.tr("Rolle", "Role"), self.tr(*node_roles[role]))
             registered = self.snapshot.get("Join") == "registered"
             status = self.tr("Registreret", "Registered") if registered else self.tr("Afventer registrering", "Awaiting registration")
             self.status_row(self.panel, self.tr("Tilslutning", "Enrollment"), status, GREEN if registered else AMBER)
@@ -456,6 +460,10 @@ class Console:
             state = self.snapshot.get("Backup", "unknown")
             values.append((self.tr("Backupmodtager", "Backup receiver"),
                            self.tr(*SERVICE_LABELS.get(state, SERVICE_LABELS["unknown"]))))
+        elif role == "quorum":
+            state = self.snapshot.get("Quorum", "unknown")
+            label = self.tr("Afventer klargøring", "Awaiting provisioning") if state == "pending" else self.tr(*SERVICE_LABELS.get(state, SERVICE_LABELS["unknown"]))
+            values.append((self.tr("Quorumtjeneste", "Quorum service"), label))
         else:
             values.extend(((self.tr("Kørende VM’er", "Running VMs"), vms), ("KVM", self.tr(*kvm))))
         for name, value in values:

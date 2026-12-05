@@ -2,6 +2,9 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.134
+
+- Vælg **Quorumvært** i installationsguiden, og klargør stemmen fra den eksisterende quorumopgave i panelet. Den lokale konsol viser tjenestens status.
 - GitHub Actions kan afprøve installationen af Alt-i-én samtidig med de dedikerede værtsroller. Alle rolle- og RAID-prøver skal stadig bestå.
 
 ## 0.1.0-dev.133

@@ -9,6 +9,10 @@ if [[ ${BBHYPER_TEST_BACKUP_ROLE:-0} == 1 ]]; then
     test -z "$node_role"
     node_role=backup
 fi
+if [[ ${BBHYPER_TEST_QUORUM_ROLE:-0} == 1 ]]; then
+    test -z "$node_role"
+    node_role=quorum
+fi
 cache_probe=${2:-}
 console_probe=${3:-}
 graphical_guest=${4:-}
@@ -75,6 +79,10 @@ if [[ -n $node_role ]]; then overlay+=(bbh-ci-role); fi
 if [[ $node_role == backup ]]; then
     install -m 0755 "$tests/installed-backup-receiver.sh" "$work/overlay/bbh-ci-backup-receiver"
     overlay+=(bbh-ci-backup-receiver)
+fi
+if [[ $node_role == quorum ]]; then
+    install -m 0755 "$tests/installed-quorum-member.sh" "$work/overlay/bbh-ci-quorum-member"
+    overlay+=(bbh-ci-quorum-member)
 fi
 join_fixture=()
 join_kernel=
@@ -235,6 +243,10 @@ for ((waited=0; waited<510; waited+=2)); do
     if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log" 2>/dev/null; then
         grep -F "BBHYPER_${node_role^^}_ROLE_FIRST_BOOT_OK" "$work/installed.log"
         grep -F "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log"
+        if [[ $node_role == quorum ]]; then
+            grep -F 'BBHYPER_QUORUM_ROLE_MAJORITY_OK' "$work/installed.log"
+            grep -F 'BBHYPER_QUORUM_ROLE_STORED_VOTE_OK' "$work/installed.log"
+        fi
         exit 0
     fi
     if [[ -n $browser_pid ]] && ! kill -0 "$browser_pid" 2>/dev/null; then

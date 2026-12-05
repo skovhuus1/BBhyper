@@ -38,21 +38,22 @@ run_lane() {
     # Keep the installer and its children in this worker's process group.
     set +m
     trap 'exit 143' TERM
-    local role compute backup minio status start
+    local role compute backup quorum minio status start
     local -a args
     for role in "$@"; do
-        compute=0 backup=0 minio=
+        compute=0 backup=0 quorum=0 minio=
         args=("${inputs[0]}")
         case "$role" in
             all-in-one) args+=("${inputs[@]:1:3}"); minio=${inputs[4]} ;;
             compute) compute=1 ;;
             backup) backup=1 ;;
+            quorum) quorum=1 ;;
         esac
 
         printf 'Starting installed check: %s\n' "$role"
         status=0
         start=$SECONDS
-        BBHYPER_TEST_COMPUTE_ROLE=$compute BBHYPER_TEST_BACKUP_ROLE=$backup \
+        BBHYPER_TEST_COMPUTE_ROLE=$compute BBHYPER_TEST_BACKUP_ROLE=$backup BBHYPER_TEST_QUORUM_ROLE=$quorum \
             BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 BBHYPER_TEST_INSTALLED_S3_MINIO=$minio \
             bash "$tests/iso_install_smoke.sh" "${args[@]}" > "$logs/$role.log" 2>&1 || status=$?
         printf '%d %d\n' "$status" "$((SECONDS - start))" > "$logs/$role.result"
@@ -62,14 +63,14 @@ run_lane() {
 cpus=$(nproc) || cpus=0
 memory=$(awk '$1 == "MemAvailable:" { print $2; exit }' /proc/meminfo) || memory=0
 disk=$(df -Pk -- "${TMPDIR:-/tmp}" | awk 'NR == 2 { print $4 }') || disk=0
-roles=(all-in-one compute backup)
+roles=(all-in-one compute backup quorum)
 workers=()
 set -m
 if (( cpus >= 4 && ${memory:-0} >= 7 * 1024 * 1024 && ${disk:-0} >= 12 * 1024 * 1024 )); then
     echo 'Running the installed role checks in parallel.'
     run_lane all-in-one &
     workers+=("$!")
-    run_lane compute backup &
+    run_lane compute backup quorum &
     workers+=("$!")
 else
     echo 'Running the installed role checks sequentially on this runner.'

@@ -1,6 +1,7 @@
 [Unit]
 Description=BBHyper native backup node
 ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/etc/bbhyper/quorum-only
 ConditionPathExists=/var/lib/bbhyper/backup-node/configuration.json
 Requires=bbh-init.service
 After=bbh-init.service

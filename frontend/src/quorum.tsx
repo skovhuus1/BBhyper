@@ -138,6 +138,9 @@ function QuorumStatus({ host, language, t, csrf, onQueued }: {
     <div className="quorum-summary" aria-live="polite">
       {check.error ? <p role="alert">{errorText(check.error, t)}</p> :
         status ? <p><strong>{t(...states[status.state])}</strong></p> : <p>{t("Henter quorumstatus…", "Loading quorum status…")}</p>}
+      {status?.state === "unconfigured" && host.capabilities.installationRole === "quorum" && <p className="muted">{t(
+        "Vælg en vært i det eksisterende quorum, og tilføj et medlem uden stemmeret. Åbn opgaven for at klargøre denne vært.",
+        "Select a host in the existing quorum and add a learner. Open that task to provision this host.")}</p>}
       {status && <dl className="properties">
         {status.clusterId && <><dt>{t("Klynge-id", "Cluster ID")}</dt><dd className="mono digest">{status.clusterId}</dd></>}
         {status.state === "confirmed" && <>

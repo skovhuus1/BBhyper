@@ -25,10 +25,11 @@ De lokale kommandoer bruger version `0.1.0`. Ved et versionsbundet build sætter
 
 - **Alt-i-én** er standard for den første BBHyper-server. Værten kører webpanelet og kan afvikle VM’er og containere. Brug installationskontoen i panelet og på værten.
 - **Virtualiseringsvært** tilføjer kapacitet til et eksisterende BBHyper-panel. Værten starter agenten, SSH og virtualiseringen. Den lokale konto bruges på værten, mens webpanelet på managementserveren bruger sine egne konti.
+- **Backupvært** modtager backups fra platformens andre værter. Værten starter agenten og SSH, og konsollen viser registreringsstatus og status for backupmodtageren. Efter registrering kan du aktivere modtageren og oprette en eksport under **Backup og gendannelse → BBHyper-backupnode → Administrér**. [Klargør backupmodtageren](#aktivér-en-bbhyper-backupnode)
 
-Brug en godkendt værtsprofil fra managementserveren til at tilslutte en virtualiseringsvært. Guiden giver mulighed for at indtaste registreringskoden til sidst. Efter installationen viser den lokale konsol IP, MAC-adresse og registreringsstatus. I managementpanelet vises rollen under **Værtstilslutning**. [Registrér en installeret vært](#registrér-den-installerede-vært-med-en-værtsprofil)
+Brug en godkendt værtsprofil fra managementserveren til at tilslutte en virtualiseringsvært eller backupvært. Guiden giver mulighed for at indtaste registreringskoden til sidst. Efter installationen viser den lokale konsol IP, MAC-adresse og registreringsstatus. I managementpanelet vises rollen under **Værtstilslutning**. [Registrér en installeret vært](#registrér-den-installerede-vært-med-en-værtsprofil)
 
-Ved automatisk installation uden guiden kan du angive `bbhyper.role=compute` på installerens kernelkommandolinje og levere en godkendt værtsprofil separat. Uden rollevalg installeres **Alt-i-én**.
+Ved automatisk installation uden guiden kan du angive `bbhyper.role=compute` eller `bbhyper.role=backup` på installerens kernelkommandolinje og levere en godkendt værtsprofil separat. Uden rollevalg installeres **Alt-i-én**.
 
 ## Afprøv et udviklingsimage
 
@@ -1300,6 +1301,8 @@ På afsenderen vælger du **Tilføj backupmål → BBHyper-backupnode**. Indsæt
 Registrér samme eksport på en gendannelsesvært med den relevante gendannelsesidentitet. Vælg eksporten, angiv gendannelsespunktets id og backupmanifestets SHA-256, og kopiér punktet til et lokalt backupmål. Derfra kan du starte gendannelse eller gendannelsestest. Gem punkt-id, manifestets SHA-256 og den separate offline-gendannelsesnøgle sammen med dine gendannelsesoplysninger.
 
 Deaktivering af en eksport spærrer nye forespørgsler og publicering af igangværende uploads. Deaktivering af rollen stopper modtagertjenesten. Arkiverne bevares i begge tilfælde. Hvis tokenet eller managementcertifikatet skiftes, skal du registrere den samme eksport på afsenderen igen med samme navn og gendannelsesidentitet samt de nye forbindelsesoplysninger.
+
+Aktive overførsler gennem backupmodtageren blokerer en anmodning om genstart via BBHyper. Panelet viser, hvornår en overførsel spærrer. Under en godkendt genstart afviser modtageren midlertidigt nye overførsler, så igangværende arbejde kan nå at afslutte.
 
 ### Registrér WebDAV som backupmål
 

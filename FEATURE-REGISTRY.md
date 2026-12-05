@@ -864,7 +864,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Guiden har særskilte valg til alt-i-én og virtualiseringsvært. Fysisk PXE- og BMC-kompatibilitet samt øvrige noderoller afventer.
+- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Guiden har valg til alt-i-én, virtualiseringsvært og backupvært. Backupvalget er afprøvet i installatørens rolle- og sprogprøve. Den installerede backupmodtager, fysisk PXE- og BMC-kompatibilitet samt øvrige noderoller afventer validering.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator

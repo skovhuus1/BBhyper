@@ -10,9 +10,12 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"virtualization-platform/backup-engine"
+	"virtualization-platform/host-os"
 )
 
-const bootRebootGuard = "run/bbh-update-reboot"
+const bootRebootGuard = hostos.RebootReservation
 const bootRebootUnitPrefix = "bbh-update-reboot-"
 
 const vmImportUnit = "bbhyper-vm-import@"
@@ -110,7 +113,7 @@ func queueBootUpdateReboot(ctx context.Context, system *os.Root, prior BootNodeU
 	}
 	check, cancelCheck := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelCheck()
-	if err := checkRebootGuests(check); err != nil {
+	if err := checkRebootWorkloads(check); err != nil {
 		return BootNodeUpdate{}, errors.Join(err, check.Err())
 	}
 	request := prior
@@ -155,7 +158,7 @@ func RunApprovedBootNodeReboot(ctx context.Context, operation string) error {
 	}
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := checkRebootGuests(check); err != nil {
+	if err := checkRebootWorkloads(check); err != nil {
 		return errors.Join(err, markRebootFailed(system, *request, err.Error()))
 	}
 	if err := requestSystemReboot(check); err != nil {
@@ -246,7 +249,13 @@ func markRebootFailed(system *os.Root, request BootNodeUpdate, reason string) er
 	return errors.Join(saveBootUpdate(system, request), releaseGuestStarts(system, request.OperationID))
 }
 
-func checkRebootGuests(ctx context.Context) error {
+func checkRebootWorkloads(ctx context.Context) error {
+	if err := backup.CheckNativeBackupTransfers(); err != nil {
+		if errors.Is(err, backup.ErrBusy) {
+			return ErrBootBackupActive
+		}
+		return errors.Join(errors.New("could not confirm the state of backup transfers"), err)
+	}
 	options := []string{"--no-pager", "--no-legend", "--plain"}
 	patterns := make([]string, len(bootGuestUnits))
 	for index, kind := range bootGuestUnits {

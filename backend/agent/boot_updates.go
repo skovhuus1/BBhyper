@@ -37,7 +37,7 @@ func (r *UpdateReceiver) EnableBootUpdates(logger *slog.Logger) {
 		}
 		if response.Update == nil {
 			switch response.Code {
-			case "update_boot_changed", "host_busy", "update_boot_interrupted", "update_boot_rejected", "update_boot_workloads_active":
+			case "update_boot_changed", "host_busy", "update_boot_interrupted", "update_boot_rejected", "update_boot_workloads_active", "update_boot_backup_active":
 				logger.Warn("node declined boot update control", "code", response.Code, "reason", reason)
 				return update.BootNodeUpdate{}, VMError{response.Code}
 			}
@@ -103,7 +103,7 @@ func nodeBootUpdateHandler(agentID string, receiver *UpdateReceiver) http.Handle
 			failure = VMError{"update_boot_interrupted"}
 		}
 		switch failure.Code {
-		case "update_boot_changed", "update_boot_rejected", "update_boot_workloads_active":
+		case "update_boot_changed", "update_boot_rejected", "update_boot_workloads_active", "update_boot_backup_active":
 			writeVM(w, http.StatusConflict, failure)
 		default:
 			writeVM(w, http.StatusServiceUnavailable, failure)

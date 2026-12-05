@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"virtualization-platform/host-os"
 )
 
 type nativeBackupReceiver struct {
-	directory *Repository
+	directory         *Repository
+	rebootReservation string
 }
 
 func nativeExportPath(path string) (string, string, bool) {
@@ -68,6 +70,20 @@ func (s nativeBackupReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 	defer directory.Close()
 	w.Header().Set(nativeBackupHeader, nativeBackupVersion)
+	if r.Method == http.MethodPut || r.Method == "MOVE" || r.Method == http.MethodDelete ||
+		(r.Method == http.MethodGet && name != webDAVRepositoryMarker) {
+		reservation := s.rebootReservation
+		if reservation == "" {
+			reservation = "/" + hostos.RebootReservation
+		}
+		lease, err := beginNativeTransfer(s.directory, reservation)
+		if err != nil {
+			w.Header().Set("Retry-After", "2")
+			w.WriteHeader(nativeBackupStatus(err))
+			return
+		}
+		defer lease.Close()
+	}
 	status := http.StatusMethodNotAllowed
 	switch r.Method {
 	case "PROPFIND":

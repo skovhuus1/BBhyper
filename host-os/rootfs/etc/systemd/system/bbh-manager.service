@@ -2,6 +2,7 @@
 Description=BBHyper Management API
 ConditionKernelCommandLine=!boot=live
 ConditionPathExists=!/etc/bbhyper/compute-only
+ConditionPathExists=!/etc/bbhyper/backup-only
 Requires=bbh-init.service bbh-state.service postgresql@17-main.service
 Wants=bbh-agent.service
 After=bbh-init.service bbh-state.service bbh-agent.service

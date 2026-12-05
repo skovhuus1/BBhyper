@@ -54,15 +54,22 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	role := hostos.InstallationRole()
+	guestRuntime := role != hostos.RoleBackup
 	virtualMachines := make(chan observations, 1)
 	storagePools := make(chan observations, 1)
 	containers := make(chan observations, 1)
 	zfsPools := make(chan storage.ZFSInventory, 1)
 	multipathLUNs := make(chan storage.MultipathInventory, 1)
 	clock := readMetricClock()
-	go func() { virtualMachines <- readQEMU(ctx, hostname, clock) }()
+	if guestRuntime {
+		go func() { virtualMachines <- readQEMU(ctx, hostname, clock) }()
+		go func() { containers <- readLXC(ctx, hostname, clock) }()
+	} else {
+		virtualMachines <- observations{}
+		containers <- observations{}
+	}
 	go func() { storagePools <- readStorage(l.AgentID, hostname) }()
-	go func() { containers <- readLXC(ctx, hostname, clock) }()
 	go func() { multipathLUNs <- storage.ObserveMultipath(ctx) }()
 	go func() {
 		pools := storage.ObserveZFS(ctx)
@@ -85,13 +92,8 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	multipath := <-multipathLUNs
 	result := Snapshot{
 		Protocol: ProtocolVersion, AgentID: l.AgentID, SystemUUID: nodejoin.SystemUUID(), Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
-		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: localStorage.runtime, LXC: lxc.runtime, ZFS: &zfs},
+		Capabilities: Capabilities{InstallationRole: role, KVMDevice: guestRuntime && err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: localStorage.runtime, LXC: lxc.runtime, ZFS: &zfs},
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
-	}
-	if _, err := os.Stat("/etc/bbhyper/compute-only"); err == nil {
-		result.Capabilities.InstallationRole = "compute"
-	} else if _, err := os.Stat("/etc/bbhyper/manager.env"); err == nil {
-		result.Capabilities.InstallationRole = "all-in-one"
 	}
 	result.Capabilities.Multipath = &multipath
 	result.Capabilities.HostConsole = l.HostConsole
@@ -112,9 +114,13 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.UpdateBoot = &observation
 		}
 	}
-	result.Capabilities.VMBackupCopy = compute.VMBackupCopyReady()
-	result.Capabilities.VMBackupOffsiteVerify = compute.VMBackupOffsiteVerificationReady()
-	result.Capabilities.VMBackupRetention = compute.VMBackupRetentionReady()
+	if guestRuntime {
+		result.Capabilities.VMBackupCopy = compute.VMBackupCopyReady()
+		result.Capabilities.VMBackupOffsiteVerify = compute.VMBackupOffsiteVerificationReady()
+		result.Capabilities.VMBackupRetention = compute.VMBackupRetentionReady()
+		result.Capabilities.ISOShared = compute.ConfiguredISOSharing()
+		result.Capabilities.ISOPeer = l.ISOPeer
+	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	if result.Capabilities.VMCreate {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
@@ -142,9 +148,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMExportImport = result.Capabilities.VMPackageImport && result.Capabilities.VMExport
 		result.Capabilities.VMImportTransfer = result.Capabilities.VMPackageImport && compute.VMImportTransferReady()
 	}
-	result.Capabilities.ISOShared = compute.ConfiguredISOSharing()
-	result.Capabilities.ISOPeer = l.ISOPeer
-	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate || result.Capabilities.ISOShared || l.ISOPeer
+	result.Capabilities.ISOLibrary = result.Capabilities.VMCreate || result.Capabilities.ISOShared || result.Capabilities.ISOPeer
 	result.Capabilities.VMPower = result.Capabilities.VMCreate
 	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMDiskResize = result.Capabilities.VMCreate
@@ -157,7 +161,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMFinishInstallation = result.Capabilities.VMCreate
 	result.Capabilities.UbuntuAutoinstall = result.Capabilities.VMCreate && result.Capabilities.KVMDevice &&
 		compute.UbuntuToolReady() && directoryWritable(compute.UbuntuCredentialsDir)
-	result.Capabilities.ISOImport = localStorage.resources[0].Status == "available" && directoryWritable(compute.MediaDir)
+	result.Capabilities.ISOImport = guestRuntime && localStorage.resources[0].Status == "available" && directoryWritable(compute.MediaDir)
 	result.Capabilities.ISOUpload = result.Capabilities.ISOImport
 	result.Capabilities.ISOURL = result.Capabilities.ISOImport
 	result.Capabilities.ISOSHA512 = result.Capabilities.ISOImport

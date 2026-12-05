@@ -2,7 +2,11 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.133
+
 - Tilslut eller skift netværk øverst i VM’ens netværksfane. Se netværk, VLAN, MAC, IP og status sammen, og åbn de avancerede indstillinger for MTU, udgående grænse og trafikpolitik.
+- Vælg **Backupvært** i installationsguiden, og aktivér backupmodtageren fra managementpanelet. Den dedikerede vært modtager backups med BBHypers native protokol og reserverer sin kapacitet til backup.
+- Aktive overførsler gennem BBHyper-backupmodtageren blokerer værtsgenstart og genstart til opdatering. Panelet viser årsagen til afvisningen.
 
 ## 0.1.0-dev.132
 

@@ -127,12 +127,17 @@ PY
         for ((waited=0; waited<50; waited++)); do
             if systemctl is-active --quiet "$auto_unit" &&
                 /usr/lib/bbhyper/bbhyper-compute status "$auto_vm" > "$temp/auto-status" &&
-                grep -Fq '"state":"running"' "$temp/auto-status"; then
+                grep -Fq '"running":true' "$temp/auto-status"; then
                 break
             fi
             sleep 1
         done
-        grep -Fq '"state":"running"' "$temp/auto-status"
+        if ! grep -Fq '"running":true' "$temp/auto-status"; then
+            cat "$temp/auto-status" >&2 || true
+            journalctl --boot --no-pager -n 40 -u bbh-agent.service -u bbhhyper-boot-vm-plan.service \
+                -u "bbhyper-vm-autostart-$auto_vm.service" -u "$auto_unit" >&2 || true
+            exit 1
+        fi
         started=$(systemctl show --property=ActiveEnterTimestampMonotonic --value "$auto_unit")
         python3 - "$auto_vm" "$started" <<'PY'
 import json

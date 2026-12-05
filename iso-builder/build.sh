@@ -66,6 +66,7 @@ install -Dm0644 "$root/installer/guided-raid.sh" config/includes.installer/usr/l
 install -Dm0755 "$root/installer/raid-efi.sh" config/includes.installer/usr/lib/bbhyper-installer/raid-efi
 install -Dm0755 "$root/installer/raid-efi-finish.sh" config/includes.installer/usr/lib/finish-install.d/22bbh_raid_efi
 install -Dm0755 "$appliance/bbhyper-account-seed" config/includes.installer/usr/lib/bbhyper-installer/account-seed
+install -Dm0755 "$root/installer/install-role.sh" config/includes.installer/usr/lib/finish-install.d/25bbh_installer_role
 install -Dm0755 "$root/installer/install-web-account.sh" config/includes.installer/usr/lib/finish-install.d/26bbh_installer_account
 install -Dm0755 "$root/installer/managed-join-media.sh" config/includes.installer/usr/lib/finish-install.d/27bbh_managed_join
 install -Dm0644 "$root/installer/guided.templates" config/includes.installer/usr/share/bbhyper-installer/guided.templates
@@ -96,6 +97,7 @@ raid_helper=usr/lib/bbhyper-installer/guided-raid.sh
 raid_efi=usr/lib/bbhyper-installer/raid-efi
 raid_finish=usr/lib/finish-install.d/22bbh_raid_efi
 account_seed=usr/lib/bbhyper-installer/account-seed
+role_hook=usr/lib/finish-install.d/25bbh_installer_role
 account_hook=usr/lib/finish-install.d/26bbh_installer_account
 join_hook=usr/lib/finish-install.d/27bbh_managed_join
 wizard_launcher=usr/lib/debian-installer.d/S68bbhyper-guided
@@ -109,7 +111,7 @@ wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
             "$wizard" "./$wizard" "$raid_helper" "./$raid_helper" "$wizard_launcher" "./$wizard_launcher" \
             "$raid_efi" "./$raid_efi" "$raid_finish" "./$raid_finish" \
             "$account_seed" "./$account_seed" "$account_hook" "./$account_hook" \
-            "$join_hook" "./$join_hook" \
+            "$role_hook" "./$role_hook" "$join_hook" "./$join_hook" \
             "$wizard_templates" "./$wizard_templates" "$wizard_usernames" "./$wizard_usernames"
     if [[ ! -x $installer_hook ]] || ! cmp --silent "$installer_hook" "$root/installer/storage-preflight.sh" ||
         ! cmp --silent "$installer_templates" "$root/installer/storage.templates" || \
@@ -118,6 +120,7 @@ wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
         [[ ! -x $raid_efi ]] || ! cmp --silent "$raid_efi" "$root/installer/raid-efi.sh" || \
         [[ ! -x $raid_finish ]] || ! cmp --silent "$raid_finish" "$root/installer/raid-efi-finish.sh" || \
         [[ ! -x $account_seed ]] || ! cmp --silent "$account_seed" "$appliance/bbhyper-account-seed" || \
+        [[ ! -x $role_hook ]] || ! cmp --silent "$role_hook" "$root/installer/install-role.sh" || \
         [[ ! -x $account_hook ]] || ! cmp --silent "$account_hook" "$root/installer/install-web-account.sh" || \
         [[ ! -x $join_hook ]] || ! cmp --silent "$join_hook" "$root/installer/managed-join-media.sh" || \
         ! cmp --silent "$wizard_launcher" "$root/installer/guided-launch.sh" || \

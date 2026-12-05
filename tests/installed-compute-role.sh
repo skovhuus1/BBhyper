@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+
+trap 'echo BBHYPER_INSTALLED_SMOKE_FAILED >&2' ERR
+test "$(stat -c '%u:%a' /etc/bbhyper/compute-only)" = 0:644
+for service in bbh-init.service bbh-agent.service ssh.service openvswitch-switch.service bbh-managed-join.timer; do
+    systemctl is-active --quiet "$service"
+done
+for service in bbh-web.service bbh-manager.service bbh-state.service bbh-db-init.service \
+    postgresql@17-main.service bbh-refresh-management.timer; do
+    test "$(systemctl show "$service" --property=ActiveState --value)" = inactive
+done
+test -z "$(ss -H -ltn 'sport = :443 or sport = :5432 or sport = :6379')"
+for file in /etc/bbhyper/manager.env /etc/bbhyper/setup-token.conf /var/lib/bbhyper/credentials/initial-account \
+    /var/lib/bbhyper/credentials/master-key /var/lib/bbhyper/credentials/bootstrap-token; do
+    test ! -e "$file"
+done
+if [[ -f /usr/lib/bbhyper/bbh-ci-managed-join-sha ]]; then
+    profile=/etc/bbhyper/management-join.json
+    test "$(stat -c '%u:%a' "$profile")" = 0:600
+    test "$(sha256sum "$profile" | cut -d ' ' -f 1)" = "$(< /usr/lib/bbhyper/bbh-ci-managed-join-sha)"
+fi
+
+passwd --status bbhyper-ci | awk '$2 == "P" {enabled = 1} END {exit !enabled}'
+
+agent=/etc/bbhyper-agent
+controller=/var/lib/bbhyper/credentials/controller
+inventory=$(curl --silent --show-error --fail --max-time 12 --cacert "$agent/tls.crt" \
+    --cert "$controller/tls.crt" --key "$controller/tls.key" \
+    -H "Authorization: Bearer $(< "$agent/token")" https://127.0.0.1:9450/v1/inventory)
+python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["capabilities"]["installationRole"] == "compute"; assert data["capabilities"]["qemu"]["available"]' \
+    <<< "$inventory"
+summary=$(/usr/lib/bbhyper/bbhyper-console)
+grep -Fx 'Role  compute' <<< "$summary"
+grep -Fx 'Join  pending' <<< "$summary"
+test -z "$(sed -n '/^Web /p' <<< "$summary")"
+
+boot_id=$(< /proc/sys/kernel/random/boot_id)
+receipt=/var/lib/bbhyper/bbh-ci-compute-boot
+if [[ ! -s $receipt ]]; then
+    echo "$boot_id" > "$receipt"
+    echo BBHYPER_COMPUTE_ROLE_FIRST_BOOT_OK
+    systemctl reboot --no-block
+else
+    test "$boot_id" != "$(< "$receipt")"
+    echo BBHYPER_COMPUTE_ROLE_REBOOT_OK
+fi

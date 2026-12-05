@@ -3,6 +3,14 @@ set -eu
 
 setup=/run/bbhyper-installer
 [ -f "$setup/guided" ] || exit 0
+if [ -f /target/etc/bbhyper/compute-only ]; then
+    if [ -f "$setup/local-account" ]; then
+        test -s "$setup/local-account"
+        chroot /target /usr/sbin/chpasswd --crypt-method YESCRYPT < "$setup/local-account"
+        rm -f -- "$setup/local-account" "$setup/web-account"
+    fi
+    exit 0
+fi
 credentials=/target/var/lib/bbhyper/credentials
 if [ ! -f "$setup/local-account" ] && [ -s "$credentials/initial-account" ]; then
     exit 0

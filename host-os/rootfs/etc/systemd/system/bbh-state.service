@@ -1,6 +1,7 @@
 [Unit]
 Description=BBHyper local session rate-limit state
 ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/etc/bbhyper/compute-only
 
 [Service]
 Type=notify

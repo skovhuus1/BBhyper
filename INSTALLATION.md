@@ -21,9 +21,18 @@ Outputnavnet er `BBHyper-amd64.iso`. Bygget bruger Debian Live til at pakke de i
 
 De lokale kommandoer bruger version `0.1.0`. Ved et versionsbundet build sætter du `BBHYPER_VERSION` og sender variablen videre med `--build-arg BBHYPER_VERSION` til binærbygget og `--env BBHYPER_VERSION` til ISO-bygget. CI bruger samme versionsnummer til ISO, agent, opdateringspakke og manifest.
 
+## Vælg værtsrolle
+
+- **Alt-i-én** er standard for den første BBHyper-server. Værten kører webpanelet og kan afvikle VM’er og containere. Brug installationskontoen i panelet og på værten.
+- **Virtualiseringsvært** tilføjer kapacitet til et eksisterende BBHyper-panel. Værten starter agenten, SSH og virtualiseringen. Den lokale konto bruges på værten, mens webpanelet på managementserveren bruger sine egne konti.
+
+Brug en godkendt værtsprofil fra managementserveren til at tilslutte en virtualiseringsvært. Guiden giver mulighed for at indtaste registreringskoden til sidst. Efter installationen viser den lokale konsol IP, MAC-adresse og registreringsstatus. I managementpanelet vises rollen under **Værtstilslutning**. [Registrér en installeret vært](#registrér-den-installerede-vært-med-en-værtsprofil)
+
+Ved automatisk installation uden guiden kan du angive `bbhyper.role=compute` på installerens kernelkommandolinje og levere en godkendt værtsprofil separat. Uden rollevalg installeres **Alt-i-én**.
+
 ## Afprøv et udviklingsimage
 
-Boot først i en disponibel test-VM med en tom systemdisk. **Install BBHyper** er standardvalget i både BIOS- og UEFI-menuen. BBHypers tekstbaserede guide spørger om sprog, tastatur, tidszone, værtsnavn, managementnetværk og den lokale konto. Vælg DHCP eller fast IPv4 for adgang fra lokalnettet. Du kan også vælge at klargøre netværket senere.
+Boot først i en disponibel test-VM med en tom systemdisk. **Install BBHyper** er standardvalget i både BIOS- og UEFI-menuen. BBHypers tekstbaserede guide spørger om sprog, tastatur, tidszone, værtsnavn, managementnetværk, værtsrolle og den lokale konto. Vælg DHCP eller fast IPv4 for adgang fra lokalnettet. Du kan også vælge at klargøre netværket senere.
 
 Diskvalget viser firmwaretilstand, RAM, CPU-virtualisering, størrelse og registreret lagersignatur. Efter diskvalget vælger du systemfilsystem. Ext4 er standard, og XFS vises, når de lokale installerværktøjer og kernens XFS-understøttelse kan indlæses. Bekræftelsesskærmen viser filsystemet og kræver, at du skriver det nøjagtige enhedsnavn, før installationen ændrer disken. Guiden gør de øvrige fundne diske skrivebeskyttede under installationen. **Advanced install options** har tekstinstallation, eksperttilstand, automatisk profil og recovery. **BBHyper media status** åbner konsollen på selve mediet.
 

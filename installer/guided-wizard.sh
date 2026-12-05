@@ -73,12 +73,12 @@ while :; do
             if ! ask network; then step=hostname; continue; fi
             network=$(get network)
             step=interface
-            [ "$network" != offline ] || step=account
+            [ "$network" != offline ] || step=role
             ;;
         interface)
             if ! ask interface; then step=network; continue; fi
             interface=$(get interface)
-            if [ "$network" = static ]; then step=address; else step=account; fi ;;
+            if [ "$network" = static ]; then step=address; else step=role; fi ;;
         address)
             if ! ask address; then step=interface; continue; fi
             address=$(get address)
@@ -106,13 +106,19 @@ while :; do
             if ! ask dns; then step=gateway; continue; fi
             dns=$(get dns)
             if [ -n "$dns" ] && ! is_ipv4 "$dns"; then try_again invalid-ip; continue; fi
-            step=account ;;
-        account)
-            if ! ask account; then
+            step=role ;;
+        role)
+            if ! ask role; then
                 case "$network" in offline) step=network ;; static) step=dns ;; *) step=interface ;; esac
                 continue
             fi
-            username=$(get account)
+            role=$(get role)
+            case "$role" in all-in-one|compute) ;; *) exit 1 ;; esac
+            step=account ;;
+        account)
+            if [ "$role" = compute ]; then account_question=compute-account; else account_question=account; fi
+            if ! ask "$account_question"; then step=role; continue; fi
+            username=$(get "$account_question")
             case "$username" in
                 ''|[!a-z]*|*[!a-z0-9_-]*|root|bbhyper|user|admin|postgres|www-data)
                     try_again invalid-account; continue ;;
@@ -135,7 +141,7 @@ while :; do
         repeat)
             if ! ask repeat; then step=password; continue; fi
             if [ "$(get repeat)" != "$password" ]; then try_again password-mismatch; step=password; continue; fi
-            if ! printf '%s\n%s' "$username" "$password" |
+            if [ "$role" = all-in-one ] && ! printf '%s\n%s' "$username" "$password" |
                 /usr/lib/bbhyper-installer/account-seed > "$BBHYPER_SETUP_DIR/web-account"; then
                 try_again invalid-password
                 step=password
@@ -188,6 +194,7 @@ d-i popularity-contest/participate boolean false
 d-i finish-install/reboot_in_progress note
 EOF
 } > "$BBHYPER_SETUP_DIR/answers"
+printf '%s\n' "$role" > "$BBHYPER_SETUP_DIR/role"
 printf '%s:%s\n' "$username" "$password" > "$BBHYPER_SETUP_DIR/local-account"
 unset password
 db_reset bbhyper/setup/password

@@ -8,7 +8,12 @@ setup=/run/bbhyper-installer
 install -d -m 0700 "$setup"
 umask 077
 IFS= read -r password < /bbh-ci-login
-printf 'bbhyper-ci\n%s' "$password" | /usr/lib/bbhyper-installer/account-seed > "$setup/web-account"
+role=all-in-one
+if [ -f /bbh-ci-role ]; then role=$(cat /bbh-ci-role); fi
+printf '%s\n' "$role" > "$setup/role"
+if [ "$role" = all-in-one ]; then
+    printf 'bbhyper-ci\n%s' "$password" | /usr/lib/bbhyper-installer/account-seed > "$setup/web-account"
+fi
 printf 'bbhyper-ci:%s\n' "$password" > "$setup/local-account"
 unset password
 touch "$setup/guided"
@@ -75,7 +80,7 @@ cat > /target/etc/systemd/system/bbh-ci-test.service <<'UNIT'
 [Unit]
 Description=BBHyper isolated installation test
 Wants=bbh-web.service
-After=bbh-web.service
+After=bbh-web.service bbh-agent.service ssh.service openvswitch-switch.service bbh-managed-join.timer
 
 [Service]
 Type=oneshot

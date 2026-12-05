@@ -1,6 +1,7 @@
 [Unit]
 Description=BBHyper management address update
 ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/etc/bbhyper/compute-only
 After=bbh-init.service
 
 [Service]

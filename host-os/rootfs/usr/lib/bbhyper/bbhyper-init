@@ -272,6 +272,18 @@ ensure_tls() {
     rmdir -- "$temp"
 }
 
+write_once "$agent/agent-id" cat /proc/sys/kernel/random/uuid
+write_once "$agent/token" agent_token
+install -d -m 0700 "$credentials/controller" "$credentials/backup-node"
+ensure_tls "$credentials/backup-node" "$address" serverAuth
+ensure_tls "$agent" 127.0.0.1 serverAuth
+ensure_tls "$credentials/controller" 127.0.0.1 clientAuth
+install -m 0644 "$credentials/controller/tls.crt" "$agent/controller-ca.crt"
+
+if [[ -f $settings/compute-only ]]; then
+    exit 0
+fi
+
 write_once "$credentials/master-key" openssl rand -base64 32
 write_once "$credentials/bootstrap-token" openssl rand -base64 32
 if [[ ! -e $credentials/initial-account ]]; then
@@ -284,14 +296,7 @@ if [[ ! $bootstrap_token =~ ^[A-Za-z0-9+/=]{32,128}$ ]]; then
 fi
 printf '1 "%s";\n' "$bootstrap_token" > "$settings/setup-token.conf"
 unset bootstrap_token
-write_once "$agent/agent-id" cat /proc/sys/kernel/random/uuid
-write_once "$agent/token" agent_token
-install -d -m 0700 "$credentials/controller" "$credentials/backup-node"
 ensure_tls "$credentials" "$address" serverAuth
-ensure_tls "$credentials/backup-node" "$address" serverAuth
-ensure_tls "$agent" 127.0.0.1 serverAuth
-ensure_tls "$credentials/controller" 127.0.0.1 clientAuth
-install -m 0644 "$credentials/controller/tls.crt" "$agent/controller-ca.crt"
 
 printf 'BBHYPER_PUBLIC_ORIGIN=https://%s\n' "$address" > "$settings/manager.env"
 printf 'listen %s:443 ssl;\n' "$address" > "$settings/listener.conf"

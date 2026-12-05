@@ -20,9 +20,9 @@ fi
 
 case "$role" in
     all-in-one) ;;
-    compute)
+    compute|backup)
         install -d -m 0755 /target/etc/bbhyper
-        install -m 0644 /dev/null /target/etc/bbhyper/compute-only
+        install -m 0644 /dev/null "/target/etc/bbhyper/$role-only"
         ;;
     *)
         printf 'Unknown BBHyper installation role: %s\n' "$role" >&2

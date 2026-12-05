@@ -218,15 +218,17 @@ fi
 settings=/etc/bbhyper
 credentials=/var/lib/bbhyper/credentials
 agent=/etc/bbhyper-agent
-install -d -m 0700 "$credentials" "$agent"
-install -d -m 0755 /run/lxc/lock
+if [[ ${1:-} != --backup-certificate ]]; then
+    install -d -m 0700 "$credentials" "$agent"
+    install -d -m 0755 /run/lxc/lock
 
-if ! refresh_host_boot_menu; then
-    echo "BBHyper kept the existing boot configuration because its host menu could not be refreshed." >&2
-fi
+    if ! refresh_host_boot_menu; then
+        echo "BBHyper kept the existing boot configuration because its host menu could not be refreshed." >&2
+    fi
 
-if ! /usr/lib/bbhyper/bbhyper-compute container prepare; then
-    echo "BBHyper could not prepare its isolated LXC storage and identity ranges." >&2
+    if [[ ! -f $settings/backup-only ]] && ! /usr/lib/bbhyper/bbhyper-compute container prepare; then
+        echo "BBHyper could not prepare its isolated LXC storage and identity ranges." >&2
+    fi
 fi
 
 address=$(management_address)
@@ -272,6 +274,16 @@ ensure_tls() {
     rmdir -- "$temp"
 }
 
+if [[ ${1:-} == --backup-certificate ]]; then
+    if [[ ! -f $settings/backup-only || $address == 127.* ]]; then
+        echo "A dedicated BBHyper backup host requires an active management IPv4 address." >&2
+        exit 1
+    fi
+    install -d -m 0700 "$credentials/backup-node"
+    ensure_tls "$credentials/backup-node" "$address" serverAuth
+    exit 0
+fi
+
 write_once "$agent/agent-id" cat /proc/sys/kernel/random/uuid
 write_once "$agent/token" agent_token
 install -d -m 0700 "$credentials/controller" "$credentials/backup-node"
@@ -280,7 +292,7 @@ ensure_tls "$agent" 127.0.0.1 serverAuth
 ensure_tls "$credentials/controller" 127.0.0.1 clientAuth
 install -m 0644 "$credentials/controller/tls.crt" "$agent/controller-ca.crt"
 
-if [[ -f $settings/compute-only ]]; then
+if [[ -f $settings/compute-only || -f $settings/backup-only ]]; then
     exit 0
 fi
 

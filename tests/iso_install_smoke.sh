@@ -3,7 +3,12 @@ set -euo pipefail
 
 image=$(realpath -- "$1")
 test -s "$image"
-compute_role=${BBHYPER_TEST_COMPUTE_ROLE:-0}
+node_role=
+if [[ ${BBHYPER_TEST_COMPUTE_ROLE:-0} == 1 ]]; then node_role=compute; fi
+if [[ ${BBHYPER_TEST_BACKUP_ROLE:-0} == 1 ]]; then
+    test -z "$node_role"
+    node_role=backup
+fi
 cache_probe=${2:-}
 console_probe=${3:-}
 graphical_guest=${4:-}
@@ -47,9 +52,9 @@ cp -- "$initrd" "$work/initrd"
 
 mkdir "$work/overlay"
 install -m 0755 "$tests/installer-late-check.sh" "$work/overlay/bbh-ci-install-check"
-if [[ $compute_role == 1 ]]; then
-    install -m 0755 "$tests/installed-compute-role.sh" "$work/overlay/bbh-ci-test"
-    printf 'compute\n' > "$work/overlay/bbh-ci-role"
+if [[ -n $node_role ]]; then
+    install -m 0755 "$tests/installed-node-role.sh" "$work/overlay/bbh-ci-test"
+    printf '%s\n' "$node_role" > "$work/overlay/bbh-ci-role"
 else
     install -m 0755 "$tests/installed-appliance.sh" "$work/overlay/bbh-ci-test"
 fi
@@ -66,7 +71,11 @@ if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
-if [[ $compute_role == 1 ]]; then overlay+=(bbh-ci-role); fi
+if [[ -n $node_role ]]; then overlay+=(bbh-ci-role); fi
+if [[ $node_role == backup ]]; then
+    install -m 0755 "$tests/installed-backup-receiver.sh" "$work/overlay/bbh-ci-backup-receiver"
+    overlay+=(bbh-ci-backup-receiver)
+fi
 join_fixture=()
 join_kernel=
 join_vm=()
@@ -223,9 +232,9 @@ PYTHON
 first_f2_sent=false
 second_f2_sent=false
 for ((waited=0; waited<510; waited+=2)); do
-    if [[ $compute_role == 1 ]] && grep -Fq 'BBHYPER_COMPUTE_ROLE_REBOOT_OK' "$work/installed.log" 2>/dev/null; then
-        grep -F 'BBHYPER_COMPUTE_ROLE_FIRST_BOOT_OK' "$work/installed.log"
-        grep -F 'BBHYPER_COMPUTE_ROLE_REBOOT_OK' "$work/installed.log"
+    if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log" 2>/dev/null; then
+        grep -F "BBHYPER_${node_role^^}_ROLE_FIRST_BOOT_OK" "$work/installed.log"
+        grep -F "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log"
         exit 0
     fi
     if [[ -n $browser_pid ]] && ! kill -0 "$browser_pid" 2>/dev/null; then

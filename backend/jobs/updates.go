@@ -162,7 +162,7 @@ func (s *Service) changeUpdateJob(ctx context.Context, actor auth.User, id, acti
 			state = "canceled"
 			err = tx.QueryRow(ctx, `UPDATE jobs SET status=$2,finished_at=now(),error_code='' WHERE id=$1
 				RETURNING `+columns, id, state).Scan(job.destinations()...)
-		case action == "retry" && job.ErrorCode != "update_boot_workloads_active" && (job.Status == "failed" || job.Status == "recovery_required" || job.Status == "canceled"):
+		case action == "retry" && job.ErrorCode != "update_boot_workloads_active" && job.ErrorCode != "update_boot_backup_active" && (job.Status == "failed" || job.Status == "recovery_required" || job.Status == "canceled"):
 			state = "queued"
 			err = tx.QueryRow(ctx, `UPDATE jobs SET status=$2,error_code='',attempts=0,available_at=now(),
 				started_at=NULL,finished_at=NULL,result=NULL WHERE id=$1 RETURNING `+columns, id, state).Scan(job.destinations()...)
@@ -253,7 +253,7 @@ func updateDeliveryFailure(err error) (string, bool) {
 	if errors.As(err, &failure) {
 		switch failure.Code {
 		case "invalid_update_request", "update_delivery_rejected", "update_mtls_required", "host_identity", "host_not_found",
-			"update_plan_changed", "update_plan_rejected", "update_node_cache_missing", "update_boot_changed", "update_boot_rejected", "update_boot_workloads_active":
+			"update_plan_changed", "update_plan_rejected", "update_node_cache_missing", "update_boot_changed", "update_boot_rejected", "update_boot_workloads_active", "update_boot_backup_active":
 			return failure.Code, false
 		case "host_busy", "update_delivery_interrupted", "update_plan_interrupted", "update_boot_interrupted":
 			return failure.Code, true

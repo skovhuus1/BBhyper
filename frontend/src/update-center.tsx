@@ -440,7 +440,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
                 {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
                 {isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
                   {t("Annullér opgave", "Cancel job")}</button>}
-                {["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active"].includes(job.errorCode ?? "") &&
+                {["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active", "update_boot_backup_active"].includes(job.errorCode ?? "") &&
                   <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/retry")}>
                     {t("Prøv igen", "Retry")}</button>}
               </div>,

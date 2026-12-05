@@ -1243,6 +1243,7 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
           <td><strong>{host.name}</strong>
             {host.capabilities.installationRole === "compute" && <small>{t("Virtualiseringsvært", "Virtualization host")}</small>}
             {host.capabilities.installationRole === "all-in-one" && <small>{t("Alt-i-én", "All-in-one")}</small>}
+            {host.capabilities.installationRole === "backup" && <small>{t("Backupvært", "Backup host")}</small>}
             <small>{host.endpoint}</small>
           </td>
           <td>{host.datacenter}{host.cluster && <small>{host.cluster}</small>}</td>

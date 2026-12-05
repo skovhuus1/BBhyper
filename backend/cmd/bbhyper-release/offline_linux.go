@@ -99,6 +99,8 @@ func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
 				response.Code = "update_boot_changed"
 			case errors.Is(operationErr, update.ErrBootGuestsActive):
 				response.Code = "update_boot_workloads_active"
+			case errors.Is(operationErr, update.ErrBootBackupActive):
+				response.Code = "update_boot_backup_active"
 			case errors.Is(operationErr, syscall.EWOULDBLOCK):
 				response.Code = "host_busy"
 			case errors.Is(operationErr, context.Canceled), errors.Is(operationErr, context.DeadlineExceeded):
@@ -148,6 +150,8 @@ func hostRestartCommand(flags *flag.FlagSet, args []string) error {
 			response.Code = "host_restart_update_pending"
 		case errors.Is(err, update.ErrBootGuestsActive):
 			response.Code = "host_restart_workloads_active"
+		case errors.Is(err, update.ErrBootBackupActive):
+			response.Code = "host_restart_backup_active"
 		case errors.Is(err, syscall.EWOULDBLOCK):
 			response.Code = "host_busy"
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

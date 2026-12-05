@@ -9,6 +9,7 @@ if [ "${1:-}" = --boot ]; then
     fi
 fi
 
+role=
 version=$(cat /etc/bbhyper/version)
 printf '\n%s Console\n\n' "$version"
 printf 'Host  %s\n' "$(hostname)"
@@ -22,8 +23,13 @@ else
     }
     bound=$(sed -n 's|^BBHYPER_PUBLIC_ORIGIN=https://||p' /etc/bbhyper/manager.env 2>/dev/null || true)
     link=$(link_for_address "$bound")
-    if [ -f /etc/bbhyper/compute-only ]; then
-        printf 'Role  compute\n'
+    if [ -f /etc/bbhyper/backup-only ]; then
+        role=backup
+    elif [ -f /etc/bbhyper/compute-only ]; then
+        role=compute
+    fi
+    if [ -n "$role" ]; then
+        printf 'Role  %s\n' "$role"
         address=$(/usr/lib/bbhyper/bbhyper-init --address)
         case "$address" in
             ''|127.*) printf 'IP    Waiting for a management IPv4 address\n' ;;
@@ -61,12 +67,20 @@ else
 fi
 printf 'CPU   %s logical CPUs\n' "$(getconf _NPROCESSORS_ONLN)"
 awk '/^MemTotal:/ {printf "RAM   %d MiB\n", $2 / 1024}' /proc/meminfo
-if [ -c /dev/kvm ]; then
-    printf 'KVM   Device available\n'
+if [ "$role" = backup ]; then
+    backup_state=$(systemctl is-active bbh-backup-node.service || true)
+    printf 'Backup  %s\n' "${backup_state:-unknown}"
+    disk=/var/lib/bbhyper/backup-node
+    [ -d "$disk" ] || disk=/var/lib/bbhyper
 else
-    printf 'KVM   Device unavailable\n'
+    if [ -c /dev/kvm ]; then
+        printf 'KVM   Device available\n'
+    else
+        printf 'KVM   Device unavailable\n'
+    fi
+    disk=/var/lib/bbhyper/content/iso
+    systemctl list-units --plain --no-legend --state=running 'bbhyper-vm@*.service' |
+        awk 'NF {count++} END {printf "VMs   %d running\n", count}'
 fi
-df -h /var/lib/bbhyper/content/iso | awk 'NR==2 {printf "Disk  %s free / %s total\n", $4, $2}'
-systemctl list-units --plain --no-legend --state=running 'bbhyper-vm@*.service' |
-    awk 'NF {count++} END {printf "VMs   %d running\n", count}'
+df -h "$disk" | awk 'NR==2 {printf "Disk  %s free / %s total\n", $4, $2}'
 printf '\n'

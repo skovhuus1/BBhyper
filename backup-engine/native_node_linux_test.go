@@ -180,6 +180,89 @@ func TestBBHyperBackupNodeCopyAndRecovery(t *testing.T) {
 	}
 }
 
+func TestNativeBackupRebootAdmission(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root-owned backup data and credential files")
+	}
+	state := nativeTestPrivateDir(t)
+	guard := filepath.Join(t.TempDir(), "restart")
+	if _, err := configureNativeBackupNode(state, NativeBackupNodeCommand{Action: "enable"}); err != nil {
+		t.Fatal(err)
+	}
+	export, err := configureNativeBackupNode(state, NativeBackupNodeCommand{Action: "create-export", ID: nativeTestExport, Name: "Restart test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := openDirectory(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer directory.Close()
+	receiver := nativeBackupReceiver{directory: directory, rebootReservation: guard}
+
+	baseURL := "https://backup.test" + nativeBackupPath + nativeTestExport + "/"
+	stage := webDAVStagingName()
+	archive := nativeTestOther + ".bbh.age"
+	call := func(method, name, token string, body io.Reader, length int64) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, baseURL+name, body)
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		request.ContentLength = length
+		if method == "MOVE" {
+			request.Header.Set("Destination", baseURL+archive)
+			request.Header.Set("Overwrite", "F")
+		}
+		result := httptest.NewRecorder()
+		receiver.ServeHTTP(result, request)
+		return result
+	}
+	createReservation := func() {
+		t.Helper()
+		if err := os.WriteFile(guard, []byte("approved restart\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	createReservation()
+	if reply := call(http.MethodPut, stage, export.Token, strings.NewReader("a"), 1); reply.Code != http.StatusServiceUnavailable {
+		t.Fatalf("new upload during restart reservation returned %d", reply.Code)
+	}
+	if err := os.Remove(guard); err != nil {
+		t.Fatal(err)
+	}
+	body := nativeTestInterruptedUpload{beforeRead: func() {
+		createReservation()
+		if err := checkNativeBackupTransfers(state); !errors.Is(err, ErrBusy) {
+			t.Fatalf("active upload did not block the restart: %v", err)
+		}
+	}}
+	if reply := call(http.MethodPut, stage, export.Token, body, 1); reply.Code != http.StatusCreated {
+		t.Fatalf("existing upload did not finish: %d", reply.Code)
+	}
+	if err := checkNativeBackupTransfers(state); err != nil {
+		t.Fatalf("idle receiver still blocked the restart: %v", err)
+	}
+	if reply := call("MOVE", stage, export.Token, nil, 0); reply.Code != http.StatusServiceUnavailable {
+		t.Fatalf("new publication during restart reservation returned %d", reply.Code)
+	}
+	if reply := call(http.MethodGet, stage, export.Token, nil, 0); reply.Code != http.StatusServiceUnavailable {
+		t.Fatalf("new download during restart reservation returned %d", reply.Code)
+	}
+	if reply := call(http.MethodGet, stage, "", nil, 0); reply.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous download returned %d", reply.Code)
+	}
+	if err := os.Remove(guard); err != nil {
+		t.Fatal(err)
+	}
+	if reply := call("MOVE", stage, export.Token, nil, 0); reply.Code != http.StatusCreated {
+		t.Fatalf("publication did not resume after canceled restart: %d", reply.Code)
+	}
+	if reply := call(http.MethodGet, archive, export.Token, nil, 0); reply.Code != http.StatusOK || !bytes.Equal(reply.Body.Bytes(), []byte{1}) {
+		t.Fatalf("published backup did not retain its bytes: %d, %q", reply.Code, reply.Body.Bytes())
+	}
+}
+
 type nativeTestInterruptedUpload struct {
 	beforeRead func()
 }

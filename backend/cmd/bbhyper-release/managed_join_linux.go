@@ -226,9 +226,9 @@ func applyManagedJoin(ctx context.Context) error {
 	profile, data, err := readJoinProfile(joinProfilePath)
 	clear(data)
 	if errors.Is(err, os.ErrNotExist) {
-		ready, err := retryPXETPMJoin(ctx)
-		if err != nil || !ready {
-			return err
+		ready, retryErr := retryPXETPMJoin(ctx)
+		if retryErr != nil || !ready {
+			return retryErr
 		}
 		profile, data, err = readJoinProfile(joinProfilePath)
 		clear(data)

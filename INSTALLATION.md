@@ -51,6 +51,37 @@ Angiv installationsdiskene i `partman-auto/disk` i profilen. Foretræk stabile s
 
 Installatøren kontrollerer måldiskene før partitioneringen og slår skrivebeskyttelse til på de øvrige fundne diske i installatørens kernel. Manglende mål, ukendte diskidentiteter og uoverensstemmelser stopper det automatiske forløb før partitioneringen. [Debian Installer-profiler](https://www.debian.org/releases/trixie/example-preseed.txt) [Linux-blokenheder](https://manpages.debian.org/trixie/util-linux/blockdev.8.en.html)
 
+## Klargør installationsmedie via Redfish
+
+Brug `bbhyper-release` fra en administrationsmaskine med adgang til BMC’ens HTTPS-interface. Sammenlign systemstien og UUID’et med den fysiske servers inventar. Brug et betroet BMC-certifikat og en særskilt Redfish-konto med adgang til systemstatus og virtuelt medie. Opbevar adgangskoden i en fil, som kun operatøren kan læse.
+
+```bash
+bbhyper-release inspect-bmc \
+  --origin https://bmc.example.net \
+  --system /redfish/v1/Systems/Node \
+  --uuid 14e04c41-4d18-438e-a80a-86aba9c4a975 \
+  --bmc-ca /trusted/bmc.pem --username operator \
+  --password-file /private/bmc-password
+```
+
+Rapporten viser strømstatus og optiske pladser, som det valgte system ejer. En plads kan ligge på systemet eller på en BMC-manager, der entydigt er knyttet til det. Montér på en slukket vært. Vælg en tom plads med `inserted: false` og `canInsert: true` i JSON-rapporten. Hvis der er flere pladser, angiv den valgte sti med `--slot`.
+
+Servér den komplette ISO på en fast, uforanderlig HTTPS-adresse, som både administrationsmaskinen og BMC’en kan hente. BMC’en skal stole på webserverens certifikat. Hvis administrationsmaskinen bruger et privat tillidsanker til ISO-serveren, angiv det med `--media-ca`. ISO-adressen skal returnere filen direkte. Hent den signerede udgivelses manifest og signatur fra samme release.
+
+```bash
+bbhyper-release stage-bmc-media \
+  --origin https://bmc.example.net \
+  --system /redfish/v1/Systems/Node \
+  --uuid 14e04c41-4d18-438e-a80a-86aba9c4a975 \
+  --bmc-ca /trusted/bmc.pem --username operator \
+  --password-file /private/bmc-password \
+  --iso-url https://provisioning.example.net/releases/BBHyper-amd64.iso \
+  --manifest release-manifest.json --signature release-manifest.sig \
+  --public-key /trusted/bbh-development-ed25519.pem
+```
+
+Kommandoen kontrollerer signaturen, ISO’ens størrelse og SHA-256 før montering. Den bekræfter derefter, at BMC’en har indsat den valgte ISO med skrivebeskyttelse. En gentagelse genkender samme bekræftede medie. Ved en afbrudt handling bruges en ny inspektion af pladsen før et nyt forsøg. Vælg den virtuelle CD/DVD som bootmedie i BMC-konsollen, og gennemfør BBHypers installationsguide dér. [DMTF Redfish VirtualMedia](https://redfish.dmtf.org/schemas/v1/DSP0268_2025.3.pdf#page=1725)
+
 ## Kontrollér en ny node
 
 Åbn **Værtstilslutning → Kontrollér ny node** som superadministrator eller datacenteradministrator med organisationsadgang. Angiv en IP-adresse eller et hostname og SSH-porten. Hent SSH-fingeraftrykket, og sammenlign det med værtsnøglens SHA-256-fingeraftryk via serverens konsol eller en betroet kanal. Hvis panelet viser en ECDSA-nøgle, kan du på værten køre `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. Ved Ed25519 bruger du `ssh_host_ed25519_key.pub`.

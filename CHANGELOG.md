@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Udgivelsesværktøjet kan læse optiske Redfish-pladser og montere et signaturverificeret BBHyper-ISO over HTTPS som skrivebeskyttet installationsmedie på en slukket vært.
+
 ## 0.1.0-dev.123
 
 - VM-indstillinger kan aktivere automatisk opstart når værten starter og tilføje en forsinkelse. Planen gemmes for den aktuelle værtsopstart.

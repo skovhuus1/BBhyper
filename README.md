@@ -120,6 +120,8 @@ Versionsbundne udviklingsbuilds kontrollerer, at updateren fra `0.1.0-dev.83` ka
 
 `bbhyper-release fetch-iso` henter en valgt GitHub-udgivelse som én verificeret `BBHyper-amd64.iso`, også når udgivelsen er delt på grund af GitHubs filgrænse. [Hent og saml installations-ISO](CONTRIBUTING.md#saml-et-opdelt-installations-iso)
 
+`bbhyper-release inspect-bmc` finder optiske mediepladser på et identificeret fysisk Redfish-system. `stage-bmc-media` verificerer et signeret BBHyper-ISO over HTTPS og monterer det skrivebeskyttet på en slukket vært. TLS- og monteringsforløbet er afprøvet med en Redfish-simulator. [Klargør installationsmedie via Redfish](INSTALLATION.md#klargør-installationsmedie-via-redfish)
+
 **Fysiske diske** viser læste serienumre, modeller, hardwarestier, fysiske slots, Linux-software-RAID og SMART-resultater. Management gemmer den seneste observation fra værten. Visningen kræver `hardware.disks.read`. Fysiske slots og controllerens SMART-passthrough afhænger af hardwaren. [Diskoversigt](INSTALLATION.md#se-værtens-fysiske-diske)
 
 ISO-downloads kan køsættes samlet fra webpanelet ved at vælge udgaver i OS-kataloget eller indsætte offentlige HTTPS-adresser. Kataloget kontrollerer signerede checksums fra Ubuntu, Debian, Fedora, AlmaLinux, Rocky Linux, openSUSE, Linux Mint og FreeBSD. For CentOS Stream henter kataloget SHA-256 fra CentOS’ officielle HTTPS-kilde og viser kontrolmetoden. Alpine Linux og Arch Linux leverer separate signaturer, som destinationsværten verificerer på selve ISO-filen. Ved katalogvalg i VM-guiden henter eller genbruger værten den verificerede fil og tilslutter den skrivebeskyttet i samme opgave. [Installationsmedier](INSTALLATION.md#første-vm-gennem-webpanelet)

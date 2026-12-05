@@ -858,11 +858,12 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog for værtsagenten er afprøvet i QEMU. Øvrige noderoller, fysisk kompatibilitet, PXE og BMC afventer.
+- Test — ISO-installation, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog for værtsagenten er afprøvet i QEMU. Skrivebeskyttet BMC-medie er monteret i en Redfish-simulator. Øvrige noderoller, fysisk kompatibilitet, PXE og automatisk boot via BMC afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/49)
+- Verifikationsbevis — Redfish-prøver over TLS bandt et fysisk system til dets UUID, kontrollerede den signerede ISO og bekræftede den skrivebeskyttede montering via direkte og managerbaserede VirtualMedia-pladser. De afviste forkerte identiteter, optagne pladser, ændret strømtilstand, viderestilling og et ændret ISO.
 - Verifikationsbevis — En QEMU-prøve med Debian Installer fra dev.81 og et separat initramfs-tillæg fandt systemdisken via en stabil enhedssti. Systemdisken forblev skrivbar, og den separate datadisk blev skrivebeskyttet før partitionering med uændret SHA-256. Byggets filkontrol accepterede et test-ISO med de forventede installerfiler og afviste en ændret skabelon.
 - Verifikationsbevis — BBHypers oversigt blev vist med installatørens cdebconf og simulerede systemoplysninger for UEFI og Legacy. En prøve med simulerede blokenheder genoptog en valgt disk med samme kernelidentitet og afviste ændret identitet eller eksisterende lager uden godkendelse. Et stabilt disk-ID autoriserede eksplicit geninstallation.
 - Verifikationsbevis — CI 46516600518 byggede hybrid-ISO og verificerede BIOS- og EFI-bootposter samt SHA256.

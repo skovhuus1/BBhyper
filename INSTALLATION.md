@@ -26,10 +26,11 @@ De lokale kommandoer bruger version `0.1.0`. Ved et versionsbundet build sætter
 - **Alt-i-én** er standard for den første BBHyper-server. Værten kører webpanelet og kan afvikle VM’er og containere. Brug installationskontoen i panelet og på værten.
 - **Virtualiseringsvært** tilføjer kapacitet til et eksisterende BBHyper-panel. Værten starter agenten, SSH og virtualiseringen. Den lokale konto bruges på værten, mens webpanelet på managementserveren bruger sine egne konti.
 - **Backupvært** modtager backups fra platformens andre værter. Værten starter agenten og SSH, og konsollen viser registreringsstatus og status for backupmodtageren. Efter registrering kan du aktivere modtageren og oprette en eksport under **Backup og gendannelse → BBHyper-backupnode → Administrér**. [Klargør backupmodtageren](#aktivér-en-bbhyper-backupnode)
+- **Quorumvært** reserverer værten til en stemme i klyngen. Værten starter agenten og SSH. Konsollen viser, om quorumtjenesten afventer klargøring eller kører. Når du har registreret værten, reserverer du et medlem og klargør det fra panelet. [Klargør quorumværten](#klargør-et-reserveret-medlem-fra-panelet)
 
-Brug en godkendt værtsprofil fra managementserveren til at tilslutte en virtualiseringsvært eller backupvært. Guiden giver mulighed for at indtaste registreringskoden til sidst. Efter installationen viser den lokale konsol IP, MAC-adresse og registreringsstatus. I managementpanelet vises rollen under **Værtstilslutning**. [Registrér en installeret vært](#registrér-den-installerede-vært-med-en-værtsprofil)
+Brug en godkendt værtsprofil fra managementserveren til at tilslutte en virtualiseringsvært, backupvært eller quorumvært. Guiden giver mulighed for at indtaste registreringskoden til sidst. Efter installationen viser den lokale konsol IP, MAC-adresse og registreringsstatus. I managementpanelet vises rollen under **Værtstilslutning**. [Registrér en installeret vært](#registrér-den-installerede-vært-med-en-værtsprofil)
 
-Ved automatisk installation uden guiden kan du angive `bbhyper.role=compute` eller `bbhyper.role=backup` på installerens kernelkommandolinje og levere en godkendt værtsprofil separat. Uden rollevalg installeres **Alt-i-én**.
+Ved automatisk installation uden guiden kan du angive `bbhyper.role=compute`, `bbhyper.role=backup` eller `bbhyper.role=quorum` på installerens kernelkommandolinje og levere en godkendt værtsprofil separat. Uden rollevalg installeres **Alt-i-én**.
 
 ## Afprøv et udviklingsimage
 
@@ -782,7 +783,7 @@ Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medl
 
 ## Klargør et reserveret medlem fra panelet
 
-Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke.
+Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke. Vælg en dedikeret quorumvært som destination, hvis den kun skal levere en stemme til klyngen. Tildel medlemmet stemmeret i **Klyngequorum**, når klargøringsopgaven har bekræftet det og medlemmet har indhentet lederen.
 
 Indtast destinationsværtens annoncerede HTTPS-klientadresse med port, og vælg **Dan certifikatanmodninger på værten**. Værten danner separate nøgler til peerforbindelser, klientserveren og sin læseidentitet. Hent JSON-filen med de tre offentlige anmodninger. Certifikatadministratoren skal kontrollere klynge-id, medlems-id, destinationsværtens node-id og begge annoncerede adresser inden signering.
 

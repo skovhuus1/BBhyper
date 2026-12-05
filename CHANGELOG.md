@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Vælg **Quorumvært** i installationsguiden, og klargør stemmen fra den eksisterende quorumopgave i panelet. Den lokale konsol viser tjenestens status.
+
 ## 0.1.0-dev.133
 
 - Tilslut eller skift netværk øverst i VM’ens netværksfane. Se netværk, VLAN, MAC, IP og status sammen, og åbn de avancerede indstillinger for MTU, udgående grænse og trafikpolitik.

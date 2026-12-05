@@ -114,7 +114,7 @@ while :; do
                 continue
             fi
             role=$(get role)
-            case "$role" in all-in-one|compute|backup) ;; *) exit 1 ;; esac
+            case "$role" in all-in-one|compute|backup|quorum) ;; *) exit 1 ;; esac
             step=account ;;
         account)
             if [ "$role" = all-in-one ]; then account_question=account; else account_question=node-account; fi

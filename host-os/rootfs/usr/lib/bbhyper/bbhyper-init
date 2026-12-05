@@ -226,7 +226,7 @@ if [[ ${1:-} != --backup-certificate ]]; then
         echo "BBHyper kept the existing boot configuration because its host menu could not be refreshed." >&2
     fi
 
-    if [[ ! -f $settings/backup-only ]] && ! /usr/lib/bbhyper/bbhyper-compute container prepare; then
+    if [[ ! -f $settings/backup-only && ! -f $settings/quorum-only ]] && ! /usr/lib/bbhyper/bbhyper-compute container prepare; then
         echo "BBHyper could not prepare its isolated LXC storage and identity ranges." >&2
     fi
 fi
@@ -286,13 +286,16 @@ fi
 
 write_once "$agent/agent-id" cat /proc/sys/kernel/random/uuid
 write_once "$agent/token" agent_token
-install -d -m 0700 "$credentials/controller" "$credentials/backup-node"
-ensure_tls "$credentials/backup-node" "$address" serverAuth
+install -d -m 0700 "$credentials/controller"
+if [[ ! -f $settings/quorum-only ]]; then
+    install -d -m 0700 "$credentials/backup-node"
+    ensure_tls "$credentials/backup-node" "$address" serverAuth
+fi
 ensure_tls "$agent" 127.0.0.1 serverAuth
 ensure_tls "$credentials/controller" 127.0.0.1 clientAuth
 install -m 0644 "$credentials/controller/tls.crt" "$agent/controller-ca.crt"
 
-if [[ -f $settings/compute-only || -f $settings/backup-only ]]; then
+if [[ -f $settings/compute-only || -f $settings/backup-only || -f $settings/quorum-only ]]; then
     exit 0
 fi
 

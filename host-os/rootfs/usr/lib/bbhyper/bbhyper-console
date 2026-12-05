@@ -23,7 +23,9 @@ else
     }
     bound=$(sed -n 's|^BBHYPER_PUBLIC_ORIGIN=https://||p' /etc/bbhyper/manager.env 2>/dev/null || true)
     link=$(link_for_address "$bound")
-    if [ -f /etc/bbhyper/backup-only ]; then
+    if [ -f /etc/bbhyper/quorum-only ]; then
+        role=quorum
+    elif [ -f /etc/bbhyper/backup-only ]; then
         role=backup
     elif [ -f /etc/bbhyper/compute-only ]; then
         role=compute
@@ -71,6 +73,15 @@ if [ "$role" = backup ]; then
     backup_state=$(systemctl is-active bbh-backup-node.service || true)
     printf 'Backup  %s\n' "${backup_state:-unknown}"
     disk=/var/lib/bbhyper/backup-node
+    [ -d "$disk" ] || disk=/var/lib/bbhyper
+elif [ "$role" = quorum ]; then
+    if [ -s /etc/bbhyper/quorum/member.json ]; then
+        quorum_state=$(systemctl is-active bbh-quorum.service || true)
+    else
+        quorum_state=pending
+    fi
+    printf 'Quorum  %s\n' "${quorum_state:-unknown}"
+    disk=/var/lib/bbhyper-quorum
     [ -d "$disk" ] || disk=/var/lib/bbhyper
 else
     if [ -c /dev/kvm ]; then

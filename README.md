@@ -122,7 +122,7 @@ Versionsbundne udviklingsbuilds kontrollerer, at updateren fra `0.1.0-dev.83` ka
 
 `bbhyper-release fetch-iso` henter en valgt GitHub-udgivelse som én verificeret `BBHyper-amd64.iso`, også når udgivelsen er delt på grund af GitHubs filgrænse. [Hent og saml installations-ISO](CONTRIBUTING.md#saml-et-opdelt-installations-iso)
 
-`bbhyper-release inspect-bmc` finder optiske mediepladser på et identificeret fysisk Redfish-system. `stage-bmc-media` verificerer et signeret BBHyper-ISO over HTTPS og monterer det skrivebeskyttet på en slukket vært. `--boot-once` kan vælge den virtuelle CD/DVD til næste opstart, når BMC’en understøtter et betinget opstartsvalg. TLS, montering og engangsvalg er afprøvet med en Redfish-simulator. [Klargør installationsmedie via Redfish](INSTALLATION.md#klargør-installationsmedie-via-redfish)
+`bbhyper-release inspect-bmc` finder optiske mediepladser på et identificeret fysisk Redfish-system. `stage-bmc-media` verificerer et signeret BBHyper-ISO over HTTPS og monterer det skrivebeskyttet på en slukket vært. På understøttede BMC’er kan værktøjet vælge mediet til næste boot og tænde værten. En lokal startfil bevarer forsøget, så strømstatus kan læses igen efter en afbrydelse. [Klargør installationsmedie via Redfish](INSTALLATION.md#klargør-installationsmedie-via-redfish)
 
 **Værtstilslutning → Kontrollér BMC** giver en administrator med nodekontrol en bekræftet Redfish-rapport med system-UUID, hardware, strømstatus og optiske mediepladser. Management kontrollerer TLS-certifikatet og gemmer en revisionspost for den bekræftede identitet. [BMC-kontrol i webpanelet](INSTALLATION.md#klargør-installationsmedie-via-redfish)
 

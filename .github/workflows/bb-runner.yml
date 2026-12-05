@@ -23,11 +23,11 @@ jobs:
         run: |
           $bootstrap = @'
           set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.hSgqZMMJ'
-          printf '%s  %s\n' '48582fbae87e8b076e48c6e01c22e17f3f20856d9664b216f5f8aefa2faa3c9d' proof.sh 'e67238d6fd268c8085ecd82e417b5e17850e69fbea6d47896efc1231bfc538ce' managed-pxe-tpm.test | sha256sum --check
+          cd '/dev/shm/bbh-pxe-tpm-ci.SxW2rq0P'
+          printf '%s  %s\n' '48582fbae87e8b076e48c6e01c22e17f3f20856d9664b216f5f8aefa2faa3c9d' proof.sh '5f81d73eb7e50244df86cc5775973d0ea8e196b0977fbc9370721dab1f0b9488' managed-pxe-tpm.test | sha256sum --check
           bash proof.sh | tee verified.log
           grep -q '^BBHYPER_TEST_PXE_TPM_BROWSER_VERIFIED$' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK e67238d6fd268c8085ecd82e417b5e17850e69fbea6d47896efc1231bfc538ce'
+          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 5f81d73eb7e50244df86cc5775973d0ea8e196b0977fbc9370721dab1f0b9488'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
           wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"

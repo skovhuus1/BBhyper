@@ -688,8 +688,10 @@ echo BBHYPER_PORT_GROUP_LIFECYCLE_API_OK
 
 # Exercise the real network-agent service and its systemd sandbox on the appliance.
 ip link add bbh-ci-underlay type dummy
-ip addr add 192.0.2.1/30 dev bbh-ci-underlay
+# The fixture needs a local route to the peer. Keep it out of management IP discovery.
+ip addr add 192.0.2.1/30 scope link dev bbh-ci-underlay
 ip link set dev bbh-ci-underlay mtu 1600 up
+test "$(/usr/lib/bbhyper/bbhyper-init --address)" != 192.0.2.1
 local_agent=/etc/bbhyper-agent
 agent_id=$(<"$local_agent/agent-id")
 agent_token=$(<"$local_agent/token")

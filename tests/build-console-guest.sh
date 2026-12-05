@@ -140,9 +140,14 @@ install -m 0644 "$kernel" "$boot/vmlinuz"
 cat > "$boot/grub/grub.cfg" <<'EOF'
 set timeout=0
 set default=0
+serial --unit=0 --speed=115200
+terminal_output console serial
 menuentry "BBHyper guest console probe" {
-    linux /boot/vmlinuz rdinit=/init console=tty0 console=ttyS0,115200n8 loglevel=4 panic=-1
+    echo 'BBHYPER_GRAPHICAL_GRUB_LOADING_KERNEL'
+    linux /boot/vmlinuz rdinit=/init console=tty0 console=ttyS0,115200n8 earlycon=uart8250,io,0x3f8,115200 loglevel=4 panic=-1
+    echo 'BBHYPER_GRAPHICAL_GRUB_LOADING_INITRD'
     initrd /boot/guest.img
+    echo 'BBHYPER_GRAPHICAL_GRUB_STARTING_KERNEL'
 }
 EOF
 grub-mkrescue --directory=/usr/lib/grub/i386-pc --output="$output" "$temp/iso"

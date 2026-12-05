@@ -210,9 +210,9 @@ Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner,
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. **Opret VM** kan tilslutte et VirtIO-netkort til gruppen, og VM’ens detaljer viser VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)
 
-Under **VM → Netværk** viser BBHyper den konfigurerede MAC-adresse, portgruppe og VLAN. Ved drift vises værtens TAP-MTU og linkstatus, når værtsagenten kan aflæse dem. En aktiv QEMU Guest Agent kan rapportere IPv4 og IPv6. Adresser med en anden MAC vises for gæsten særskilt fra netkortet.
+Under **VM → Netværk** viser tabellen netkortets model, MAC, portgruppe og VLAN, udgående grænse, tilladte kilde-IP’er og trafikregler. Værtens TAP-MTU og linkstatus vises, når værtsagenten kan aflæse dem. På smalle skærme vises de samme oplysninger som felter under netkortet.
 
-Under **VM → Netværk** viser tabellen MAC, værts-MTU, portgruppe og VLAN, IP-adresser fra gæsteagenten, udgående grænse, tilladte kilde-IP’er, trafikregler og linkstatus. På smalle skærme vises de samme oplysninger som felter under netkortet. Tabellen knytter kun IPv4- og IPv6-adresser til netkortet, når gæsteagenten rapporterer den samme MAC-adresse. Øvrige adresser vises for sig.
+Tabellen knytter IPv4- og IPv6-adresser til netkortet via den MAC-adresse, som QEMU Guest Agent aflæser. Øvrige rapporterede adresser vises særskilt. IP-feltet viser gæsteagentens aktuelle status og fjerner tidligere adresser ved et mislykket opslag, eller når værten eller VM’en skifter tilstand.
 
 På en stoppet VM kan en netværksadministrator vælge **Redigér grænse** og sætte en udgående grænse i kB/s. Open vSwitch installerer en policer på VM’ens port ved næste start. Værdien 0 fjerner grænsen ved næste start.
 

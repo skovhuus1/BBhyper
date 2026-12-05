@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- VM’ens netværksfane viser gæsteagentens status sammen med IP-adresserne. Tidligere adresser fjernes efter et mislykket opslag, og en rapporteret MAC knyttes til netkortet, når gæsteagenten faktisk observerer den.
+
 ## 0.1.0-dev.126
 
 - En superadministrator kan starte den guidede installation på en slukket fysisk vært fra **Værtstilslutning → Kontrollér BMC → Installation fra BMC**. Management verificerer det konfigurerede, signerede HTTPS-ISO, monterer det skrivebeskyttet og bekræfter optisk engangsopstart.

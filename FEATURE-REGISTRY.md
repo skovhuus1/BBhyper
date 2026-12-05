@@ -353,6 +353,7 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 - Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/20)
+- Verifikationsbevis — TestGuestAgentAddressesIdentifyObservedAdapter på buildbærbaren skelnede et observeret netkort uden adresser fra en fremmed MAC. Chrome med kontrollerede management-svar viste gæsteagentens status direkte i IP-feltet og fjernede tidligere adresser efter afbrudt opslag eller svar for en anden VM.
 - Verifikationsbevis — Chromium med simuleret management-API viste IPv4 og IPv6 ved matchende MAC i VM’ens netværkstabel. Prøven viste ingen netkort-IP ved en fremmed MAC eller en pauset VM og kontrollerede dansk og engelsk uden vandret rulning fra 320 til 1536 px.
 - Verifikationsbevis — TestNativeGuestAgentChannel bekræftede i QEMU på buildbærbaren, at IPv4 og IPv6 knyttes til det konfigurerede MAC, og at gæsteagenten rapporterer agentversion, OS og kernel. Chromium afprøvede dansk, engelsk, mobilvisning og ældre agenters gæsteadresser uden MAC-kobling.
 - Verifikationsbevis — TestNativeGuestAgentChannel afprøvede en virkelig Linux-gæst i QEMU på buildbærbaren med et isoleret netkort og uden netkort. BBHyper aflæste den statiske gæsteadresse, viste svarstatus uden netkort og fjernede den aktuelle observation, da VM’en blev sat på pause.

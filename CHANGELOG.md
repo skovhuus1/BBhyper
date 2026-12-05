@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Tilføj, redigér og frakobl ekstra netkort under **VM → Netværk** på en stoppet VM. Hvert netkort viser sin portgruppe, MAC, IP og forbindelsesstatus.
+
 ## 0.1.0-dev.135
 
 - Vælg **Start efter** under VM’ens opstartsindstillinger for at starte afhængige VM’er i rækkefølge ved værtsopstart. Værten bruger omvendt rækkefølge til kontrolleret nedlukning.

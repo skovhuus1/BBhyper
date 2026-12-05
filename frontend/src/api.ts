@@ -190,6 +190,7 @@ export interface Host {
     vmBootOrder?: boolean;
     vmProtection?: boolean;
     vmNetworkRate?: boolean;
+    vmMultipleNetworkAdapters?: boolean;
     vmGuestPolicy?: boolean;
     vmCpuTopology?: boolean;
     vmCpuPolicy?: boolean;
@@ -250,6 +251,7 @@ export interface Resource {
   isoCanPin?: boolean;
   ubuntuInstallPhase?: string;
   networkVlan?: number;
+  additionalNetworkAdapters?: VMAdditionalNetworkAdapter[];
   networkMac?: string;
   networkSwitch?: string;
   networkMtu?: number;
@@ -274,6 +276,18 @@ export interface Resource {
   protection?: VMProtection;
 }
 
+export interface VMAdditionalNetworkAdapter {
+  slot: number;
+  vlan: number;
+  generation: string;
+  model?: VMNICModel;
+  macAddress: string;
+  mtu?: number;
+  linkUp?: boolean;
+  egressKBps?: number;
+  policy?: VMGuestPolicy;
+}
+
 export interface VMGuestAgentReport {
   vmId: string;
   state: "disabled" | "inactive" | "unresponsive" | "responsive";
@@ -281,6 +295,7 @@ export interface VMGuestAgentReport {
   addresses?: string[];
   adapterMac?: string;
   adapterAddresses?: string[];
+  additionalAdapters?: { slot: number; mac: string; addresses?: string[] }[];
   agentVersion?: string;
   osName?: string;
   kernelRelease?: string;

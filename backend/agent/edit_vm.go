@@ -13,27 +13,28 @@ import (
 )
 
 type VMEdit struct {
-	Revision                string                `json:"revision"`
-	Name                    string                `json:"name"`
-	VCPUs                   uint                  `json:"vcpus"`
-	MemoryMiB               uint64                `json:"memoryMiB"`
-	NetworkVLAN             uint16                `json:"networkVlan"`
-	NetworkGeneration       string                `json:"networkGeneration,omitempty"`
-	NetworkEgressKBps       *uint32               `json:"networkEgressKBps,omitempty"`
-	NetworkRateOnly         bool                  `json:"networkRateOnly,omitempty"`
-	NetworkPolicyOnly       bool                  `json:"networkPolicyOnly,omitempty"`
-	GuestPolicy             *network.GuestPolicy  `json:"guestPolicy,omitempty"`
-	CPUTopology             *compute.CPUTopology  `json:"cpuTopology,omitempty"`
-	CPUPolicy               *compute.CPUPolicy    `json:"cpuPolicy,omitempty"`
-	StartPolicy             *VMStartPolicyEdit    `json:"startPolicy,omitempty"`
-	GuestAgentEnabled       *bool                 `json:"guestAgentEnabled,omitempty"`
-	BootOrder               *compute.BootOrder    `json:"bootOrder,omitempty"`
-	Protection              *compute.VMProtection `json:"protection,omitempty"`
-	StoragePolicy           *VMStoragePolicyEdit  `json:"storagePolicy,omitempty"`
-	NICModel                *compute.VMNICModel   `json:"nicModel,omitempty"`
-	NestedVirtualization    *bool                 `json:"nestedVirtualization,omitempty"`
-	MemoryBalloonMinimumMiB *uint64               `json:"memoryBalloonMinimumMiB,omitempty"`
-	MemoryTargetMiB         *uint64               `json:"memoryTargetMiB,omitempty"`
+	Revision                  string                               `json:"revision"`
+	Name                      string                               `json:"name"`
+	VCPUs                     uint                                 `json:"vcpus"`
+	MemoryMiB                 uint64                               `json:"memoryMiB"`
+	NetworkVLAN               uint16                               `json:"networkVlan"`
+	NetworkGeneration         string                               `json:"networkGeneration,omitempty"`
+	AdditionalNetworkAdapters *compute.VMAdditionalNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
+	NetworkEgressKBps         *uint32                              `json:"networkEgressKBps,omitempty"`
+	NetworkRateOnly           bool                                 `json:"networkRateOnly,omitempty"`
+	NetworkPolicyOnly         bool                                 `json:"networkPolicyOnly,omitempty"`
+	GuestPolicy               *network.GuestPolicy                 `json:"guestPolicy,omitempty"`
+	CPUTopology               *compute.CPUTopology                 `json:"cpuTopology,omitempty"`
+	CPUPolicy                 *compute.CPUPolicy                   `json:"cpuPolicy,omitempty"`
+	StartPolicy               *VMStartPolicyEdit                   `json:"startPolicy,omitempty"`
+	GuestAgentEnabled         *bool                                `json:"guestAgentEnabled,omitempty"`
+	BootOrder                 *compute.BootOrder                   `json:"bootOrder,omitempty"`
+	Protection                *compute.VMProtection                `json:"protection,omitempty"`
+	StoragePolicy             *VMStoragePolicyEdit                 `json:"storagePolicy,omitempty"`
+	NICModel                  *compute.VMNICModel                  `json:"nicModel,omitempty"`
+	NestedVirtualization      *bool                                `json:"nestedVirtualization,omitempty"`
+	MemoryBalloonMinimumMiB   *uint64                              `json:"memoryBalloonMinimumMiB,omitempty"`
+	MemoryTargetMiB           *uint64                              `json:"memoryTargetMiB,omitempty"`
 }
 
 type VMStartPolicyEdit struct {
@@ -60,13 +61,25 @@ func (input VMStoragePolicyEdit) valid() bool {
 }
 
 func (input VMEdit) networkOnly() bool {
-	return input.NetworkRateOnly || input.NetworkPolicyOnly
+	return input.NetworkRateOnly || input.NetworkPolicyOnly || input.AdditionalNetworkAdapters != nil
 }
 
 func (input VMEdit) Valid(id string) bool {
 	if input.MemoryTargetMiB != nil {
 		return ValidID(id) && compute.ValidMediaDigest(input.Revision) && *input.MemoryTargetMiB > 0 &&
 			input == (VMEdit{Revision: input.Revision, MemoryTargetMiB: input.MemoryTargetMiB})
+	}
+	if adapters := input.AdditionalNetworkAdapters; adapters != nil {
+		if !ValidID(id) || !compute.ValidMediaDigest(input.Revision) || !adapters.Valid() ||
+			input != (VMEdit{Revision: input.Revision, AdditionalNetworkAdapters: adapters}) {
+			return false
+		}
+		for _, adapter := range adapters.Items() {
+			if adapter.EgressKBps != 0 || adapter.Policy != (network.GuestPolicy{}) {
+				return false
+			}
+		}
+		return true
 	}
 	if input.networkOnly() {
 		rateOnly := input.NetworkRateOnly && !input.NetworkPolicyOnly && input.GuestPolicy == nil &&
@@ -176,6 +189,9 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 				return err
 			}
 		}
+		if input.AdditionalNetworkAdapters != nil {
+			return checkVMAdditionalAdapters(ctx, next.AdditionalNetworkAdapters)
+		}
 		if input.NestedVirtualization != nil && next.NestedVirtualization {
 			if code := compute.VMSupportedNestedVirtualization().ErrorCode(); code != "" {
 				return VMError{Code: code}
@@ -245,6 +261,28 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 	return result, err
 }
 
+func checkVMAdditionalAdapters(ctx context.Context, configuration compute.VMAdditionalNetworkAdapters) error {
+	if configuration == "" {
+		return nil
+	}
+	if !network.Available(ctx) {
+		return VMError{"vm_network_unavailable"}
+	}
+	for _, adapter := range configuration.Items() {
+		group, err := network.Group(network.GroupsDir, adapter.VLAN)
+		if err != nil {
+			return VMError{"vm_network_missing"}
+		}
+		if group.Generation != adapter.Generation {
+			return VMError{"port_group_plan_changed"}
+		}
+		if adapter.Model.Effective() != compute.NICVirtIO && !adapter.Model.Supported(ctx) {
+			return VMError{"vm_nic_model_unavailable"}
+		}
+	}
+	return nil
+}
+
 func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	stateOf func(context.Context, string) (string, error), check func(context.Context, compute.Definition) error,
 ) (VMEditResult, error) {
@@ -264,6 +302,23 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 		return editLiveMemoryTarget(ctx, dir, existing, input, stateOf, check)
 	}
 	next := input.apply(existing)
+	if input.AdditionalNetworkAdapters != nil {
+		adapters := input.AdditionalNetworkAdapters.Items()
+		existingBySlot := make(map[uint8]compute.VMNetworkAdapter)
+		for _, adapter := range existing.AdditionalNetworkAdapters.Items() {
+			existingBySlot[adapter.Slot] = adapter
+		}
+		for index := range adapters {
+			current := existingBySlot[adapters[index].Slot]
+			adapters[index].Policy = current.Policy
+			adapters[index].EgressKBps = current.EgressKBps
+		}
+		config, err := compute.NewVMAdditionalNetworkAdapters(adapters)
+		if err != nil {
+			return VMEditResult{}, VMError{"invalid_vm_edit"}
+		}
+		next.SetAdditionalNetworkAdapters(config)
+	}
 	if change := input.StoragePolicy; change != nil {
 		if !existing.ZFSVolume.Valid() {
 			return VMEditResult{}, VMError{storage.VMStoragePoolUnavailable}

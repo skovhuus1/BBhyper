@@ -484,7 +484,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
               backupResetCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
-              networkRateCSRF={canManagePortGroups ? csrf : undefined} onNetworkRateQueued={canReadJobs ? showJob : undefined}
+              networkRateCSRF={canManagePortGroups ? csrf : undefined} networkEditCSRF={canEditVM ? csrf : undefined}
+              onNetworkRateQueued={canReadJobs ? showJob : undefined} onNetworkAdapterQueued={canReadJobs ? showJob : refreshInventory}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
                 <VMPower key={power?.id} vm={selected} csrf={csrf} initialRequest={power} t={t}
                   onJob={showJob} onSettled={refreshInventory} /> : null}
@@ -1005,7 +1006,7 @@ function VMWorkspacePanel({ title, children, actions }: { title: string; childre
   </section>;
 }
 
-function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, onNetworkRateQueued, mode, selectView }: {
+function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, onNetworkRateQueued, onNetworkAdapterQueued, mode, selectView }: {
   resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -1022,7 +1023,9 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   canReadMetrics: boolean;
   backupResetCSRF?: string;
   networkRateCSRF?: string;
+  networkEditCSRF?: string;
   onNetworkRateQueued?: (id: string) => void;
+  onNetworkAdapterQueued: (id: string) => void;
   mode: VMView;
   selectView?: (view: VMView) => void;
 }) {
@@ -1079,7 +1082,8 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
     return <VMWorkspacePanel title={t("Gæstenetværk", "Guest network")}>
       <VMNetworkDetails key={resource.hostId + "/" + resource.externalId}
         vm={resource} host={host} network={networkLabel} networkName={portGroup?.name} t={t}
-        editConnection={networkEditAction} rateCSRF={networkRateCSRF} onQueued={onNetworkRateQueued} />
+        editConnection={networkEditAction} rateCSRF={networkRateCSRF} onQueued={onNetworkRateQueued}
+        editCSRF={networkEditCSRF} onAdapterQueued={onNetworkAdapterQueued} />
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "storage") {

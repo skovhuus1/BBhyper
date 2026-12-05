@@ -184,6 +184,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.PortGroupManagement = len(result.Capabilities.PortGroups) > 0 && directoryWritable(network.GroupsDir)
 			result.Capabilities.PortGroupLifecycle = result.Capabilities.PortGroupManagement
 			result.Capabilities.VMNetworkRate = result.Capabilities.VMEdit && result.Capabilities.PortGroupManagement
+			result.Capabilities.VMMultipleNetworkAdapters = result.Capabilities.VMEdit && len(result.Capabilities.PortGroups) > 0
 			result.Capabilities.VMGuestPolicy = result.Capabilities.VMNetworkRate && network.GuestPolicyAvailable(ctx)
 			_, module := os.Stat("/sys/module/vxlan")
 			result.Capabilities.VXLANManagement = result.Capabilities.PortGroupLifecycle && module == nil
@@ -300,6 +301,18 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 				linkUp = new(tap.Flags&(net.FlagUp|net.FlagRunning) == net.FlagUp|net.FlagRunning)
 			}
 		}
+		var additional []VMNetworkAdapterResource
+		for _, adapter := range machine.AdditionalNetworkAdapters.Items() {
+			portID := network.VMPortID(machine.ID, adapter.Slot)
+			resource := VMNetworkAdapterResource{VMNetworkAdapter: adapter, MACAddress: network.MAC(portID)}
+			if status == "running" || status == "suspended" {
+				if tap, err := net.InterfaceByName(network.TapName(portID)); err == nil {
+					resource.MTU = tap.MTU
+					resource.LinkUp = new(tap.Flags&(net.FlagUp|net.FlagRunning) == net.FlagUp|net.FlagRunning)
+				}
+			}
+			additional = append(additional, resource)
+		}
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
@@ -308,29 +321,30 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			SystemDiskZFSPoolGUID: machine.ZFSVolume.PoolGUID,
 			StoragePolicy:         machine.StoragePolicy,
 			ISO:                   machine.ISO, ExternalISO: machine.ExternalISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
-			InstallationFinished:  machine.FinishedInstallation != (compute.ISOAttachment{}),
-			ISOCanPin:             machine.ISOCacheID != "",
-			UbuntuInstallPhase:    ubuntuPhase,
-			NetworkVLAN:           machine.NetworkVLAN,
-			NICModel:              machine.NICModel,
-			NetworkGeneration:     machine.NetworkGeneration,
-			NetworkEgressKBps:     machine.NetworkEgressKBps,
-			GuestPolicy:           machine.GuestPolicy,
-			GuestPolicyActive:     policyActive,
-			NetworkMTU:            mtu,
-			NetworkLinkUp:         linkUp,
-			Paused:                state.State == "paused",
-			ConfigurationRevision: machine.Revision(),
-			GuestFirmware:         machine.GuestFirmware,
-			GuestAgentEnabled:     machine.GuestAgentEnabled,
-			NestedVirtualization:  machine.NestedVirtualization,
-			BootOrder:             machine.BootOrder,
-			Protection:            machine.Protection,
-			CPUTopology:           machine.CPUTopology,
-			CPUPolicy:             machine.CPUPolicy,
-			StartPolicy:           machine.StartPolicy,
-			DiskLimits:            machine.DiskLimits,
-			Metrics:               metrics,
+			InstallationFinished:      machine.FinishedInstallation != (compute.ISOAttachment{}),
+			ISOCanPin:                 machine.ISOCacheID != "",
+			UbuntuInstallPhase:        ubuntuPhase,
+			NetworkVLAN:               machine.NetworkVLAN,
+			AdditionalNetworkAdapters: additional,
+			NICModel:                  machine.NICModel,
+			NetworkGeneration:         machine.NetworkGeneration,
+			NetworkEgressKBps:         machine.NetworkEgressKBps,
+			GuestPolicy:               machine.GuestPolicy,
+			GuestPolicyActive:         policyActive,
+			NetworkMTU:                mtu,
+			NetworkLinkUp:             linkUp,
+			Paused:                    state.State == "paused",
+			ConfigurationRevision:     machine.Revision(),
+			GuestFirmware:             machine.GuestFirmware,
+			GuestAgentEnabled:         machine.GuestAgentEnabled,
+			NestedVirtualization:      machine.NestedVirtualization,
+			BootOrder:                 machine.BootOrder,
+			Protection:                machine.Protection,
+			CPUTopology:               machine.CPUTopology,
+			CPUPolicy:                 machine.CPUPolicy,
+			StartPolicy:               machine.StartPolicy,
+			DiskLimits:                machine.DiskLimits,
+			Metrics:                   metrics,
 		})
 	}
 	return result

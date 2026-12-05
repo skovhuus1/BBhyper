@@ -30,6 +30,7 @@ Native virtualisering af Windows og Linux.
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/3)
 - Verifikationsbevis — CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.
+- Verifikationsbevis — Motorprøven på BB kontrollerede, at flere VM-netkort får særskilte QEMU-enheder, og at den primære MAC, PXE-prioritet og definition bevares. Den videre native prøve og migrationsforløbet følges i #278.
 - Verifikationsbevis — CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.
 - Verifikationsbevis — CI 46529991347 oprettede og startede en VM via management på den offlineinstallerede vært og verificerede aktiv QMP-tilstand efter genstart af management.
 - Verifikationsbevis — En HTTPS-prøve i Chrome sendte start, nedlukning, pause, fortsættelse, hård genstart og tvunget stop gennem management og en testagent med rolle- og bekræftelseskontrol.

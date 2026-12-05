@@ -64,78 +64,80 @@ type Capabilities struct {
 	ZFS       *storage.ZFSInventory       `json:"zfs,omitempty"`
 	Multipath *storage.MultipathInventory `json:"multipath,omitempty"`
 
-	GuestFirmware          compute.GuestFirmwareSupport       `json:"guestFirmware,omitzero"`
-	VMGuestAgent           bool                               `json:"vmGuestAgent,omitempty"`
-	VMBootOrder            bool                               `json:"vmBootOrder,omitempty"`
-	VMProtection           bool                               `json:"vmProtection,omitempty"`
-	VMNetworkRate          bool                               `json:"vmNetworkRate,omitempty"`
-	VMGuestPolicy          bool                               `json:"vmGuestPolicy,omitempty"`
-	VMCPUTopology          bool                               `json:"vmCpuTopology,omitempty"`
-	VMCPUPolicy            bool                               `json:"vmCpuPolicy,omitempty"`
-	VMStartPolicy          bool                               `json:"vmStartPolicy,omitempty"`
-	VMStartDependencies    bool                               `json:"vmStartDependencies,omitempty"`
-	VMNICModels            []compute.VMNICModel               `json:"vmNicModels,omitempty"`
-	VMNestedVirtualization compute.NestedVirtualizationStatus `json:"vmNestedVirtualization,omitempty"`
-	VMMemoryBalloon        bool                               `json:"vmMemoryBalloon,omitempty"`
-	VMBackupTracking       bool                               `json:"vmBackupTracking,omitempty"`
-	VMDiskImport           bool                               `json:"vmDiskImport,omitempty"`
-	VMPackageImport        bool                               `json:"vmPackageImport,omitempty"`
-	VMXVAImport            bool                               `json:"vmXvaImport,omitempty"`
-	VMExport               bool                               `json:"vmExport,omitempty"`
-	VMStorageMove          bool                               `json:"vmStorageMove,omitempty"`
-	VMStorageLiveMove      bool                               `json:"vmStorageLiveMove,omitempty"`
-	VMBackup               bool                               `json:"vmBackup,omitempty"`
-	VMFilesystemSnapshots  bool                               `json:"vmFilesystemSnapshots,omitempty"`
-	VMSnapshotRestore      bool                               `json:"vmFilesystemSnapshotRestore,omitempty"`
-	VMRestore              bool                               `json:"vmRestore,omitempty"`
-	VMBackupCheck          bool                               `json:"vmBackupCheck,omitempty"`
-	VMBackupCheckSchedule  bool                               `json:"vmBackupCheckSchedule,omitempty"`
-	VMBackupRemoteCheck    bool                               `json:"vmBackupRemoteCheck,omitempty"`
-	VMBackupOffsiteVerify  bool                               `json:"vmBackupOffsiteVerify,omitempty"`
-	VMBackupRetention      bool                               `json:"vmBackupRetention,omitempty"`
-	VMBackupCopy           bool                               `json:"vmBackupCopy,omitempty"`
-	VMExportImport         bool                               `json:"vmExportImport,omitempty"`
-	VMImportTransfer       bool                               `json:"vmImportTransfer,omitempty"`
+	GuestFirmware             compute.GuestFirmwareSupport       `json:"guestFirmware,omitzero"`
+	VMGuestAgent              bool                               `json:"vmGuestAgent,omitempty"`
+	VMBootOrder               bool                               `json:"vmBootOrder,omitempty"`
+	VMProtection              bool                               `json:"vmProtection,omitempty"`
+	VMNetworkRate             bool                               `json:"vmNetworkRate,omitempty"`
+	VMMultipleNetworkAdapters bool                               `json:"vmMultipleNetworkAdapters,omitempty"`
+	VMGuestPolicy             bool                               `json:"vmGuestPolicy,omitempty"`
+	VMCPUTopology             bool                               `json:"vmCpuTopology,omitempty"`
+	VMCPUPolicy               bool                               `json:"vmCpuPolicy,omitempty"`
+	VMStartPolicy             bool                               `json:"vmStartPolicy,omitempty"`
+	VMStartDependencies       bool                               `json:"vmStartDependencies,omitempty"`
+	VMNICModels               []compute.VMNICModel               `json:"vmNicModels,omitempty"`
+	VMNestedVirtualization    compute.NestedVirtualizationStatus `json:"vmNestedVirtualization,omitempty"`
+	VMMemoryBalloon           bool                               `json:"vmMemoryBalloon,omitempty"`
+	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
+	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
+	VMPackageImport           bool                               `json:"vmPackageImport,omitempty"`
+	VMXVAImport               bool                               `json:"vmXvaImport,omitempty"`
+	VMExport                  bool                               `json:"vmExport,omitempty"`
+	VMStorageMove             bool                               `json:"vmStorageMove,omitempty"`
+	VMStorageLiveMove         bool                               `json:"vmStorageLiveMove,omitempty"`
+	VMBackup                  bool                               `json:"vmBackup,omitempty"`
+	VMFilesystemSnapshots     bool                               `json:"vmFilesystemSnapshots,omitempty"`
+	VMSnapshotRestore         bool                               `json:"vmFilesystemSnapshotRestore,omitempty"`
+	VMRestore                 bool                               `json:"vmRestore,omitempty"`
+	VMBackupCheck             bool                               `json:"vmBackupCheck,omitempty"`
+	VMBackupCheckSchedule     bool                               `json:"vmBackupCheckSchedule,omitempty"`
+	VMBackupRemoteCheck       bool                               `json:"vmBackupRemoteCheck,omitempty"`
+	VMBackupOffsiteVerify     bool                               `json:"vmBackupOffsiteVerify,omitempty"`
+	VMBackupRetention         bool                               `json:"vmBackupRetention,omitempty"`
+	VMBackupCopy              bool                               `json:"vmBackupCopy,omitempty"`
+	VMExportImport            bool                               `json:"vmExportImport,omitempty"`
+	VMImportTransfer          bool                               `json:"vmImportTransfer,omitempty"`
 }
 
 type Resource struct {
-	Kind                  string                `json:"kind"`
-	ExternalID            string                `json:"externalId"`
-	Name                  string                `json:"name"`
-	Node                  string                `json:"node,omitempty"`
-	Status                string                `json:"status"`
-	CPUCapacity           *float64              `json:"cpuCapacity,omitempty"`
-	MemoryBytes           *int64                `json:"memoryBytes,omitempty"`
-	TotalMemory           *int64                `json:"totalMemory,omitempty"`
-	MemoryBalloon         compute.MemoryBalloon `json:"memoryBalloon,omitzero"`
-	MemoryActualBytes     uint64                `json:"memoryActualBytes,omitempty"`
-	MemoryPressure        *float64              `json:"memoryPressure,omitempty"`
-	DiskBytes             *int64                `json:"diskBytes,omitempty"`
-	TotalDisk             *int64                `json:"totalDisk,omitempty"`
-	DiskAllocatedBytes    *int64                `json:"diskAllocatedBytes,omitempty"`
-	SystemDiskDiscard     *bool                 `json:"systemDiskDiscard,omitempty"`
-	ISO                   string                `json:"iso,omitempty"`
-	ExternalISO           compute.ExternalISO   `json:"externalISO,omitzero"`
-	ISOSHA256             string                `json:"isoSha256,omitempty"`
-	ISOTemporary          bool                  `json:"isoTemporary,omitempty"`
-	InstallationFinished  bool                  `json:"installationFinished,omitempty"`
-	ISOCanPin             bool                  `json:"isoCanPin,omitempty"`
-	UbuntuInstallPhase    string                `json:"ubuntuInstallPhase,omitempty"`
-	NetworkVLAN           uint16                `json:"networkVlan,omitempty"`
-	NetworkGeneration     string                `json:"networkGeneration,omitempty"`
-	NetworkEgressKBps     uint32                `json:"networkEgressKBps,omitempty"`
-	NetworkMTU            int                   `json:"networkMtu,omitempty"`
-	GuestPolicy           network.GuestPolicy   `json:"guestPolicy,omitzero"`
-	GuestPolicyActive     *bool                 `json:"guestPolicyActive,omitempty"`
-	NICModel              compute.VMNICModel    `json:"nicModel,omitempty"`
-	NestedVirtualization  bool                  `json:"nestedVirtualization,omitempty"`
-	NetworkLinkUp         *bool                 `json:"networkLinkUp,omitempty"`
-	Paused                bool                  `json:"paused,omitempty"`
-	ConfigurationRevision string                `json:"configurationRevision,omitempty"`
-	DiskLimits            compute.DiskLimits    `json:"diskLimits,omitzero"`
-	ContainerManaged      bool                  `json:"containerManaged,omitempty"`
-	ContainerPrivileged   bool                  `json:"containerPrivileged,omitempty"`
-	Metrics               *MetricCounters       `json:"metrics,omitempty"`
+	Kind                      string                     `json:"kind"`
+	ExternalID                string                     `json:"externalId"`
+	Name                      string                     `json:"name"`
+	Node                      string                     `json:"node,omitempty"`
+	Status                    string                     `json:"status"`
+	CPUCapacity               *float64                   `json:"cpuCapacity,omitempty"`
+	MemoryBytes               *int64                     `json:"memoryBytes,omitempty"`
+	TotalMemory               *int64                     `json:"totalMemory,omitempty"`
+	MemoryBalloon             compute.MemoryBalloon      `json:"memoryBalloon,omitzero"`
+	MemoryActualBytes         uint64                     `json:"memoryActualBytes,omitempty"`
+	MemoryPressure            *float64                   `json:"memoryPressure,omitempty"`
+	DiskBytes                 *int64                     `json:"diskBytes,omitempty"`
+	TotalDisk                 *int64                     `json:"totalDisk,omitempty"`
+	DiskAllocatedBytes        *int64                     `json:"diskAllocatedBytes,omitempty"`
+	SystemDiskDiscard         *bool                      `json:"systemDiskDiscard,omitempty"`
+	ISO                       string                     `json:"iso,omitempty"`
+	ExternalISO               compute.ExternalISO        `json:"externalISO,omitzero"`
+	ISOSHA256                 string                     `json:"isoSha256,omitempty"`
+	ISOTemporary              bool                       `json:"isoTemporary,omitempty"`
+	InstallationFinished      bool                       `json:"installationFinished,omitempty"`
+	ISOCanPin                 bool                       `json:"isoCanPin,omitempty"`
+	UbuntuInstallPhase        string                     `json:"ubuntuInstallPhase,omitempty"`
+	NetworkVLAN               uint16                     `json:"networkVlan,omitempty"`
+	AdditionalNetworkAdapters []VMNetworkAdapterResource `json:"additionalNetworkAdapters,omitempty"`
+	NetworkGeneration         string                     `json:"networkGeneration,omitempty"`
+	NetworkEgressKBps         uint32                     `json:"networkEgressKBps,omitempty"`
+	NetworkMTU                int                        `json:"networkMtu,omitempty"`
+	GuestPolicy               network.GuestPolicy        `json:"guestPolicy,omitzero"`
+	GuestPolicyActive         *bool                      `json:"guestPolicyActive,omitempty"`
+	NICModel                  compute.VMNICModel         `json:"nicModel,omitempty"`
+	NestedVirtualization      bool                       `json:"nestedVirtualization,omitempty"`
+	NetworkLinkUp             *bool                      `json:"networkLinkUp,omitempty"`
+	Paused                    bool                       `json:"paused,omitempty"`
+	ConfigurationRevision     string                     `json:"configurationRevision,omitempty"`
+	DiskLimits                compute.DiskLimits         `json:"diskLimits,omitzero"`
+	ContainerManaged          bool                       `json:"containerManaged,omitempty"`
+	ContainerPrivileged       bool                       `json:"containerPrivileged,omitempty"`
+	Metrics                   *MetricCounters            `json:"metrics,omitempty"`
 
 	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
 	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
@@ -146,6 +148,13 @@ type Resource struct {
 	Protection            compute.VMProtection            `json:"protection,omitzero"`
 	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
 	SystemDiskZFSPoolGUID string                          `json:"systemDiskZfsPoolGuid,omitempty"`
+}
+
+type VMNetworkAdapterResource struct {
+	compute.VMNetworkAdapter
+	MACAddress string `json:"macAddress"`
+	MTU        int    `json:"mtu,omitempty"`
+	LinkUp     *bool  `json:"linkUp,omitempty"`
 }
 
 type Snapshot struct {
@@ -310,6 +319,9 @@ func (s Snapshot) Validate() error {
 	if len(s.Capabilities.VMNICModels) > 0 && !s.Capabilities.VMEdit {
 		return ErrProtocol
 	}
+	if s.Capabilities.VMMultipleNetworkAdapters && (!s.Capabilities.VMEdit || len(s.Capabilities.PortGroups) == 0) {
+		return ErrProtocol
+	}
 	nested := s.Capabilities.VMNestedVirtualization
 	if !nested.Valid() || nested != "" && !s.Capabilities.VMEdit || nested == compute.NestedReady && !s.Capabilities.KVMDevice {
 		return ErrProtocol
@@ -429,6 +441,15 @@ func (s Snapshot) Validate() error {
 		}
 		if r.NetworkVLAN > network.MaxVLAN || (r.NetworkVLAN != 0 && r.Kind != "vm") {
 			return ErrProtocol
+		}
+		var lastSlot uint8
+		for _, adapter := range r.AdditionalNetworkAdapters {
+			if r.Kind != "vm" || adapter.Slot <= lastSlot || adapter.Slot > compute.MaxAdditionalNetworkAdapterSlot ||
+				!adapter.VMPort.Valid() || !adapter.Model.Valid() || adapter.MTU < 0 || adapter.MTU > 65535 ||
+				adapter.MACAddress != network.MAC(network.VMPortID(r.ExternalID, adapter.Slot)) {
+				return ErrProtocol
+			}
+			lastSlot = adapter.Slot
 		}
 		if r.NetworkGeneration != "" && (r.NetworkVLAN == 0 || !network.ValidRevision(r.NetworkGeneration)) {
 			return ErrProtocol

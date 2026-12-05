@@ -222,6 +222,8 @@ Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner,
 
 Under **VM → Netværk** ligger **Tilslut netværk** eller **Skift netværk** øverst. Netkortets model, portgruppe, VLAN, MAC, IP-adresser og linkstatus vises samlet. På mobil vises de som felter under netkortet. Udvid **Avancerede netværksindstillinger** for at se switch, værts-MTU, udgående grænse, kilde-IP’er og trafikregler.
 
+På en stoppet VM med et netkort kan du vælge **Tilføj netkort** og vælge endnu en portgruppe. Brug **Redigér netkort** på rækken til at skifte portgruppe eller frakoble det valgte netkort. Netkortene beholder deres MAC-adresser mellem opstarter, og IP-adresser vises pr. netkort, når gæsteagenten rapporterer dem.
+
 Tabellen knytter IPv4- og IPv6-adresser til netkortet via den MAC-adresse, som QEMU Guest Agent aflæser. Øvrige rapporterede adresser vises særskilt. IP-feltet viser gæsteagentens aktuelle status og fjerner tidligere adresser ved et mislykket opslag, eller når værten eller VM’en skifter tilstand.
 
 På en stoppet VM kan en netværksadministrator vælge **Redigér grænse** under de avancerede netværksindstillinger og sætte en udgående grænse i kB/s. Open vSwitch installerer en policer på VM’ens port ved næste start. Værdien 0 fjerner grænsen ved næste start.

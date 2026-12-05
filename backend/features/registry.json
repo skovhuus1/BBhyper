@@ -55,6 +55,7 @@
       "testStatus": "Native gæsteboot, overlevelse efter managementgenstart, VM-strømstyring og redigering er afprøvet på installeret KVM. Sletning er afprøvet i Chrome og på Debian 13 med systemd. Den fulde installerede sletteprøve og Windows afventer.",
       "validationEvidence": [
         "CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.",
+        "Motorprøven på BB kontrollerede, at flere VM-netkort får særskilte QEMU-enheder, og at den primære MAC, PXE-prioritet og definition bevares. Den videre native prøve og migrationsforløbet følges i #278.",
         "CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.",
         "CI 46529991347 oprettede og startede en VM via management på den offlineinstallerede vært og verificerede aktiv QMP-tilstand efter genstart af management.",
         "En HTTPS-prøve i Chrome sendte start, nedlukning, pause, fortsættelse, hård genstart og tvunget stop gennem management og en testagent med rolle- og bekræftelseskontrol.",

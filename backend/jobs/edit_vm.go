@@ -35,7 +35,8 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil ||
 		input.GuestPolicy != nil || input.CPUTopology != nil || input.CPUPolicy != nil || input.NICModel != nil || input.StartPolicy != nil
 	memoryChange := input.MemoryTargetMiB != nil || input.MemoryBalloonMinimumMiB != nil
-	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange {
+	additionalAdapters := input.AdditionalNetworkAdapters != nil
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange && !additionalAdapters {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
 	if input.StoragePolicy != nil {
@@ -44,6 +45,16 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	}
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
+			if prior == nil && additionalAdapters {
+				var supported bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmMultipleNetworkAdapters":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&supported); err != nil {
+					return err
+				}
+				if !supported {
+					return ErrPowerUnavailable
+				}
+			}
 			if prior == nil && vmSettings {
 				var bootOrder, protection, networkRate, guestPolicy, topology, cpuPolicy, nicModel, startPolicy, startDependencies bool
 				var requestedModel string

@@ -41,7 +41,7 @@ func readGuestAgent(ctx context.Context, vm Definition, monitor string, collectD
 			if vm.NetworkVLAN != 0 {
 				mac = network.MAC(vm.ID)
 			}
-			report.readAddresses(client, mac)
+			report.readAddresses(client, mac, vm.AdditionalNetworkAdapters)
 			report.readGuestSystem(client)
 		}
 		return nil
@@ -55,7 +55,7 @@ func readGuestAgent(ctx context.Context, vm Definition, monitor string, collectD
 	return report, nil
 }
 
-func (report *GuestAgentReport) readAddresses(client *guestAgent, adapterMAC string) {
+func (report *GuestAgentReport) readAddresses(client *guestAgent, adapterMAC string, additional VMAdditionalNetworkAdapters) {
 	var interfaces []struct {
 		HardwareAddress string `json:"hardware-address"`
 		Addresses       []struct {
@@ -66,15 +66,26 @@ func (report *GuestAgentReport) readAddresses(client *guestAgent, adapterMAC str
 	if client.call("guest-network-get-interfaces", nil, &interfaces) != nil {
 		return
 	}
-	var addresses, adapterAddresses []string
-	var observedMAC string
+	adapters := additional.Items()
+	allowed := make(map[string]bool, len(adapters)+1)
+	if adapterMAC != "" {
+		allowed[adapterMAC] = true
+	}
+	for _, adapter := range adapters {
+		allowed[network.MAC(network.VMPortID(report.VMID, adapter.Slot))] = true
+	}
+	var addresses []string
 	seen := make(map[netip.Prefix]bool)
-	adapterSeen := make(map[netip.Prefix]bool)
+	interfaceAddresses := make(map[string][]string, len(allowed))
+	interfaceSeen := make(map[string]map[netip.Prefix]bool, len(allowed))
 	for _, device := range interfaces {
 		mac, err := net.ParseMAC(device.HardwareAddress)
-		matchesAdapter := err == nil && mac.String() == adapterMAC
-		if matchesAdapter {
-			observedMAC = adapterMAC
+		knownMAC := ""
+		if err == nil && allowed[mac.String()] {
+			knownMAC = mac.String()
+			if interfaceSeen[knownMAC] == nil {
+				interfaceSeen[knownMAC] = make(map[netip.Prefix]bool)
+			}
 		}
 		for _, item := range device.Addresses {
 			address, err := netip.ParseAddr(item.IP)
@@ -89,14 +100,24 @@ func (report *GuestAgentReport) readAddresses(client *guestAgent, adapterMAC str
 				seen[prefix] = true
 				addresses = append(addresses, prefix.String())
 			}
-			if matchesAdapter && !adapterSeen[prefix] {
-				adapterSeen[prefix] = true
-				adapterAddresses = append(adapterAddresses, prefix.String())
+			if knownMAC != "" && !interfaceSeen[knownMAC][prefix] {
+				interfaceSeen[knownMAC][prefix] = true
+				interfaceAddresses[knownMAC] = append(interfaceAddresses[knownMAC], prefix.String())
 			}
 		}
 	}
 	report.AddressesKnown, report.Addresses = true, addresses
-	report.AdapterMAC, report.AdapterAddresses = observedMAC, adapterAddresses
+	if interfaceSeen[adapterMAC] != nil {
+		report.AdapterMAC, report.AdapterAddresses = adapterMAC, interfaceAddresses[adapterMAC]
+	}
+	for _, adapter := range adapters {
+		mac := network.MAC(network.VMPortID(report.VMID, adapter.Slot))
+		if interfaceSeen[mac] != nil {
+			report.AdditionalAdapters = append(report.AdditionalAdapters, GuestAgentNetworkAdapter{
+				Slot: adapter.Slot, MAC: mac, Addresses: interfaceAddresses[mac],
+			})
+		}
+	}
 }
 
 func (report *GuestAgentReport) readGuestSystem(client *guestAgent) {

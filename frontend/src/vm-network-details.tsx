@@ -4,26 +4,40 @@ import { errorText, type Translate } from "./i18n";
 import { useVMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkPolicy } from "./vm-network-policy";
 import { nicModelLabel } from "./vm-nic-model";
+import { VMAdditionalNetworkForm } from "./vm-additional-network";
 
-export function VMNetworkDetails({ vm, host, network, networkName, t, editConnection, rateCSRF, onQueued }: {
+const maxAdditionalSlot = 15;
+
+export function VMNetworkDetails({ vm, host, network, networkName, t, editConnection, rateCSRF, onQueued, editCSRF, onAdapterQueued }: {
   vm: Resource; host?: Host; network: string; networkName?: string; t: Translate;
   editConnection?: ReactNode; rateCSRF?: string; onQueued?: (id: string) => void;
+  editCSRF?: string; onAdapterQueued: (jobID: string) => void;
 }) {
   const { report, state: agentState, status: agentStatus } = useVMGuestAgent(vm, host, t);
   const [editor, setEditor] = useState<"rate" | "policy">();
   const editorID = useId();
   const opener = useRef<HTMLButtonElement>(null);
   const connected = vm.networkVlan != null && vm.networkVlan > 0;
+  const additional = vm.additionalNetworkAdapters ?? [];
+  const hasAdapters = connected || additional.length > 0;
+  const [adapterSlot, setAdapterSlot] = useState<number>();
+  const adapterOpener = useRef<HTMLButtonElement>(null);
+  const selectedAdapter = additional.find(adapter => adapter.slot === adapterSlot);
+  const nextSlot = Array.from({ length: maxAdditionalSlot }, (_, index) => index + 1)
+    .find(slot => !additional.some(adapter => adapter.slot === slot));
   const reachable = !vm.stale && host?.status === "reachable";
   const hasAdapterReport = !!vm.networkMac && report?.adapterMac?.toLowerCase() === vm.networkMac.toLowerCase();
   const addresses = hasAdapterReport ? report?.adapterAddresses ?? [] : [];
-  const otherAddresses = report?.addresses?.filter(address => !addresses.includes(address)) ?? [];
-  const [linkState, linkLabel] = !reachable ? ["unknown", t("Ukendt", "Unknown")] :
+  const adapterReports = additional.map(adapter => report?.additionalAdapters?.find(observed =>
+    observed.slot === adapter.slot && observed.mac === adapter.macAddress));
+  const assignedAddresses = new Set([...addresses, ...adapterReports.flatMap(adapter => adapter?.addresses ?? [])]);
+  const otherAddresses = report?.addresses?.filter(address => !assignedAddresses.has(address)) ?? [];
+  const linkStatus = (linkUp: boolean | undefined) => !reachable ? ["unknown", t("Ukendt", "Unknown")] :
     vm.status === "stopped" ? ["stopped", t("Stoppet", "Stopped")] :
     vm.status === "failed" ? ["unavailable", t("VM-fejl", "VM failed")] :
     vm.paused ? ["paused", t("Pause", "Paused")] :
-    vm.networkLinkUp === true ? ["online", t("Forbindelse oppe", "Link up")] :
-    vm.networkLinkUp === false ? ["offline", t("Forbindelse nede", "Link down")] : ["configured", t("Konfigureret", "Configured")];
+    linkUp === true ? ["online", t("Forbindelse oppe", "Link up")] :
+    linkUp === false ? ["offline", t("Forbindelse nede", "Link down")] : ["configured", t("Konfigureret", "Configured")];
   const addressStatus = report?.addressesKnown ? t("Ingen IP rapporteret for dette netkort", "No IP reported for this adapter") :
     agentState === "checking" ? t("Henter IP-adresser…", "Checking IP addresses…") :
       t("IP-adresser utilgængelige", "IP addresses unavailable");
@@ -42,12 +56,23 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   const editBlocked = !reachable ? t("Værten skal kunne kontaktes", "The host must be reachable") :
     !vm.configurationRevision ? t("VM-konfigurationen er utilgængelig", "The VM configuration is unavailable") :
       t("VM’en skal være stoppet", "The VM must be stopped");
+  const canEditAdditional = Boolean(editCSRF && host?.capabilities.vmMultipleNetworkAdapters);
   const rateValue = vm.networkEgressKBps ? vm.networkEgressKBps.toLocaleString(t("da-DK", "en-GB")) :
     rateSupported ? t("Ubegrænset", "Unlimited") : unavailable;
 
   function closeEditor() {
     setEditor(undefined);
     requestAnimationFrame(() => opener.current?.focus());
+  }
+
+  function closeAdapterForm() {
+    setAdapterSlot(undefined);
+    requestAnimationFrame(() => adapterOpener.current?.focus());
+  }
+
+  function adapterStatus(linkUp?: boolean) {
+    const [state, label] = linkStatus(linkUp);
+    return <span className="status" data-state={state}><i aria-hidden="true" />{label}</span>;
   }
 
   function editButton(kind: "rate" | "policy", label: string, editable: boolean, supported: boolean) {
@@ -67,19 +92,26 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
       <div className="vm-network-header">
         <div className="vm-network-summary">
           <h4 id={editorID + "-adapters"}>{t("Virtuelle netkort", "Virtual network adapters")}</h4>
-          {!connected && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
+          {!hasAdapters && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
             "No virtual network adapters are attached.")}</p>}
         </div>
+        <div className="vm-network-header-actions">
         {editConnection ?? <p className="field-note">
           {!host ? t("Værten er utilgængelig.", "The host is unreachable.") :
             !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
               t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
         </p>}
+        {canEditAdditional && hasAdapters && nextSlot && <button className="secondary" type="button" disabled={!rateMutable || adapterSlot !== undefined}
+          title={!rateMutable ? editBlocked : undefined} onClick={event => {
+            adapterOpener.current = event.currentTarget;
+            setAdapterSlot(nextSlot);
+          }}>{t("Tilføj netkort", "Add adapter")}</button>}
+        </div>
       </div>
-      {connected && <table role="table" aria-labelledby={editorID + "-adapters"}>
+      {hasAdapters && <table role="table" aria-labelledby={editorID + "-adapters"}>
         <thead role="rowgroup"><tr role="row">{Object.values(labels).map(label =>
           <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
-        <tbody role="rowgroup"><tr role="row">
+        <tbody role="rowgroup">{connected && <tr role="row">
           <th scope="row" role="rowheader" className="vm-network-device">VIF #0<small>{nicModelLabel(vm.nicModel)}</small></th>
           <NetworkCell label={labels.network}>
             <strong>{networkName ?? network}</strong>
@@ -91,10 +123,39 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
             <small>{agentLabel} · {agentStatus}</small>
           </NetworkCell>
           <NetworkCell label={labels.status}>
-            <span className="status" data-state={linkState}><i aria-hidden="true" />{linkLabel}</span>
+            {adapterStatus(vm.networkLinkUp)}
           </NetworkCell>
-        </tr></tbody>
+        </tr>}
+        {additional.map((adapter, index) => {
+          const group = host?.capabilities.portGroups?.find(item => item.vlan === adapter.vlan && item.generation === adapter.generation);
+          const addresses = adapterReports[index]?.addresses ?? [];
+          return <tr role="row" key={adapter.slot}>
+            <th scope="row" role="rowheader" className="vm-network-device">VIF #{adapter.slot}<small>{nicModelLabel(adapter.model)}</small></th>
+            <NetworkCell label={labels.network}>
+              {group && <strong>{group.name}</strong>}
+              <span>VLAN {adapter.vlan}</span>
+              {reachable && adapter.mtu !== undefined && <small>MTU {adapter.mtu}</small>}
+            </NetworkCell>
+            <NetworkCell label={labels.mac}><span className="mono">{adapter.macAddress}</span></NetworkCell>
+            <NetworkCell label={labels.addresses}>
+              {addresses.length ? <AddressList addresses={addresses} /> : <span className="muted">{addressStatus}</span>}
+              <small>{agentLabel} · {agentStatus}</small>
+            </NetworkCell>
+            <NetworkCell label={labels.status}>
+              {adapterStatus(adapter.linkUp)}
+              {canEditAdditional && <button className="secondary vm-network-edit" type="button" disabled={!rateMutable || adapterSlot !== undefined}
+                aria-label={t("Redigér netkort", "Edit adapter") + " VIF #" + adapter.slot}
+                title={!rateMutable ? editBlocked : undefined} onClick={event => {
+                  adapterOpener.current = event.currentTarget;
+                  setAdapterSlot(adapter.slot);
+                }}>{t("Redigér netkort", "Edit adapter")}</button>}
+            </NetworkCell>
+          </tr>;
+        })}
+        </tbody>
       </table>}
+      {adapterSlot !== undefined && host && editCSRF && <VMAdditionalNetworkForm key={adapterSlot} vm={vm} host={host}
+        adapter={selectedAdapter} slot={adapterSlot} csrf={editCSRF} t={t} onQueued={onAdapterQueued} onClose={closeAdapterForm} />}
       {connected && <details className="vm-network-advanced">
         <summary>{t("Avancerede netværksindstillinger", "Advanced network settings")}</summary>
         <div className="vm-network-advanced-content">
@@ -140,8 +201,8 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
         </div>
       </details>}
     </div>
-    {(!connected || otherAddresses.length > 0) && <dl className="properties">
-      {!connected && <><dt>{agentLabel}</dt><dd>{agentStatus}</dd></>}
+    {(!hasAdapters || otherAddresses.length > 0) && <dl className="properties">
+      {!hasAdapters && <><dt>{agentLabel}</dt><dd>{agentStatus}</dd></>}
       {otherAddresses.length > 0 && <>
         <dt>{t("Øvrige rapporterede IP-adresser", "Other reported IP addresses")}</dt>
         <dd><AddressList addresses={otherAddresses} /></dd>

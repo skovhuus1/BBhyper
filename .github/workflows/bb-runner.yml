@@ -14,20 +14,20 @@ concurrency:
 jobs:
   pxe-tpm-registration-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Backup og værtsinventar på BB
+    name: Tilslutning af VM-netværk på BB
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 10
     steps:
-      - name: Afprøv backup efter genoptaget agentkontakt med PostgreSQL i RAM
+      - name: Afprøv netværkstilslutning i Chromium på desktop og mobil
         shell: powershell
         run: |
           $bootstrap = @'
           set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.adeeZaxw'
-          printf '%s  %s\n' '64c9ae06086221b87577969818d08b09ae78b87747216e80fe22886e1e8b23b3' proof.sh '075a2883c3b6a0405e8942908801f9cfce80a9758f1567a1361a940d9b513593' managed-pxe-tpm.test | sha256sum --check
+          cd '/dev/shm/bbh-pxe-tpm-ci.98H97HbF'
+          printf '%s  %s\n' '94ed421bdcffc255df37a68797fc797ad625c379191f91658a53f5150eac0774' proof.sh 'fe9b658d40dda49266444af0751cd4401a5ffc94246919e96cb3458c0ff77013' managed-pxe-tpm.test | sha256sum --check
           bash proof.sh | tee verified.log
-          grep -q '^--- PASS: TestBackupCatalogOrganizationAccess ' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 075a2883c3b6a0405e8942908801f9cfce80a9758f1567a1361a940d9b513593'
+          grep -q '^BBHYPER_VM_NETWORK_ATTACHMENT_BROWSER_VERIFIED$' verified.log
+          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK fe9b658d40dda49266444af0751cd4401a5ffc94246919e96cb3458c0ff77013'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
           wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"

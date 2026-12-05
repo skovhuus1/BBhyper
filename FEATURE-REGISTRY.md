@@ -318,11 +318,12 @@ GPU-passthrough og vGPU på understøttet hardware.
 Virtualisering inde i virtuelle maskiner.
 
 - Implementering — In development
-- Test — Indstilling, værtsdetektion og afvisning er implementeret. Native prøver på kompatible værter afventer.
+- Test — På AMD-værten BB oprettede en Linux-gæst en indre KVM-VM og verificerede dens portoutput og halt. Med standardprofil var virtualiseringsflaget skjult. Fysisk Intel og versioneret ISO afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — KVM med eksponeret nested virtualization og kompatibel CPU
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/18)
+- Verifikationsbevis — TestNativeNestedVirtualization på BB med WSL2, Debian 6.12.118 og QEMU 10.0.13 observerede begge forventede serielle markører på commit be50f924fda5f4c7593eaa1c7ad5d1f5a2a5e8f0.
 
 **Acceptkriterier**
 

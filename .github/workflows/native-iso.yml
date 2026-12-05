@@ -134,6 +134,10 @@ jobs:
         run: |
           sudo env BBHYPER_TEST_BACKUP_ROLE=1 BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 \
             bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
+      - name: Installér quorumværten og verificér en stemme efter genstart
+        run: |
+          sudo env BBHYPER_TEST_QUORUM_ROLE=1 BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 \
+            bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
       - name: Start RAID 1 fra hvert systemmedlem
         run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both
       - id: image

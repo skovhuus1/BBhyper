@@ -24,6 +24,9 @@ fi
 if [ "$role" = backup ]; then
     install -m 0755 /bbh-ci-backup-receiver /target/usr/lib/bbhyper/bbh-ci-backup-receiver
 fi
+if [ "$role" = quorum ]; then
+    install -m 0755 /bbh-ci-quorum-member /target/usr/lib/bbhyper/bbh-ci-quorum-member
+fi
 umask 022
 
 cp /bbh-ci-test /target/usr/lib/bbhyper/bbh-ci-test

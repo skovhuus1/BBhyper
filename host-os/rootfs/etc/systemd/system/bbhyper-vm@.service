@@ -3,6 +3,7 @@ Description=BBHyper virtual machine %i
 AssertPathExists=/etc/bbhyper/vms/%i.json
 AssertPathExists=!/run/bbh-update-reboot
 AssertPathExists=!/etc/bbhyper/backup-only
+AssertPathExists=!/etc/bbhyper/quorum-only
 Wants=bbhyper-vm-disk.socket
 After=local-fs.target nftables.service openvswitch-switch.service bbhyper-vm-disk.socket
 

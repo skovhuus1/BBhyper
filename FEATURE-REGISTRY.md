@@ -864,7 +864,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Guiden har valg til alt-i-én, virtualiseringsvært og backupvært. Backupvalget er afprøvet i installatørens rolle- og sprogprøve. Den installerede backupmodtager, fysisk PXE- og BMC-kompatibilitet samt øvrige noderoller afventer validering.
+- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Alt-i-én, virtualiseringsværten og backupværten er afprøvet på installerede QEMU-værter. Guiden har nu også valg til en quorumvært. Den installerede quorumvært, fysisk PXE- og BMC-kompatibilitet samt øvrige noderoller afventer validering.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
@@ -1042,7 +1042,7 @@ Testbare failover-planer med opstartsafhængigheder.
 Forebyg split-brain og samtidige writes.
 
 - Implementering — In development
-- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. Automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
+- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. En dedikeret quorumvært kan vælges fra det samlede ISO. Den installerede værts stemme og opstart efter genstart, automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator

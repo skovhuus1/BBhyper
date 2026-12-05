@@ -13,24 +13,30 @@ import (
 )
 
 type VMEdit struct {
-	Revision          string                 `json:"revision"`
-	Name              string                 `json:"name"`
-	VCPUs             uint                   `json:"vcpus"`
-	MemoryMiB         uint64                 `json:"memoryMiB"`
-	NetworkVLAN       uint16                 `json:"networkVlan"`
-	NetworkGeneration string                 `json:"networkGeneration,omitempty"`
-	NetworkEgressKBps *uint32                `json:"networkEgressKBps,omitempty"`
-	NetworkRateOnly   bool                   `json:"networkRateOnly,omitempty"`
-	NetworkPolicyOnly bool                   `json:"networkPolicyOnly,omitempty"`
-	GuestPolicy       *network.GuestPolicy   `json:"guestPolicy,omitempty"`
-	CPUTopology       *compute.CPUTopology   `json:"cpuTopology,omitempty"`
-	CPUPolicy         *compute.CPUPolicy     `json:"cpuPolicy,omitempty"`
-	StartPolicy       *compute.VMStartPolicy `json:"startPolicy,omitempty"`
-	GuestAgentEnabled *bool                  `json:"guestAgentEnabled,omitempty"`
-	BootOrder         *compute.BootOrder     `json:"bootOrder,omitempty"`
-	Protection        *compute.VMProtection  `json:"protection,omitempty"`
-	StoragePolicy     *VMStoragePolicyEdit   `json:"storagePolicy,omitempty"`
-	NICModel          *compute.VMNICModel    `json:"nicModel,omitempty"`
+	Revision          string                `json:"revision"`
+	Name              string                `json:"name"`
+	VCPUs             uint                  `json:"vcpus"`
+	MemoryMiB         uint64                `json:"memoryMiB"`
+	NetworkVLAN       uint16                `json:"networkVlan"`
+	NetworkGeneration string                `json:"networkGeneration,omitempty"`
+	NetworkEgressKBps *uint32               `json:"networkEgressKBps,omitempty"`
+	NetworkRateOnly   bool                  `json:"networkRateOnly,omitempty"`
+	NetworkPolicyOnly bool                  `json:"networkPolicyOnly,omitempty"`
+	GuestPolicy       *network.GuestPolicy  `json:"guestPolicy,omitempty"`
+	CPUTopology       *compute.CPUTopology  `json:"cpuTopology,omitempty"`
+	CPUPolicy         *compute.CPUPolicy    `json:"cpuPolicy,omitempty"`
+	StartPolicy       *VMStartPolicyEdit    `json:"startPolicy,omitempty"`
+	GuestAgentEnabled *bool                 `json:"guestAgentEnabled,omitempty"`
+	BootOrder         *compute.BootOrder    `json:"bootOrder,omitempty"`
+	Protection        *compute.VMProtection `json:"protection,omitempty"`
+	StoragePolicy     *VMStoragePolicyEdit  `json:"storagePolicy,omitempty"`
+	NICModel          *compute.VMNICModel   `json:"nicModel,omitempty"`
+}
+
+type VMStartPolicyEdit struct {
+	Autostart    bool                         `json:"autostart"`
+	DelaySeconds uint16                       `json:"delaySeconds"`
+	Dependencies *compute.VMStartDependencies `json:"dependencies,omitempty"`
 }
 
 // An omitted edit preserves the assignment. An empty ID removes it.
@@ -95,7 +101,11 @@ func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 		machine.NICModel = *input.NICModel
 	}
 	if input.StartPolicy != nil {
-		machine.StartPolicy = *input.StartPolicy
+		machine.StartPolicy.Autostart = input.StartPolicy.Autostart
+		machine.StartPolicy.DelaySeconds = input.StartPolicy.DelaySeconds
+		if input.StartPolicy.Dependencies != nil {
+			machine.StartPolicy.Dependencies = *input.StartPolicy.Dependencies
+		}
 	}
 	machine.NetworkVLAN, machine.NetworkGeneration = input.NetworkVLAN, input.NetworkGeneration
 	if input.GuestAgentEnabled != nil {
@@ -246,6 +256,25 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	}
 	if next.Validate() != nil {
 		return VMEditResult{}, VMError{"invalid_vm_edit"}
+	}
+	if next.StartPolicy.Dependencies != "" && next.StartPolicy.Dependencies != existing.StartPolicy.Dependencies {
+		_, err := compute.VMDependencyOrder([]string{next.ID}, func(id string) (compute.VMStartPolicy, error) {
+			if id == next.ID {
+				return next.StartPolicy, nil
+			}
+			retired, err := compute.DefinitionRetired(dir, id)
+			if err != nil || retired {
+				return compute.VMStartPolicy{}, errors.Join(err, compute.ErrVMRetired)
+			}
+			dependency, err := compute.Load(dir, id)
+			return dependency.StartPolicy, err
+		})
+		if errors.Is(err, compute.ErrVMDependencyCycle) {
+			return VMEditResult{}, VMError{"vm_start_dependency_cycle"}
+		}
+		if err != nil {
+			return VMEditResult{}, VMError{"vm_start_dependency_unavailable"}
+		}
 	}
 	withoutProtection := next
 	withoutProtection.Protection = existing.Protection

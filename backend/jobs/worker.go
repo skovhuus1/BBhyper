@@ -640,6 +640,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout",
 			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout", "vm_shutdown_protected", "vm_ownership_unconfirmed",
 			"invalid_vm_edit", "invalid_vm_cpu_topology", "invalid_vm_cpu_policy", "vm_edit_conflict", "vm_revision_changed", "vm_edit_active", "vm_start_policy_unavailable",
+			"vm_start_dependency_cycle", "vm_start_dependency_unavailable",
 			"invalid_vm_delete", "vm_delete_storage", "vm_delete_active", "vm_delete_protected", "vm_delete_conflict", "vm_retired",
 			"vm_storage_move_in_progress", "vm_storage_move_release_unconfirmed", storageBalanceChanged:
 			return input.Code, false

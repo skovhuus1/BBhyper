@@ -13,9 +13,10 @@ const noProtection: VMProtection = { delete: false, shutdown: false };
 const defaultCPUPolicy: VMCPUPolicy = { weight: 100, quotaPercent: 0 };
 const automaticTopology: VMCPUTopology = { sockets: 0, cores: 0, threads: 0 };
 
-export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, networkOnly = false }: {
+export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpen = false, networkOnly = false }: {
   vm: Resource;
   host: Host;
+  hostVMs?: Resource[];
   csrf?: string;
   t: Translate;
   onQueued: (jobId: string) => void;
@@ -28,6 +29,8 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
   const [protection, setProtection] = useState(vm.protection ?? noProtection);
   const [pickedVlan, setPickedVlan] = useState(vm.networkVlan ?? 0);
   const [manualTopology, setManualTopology] = useState(!!vm.cpuTopology);
+  const [startDependencies, setStartDependencies] = useState(vm.startPolicy?.dependencies ?? []);
+  const [dependencyToAdd, setDependencyToAdd] = useState("");
   const [repeat, setRepeat] = useState<Submission>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -41,6 +44,9 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
   const poolGUID = vm.systemDiskZfsPoolGuid;
   const pool = host.capabilities.zfs?.pools?.find(candidate => candidate.guid === poolGUID);
   const editing = base !== undefined;
+  const availableDependencies = hostVMs.filter(candidate =>
+    candidate.kind === "vm" && candidate.externalId !== vm.externalId && !candidate.stale &&
+    !startDependencies.includes(candidate.externalId));
   const hasNetwork = (vm.networkVlan ?? 0) > 0;
   const networkBlocked = !csrf ? t("Sessionen kan ikke ændre VM’en.", "This session cannot edit the VM.") :
     vm.stale || host.status !== "reachable" ? t("Værten er utilgængelig.", "The host is unreachable.") :
@@ -86,6 +92,8 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
     setFailure(null);
     setProtection(vm.protection ?? noProtection);
     setManualTopology(!!vm.cpuTopology);
+    setStartDependencies(vm.startPolicy?.dependencies ?? []);
+    setDependencyToAdd("");
     setPickedVlan(vm.networkVlan ?? 0);
     setBase(draft());
   }
@@ -169,10 +177,16 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
     }
     const bootOrder = data.get("bootOrder") as VMBootOrder | null;
     const bootDelay = data.get("startDelay");
-    const startPolicy = host.capabilities.vmStartPolicy && bootDelay !== null ?
-      { autostart: data.has("autoStart"), delaySeconds: Number(bootDelay) } : undefined;
+    const changedDependencies = host.capabilities.vmStartDependencies &&
+      startDependencies.join() !== (base.startPolicy?.dependencies ?? []).join();
+    const startPolicy = host.capabilities.vmStartPolicy && bootDelay !== null ? {
+      autostart: data.has("autoStart"), delaySeconds: Number(bootDelay),
+      dependencies: changedDependencies ? startDependencies : undefined,
+    } : undefined;
     const changedStartPolicy = startPolicy &&
-      (startPolicy.autostart !== (base.startPolicy?.autostart ?? false) || startPolicy.delaySeconds !== (base.startPolicy?.delaySeconds ?? 0));
+      (startPolicy.autostart !== (base.startPolicy?.autostart ?? false) ||
+       startPolicy.delaySeconds !== (base.startPolicy?.delaySeconds ?? 0) ||
+       changedDependencies);
     const nicModel = data.get("nicModel") as VMNICModel | null;
     const policyChoice = String(data.get("storagePolicy") ?? "");
     let storagePolicy: Submission["storagePolicy"];
@@ -228,14 +242,54 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
               "100 % svarer til én værtskerne. Brug 0 for ubegrænset.", "100% is one host CPU core. Use 0 for unlimited.")}</small>
           </>}
           {host.capabilities.vmBootOrder && <VMBootOrderSelect value={base.bootOrder} t={t} />}
-          {host.capabilities.vmStartPolicy && <>
+          {host.capabilities.vmStartPolicy && <fieldset className="full vm-edit-fields vm-start-settings">
+            <legend>{t("Opstart og nedlukning", "Startup and shutdown")}</legend>
             <label className="vm-start"><input type="checkbox" name="autoStart" defaultChecked={base.startPolicy?.autostart} />
               {t("Start automatisk ved værtsopstart", "Start automatically at host boot")}
             </label>
             <label>{t("Startforsinkelse (sekunder)", "Start delay (seconds)")}
               <input name="startDelay" type="number" min={0} max={3600} defaultValue={base.startPolicy?.delaySeconds ?? 0} required />
             </label>
-          </>}
+            {host.capabilities.vmStartDependencies && <div className="full vm-start-dependencies">
+              {availableDependencies.length === 0 && startDependencies.length > 0 &&
+                <span className="vm-start-dependencies-label">{t("Start efter", "Start after")}</span>}
+              {availableDependencies.length > 0 && <div className="form-actions">
+                <label>{t("Start efter", "Start after")}
+                  <select value={dependencyToAdd} onChange={event => setDependencyToAdd(event.target.value)}>
+                    <option value="">{t("Vælg en VM på værten", "Choose a VM on this host")}</option>
+                    {availableDependencies.map(candidate => <option key={candidate.externalId} value={candidate.externalId}>
+                      {candidate.name}
+                    </option>)}
+                  </select>
+                </label>
+                <button className="secondary" type="button" disabled={!availableDependencies.some(candidate => candidate.externalId === dependencyToAdd)}
+                  onClick={() => {
+                    setStartDependencies(values => [...values, dependencyToAdd].sort());
+                    setDependencyToAdd("");
+                  }}>
+                  {t("Tilføj VM", "Add VM")}
+                </button>
+              </div>}
+              {!availableDependencies.length && !startDependencies.length && <small className="field-note">
+                {t("Der er ingen andre tilgængelige VM’er på denne vært.",
+                  "There are no other available VMs on this host.")}
+              </small>}
+              {startDependencies.length > 0 && <ul>
+                {startDependencies.map(id => {
+                  const name = hostVMs.find(candidate => candidate.externalId === id && !candidate.stale)?.name;
+                  return <li key={id}><span>{name ?? `${t("Utilgængelig VM", "Unavailable VM")} · ${id}`}</span>
+                    <button className="secondary" type="button" aria-label={t("Fjern ", "Remove ") + (name ?? id)}
+                      onClick={() => setStartDependencies(values => values.filter(candidate => candidate !== id))}>
+                      {t("Fjern", "Remove")}
+                    </button>
+                  </li>;
+                })}
+              </ul>}
+              {(availableDependencies.length > 0 || startDependencies.length > 0) && <small className="field-note">{t(
+                "Ved automatisk opstart venter denne VM på de valgte VM’er. Ved nedlukning stopper den før dem.",
+                "On automatic startup, this VM waits for the selected VMs. On shutdown, it stops before them.")}</small>}
+            </div>}
+          </fieldset>}
         </>}
         <label><span id={networkLabelID}>{networkOnly ? t("Vælg netværk", "Choose network") : t("Portgruppe", "Port group")}</span>
           <select aria-labelledby={networkLabelID} name="networkVlan" defaultValue={base.networkVlan}
@@ -246,6 +300,9 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
           </select>
         </label>
+        {networkOnly && <small className="full field-note">{t(
+          "Netværksændringen træder i kraft, næste gang du starter VM’en.",
+          "The network change takes effect the next time you start the VM.")}</small>}
         {!networkOnly && <>
           {!!host.capabilities.vmNicModels?.length && <label>{t("Netkorttype", "NIC model")}
             <select name="nicModel" defaultValue={base.nicModel ?? defaultNICModel}>

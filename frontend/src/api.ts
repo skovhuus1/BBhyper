@@ -194,6 +194,7 @@ export interface Host {
     vmCpuTopology?: boolean;
     vmCpuPolicy?: boolean;
     vmStartPolicy?: boolean;
+    vmStartDependencies?: boolean;
     vmNicModels?: VMNICModel[];
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
@@ -293,7 +294,7 @@ export type VMGuestRule = {
 export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[] };
 export type VMCPUTopology = { sockets: number; cores: number; threads: number };
 export type VMCPUPolicy = { weight: number; quotaPercent: number };
-export type VMStartPolicy = { autostart: boolean; delaySeconds: number };
+export type VMStartPolicy = { autostart: boolean; delaySeconds: number; dependencies?: string[] };
 export type VMNICModel = "virtio-net-pci" | "e1000" | "e1000e" | "rtl8139";
 
 export interface Inventory {

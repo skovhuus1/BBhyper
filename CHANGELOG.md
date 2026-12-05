@@ -2,6 +2,9 @@
 
 ## Under udvikling
 
+- Vælg **Start efter** under VM’ens opstartsindstillinger for at starte afhængige VM’er i rækkefølge ved værtsopstart. Værten bruger omvendt rækkefølge til kontrolleret nedlukning.
+- Netværksvælgeren fortæller, hvornår ændringen træder i kraft.
+
 ## 0.1.0-dev.134
 
 - Vælg **Quorumvært** i installationsguiden, og klargør stemmen fra den eksisterende quorumopgave i panelet. Den lokale konsol viser tjenestens status.

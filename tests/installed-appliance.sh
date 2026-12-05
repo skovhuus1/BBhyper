@@ -121,7 +121,84 @@ PY
     grep -Fq '"status":"completed"' "$temp/restarted-replay"
     grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-replay"
     test ! -e /run/bbh-update-reboot
-    if [[ -f $restart_probe/autostart-vm ]]; then
+    if [[ -f $restart_probe/ordered-vms ]]; then
+        mapfile -t ordered < "$restart_probe/ordered-vms"
+        test "${#ordered[@]}" -eq 3
+        if ! python3 - "${ordered[@]}" <<'PY'
+import socket
+import sys
+import time
+
+for vm in sys.argv[1:]:
+    deadline = time.monotonic() + 55
+    ready = False
+    last_error = ""
+    data = b""
+    while time.monotonic() < deadline and not ready:
+        try:
+            with socket.socket(socket.AF_UNIX) as serial:
+                serial.settimeout(2)
+                serial.connect(f"/run/bbhyper-guest-{vm}/serial.sock")
+                while time.monotonic() < deadline:
+                    chunk = serial.recv(4096)
+                    if not chunk:
+                        break
+                    data = (data + chunk)[-4096:]
+                    if b"BBHYPER_GRAPHICAL_VM_READY" in data:
+                        ready = True
+                        break
+        except OSError as error:
+            last_error = str(error)
+            time.sleep(0.25)
+    assert ready, f"guest {vm} did not reach ACPI readiness: {last_error}\n{data.decode(errors='replace')}"
+PY
+        then
+            cat /run/bbhyper-vm-autostart/plan.json >&2 || true
+            systemctl list-timers --all 'bbhyper-vm-autostart-*' >&2 || true
+            journalctl --boot --no-pager -n 30 -u bbh-agent.service -u bbhhyper-boot-vm-plan.service >&2 || true
+            for id in "${ordered[@]}"; do
+                /usr/lib/bbhyper/bbhyper-compute status "$id" >&2 || true
+                journalctl --boot --no-pager -n 24 -u "bbhyper-vm-autostart-$id.service" -u "bbhyper-vm@$id.service" >&2 || true
+            done
+            exit 1
+        fi
+        timestamps=()
+        for id in "${ordered[@]}"; do
+            timestamps+=("$(systemctl show -p ActiveEnterTimestampMonotonic --value "bbhyper-vm@$id.service")")
+        done
+        python3 - "${ordered[@]}" "${timestamps[@]}" <<'PY'
+import json
+import sys
+
+with open("/run/bbhyper-vm-autostart/plan.json") as source:
+    plan = json.load(source)
+delays = {vm["id"]: vm["delaySeconds"] for vm in plan["vms"]}
+assert all(delays[vm] == 8 for vm in sys.argv[1:4]), delays
+start = [int(value) for value in sys.argv[4:]]
+assert start[0] * 1000 - plan["readyNano"] >= 7_750_000_000, start
+assert start[0] < start[1] < start[2], start
+PY
+        /usr/lib/bbhyper/bbhyper-compute vm-shutdown-plan 2> "$temp/ordered-stop"
+        diff -u <(printf 'VM shutdown plan confirmed %s stopped\n' "${ordered[2]}" "${ordered[1]}" "${ordered[0]}") "$temp/ordered-stop"
+        for index in "${!ordered[@]}"; do
+            id=${ordered[index]}
+            test "$(systemctl show -p ActiveState --value "bbhyper-vm@$id.service")" = inactive
+            revision=$(/usr/lib/bbhyper/bbhyper-compute definition-revision "$id")
+            operation=$(< /proc/sys/kernel/random/uuid)
+            request -X PATCH -b "$restart_probe/session" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+                --data-binary "$(printf '{"id":"%s","revision":"%s","name":"CI VM lifecycle %s","vcpus":1,"memoryMiB":384,"networkVlan":0,"startPolicy":{"autostart":false,"delaySeconds":0,"dependencies":[]}}' "$operation" "$revision" "$index")" \
+                "$origin/api/v1/hosts/$host/vms/$id/configuration" > "$temp/reset-autostart"
+            for ((waited=0; waited<40; waited++)); do
+                request -b "$restart_probe/session" "$origin/api/v1/jobs/$operation" > "$temp/reset-autostart-job"
+                if grep -Fq '"status":"completed"' "$temp/reset-autostart-job"; then break; fi
+                sleep 1
+            done
+            grep -Fq '"status":"completed"' "$temp/reset-autostart-job"
+        done
+        rm -f -- "$restart_probe/ordered-vms"
+        echo BBHYPER_VM_DEPENDENCY_ORDER_OK
+        echo BBHYPER_VM_AUTOSTART_REBOOT_OK
+    elif [[ -f $restart_probe/autostart-vm ]]; then
         read -r auto_vm < "$restart_probe/autostart-vm"
         auto_unit="bbhyper-vm@$auto_vm.service"
         for ((waited=0; waited<50; waited++)); do
@@ -1554,7 +1631,28 @@ echo BBHYPER_HOST_RESTART_GUEST_GUARD_OK
 
 install -d -m 0700 "$restart_probe"
 install -m 0600 "$cookiejar" "$restart_probe/session"
-if [[ -c /dev/kvm ]]; then
+if [[ -c /dev/kvm && -f $store/bbh-ci-graphical.iso ]]; then
+    dependency='[]'
+    delay=8
+    for index in 0 1 2; do
+        id=$(< /proc/sys/kernel/random/uuid)
+        name="CI VM lifecycle $index"
+        printf '{"id":"%s","name":"%s","vcpus":1,"memoryMiB":384,"diskGiB":1,"start":false,"iso":"bbh-ci-graphical.iso"}' \
+            "$id" "$name" > "$temp/auto-vm"
+        create "$temp/auto-vm" > "$temp/auto-created"
+        wait_job "$id" "$temp/auto-create-job"
+        revision=$(/usr/lib/bbhyper/bbhyper-compute definition-revision "$id")
+        operation=$(< /proc/sys/kernel/random/uuid)
+        request -X PATCH -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            --data-binary "$(printf '{"id":"%s","revision":"%s","name":"%s","vcpus":1,"memoryMiB":384,"networkVlan":0,"startPolicy":{"autostart":true,"delaySeconds":%s,"dependencies":%s}}' "$operation" "$revision" "$name" "$delay" "$dependency")" \
+            "$origin/api/v1/hosts/$host/vms/$id/configuration" > "$temp/auto-configured"
+        wait_job "$operation" "$temp/auto-configure-job"
+        test "$(systemctl show -p ActiveState --value "bbhyper-vm@$id.service")" = inactive
+        printf '%s\n' "$id" >> "$restart_probe/ordered-vms"
+        dependency="[\"$id\"]"
+        delay=0
+    done
+elif [[ -c /dev/kvm ]]; then
     auto_vm=$(< /proc/sys/kernel/random/uuid)
     printf '{"id":"%s","name":"CI VM autostart","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false}' "$auto_vm" > "$temp/auto-vm"
     create "$temp/auto-vm" > "$temp/auto-created"

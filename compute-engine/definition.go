@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -21,6 +22,7 @@ import (
 )
 
 const (
+	maxDefinitionBytes = 32 * 1024
 	DefinitionsDir     = "/etc/bbhyper/vms"
 	MediaDir           = "/var/lib/bbhyper/content/iso"
 	MediaCacheName     = ".catalog"
@@ -166,7 +168,7 @@ func (d Definition) Validate() error {
 	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
 		return errors.New("invalid VM firmware configuration")
 	}
-	if !d.StartPolicy.Valid() {
+	if !d.StartPolicy.Valid() || slices.Contains(d.StartPolicy.Dependencies.IDs(), d.ID) {
 		return errors.New("invalid VM host-start policy")
 	}
 	if !d.BootOrder.Valid() {
@@ -313,6 +315,9 @@ func writeDefinition(dir string, d Definition, replace bool) error {
 	if err != nil {
 		return err
 	}
+	if len(body)+1 > maxDefinitionBytes {
+		return errors.New("VM definition is too large")
+	}
 	temp, err := os.CreateTemp(dir, ".vm-*.json")
 	if err != nil {
 		return err
@@ -364,7 +369,7 @@ func Load(dir, id string) (Definition, error) {
 	if err != nil {
 		return Definition{}, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > 32*1024 {
+	if !info.Mode().IsRegular() || info.Size() > maxDefinitionBytes {
 		return Definition{}, errors.New("invalid VM definition file")
 	}
 	body, err := os.ReadFile(path)

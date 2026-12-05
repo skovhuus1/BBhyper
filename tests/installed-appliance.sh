@@ -906,16 +906,19 @@ if [[ -x $console_probe && $start == true ]]; then
         if BBHYPER_CI_SUPPORT_COOKIE="$support_cookie" BBHYPER_CI_READONLY_COOKIE="$readonly_cookie" \
             BBHYPER_CI_GRAPHICAL_CONSOLE_VM="$origin/api/v1/hosts/$host/vms/$graphical_vm" \
             BBHYPER_CI_CONSOLE_ORIGIN="$origin" BBHYPER_CI_CONSOLE_CERT="$credentials/tls.crt" \
-            "$console_probe" -test.v -test.run '^TestInstalledGraphicalConsole$'; then
+            "$console_probe" -test.v -test.run '^TestInstalledGraphicalConsole$' > "$temp/graphical-console.log" 2>&1; then
             echo BBHYPER_GRAPHICAL_CONSOLE_OK
             if power_job "$graphical_vm" shutdown stopped; then
                 echo BBHYPER_VM_GRACEFUL_SHUTDOWN_OK
             else
+                echo 'BBHYPER_GRAPHICAL_TEST: guest shutdown did not reach stopped' >&2
                 graphical_failure=1
             fi
         else
             graphical_failure=1
-            journalctl --boot --unit "bbhyper-vm@$graphical_vm.service" --no-pager --lines 24
+            sed 's/^/BBHYPER_GRAPHICAL_TEST: /' "$temp/graphical-console.log" >&2
+            journalctl --boot --unit "bbhyper-vm@$graphical_vm.service" --no-pager --lines 24 |
+                sed 's/^/BBHYPER_GRAPHICAL_TEST: /' >&2
         fi
         systemctl stop "bbhyper-vm@$graphical_vm.service"
     fi

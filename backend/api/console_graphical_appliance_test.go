@@ -44,16 +44,20 @@ func TestInstalledGraphicalConsole(t *testing.T) {
 		t.Fatalf("could not attach the guest's serial witness: %v", err)
 	}
 	readConsoleMarker(t, ctx, serial, "BBHYPER_GRAPHICAL_VM_READY")
+	t.Log("Guest boot and serial input-device readiness confirmed")
 
 	ws := open(graphical)
 	stream := websocket.NetConn(ctx, ws, websocket.MessageBinary)
 	defer stream.Close()
 	vmID := base[strings.LastIndex(base, "/")+1:]
 	width, height := initializeGraphicalProbe(t, stream, vmID)
+	t.Logf("Graphical socket negotiated RFB at %dx%d", width, height)
 	checkGraphicalFramebuffer(t, stream, width, height)
+	t.Log("Graphical console returned a visible framebuffer")
 
 	sendGraphicalInput(t, stream, []byte{4, 1, 0, 0, 0, 0, 0, 'a', 4, 0, 0, 0, 0, 0, 0, 'a'})
 	readConsoleMarker(t, ctx, serial, "BBHYPER_GRAPHICAL_KEY_OK")
+	t.Log("Guest received the graphical keyboard event")
 	pointer := []byte{5, 1, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0}
 	for _, start := range []int{0, 6} {
 		binary.BigEndian.PutUint16(pointer[start+2:], width/2)
@@ -61,6 +65,7 @@ func TestInstalledGraphicalConsole(t *testing.T) {
 	}
 	sendGraphicalInput(t, stream, pointer)
 	readConsoleMarker(t, ctx, serial, "BBHYPER_GRAPHICAL_MOUSE_OK")
+	t.Log("Guest received the graphical pointer event")
 }
 
 func initializeGraphicalProbe(t *testing.T, stream io.ReadWriter, vmID string) (width, height uint16) {

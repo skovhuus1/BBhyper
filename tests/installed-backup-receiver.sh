@@ -53,9 +53,28 @@ receiver_call() {
         -H "Authorization: Bearer $export_token" "$@"
 }
 printf 'Disposable dedicated backup fixture\n' > "$workspace/payload"
+truncate -s 256K "$workspace/payload"
 if [[ ! -s $receipt ]]; then
     stage=.bbhyper-webdav-0123456789abcdef0123456789abcdef
-    receiver_call --fail --upload-file "$workspace/payload" "$export_url/$stage"
+    lease=/var/lib/bbhyper/backup-node/.transfer-lock
+    receiver_call --fail --max-time 40 --limit-rate 16K --upload-file "$workspace/payload" "$export_url/$stage" &
+    transfer=$!
+    observed=false
+    for attempt in {1..20}; do
+        if [[ -f $lease ]] && ! flock -n -x "$lease" true; then
+            observed=true
+            break
+        fi
+        sleep 0.25
+    done
+    test "$observed" = true
+    restart_id=6266b222-37fe-44cb-a703-e1176cdda527
+    boot_id=$(< /proc/sys/kernel/random/boot_id)
+    agent_request --json "$(printf '{"operationId":"%s","bootId":"%s"}' "$restart_id" "$boot_id")" \
+        "https://127.0.0.1:9450/v1/host-restarts/$restart_id" |
+        python3 -c 'import json,sys; assert json.load(sys.stdin)["code"] == "host_restart_backup_active"'
+    test ! -e /run/bbh-update-reboot
+    wait "$transfer"
     receiver_call --fail --request MOVE -H 'Overwrite: F' \
         -H "Destination: $export_url/$archive" "$export_url/$stage"
     cat > /etc/systemd/system/bbh-ci-backup-address.service <<'UNIT'

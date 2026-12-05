@@ -5,6 +5,8 @@ output=$1
 address=$2
 peer=${3:-}
 isolated_peer=${4:-}
+secondary_address=${BBHYPER_TEST_SECONDARY_ADDRESS:-}
+secondary_peer=${BBHYPER_TEST_SECONDARY_PEER:-}
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
@@ -43,6 +45,8 @@ export PATH=/bin
 address='$address'
 peer='$peer'
 isolated_peer='$isolated_peer'
+secondary_address='$secondary_address'
+secondary_peer='$secondary_peer'
 EOF
 cat >> "$root/init" <<'EOF'
 set -eu
@@ -53,7 +57,17 @@ mount -t devtmpfs dev /dev
 ip address add "$address/24" dev eth0
 ip link set eth0 up
 
-if [ -n "$peer" ] && [ -n "$isolated_peer" ]; then
+if [ -n "$secondary_address" ]; then
+    ip address add "$secondary_address/24" dev eth1
+    ip link set eth1 up
+    for attempt in 1 2 3 4 5; do
+        if ping -I eth0 -n -c 1 -W 2 "$peer" && ping -I eth1 -n -c 1 -W 2 "$secondary_peer"; then
+            result=BBHYPER_TWO_VIFS_READY
+            break
+        fi
+    done
+    result=${result:-BBHYPER_TWO_VIFS_NO_PEER}
+elif [ -n "$peer" ] && [ -n "$isolated_peer" ]; then
     for attempt in 1 2 3 4 5; do
         if ping -n -c 1 -W 2 -s 1472 "$peer"; then
             if ping -n -c 2 -W 2 "$isolated_peer"; then

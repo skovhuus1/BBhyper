@@ -342,10 +342,16 @@ func (r *Repository) pointSummaries(ctx context.Context, vmID string) ([]PointSu
 				continue
 			}
 			var definition struct {
-				Name string `json:"name"`
+				Name                      string                `json:"name"`
+				AdditionalNetworkAdapters []PointNetworkAdapter `json:"additionalNetworkAdapters"`
 			}
-			if json.Unmarshal(point.Manifest.Definition, &definition) == nil && len(definition.Name) <= 1024 {
-				item.VMName = definition.Name
+			if json.Unmarshal(point.Manifest.Definition, &definition) == nil {
+				if len(definition.Name) <= 1024 {
+					item.VMName = definition.Name
+				}
+				if validPointNetworkAdapters(definition.AdditionalNetworkAdapters) {
+					item.AdditionalNetworkAdapters = definition.AdditionalNetworkAdapters
+				}
 			}
 			item.VMID, item.VirtualBytes = point.Manifest.VMID, point.Manifest.VirtualBytes
 			if point.Manifest.ChunkedDisk != nil {

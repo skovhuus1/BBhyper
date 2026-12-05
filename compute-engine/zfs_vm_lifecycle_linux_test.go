@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
 
@@ -176,6 +178,29 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	verifyAdapters := os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1"
+	if verifyAdapters {
+		if err := os.MkdirAll(network.GroupsDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		group := network.PortGroup{VLAN: 3424, Name: "ZFS move fixture", Generation: network.GroupRevision("zfs-move-secondary")}
+		if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: group, Revision: group.Generation}, false); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(filepath.Join(network.GroupsDir, "3424.json")) })
+		adapters, err := NewVMAdditionalNetworkAdapters([]VMNetworkAdapter{
+			{VMPort: network.VMPort{Slot: 1, VLAN: group.VLAN, Generation: group.Generation}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		vm.NetworkVLAN, vm.NetworkGeneration = 1, network.GroupRevision("builtin:1")
+		vm.SetAdditionalNetworkAdapters(adapters)
+		if err := CommitEdit(DefinitionsDir, vm); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	move := StorageMoveSpec{VMID: id, StorageMoveInput: StorageMoveInput{
 		OperationID: NewID(), Revision: vm.Revision(), DestinationPoolGUID: destinationGUID,
 		Requirements: storage.VMStorageRequirements{VMStorageConstraints: vm.StoragePolicy.Constraints, PoolGUIDs: []string{guid, destinationGUID}},
@@ -232,6 +257,7 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 	result := awaitMove(t, move)
 	moved, err := Load(DefinitionsDir, id)
 	if err != nil || result.State != "completed" || moved.ZFSVolume.PoolGUID != destinationGUID || moved.StoragePolicy != vm.StoragePolicy ||
+		moved.AdditionalNetworkAdapters != vm.AdditionalNetworkAdapters || moved.NetworkVLAN != vm.NetworkVLAN || moved.NetworkGeneration != vm.NetworkGeneration ||
 		moved.StorageMove != result.Move || moved.StorageMove.Source != vol.Ref || !result.Move.SourceReleased {
 		t.Fatalf("VM was not cut over to the verified disk: %+v, %v", moved, err)
 	}
@@ -274,6 +300,16 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 			t.Fatal(err)
 		}
 		pid := run("systemctl", "show", "--property=MainPID", "--value", unit)
+		activePorts := func() map[uint8]string {
+			t.Helper()
+			result := make(map[uint8]string)
+			for _, adapter := range vm.NetworkAdapters() {
+				tap := network.TapName(network.VMPortID(id, adapter.Slot))
+				result[adapter.Slot] = run("ovs-vsctl", "--timeout=3", "get", "Port", tap, "_uuid")
+			}
+			return result
+		}
+		portsBeforeMove := activePorts()
 		guest := dialMirrorGuest(t, ctx, SerialSocketPath(id))
 		defer guest.Close()
 		write := func(value byte) {
@@ -371,6 +407,17 @@ func TestNativeZFSVMColdCopies(t *testing.T) {
 		result := awaitMove(t, live)
 		if result.State != "completed" || result.Move.Source != moved.ZFSVolume || !result.Move.SourceReleased {
 			t.Fatalf("the live move did not release its source: %+v", result)
+		}
+		if !maps.Equal(portsBeforeMove, activePorts()) {
+			t.Fatal("live storage migration replaced an active network port")
+		}
+		if verifyAdapters {
+			current, err := Load(DefinitionsDir, id)
+			if err != nil || current.AdditionalNetworkAdapters != moved.AdditionalNetworkAdapters ||
+				current.NetworkVLAN != moved.NetworkVLAN || current.NetworkGeneration != moved.NetworkGeneration {
+				t.Fatalf("the saved VM lost its network configuration after live storage migration: %+v, %v", current, err)
+			}
+			t.Log("BBHYPER_NETWORK_ADAPTERS_SURVIVED_STORAGE_MOVE")
 		}
 		run("systemctl", "stop", unit)
 		active, err := storage.OpenVMVolumeForRead(ctx, id, result.Move.Destination, moved.SystemDiskBytes())

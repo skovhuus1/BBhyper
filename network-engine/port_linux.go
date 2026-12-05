@@ -49,11 +49,18 @@ func CheckExistingSwitch(ctx context.Context) error {
 }
 
 func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtimeDir string, egressKBps uint32, policy GuestPolicy) error {
+	return PrepareVMPorts(ctx, id, runtimeDir, []VMPort{{VLAN: vlan, Generation: generation, EgressKBps: egressKBps, Policy: policy}})
+}
+
+func PrepareVMPorts(ctx context.Context, id, runtimeDir string, ports []VMPort) error {
 	if !vmID.MatchString(id) || runtimeDir != "/run/bbhyper-guest-"+id {
 		return errors.New("invalid VM runtime directory")
 	}
-	if egressKBps > MaxGuestEgressKBps {
-		return errors.New("invalid VM network rate")
+	if err := validateVMPorts(ports); err != nil {
+		return err
+	}
+	if len(ports) == 0 {
+		return nil
 	}
 	var directory unix.Stat_t
 	if err := unix.Lstat(runtimeDir, &directory); err != nil {
@@ -63,19 +70,49 @@ func PreparePort(ctx context.Context, id string, vlan uint16, generation, runtim
 		return errors.New("VM runtime directory has no dedicated user")
 	}
 	return WithGroupLock(ctx, GroupsDir, func() error {
-		if err := CheckVMGroup(GroupsDir, vlan, generation); err != nil {
-			return err
+		for _, port := range ports {
+			if err := CheckVMGroup(GroupsDir, port.VLAN, port.Generation); err != nil {
+				return err
+			}
 		}
 		return withLock(ctx, ovsLockPath(), func() error {
 			if err := ensureSwitch(ctx); err != nil {
 				return err
 			}
-			if err := releasePort(ctx, id, false); err != nil {
-				return err
+			for index, port := range ports {
+				portID := VMPortID(id, port.Slot)
+				err := releasePort(ctx, portID, false)
+				if err == nil {
+					err = createPort(ctx, portID, int(directory.Uid), port.VLAN, port.EgressKBps, port.Policy)
+				}
+				if err != nil {
+					cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+					defer cancel()
+					return errors.Join(err, releaseVMPorts(cleanup, id, ports[:index]))
+				}
 			}
-			return createPort(ctx, id, int(directory.Uid), vlan, egressKBps, policy)
+			return nil
 		})
 	})
+}
+
+func ReleaseVMPorts(ctx context.Context, id string, ports []VMPort) error {
+	if !vmID.MatchString(id) {
+		return errors.New("invalid VM identifier")
+	}
+	if err := validateVMPorts(ports); err != nil || len(ports) == 0 {
+		return err
+	}
+	return withLock(ctx, ovsLockPath(), func() error { return releaseVMPorts(ctx, id, ports) })
+}
+
+func releaseVMPorts(ctx context.Context, id string, ports []VMPort) error {
+	var result error
+	for index := len(ports) - 1; index >= 0; index-- {
+		port := ports[index]
+		result = errors.Join(result, releasePort(ctx, VMPortID(id, port.Slot), port.Policy != (GuestPolicy{})))
+	}
+	return result
 }
 
 func ReleasePort(ctx context.Context, id string, protected bool) error {

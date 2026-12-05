@@ -4,26 +4,40 @@ import { errorText, type Translate } from "./i18n";
 import { useVMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkPolicy } from "./vm-network-policy";
 import { nicModelLabel } from "./vm-nic-model";
+import { VMAdditionalNetworkForm } from "./vm-additional-network";
 
-export function VMNetworkDetails({ vm, host, network, networkName, t, editConnection, rateCSRF, onQueued }: {
+const maxAdditionalSlot = 15;
+
+export function VMNetworkDetails({ vm, host, network, networkName, t, editConnection, rateCSRF, onQueued, editCSRF, onAdapterQueued }: {
   vm: Resource; host?: Host; network: string; networkName?: string; t: Translate;
   editConnection?: ReactNode; rateCSRF?: string; onQueued?: (id: string) => void;
+  editCSRF?: string; onAdapterQueued: (jobID: string) => void;
 }) {
   const { report, state: agentState, status: agentStatus } = useVMGuestAgent(vm, host, t);
-  const [editor, setEditor] = useState<"rate" | "policy">();
+  const [editor, setEditor] = useState<{ kind: "rate" | "policy"; slot: number }>();
   const editorID = useId();
   const opener = useRef<HTMLButtonElement>(null);
   const connected = vm.networkVlan != null && vm.networkVlan > 0;
+  const additional = vm.additionalNetworkAdapters ?? [];
+  const hasAdapters = connected || additional.length > 0;
+  const [adapterSlot, setAdapterSlot] = useState<number>();
+  const adapterOpener = useRef<HTMLButtonElement>(null);
+  const selectedAdapter = additional.find(adapter => adapter.slot === adapterSlot);
+  const nextSlot = Array.from({ length: maxAdditionalSlot }, (_, index) => index + 1)
+    .find(slot => !additional.some(adapter => adapter.slot === slot));
   const reachable = !vm.stale && host?.status === "reachable";
   const hasAdapterReport = !!vm.networkMac && report?.adapterMac?.toLowerCase() === vm.networkMac.toLowerCase();
   const addresses = hasAdapterReport ? report?.adapterAddresses ?? [] : [];
-  const otherAddresses = report?.addresses?.filter(address => !addresses.includes(address)) ?? [];
-  const [linkState, linkLabel] = !reachable ? ["unknown", t("Ukendt", "Unknown")] :
+  const adapterReports = additional.map(adapter => report?.additionalAdapters?.find(observed =>
+    observed.slot === adapter.slot && observed.mac === adapter.macAddress));
+  const assignedAddresses = new Set([...addresses, ...adapterReports.flatMap(adapter => adapter?.addresses ?? [])]);
+  const otherAddresses = report?.addresses?.filter(address => !assignedAddresses.has(address)) ?? [];
+  const linkStatus = (linkUp: boolean | undefined) => !reachable ? ["unknown", t("Ukendt", "Unknown")] :
     vm.status === "stopped" ? ["stopped", t("Stoppet", "Stopped")] :
     vm.status === "failed" ? ["unavailable", t("VM-fejl", "VM failed")] :
     vm.paused ? ["paused", t("Pause", "Paused")] :
-    vm.networkLinkUp === true ? ["online", t("Forbindelse oppe", "Link up")] :
-    vm.networkLinkUp === false ? ["offline", t("Forbindelse nede", "Link down")] : ["configured", t("Konfigureret", "Configured")];
+    linkUp === true ? ["online", t("Forbindelse oppe", "Link up")] :
+    linkUp === false ? ["offline", t("Forbindelse nede", "Link down")] : ["configured", t("Konfigureret", "Configured")];
   const addressStatus = report?.addressesKnown ? t("Ingen IP rapporteret for dette netkort", "No IP reported for this adapter") :
     agentState === "checking" ? t("Henter IP-adresser…", "Checking IP addresses…") :
       t("IP-adresser utilgængelige", "IP addresses unavailable");
@@ -32,8 +46,12 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   const policySupported = !!host?.capabilities.vmGuestPolicy;
   const rateMutable = reachable && !!vm.configurationRevision && vm.status === "stopped";
   const policyMutable = reachable && !!vm.configurationRevision && (vm.status === "stopped" || vm.status === "failed");
-  const allowedIPs = vm.guestPolicy?.allowedIPs ?? [];
-  const rules = vm.guestPolicy?.rules ?? [];
+  const adapterSettings = [
+    ...(connected ? [{ slot: 0, vlan: vm.networkVlan, mtu: vm.networkMtu, egressKBps: vm.networkEgressKBps,
+      policy: vm.guestPolicy, policyActive: vm.guestPolicyActive }] : []),
+    ...additional,
+  ];
+  const editedSettings = editor && adapterSettings.find(adapter => adapter.slot === editor.slot);
   const labels = {
     device: t("Enhed", "Device"), network: t("Netværk", "Network"),
     mac: t("MAC-adresse", "MAC address"), addresses: t("IP-adresser", "IP addresses"), status: t("Status", "Status"),
@@ -42,21 +60,31 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   const editBlocked = !reachable ? t("Værten skal kunne kontaktes", "The host must be reachable") :
     !vm.configurationRevision ? t("VM-konfigurationen er utilgængelig", "The VM configuration is unavailable") :
       t("VM’en skal være stoppet", "The VM must be stopped");
-  const rateValue = vm.networkEgressKBps ? vm.networkEgressKBps.toLocaleString(t("da-DK", "en-GB")) :
-    rateSupported ? t("Ubegrænset", "Unlimited") : unavailable;
+  const canEditAdditional = Boolean(editCSRF && host?.capabilities.vmMultipleNetworkAdapters);
 
   function closeEditor() {
     setEditor(undefined);
     requestAnimationFrame(() => opener.current?.focus());
   }
 
-  function editButton(kind: "rate" | "policy", label: string, editable: boolean, supported: boolean) {
+  function closeAdapterForm() {
+    setAdapterSlot(undefined);
+    requestAnimationFrame(() => adapterOpener.current?.focus());
+  }
+
+  function adapterStatus(linkUp?: boolean) {
+    const [state, label] = linkStatus(linkUp);
+    return <span className="status" data-state={state}><i aria-hidden="true" />{label}</span>;
+  }
+
+  function editButton(slot: number, kind: "rate" | "policy", label: string, editable: boolean, supported: boolean) {
     if (!supported || !rateCSRF || !onQueued) return null;
-    return <button className="secondary vm-network-edit" type="button" disabled={!editable || !!editor}
-      title={!editable ? editBlocked : undefined} aria-expanded={editor === kind}
-      aria-controls={editor === kind ? editorID : undefined} onClick={(event) => {
+    const expanded = editor?.kind === kind && editor.slot === slot;
+    return <button className="secondary vm-network-edit" type="button" disabled={!editable || Boolean(editedSettings)}
+      title={!editable ? editBlocked : undefined} aria-expanded={expanded}
+      aria-controls={expanded ? editorID : undefined} onClick={(event) => {
         opener.current = event.currentTarget;
-        setEditor(kind);
+        setEditor({ kind, slot });
       }}>
       {label}
     </button>;
@@ -67,19 +95,27 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
       <div className="vm-network-header">
         <div className="vm-network-summary">
           <h4 id={editorID + "-adapters"}>{t("Virtuelle netkort", "Virtual network adapters")}</h4>
-          {!connected && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
+          {!hasAdapters && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
             "No virtual network adapters are attached.")}</p>}
+          <p className="field-note">{agentLabel} · {agentStatus}</p>
         </div>
-        {editConnection ?? <p className="field-note">
-          {!host ? t("Værten er utilgængelig.", "The host is unreachable.") :
-            !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
-              t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
-        </p>}
+        <div className="vm-network-header-actions">
+          {editConnection ?? <p className="field-note">
+            {!host ? t("Værten er utilgængelig.", "The host is unreachable.") :
+              !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
+                t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
+          </p>}
+          {canEditAdditional && hasAdapters && nextSlot && <button className="secondary" type="button" disabled={!rateMutable || adapterSlot !== undefined}
+            title={!rateMutable ? editBlocked : undefined} onClick={event => {
+              adapterOpener.current = event.currentTarget;
+              setAdapterSlot(nextSlot);
+            }}>{t("Tilføj netkort", "Add adapter")}</button>}
+        </div>
       </div>
-      {connected && <table role="table" aria-labelledby={editorID + "-adapters"}>
+      {hasAdapters && <table role="table" aria-labelledby={editorID + "-adapters"}>
         <thead role="rowgroup"><tr role="row">{Object.values(labels).map(label =>
           <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
-        <tbody role="rowgroup"><tr role="row">
+        <tbody role="rowgroup">{connected && <tr role="row">
           <th scope="row" role="rowheader" className="vm-network-device">VIF #0<small>{nicModelLabel(vm.nicModel)}</small></th>
           <NetworkCell label={labels.network}>
             <strong>{networkName ?? network}</strong>
@@ -88,64 +124,101 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
           <NetworkCell label={labels.mac}><span className="mono">{vm.networkMac ?? "—"}</span></NetworkCell>
           <NetworkCell label={labels.addresses}>
             {addresses.length ? <AddressList addresses={addresses} /> : <span className="muted">{addressStatus}</span>}
-            <small>{agentLabel} · {agentStatus}</small>
           </NetworkCell>
           <NetworkCell label={labels.status}>
-            <span className="status" data-state={linkState}><i aria-hidden="true" />{linkLabel}</span>
+            {adapterStatus(vm.networkLinkUp)}
           </NetworkCell>
-        </tr></tbody>
+        </tr>}
+        {additional.map((adapter, index) => {
+          const group = host?.capabilities.portGroups?.find(item => item.vlan === adapter.vlan && item.generation === adapter.generation);
+          const addresses = adapterReports[index]?.addresses ?? [];
+          return <tr role="row" key={adapter.slot}>
+            <th scope="row" role="rowheader" className="vm-network-device">VIF #{adapter.slot}<small>{nicModelLabel(adapter.model)}</small></th>
+            <NetworkCell label={labels.network}>
+              {group && <strong>{group.name}</strong>}
+              <span>{adapter.vlan ? "VLAN " + adapter.vlan : "—"}</span>
+              {reachable && adapter.mtu !== undefined && <small>MTU {adapter.mtu}</small>}
+            </NetworkCell>
+            <NetworkCell label={labels.mac}><span className="mono">{adapter.macAddress}</span></NetworkCell>
+            <NetworkCell label={labels.addresses}>
+              {addresses.length ? <AddressList addresses={addresses} /> :
+                <span className="muted">{adapter.vlan ? addressStatus : "—"}</span>}
+            </NetworkCell>
+            <NetworkCell label={labels.status}>
+              {adapter.vlan ? adapterStatus(adapter.linkUp) : <span className="status">{t("Frakoblet", "Disconnected")}</span>}
+              {canEditAdditional && <button className="secondary vm-network-edit" type="button" disabled={!rateMutable || adapterSlot !== undefined}
+                aria-label={t("Redigér netkort", "Edit adapter") + " VIF #" + adapter.slot}
+                title={!rateMutable ? editBlocked : undefined} onClick={event => {
+                  adapterOpener.current = event.currentTarget;
+                  setAdapterSlot(adapter.slot);
+                }}>{t("Redigér netkort", "Edit adapter")}</button>}
+            </NetworkCell>
+          </tr>;
+        })}
+        </tbody>
       </table>}
-      {connected && <details className="vm-network-advanced">
+      {adapterSlot !== undefined && host && editCSRF && <VMAdditionalNetworkForm key={adapterSlot} vm={vm} host={host}
+        adapter={selectedAdapter} slot={adapterSlot} csrf={editCSRF} t={t} onQueued={onAdapterQueued} onClose={closeAdapterForm} />}
+      {hasAdapters && <details className="vm-network-advanced">
         <summary>{t("Avancerede netværksindstillinger", "Advanced network settings")}</summary>
         <div className="vm-network-advanced-content">
-          <dl className="vm-network-advanced-settings">
-            {vm.networkSwitch && <div>
-              <dt>{t("Virtuel switch", "Virtual switch")}</dt><dd className="mono">{vm.networkSwitch}</dd>
-            </div>}
-            <div>
-              <dt>{t("Værts-MTU", "Host MTU")}</dt><dd>{reachable && vm.networkMtu ? vm.networkMtu : "—"}</dd>
-            </div>
-            <div>
-              <dt>{t("Udgående grænse (kB/s)", "Outbound limit (kB/s)")}</dt>
-              <dd>
-                <span>{rateValue}</span>
-                {editButton("rate", t("Redigér grænse", "Edit limit"), rateMutable, rateSupported)}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("Tilladte kilde-IP’er", "Allowed source IPs")}</dt>
-              <dd>{allowedIPs.length ? <AddressList addresses={allowedIPs} /> :
-                <span>{policySupported || vm.guestPolicy ? t("Alle", "All") : unavailable}</span>}</dd>
-            </div>
-            <div>
-              <dt>{t("Trafikregler", "Traffic rules")}</dt>
-              <dd>
-                {rules.length > 0 ? <ol className="vm-network-rule-list">{rules.map((rule, index) => <li key={index}>
-                  {rule.direction === "in" ? t("Indgående", "Inbound") : t("Udgående", "Outbound")} ·
-                  {" "}{rule.action === "allow" ? t("Tillad", "Allow") : t("Blokér", "Block")} ·
-                  {" "}{rule.protocol === "any" ? t("Al IP-trafik", "Any IP traffic") : rule.protocol.toUpperCase()}
-                  {rule.port ? " " + rule.port : ""}{rule.peer ? " · " + rule.peer : ""}
-                </li>)}</ol> :
-                  <span>{policySupported || vm.guestPolicy ? t("Ingen regler", "No rules") : unavailable}</span>}
-                {!!vm.guestPolicy && <small className="muted">{reachable && vm.guestPolicyActive === true ? t("Politik aktiv", "Policy active") :
-                  policyMutable ? t("Anvendes ved opstart", "Applies on start") : t("Aktivering ubekræftet", "Activation unconfirmed")}</small>}
-                {editButton("policy", t("Redigér politik", "Edit policy"), policyMutable, policySupported)}
-              </dd>
-            </div>
-          </dl>
-          {editor === "rate" && rateSupported && rateCSRF && onQueued &&
-            <VMOutboundRate id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={rateMutable} onQueued={onQueued} onClose={closeEditor} />}
-          {editor === "policy" && policySupported && rateCSRF && onQueued &&
-            <VMNetworkPolicy id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={policyMutable} onQueued={onQueued} onClose={closeEditor} />}
+          {adapterSettings.map(adapter => {
+            const allowedIPs = adapter.policy?.allowedIPs ?? [];
+            const rules = adapter.policy?.rules ?? [];
+            const rateValue = adapter.egressKBps ? adapter.egressKBps.toLocaleString(t("da-DK", "en-GB")) :
+              rateSupported ? t("Ubegrænset", "Unlimited") : unavailable;
+            return <section className="vm-network-adapter-settings" key={adapter.slot} aria-label={"VIF #" + adapter.slot}>
+              {(adapterSettings.length > 1 || adapter.slot !== 0) && <h5>VIF #{adapter.slot}</h5>}
+              <dl className="vm-network-advanced-settings">
+                {adapter.slot === 0 && vm.networkSwitch && <div>
+                  <dt>{t("Virtuel switch", "Virtual switch")}</dt><dd className="mono">{vm.networkSwitch}</dd>
+                </div>}
+                <div>
+                  <dt>{t("Værts-MTU", "Host MTU")}</dt><dd>{reachable && adapter.mtu ? adapter.mtu : "—"}</dd>
+                </div>
+                <div>
+                  <dt>{t("Udgående grænse (kB/s)", "Outbound limit (kB/s)")}</dt>
+                  <dd>
+                    <span>{rateValue}</span>
+                    {editButton(adapter.slot, "rate", t("Redigér grænse", "Edit limit"), rateMutable, rateSupported)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("Tilladte kilde-IP’er", "Allowed source IPs")}</dt>
+                  <dd>{allowedIPs.length ? <AddressList addresses={allowedIPs} /> :
+                    <span>{policySupported || adapter.policy ? t("Alle", "All") : unavailable}</span>}</dd>
+                </div>
+                <div>
+                  <dt>{t("Trafikregler", "Traffic rules")}</dt>
+                  <dd>
+                    {rules.length > 0 ? <ol className="vm-network-rule-list">{rules.map((rule, index) => <li key={index}>
+                      {rule.direction === "in" ? t("Indgående", "Inbound") : t("Udgående", "Outbound")} ·
+                      {" "}{rule.action === "allow" ? t("Tillad", "Allow") : t("Blokér", "Block")} ·
+                      {" "}{rule.protocol === "any" ? t("Al IP-trafik", "Any IP traffic") : rule.protocol.toUpperCase()}
+                      {rule.port ? " " + rule.port : ""}{rule.peer ? " · " + rule.peer : ""}
+                    </li>)}</ol> :
+                      <span>{policySupported || adapter.policy ? t("Ingen regler", "No rules") : unavailable}</span>}
+                    {!!adapter.policy && <small className="muted">{!adapter.vlan ? t("Anvendes ved tilslutning", "Applies when connected") :
+                      reachable && adapter.policyActive === true ? t("Politik aktiv", "Policy active") :
+                        policyMutable ? t("Anvendes ved opstart", "Applies on start") : t("Aktivering ubekræftet", "Activation unconfirmed")}</small>}
+                    {editButton(adapter.slot, "policy", t("Redigér politik", "Edit policy"), policyMutable, policySupported)}
+                  </dd>
+                </div>
+              </dl>
+              {editor?.kind === "rate" && editor.slot === adapter.slot && rateSupported && rateCSRF && onQueued &&
+                <VMOutboundRate id={editorID} vm={vm} slot={adapter.slot} rate={adapter.egressKBps} t={t} csrf={rateCSRF}
+                  mutable={rateMutable} onQueued={onQueued} onClose={closeEditor} />}
+              {editor?.kind === "policy" && editor.slot === adapter.slot && policySupported && rateCSRF && onQueued &&
+                <VMNetworkPolicy id={editorID} vm={vm} slot={adapter.slot} policy={adapter.policy} t={t} csrf={rateCSRF}
+                  mutable={policyMutable} onQueued={onQueued} onClose={closeEditor} />}
+            </section>;
+          })}
         </div>
       </details>}
     </div>
-    {(!connected || otherAddresses.length > 0) && <dl className="properties">
-      {!connected && <><dt>{agentLabel}</dt><dd>{agentStatus}</dd></>}
-      {otherAddresses.length > 0 && <>
-        <dt>{t("Øvrige rapporterede IP-adresser", "Other reported IP addresses")}</dt>
-        <dd><AddressList addresses={otherAddresses} /></dd>
-      </>}
+    {otherAddresses.length > 0 && <dl className="properties">
+      <dt>{t("Øvrige rapporterede IP-adresser", "Other reported IP addresses")}</dt>
+      <dd><AddressList addresses={otherAddresses} /></dd>
     </dl>}
   </>;
 }
@@ -161,10 +234,11 @@ function AddressList({ addresses }: { addresses: string[] }) {
   return <ul className="vm-network-addresses">{addresses.map(address => <li key={address} className="mono">{address}</li>)}</ul>;
 }
 
-type RateRequest = { id: string; revision: string; networkEgressKBps: number };
+type RateRequest = { id: string; revision: string; slot?: number; networkEgressKBps: number };
 
-function VMOutboundRate({ id, vm, csrf, t, mutable, onQueued, onClose }: {
-  id: string; vm: Resource; csrf: string; t: Translate; mutable: boolean; onQueued: (id: string) => void; onClose: () => void;
+function VMOutboundRate({ id, vm, slot, rate, csrf, t, mutable, onQueued, onClose }: {
+  id: string; vm: Resource; slot: number; rate?: number; csrf: string; t: Translate;
+  mutable: boolean; onQueued: (id: string) => void; onClose: () => void;
 }) {
   const [revision] = useState(vm.configurationRevision);
   const [busy, setBusy] = useState(false);
@@ -193,15 +267,15 @@ function VMOutboundRate({ id, vm, csrf, t, mutable, onQueued, onClose }: {
     event.preventDefault();
     if (!available || busy || retry || !revision) return;
     const data = new FormData(event.currentTarget);
-    void send({ id: crypto.randomUUID(), revision, networkEgressKBps: Number(data.get("rate")) });
+    void send({ id: crypto.randomUUID(), revision, slot: slot || undefined, networkEgressKBps: Number(data.get("rate")) });
   }
 
   return <form id={id} className="vm-network-policy-form vm-network-rate-form" onSubmit={save} aria-labelledby={id + "-title"}>
-    <h4 id={id + "-title"}>{t("Udgående grænse for VIF #0", "Outbound limit for VIF #0")}</h4>
+    <h4 id={id + "-title"}>{t("Udgående grænse for", "Outbound limit for")} VIF #{slot}</h4>
     {!available && <p className="error" role="alert">{t("Værtens forbindelse eller VM’ens tilstand er ændret.",
       "The host connection or VM state has changed.")}</p>}
     <label>{t("Udgående grænse (kB/s)", "Outbound limit (kB/s)")}
-      <input type="number" name="rate" min={0} max={Math.floor(0xffffffff / 8)} defaultValue={vm.networkEgressKBps ?? 0}
+      <input type="number" name="rate" min={0} max={Math.floor(0xffffffff / 8)} defaultValue={rate ?? 0}
         required autoFocus disabled={busy || !!retry || !available} />
     </label>
     <small>{t("Brug 0 for ubegrænset.", "Use 0 for unlimited.")}</small>

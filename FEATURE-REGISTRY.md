@@ -30,6 +30,7 @@ Native virtualisering af Windows og Linux.
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/3)
 - Verifikationsbevis — CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.
+- Verifikationsbevis — Motorprøven på BB kontrollerede, at flere VM-netkort får særskilte QEMU-enheder, og at den primære MAC, PXE-prioritet og definition bevares. Den videre native prøve og migrationsforløbet følges i #278.
 - Verifikationsbevis — CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.
 - Verifikationsbevis — CI 46529991347 oprettede og startede en VM via management på den offlineinstallerede vært og verificerede aktiv QMP-tilstand efter genstart af management.
 - Verifikationsbevis — En HTTPS-prøve i Chrome sendte start, nedlukning, pause, fortsættelse, hård genstart og tvunget stop gennem management og en testagent med rolle- og bekræftelseskontrol.
@@ -190,7 +191,7 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 Eksport af VM-diske og konfiguration i transportable formater.
 
 - Implementering — In development
-- Test — OVA-eksport fra værtskonsollen og webpanelet med genoptagelig hentning dækker en stoppet VM med én selvstændig lokal QCOW2-disk. Flere diske, virtuel TPM og afprøvning på andre platforme afventer.
+- Test — OVA-eksport fra værtskonsollen og webpanelet med genoptagelig hentning dækker en stoppet VM med én selvstændig systemdisk og flere virtuelle netkort. Flere diske, virtuel TPM og afprøvning på andre platforme afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, export-adapter
 - Kompatibilitet — QEMU-diskformat og kompatibel eksportdestination
 - Rolle — Infrastructure Operator
@@ -200,6 +201,7 @@ Eksport af VM-diske og konfiguration i transportable formater.
 - Verifikationsbevis — Chrome genkendte en eksports VirtIO-controller og bevarede et manuelt SATA-valg ved ny kontrol og afsendelse af importjobbet.
 - Verifikationsbevis — Agenten kørte eksporten i en rigtig systemd-tjeneste på Debian 13, hentede det verificerede arkiv over mTLS og læste et byteinterval. En mistet kvittering blev genskabt fra samme arkiv, og en forældet VM-revision blev afvist.
 - Verifikationsbevis — Chrome køsatte eksport i inventaret, blokerede en samtidig VM-start, genoptog status efter genstart af jobarbejderen og hentede den færdige fil fra en testagent over mTLS. SHA-256, byteinterval og HEAD blev verificeret, og en læser uden eksportrettighed fik afslag.
+- Verifikationsbevis — TestNativeVMExport på gamer-pc’en eksporterede og importerede to ekstra netkort med deres pladser og modeller. Den ene fik en ny portgruppe, den anden forblev frakoblet. Prøven afviste uoverensstemmende eksportmetadata og sammenlignede den importerede disks indhold med kilden.
 
 **Acceptkriterier**
 
@@ -613,12 +615,13 @@ VLAN, VXLAN og EVPN.
 Firewall pr. VM, container, host og cluster.
 
 - Implementering — In development
-- Test — VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler. Værten anvender politikken med nftables ved VM-opstart. Kontroller for containere, værter og klynger afventer.
+- Test — VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler pr. netkort. Værten anvender politikken med nftables ved VM-opstart. Kontroller for containere, værter og klynger afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Kontrollerede firewall- og dataplanregler til alle fire ressourceomfang
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/34)
 - Verifikationsbevis — Chromium med simuleret management-API åbnede aktiv politik i netværkstabellen, viste reglen og indsendte en ny IPv4- og IPv6-kildeliste med en TCP-regel og VM-konfigurationens revision. Redigeringen var skjult ved ren læseadgang.
+- Verifikationsbevis — TestEditVMAdditionalAdapterTrafficControls gemte en selvstændig politik for det valgte netkort og afviste et netkort, som manglede. Chromium med simuleret API sendte en politik for VIF #1 fra dansk desktop og engelsk mobil med netværkstilladelse.
 
 **Acceptkriterier**
 
@@ -674,7 +677,7 @@ Subnet, puljer og reservationer.
 Båndbreddebegrænsning og trafikprioritering.
 
 - Implementering — In development
-- Test — En stoppet VM kan gemme en udgående netkortgrænse. Værten installerer grænsen gennem Open vSwitch ved næste start. Trafikprioritering og belastning med konkurrerende VM’er afventer.
+- Test — En stoppet VM kan gemme en udgående grænse pr. netkort. Værten installerer grænsen gennem Open vSwitch ved næste start. Trafikprioritering og belastning med konkurrerende VM’er afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Trafikstyring understøttet af OVS- eller Linux-dataplan
 - Rolle — Network Administrator
@@ -682,6 +685,7 @@ Båndbreddebegrænsning og trafikprioritering.
 - Verifikationsbevis — Open vSwitch-prøven på buildbærbaren bekræftede, at 1250 kB/s installerede en 10 Mbit/s Linux-policer, som droppede overskydende testpakker. En værdi uden for intervallet ændrede ikke OVS-konfigurationen, og porten blev genskabt uden policeren efter nulstilling.
 - Verifikationsbevis — Chromium på buildbærbaren afprøvede dansk, engelsk, mobilvisning og ændring af hastighedsgrænsen med VM-konfigurationens revision.
 - Verifikationsbevis — Chromium med simuleret management-API indsendte 1250 kB/s fra netværksfanen og genbrugte job-id og revision, da den første forespørgsel gav et midlertidigt serverproblem.
+- Verifikationsbevis — TestEditVMAdditionalAdapterTrafficControls bekræftede, at en udgående grænse kunne gemmes og genforsøges på ét ekstra netkort uden at ændre de øvrige porte. Chromium med simuleret API redigerede VIF #1 på dansk desktop og engelsk mobil.
 
 **Acceptkriterier**
 
@@ -765,6 +769,7 @@ Flyt virtuelle diske mellem storage under drift.
 - Verifikationsbevis — QEMU- og OpenZFS-prøver kontrollerede fortsatte skrivninger på kilden ved annullering, oprydning af replikaen og bevarelse af brugerens snapshotbeskyttelse.
 - Verifikationsbevis — PostgreSQL 17 på buildbærbaren afprøvede kø, annullering, genoptaget oprydning og en annullering modtaget efter diskskiftets start.
 - Verifikationsbevis — Chrome med et isoleret API afprøvede start via højreklik, puljevalg og bekræftet annullering i opgavevisningen.
+- Verifikationsbevis — GitHub-kørsel 47566586639 kontrollerede, at en kold diskflytning bevarede VM’ens to netkort, og at en live diskflytning bevarede de samme to aktive Open vSwitch-porte og den gemte konfiguration.
 
 **Acceptkriterier**
 
@@ -957,6 +962,7 @@ Automatisk sikker genstart ved hostnedbrud.
 - Verifikationsbevis — TestNativeHAEventJournal og TestNativeHAFencingGate bekræftede journal og opstart i samme quorumrevision, bevarelse af 35 hændelser over flere sider og en særskilt journal pr. destination.
 - Verifikationsbevis — TestInventoryHAFailoverEvents og TestNotificationLifecycle bekræftede PostgreSQL 17-import, originalt tidsstempel, én alarm og én levering ved genforsøg, organisationsisolering og historik ved kvittering.
 - Verifikationsbevis — TestNativeHAGuestCheck afprøvede atomisk kø, afgrænset skriverolle, udløb og afvisning af et positivt svar efter ændret ejerskab eller Linux-opstart med etcd 3.6.16 på buildbærbaren.
+- Verifikationsbevis — GitHub-kørsel 47566586639 afviste HA-overtagelse før den simulerede Redfish-fencing, da destinationsværten manglede VM’ens ekstra portgruppe eller dens identitet var ændret. Med den validerede portgruppe startede QEMU fra destinationsvolumenet, og Open vSwitch viste begge korrekte VLAN.
 
 **Acceptkriterier**
 
@@ -1143,6 +1149,7 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — På en disponibel dev.113-installation med de nye værtsbinærer ændrede kilde-VM’en en EFI-variabel, en vedvarende TPM-værdi og indhold på sin ext4-disk efter den bevarede generation. Gendannelse via mTLS oprettede en ny VM med samme firmwarefiler og den tidligere RAM-indstilling. Den startede som UEFI-gæst og læste den oprindelige EFI-variabel og TPM-værdi. Offlinelæsning af destinationsdisken bekræftede det tidligere ext4-indhold.
 - Verifikationsbevis — På buildbærbaren oprettede Chromium en plan med tre almindelige cron-kørsler med ét minuts mellemrum på en disponibel dev.113-installation med aktuelle management-, agent- og compute-binærer og aktuelt webpanel. Management og QCOW2 viste kun de to bevarede generationer, og den udløbne generations firmwarefiler var fjernet. Browseren valgte den ældste bevarede generation og fulgte gendannelsen i Opgaver. Prøven bekræftede genbrug af opgaven, uændret kildedisk, tidligere ext4-indhold og opstart med de tidligere EFI- og TPM-værdier.
 - Verifikationsbevis — TestReadQCOW2SnapshotTable afviser en afkortet post og læser en gyldig tabel, der ender ved det sidste snapshotnavn. QEMU 10.0.13 producerede denne diskstruktur gennem den almindelige QMP-snapshotkommando.
+- Verifikationsbevis — På gamer-pc’en gendannede en disponibel dev.113-installation med agent- og compute-binærer fra 103695e en snapshotgeneration efter fjernelse af netkortene fra kilden. Den nye VM beholdt to frakoblede netkort med de gemte pladser og modeller. Den installerede prøve bestod også over mTLS og startede UEFI-gæsten med de gemte EFI- og TPM-værdier.
 
 **Acceptkriterier**
 
@@ -1198,7 +1205,7 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært, med valg af portgruppe. Værtskonsollen kan også gendanne disk eller fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Gendannelse til anden vært, overskrivningsflow og disk- og filvalg i webpanelet afventer.
+- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært med valg af portgruppe for hvert netkort. Værtskonsollen kan også gendanne disk eller fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Gendannelse til anden vært, overskrivningsflow og disk- og filvalg i webpanelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
@@ -1207,6 +1214,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 - Verifikationsbevis — Den lokale restore-disk-kommando skrev en selvstændig QCOW2 til en separat mappe. QEMU sammenlignede diskindholdet med den oprindelige disk. CLI-prøven afviste forkert manifestdigest samt optaget fil eller link og bekræftede, at backupen og VM-inventaret var uændrede.
 - Verifikationsbevis — GitHub Actions 46888814138 afprøvede commit 9cc4172 på Debian 13 med KVM. Prøven listede mapper og sammenlignede filbytes og SHA-256 fra NTFS, FAT, exFAT, XFS, Btrfs og ext4 på LVM. Den særskilte ext4-prøve uden LVM afprøvede et navn med Unicode og linjeskift, en optaget destination, et symbolsk link og en tom fil via den byggede restore-file-kommando. Begge prøver verificerede backupen igen.
 - Verifikationsbevis — En disponibel Debian 13-node gendannede via systemd, sammenlignede den nye disk med QEMU og læste BIOS-gæstens serielle bootmarkør. Prøven afviste forkert digest og portgrupperevision og genbrugte disken efter en fjernet kvittering. Managementprøven med PGlite og mTLS afprøvede tilladelser, omvalg af portgruppe og opdatering af inventaret.
+- Verifikationsbevis — TestNativeBackupRestoreMappedAdapters på udviklingsmaskinen gendannede en QCOW2 med samme indhold som kildedisken, bevarede to netkort med faste pladser, genererede ny MAC-adresse og afviste en ændret portgruppe. Den gendannede gæst startede med begge frakoblede netkort synlige i QEMU. Chromium med simuleret API afprøvede individuelle netværksvalg og gentagelse af samme bestilling på dansk desktop og engelsk mobil.
 
 **Acceptkriterier**
 

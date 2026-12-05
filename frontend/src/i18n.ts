@@ -216,6 +216,7 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_share_mismatch": return t("ISO’ens indhold er forskelligt på de to værter. Vælg et medie, der matcher på begge værter.",
       "The ISO content differs between the two hosts. Choose media that matches on both hosts.");
     case "vm_network_missing": return t("Den valgte portgruppe findes ikke længere på værten.", "The selected port group is no longer defined on the host.");
+    case "vm_network_adapter_missing": return t("Netkortet findes ikke længere på VM’en.", "The VM no longer has this network adapter.");
     case "vm_network_unavailable": return t("Gæstenetværket er midlertidigt utilgængeligt på værten.", "Guest networking is temporarily unavailable on the host.");
     case "invalid_port_group": return t("Kontrollér portgruppens navn og VLAN. Brug VLAN 2–4094.", "Check the port group name and VLAN. Use VLAN 2–4094.");
     case "port_group_exists": return t("VLAN’et er allerede i brug på værten.", "The VLAN is already in use on the host.");
@@ -466,6 +467,8 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_backup_restore": return t("Vælg et gendannelsespunkt og en gyldig destinationskonfiguration.", "Select a recovery point and valid destination configuration.");
     case "backup_restore_unavailable": return t("Værten kan ikke gendanne VM-backupper.", "The host cannot restore VM backups.");
     case "backup_restore_conflict": return t("VM-id’et eller gendannelsesopgaven er allerede i brug.", "The VM or restore job identifier is already in use.");
+    case "backup_restore_network_mapping": return t("Valgene matcher ikke netkortene i backuppen. Opdatér visningen, og vælg netværkene igen.",
+      "The selections do not match the adapters in the backup. Refresh the view and select the networks again.");
     case "backup_restore_timeout": return t("Gendannelsen overskred tidsgrænsen.", "The restore exceeded its time limit.");
     case "backup_restore_unknown": return t("Værten har endnu ikke bekræftet gendannelsen.", "The host has not confirmed the restore.");
     case "backup_restore_failed": return t("Værten kunne ikke gendanne VM’en.", "The host could not restore the VM.");

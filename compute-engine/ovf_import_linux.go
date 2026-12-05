@@ -119,6 +119,9 @@ func convertOVFExport(ctx context.Context, origin diskImportOrigin, target strin
 		(origin.Export.HostID == "" && origin.Revision != source.revision())) {
 		return DiskConversion{}, ErrImportChanged
 	}
+	if source.plan.Suggested.PrimaryNICModel != origin.OVFModel || source.plan.Suggested.AdditionalNetworkAdapters != origin.OVFAdapters {
+		return DiskConversion{}, ErrImportChanged
+	}
 	if err := verifyOVFManifest(ctx, source); err != nil {
 		return DiskConversion{}, err
 	}

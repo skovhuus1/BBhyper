@@ -600,7 +600,7 @@ sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-restore-vm \
   "$vm_id" "$revision" "$operation_id" "$destination_id" 'Gendannet VM'
 ```
 
-Nye snapshotgenerationer gemmer kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser, gæsteagentindstilling, EFI-variabler og vedvarende TPM-tilstand, hvor det er relevant. Gendannelse bruger generationens data. Den angivne revision identificerer den nuværende kilde-VM for at opdage ændringer under gendannelse. Den gendannede VM ligger på sin egen disk, er stoppet og har frakoblet netværk. Brug samme UUID og øvrige argumenter ved genforsøg.
+Nye snapshotgenerationer gemmer kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser, gæsteagentindstilling, EFI-variabler og vedvarende TPM-tilstand, hvor det er relevant. Gendannelse bruger generationens data. Den angivne revision identificerer den nuværende kilde-VM for at opdage ændringer under gendannelse. Den gendannede VM ligger på sin egen disk, er stoppet og har frakoblet netværk. De ekstra netkort beholder deres model og placering og kan tilsluttes igen under **VM → Netværk**. Brug samme UUID og øvrige argumenter ved genforsøg.
 
 Ældre generationer bruger kildens nuværende VM-konfiguration. For en UEFI-kilde uden virtuel TPM opretter BBHyper firmwarevariabler fra værtens skabelon. En ældre generation fra en kilde med virtuel TPM kan gendannes som disk via `guest-filesystem-restore`. Tag en ny generation for at få VM-konfiguration og TPM med i en direkte VM-gendannelse.
 
@@ -661,13 +661,13 @@ Hvis forbindelsen til værten afbrydes, gemmer BBHyper opgaven og kan aflæse de
 
 ### Importér en OVF- eller OVA-eksport
 
-Ved OVF skal du placere beskrivelsen, de filer den henviser til og et eventuelt `.mf`-manifest som root-ejede filer i `/var/lib/bbhyper/content/disk-import`. Ved OVA placerer du hele arkivet samme sted. BBHyper understøtter en ukomprimeret OVA med almindelige filer og en eksport med én VM, én selvstændig systemdisk og højst ét virtuelt netværkskort. En selvstændig streamOptimized VMDK kan bruges som systemdisk. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
+Ved OVF skal du placere beskrivelsen, de filer den henviser til og et eventuelt `.mf`-manifest som root-ejede filer i `/var/lib/bbhyper/content/disk-import`. Ved OVA placerer du hele arkivet samme sted. BBHyper understøtter en ukomprimeret OVA med almindelige filer og en eksport med én VM, én selvstændig systemdisk og op til 16 virtuelle netkort. En selvstændig streamOptimized VMDK kan bruges som systemdisk. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
 
 1. Åbn **Opret VM**, vælg **Importér eksisterende disk**, og kontrollér navnet på `.ovf`- eller `.ova`-filen.
-2. Gennemgå forslagene til navn, CPU, RAM og firmware. Du kan ændre felterne. Guiden viser kildens netværksnavn, når eksporten indeholder det. Vælg den lokale portgruppe, eller lad netværket være frakoblet.
+2. Gennemgå forslagene til navn, CPU, RAM og firmware. Du kan ændre felterne. Guiden viser kildens netværksnavn, når eksporten indeholder det. Vælg en lokal portgruppe for hvert netkort, du vil tilslutte. De øvrige netkort starter frakoblet.
 3. Vælg **Importér VM**, og følg opgaven. Når pakken har et manifest, kontrollerer værten de angivne SHA-1-, SHA-256- eller SHA-512-værdier, før den publicerer VM’en. Kildeeksporten bevares, og importen opretter sin egen EFI- og TPM-tilstand, når den valgte firmware kræver det.
 
-Fra værtskonsollen kan du også bruge `bbhyper-compute import-vm` med `--format ovf` eller `--format ova` og angive VM-indstillingerne i kommandoen.
+Fra værtskonsollen kan du også bruge `bbhyper-compute import-vm` med `--format ovf` eller `--format ova` og angive VM-indstillingerne i kommandoen. Ekstra netkort importeres frakoblet og kan tilsluttes under **VM → Netværk**.
 
 ### Importér en XVA-eksport fra XCP-ng
 
@@ -1056,6 +1056,8 @@ sudo "$compute" backup restore --repository "$repo" \
 
 Gendannelsen opretter en stoppet VM med nyt id, selvstændig QCOW2-disk og den oprindelige firmwaretilstand. Brug `--network-vlan` til at vælge en portgruppe på destinationen. Standardindstillingen er frakoblet netværk. Tilslut eventuelt installationsmedie på destinationen. Brug et fast `--id` ved backup og et nyt fast `--vm-id` ved restore, hvis arbejdet skal kunne gentages med samme id.
 
+Brug `--network-adapter 1:203 --network-adapter 2:0` for at tilslutte det ekstra netkort i VIF #1 til VLAN 203 og lade VIF #2 være frakoblet. Angiv hvert ekstra netkort, hvis du bruger flaget. Se `manifest.definition.additionalNetworkAdapters` i gendannelsespunktet for de gemte placeringer. Uden flaget bevares de ekstra netkort som frakoblede.
+
 Destinationen skal understøtte privat filadgang, låsning, synkronisering og atomisk omdøbning. Den skal have plads til en selvstændig kopi af VM-disken. Backup- og gendannelseskommandoerne kører lokalt på værten uden management.
 
 Brug `restore-disk`, når du kun skal bruge systemdisken. Angiv en ny `.qcow2`-fil i en eksisterende mappe på destinationslageret.
@@ -1169,6 +1171,8 @@ sudo bbhyper-compute backup verify-offsite \
 ```
 
 Under **Gendan som ny VM** kan du angive et VM-navn og vælge destinationsnetværk. Lad navnet stå tomt for at bruge navnet fra backupen. Standardindstillingen er frakoblet netværk. Handlingen kræver `backups.restore` og opretter en stoppet VM på samme værts VM-lager. Når opgaven er færdig, viser historikken det nye VM-id, og værtsagenten opdaterer inventaret.
+
+Hvis backupen indeholder ekstra netkort, vises deres placering og tidligere VLAN. Vælg en destinationsportgruppe for hvert netkort, eller behold **Frakoblet**. Den nye VM får sine egne MAC-adresser, og hvert ekstra netkort bevarer sin model og placering. Værten kontrollerer destinationsgrupperne igen før den registrerer VM’en.
 
 Under **Gendannelsestest** kan du vælge tidsgrænse og starte en isoleret test af det valgte punkt. Installér og aktivér QEMU Guest Agent i originalgæsten før backup. Tidsgrænsen dækker opstart, gæsteagent og en valgfri applikationskontrol. Angiv en kommando, der findes i testgæsten, og skriv ét argument pr. linje. En exitkode på nul godkender applikationskontrollen. Handlingen kræver `backups.test` og en vært med KVM. Historikken viser køstatus, og rapportlisten viser resultatet for integritet, opstart, gæsteagent, applikation og oprydning.
 

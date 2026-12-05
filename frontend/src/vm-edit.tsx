@@ -57,7 +57,10 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
         t("VM-konfigurationen er utilgængelig.", "The VM configuration is unavailable.") :
         !hasNetwork && !host.capabilities.portGroups?.length ?
           t("Værten har ingen portgrupper. Opret en under Gæstenetværk.", "The host has no port groups. Create one under Guest network.") : "";
-  const networkAction = hasNetwork ? t("Skift netværk", "Change network") : t("Tilslut netværk", "Attach network");
+  const multipleAdapters = (vm.additionalNetworkAdapters?.length ?? 0) > 0;
+  const networkAction = multipleAdapters
+    ? hasNetwork ? t("Skift primært netværk", "Change primary network") : t("Tilslut primært netværk", "Attach primary network")
+    : hasNetwork ? t("Skift netværk", "Change network") : t("Tilslut netværk", "Attach network");
   const originalProtection = base?.protection ?? noProtection;
   const protectionChange = host.capabilities.vmProtection &&
     (protection.delete !== originalProtection.delete || protection.shutdown !== originalProtection.shutdown) ? protection : undefined;

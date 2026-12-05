@@ -49,6 +49,28 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 		return Definition{}, ErrImportFormat
 	}
 	source.Path = filepath.Clean(source.Path)
+	if (source.Format == "ova" || source.Format == "ovf") && source.Revision == "" {
+		archive, err := openOVFExport(ctx, source, false)
+		if err != nil {
+			return Definition{}, err
+		}
+		source.OVFModel = archive.plan.Suggested.PrimaryNICModel
+		source.OVFAdapters = archive.plan.Suggested.AdditionalNetworkAdapters
+		archive.close()
+		if vm.NICModel == "" {
+			vm.NICModel = source.OVFModel
+		}
+		adapters, err := source.OVFAdapters.configuration("")
+		if err != nil {
+			return Definition{}, err
+		}
+		vm.SetAdditionalNetworkAdapters(adapters)
+	}
+	for _, adapter := range vm.NetworkAdapters() {
+		if adapter.Model.Effective() != NICVirtIO && !adapter.Model.Supported(ctx) {
+			return Definition{}, ErrVMNICModelUnavailable
+		}
+	}
 	var encoded []byte
 	var err error
 	if source.Revision == "" {
@@ -151,11 +173,11 @@ func provisionVMWithDisk(ctx context.Context, vm Definition, request, definition
 				return nil
 			})
 		}
-		if vm.NetworkVLAN == 0 {
+		if !vm.HasConnectedNetworkAdapters() {
 			return publish()
 		}
 		return network.WithGroupLock(ctx, groups, func() error {
-			if err := network.CheckVMGroup(groups, vm.NetworkVLAN, vm.NetworkGeneration); err != nil {
+			if err := vm.CheckNetworkGroups(groups); err != nil {
 				return err
 			}
 			return publish()

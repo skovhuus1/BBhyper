@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -145,6 +146,7 @@ func runBackup(ctx context.Context, args []string) error {
 	path := flags.String("repository", "", "Absolute path to the private backup repository")
 	var id, vmID, name, expected, target, device, guestPath string
 	var vlan uint
+	var adapterMappings []network.VMNetworkMapping
 	var check compute.RestoreCheckOptions
 	switch command {
 	case "init", "list":
@@ -161,6 +163,17 @@ func runBackup(ctx context.Context, args []string) error {
 			flags.StringVar(&vmID, "vm-id", "", "New VM UUID to reuse when resuming")
 			flags.StringVar(&name, "name", "", "Name of the restored VM")
 			flags.UintVar(&vlan, "network-vlan", 0, "Destination port group VLAN (0 for disconnected)")
+			flags.Func("network-adapter", "Destination for an additional adapter as slot:VLAN (0 for disconnected, repeatable)", func(value string) error {
+				slotText, vlanText, split := strings.Cut(value, ":")
+				slot, slotErr := strconv.ParseUint(slotText, 10, 8)
+				vlan, vlanErr := strconv.ParseUint(vlanText, 10, 16)
+				if !split || slotErr != nil || vlanErr != nil || slot == 0 || slot > network.MaxAdditionalNetworkAdapterSlot || vlan > network.MaxVLAN {
+					return errors.New("provide a valid additional adapter slot and VLAN as slot:VLAN")
+				}
+				mapping := network.VMNetworkMapping{Slot: uint8(slot), VLAN: uint16(vlan)}
+				adapterMappings = append(adapterMappings, mapping)
+				return nil
+			})
 		}
 		switch command {
 		case "restore-test":
@@ -294,8 +307,22 @@ func runBackup(ctx context.Context, args []string) error {
 	if vmID == "" {
 		vmID = compute.NewID()
 	}
+	for index := range adapterMappings {
+		mapping := &adapterMappings[index]
+		if mapping.VLAN != 0 {
+			group, err := network.Group(network.GroupsDir, mapping.VLAN)
+			if err != nil {
+				return fmt.Errorf("read destination port group for adapter %d: %w", mapping.Slot, err)
+			}
+			mapping.Generation = group.Generation
+		}
+	}
+	mappings, err := network.NewVMNetworkMappings(adapterMappings)
+	if err != nil {
+		return err
+	}
 	restored, err := compute.RestoreLocalVMBackup(ctx, point, compute.BackupRestoreOptions{
-		VMID: vmID, Name: name, NetworkVLAN: uint16(vlan),
+		VMID: vmID, Name: name, NetworkVLAN: uint16(vlan), AdditionalNetworks: mappings,
 	})
 	if err != nil {
 		return fmt.Errorf("restore VM %s: %w", vmID, err)

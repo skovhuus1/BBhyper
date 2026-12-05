@@ -427,19 +427,32 @@ func run(ctx context.Context, args []string) error {
 			if err := compute.ApplyVMCPUPolicy(ctx, definition); err != nil {
 				return err
 			}
-			if definition.NetworkVLAN == 0 {
+			adapters := definition.NetworkAdapters()
+			if len(adapters) == 0 {
 				return nil
 			}
-			if definition.NICModel.Effective() != compute.NICVirtIO && !definition.NICModel.Supported(ctx) {
-				return compute.ErrVMNICModelUnavailable
+			ports := make([]network.VMPort, 0, len(adapters))
+			for _, adapter := range adapters {
+				if adapter.Model.Effective() != compute.NICVirtIO && !adapter.Model.Supported(ctx) {
+					return compute.ErrVMNICModelUnavailable
+				}
+				if adapter.Connected() {
+					ports = append(ports, adapter.VMPort)
+				}
 			}
-			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, definition.NetworkGeneration,
-				os.Getenv("RUNTIME_DIRECTORY"), definition.NetworkEgressKBps, definition.GuestPolicy)
+			return network.PrepareVMPorts(ctx, definition.ID, os.Getenv("RUNTIME_DIRECTORY"), ports)
 		case "network-down":
-			if definition.NetworkVLAN == 0 {
+			adapters := definition.NetworkAdapters()
+			if len(adapters) == 0 {
 				return nil
 			}
-			return network.ReleasePort(ctx, definition.ID, definition.GuestPolicy != (network.GuestPolicy{}))
+			ports := make([]network.VMPort, 0, len(adapters))
+			for _, adapter := range adapters {
+				if adapter.Connected() {
+					ports = append(ports, adapter.VMPort)
+				}
+			}
+			return network.ReleaseVMPorts(ctx, definition.ID, ports)
 		case "run":
 			err := compute.Run(ctx, definition)
 			if ctx.Err() != nil {

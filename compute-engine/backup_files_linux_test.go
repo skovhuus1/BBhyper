@@ -165,6 +165,11 @@ func TestNativeBackupFileRecoveryFilesystems(t *testing.T) {
 
 func recoveryTestPoint(t *testing.T, work, raw string) *backup.Point {
 	t.Helper()
+	return recoveryTestPointWithAdapters(t, work, raw, "")
+}
+
+func recoveryTestPointWithAdapters(t *testing.T, work, raw string, adapters VMAdditionalNetworkAdapters) *backup.Point {
+	t.Helper()
 	ctx := t.Context()
 	repositoryPath := filepath.Join(work, "repository")
 	if err := os.Mkdir(repositoryPath, 0700); err != nil {
@@ -195,6 +200,7 @@ func recoveryTestPoint(t *testing.T, work, raw string) *backup.Point {
 	vm := Definition{Version: Version, ID: NewID(), Name: "Recovery fixture", VCPUs: 1, MemoryMiB: 384,
 		ImportedDisk: ImportedDisk{SourceFormat: "raw", VirtualBytes: disk.VirtualBytes, Request: entry.SHA256}}
 	vm.DiskGiB = vm.ImportedDisk.sizeGiB()
+	vm.SetAdditionalNetworkAdapters(adapters)
 	definition, err := json.Marshal(vm)
 	if err != nil {
 		t.Fatal(err)

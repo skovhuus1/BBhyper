@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -72,6 +73,7 @@ func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 	for _, input := range []VMEdit{
 		{Revision: revision, NetworkRateOnly: true, NetworkEgressKBps: new(uint32(200))},
 		{Revision: revision, NetworkPolicyOnly: true, GuestPolicy: new(network.GuestPolicy)},
+		{Revision: revision, AdditionalNetworkAdapters: new(compute.VMAdditionalNetworkAdapters)},
 	} {
 		if !input.Valid(id) {
 			t.Fatalf("rejected a dedicated network edit: %+v", input)
@@ -100,6 +102,123 @@ func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 		if input.Valid(id) {
 			t.Fatalf("accepted nested virtualization through network-only permissions: %+v", input)
 		}
+	}
+}
+
+func TestEditVMAdditionalAdaptersPreservePoliciesAndReplay(t *testing.T) {
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Gateway",
+		VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, NetworkVLAN: 190}
+	previous := compute.VMNetworkAdapter{VMPort: network.VMPort{
+		Slot: 1, VLAN: 191, Generation: strings.Repeat("a", 64), EgressKBps: 1250,
+	}}
+	adapters, err := compute.NewVMAdditionalNetworkAdapters([]compute.VMNetworkAdapter{previous})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm.SetAdditionalNetworkAdapters(adapters)
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	stopped := func(context.Context, string) (string, error) { return "stopped", nil }
+	check := func(context.Context, compute.Definition) error { return nil }
+	replacement := previous
+	replacement.VLAN, replacement.Generation, replacement.EgressKBps = 192, strings.Repeat("b", 64), 0
+	change, err := compute.NewVMAdditionalNetworkAdapters([]compute.VMNetworkAdapter{replacement})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: vm.Revision(), AdditionalNetworkAdapters: &change,
+	}}
+	if !request.Valid(vm.ID) {
+		t.Fatal("valid secondary adapter edit was rejected")
+	}
+	next, err := editVMDefinition(t.Context(), dir, vm.ID, request, stopped, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := editVMDefinition(t.Context(), dir, vm.ID, request, stopped, check)
+	if err != nil || replayed != next {
+		t.Fatalf("replay did not preserve the result: %+v, %v", replayed, err)
+	}
+	current, err := compute.Load(dir, vm.ID)
+	if err != nil || current.NetworkVLAN != vm.NetworkVLAN {
+		t.Fatalf("secondary edit changed the primary adapter: %+v, %v", current, err)
+	}
+	observed := current.AdditionalNetworkAdapters.Items()
+	if len(observed) != 1 || observed[0].VLAN != replacement.VLAN || observed[0].EgressKBps != previous.EgressKBps {
+		t.Fatalf("port group was not updated or the outbound limit was lost: %+v", observed)
+	}
+	request.Revision = vm.Revision()
+	request.OperationID = compute.NewID()
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, request, stopped, check); err != (VMError{"vm_revision_changed"}) {
+		t.Fatalf("a stale edit was not rejected: %v", err)
+	}
+}
+
+func TestEditVMAdditionalAdapterTrafficControls(t *testing.T) {
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Gateway",
+		VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, NetworkVLAN: 190}
+	zero := compute.VMNetworkAdapter{VMPort: network.VMPort{Slot: 1}}
+	other := compute.VMNetworkAdapter{VMPort: network.VMPort{Slot: 3, EgressKBps: 75}}
+	adapters, err := compute.NewVMAdditionalNetworkAdapters([]compute.VMNetworkAdapter{zero, other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm.SetAdditionalNetworkAdapters(adapters)
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	state := "running"
+	edit := func(input VMEditInput) (VMEditResult, error) {
+		return editVMDefinition(t.Context(), dir, vm.ID, input, func(context.Context, string) (string, error) {
+			return state, nil
+		}, func(context.Context, compute.Definition) error { return nil })
+	}
+	rate := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: vm.Revision(),
+		NetworkAdapterSlot: 1, NetworkRateOnly: true, NetworkEgressKBps: new(uint32(1250))}}
+	mixed := rate
+	mixed.Name = "Unexpected"
+	if !rate.Valid(vm.ID) || mixed.Valid(vm.ID) {
+		t.Fatal("an adapter rate edit should be limited to network settings")
+	}
+	if _, err := edit(rate); err != (VMError{"vm_edit_active"}) {
+		t.Fatalf("changed the adapter while the VM was running: %v", err)
+	}
+	state = "stopped"
+	result, err := edit(rate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := edit(rate); err != nil || replay != result {
+		t.Fatalf("same-operation retry changed the accepted rate: %+v, %v", replay, err)
+	}
+	var policy network.GuestPolicy
+	policy.Addresses[0] = netip.MustParseAddr("192.0.2.10")
+	policy.Rules[0] = network.GuestRule{Direction: "out", Action: "drop", Protocol: "udp", Port: 53}
+	change := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: result.Revision,
+		NetworkAdapterSlot: 2, NetworkPolicyOnly: true, GuestPolicy: &policy}}
+	if _, err := edit(change); err != (VMError{"vm_network_adapter_missing"}) {
+		t.Fatalf("an absent slot accepted a policy: %v", err)
+	}
+	change.NetworkAdapterSlot = 1
+	if !change.Valid(vm.ID) {
+		t.Fatal("valid secondary adapter policy was rejected")
+	}
+	if _, err := edit(change); err != nil {
+		t.Fatal(err)
+	}
+	current, err := compute.Load(dir, vm.ID)
+	if err != nil || current.GuestPolicy != vm.GuestPolicy || current.NetworkEgressKBps != vm.NetworkEgressKBps {
+		t.Fatalf("secondary changes affected the primary adapter: %+v, %v", current, err)
+	}
+	want := zero
+	want.EgressKBps, want.Policy = 1250, policy
+	observed := current.AdditionalNetworkAdapters.Items()
+	if len(observed) != 2 || observed[0] != want || observed[1] != other {
+		t.Fatalf("traffic controls changed a different slot or did not persist: %+v", observed)
 	}
 }
 

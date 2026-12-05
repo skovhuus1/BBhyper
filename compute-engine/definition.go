@@ -22,55 +22,57 @@ import (
 )
 
 const (
-	maxDefinitionBytes = 32 * 1024
-	DefinitionsDir     = "/etc/bbhyper/vms"
-	MediaDir           = "/var/lib/bbhyper/content/iso"
-	MediaCacheName     = ".catalog"
-	Version            = 1
-	ZFSVolumeVersion   = 2
-	ClusterVersion     = 3
-	GuestPolicyVersion = 4
+	maxDefinitionBytes             = 32 * 1024
+	DefinitionsDir                 = "/etc/bbhyper/vms"
+	MediaDir                       = "/var/lib/bbhyper/content/iso"
+	MediaCacheName                 = ".catalog"
+	Version                        = 1
+	ZFSVolumeVersion               = 2
+	ClusterVersion                 = 3
+	GuestPolicyVersion             = 4
+	MultipleNetworkAdaptersVersion = 5
 )
 
 type Definition struct {
-	Version              int                     `json:"version"`
-	ID                   string                  `json:"id"`
-	Name                 string                  `json:"name"`
-	VCPUs                uint                    `json:"vcpus"`
-	CPUTopology          CPUTopology             `json:"cpuTopology,omitzero"`
-	CPUPolicy            CPUPolicy               `json:"cpuPolicy,omitzero"`
-	StartPolicy          VMStartPolicy           `json:"startPolicy,omitzero"`
-	MemoryMiB            uint64                  `json:"memoryMiB"`
-	MemoryBalloon        MemoryBalloon           `json:"memoryBalloon,omitzero"`
-	DiskGiB              uint64                  `json:"diskGiB"`
-	ISO                  string                  `json:"iso,omitempty"`
-	ExternalISO          ExternalISO             `json:"externalISO,omitzero"`
-	ISOSHA256            string                  `json:"isoSha256,omitempty"`
-	ISOTemporary         bool                    `json:"isoTemporary,omitempty"`
-	FinishedInstallation ISOAttachment           `json:"finishedInstallation,omitzero"`
-	ISOCacheID           string                  `json:"isoCacheId,omitempty"`
-	FinishedCacheID      string                  `json:"finishedCacheId,omitempty"`
-	UbuntuAutoinstall    bool                    `json:"ubuntuAutoinstall,omitempty"`
-	NetworkVLAN          uint16                  `json:"networkVlan,omitempty"`
-	NetworkGeneration    string                  `json:"networkGeneration,omitempty"`
-	NICModel             VMNICModel              `json:"nicModel,omitempty"`
-	GuestPolicy          network.GuestPolicy     `json:"guestPolicy,omitzero"`
-	NetworkEgressKBps    uint32                  `json:"networkEgressKBps,omitempty"`
-	LastEditID           string                  `json:"lastEditId,omitempty"`
-	LastDiskResizeID     string                  `json:"lastDiskResizeId,omitempty"`
-	DiskLimits           DiskLimits              `json:"diskLimits,omitzero"`
-	LastDiskLimitsID     string                  `json:"lastDiskLimitsId,omitempty"`
-	GuestFirmware        GuestFirmware           `json:"guestFirmware,omitzero"`
-	BootOrder            BootOrder               `json:"bootOrder,omitempty"`
-	Protection           VMProtection            `json:"protection,omitzero"`
-	GuestAgentEnabled    bool                    `json:"guestAgentEnabled,omitempty"`
-	NestedVirtualization bool                    `json:"nestedVirtualization,omitempty"`
-	DiskBus              string                  `json:"diskBus,omitempty"`
-	ImportedDisk         ImportedDisk            `json:"importedDisk,omitzero"`
-	ZFSVolume            storage.VMVolumeRef     `json:"zfsVolume,omitzero"`
-	StoragePolicy        StoragePolicyAssignment `json:"storagePolicy,omitzero"`
-	StorageMove          StorageMoveReceipt      `json:"storageMove,omitzero"`
-	Ownership            cluster.Claim           `json:"ownership,omitzero"`
+	Version                   int                         `json:"version"`
+	ID                        string                      `json:"id"`
+	Name                      string                      `json:"name"`
+	VCPUs                     uint                        `json:"vcpus"`
+	CPUTopology               CPUTopology                 `json:"cpuTopology,omitzero"`
+	CPUPolicy                 CPUPolicy                   `json:"cpuPolicy,omitzero"`
+	StartPolicy               VMStartPolicy               `json:"startPolicy,omitzero"`
+	MemoryMiB                 uint64                      `json:"memoryMiB"`
+	MemoryBalloon             MemoryBalloon               `json:"memoryBalloon,omitzero"`
+	DiskGiB                   uint64                      `json:"diskGiB"`
+	ISO                       string                      `json:"iso,omitempty"`
+	ExternalISO               ExternalISO                 `json:"externalISO,omitzero"`
+	ISOSHA256                 string                      `json:"isoSha256,omitempty"`
+	ISOTemporary              bool                        `json:"isoTemporary,omitempty"`
+	FinishedInstallation      ISOAttachment               `json:"finishedInstallation,omitzero"`
+	ISOCacheID                string                      `json:"isoCacheId,omitempty"`
+	FinishedCacheID           string                      `json:"finishedCacheId,omitempty"`
+	UbuntuAutoinstall         bool                        `json:"ubuntuAutoinstall,omitempty"`
+	NetworkVLAN               uint16                      `json:"networkVlan,omitempty"`
+	AdditionalNetworkAdapters VMAdditionalNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
+	NetworkGeneration         string                      `json:"networkGeneration,omitempty"`
+	NICModel                  VMNICModel                  `json:"nicModel,omitempty"`
+	GuestPolicy               network.GuestPolicy         `json:"guestPolicy,omitzero"`
+	NetworkEgressKBps         uint32                      `json:"networkEgressKBps,omitempty"`
+	LastEditID                string                      `json:"lastEditId,omitempty"`
+	LastDiskResizeID          string                      `json:"lastDiskResizeId,omitempty"`
+	DiskLimits                DiskLimits                  `json:"diskLimits,omitzero"`
+	LastDiskLimitsID          string                      `json:"lastDiskLimitsId,omitempty"`
+	GuestFirmware             GuestFirmware               `json:"guestFirmware,omitzero"`
+	BootOrder                 BootOrder                   `json:"bootOrder,omitempty"`
+	Protection                VMProtection                `json:"protection,omitzero"`
+	GuestAgentEnabled         bool                        `json:"guestAgentEnabled,omitempty"`
+	NestedVirtualization      bool                        `json:"nestedVirtualization,omitempty"`
+	DiskBus                   string                      `json:"diskBus,omitempty"`
+	ImportedDisk              ImportedDisk                `json:"importedDisk,omitzero"`
+	ZFSVolume                 storage.VMVolumeRef         `json:"zfsVolume,omitzero"`
+	StoragePolicy             StoragePolicyAssignment     `json:"storagePolicy,omitzero"`
+	StorageMove               StorageMoveReceipt          `json:"storageMove,omitzero"`
+	Ownership                 cluster.Claim               `json:"ownership,omitzero"`
 }
 
 type VMProtection struct {
@@ -119,11 +121,15 @@ func NewID() string {
 }
 
 func (d Definition) Clustered() bool {
-	return d.Version == ClusterVersion || d.Version == GuestPolicyVersion && d.Ownership != (cluster.Claim{})
+	return d.Version == ClusterVersion ||
+		(d.Version == GuestPolicyVersion || d.Version == MultipleNetworkAdaptersVersion) && d.Ownership != (cluster.Claim{})
 }
 
 func (d *Definition) SetGuestPolicy(policy network.GuestPolicy) {
 	d.GuestPolicy = policy
+	if d.Version == MultipleNetworkAdaptersVersion {
+		return
+	}
 	if policy != (network.GuestPolicy{}) {
 		d.Version = GuestPolicyVersion
 		return
@@ -143,13 +149,17 @@ func (d *Definition) SetGuestPolicy(policy network.GuestPolicy) {
 func (d Definition) Validate() error {
 	clustered := d.Clustered()
 	protected := d.GuestPolicy != (network.GuestPolicy{})
-	if (d.Version != Version && d.Version != ZFSVolumeVersion && d.Version != ClusterVersion && d.Version != GuestPolicyVersion) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
+	multipleAdapters := d.Version == MultipleNetworkAdaptersVersion
+	if (d.Version != Version && d.Version != ZFSVolumeVersion && d.Version != ClusterVersion && d.Version != GuestPolicyVersion && !multipleAdapters) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
 		(d.LastDiskResizeID != "" && !ValidID(d.LastDiskResizeID)) ||
 		(d.LastDiskLimitsID != "" && !ValidID(d.LastDiskLimitsID)) {
 		return errors.New("invalid VM identifier or definition version")
 	}
-	if (d.Version == GuestPolicyVersion) != protected || !d.GuestPolicy.Valid() {
+	if (!multipleAdapters && (d.Version == GuestPolicyVersion) != protected) || !d.GuestPolicy.Valid() {
 		return errors.New("invalid VM guest network policy")
+	}
+	if multipleAdapters != (d.AdditionalNetworkAdapters != "") || !d.AdditionalNetworkAdapters.Valid() {
+		return errors.New("invalid additional VM network adapters")
 	}
 	if (clustered && (!d.Ownership.Valid() || d.Ownership.VM.ID != d.ID)) || (!clustered && d.Ownership != (cluster.Claim{})) {
 		return errors.New("invalid cluster ownership claim")
@@ -190,7 +200,7 @@ func (d Definition) Validate() error {
 		}
 	}
 	hasZFSVolume := d.ZFSVolume != (storage.VMVolumeRef{})
-	if (!clustered && !protected && (d.Version == ZFSVolumeVersion) != hasZFSVolume) ||
+	if (!clustered && !protected && !multipleAdapters && (d.Version == ZFSVolumeVersion) != hasZFSVolume) ||
 		(hasZFSVolume && (!d.ZFSVolume.Valid() || d.ImportedDisk != (ImportedDisk{}))) {
 		return errors.New("invalid OpenZFS system disk")
 	}

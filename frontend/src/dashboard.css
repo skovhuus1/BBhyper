@@ -203,7 +203,9 @@
 .vm-network-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.15rem; padding: .85rem 1rem; }
 .vm-network-summary h4, .vm-network-header p { margin: 0; }
 .vm-network-summary p { margin-top: .3rem; font-size: .84rem; }
-.vm-network-header > .vm-network-attachment { padding: 0; min-width: 0; }
+.vm-network-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .75rem; min-width: 0; }
+.vm-network-header-actions > .vm-network-attachment { padding: 0; min-width: 0; }
+.vm-network-header-actions:has(.vm-edit-form) { flex-basis: 100%; }
 .vm-network-attachment:has(.vm-edit-form) { flex: 1 1 100%; }
 .vm-network-attachment .vm-edit-fields { grid-template-columns: minmax(0, 27rem); }
 .vm-network-attachment-action { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
@@ -221,6 +223,9 @@
 .vm-network-advanced { border-top: 1px solid var(--line); }
 .vm-network-advanced > summary { cursor: pointer; padding: .75rem 1rem; font-size: .84rem; font-weight: 650; }
 .vm-network-advanced-content { display: grid; gap: 1rem; padding: .25rem 1rem 1rem; }
+.vm-network-adapter-settings { display: grid; gap: .75rem; min-width: 0; }
+.vm-network-adapter-settings + .vm-network-adapter-settings { border-top: 1px solid var(--line); padding-top: .85rem; }
+.vm-network-adapter-settings > h5 { margin: 0; font-size: .86rem; }
 .vm-network-advanced-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
@@ -239,6 +244,8 @@
 .vm-network-policy-form h4, .vm-network-policy-form h5, .vm-network-policy-form p { margin: 0; }
 .vm-network-policy-form textarea { display: block; width: 100%; }
 .vm-network-policy-form fieldset > button { justify-self: start; }
+.vm-network-adapter-form { margin: .75rem 1rem; }
+.vm-network-adapter-form label { display: grid; gap: .3rem; max-width: 27rem; }
 .vm-network-rules { display: grid; gap: .75rem; padding-inline-start: 1.25rem; margin: 0; }
 .vm-network-rules li { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .5rem; align-items: end; }
 .vm-network-rules .form-actions { grid-column: 1 / -1; }
@@ -252,7 +259,8 @@
   .vm-network-cell-label { display: block; color: var(--muted); font-size: .72rem; font-weight: 690; }
 }
 @container (max-width: 31rem) {
-  .vm-network-header > .vm-network-attachment, .vm-network-attachment-action > button { width: 100%; }
+  .vm-network-header-actions, .vm-network-header-actions > .vm-network-attachment,
+  .vm-network-header-actions > button, .vm-network-attachment-action > button { width: 100%; }
   .vm-network-table tbody tr { grid-template-columns: minmax(0, 1fr); }
   .vm-network-table tbody td { grid-template-columns: minmax(0, 41%) minmax(0, 1fr); align-items: start; gap: .6rem; }
 }

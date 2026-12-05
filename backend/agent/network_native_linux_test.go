@@ -21,7 +21,7 @@ func TestNativeGuestNetwork(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_GUEST_NETWORK") != "1" {
 		t.Skip("run on a disposable Linux KVM runner with Open vSwitch and the BBHyper systemd unit installed")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 7*time.Minute)
 	defer cancel()
 	provider := Linux{AgentID: compute.NewID(), Version: "ci"}
 	for _, group := range []network.PortGroup{{VLAN: 203, Name: "Test A"}, {VLAN: 204, Name: "Test B"}} {
@@ -131,7 +131,147 @@ func TestNativeGuestNetwork(t *testing.T) {
 	}
 	expectGuestNetworkMarker(t, ctx, source, "BBHYPER_VLAN_ISOLATED")
 	testNativePortGroupRemoval(t, ctx, provider)
+	if os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1" {
+		testNativeMultipleNetworkAdapters(t, ctx, provider)
+	}
 	t.Log("BBHYPER_GUEST_NETWORK_OK real KVM guests reached the same VLAN and stayed isolated from a different VLAN before and after VM restart")
+}
+
+func testNativeMultipleNetworkAdapters(t *testing.T, ctx context.Context, provider Linux) {
+	t.Helper()
+	secondaryPeer := startNetworkGuest(t, ctx, provider, "probe-secondary", 204)
+	expectGuestNetworkMarker(t, ctx, secondaryPeer, "BBHYPER_VLAN_READY")
+	vm := createNetworkGuest(t, ctx, provider, "probe-dual", 203, false)
+	before, err := compute.Load(compute.DefinitionsDir, vm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generation := readNativeGroup(t, 204).Generation
+	extra, err := compute.NewVMAdditionalNetworkAdapters([]compute.VMNetworkAdapter{{VMPort: network.VMPort{
+		Slot: 1, VLAN: 204, Generation: generation,
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: before.Revision(), AdditionalNetworkAdapters: &extra,
+	}}
+	edit, err := provider.EditVM(ctx, vm, request)
+	if err != nil {
+		t.Fatalf("attach additional NIC: %v", err)
+	}
+	replayed, err := provider.EditVM(ctx, vm, request)
+	if err != nil || replayed != edit {
+		t.Fatalf("replay additional NIC operation: %v, %v", replayed, err)
+	}
+	verifyPolicy := os.Getenv("BBHYPER_TEST_GUEST_POLICY") == "1"
+	var policy network.GuestPolicy
+	if verifyPolicy {
+		policy.Addresses[0] = netip.MustParseAddr("10.77.0.2")
+		policy.Rules[0] = network.GuestRule{Direction: "out", Action: "drop", Protocol: "tcp", Port: 9999}
+		edit, err = provider.EditVM(ctx, vm, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+			Revision: edit.Revision, NetworkAdapterSlot: 1, NetworkRateOnly: true, NetworkEgressKBps: new(uint32(512)),
+		}})
+		if err != nil {
+			t.Fatalf("set the additional adapter rate: %v", err)
+		}
+		edit, err = provider.EditVM(ctx, vm, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+			Revision: edit.Revision, NetworkAdapterSlot: 1, NetworkPolicyOnly: true, GuestPolicy: &policy,
+		}})
+		if err != nil {
+			t.Fatalf("set the additional adapter traffic policy: %v", err)
+		}
+	}
+	primary := network.TapName(vm)
+	secondaryID := network.VMPortID(vm, 1)
+	secondary := network.TapName(secondaryID)
+	ip := func(arguments ...string) error {
+		output, err := exec.CommandContext(ctx, "/usr/sbin/ip", arguments...).CombinedOutput()
+		if err != nil {
+			t.Logf("ip %v: %s", arguments, output)
+		}
+		return err
+	}
+	if err := ip("tuntap", "add", "dev", secondary, "mode", "tap"); err != nil {
+		t.Fatal(err)
+	}
+	collisionActive := true
+	defer func() {
+		if collisionActive {
+			_ = ip("tuntap", "del", "dev", secondary, "mode", "tap")
+		}
+	}()
+	if err := compute.Start(ctx, vm); err == nil {
+		t.Fatal("VM started even though the second TAP name was occupied")
+	}
+	if _, err := os.Stat("/sys/class/net/" + primary); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("first TAP survived partial network setup: %v", err)
+	}
+	if err := ip("tuntap", "del", "dev", secondary, "mode", "tap"); err != nil {
+		t.Fatal(err)
+	}
+	collisionActive = false
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := compute.Start(ctx, vm); err != nil {
+			t.Fatal(err)
+		}
+		expectGuestNetworkMarker(t, ctx, vm, "BBHYPER_TWO_VIFS_READY")
+		for tap, vlan := range map[string]string{primary: "203", secondary: "204"} {
+			tag, err := exec.CommandContext(ctx, "/usr/bin/ovs-vsctl", "--timeout=3", "get", "Port", tap, "tag").CombinedOutput()
+			if err != nil || strings.TrimSpace(string(tag)) != vlan {
+				t.Fatalf("unexpected VLAN for %s: %q, %v", tap, tag, err)
+			}
+		}
+		if verifyPolicy {
+			for tap, limit := range map[string]string{primary: "0", secondary: "4096"} {
+				rate, err := exec.CommandContext(ctx, "/usr/bin/ovs-vsctl", "--timeout=3", "get", "Interface", tap, "ingress_policing_rate").CombinedOutput()
+				if err != nil || strings.TrimSpace(string(rate)) != limit {
+					t.Fatalf("unexpected rate limit for %s: %q, %v", tap, rate, err)
+				}
+			}
+		}
+		inventory, err := provider.Inventory(ctx)
+		if err != nil || inventory.Validate() != nil {
+			t.Fatalf("read inventory with multiple NICs: %v", err)
+		}
+		found := false
+		for _, resource := range inventory.Resources {
+			if resource.ExternalID == vm {
+				found = resource.NetworkVLAN == 203 && len(resource.AdditionalNetworkAdapters) == 1 &&
+					resource.AdditionalNetworkAdapters[0].VLAN == 204 && resource.AdditionalNetworkAdapters[0].MACAddress == network.MAC(secondaryID)
+				if found && verifyPolicy {
+					adapter := resource.AdditionalNetworkAdapters[0]
+					if adapter.PolicyActive == nil || !*adapter.PolicyActive || adapter.Policy != policy ||
+						adapter.EgressKBps != 512 || resource.GuestPolicy != (network.GuestPolicy{}) {
+						t.Fatalf("the extra adapter policy is not active on the intended port: %+v", adapter)
+					}
+				}
+				break
+			}
+		}
+		if !found {
+			t.Fatal("the additional NIC was missing in live inventory")
+		}
+		systemd(t, ctx, "stop", vm)
+		for _, tap := range []string{primary, secondary} {
+			if _, err := os.Stat("/sys/class/net/" + tap); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("TAP %s survived VM stop: %v", tap, err)
+			}
+		}
+	}
+	request.OperationID, request.Revision = compute.NewID(), edit.Revision
+	request.AdditionalNetworkAdapters = new(compute.VMAdditionalNetworkAdapters)
+	if _, err := provider.EditVM(ctx, vm, request); err != nil {
+		t.Fatalf("detach additional adapter: %v", err)
+	}
+	after, err := compute.Load(compute.DefinitionsDir, vm)
+	if err != nil || after.AdditionalNetworkAdapters != "" || after.NetworkVLAN != before.NetworkVLAN || after.NetworkGeneration != before.NetworkGeneration {
+		t.Fatalf("detach did not preserve the primary NIC: %+v, %v", after, err)
+	}
+	if verifyPolicy {
+		t.Log("BBHYPER_MULTIPLE_VM_NETWORK_POLICIES_OK")
+	}
+	t.Log("BBHYPER_MULTIPLE_VM_NETWORK_ADAPTERS_OK")
 }
 
 func testNativeVIFModels(t *testing.T, ctx context.Context, provider Linux, peer, source string) {
@@ -342,6 +482,11 @@ func guestPID(t *testing.T, ctx context.Context, id string) string {
 
 func startNetworkGuest(t *testing.T, ctx context.Context, provider Linux, name string, vlan uint16) string {
 	t.Helper()
+	return createNetworkGuest(t, ctx, provider, name, vlan, true)
+}
+
+func createNetworkGuest(t *testing.T, ctx context.Context, provider Linux, name string, vlan uint16, start bool) string {
+	t.Helper()
 	id := compute.NewID()
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -353,11 +498,15 @@ func startNetworkGuest(t *testing.T, ctx context.Context, provider Linux, name s
 		systemd(t, cleanup, "stop", id)
 	})
 	result, err := provider.CreateVM(ctx, id, VMRequest{
-		Name: name, VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, ISO: name + ".iso", Start: true, NetworkVLAN: vlan,
+		Name: name, VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, ISO: name + ".iso", Start: start, NetworkVLAN: vlan,
 		NetworkGeneration: readNativeGroup(t, vlan).Generation,
 	})
-	if err != nil || result != (VMResult{ID: id, State: "running"}) {
-		t.Fatalf("start guest %s: %v, %v", name, result, err)
+	state := "stopped"
+	if start {
+		state = "running"
+	}
+	if err != nil || result != (VMResult{ID: id, State: state}) {
+		t.Fatalf("create guest %s: %v, %v", name, result, err)
 	}
 	return id
 }
@@ -387,7 +536,7 @@ func expectGuestNetworkMarker(t *testing.T, ctx context.Context, id, wanted stri
 	lines := bufio.NewScanner(conn)
 	for lines.Scan() {
 		line := strings.TrimSpace(lines.Text())
-		if strings.HasPrefix(line, "BBHYPER_VLAN_") {
+		if strings.HasPrefix(line, "BBHYPER_VLAN_") || strings.HasPrefix(line, "BBHYPER_TWO_VIFS_") {
 			// A kernel driver can report link state on the same serial line.
 			marker, _, _ := strings.Cut(line, "[")
 			if strings.TrimSpace(marker) != wanted {

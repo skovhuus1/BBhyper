@@ -11,15 +11,17 @@ import (
 )
 
 type BackupRestoreTarget struct {
-	Available  bool                `json:"available"`
-	PortGroups []network.PortGroup `json:"portGroups"`
+	Available      bool                `json:"available"`
+	NetworkMapping bool                `json:"networkMapping,omitempty"`
+	PortGroups     []network.PortGroup `json:"portGroups"`
 }
 
 func (s *Service) BackupRestoreTarget(ctx context.Context, org, host string) (BackupRestoreTarget, error) {
 	var result BackupRestoreTarget
 	err := s.db.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmRestore":true}',
+		capabilities @> '{"vmRestoreNetworkMapping":true}',
 		COALESCE(capabilities->'portGroups','[]'::jsonb) FROM host_connections WHERE organization_id=$1 AND id=$2`,
-		org, host).Scan(&result.Available, &result.PortGroups)
+		org, host).Scan(&result.Available, &result.NetworkMapping, &result.PortGroups)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, ErrNotFound
 	}

@@ -190,6 +190,7 @@ export interface Host {
     vmBootOrder?: boolean;
     vmProtection?: boolean;
     vmNetworkRate?: boolean;
+    vmMultipleNetworkAdapters?: boolean;
     vmGuestPolicy?: boolean;
     vmCpuTopology?: boolean;
     vmCpuPolicy?: boolean;
@@ -250,6 +251,7 @@ export interface Resource {
   isoCanPin?: boolean;
   ubuntuInstallPhase?: string;
   networkVlan?: number;
+  additionalNetworkAdapters?: VMAdditionalNetworkAdapter[];
   networkMac?: string;
   networkSwitch?: string;
   networkMtu?: number;
@@ -274,6 +276,19 @@ export interface Resource {
   protection?: VMProtection;
 }
 
+export interface VMAdditionalNetworkAdapter {
+  slot: number;
+  vlan: number;
+  generation?: string;
+  model?: VMNICModel;
+  macAddress: string;
+  mtu?: number;
+  linkUp?: boolean;
+  egressKBps?: number;
+  policy?: VMGuestPolicy;
+  policyActive?: boolean;
+}
+
 export interface VMGuestAgentReport {
   vmId: string;
   state: "disabled" | "inactive" | "unresponsive" | "responsive";
@@ -281,6 +296,7 @@ export interface VMGuestAgentReport {
   addresses?: string[];
   adapterMac?: string;
   adapterAddresses?: string[];
+  additionalAdapters?: { slot: number; mac: string; addresses?: string[] }[];
   agentVersion?: string;
   osName?: string;
   kernelRelease?: string;
@@ -414,6 +430,8 @@ export interface DiskImportSource {
     memoryMiB?: number;
     guestFirmware?: GuestFirmware;
     sourceNetwork?: string;
+    primaryNicModel?: VMNICModel;
+    additionalNetworkAdapters?: { slot: number; sourceNetwork?: string; model?: VMNICModel }[];
     diskBus?: "sata" | "virtio";
     manifest?: boolean;
   };
@@ -427,6 +445,7 @@ export interface VMImportRequest {
   guestFirmware?: GuestFirmware;
   networkVlan?: number;
   networkGeneration?: string;
+  additionalNetworks?: { slot: number; vlan: number; generation?: string }[];
   source: DiskImportSource;
 }
 
@@ -492,6 +511,7 @@ export interface VMEditSettings {
     nicModel?: VMNICModel;
     protection?: VMProtection;
     networkEgressKBps?: number;
+    networkAdapterSlot?: number;
     networkRateOnly?: boolean;
     networkPolicyOnly?: boolean;
     guestPolicy?: VMGuestPolicy;
@@ -986,7 +1006,8 @@ export interface FilesystemSnapshotRestoreJob extends JobBase {
 export interface BackupRestoreJob extends JobBase {
   kind: "backup.restore";
   phase?: "backup_restore_on_host";
-  request: BackupVerificationRequest & { name?: string; networkVlan?: number; networkGeneration?: string };
+  request: BackupVerificationRequest & { name?: string; networkVlan?: number; networkGeneration?: string;
+    additionalNetworks?: { slot: number; vlan: number; generation?: string }[] };
   result?: { vmId: string; vmName: string; restoredAt: string; virtualBytes: number; networkVlan?: number };
 }
 

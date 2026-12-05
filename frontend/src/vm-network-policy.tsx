@@ -2,16 +2,17 @@ import { useState, type FormEvent } from "react";
 import { api, RequestError, type Resource, type VMEditJob, type VMGuestPolicy, type VMGuestRule } from "./api";
 import { errorText, type Translate } from "./i18n";
 
-type Request = { id: string; revision: string; guestPolicy: VMGuestPolicy };
+type Request = { id: string; revision: string; slot?: number; guestPolicy: VMGuestPolicy };
 const maxAddresses = 16;
 const maxRules = 12;
 
-export function VMNetworkPolicy({ id, vm, csrf, t, mutable, onQueued, onClose }: {
-  id: string; vm: Resource; csrf: string; t: Translate; mutable: boolean; onQueued: (id: string) => void; onClose: () => void;
+export function VMNetworkPolicy({ id, vm, slot, policy, csrf, t, mutable, onQueued, onClose }: {
+  id: string; vm: Resource; slot: number; policy?: VMGuestPolicy; csrf: string; t: Translate;
+  mutable: boolean; onQueued: (id: string) => void; onClose: () => void;
 }) {
   const [revision] = useState(vm.configurationRevision);
-  const [addresses, setAddresses] = useState(vm.guestPolicy?.allowedIPs.join("\n") ?? "");
-  const [rules, setRules] = useState(() => (vm.guestPolicy?.rules ?? []).map((rule, id) => ({ rule, id })));
+  const [addresses, setAddresses] = useState(policy?.allowedIPs.join("\n") ?? "");
+  const [rules, setRules] = useState(() => (policy?.rules ?? []).map((rule, id) => ({ rule, id })));
   const [nextRule, setNextRule] = useState(rules.length);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
@@ -55,13 +56,13 @@ export function VMNetworkPolicy({ id, vm, csrf, t, mutable, onQueued, onClose }:
       setFailure(new RequestError(400, "invalid_vm_guest_policy"));
       return;
     }
-    void send({ id: crypto.randomUUID(), revision, guestPolicy: { allowedIPs, rules: rules.map(({rule}) => ({
+    void send({ id: crypto.randomUUID(), revision, slot: slot || undefined, guestPolicy: { allowedIPs, rules: rules.map(({rule}) => ({
       ...rule, peer: rule.peer?.trim() || undefined,
     })) } });
   }
 
   return <form id={id} className="vm-network-policy-form" onSubmit={save} aria-labelledby={id + "-title"}>
-    <h4 id={id + "-title"}>{t("Trafikpolitik for VIF #0", "Traffic policy for VIF #0")}</h4>
+    <h4 id={id + "-title"}>{t("Trafikpolitik for", "Traffic policy for")} VIF #{slot}</h4>
     {!available && <p className="error" role="alert">{t("Værtens forbindelse eller VM’ens tilstand er ændret. Åbn redigeringen igen.",
       "The host connection or VM state has changed. Open the editor again.")}</p>}
     <fieldset disabled={busy || !!retry || !available}>

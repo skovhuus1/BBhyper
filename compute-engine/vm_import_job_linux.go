@@ -188,7 +188,8 @@ func RunVMImportJob(ctx context.Context, id string) error {
 		path = filepath.Join(VMExportDirectory, spec.Source.Name)
 	}
 	origin := diskImportOrigin{Path: path, Format: DiskImportSourceFormat(spec.Source.Name),
-		Revision: spec.Source.Revision, VirtualBytes: spec.Source.VirtualBytes, Export: spec.Source.Export}
+		Revision: spec.Source.Revision, VirtualBytes: spec.Source.VirtualBytes, Export: spec.Source.Export,
+		OVFModel: spec.Source.Suggested.PrimaryNICModel, OVFAdapters: spec.Source.Suggested.AdditionalNetworkAdapters}
 	guest, err := importVMFromDisk(ctx, vm, origin, DefinitionsDir, "/var/lib", network.GroupsDir)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -206,6 +207,8 @@ func RunVMImportJob(ctx context.Context, id string) error {
 
 func VMImportErrorCode(err error) string {
 	switch {
+	case errors.Is(err, ErrVMNICModelUnavailable):
+		return "vm_nic_model_unavailable"
 	case errors.Is(err, ErrImportUnavailable):
 		return "vm_import_unavailable"
 	case errors.Is(err, ErrImportChanged):

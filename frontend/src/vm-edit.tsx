@@ -26,6 +26,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
 }) {
   const [base, setBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
   const networkLabelID = useId();
+  const memoryLabelID = useId();
   const networkOpener = useRef<HTMLButtonElement>(null);
   const [protection, setProtection] = useState(vm.protection ?? noProtection);
   const [pickedVlan, setPickedVlan] = useState(vm.networkVlan ?? 0);
@@ -235,9 +236,11 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
           <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
           <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>
           <label>RAM (MiB)<input name="memoryMiB" type="number" defaultValue={base.memoryMiB} min={1} required /></label>
-          {host.capabilities.vmMemoryBalloon && <label>{t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}
-            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={base.memoryBalloonMinimumMiB ?? 0} required />
-            <small className="field-note">{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
+          {host.capabilities.vmMemoryBalloon && <label>
+            <span id={memoryLabelID}>{t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}</span>
+            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={base.memoryBalloonMinimumMiB ?? 0}
+              aria-labelledby={memoryLabelID} aria-describedby={memoryLabelID + "-help"} required />
+            <small className="field-note" id={memoryLabelID + "-help"}>{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
           </label>}
           {host.capabilities.vmCpuTopology && <div className="full vm-edit-topology">
             <label className="vm-start"><input type="checkbox" checked={manualTopology}

@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type Ref } from "react";
+import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
 import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
@@ -27,6 +27,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   onCreated: (id: string) => void;
   canImport: boolean;
 }) {
+  const memoryLabelID = useId();
   const [hostID, setHostID] = useState(exportSource?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
   const [iso, setISO] = useState("");
@@ -473,10 +474,11 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         {!importing && host && <details className="full vm-create-advanced">
           <summary>{t("Avanceret virtualisering", "Advanced virtualization")}</summary>
           <NestedVirtualizationControl key={host.id} status={host.capabilities.vmNestedVirtualization} t={t} />
-          {host.capabilities.vmMemoryBalloon && <label key={host.id} className="vm-create-memory-minimum">
-            {t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}
-            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={0} />
-            <small className="field-note">{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
+          {host.capabilities.vmMemoryBalloon && <label key={host.id + "/memory"} className="vm-create-memory-minimum">
+            <span id={memoryLabelID}>{t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}</span>
+            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={0}
+              aria-labelledby={memoryLabelID} aria-describedby={memoryLabelID + "-help"} />
+            <small className="field-note" id={memoryLabelID + "-help"}>{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
           </label>}
         </details>}
         {ubuntuInstaller && customFirmware && <p className="note full">{t(

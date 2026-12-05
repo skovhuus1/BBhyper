@@ -13,6 +13,10 @@ jobs:
   pxe-installer-media:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        firmware: [direct, bios, uefi]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,8 +24,10 @@ jobs:
       - name: Klargør installationsprøven
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends busybox-static cpio iproute2 kmod qemu-system-x86 qemu-utils xorriso
+          sudo apt-get install -y --no-install-recommends +            busybox-static cpio grub-efi-amd64-bin grub-pc-bin iproute2 kmod ovmf qemu-system-x86 qemu-utils xorriso
       - name: Montér det signerede ISO fra et isoleret netværk
+        env:
+          TEST_FIRMWARE: ${{ matrix.firmware }}
         run: |
           work=$(mktemp -d "$RUNNER_TEMP/pxe-media.XXXXXXXX")
-          sudo bash tests/pxe-installer-probe.sh "$work"
+          sudo bash tests/pxe-installer-probe.sh "$work" "$TEST_FIRMWARE"

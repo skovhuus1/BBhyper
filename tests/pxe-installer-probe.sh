@@ -3,6 +3,8 @@ set -Eeuo pipefail
 trap 'printf "PXE probe failed at line %s\n" "$LINENO" >&2' ERR
 
 work=$1
+firmware=${2:-direct}
+case "$firmware" in direct|bios|uefi) ;; *) exit 2 ;; esac
 cache="$work/cache"
 mkdir -p "$cache"
 iso="$cache/BBHyper-amd64.iso"
@@ -123,13 +125,41 @@ cp -- "$work/loader/install.gz" "$work/loader/pxe.gz"
 (cd "$work/overlay"; find usr -print0 | cpio --quiet --null -o -H newc | gzip -n -1) >> "$work/loader/pxe.gz"
 qemu-img create -f qcow2 "$work/blank.qcow2" 18G >/dev/null
 
+port=49183
+arguments="console=ttyS0,115200 bbhyper.pxe-probe=1 bbhyper.pxe-url=http://10.0.2.2:$port/BBHyper-amd64.iso bbhyper.pxe-sha256=$expected bbhyper.guided=1 --- quiet"
+bootfile=
+if [[ $firmware != direct ]]; then
+    install -d "$work/tftp"
+    case "$firmware" in
+        bios) platform=i386-pc; bootfile=boot/grub/i386-pc/core.0 ;;
+        uefi) platform=x86_64-efi; bootfile=boot/grub/x86_64-efi/core.efi ;;
+    esac
+    grub-mknetdir --directory="/usr/lib/grub/$platform" --net-directory="$work/tftp" --subdir=/boot/grub
+    test -s "$work/tftp/$bootfile"
+    ln -s "$work/loader" "$cache/boot"
+    cat > "$work/tftp/boot/grub/grub.cfg" <<EOF
+set default=0
+set timeout=1
+insmod http
+insmod linux
+menuentry 'Install BBHyper' {
+    linux (http,10.0.2.2:$port)/boot/vmlinuz $arguments
+    initrd (http,10.0.2.2:$port)/boot/pxe.gz
+}
+EOF
+    cp -- "$work/tftp/boot/grub/grub.cfg" "$work/tftp/boot/grub/$platform/grub.cfg"
+fi
+
 cat > "$work/run-isolated.sh" <<'EOF'
 #!/bin/bash
 set -euo pipefail
 work=$1
 expected=$2
 cache=$3
-port=49183
+firmware=$4
+bootfile=$5
+arguments=$6
+port=$7
 ip link set lo up
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$cache" > "$work/http.log" 2>&1 &
 server=$!
@@ -140,11 +170,25 @@ cleanup() {
     wait "$server" 2>/dev/null || true
 }
 trap cleanup EXIT
+network=user,id=network
+boot=()
+case "$firmware" in
+    direct)
+        boot=(-kernel "$work/loader/vmlinuz" -initrd "$work/loader/pxe.gz" -append "$arguments")
+        ;;
+    bios|uefi)
+        network+=",tftp=$work/tftp,bootfile=$bootfile"
+        boot=(-boot order=n,strict=on)
+        if [[ $firmware == uefi ]]; then
+            cp -- /usr/share/OVMF/OVMF_VARS_4M.fd "$work/loader/efi-vars.fd"
+            boot+=(-drive if=pflash,readonly=on,format=raw,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+                -drive "if=pflash,format=raw,file=$work/loader/efi-vars.fd")
+        fi
+        ;;
+esac
 qemu-system-x86_64 -machine q35,accel=kvm:tcg -m 3584 -smp 2 -display none -monitor none -no-reboot \
     -serial "file:$work/serial.log" -drive "file=$work/blank.qcow2,if=virtio" \
-    -netdev user,id=network -device virtio-net-pci,netdev=network \
-    -kernel "$work/loader/vmlinuz" -initrd "$work/loader/pxe.gz" \
-    -append "console=ttyS0,115200 bbhyper.pxe-probe=1 bbhyper.pxe-url=http://10.0.2.2:$port/BBHyper-amd64.iso bbhyper.pxe-sha256=$expected bbhyper.guided=1 --- quiet" \
+    -netdev "$network" -device virtio-net-pci,netdev=network "${boot[@]}" \
     > "$work/qemu.log" 2>&1 &
 guest=$!
 deadline=$((SECONDS + 180))
@@ -153,6 +197,7 @@ while ((SECONDS < deadline)); do
     if grep -Fq 'BBHYPER_PXE_INSTALLER_MEDIA_READY' "$work/serial.log" 2>/dev/null; then
         grep -F 'BBHYPER_PXE_INSTALLER_MEDIA_READY' "$work/serial.log"
         grep -F 'GET /BBHyper-amd64.iso HTTP/' "$work/http.log"
+        printf 'BBHYPER_PXE_BOOT_VERIFIED %s %s\n' "$firmware" "$expected"
         exit 0
     fi
     if ! kill -0 "$guest" 2>/dev/null || grep -Eq 'BBHYPER_PXE_INSTALLER_MEDIA_FAILED|Kernel panic' "$work/serial.log" 2>/dev/null; then break; fi
@@ -162,4 +207,4 @@ tail -c 10000 "$work/serial.log" || true
 cat "$work/qemu.log" "$work/http.log"
 exit 1
 EOF
-unshare --net bash "$work/run-isolated.sh" "$work" "$expected" "$cache"
+unshare --net bash "$work/run-isolated.sh" "$work" "$expected" "$cache" "$firmware" "$bootfile" "$arguments" "$port"

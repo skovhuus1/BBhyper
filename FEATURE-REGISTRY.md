@@ -372,8 +372,8 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
 Automatisk opstarts- og nedlukningsrækkefølge.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Afhængigheder på samme vært, timeout og omvendt nedlukning er implementeret. Afprøvning på installeret ISO afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Definerede VM-afhængigheder og tilgængelige lokale værtsservices
 - Rolle — Infrastructure Operator

@@ -44,7 +44,7 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
 			if prior == nil && vmSettings {
-				var bootOrder, protection, networkRate, guestPolicy, topology, cpuPolicy, nicModel, startPolicy bool
+				var bootOrder, protection, networkRate, guestPolicy, topology, cpuPolicy, nicModel, startPolicy, startDependencies bool
 				var requestedModel string
 				if input.NICModel != nil {
 					requestedModel = string(input.NICModel.Effective())
@@ -53,14 +53,15 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 					capabilities @> '{"vmProtection":true}'::jsonb, capabilities @> '{"vmNetworkRate":true}'::jsonb,
 					capabilities @> '{"vmGuestPolicy":true}'::jsonb, capabilities @> '{"vmCpuTopology":true}'::jsonb,
 					capabilities @> '{"vmCpuPolicy":true}'::jsonb, COALESCE((capabilities->'vmNicModels') ? $2, false),
-					capabilities @> '{"vmStartPolicy":true}'::jsonb
-					FROM host_connections WHERE id=$1`, host, requestedModel).Scan(&bootOrder, &protection, &networkRate, &guestPolicy, &topology, &cpuPolicy, &nicModel, &startPolicy); err != nil {
+					capabilities @> '{"vmStartPolicy":true}'::jsonb, capabilities @> '{"vmStartDependencies":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host, requestedModel).Scan(&bootOrder, &protection, &networkRate, &guestPolicy, &topology, &cpuPolicy, &nicModel, &startPolicy, &startDependencies); err != nil {
 					return err
 				}
 				if (input.BootOrder != nil && !bootOrder) || (input.Protection != nil && !protection) ||
 					(input.NetworkEgressKBps != nil && !networkRate) || (input.GuestPolicy != nil && !guestPolicy) ||
 					(input.CPUTopology != nil && !topology) || (input.CPUPolicy != nil && !cpuPolicy) ||
-					(input.NICModel != nil && !nicModel) || (input.StartPolicy != nil && !startPolicy) {
+					(input.NICModel != nil && !nicModel) || (input.StartPolicy != nil &&
+					(!startPolicy || input.StartPolicy.Dependencies != nil && !startDependencies)) {
 					return ErrPowerUnavailable
 				}
 			}

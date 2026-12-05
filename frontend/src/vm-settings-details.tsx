@@ -14,9 +14,10 @@ function SettingsGroup({ title, facts }: { title: string; facts: [string, ReactN
   </section>;
 }
 
-export function VMSettingsDetails({ vm, host, memory, network, t }: {
+export function VMSettingsDetails({ vm, host, hostVMs, memory, network, t }: {
   vm: Resource;
   host?: Host;
+  hostVMs: Resource[];
   memory: string;
   network: string;
   t: Translate;
@@ -35,12 +36,20 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
         {device === "cdrom" && <small>{iso ?? t("Intet medie", "No media")}</small>}
         {device === "network" && <small>{vm.bootOrder ? network : t("Deaktiveret i automatisk rækkefølge", "Disabled in automatic order")}</small>}
       </li>)}</ol>
-      {(host?.capabilities.vmStartPolicy || vm.startPolicy) && <dl>
+    </section>
+    {(host?.capabilities.vmStartPolicy || vm.startPolicy) && <section className="vm-settings-section">
+      <h4>{t("Opstart og nedlukning", "Startup and shutdown")}</h4>
+      <dl>
         <div><dt>{t("Automatisk værtsopstart", "Automatic start at host boot")}</dt>
           <dd>{vm.startPolicy?.autostart ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd></div>
         <div><dt>{t("Startforsinkelse", "Start delay")}</dt><dd>{vm.startPolicy?.delaySeconds ?? 0} s</dd></div>
-      </dl>}
-    </section>
+        {host?.capabilities.vmStartDependencies && <div><dt>{t("Start efter", "Start after")}</dt><dd>
+          {vm.startPolicy?.dependencies?.length ? vm.startPolicy.dependencies.map(id =>
+            hostVMs.find(candidate => candidate.externalId === id && !candidate.stale)?.name ??
+              `${t("Utilgængelig VM", "Unavailable VM")} · ${id}`).join(", ") : t("Ingen afhængigheder", "No dependencies")}
+        </dd></div>}
+      </dl>
+    </section>}
     <SettingsGroup title={t("Virtualisering og firmware", "Virtualization and firmware")} facts={[
       [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu.available ? "QEMU" : unknown],
       [t("Opstartsfirmware", "Boot firmware"), vm.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"],

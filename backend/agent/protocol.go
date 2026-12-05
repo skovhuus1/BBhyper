@@ -73,6 +73,7 @@ type Capabilities struct {
 	VMCPUTopology         bool                         `json:"vmCpuTopology,omitempty"`
 	VMCPUPolicy           bool                         `json:"vmCpuPolicy,omitempty"`
 	VMStartPolicy         bool                         `json:"vmStartPolicy,omitempty"`
+	VMStartDependencies   bool                         `json:"vmStartDependencies,omitempty"`
 	VMNICModels           []compute.VMNICModel         `json:"vmNicModels,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`

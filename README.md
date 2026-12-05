@@ -238,6 +238,10 @@ På værter med cgroup v2 kan en stoppet VM få en relativ CPU-vægt og et CPU-l
 
 Under **VM → Indstillinger** kan en stoppet VM vælges til automatisk opstart ved næste værtsstart. Forsinkelsen på op til 3.600 sekunder regnes fra det tidspunkt, hvor værtsagenten er klar. Hver VM forsøges startet én gang pr. værtsopstart. Deaktivering inden en planlagt start annullerer den. Ved gendannelse til en ny VM skal automatisk opstart vælges igen.
 
+Under **Opstart og nedlukning → Start efter** vælger du de VM’er på samme vært, der skal køre først. Slå automatisk opstart til på dem, hvis værten skal starte hele kæden. Værten tager højde for de valgte VM’ers startforsinkelse. Hvis en nødvendig VM stadig er stoppet efter yderligere 60 sekunder, springes den afhængige start over, og årsagen registreres på værten. Indbyrdes afhængigheder, der danner en cyklus, afvises.
+
+Ved systemnedlukning beder værten gæsterne i afhængighedskæden om at lukke ned i omvendt rækkefølge. Kommandoen `sudo /usr/lib/bbhyper/bbhyper-compute vm-shutdown-plan` kan også afvikle rækkefølgen separat før vedligeholdelse. Hvis en gæst ikke stopper, beder planen ikke dens nødvendige VM’er om at stoppe og returnerer en fejl. En allerede igangsat systemnedlukning kan fortsætte efter tidsfristen.
+
 Under **VM → Indstillinger → Driftsbeskyttelse** kan en bruger med ret til at redigere VM’er blokere sletning og operatørens nedlukning, tvungne stop eller hårde genstart. Værten håndhæver beskyttelsen. Brugeren kan ændre den, mens VM’en kører. Gæstens egne handlinger og fysisk værtsstrøm følger deres normale adfærd.
 
 **VXLAN mellem værter** forbinder to portgrupper fra webpanelet. Den fælles opgave kontrollerer begge aktive tunnelporte efter anvendelse. **Tjek forbindelse** viser aktuelle VNI’er, transportveje, MTU og pakketal. Værts-CLI’en kan også konfigurere et lokalt tunnelendepunkt. [Forbind to værter med VXLAN](INSTALLATION.md#forbind-to-værter-med-vxlan)

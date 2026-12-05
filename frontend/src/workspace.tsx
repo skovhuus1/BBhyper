@@ -474,8 +474,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
+    const hostVMs = (selectedHost && guestsByHost.get(selectedHost.id) || []).filter(resource => resource.kind === "vm");
     const diskMove = storageMoveMode(selected, selectedHost);
-    return <ResourceDetails key={selected?.id + "/" + mode} resource={selected} host={selectedHost} t={t} language={language} mode={mode}
+    return <ResourceDetails key={selected?.id + "/" + mode} resource={selected} host={selectedHost} hostVMs={hostVMs} t={t} language={language} mode={mode}
               selectView={inWorkspace && selected ? view => openVM(selected.id, view) : undefined}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
@@ -488,7 +489,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 selectedHost.capabilities.containerManagement && (!selected.containerPrivileged || canUsePrivilegedContainers) ?
                 <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
-                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "configuration"} /> : null}
+                <VMEdit vm={selected} host={selectedHost} hostVMs={hostVMs} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "configuration"} /> : null}
               networkEditAction={mode === "network" && canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} networkOnly /> : undefined}
               exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
@@ -970,8 +971,8 @@ function VMWorkspacePanel({ title, children, actions }: { title: string; childre
   </section>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, onNetworkRateQueued, mode, selectView }: {
-  resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
+function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, onNetworkRateQueued, mode, selectView }: {
+  resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
   containerActions?: ReactNode;
@@ -1034,7 +1035,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     return <VMWorkspacePanel title={t("VM-indstillinger", "VM settings")}
       actions={(exportAction || deleteAction) && <>{exportAction}{deleteAction}</>}>
       <VMSettingsDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
-        vm={resource} host={host} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)} network={networkLabel} t={t} />
+        vm={resource} host={host} hostVMs={hostVMs} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)} network={networkLabel} t={t} />
       {editAction && <div className="vm-workspace-editor">{editAction}</div>}
     </VMWorkspacePanel>;
   }

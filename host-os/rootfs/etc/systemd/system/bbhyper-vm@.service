@@ -6,6 +6,7 @@ AssertPathExists=!/etc/bbhyper/backup-only
 AssertPathExists=!/etc/bbhyper/quorum-only
 Wants=bbhyper-vm-disk.socket
 After=local-fs.target nftables.service openvswitch-switch.service bbhyper-vm-disk.socket
+Before=bbh-init.service
 
 [Service]
 Type=simple

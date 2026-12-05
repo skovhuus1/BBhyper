@@ -11,6 +11,61 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+func TestEditVMStartDependenciesRejectsCyclesAndMissingGuests(t *testing.T) {
+	dir := t.TempDir()
+	provider := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Gateway",
+		VCPUs: 1, MemoryMiB: 384, DiskGiB: 1}
+	client := provider
+	client.ID, client.Name = compute.NewID(), "Application"
+	client.StartPolicy = compute.VMStartPolicy{Autostart: true, Dependencies: compute.VMStartDependencies(provider.ID)}
+	for _, vm := range []compute.Definition{provider, client} {
+		if err := compute.Save(dir, vm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(context.Context, string) (string, error) { return "stopped", nil }
+	check := func(context.Context, compute.Definition) error { return nil }
+	for _, item := range []struct{ dependency, code string }{
+		{client.ID, "vm_start_dependency_cycle"},
+		{compute.NewID(), "vm_start_dependency_unavailable"},
+	} {
+		input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+			Revision: provider.Revision(), Name: provider.Name, VCPUs: provider.VCPUs, MemoryMiB: provider.MemoryMiB,
+			StartPolicy: &VMStartPolicyEdit{Autostart: true, Dependencies: new(compute.VMStartDependencies(item.dependency))},
+		}}
+		if _, err := editVMDefinition(t.Context(), dir, provider.ID, input, state, check); err != (VMError{item.code}) {
+			t.Fatalf("want %s, got %v", item.code, err)
+		}
+	}
+	if saved, err := compute.Load(dir, provider.ID); err != nil || saved != provider {
+		t.Fatalf("rejected policy changed the provider: %+v, %v", saved, err)
+	}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: client.Revision(), Name: client.Name, VCPUs: client.VCPUs, MemoryMiB: client.MemoryMiB,
+		StartPolicy: &VMStartPolicyEdit{DelaySeconds: 12},
+	}}
+	updated, err := editVMDefinition(t.Context(), dir, client.ID, input, state, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := compute.Load(dir, client.ID); err != nil || saved.StartPolicy.Autostart ||
+		saved.StartPolicy.DelaySeconds != 12 || saved.StartPolicy.Dependencies != client.StartPolicy.Dependencies {
+		t.Fatalf("older edit did not preserve the dependency: %+v, %v", saved, err)
+	}
+	input.OperationID, input.Revision = compute.NewID(), updated.Revision
+	input.StartPolicy.Dependencies = new(compute.VMStartDependencies)
+	first, err := editVMDefinition(t.Context(), dir, client.ID, input, state, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := editVMDefinition(t.Context(), dir, client.ID, input, state, check); err != nil || replay != first {
+		t.Fatalf("dependency removal cannot be replayed: %+v, %v", replay, err)
+	}
+	if saved, err := compute.Load(dir, client.ID); err != nil || saved.StartPolicy.Dependencies != "" {
+		t.Fatalf("cleared dependencies were not saved: %+v, %v", saved, err)
+	}
+}
+
 func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 	id := compute.NewID()
 	revision := strings.Repeat("a", 64)
@@ -36,7 +91,7 @@ func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 			t.Fatalf("accepted an adapter model through network-only permissions: %+v", input)
 		}
 		input.NICModel = nil
-		input.StartPolicy = &compute.VMStartPolicy{Autostart: true, DelaySeconds: 20}
+		input.StartPolicy = &VMStartPolicyEdit{Autostart: true, DelaySeconds: 20}
 		if input.Valid(id) {
 			t.Fatalf("accepted VM autostart through network-only permissions: %+v", input)
 		}

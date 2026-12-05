@@ -644,8 +644,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Afhængigheder på samme vært, timeout og omvendt nedlukning er implementeret. Afprøvning på installeret ISO afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Definerede VM-afhængigheder og tilgængelige lokale værtsservices",

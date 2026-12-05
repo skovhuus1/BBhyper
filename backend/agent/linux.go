@@ -130,6 +130,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMCPUTopology = true
 		result.Capabilities.VMCPUPolicy = compute.CPUControllerAvailable()
 		result.Capabilities.VMStartPolicy = compute.VMAutostartEnabled(ctx)
+		result.Capabilities.VMStartDependencies = result.Capabilities.VMStartPolicy
 		result.Capabilities.VMNICModels = compute.AvailableVMNICModels(ctx)
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport

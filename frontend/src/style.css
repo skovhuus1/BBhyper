@@ -437,6 +437,11 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-nested-control { display: grid; gap: .35rem; }
 .vm-create-advanced > summary { cursor: pointer; }
 .vm-create-advanced > .vm-nested-control { padding-block-start: .65rem; }
+.vm-create-advanced > label.vm-create-memory-minimum { margin-top: .65rem; }
+.vm-memory-target { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .55rem; padding: .65rem .8rem; border-top: 1px solid var(--line); }
+.vm-memory-target label { display: grid; flex: 1 1 9rem; gap: .35rem; min-width: 0; font-size: .78rem; }
+.vm-memory-target input { min-width: 0; width: 100%; margin: 0; }
+.vm-memory-target .error { width: 100%; }
 .vm-edit-fields.vm-start-settings { border-top: 1px solid var(--line); padding-block-start: .65rem; }
 .vm-start-settings legend { padding-inline-end: .55rem; font-weight: 600; }
 .vm-start-dependencies { display: grid; gap: .55rem; }

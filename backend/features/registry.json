@@ -440,9 +440,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "På BB sænkede og hævede KVM RAM i samme Linux-gæsteopstart. Det gemte mål blev anvendt ved ny gæsteopstart. Versionsbundet ISO-prøve afventer.",
+      "validationEvidence": [
+        "TestNativeMemoryBalloon bekræftede 384 → 256 → 384 MiB i QMP og målte ændringen i Linux MemTotal. En ny gæsteboot brugte det gemte mål på 288 MiB. BB med WSL2, Debian 6.12.118 og QEMU 10.0.13, commit a40605c695684e6886515346e94cfcc74a2cbb30."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Gæstedriver og VirtIO-balloon",
       "acceptanceCriteria": [

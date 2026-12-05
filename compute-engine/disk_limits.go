@@ -115,10 +115,11 @@ func setLiveDiskLimits(ctx context.Context, socket string, disk systemDiskLocati
 	})
 }
 
-func runWithDiskLimits(ctx context.Context, args []string, socket string, disk systemDiskLocation, limits DiskLimits, files ...*os.File) error {
+func runWithVMSettings(ctx context.Context, args []string, socket string, disk systemDiskLocation, vm Definition, files ...*os.File) error {
 	guest, stopGuest := context.WithCancel(ctx)
 	defer stopGuest()
-	if limits != (DiskLimits{}) {
+	configureBeforeBoot := vm.DiskLimits != (DiskLimits{}) || vm.MemoryBalloon.TargetMiB != 0
+	if configureBeforeBoot {
 		args = append(args, "-S")
 	}
 	command, err := startQEMU(guest, args, files...)
@@ -128,7 +129,7 @@ func runWithDiskLimits(ctx context.Context, args []string, socket string, disk s
 	if err != nil {
 		return err
 	}
-	if limits == (DiskLimits{}) {
+	if !configureBeforeBoot {
 		return command.Wait()
 	}
 	exited := make(chan error, 1)
@@ -139,7 +140,7 @@ func runWithDiskLimits(ctx context.Context, args []string, socket string, disk s
 	defer ticker.Stop()
 	for {
 		if _, err := os.Lstat(socket); err == nil {
-			if err := setLiveDiskLimits(startup, socket, disk, limits, true); err != nil {
+			if err := applyVMSettingsBeforeBoot(startup, socket, disk, vm); err != nil {
 				stopGuest()
 				<-exited
 				return err
@@ -151,7 +152,7 @@ func runWithDiskLimits(ctx context.Context, args []string, socket string, disk s
 			if err != nil {
 				return err
 			}
-			return errors.New("QEMU exited before the disk I/O limits could be set")
+			return errors.New("QEMU exited before the runtime settings could be applied")
 		case <-startup.Done():
 			stopGuest()
 			<-exited
@@ -159,4 +160,16 @@ func runWithDiskLimits(ctx context.Context, args []string, socket string, disk s
 		case <-ticker.C:
 		}
 	}
+}
+
+func applyVMSettingsBeforeBoot(ctx context.Context, socket string, disk systemDiskLocation, vm Definition) error {
+	if target := vm.MemoryBalloon.TargetMiB; target != 0 {
+		if err := requestMemoryTarget(ctx, socket, target); err != nil {
+			return err
+		}
+	}
+	if vm.DiskLimits != (DiskLimits{}) {
+		return setLiveDiskLimits(ctx, socket, disk, vm.DiskLimits, true)
+	}
+	return Apply(ctx, socket, "resume")
 }

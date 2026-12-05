@@ -34,7 +34,8 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	}
 	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil ||
 		input.GuestPolicy != nil || input.CPUTopology != nil || input.CPUPolicy != nil || input.NICModel != nil || input.StartPolicy != nil
-	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings {
+	memoryChange := input.MemoryTargetMiB != nil || input.MemoryBalloonMinimumMiB != nil
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
 	if input.StoragePolicy != nil {
@@ -72,6 +73,11 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 			}
 			if prior == nil && input.NestedVirtualization != nil {
 				if err := requireVMNestedVirtualization(ctx, tx, host, *input.NestedVirtualization); err != nil {
+					return err
+				}
+			}
+			if prior == nil && memoryChange {
+				if err := requireVMMemoryBalloon(ctx, tx, host); err != nil {
 					return err
 				}
 			}

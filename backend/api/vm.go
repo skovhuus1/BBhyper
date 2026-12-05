@@ -90,6 +90,8 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the requested virtual firmware.")
 	case errors.As(err, &vmError) && nestedVirtualizationError(vmError.Code):
 		writeError(w, http.StatusConflict, vmError.Code, "The host cannot expose hardware virtualization to this VM.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_memory_balloon_unavailable":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support dynamic VM memory.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_guest_agent_unsupported":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the guest-agent channel.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_zfs_pool_unavailable":

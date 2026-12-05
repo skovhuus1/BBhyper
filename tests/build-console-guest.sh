@@ -54,6 +54,11 @@ if [[ ${BBHYPER_TEST_NESTED:-0} == 1 ]]; then
     fi
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/nested-kvm" "$tests/fixtures/guest-nested-kvm.c"
 fi
+if [[ ${BBHYPER_TEST_MEMORY_BALLOON:-0} == 1 ]]; then
+    input_modules+=(virtio_balloon)
+    if [[ $# != 2 ]]; then input_modules+=(virtio_pci); fi
+    touch "$root/etc/measure-memory"
+fi
 
 {
     for module in "${input_modules[@]}"; do
@@ -94,6 +99,14 @@ if [ -x /bin/nested-kvm ]; then
     done
 fi
 . /etc/load-input
+if [ -f /etc/measure-memory ]; then
+    boot=$(/bin/busybox cat /proc/sys/kernel/random/boot_id)
+    while true; do
+        available=$(/bin/busybox awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+        printf 'BBHYPER_MEMORY %s %s\n' "$boot" "$available"
+        /bin/busybox sleep 1
+    done
+fi
 if [ -x /bin/disk-io ]; then
     exec /bin/disk-io
 fi

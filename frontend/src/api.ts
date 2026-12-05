@@ -197,6 +197,7 @@ export interface Host {
     vmStartDependencies?: boolean;
     vmNicModels?: VMNICModel[];
     vmNestedVirtualization?: VMNestedVirtualizationStatus;
+    vmMemoryBalloon?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -259,6 +260,8 @@ export interface Resource {
   guestPolicyActive?: boolean;
   paused?: boolean;
   configurationRevision?: string;
+  memoryBalloon?: { minimumMiB: number; targetMiB?: number };
+  memoryActualBytes?: number;
   nestedVirtualization?: boolean;
   diskLimits?: DiskLimits;
   containerManaged?: boolean;
@@ -396,6 +399,7 @@ export interface VMRequest {
   guestFirmware?: GuestFirmware;
   guestAgentEnabled?: boolean;
   nestedVirtualization?: boolean;
+  memoryBalloonMinimumMiB?: number;
   start: boolean;
 }
 
@@ -476,11 +480,11 @@ export interface VMPowerJob extends JobBase {
   result?: VMJob["result"];
 }
 
-export interface VMEditJob extends JobBase {
-  kind: "vm.edit";
-  request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
+export interface VMEditSettings {
+    revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
     guestAgentEnabled?: boolean;
     nestedVirtualization?: boolean;
+    memoryBalloonMinimumMiB?: number;
     bootOrder?: VMBootOrder;
     cpuTopology?: VMCPUTopology;
     cpuPolicy?: VMCPUPolicy;
@@ -491,7 +495,12 @@ export interface VMEditJob extends JobBase {
     networkRateOnly?: boolean;
     networkPolicyOnly?: boolean;
     guestPolicy?: VMGuestPolicy;
-    storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } } };
+    storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } };
+}
+
+export interface VMEditJob extends JobBase {
+  kind: "vm.edit";
+  request: Partial<VMEditSettings> & { vmId: string; revision: string; memoryTargetMiB?: number };
   result?: { id: string; revision: string };
 }
 export interface VMDiskResizeJob extends JobBase {

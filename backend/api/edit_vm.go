@@ -26,11 +26,17 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Use network management to change the VM network policy or outbound rate.")
 		return
 	}
-	if input.NetworkVLAN == nil {
+	if input.MemoryTargetMiB != nil && input.NetworkVLAN != nil {
+		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Submit live memory separately from network and hardware changes.")
+		return
+	}
+	if input.MemoryTargetMiB == nil && input.NetworkVLAN == nil {
 		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Provide the desired port group or zero for disconnected.")
 		return
 	}
-	input.VMEdit.NetworkVLAN = *input.NetworkVLAN
+	if input.NetworkVLAN != nil {
+		input.VMEdit.NetworkVLAN = *input.NetworkVLAN
+	}
 	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
 		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: input.VMEdit})
 	s.writeVMEditResult(w, job, err)
@@ -101,6 +107,8 @@ func (s *Server) writeVMEditResult(w http.ResponseWriter, job jobs.Job, err erro
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the guest-agent channel.")
 	case errors.As(err, &vmError) && nestedVirtualizationError(vmError.Code):
 		writeError(w, http.StatusConflict, vmError.Code, "The host cannot expose hardware virtualization to this VM.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_memory_balloon_unavailable":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support dynamic VM memory.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_missing":
 		writeError(w, http.StatusNotFound, vmError.Code, "The storage policy is unavailable.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_changed":

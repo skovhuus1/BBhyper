@@ -257,12 +257,13 @@ Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
 Dynamisk hukommelsesstyring.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — På BB sænkede og hævede KVM RAM i samme Linux-gæsteopstart. Det gemte mål blev anvendt ved ny gæsteopstart. Versionsbundet ISO-prøve afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæstedriver og VirtIO-balloon
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/14)
+- Verifikationsbevis — TestNativeMemoryBalloon bekræftede 384 → 256 → 384 MiB i QMP og målte ændringen i Linux MemTotal. En ny gæsteboot brugte det gemte mål på 288 MiB. BB med WSL2, Debian 6.12.118 og QEMU 10.0.13, commit a40605c695684e6886515346e94cfcc74a2cbb30.
 
 **Acceptkriterier**
 

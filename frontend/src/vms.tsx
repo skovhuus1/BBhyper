@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type Ref } from "react";
+import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
 import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
@@ -27,6 +27,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   onCreated: (id: string) => void;
   canImport: boolean;
 }) {
+  const memoryLabelID = useId();
   const [hostID, setHostID] = useState(exportSource?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
   const [iso, setISO] = useState("");
@@ -256,6 +257,11 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       return;
     }
     const form = new FormData(event.currentTarget);
+    const minimum = Number(form.get("memoryBalloonMinimumMiB"));
+    if (!pending.current && minimum > Number(form.get("memory"))) {
+      setError(new RequestError(400, "vm_memory_balloon_range"));
+      return;
+    }
     const profile = automatic && !pending.current ? {
       hostname: String(form.get("hostname") ?? "").trim(),
       username: String(form.get("username") ?? "").trim(),
@@ -282,6 +288,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         ...hardware,
         guestAgentEnabled: host?.capabilities.vmGuestAgent && form.has("guestAgentEnabled") ? true : undefined,
         nestedVirtualization: form.has("nestedVirtualization") || undefined,
+        memoryBalloonMinimumMiB: minimum || undefined,
         diskGiB: Number(form.get("disk")),
         zfsPoolGuid: zfsPoolGuid || undefined,
         storagePolicyId: storagePolicyId || undefined,
@@ -467,6 +474,12 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         {!importing && host && <details className="full vm-create-advanced">
           <summary>{t("Avanceret virtualisering", "Advanced virtualization")}</summary>
           <NestedVirtualizationControl key={host.id} status={host.capabilities.vmNestedVirtualization} t={t} />
+          {host.capabilities.vmMemoryBalloon && <label key={host.id + "/memory"} className="vm-create-memory-minimum">
+            <span id={memoryLabelID}>{t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}</span>
+            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={0}
+              aria-labelledby={memoryLabelID} aria-describedby={memoryLabelID + "-help"} />
+            <small className="field-note" id={memoryLabelID + "-help"}>{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
+          </label>}
         </details>}
         {ubuntuInstaller && customFirmware && <p className="note full">{t(
           "Ubuntu Autoinstall bruger BIOS. Med den valgte firmware kan du installere Ubuntu fra ISO’en.",
@@ -754,7 +767,8 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
-  if (job.kind === "vm.edit") return job.request.networkRateOnly ? t("Indstil VM-netværksgrænse", "Set VM network limit") : t("Redigér VM", "Edit VM");
+  if (job.kind === "vm.edit") return job.request.memoryTargetMiB !== undefined ? t("Justér VM-RAM", "Adjust VM RAM") :
+    job.request.networkRateOnly ? t("Indstil VM-netværksgrænse", "Set VM network limit") : t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
   if (job.kind === "vm.storage.move") return job.request.automaticPolicyRevision ?
     t("Automatisk lagerbalancering", "Automatic storage balancing") : job.request.live ?
@@ -868,6 +882,8 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "storage.zfs.scrub") return job.result?.pool ??
       hosts.find(host => host.id === job.hostId)?.capabilities.zfs?.pools?.find(pool => pool.guid === job.request.poolGuid)?.name ??
       job.request.poolGuid;
+    if (job.kind === "vm.edit")
+      return job.request.name || (vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId);
     if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export" || job.kind === "vm.storage.move")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
@@ -1098,7 +1114,9 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         </dl>}
         {detail.kind === "vm.edit" && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
-          {detail.request.networkRateOnly ? <>
+          {detail.request.memoryTargetMiB !== undefined ? <>
+            <dt>{t("Mål for RAM", "RAM target")}</dt><dd>{detail.request.memoryTargetMiB} MiB</dd>
+          </> : detail.request.networkRateOnly ? <>
             <dt>{t("Udgående netværksgrænse", "Outbound network limit")}</dt>
             <dd>{detail.request.networkEgressKBps ? `${detail.request.networkEgressKBps} kB/s` : t("Ubegrænset", "Unlimited")}</dd>
           </> : detail.request.networkPolicyOnly && detail.request.guestPolicy ? <>

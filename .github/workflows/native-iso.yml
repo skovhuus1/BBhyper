@@ -134,6 +134,10 @@ jobs:
         run: |
           sudo env BBHYPER_TEST_DISK_LIMITS=1 bash tests/build-console-guest.sh .bbhyper-build/disk-io-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_DISK_IO_ISO="$PWD/.bbhyper-build/disk-io-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(DiskLimits|ThinSystemDisk)$'
+      - name: Sænk og hæv RAM i en kørende KVM-gæst
+        run: |
+          sudo env BBHYPER_TEST_MEMORY_BALLOON=1 bash tests/build-console-guest.sh .bbhyper-build/balloon-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
+          sudo env BBHYPER_TEST_MEMORY_BALLOON_ISO="$PWD/.bbhyper-build/balloon-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeMemoryBalloon$'
       - name: Installér offline og genstart alle værtsroller
         run: |
           minio="$PWD/.bbhyper-build/minio-s3-fixture"

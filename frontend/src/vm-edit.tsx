@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUPolicy, type VMCPUTopology, type VMEditJob, type VMNICModel, type VMProtection, type VMStoragePolicy } from "./api";
+import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUPolicy, type VMCPUTopology, type VMEditJob, type VMEditSettings, type VMNICModel, type VMProtection, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
 import { VMBootOrderSelect } from "./vm-boot-order";
@@ -7,7 +7,7 @@ import { defaultNICModel, nicModelLabel } from "./vm-nic-model";
 import { NestedVirtualizationControl } from "./vm-nested-virtualization";
 import { portGroupLabel } from "./vms";
 
-type Settings = Omit<VMEditJob["request"], "vmId">;
+type Settings = VMEditSettings;
 type Submission = Settings & { id: string };
 type Draft = Settings & { groups: NonNullable<Host["capabilities"]["portGroups"]> };
 const noProtection: VMProtection = { delete: false, shutdown: false };
@@ -26,6 +26,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
 }) {
   const [base, setBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
   const networkLabelID = useId();
+  const memoryLabelID = useId();
   const networkOpener = useRef<HTMLButtonElement>(null);
   const [protection, setProtection] = useState(vm.protection ?? noProtection);
   const [pickedVlan, setPickedVlan] = useState(vm.networkVlan ?? 0);
@@ -81,6 +82,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       networkGeneration: vm.networkGeneration, groups: host.capabilities.portGroups ?? [],
       guestAgentEnabled: vm.guestAgentEnabled,
       nestedVirtualization: vm.nestedVirtualization,
+      memoryBalloonMinimumMiB: vm.memoryBalloon?.minimumMiB,
       bootOrder: vm.bootOrder,
       protection: vm.protection,
       cpuTopology: vm.cpuTopology,
@@ -152,6 +154,12 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       return;
     }
     const vcpus = Number(data.get("vcpus"));
+    const memoryMiB = Number(data.get("memoryMiB"));
+    const minimum = Number(data.get("memoryBalloonMinimumMiB"));
+    if (minimum > memoryMiB) {
+      setFailure(new RequestError(400, "vm_memory_balloon_range"));
+      return;
+    }
     let cpuTopology: VMCPUTopology | undefined;
     if (host.capabilities.vmCpuTopology) {
       const original = base.cpuTopology ?? automaticTopology;
@@ -204,7 +212,9 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       storagePolicy = { id: policy.id, revision: policy.revision };
     }
     void send({ id: crypto.randomUUID(), revision: base.revision, name: String(data.get("name")),
-      vcpus, cpuTopology, cpuPolicy, memoryMiB: Number(data.get("memoryMiB")), networkVlan,
+      vcpus, cpuTopology, cpuPolicy, memoryMiB, networkVlan,
+      memoryBalloonMinimumMiB: host.capabilities.vmMemoryBalloon && minimum !== (base.memoryBalloonMinimumMiB ?? 0)
+        ? minimum : undefined,
       networkGeneration: networkVlan === base.networkVlan ? base.networkGeneration ?? generation : generation,
       guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
         ? data.has("guestAgentEnabled") : undefined,
@@ -226,6 +236,12 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
           <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
           <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>
           <label>RAM (MiB)<input name="memoryMiB" type="number" defaultValue={base.memoryMiB} min={1} required /></label>
+          {host.capabilities.vmMemoryBalloon && <label>
+            <span id={memoryLabelID}>{t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}</span>
+            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={base.memoryBalloonMinimumMiB ?? 0}
+              aria-labelledby={memoryLabelID} aria-describedby={memoryLabelID + "-help"} required />
+            <small className="field-note" id={memoryLabelID + "-help"}>{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
+          </label>}
           {host.capabilities.vmCpuTopology && <div className="full vm-edit-topology">
             <label className="vm-start"><input type="checkbox" checked={manualTopology}
               onChange={event => setManualTopology(event.target.checked)} />{t("Angiv CPU-topologi", "Set CPU topology")}</label>

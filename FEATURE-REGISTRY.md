@@ -210,13 +210,14 @@ Eksport af VM-diske og konfiguration i transportable formater.
 Netværksinstallation og konfigurerbar bootrækkefølge.
 
 - Implementering — In development
-- Test — Brugerdefineret opstartsorden kan gemmes på en stoppet VM. BIOS-opstart fra systemdisk, ISO og PXE er afprøvet. En fuld netværksinstallation og UEFI-PXE afventer.
+- Test — Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Fysisk værtsvalidering står åben.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kontrolleret PXE-netværk og PXE-kompatibel gæst eller værtsfirmware
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/11)
 - Verifikationsbevis — TestNativeVMBootOrder bekræftede i QEMU på buildbærbaren, at BIOS valgte systemdisk, ISO og et PXE-program fra en isoleret TFTP-server i tre særskilte starter. TestVMBootOrderArguments bekræftede automatisk rækkefølge og fravalg af de enheder, der manglede.
 - Verifikationsbevis — Chromium på buildbærbaren bekræftede, at den valgte rækkefølge sendes med VM-konfigurationens revision, og at ældre værtsagenter fortsat viser automatisk rækkefølge.
+- Verifikationsbevis — GitHub-kørsel 47465341377 brugte klargøringskommandoen og et isoleret QEMU-netværk til SeaBIOS og OVMF. Begge hentede det signerede dev.122-ISO, installerede på en tom disk og bekræftede korrekt BBHyper-version og aktiv webtjeneste ved diskopstart uden netkort.
 
 **Acceptkriterier**
 
@@ -352,6 +353,7 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 - Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/20)
+- Verifikationsbevis — Chromium med simuleret management-API viste IPv4 og IPv6 ved matchende MAC i VM’ens netværkstabel. Prøven viste ingen netkort-IP ved en fremmed MAC eller en pauset VM og kontrollerede dansk og engelsk uden vandret rulning fra 320 til 1536 px.
 - Verifikationsbevis — TestNativeGuestAgentChannel bekræftede i QEMU på buildbærbaren, at IPv4 og IPv6 knyttes til det konfigurerede MAC, og at gæsteagenten rapporterer agentversion, OS og kernel. Chromium afprøvede dansk, engelsk, mobilvisning og ældre agenters gæsteadresser uden MAC-kobling.
 - Verifikationsbevis — TestNativeGuestAgentChannel afprøvede en virkelig Linux-gæst i QEMU på buildbærbaren med et isoleret netkort og uden netkort. BBHyper aflæste den statiske gæsteadresse, viste svarstatus uden netkort og fjernede den aktuelle observation, da VM’en blev sat på pause.
 - Verifikationsbevis — TestVMGuestAgentRequiresHostAndVMIdentity bekræftede, at den valgte værts identitet, VM-id og klientcertifikat kræves, før en observation kan læses.
@@ -606,12 +608,13 @@ VLAN, VXLAN og EVPN.
 
 Firewall pr. VM, container, host og cluster.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler. Værten anvender politikken med nftables ved VM-opstart. Kontroller for containere, værter og klynger afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Kontrollerede firewall- og dataplanregler til alle fire ressourceomfang
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/34)
+- Verifikationsbevis — Chromium med simuleret management-API åbnede aktiv politik i netværkstabellen, viste reglen og indsendte en ny IPv4- og IPv6-kildeliste med en TCP-regel og VM-konfigurationens revision. Redigeringen var skjult ved ren læseadgang.
 
 **Acceptkriterier**
 
@@ -674,6 +677,7 @@ Båndbreddebegrænsning og trafikprioritering.
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/38)
 - Verifikationsbevis — Open vSwitch-prøven på buildbærbaren bekræftede, at 1250 kB/s installerede en 10 Mbit/s Linux-policer, som droppede overskydende testpakker. En værdi uden for intervallet ændrede ikke OVS-konfigurationen, og porten blev genskabt uden policeren efter nulstilling.
 - Verifikationsbevis — Chromium på buildbærbaren afprøvede dansk, engelsk, mobilvisning og ændring af hastighedsgrænsen med VM-konfigurationens revision.
+- Verifikationsbevis — Chromium med simuleret management-API indsendte 1250 kB/s fra netværksfanen og genbrugte job-id og revision, da den første forespørgsel gav et midlertidigt serverproblem.
 
 **Acceptkriterier**
 
@@ -858,7 +862,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog for værtsagenten er afprøvet i QEMU. Skrivebeskyttet BMC-medie er monteret i en Redfish-simulator. Øvrige noderoller, fysisk kompatibilitet, PXE og automatisk boot via BMC afventer.
+- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog for værtsagenten er afprøvet i QEMU. Skrivebeskyttet BMC-medie er monteret i en Redfish-simulator. Øvrige noderoller, fysisk kompatibilitet og automatisk boot via BMC afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator

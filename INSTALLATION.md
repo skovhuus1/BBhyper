@@ -82,6 +82,21 @@ bbhyper-release stage-bmc-media \
 
 Kommandoen kontrollerer signaturen, ISO’ens størrelse og SHA-256 før montering. Den bekræfter derefter, at BMC’en har indsat den valgte ISO med skrivebeskyttelse. En gentagelse genkender samme bekræftede medie. Ved en afbrudt handling bruges en ny inspektion af pladsen før et nyt forsøg. Vælg den virtuelle CD/DVD som bootmedie i BMC-konsollen, og gennemfør BBHypers installationsguide dér. [DMTF Redfish VirtualMedia](https://redfish.dmtf.org/schemas/v1/DSP0268_2025.3.pdf#page=1725)
 
+## Klargør installationsmediet til PXE
+
+Brug udgivelsesmappen med `BBHyper-amd64.iso`, `release-manifest.json` og `release-manifest.sig` samt en separat betroet BBHyper-nøgle. Klargør mappen på en amd64 Linux-maskine med `bbhyper-release`, `binutils`, `busybox-static`, `cpio`, `dpkg-deb`, `grub-efi-amd64-bin`, `grub-pc-bin`, `kmod` og `xorriso`.
+
+```bash
+BBHYPER_RELEASE_TOOL=/usr/lib/bbhyper/bbhyper-release \
+  bash packaging/prepare-pxe.sh /srv/bbhyper/release \
+  /etc/bbhyper/update-keys/bbh-development-ed25519.pem \
+  http://192.0.2.10/bbhyper /srv/bbhyper/pxe
+```
+
+Kommandoen verificerer signaturen og ISO-filen. Servér derefter outputmappen `http/` på den angivne HTTP-adresse og `tftp/` fra din TFTP-server. Giv BIOS-værter bootfilen `boot/grub/i386-pc/core.0` og x86-64 UEFI-værter `boot/grub/x86_64-efi/core.efi` i den eksisterende DHCP-konfiguration. Brug et kontrolleret installationsnetværk og tillad EFI-loaderen i værtens firmware med Secure Boot slået fra under PXE. [GRUB-netværksopstart](https://www.gnu.org/software/grub/manual/grub/html_node/Booting-GRUB-from-the-network.html)
+
+Vælg **Install BBHyper** eller **Install BBHyper (serial console)**. Installeren bruger DHCP til medieoverførslen, kontrollerer ISO’ens SHA-256 og monterer den skrivebeskyttet. Den normale BBHyper-guide styrer valg af disk og permanent managementnetværk. På en vært med flere netkort kan du tilføje `bbhyper.pxe-mac=` efterfulgt af bootkortets MAC-adresse på menupunktets kernellinje. Værten skal have RAM til ISO-filen og den kørende installer.
+
 ## Kontrollér en ny node
 
 Åbn **Værtstilslutning → Kontrollér ny node** som superadministrator eller datacenteradministrator med organisationsadgang. Angiv en IP-adresse eller et hostname og SSH-porten. Hent SSH-fingeraftrykket, og sammenlign det med værtsnøglens SHA-256-fingeraftryk via serverens konsol eller en betroet kanal. Hvis panelet viser en ECDSA-nøgle, kan du på værten køre `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. Ved Ed25519 bruger du `ssh_host_ed25519_key.pub`.

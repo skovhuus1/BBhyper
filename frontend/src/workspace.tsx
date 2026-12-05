@@ -1036,7 +1036,7 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
       <button type="button" className="secondary" onClick={() => selectView("configuration")}>
         {t("Redigér VM-netværk", "Edit VM network")}
       </button>}>
-      <VMNetworkDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
+      <VMNetworkDetails key={resource.hostId + "/" + resource.externalId}
         vm={resource} host={host} network={networkLabel} networkName={portGroup?.name} t={t} rateCSRF={networkRateCSRF} onQueued={onNetworkRateQueued} />
     </VMWorkspacePanel>;
   }

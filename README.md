@@ -60,6 +60,8 @@ Management har lokal administration, HTTPS, krypteret opbevaring af agentcredent
 
 ISO-bygget kontrollerer ejer og rettigheder for rodmappen og de systemmapper, Redis og PostgreSQL bruger under opstart. Installationsprøven gentager kontrollen efter opstart på den nye disk. [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)
 
+Det signerede ISO kan klargøres til BIOS- og UEFI-PXE. Værten bruger samme installationsguide efter en verificeret HTTP-overførsel fra installationsnetværket. Isolerede BIOS- og UEFI-prøver installerede BBHyper på tomme diske og bekræftede diskopstart med netkortet frakoblet. [Klargør installationsmediet til PXE](INSTALLATION.md#klargør-installationsmediet-til-pxe) · [Testresultat](https://github.com/skovhuus1/BBhyper/actions/runs/47465341377)
+
 Under **Værtstilslutning** kan en administrator verificere en ny nodes SSH-fingeraftryk og undersøge dens kompatibilitet og eksisterende arbejdsbelastning. BBHyper gemmer rapporten med organisationsafgrænset historik. SSH-adgangsoplysninger bruges til det enkelte kald. [Kontrollér en ny node](INSTALLATION.md#kontrollér-en-ny-node)
 
 Med en godkendt nodekontrol kan management sende den signerede BBHyper-applikationspakke fra sin cache over SSH. Noden gentager signatur- og SHA-256-kontrollen, gemmer pakken privat og returnerer en kvittering til rapporten. Overførslen fungerer med en lokal release uden internet på noden. [Klargør pakken på den nye node](INSTALLATION.md#klargør-pakken-på-den-nye-node)
@@ -204,7 +206,9 @@ Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner,
 
 Under **VM → Netværk** viser BBHyper den konfigurerede MAC-adresse, portgruppe og VLAN. Ved drift vises værtens TAP-MTU og linkstatus, når værtsagenten kan aflæse dem. En aktiv QEMU Guest Agent kan rapportere IPv4 og IPv6. Adresser med en anden MAC vises for gæsten særskilt fra netkortet.
 
-På en stoppet VM kan en netværksadministrator vælge **Redigér udgående grænse** og sætte en grænse i kB/s. Open vSwitch installerer en policer på VM’ens port ved næste start. Den gælder trafik fra gæsten. Værdien 0 fjerner grænsen ved næste start.
+Under **VM → Netværk** viser tabellen MAC, værts-MTU, portgruppe og VLAN, IP-adresser fra gæsteagenten, udgående grænse, tilladte kilde-IP’er, trafikregler og linkstatus. På smalle skærme vises de samme oplysninger som felter under netkortet. Tabellen knytter kun IPv4- og IPv6-adresser til netkortet, når gæsteagenten rapporterer den samme MAC-adresse. Øvrige adresser vises for sig.
+
+På en stoppet VM kan en netværksadministrator vælge **Redigér grænse** og sætte en udgående grænse i kB/s. Open vSwitch installerer en policer på VM’ens port ved næste start. Værdien 0 fjerner grænsen ved næste start.
 
 Under **VM → Netværk → Redigér politik** kan en netværksadministrator gemme tilladte IPv4- og IPv6-kildeadresser og regler for indgående og udgående IP-trafik. Reglerne afprøves i den viste rækkefølge og kan matche alle IP-pakker eller TCP/UDP med valgfri modpart i CIDR-format og destinationsport. En tom adresseliste lader alle kildeadresser passere. Vælg også de IPv6-link-local-adresser, som gæsten skal sende fra. Kildeadressefilteret håndterer DHCP-opstart på IPv4 og adresseopslag for de valgte adresser særskilt fra trafikreglerne. Værten installerer politikken på VM’ens virtuelle netkort før opstart og afviser opstarten, hvis installationen ikke lykkes. Netværksfanen viser, når værten har observeret den gemte politik på netkortet. Konfigurationen kræver en værtsversion med nftables-understøttelse.
 

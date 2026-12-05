@@ -1085,10 +1085,26 @@ export class RequestError extends Error {
 }
 
 export async function api<T>(path: string, method = "GET", data?: object, csrf?: string,
-  options?: { signal?: AbortSignal; headers?: HeadersInit }): Promise<T> {
+  options?: RequestOptions): Promise<T> {
+  const response = await request(path, method, data, csrf, options);
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
+
+export async function downloadHostSupportBundle(hostID: string, csrf: string): Promise<Blob> {
+  const response = await request("/hosts/" + encodeURIComponent(hostID) + "/support-bundle", "POST", undefined,
+    csrf, undefined, "application/zip");
+  if (response.headers.get("Content-Type") !== "application/zip") throw new RequestError(502, "request_failed");
+  return response.blob();
+}
+
+type RequestOptions = { signal?: AbortSignal; headers?: HeadersInit };
+
+async function request(path: string, method: string, data?: object, csrf?: string, options?: RequestOptions,
+  accept = "application/json"): Promise<Response> {
   const headers = new Headers(options?.headers);
   const binary = data instanceof Blob;
-  headers.set("Accept", "application/json");
+  headers.set("Accept", accept);
   if (data && !headers.has("Content-Type")) headers.set("Content-Type", binary ? "application/octet-stream" : "application/json");
   if (csrf) headers.set("X-CSRF-Token", csrf);
   const response = await fetch("/api/v1" + path, {
@@ -1103,6 +1119,5 @@ export async function api<T>(path: string, method = "GET", data?: object, csrf?:
     const body = await response.json().catch(() => null);
     throw new RequestError(response.status, body?.code ?? "request_failed");
   }
-  if (response.status === 204) return undefined as T;
-  return response.json();
+  return response;
 }

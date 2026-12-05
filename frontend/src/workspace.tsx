@@ -1,5 +1,5 @@
 import { Activity, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { api, type Host, type Feature, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
+import { api, downloadHostSupportBundle, type Host, type Feature, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
 import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
@@ -122,6 +122,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canManageSSH = user.permissions.includes("hosts.ssh.manage");
+  const supportCSRF = user.permissions.includes("hosts.support.download") ? csrf : undefined;
   const canOpenHostConsole = user.permissions.includes("hosts.console.root");
   const canManageQuorum = user.permissions.includes("clusters.quorum.manage");
   const canInspectNodes = user.permissions.includes("nodes.preflight");
@@ -158,6 +159,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [view, setView] = useState<View>(canRead ? "overview" : canReadBackups ? "backups" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : "requirements");
   const [data, setData] = useState<Inventory | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
+  const [supportDownload, setSupportDownload] = useState<string>();
   const [busy, setBusy] = useState("");
   const [scope, setScope] = useState<Scope>(all);
   const [kind, setKind] = useState("");
@@ -554,6 +556,29 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     return items;
   }
 
+  const supportLabel = t("Hent diagnostikpakke", "Download support bundle");
+
+  async function downloadDiagnostics(host: Host) {
+    if (!supportCSRF || supportDownload) return;
+    setSupportDownload(host.id);
+    setFailure(null);
+    try {
+      const archive = await downloadHostSupportBundle(host.id, supportCSRF);
+      const url = URL.createObjectURL(archive);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "BBHyper-support-" + host.id + ".zip";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setSupportDownload(undefined);
+    }
+  }
+
   function hostMenuItems(host: Host): ResourceMenuItem[] {
     const hostScope: Scope = { kind: "host", id: host.id };
     const page = (view: View, label: string, icon: string) => ({ id: view, label, icon, run: () => navigate(view, hostScope) });
@@ -562,6 +587,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         run: () => { closeResourceMenu(); chooseScope(hostScope, roots.get(host.id)?.id); } },
       ...(openHostConsole && host.capabilities.hostConsole ? [{ id: "console", label: t("Åbn værtskonsol", "Open host console"),
         icon: "remote", run: () => openHostConsole(host) }] : []),
+      ...(supportCSRF && !supportDownload ? [{ id: "support", label: supportLabel, icon: "list",
+        run: () => { closeResourceMenu(true); void downloadDiagnostics(host); } }] : []),
       page("hosts", t("Værtstilslutning", "Host connections"), "link"),
       page("quorum", t("Klyngequorum", "Cluster quorum"), "cluster"),
       page("storage", t("Lager", "Storage"), "storage"),
@@ -674,8 +701,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu} renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>{createForms}</Dashboard> : <>
           <header className="page-heading">
             <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{t("Driftsoverblik", "Operations overview")}</h1></div>
-            {(scopeConsole || canCreateVM || canManage || canManageContainers) && <div className="vm-heading-actions">
+            {(scopeConsole || (scopeHost && supportCSRF) || canCreateVM || canManage || canManageContainers) && <div className="vm-heading-actions">
               {scopeConsole && <button className="secondary" type="button" onClick={() => openHostConsole?.(scopeConsole)}>{t("Åbn værtskonsol", "Open host console")}</button>}
+              {scopeHost && supportCSRF && <button className="secondary" type="button" disabled={Boolean(supportDownload)}
+                onClick={() => void downloadDiagnostics(scopeHost)}>{supportDownload === scopeHost.id ?
+                  t("Henter diagnostik…", "Downloading support bundle…") : supportLabel}</button>}
               {canManage && <button type="button" className={canCreateVM ? "secondary" : "primary"} onClick={connect}>{t("Tilslut vært", "Connect host")}</button>}
               {canManageContainers && <button type="button" className="secondary" aria-expanded={showContainer}
                 onClick={() => { setShowContainer(!showContainer); setShowVM(false); }}>{t("Opret container", "Create container")}</button>}

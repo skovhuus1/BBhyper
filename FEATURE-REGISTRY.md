@@ -1781,7 +1781,7 @@ Central logopsamling og syslog.
 
 Diagnostikpakker med fjernelse af følsomme oplysninger.
 
-- Implementering — Not implemented
+- Implementering — In development
 - Test — Not tested
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilgængelig afgrænset diagnostik og gennemprøvet redaktion

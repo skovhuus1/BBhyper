@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Hent en diagnostikpakke fra værtens oversigt eller handlingsmenu. ZIP-filen samler værtens senest kendte status, VM-konfiguration og opgavehændelser med følsomme felter udeladt.
+
 ## 0.1.0-dev.134
 
 - Vælg **Quorumvært** i installationsguiden, og klargør stemmen fra den eksisterende quorumopgave i panelet. Den lokale konsol viser tjenestens status.

@@ -17,7 +17,7 @@ available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
 printf 'Build host available memory %s KiB\n' "$available"
 test "$available" -ge 4200000
 
-install -d "$work"/{loader,root,packages}
+install -d "$work"/{loader,root,packages,overlay}
 xorriso -osirrox on -indev "$iso" \
     -extract /install/vmlinuz "$work/loader/vmlinuz" \
     -extract /install/initrd.gz "$work/loader/install.gz" 2>"$work/iso.log"
@@ -42,13 +42,20 @@ for kind in nic-modules loop-modules; do
     fi
     entry=${matches[0]}
     xorriso -osirrox on -indev "$iso" -extract "$entry" "$work/packages/$kind.udeb" 2>"$work/iso.log"
-    dpkg-deb -x "$work/packages/$kind.udeb" "$work/root"
+    dpkg-deb -x "$work/packages/$kind.udeb" "$work/packages/$kind"
+    extracted="$work/packages/$kind/usr/lib/modules/$kernel"
+    if [[ ! -d $extracted ]]; then extracted="$work/packages/$kind/lib/modules/$kernel"; fi
+    test -d "$extracted/kernel"
+    install -d "$work/overlay/usr/lib/modules/$kernel"
+    cp -a -- "$extracted/kernel" "$work/overlay/usr/lib/modules/$kernel/"
+    cp -a -- "$extracted/kernel" "${modules[0]}/"
 done
 depmod -b "$work/root" "$kernel"
+cp -- "${modules[0]}"/modules.{alias,alias.bin,dep,dep.bin,symbols,symbols.bin} "$work/overlay/usr/lib/modules/$kernel/"
 printf 'Prepared installer module set for %s\n' "$kernel"
 
-install -d "$work/root/usr/lib/bbhyper-installer"
-cat > "$work/root/usr/lib/bbhyper-installer/pxe-lease" <<'EOF'
+install -d "$work/overlay/usr/lib/"{bbhyper-installer,debian-installer.d}
+cat > "$work/overlay/usr/lib/bbhyper-installer/pxe-lease" <<'EOF'
 #!/bin/sh
 set -eu
 case "$1" in
@@ -57,7 +64,7 @@ case "$1" in
         ;;
 esac
 EOF
-cat > "$work/root/usr/lib/bbhyper-installer/pxe-media" <<'EOF'
+cat > "$work/overlay/usr/lib/bbhyper-installer/pxe-media" <<'EOF'
 #!/bin/sh
 set -eu
 url=$1
@@ -86,8 +93,8 @@ mount -t iso9660 -o loop,ro "$install_dir/BBHyper-amd64.iso" /cdrom
 test -s /cdrom/live/filesystem.squashfs
 printf 'BBHYPER_PXE_INSTALLER_MEDIA_READY\n' >&2
 EOF
-chmod +x "$work/root/usr/lib/bbhyper-installer"/pxe-{lease,media}
-cat > "$work/root/usr/lib/debian-installer.d/S67bbhyper-pxe" <<'EOF'
+chmod +x "$work/overlay/usr/lib/bbhyper-installer"/pxe-{lease,media}
+cat > "$work/overlay/usr/lib/debian-installer.d/S67bbhyper-pxe" <<'EOF'
 case " $(cat /proc/cmdline) " in
     *" bbhyper.pxe-probe=1 "*)
         pxe_url=
@@ -105,7 +112,8 @@ case " $(cat /proc/cmdline) " in
         ;;
 esac
 EOF
-(cd "$work/root"; find . -print0 | cpio --quiet --null -o -H newc | gzip -1) > "$work/loader/pxe.gz"
+cp -- "$work/loader/install.gz" "$work/loader/pxe.gz"
+(cd "$work/overlay"; find usr -print0 | cpio --quiet --null -o -H newc | gzip -n -1) >> "$work/loader/pxe.gz"
 qemu-img create -f qcow2 "$work/blank.qcow2" 18G >/dev/null
 
 cat > "$work/run-isolated.sh" <<'EOF'
@@ -113,6 +121,7 @@ cat > "$work/run-isolated.sh" <<'EOF'
 set -euo pipefail
 work=$1
 expected=$2
+cache=$3
 port=49183
 ip link set lo up
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$cache" > "$work/http.log" 2>&1 &
@@ -133,12 +142,13 @@ qemu-system-x86_64 -machine q35,accel=kvm:tcg -m 3584 -smp 2 -display none -moni
 guest=$!
 deadline=$((SECONDS + 180))
 while ((SECONDS < deadline)); do
+    if ! kill -0 "$server" 2>/dev/null; then break; fi
     if grep -Fq 'BBHYPER_PXE_INSTALLER_MEDIA_READY' "$work/serial.log" 2>/dev/null; then
         grep -F 'BBHYPER_PXE_INSTALLER_MEDIA_READY' "$work/serial.log"
         grep -F 'GET /BBHyper-amd64.iso HTTP/' "$work/http.log"
         exit 0
     fi
-    if ! kill -0 "$guest" 2>/dev/null || grep -Fq 'BBHYPER_PXE_INSTALLER_MEDIA_FAILED' "$work/serial.log" 2>/dev/null; then break; fi
+    if ! kill -0 "$guest" 2>/dev/null || grep -Eq 'BBHYPER_PXE_INSTALLER_MEDIA_FAILED|Kernel panic' "$work/serial.log" 2>/dev/null; then break; fi
     sleep 1
 done
 tail -c 10000 "$work/serial.log" || true

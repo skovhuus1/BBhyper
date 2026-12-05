@@ -148,8 +148,10 @@ func requireUnusedPortGroup(ctx context.Context, vlan uint16) error {
 		return err
 	}
 	for _, machine := range definitions {
-		if machine.NetworkVLAN == vlan {
-			return VMError{"port_group_in_use"}
+		for _, adapter := range machine.NetworkAdapters() {
+			if adapter.VLAN == vlan {
+				return VMError{"port_group_in_use"}
+			}
 		}
 	}
 	active, err := network.HasVLANPort(ctx, vlan)

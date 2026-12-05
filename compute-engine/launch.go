@@ -290,7 +290,8 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
 		order = ""
 	}
-	bootIndexes := order.indexes(iso != "", d.NetworkVLAN != 0)
+	adapters := d.NetworkAdapters()
+	bootIndexes := order.indexes(iso != "", len(adapters) > 0)
 	machine := "q35"
 	if d.GuestFirmware.SecureBoot {
 		machine += ",smm=on"
@@ -351,14 +352,20 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 			"-device", "virtio-serial-pci,id=bbh-guest-serial",
 			"-device", "virtserialport,bus=bbh-guest-serial.0,chardev=bbh-guest-agent,name=org.qemu.guest_agent.0")
 	}
-	if d.NetworkVLAN == 0 {
+	if len(adapters) == 0 {
 		args = append(args, "-nic", "none")
-	} else {
-		nic := string(d.NICModel.Effective()) + ",netdev=guestnet,mac=" + network.MAC(d.ID)
-		if index := bootIndexes[BootPXE]; index != "" {
+	}
+	for position, adapter := range adapters {
+		portID := network.VMPortID(d.ID, adapter.Slot)
+		netdev := "guestnet"
+		if adapter.Slot != 0 {
+			netdev += strconv.Itoa(int(adapter.Slot))
+		}
+		nic := string(adapter.Model.Effective()) + ",netdev=" + netdev + ",mac=" + network.MAC(portID)
+		if index := bootIndexes[BootPXE]; position == 0 && index != "" {
 			nic += ",bootindex=" + index
 		}
-		args = append(args, "-netdev", "tap,id=guestnet,ifname="+network.TapName(d.ID)+",script=no,downscript=no",
+		args = append(args, "-netdev", "tap,id="+netdev+",ifname="+network.TapName(portID)+",script=no,downscript=no",
 			"-device", nic)
 	}
 	if iso != "" {

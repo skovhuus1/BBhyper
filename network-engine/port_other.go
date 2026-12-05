@@ -21,6 +21,9 @@ func PreparePort(context.Context, string, uint16, string, string, uint32, GuestP
 	return errLinux
 }
 
+func PrepareVMPorts(context.Context, string, string, []VMPort) error { return errLinux }
+func ReleaseVMPorts(context.Context, string, []VMPort) error         { return errLinux }
+
 func GuestPolicyAvailable(context.Context) bool                     { return false }
 func GuestPolicyObserved(context.Context, string, GuestPolicy) bool { return false }
 func ReleasePort(context.Context, string, bool) error               { return errLinux }

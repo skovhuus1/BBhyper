@@ -69,8 +69,10 @@ func validateFailoverConfiguration(vm Definition) error {
 		(vm.UbuntuAutoinstall && vm.FinishedInstallation == (ISOAttachment{})) {
 		return ErrFailoverState
 	}
-	if vm.NetworkVLAN != 0 && vm.NetworkGeneration == "" {
-		return network.ErrGroupChanged
+	for _, adapter := range vm.NetworkAdapters() {
+		if adapter.Generation == "" {
+			return network.ErrGroupChanged
+		}
 	}
 	return nil
 }

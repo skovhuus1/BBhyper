@@ -10,15 +10,26 @@ case "$test_phase" in media|install) ;; *) exit 2 ;; esac
 project=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 port=49183
 release="$work/release"
-mkdir -p "$release" "$work/overlay"
-expected=300d760ef31eaa14eb2f5736f3f6e4cd6112313f2f8f78d75862e7330eaef61e
-for file in BBHyper-amd64.iso release-manifest.json release-manifest.sig; do
+key="$project/security/release-trust/bbh-development-ed25519.pem"
+release_tool=${BBHYPER_RELEASE_TOOL:-bbhyper-release}
+tag=${BBHYPER_TEST_PXE_TAG:-}
+if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
+    printf 'Set BBHYPER_TEST_PXE_TAG to a published BBHyper development release.\n' >&2
+    exit 2
+fi
+mkdir -p "$work/overlay"
+access=()
+if [[ -n ${BBHYPER_TEST_PXE_TOKEN_FILE:-} ]]; then
+    access=(--token-file "$BBHYPER_TEST_PXE_TOKEN_FILE")
+fi
+"$release_tool" fetch-iso --repository skovhuus1/BBhyper --tag "$tag" --output "$release" --public-key "$key" "${access[@]}"
+for file in release-manifest.json release-manifest.sig; do
     curl --fail --location --retry 3 --silent --show-error \
-        "https://github.com/skovhuus1/BBhyper/releases/download/v0.1.0-dev.122/$file" -o "$release/$file"
+        "https://github.com/skovhuus1/BBhyper/releases/download/$tag/$file" -o "$release/$file"
 done
-printf '%s  %s\n' "$expected" "$release/BBHyper-amd64.iso" | sha256sum -c
-bash "$project/packaging/prepare-pxe.sh" "$release" \
-    "$project/security/release-trust/bbh-development-ed25519.pem" "http://10.0.2.2:$port" "$work/pxe"
+expected=$(sha256sum -- "$release/BBHyper-amd64.iso")
+expected=${expected%% *}
+bash "$project/packaging/prepare-pxe.sh" "$release" "$key" "http://10.0.2.2:$port" "$work/pxe"
 cache="$work/pxe/http"
 loader="$cache/install"
 configs=("$work/pxe/tftp/boot/grub/grub.cfg" "$work/pxe/tftp/boot/grub/"*/grub.cfg)
@@ -33,15 +44,17 @@ if [ -c /dev/ttyS1 ] && [ -f /var/log/syslog ]; then
 fi
 EOF
     sed 's@/bbh-ci-install-check@/bbh-pxe-install-check@' "$tests/installer-preseed.cfg" > "$work/overlay/preseed.cfg"
+    printf 'BBHyper %s\n' "${tag#v}" > "$work/overlay/bbh-pxe-version"
     cat > "$work/overlay/bbh-pxe-install-check" <<'EOF'
 #!/bin/sh
 set -eu
-test "$(cat /target/etc/bbhyper/version)" = 'BBHyper 0.1.0-dev.122'
+test "$(cat /target/etc/bbhyper/version)" = "$(cat /bbh-pxe-version)"
 test -x /target/usr/lib/bbhyper/bbhyper-compute
+cp /bbh-pxe-version /target/usr/lib/bbhyper/bbh-pxe-version
 cat > /target/usr/lib/bbhyper/bbh-pxe-ci-boot <<'CHECK'
 #!/bin/sh
 set -eu
-test "$(cat /etc/bbhyper/version)" = 'BBHyper 0.1.0-dev.122'
+test "$(cat /etc/bbhyper/version)" = "$(cat /usr/lib/bbhyper/bbh-pxe-version)"
 systemctl is-active --quiet bbh-web.service
 printf 'BBHYPER_PXE_DISK_BOOT_READY\n'
 systemctl --no-block poweroff

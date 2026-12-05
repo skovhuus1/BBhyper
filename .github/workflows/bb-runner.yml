@@ -23,8 +23,8 @@ jobs:
         run: |
           $bootstrap = @'
           set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.YbX0ukgK'
-          printf '%s  %s\n' 'c702642dfb5dc911ac60a5e628606f7399f84921ceec3c3f8d9cb0b885f05b16' proof.sh '28e505e22f6f793eecb56e4a129691e532845f1cb842e2813feb13c0bb50d75f' managed-pxe-tpm.test | sha256sum --check
+          cd '/dev/shm/bbh-pxe-tpm-ci.uzXa3Qmy'
+          printf '%s  %s\n' 'b2951c1aefaea4ce7d7e3115b93227dbfc2c6b93367f52454913f6332e562fef' proof.sh '28e505e22f6f793eecb56e4a129691e532845f1cb842e2813feb13c0bb50d75f' managed-pxe-tpm.test | sha256sum --check
           bash proof.sh | tee verified.log
           grep -q '^--- PASS: TestManagedJoinTPMBindsAndConsumesApproval ' verified.log
           printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 28e505e22f6f793eecb56e4a129691e532845f1cb842e2813feb13c0bb50d75f'

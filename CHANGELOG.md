@@ -2,8 +2,15 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.124
+
 - VM’ens netværksfane samler enhed, MAC, værts-MTU, portgruppe, IP-adresser, udgående grænse, kilde-IP’er, trafikregler og linkstatus pr. netkort. På mobil vises felterne uden vandret rulning, og udgående grænse og trafikpolitik åbner i egne formularer i samme fane.
 - Det officielle signerede ISO kan klargøres til BIOS- og UEFI-PXE med den normale BBHyper-installationsguide.
+
+### Kompatibilitet
+
+- IP-adresser kræver en svarende QEMU-gæsteagent. BBHyper knytter en adresse til netkortets rapporterede MAC. Hastighedsgrænse og trafikpolitik kræver understøttelse på værten.
+- BIOS- og UEFI-PXE bruger den samme installationsguide som ISO. Et klargjort, kontrolleret PXE-net med TFTP og HTTP skal være tilgængeligt for værten under installationen.
 
 ## 0.1.0-dev.123
 

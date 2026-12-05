@@ -26,6 +26,12 @@ sed -i -e 's/^set default=0$/set default=1/' -e 's/^set timeout=8$/set timeout=1
 if [[ $test_phase == install ]]; then
     test "$firmware" != direct
     tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
+    install -d "$work/overlay/usr/lib/debian-installer.d"
+    cat > "$work/overlay/usr/lib/debian-installer.d/S66bbh-pxe-ci-log" <<'EOF'
+if [ -c /dev/ttyS1 ] && [ -f /var/log/syslog ]; then
+    tail -n +1 -f /var/log/syslog </dev/null >/dev/ttyS1 2>&1 &
+fi
+EOF
     sed 's@/bbh-ci-install-check@/bbh-pxe-install-check@' "$tests/installer-preseed.cfg" > "$work/overlay/preseed.cfg"
     cat > "$work/overlay/bbh-pxe-install-check" <<'EOF'
 #!/bin/sh
@@ -112,7 +118,7 @@ esac
 guest_arguments=(-machine q35,accel=kvm:tcg -m 3584 -smp 2 -display none -monitor none -no-reboot
     -drive "file=$work/blank.qcow2,format=qcow2,if=none,id=install"
     -device virtio-blk-pci,drive=install,serial=bbh-ci-install "${boot_firmware[@]}")
-qemu-system-x86_64 "${guest_arguments[@]}" -serial "file:$work/serial.log" \
+qemu-system-x86_64 "${guest_arguments[@]}" -serial "file:$work/serial.log" -serial "file:$work/installer-syslog.log" \
     -netdev "$network" -device virtio-net-pci,netdev=network "${boot[@]}" \
     > "$work/qemu.log" 2>&1 &
 guest=$!
@@ -143,6 +149,7 @@ if [[ $test_phase == install ]] && ! kill -0 "$guest" 2>/dev/null &&
     tail -c 10000 "$work/disk.log" || true
 fi
 tail -c 10000 "$work/serial.log" || true
+tail -80 "$work/installer-syslog.log" || true
 cat "$work/qemu.log" "$work/http.log"
 exit 1
 EOF

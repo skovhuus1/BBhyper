@@ -66,6 +66,7 @@ cp -- "${modules[0]}"/modules.{alias,alias.bin,dep,dep.bin,symbols,symbols.bin} 
 install -Dm0755 "$busybox" "$work/overlay/usr/lib/bbhyper-installer/pxe-tools/busybox"
 install -Dm0755 "$installer/pxe-lease.sh" "$work/overlay/usr/lib/bbhyper-installer/pxe-lease"
 install -Dm0755 "$installer/pxe-media.sh" "$work/overlay/usr/lib/bbhyper-installer/pxe-media"
+install -Dm0755 "$installer/pxe-apt.sh" "$work/overlay/usr/lib/apt-setup/generators/39bbhyper-pxe"
 install -Dm0644 "$installer/pxe-launch.sh" "$work/overlay/usr/lib/debian-installer.d/S67bbhyper-pxe"
 (
     cd -- "$work/overlay"

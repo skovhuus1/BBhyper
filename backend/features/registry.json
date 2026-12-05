@@ -645,7 +645,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Afhængigheder på samme vært, timeout og omvendt nedlukning er implementeret. Afprøvning på installeret ISO afventer.",
+      "testStatus": "Go-prøver på Linux har afprøvet opstartsorden, timeout, afvisning af cykler og omvendt nedlukning. Afprøvning på installeret ISO afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Definerede VM-afhængigheder og tilgængelige lokale værtsservices",

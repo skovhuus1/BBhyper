@@ -28,7 +28,7 @@ const (
 	bbhyperOVF       = "https://github.com/skovhuus1/BBhyper/ovf/1"
 )
 
-var errOVFLayout = errors.New("the OVF export must describe one VM with one standalone disk and at most one network adapter")
+var errOVFLayout = errors.New("the OVF export must describe one VM with one standalone disk and supported network adapters")
 var ovfDigestLine = regexp.MustCompile(`^(SHA1|SHA256|SHA512)\s*\((.+)\)\s*=\s*([[:xdigit:]]+)$`)
 
 type ovfReference struct {
@@ -52,6 +52,9 @@ type ovfItem struct {
 	Quantity      string   `xml:"VirtualQuantity"`
 	Units         string   `xml:"AllocationUnits"`
 	Networks      []string `xml:"Connection"`
+	NetworkModel  string   `xml:"ResourceSubType"`
+	AdapterSlot   *uint8   `xml:"https://github.com/skovhuus1/BBhyper/ovf/1 slot,attr"`
+	AdapterModel  string   `xml:"https://github.com/skovhuus1/BBhyper/ovf/1 model,attr"`
 	HostResources []string `xml:"HostResource"`
 }
 
@@ -180,6 +183,8 @@ func readOVFHardware(system ovfSystem, disk ovfDisk) (DiskImportSuggestion, erro
 		result.DiskBus = hw.BBHyper.DiskBus
 	}
 	var diskDrives, networkAdapters int
+	var extraAdapters []OVFNetworkAdapter
+	var primarySeen, explicitSlots bool
 	for _, item := range items {
 		switch item.Type {
 		case 3:
@@ -196,11 +201,41 @@ func readOVFHardware(system ovfSystem, disk ovfDisk) (DiskImportSuggestion, erro
 			result.MemoryMiB = (memory-1)>>20 + 1
 		case 10:
 			networkAdapters++
-			if networkAdapters > 1 || len(item.Networks) > 1 {
+			if networkAdapters > 16 || len(item.Networks) > 1 {
 				return DiskImportSuggestion{}, errOVFLayout
 			}
+			if networkAdapters == 1 {
+				explicitSlots = item.AdapterSlot != nil
+			}
+			if explicitSlots != (item.AdapterSlot != nil) || !explicitSlots && item.AdapterModel != "" {
+				return DiskImportSuggestion{}, errOVFLayout
+			}
+			slot := uint8(networkAdapters - 1)
+			if explicitSlots {
+				slot = *item.AdapterSlot
+			}
+			var source string
 			if len(item.Networks) == 1 {
-				result.SourceNetwork = strings.TrimSpace(item.Networks[0])
+				source = strings.TrimSpace(item.Networks[0])
+			}
+			model := OVFNetworkAdapter{Slot: slot, SourceNetwork: source, Model: ovfNICModel(item.NetworkModel)}
+			if explicitSlots {
+				model.Model = VMNICModel(item.AdapterModel)
+			}
+			if !model.Model.Valid() {
+				return DiskImportSuggestion{}, errOVFLayout
+			}
+			if slot == 0 {
+				if primarySeen {
+					return DiskImportSuggestion{}, errOVFLayout
+				}
+				result.SourceNetwork = source
+				if explicitSlots {
+					result.PrimaryNICModel = model.Model
+				}
+				primarySeen = true
+			} else {
+				extraAdapters = append(extraAdapters, model)
 			}
 		case 17:
 			diskDrives++
@@ -210,6 +245,11 @@ func readOVFHardware(system ovfSystem, disk ovfDisk) (DiskImportSuggestion, erro
 			}
 		}
 	}
+	configuration, err := newOVFNetworkAdapters(extraAdapters)
+	if err != nil {
+		return DiskImportSuggestion{}, err
+	}
+	result.AdditionalNetworkAdapters = configuration
 	for _, cfg := range append(system.VendorConfig, hw.VendorConfig...) {
 		value := strings.ToLower(strings.TrimSpace(cfg.Value))
 		switch strings.ToLower(cfg.Key) {
@@ -236,6 +276,18 @@ func readOVFHardware(system ovfSystem, disk ovfDisk) (DiskImportSuggestion, erro
 		return DiskImportSuggestion{}, errors.New("invalid OVF guest settings")
 	}
 	return result, nil
+}
+
+func ovfNICModel(subtype string) VMNICModel {
+	switch strings.ToLower(strings.TrimSpace(subtype)) {
+	case "e1000":
+		return NICE1000
+	case "e1000e":
+		return NICE1000E
+	case "rtl8139":
+		return NICRTL8139
+	}
+	return ""
 }
 
 func ovfBytes(quantity, units string) (uint64, error) {

@@ -72,6 +72,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends binutils bubblewrap busybox-static cpio dosfstools e2fsprogs grub-pc-bin mtools ovmf python3-pil qemu-system-x86 qemu-utils squashfs-tools tesseract-ocr tesseract-ocr-eng xorriso zstd
           sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'
           sudo env BBHYPER_TEST_RESTORE_MAPPED_ADAPTERS=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeBackupRestoreMappedAdapters$'
+          sudo env BBHYPER_TEST_VM_EXPORT=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMExport$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
       - name: Byg det samlede offline-image

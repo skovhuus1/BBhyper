@@ -4,6 +4,7 @@
 
 - Tilføj, redigér, frakobl og fjern ekstra netkort under **VM → Netværk** på en stoppet VM. Hvert netkort viser sin portgruppe, MAC, IP og forbindelsesstatus.
 - Vælg destinationsnetværk pr. ekstra netkort, når en VM gendannes fra backup. Frakoblede netkort bevarer deres model og placering. Ved gendannelse fra et lokalt snapshot starter de ekstra netkort frakoblet.
+- OVA-eksport bevarer ekstra netkorts placering, model og kildenetværk. Ved import kan du vælge en portgruppe pr. netkort eller lade det være frakoblet.
 
 ## 0.1.0-dev.135
 

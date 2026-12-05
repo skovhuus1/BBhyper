@@ -92,7 +92,7 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 	if err := checkDiskCapacity("/proc/self/fd/"+strconv.FormatUint(uint64(directory.Fd()), 10), uint64(size.Size())+(64<<10)); err != nil {
 		return VMExport{}, err
 	}
-	descriptor, err := encodeExportOVF(vm, size.Size(), capacity, exportNetworkName(vm, groups))
+	descriptor, err := encodeExportOVF(vm, size.Size(), capacity, exportOVFAdapters(vm, groups))
 	if err != nil {
 		return VMExport{}, err
 	}
@@ -198,15 +198,25 @@ func exportSystemDisk(ctx context.Context, vm Definition, source, destination *o
 	return output.VirtualSize, nil
 }
 
-func exportNetworkName(vm Definition, groups string) string {
-	if vm.NetworkVLAN == 0 {
-		return ""
+func exportOVFAdapters(vm Definition, groups string) []OVFNetworkAdapter {
+	adapters := vm.NetworkAdapters()
+	result := make([]OVFNetworkAdapter, 0, len(adapters))
+	for _, adapter := range adapters {
+		var name string
+		if adapter.Connected() {
+			name = fmt.Sprintf("VLAN %d", adapter.VLAN)
+			group, err := network.Group(groups, adapter.VLAN)
+			if err == nil && (adapter.Generation == "" || group.Generation == adapter.Generation) {
+				if len(adapters) == 1 {
+					name = group.Name
+				} else {
+					name = group.Name + " · " + name
+				}
+			}
+		}
+		result = append(result, OVFNetworkAdapter{Slot: adapter.Slot, SourceNetwork: name, Model: adapter.Model})
 	}
-	group, err := network.Group(groups, vm.NetworkVLAN)
-	if err == nil && (vm.NetworkGeneration == "" || group.Generation == vm.NetworkGeneration) {
-		return group.Name
-	}
-	return fmt.Sprintf("VLAN %d", vm.NetworkVLAN)
+	return result
 }
 
 func writeOVA(ctx context.Context, output io.Writer, descriptor []byte, disk *os.File, size int64) error {

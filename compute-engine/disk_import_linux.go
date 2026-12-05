@@ -34,7 +34,9 @@ func ConvertDisk(ctx context.Context, sourcePath, sourceFormat, targetPath strin
 type diskImportOrigin struct {
 	Path, Format, Revision string
 	VirtualBytes           uint64
-	Export                 VMImportExport `json:",omitzero"`
+	Export                 VMImportExport     `json:",omitzero"`
+	OVFModel               VMNICModel         `json:",omitempty"`
+	OVFAdapters            OVFNetworkAdapters `json:",omitempty"`
 }
 
 type openDiskImport struct {

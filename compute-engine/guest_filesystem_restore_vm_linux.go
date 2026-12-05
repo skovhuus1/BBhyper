@@ -87,7 +87,7 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 			NestedVirtualization: original.NestedVirtualization,
 			Protection:           original.Protection, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
 		vm.SetGuestPolicy(original.GuestPolicy)
-		adapters, err := restoreAdditionalNetworkAdapters(original.AdditionalNetworkAdapters, "")
+		adapters, err := restoreAdapterNetworks(original.AdditionalNetworkAdapters, "")
 		if err != nil {
 			return err
 		}

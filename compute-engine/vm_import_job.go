@@ -5,6 +5,8 @@ import (
 	"math"
 	"path"
 	"strings"
+
+	"virtualization-platform/network-engine"
 )
 
 const (
@@ -54,17 +56,20 @@ func (source VMImportExport) MatchesName(name string) bool {
 }
 
 type DiskImportSuggestion struct {
-	Name          string        `json:"name,omitempty"`
-	VCPUs         uint          `json:"vcpus,omitempty"`
-	MemoryMiB     uint64        `json:"memoryMiB,omitempty"`
-	GuestFirmware GuestFirmware `json:"guestFirmware,omitzero"`
-	SourceNetwork string        `json:"sourceNetwork,omitempty"`
-	DiskBus       string        `json:"diskBus,omitempty"`
-	Manifest      bool          `json:"manifest,omitempty"`
+	Name                      string             `json:"name,omitempty"`
+	VCPUs                     uint               `json:"vcpus,omitempty"`
+	MemoryMiB                 uint64             `json:"memoryMiB,omitempty"`
+	GuestFirmware             GuestFirmware      `json:"guestFirmware,omitzero"`
+	SourceNetwork             string             `json:"sourceNetwork,omitempty"`
+	PrimaryNICModel           VMNICModel         `json:"primaryNicModel,omitempty"`
+	AdditionalNetworkAdapters OVFNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
+	DiskBus                   string             `json:"diskBus,omitempty"`
+	Manifest                  bool               `json:"manifest,omitempty"`
 }
 
 func (input DiskImportSuggestion) valid() bool {
 	return isoText(input.Name, 160) && isoText(input.SourceNetwork, 255) &&
+		input.PrimaryNICModel.Valid() && input.AdditionalNetworkAdapters.Valid() &&
 		input.MemoryMiB <= math.MaxInt64>>20 && input.GuestFirmware.Valid() &&
 		(input.DiskBus == "" || input.DiskBus == DiskBusSATA || input.DiskBus == DiskBusVirtIO)
 }
@@ -93,6 +98,7 @@ func (disk DiskImportSource) Valid() bool {
 	format := DiskImportSourceFormat(disk.Name)
 	image := ImportedDisk{VirtualBytes: disk.VirtualBytes}
 	return disk.Export.MatchesName(disk.Name) && ValidMediaDigest(disk.Revision) && image.validBytes() && disk.Suggested.valid() &&
+		((format == "ova" || format == "ovf") || (disk.Suggested.PrimaryNICModel == "" && disk.Suggested.AdditionalNetworkAdapters == "")) &&
 		(packagedImport(format) || disk.Suggested == (DiskImportSuggestion{}))
 }
 
@@ -101,23 +107,30 @@ func (disk DiskImportSource) Packaged() bool {
 }
 
 type VMImportSpec struct {
-	Name              string           `json:"name"`
-	VCPUs             uint             `json:"vcpus"`
-	MemoryMiB         uint64           `json:"memoryMiB"`
-	DiskBus           string           `json:"diskBus"`
-	GuestFirmware     GuestFirmware    `json:"guestFirmware,omitzero"`
-	NetworkVLAN       uint16           `json:"networkVlan,omitempty"`
-	NetworkGeneration string           `json:"networkGeneration,omitempty"`
-	Source            DiskImportSource `json:"source"`
+	Name               string                    `json:"name"`
+	VCPUs              uint                      `json:"vcpus"`
+	MemoryMiB          uint64                    `json:"memoryMiB"`
+	DiskBus            string                    `json:"diskBus"`
+	GuestFirmware      GuestFirmware             `json:"guestFirmware,omitzero"`
+	NetworkVLAN        uint16                    `json:"networkVlan,omitempty"`
+	NetworkGeneration  string                    `json:"networkGeneration,omitempty"`
+	AdditionalNetworks network.VMNetworkMappings `json:"additionalNetworks,omitempty"`
+	Source             DiskImportSource          `json:"source"`
 }
 
 func (spec VMImportSpec) Definition(id string) Definition {
-	return Definition{Version: Version, ID: id, Name: spec.Name, VCPUs: spec.VCPUs, MemoryMiB: spec.MemoryMiB,
+	vm := Definition{Version: Version, ID: id, Name: spec.Name, VCPUs: spec.VCPUs, MemoryMiB: spec.MemoryMiB,
 		DiskGiB: 1, DiskBus: spec.DiskBus, GuestFirmware: spec.GuestFirmware,
-		NetworkVLAN: spec.NetworkVLAN, NetworkGeneration: spec.NetworkGeneration}
+		NetworkVLAN: spec.NetworkVLAN, NetworkGeneration: spec.NetworkGeneration, NICModel: spec.Source.Suggested.PrimaryNICModel}
+	adapters, _ := spec.Source.Suggested.AdditionalNetworkAdapters.configuration(spec.AdditionalNetworks)
+	vm.SetAdditionalNetworkAdapters(adapters)
+	return vm
 }
 
 func (spec VMImportSpec) Valid(id string) bool {
+	if _, err := spec.Source.Suggested.AdditionalNetworkAdapters.configuration(spec.AdditionalNetworks); err != nil {
+		return false
+	}
 	return spec.Source.Valid() && (spec.DiskBus == DiskBusSATA || spec.DiskBus == DiskBusVirtIO) &&
 		spec.Definition(id).Validate() == nil
 }
@@ -148,7 +161,7 @@ func ValidVMImportError(code string) bool {
 	switch code {
 	case "invalid_vm_import", "vm_import_unavailable", "vm_import_source", "vm_import_changed", "vm_import_format",
 		"vm_import_conflict", "vm_import_failed", "vm_import_package", "vm_import_checksum",
-		"vm_firmware_unavailable", "vm_capacity", "vm_disk_capacity", "port_group_plan_changed":
+		"vm_firmware_unavailable", "vm_capacity", "vm_disk_capacity", "port_group_plan_changed", "vm_nic_model_unavailable":
 		return true
 	default:
 		return false

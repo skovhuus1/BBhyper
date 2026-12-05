@@ -31,10 +31,10 @@ var ovaDescriptor = template.Must(template.New("ovf").Funcs(template.FuncMap{
     <Info>System disk</Info>
     <Disk ovf:diskId="system" ovf:fileRef="system-file" ovf:capacity="{{.Capacity}}"
       ovf:format="http://www.vmware.com/interfaces/specifications/vmdk.html#streamOptimized"/>
-  </DiskSection>{{if .Network}}
+  </DiskSection>{{if .Networks}}
   <NetworkSection>
-    <Info>Source network</Info>
-    <Network ovf:name="{{xml .Network}}"><Description>Choose a destination network during import.</Description></Network>
+    <Info>Source networks</Info>{{range .Networks}}
+    <Network ovf:name="{{xml .}}"><Description>Choose a destination network during import.</Description></Network>{{end}}
   </NetworkSection>{{end}}
   <VirtualSystem ovf:id="{{.ID}}">
     <Info>BBHyper virtual machine</Info>
@@ -75,13 +75,13 @@ var ovaDescriptor = template.Must(template.New("ovf").Funcs(template.FuncMap{
         <rasd:InstanceID>4</rasd:InstanceID>
         <rasd:Parent>3</rasd:Parent>
         <rasd:ResourceType>17</rasd:ResourceType>
-      </Item>{{if .Network}}
-      <Item>
+      </Item>{{range .Adapters}}
+      <Item bbh:slot="{{.Slot}}" bbh:model="{{.Model}}">
         <rasd:AutomaticAllocation>false</rasd:AutomaticAllocation>
-        <rasd:Connection>{{xml .Network}}</rasd:Connection>
-        <rasd:ElementName>Network adapter</rasd:ElementName>
-        <rasd:InstanceID>5</rasd:InstanceID>
-        <rasd:ResourceSubType>E1000</rasd:ResourceSubType>
+        {{if .SourceNetwork}}<rasd:Connection>{{xml .SourceNetwork}}</rasd:Connection>{{end}}
+        <rasd:ElementName>Network adapter {{.Slot}}</rasd:ElementName>
+        <rasd:InstanceID>{{.InstanceID}}</rasd:InstanceID>
+        <rasd:ResourceSubType>{{.ResourceSubType}}</rasd:ResourceSubType>
         <rasd:ResourceType>10</rasd:ResourceType>
       </Item>{{end}}
       <vmw:Config ovf:required="false" vmw:key="firmware" vmw:value="{{.Firmware}}"/>
@@ -92,7 +92,7 @@ var ovaDescriptor = template.Must(template.New("ovf").Funcs(template.FuncMap{
 </Envelope>
 `))
 
-func encodeExportOVF(vm Definition, size int64, capacity uint64, network string) ([]byte, error) {
+func encodeExportOVF(vm Definition, size int64, capacity uint64, adapters []OVFNetworkAdapter) ([]byte, error) {
 	firmware := FirmwareBIOS
 	if vm.GuestFirmware.Mode == FirmwareUEFI {
 		firmware = "efi"
@@ -101,12 +101,36 @@ func encodeExportOVF(vm Definition, size int64, capacity uint64, network string)
 	if controller == "" {
 		controller = DiskBusVirtIO
 	}
+	type descriptorAdapter struct {
+		OVFNetworkAdapter
+		InstanceID      uint8
+		ResourceSubType string
+	}
+	var networks []string
+	seen := make(map[string]bool)
+	items := make([]descriptorAdapter, 0, len(adapters))
+	for _, adapter := range adapters {
+		if name := adapter.SourceNetwork; name != "" && !seen[name] {
+			seen[name] = true
+			networks = append(networks, name)
+		}
+		subtype := "E1000"
+		switch adapter.Model {
+		case NICE1000E:
+			subtype = "E1000E"
+		case NICRTL8139:
+			subtype = "RTL8139"
+		}
+		items = append(items, descriptorAdapter{adapter, 5 + adapter.Slot, subtype})
+	}
 	var result bytes.Buffer
 	err := ovaDescriptor.Execute(&result, struct {
 		Definition
-		DiskSize                      int64
-		Capacity                      uint64
-		Network, Firmware, Controller string
-	}{vm, size, capacity, network, firmware, controller})
+		DiskSize             int64
+		Capacity             uint64
+		Networks             []string
+		Adapters             []descriptorAdapter
+		Firmware, Controller string
+	}{vm, size, capacity, networks, items, firmware, controller})
 	return result.Bytes(), err
 }

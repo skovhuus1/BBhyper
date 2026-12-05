@@ -101,6 +101,75 @@ func TestNativeVMExport(t *testing.T) {
 		raw, filepath.Join(destination, "disk.qcow2")).CombinedOutput(); err != nil {
 		t.Fatalf("the restored disk differs from the original: %v: %s", err, output)
 	}
+	t.Run("preserve and map additional adapters", func(t *testing.T) {
+		originalGroup, err := network.Group(groups, port.VLAN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		targetGroup := network.PortGroup{VLAN: 52, Name: "Import lab", Generation: network.GroupRevision("ova-adapter-target")}
+		if err := network.PublishGroupRecord(groups, network.GroupRecord{PortGroup: targetGroup, Revision: targetGroup.Generation}, false); err != nil {
+			t.Fatal(err)
+		}
+		extra, err := NewVMAdditionalNetworkAdapters([]VMNetworkAdapter{
+			{VMPort: network.VMPort{Slot: 2, VLAN: originalGroup.VLAN, Generation: originalGroup.Generation}, Model: NICE1000},
+			{VMPort: network.VMPort{Slot: 7}, Model: NICRTL8139},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceVM := vm
+		sourceVM.NICModel = NICE1000E
+		sourceVM.SetAdditionalNetworkAdapters(extra)
+		if err := CommitEdit(definitions, sourceVM); err != nil {
+			t.Fatal(err)
+		}
+		archive := filepath.Join(media, "multi.ova")
+		if _, err := exportLocalVM(t.Context(), sourceVM.ID, archive, definitions, storage, groups); err != nil {
+			t.Fatal(err)
+		}
+		origin := diskImportOrigin{Path: archive, Format: "ova"}
+		preview, err := previewOVFExport(t.Context(), origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hardware := preview.Suggested.AdditionalNetworkAdapters.Items()
+		if preview.Suggested.PrimaryNICModel != NICE1000E || len(hardware) != 2 ||
+			hardware[0] != (OVFNetworkAdapter{Slot: 2, SourceNetwork: port.Name + " · VLAN 38", Model: NICE1000}) ||
+			hardware[1] != (OVFNetworkAdapter{Slot: 7, Model: NICRTL8139}) {
+			t.Fatalf("the preview did not preserve the exported network hardware: %+v", preview.Suggested)
+		}
+		mappings, err := network.NewVMNetworkMappings([]network.VMNetworkMapping{
+			{Slot: 2, VLAN: targetGroup.VLAN, Generation: targetGroup.Generation}, {Slot: 7},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pick := VMImportSpec{Name: "Mapped OVA", VCPUs: 2, MemoryMiB: 384, DiskBus: DiskBusVirtIO,
+			Source: preview, AdditionalNetworks: mappings}
+		id := NewID()
+		if !pick.Valid(id) {
+			t.Fatalf("the preview could not form an import request: %+v", pick)
+		}
+		origin.Revision, origin.VirtualBytes = preview.Revision, preview.VirtualBytes
+		origin.OVFModel = preview.Suggested.PrimaryNICModel
+		if _, err := importVMFromDisk(t.Context(), pick.Definition(id), origin, definitions, storage, groups); !errors.Is(err, ErrImportChanged) {
+			t.Fatalf("an import without the verified adapter metadata was accepted: %v", err)
+		}
+		origin.OVFAdapters = preview.Suggested.AdditionalNetworkAdapters
+		newVM, err := importVMFromDisk(t.Context(), pick.Definition(id), origin, definitions, storage, groups)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mapped := newVM.NetworkAdapters()
+		if len(mapped) != 2 || mapped[0].VLAN != targetGroup.VLAN || mapped[1].Connected() || mapped[1].Slot != 7 {
+			t.Fatalf("the imported VM did not use the selected port groups: %+v", mapped)
+		}
+		disk := filepath.Join(storage, "private", "bbhyper-guest-"+newVM.ID, "disk.qcow2")
+		if output, err := exec.CommandContext(t.Context(), imageTool, "compare", "-f", "raw", "-F", "qcow2", raw, disk).CombinedOutput(); err != nil {
+			t.Fatalf("the mapped VM disk differs from its export: %v: %s", err, output)
+		}
+		t.Log("BBHYPER_OVA_NETWORK_ADAPTERS_OK")
+	})
 
 	ctx, stop := context.WithTimeout(t.Context(), 45*time.Second)
 	socket := SocketPath(restored.ID)

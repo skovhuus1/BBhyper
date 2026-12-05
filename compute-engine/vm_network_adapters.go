@@ -32,6 +32,8 @@ func (adapter VMNetworkAdapter) ValidAdditional() bool {
 // adapters in slot order so revisions do not depend on map iteration.
 type VMAdditionalNetworkAdapters string
 
+var errRestoreNetworkMapping = errors.New("the selected network mappings do not match the saved VM adapters")
+
 func NewVMAdditionalNetworkAdapters(adapters []VMNetworkAdapter) (VMAdditionalNetworkAdapters, error) {
 	adapters = slices.Clone(adapters)
 	slices.SortFunc(adapters, func(left, right VMNetworkAdapter) int { return int(left.Slot) - int(right.Slot) })
@@ -78,6 +80,27 @@ func (adapters *VMAdditionalNetworkAdapters) UnmarshalJSON(data []byte) error {
 		*adapters = normalized
 	}
 	return err
+}
+
+func restoreAdapterNetworks(configuration VMAdditionalNetworkAdapters, selected network.VMNetworkMappings) (VMAdditionalNetworkAdapters, error) {
+	adapters := configuration.Items()
+	if selected == "" {
+		for index := range adapters {
+			adapters[index].VLAN, adapters[index].Generation = 0, ""
+		}
+		return NewVMAdditionalNetworkAdapters(adapters)
+	}
+	mappings := selected.Items()
+	if !selected.Valid() || len(mappings) != len(adapters) {
+		return "", errRestoreNetworkMapping
+	}
+	for index, mapping := range mappings {
+		if mapping.Slot != adapters[index].Slot {
+			return "", errRestoreNetworkMapping
+		}
+		adapters[index].VLAN, adapters[index].Generation = mapping.VLAN, mapping.Generation
+	}
+	return NewVMAdditionalNetworkAdapters(adapters)
 }
 
 func (d Definition) CheckNetworkGroups(directory string) error {

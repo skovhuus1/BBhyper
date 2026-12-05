@@ -81,6 +81,12 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 			return err
 		}
 		spec.NetworkGeneration = network.NetworkGeneration
+		for _, adapter := range spec.AdditionalNetworks.Items() {
+			selection := agent.VMRequest{NetworkVLAN: adapter.VLAN, NetworkGeneration: adapter.Generation}
+			if err := bindVMPortGroup(ctx, tx, host, id, ImportVM, &selection); err != nil {
+				return err
+			}
+		}
 		var created bool
 		var err error
 		job, created, err = enqueue(ctx, tx, actor, host, id, ImportVM, spec)
@@ -91,8 +97,10 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 		if err := tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmDiskImport":true}'
 			AND (NOT $3::boolean OR capabilities @> '{"vmPackageImport":true}')
 			AND (NOT $4::boolean OR capabilities @> '{"vmXvaImport":true}')
+			AND (NOT $5::boolean OR capabilities @> '{"vmMultipleNetworkAdapters":true}')
 			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID,
-			spec.Source.Packaged(), compute.DiskImportSourceFormat(spec.Source.Name) == "xva").Scan(&available); err != nil {
+			spec.Source.Packaged(), compute.DiskImportSourceFormat(spec.Source.Name) == "xva",
+			spec.Source.Suggested.AdditionalNetworkAdapters != "" || spec.Source.Suggested.PrimaryNICModel != "").Scan(&available); err != nil {
 			return err
 		}
 		if !available {

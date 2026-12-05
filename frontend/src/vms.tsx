@@ -52,6 +52,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [storagePolicyRefresh, setStoragePolicyRefresh] = useState(0);
   const [diskName, setDiskName] = useState("");
   const [diskSource, setDiskSource] = useState<DiskImportSource>();
+  const [importNetworkSelections, setImportNetworkSelections] = useState<Record<number, string>>({});
   const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
   const [checkingDisk, setCheckingDisk] = useState(false);
   const [resources, setResources] = useState({vcpus: "2", memoryMiB: "2048", diskGiB: "20"});
@@ -79,6 +80,15 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...uploaded]));
   const portGroups = host?.capabilities.portGroups ?? [];
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
+  const importAdapters = diskSource?.suggested?.additionalNetworkAdapters ?? [];
+  const importAdaptersUnsupported = importing && Boolean(importAdapters.length || diskSource?.suggested?.primaryNicModel) &&
+    !host?.capabilities.vmMultipleNetworkAdapters;
+  const networkValue = (group: NonNullable<Host["capabilities"]["portGroups"]>[number]) => group.vlan + "/" + group.generation;
+  const groupForImport = (value: string | undefined) => portGroups.find(group => group.generation && networkValue(group) === value);
+  const staleImportNetwork = importing && importAdapters.some(({ slot }) => {
+    const value = importNetworkSelections[slot];
+    return value && !groupForImport(value);
+  });
   const catalogAvailable = Boolean(host?.capabilities.catalogVM);
   const urlAvailable = Boolean(host?.capabilities.isoUrl && canImport);
   const useURL = iso === "url:";
@@ -189,6 +199,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         }));
         if (suggested.guestFirmware && !firmwareEdited.current) setGuestFirmware(suggested.guestFirmware);
       }
+      if (diskSource?.revision !== source.revision) setImportNetworkSelections({});
       setDiskSource(source);
     } catch (failure) {
       setError(failure);
@@ -201,8 +212,8 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if ((!host && !pending.current) || browse || upload || busy.current) return;
-    if (!pending.current && importing && (!diskImportAvailable || !diskSource)) {
-      setError(new RequestError(409, diskImportAvailable ? "vm_import_changed" : "vm_import_unavailable"));
+    if (!pending.current && importing && (!diskImportAvailable || !diskSource || importAdaptersUnsupported)) {
+      setError(new RequestError(409, diskImportAvailable && !importAdaptersUnsupported ? "vm_import_changed" : "vm_import_unavailable"));
       return;
     }
     if (!pending.current && !importing && storagePolicyId) {
@@ -243,7 +254,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       setError(new RequestError(409, verificationError));
       return;
     }
-    if (!pending.current && networkVlan !== 0 && !networkChoice) {
+    if (!pending.current && ((networkVlan !== 0 && !networkChoice) || staleImportNetwork)) {
       setError(new RequestError(409, "port_group_plan_changed"));
       return;
     }
@@ -284,7 +295,13 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
     const request = pending.current ?? {
       id: crypto.randomUUID(),
       path: "/hosts/" + hostID + (importing ? "/disk-imports" : "/vms"),
-      request: importing && diskSource ? { ...hardware, source: diskSource, diskBus } : {
+      request: importing && diskSource ? {
+        ...hardware, source: diskSource, diskBus,
+        additionalNetworks: importAdapters.length ? importAdapters.map(({ slot }) => {
+          const group = groupForImport(importNetworkSelections[slot]);
+          return { slot, vlan: group?.vlan ?? 0, generation: group?.generation };
+        }) : undefined,
+      } : {
         ...hardware,
         guestAgentEnabled: host?.capabilities.vmGuestAgent && form.has("guestAgentEnabled") ? true : undefined,
         nestedVirtualization: form.has("nestedVirtualization") || undefined,
@@ -497,6 +514,26 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
               <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
           </select>
         </label>}
+        {importAdapters.length > 0 && <fieldset className="full restore-network-fields" disabled={importAdaptersUnsupported}>
+          <legend>{t("Ekstra netkort fra eksporten", "Additional adapters from the export")}</legend>
+          {importAdapters.map(adapter => {
+            const value = importNetworkSelections[adapter.slot] ?? "";
+            return <label key={adapter.slot}>VIF #{adapter.slot} · {adapter.sourceNetwork || t("Frakoblet i eksporten", "Disconnected in the export")}
+              <select value={value} onChange={event => {
+                const next = event.target.value;
+                setImportNetworkSelections(previous => ({ ...previous, [adapter.slot]: next }));
+              }}>
+                <option value="">{t("Frakoblet", "Disconnected")}</option>
+                {value && !groupForImport(value) && <option value={value} disabled>{t("Ændret portgruppe", "Changed port group")}</option>}
+                {portGroups.filter(group => group.generation).map(group =>
+                  <option key={group.vlan} value={networkValue(group)}>{portGroupLabel(group, t)}</option>)}
+              </select>
+            </label>;
+          })}
+        </fieldset>}
+        {importAdaptersUnsupported && <p className="field-note full">{t(
+          "Opdatér destinationsværten for at importere eksportens netkort.", "Update the destination host to import the adapters from this export.")}</p>}
+        {staleImportNetwork && <p className="error full" role="alert">{t("Vælg destinationsnetværket igen.", "Select the destination network again.")}</p>}
         {!importing && <>
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
@@ -593,7 +630,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       <div className="vm-form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>{t("Luk", "Close")}</button>
         <button type="submit" className="primary" disabled={saving || checkingDisk || browse || upload ||
-          (!pending.current && (!host || (importing && (!diskSource || !diskImportAvailable))))}>
+          (!pending.current && (!host || (importing && (!diskSource || !diskImportAvailable || importAdaptersUnsupported || staleImportNetwork))))}>
           {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") :
             importing ? t("Importér VM", "Import VM") : t("Opret VM", "Create VM")}
         </button>

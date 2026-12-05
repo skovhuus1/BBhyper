@@ -429,6 +429,8 @@ export interface DiskImportSource {
     memoryMiB?: number;
     guestFirmware?: GuestFirmware;
     sourceNetwork?: string;
+    primaryNicModel?: VMNICModel;
+    additionalNetworkAdapters?: { slot: number; sourceNetwork?: string; model?: VMNICModel }[];
     diskBus?: "sata" | "virtio";
     manifest?: boolean;
   };
@@ -442,6 +444,7 @@ export interface VMImportRequest {
   guestFirmware?: GuestFirmware;
   networkVlan?: number;
   networkGeneration?: string;
+  additionalNetworks?: { slot: number; vlan: number; generation?: string }[];
   source: DiskImportSource;
 }
 

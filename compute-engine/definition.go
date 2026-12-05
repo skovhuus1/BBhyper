@@ -37,6 +37,7 @@ type Definition struct {
 	VCPUs                uint                    `json:"vcpus"`
 	CPUTopology          CPUTopology             `json:"cpuTopology,omitzero"`
 	CPUPolicy            CPUPolicy               `json:"cpuPolicy,omitzero"`
+	StartPolicy          VMStartPolicy           `json:"startPolicy,omitzero"`
 	MemoryMiB            uint64                  `json:"memoryMiB"`
 	DiskGiB              uint64                  `json:"diskGiB"`
 	ISO                  string                  `json:"iso,omitempty"`
@@ -49,6 +50,7 @@ type Definition struct {
 	UbuntuAutoinstall    bool                    `json:"ubuntuAutoinstall,omitempty"`
 	NetworkVLAN          uint16                  `json:"networkVlan,omitempty"`
 	NetworkGeneration    string                  `json:"networkGeneration,omitempty"`
+	NICModel             VMNICModel              `json:"nicModel,omitempty"`
 	GuestPolicy          network.GuestPolicy     `json:"guestPolicy,omitzero"`
 	NetworkEgressKBps    uint32                  `json:"networkEgressKBps,omitempty"`
 	LastEditID           string                  `json:"lastEditId,omitempty"`
@@ -164,6 +166,9 @@ func (d Definition) Validate() error {
 	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
 		return errors.New("invalid VM firmware configuration")
 	}
+	if !d.StartPolicy.Valid() {
+		return errors.New("invalid VM host-start policy")
+	}
 	if !d.BootOrder.Valid() {
 		return errors.New("invalid VM boot order")
 	}
@@ -194,6 +199,9 @@ func (d Definition) Validate() error {
 	}
 	if d.NetworkEgressKBps > network.MaxGuestEgressKBps {
 		return errors.New("invalid VM network rate")
+	}
+	if !d.NICModel.Valid() {
+		return errors.New("invalid VM network adapter model")
 	}
 	attachment := d.AttachedISO()
 	if attachment != (ISOAttachment{}) && !attachment.Valid() {

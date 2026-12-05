@@ -216,6 +216,8 @@ func vmStartCapacityCode(err error) string {
 		return "vm_cpu_policy_unavailable"
 	case errors.Is(err, network.ErrGuestPolicyUnavailable):
 		return "vm_guest_policy_unavailable"
+	case errors.Is(err, compute.ErrVMNICModelUnavailable):
+		return "vm_nic_model_unavailable"
 	default:
 		return ""
 	}

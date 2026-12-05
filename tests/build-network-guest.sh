@@ -19,6 +19,11 @@ done
 {
     modprobe --show-depends virtio_pci
     modprobe --show-depends virtio_net
+    if [[ ${BBHYPER_TEST_NIC_MODELS:-0} == 1 ]]; then
+        for driver in e1000 e1000e 8139cp; do
+            modprobe --show-depends "$driver"
+        done
+    fi
 } | awk '$1 == "insmod" && !seen[$2]++ {print $2}' > "$scratch/guest-modules"
 while IFS= read -r source; do
     module=$(basename "$source")

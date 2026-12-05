@@ -117,6 +117,8 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMProtection = true
 		result.Capabilities.VMCPUTopology = true
 		result.Capabilities.VMCPUPolicy = compute.CPUControllerAvailable()
+		result.Capabilities.VMStartPolicy = compute.VMAutostartEnabled(ctx)
+		result.Capabilities.VMNICModels = compute.AvailableVMNICModels(ctx)
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport
@@ -296,6 +298,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			ISOCanPin:             machine.ISOCacheID != "",
 			UbuntuInstallPhase:    ubuntuPhase,
 			NetworkVLAN:           machine.NetworkVLAN,
+			NICModel:              machine.NICModel,
 			NetworkGeneration:     machine.NetworkGeneration,
 			NetworkEgressKBps:     machine.NetworkEgressKBps,
 			GuestPolicy:           machine.GuestPolicy,
@@ -310,6 +313,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			Protection:            machine.Protection,
 			CPUTopology:           machine.CPUTopology,
 			CPUPolicy:             machine.CPUPolicy,
+			StartPolicy:           machine.StartPolicy,
 			DiskLimits:            machine.DiskLimits,
 			Metrics:               metrics,
 		})

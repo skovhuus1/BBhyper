@@ -32,7 +32,8 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
 	}
-	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil || input.GuestPolicy != nil || input.CPUTopology != nil || input.CPUPolicy != nil
+	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil ||
+		input.GuestPolicy != nil || input.CPUTopology != nil || input.CPUPolicy != nil || input.NICModel != nil || input.StartPolicy != nil
 	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && !vmSettings {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
@@ -43,17 +44,23 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
 			if prior == nil && vmSettings {
-				var bootOrder, protection, networkRate, guestPolicy, topology, cpuPolicy bool
+				var bootOrder, protection, networkRate, guestPolicy, topology, cpuPolicy, nicModel, startPolicy bool
+				var requestedModel string
+				if input.NICModel != nil {
+					requestedModel = string(input.NICModel.Effective())
+				}
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmBootOrder":true}'::jsonb,
 					capabilities @> '{"vmProtection":true}'::jsonb, capabilities @> '{"vmNetworkRate":true}'::jsonb,
 					capabilities @> '{"vmGuestPolicy":true}'::jsonb, capabilities @> '{"vmCpuTopology":true}'::jsonb,
-					capabilities @> '{"vmCpuPolicy":true}'::jsonb
-					FROM host_connections WHERE id=$1`, host).Scan(&bootOrder, &protection, &networkRate, &guestPolicy, &topology, &cpuPolicy); err != nil {
+					capabilities @> '{"vmCpuPolicy":true}'::jsonb, COALESCE((capabilities->'vmNicModels') ? $2, false),
+					capabilities @> '{"vmStartPolicy":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host, requestedModel).Scan(&bootOrder, &protection, &networkRate, &guestPolicy, &topology, &cpuPolicy, &nicModel, &startPolicy); err != nil {
 					return err
 				}
 				if (input.BootOrder != nil && !bootOrder) || (input.Protection != nil && !protection) ||
 					(input.NetworkEgressKBps != nil && !networkRate) || (input.GuestPolicy != nil && !guestPolicy) ||
-					(input.CPUTopology != nil && !topology) || (input.CPUPolicy != nil && !cpuPolicy) {
+					(input.CPUTopology != nil && !topology) || (input.CPUPolicy != nil && !cpuPolicy) ||
+					(input.NICModel != nil && !nicModel) || (input.StartPolicy != nil && !startPolicy) {
 					return ErrPowerUnavailable
 				}
 			}

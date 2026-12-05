@@ -121,6 +121,49 @@ PY
     grep -Fq '"status":"completed"' "$temp/restarted-replay"
     grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-replay"
     test ! -e /run/bbh-update-reboot
+    if [[ -f $restart_probe/autostart-vm ]]; then
+        read -r auto_vm < "$restart_probe/autostart-vm"
+        auto_unit="bbhyper-vm@$auto_vm.service"
+        for ((waited=0; waited<50; waited++)); do
+            if systemctl is-active --quiet "$auto_unit" &&
+                /usr/lib/bbhyper/bbhyper-compute status "$auto_vm" > "$temp/auto-status" &&
+                grep -Fq '"running":true' "$temp/auto-status"; then
+                break
+            fi
+            sleep 1
+        done
+        if ! grep -Fq '"running":true' "$temp/auto-status"; then
+            cat "$temp/auto-status" >&2 || true
+            journalctl --boot --no-pager -n 40 -u bbh-agent.service -u bbhhyper-boot-vm-plan.service \
+                -u "bbhyper-vm-autostart-$auto_vm.service" -u "$auto_unit" >&2 || true
+            exit 1
+        fi
+        started=$(systemctl show --property=ActiveEnterTimestampMonotonic --value "$auto_unit")
+        python3 - "$auto_vm" "$started" <<'PY'
+import json
+import sys
+
+with open("/run/bbhyper-vm-autostart/plan.json") as source:
+    plan = json.load(source)
+item = next(vm for vm in plan["vms"] if vm["id"] == sys.argv[1])
+assert item["delaySeconds"] == 8
+assert int(sys.argv[2]) * 1000 - plan["readyNano"] >= 7_750_000_000
+PY
+        systemctl stop "$auto_unit"
+        revision=$(/usr/lib/bbhyper/bbhyper-compute definition-revision "$auto_vm")
+        operation=$(< /proc/sys/kernel/random/uuid)
+        request -X PATCH -b "$restart_probe/session" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            --data-binary "$(printf '{"id":"%s","revision":"%s","name":"CI VM autostart","vcpus":1,"memoryMiB":128,"networkVlan":0,"startPolicy":{"autostart":false,"delaySeconds":8}}' "$operation" "$revision")" \
+            "$origin/api/v1/hosts/$host/vms/$auto_vm/configuration" > "$temp/reset-autostart"
+        for ((waited=0; waited<40; waited++)); do
+            request -b "$restart_probe/session" "$origin/api/v1/jobs/$operation" > "$temp/reset-autostart-job"
+            if grep -Fq '"status":"completed"' "$temp/reset-autostart-job"; then break; fi
+            sleep 1
+        done
+        grep -Fq '"status":"completed"' "$temp/reset-autostart-job"
+        rm -f -- "$restart_probe/autostart-vm"
+        echo BBHYPER_VM_AUTOSTART_REBOOT_OK
+    fi
     /usr/lib/bbhyper/bbh-ci-boot-update "$origin" "$restart_probe/session" "$csrf" "$host" apply
     rm -f -- "$restart_probe/session" "$restart_probe/request" "$restart_probe/operation" "$restart_probe/previous-boot" "$restart_probe/host"
     rmdir -- "$restart_probe"
@@ -1495,6 +1538,20 @@ echo BBHYPER_HOST_RESTART_GUEST_GUARD_OK
 
 install -d -m 0700 "$restart_probe"
 install -m 0600 "$cookiejar" "$restart_probe/session"
+if [[ -c /dev/kvm ]]; then
+    auto_vm=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","name":"CI VM autostart","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":false}' "$auto_vm" > "$temp/auto-vm"
+    create "$temp/auto-vm" > "$temp/auto-created"
+    wait_job "$auto_vm" "$temp/auto-create-job"
+    revision=$(/usr/lib/bbhyper/bbhyper-compute definition-revision "$auto_vm")
+    operation=$(< /proc/sys/kernel/random/uuid)
+    request -X PATCH -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "$(printf '{"id":"%s","revision":"%s","name":"CI VM autostart","vcpus":1,"memoryMiB":128,"networkVlan":0,"startPolicy":{"autostart":true,"delaySeconds":8}}' "$operation" "$revision")" \
+        "$origin/api/v1/hosts/$host/vms/$auto_vm/configuration" > "$temp/auto-configured"
+    wait_job "$operation" "$temp/auto-configure-job"
+    test "$(systemctl show -p ActiveState --value "bbhyper-vm@$auto_vm.service")" = inactive
+    printf '%s\n' "$auto_vm" > "$restart_probe/autostart-vm"
+fi
 operation=$(< /proc/sys/kernel/random/uuid)
 printf '%s\n' "$boot" > "$restart_probe/previous-boot"
 printf '%s\n' "$host" > "$restart_probe/host"

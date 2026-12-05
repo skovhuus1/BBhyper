@@ -192,6 +192,8 @@ export interface Host {
     vmGuestPolicy?: boolean;
     vmCpuTopology?: boolean;
     vmCpuPolicy?: boolean;
+    vmStartPolicy?: boolean;
+    vmNicModels?: VMNICModel[];
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -226,6 +228,7 @@ export interface Resource {
   cpuCapacity?: number;
   cpuTopology?: VMCPUTopology;
   cpuPolicy?: VMCPUPolicy;
+  startPolicy?: VMStartPolicy;
   memoryBytes?: number;
   totalMemory?: number;
   memoryPressure?: number;
@@ -247,6 +250,7 @@ export interface Resource {
   networkMtu?: number;
   networkLinkUp?: boolean;
   networkEgressKBps?: number;
+  nicModel?: VMNICModel;
   guestPolicy?: VMGuestPolicy;
   guestPolicyActive?: boolean;
   paused?: boolean;
@@ -287,6 +291,8 @@ export type VMGuestRule = {
 export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[] };
 export type VMCPUTopology = { sockets: number; cores: number; threads: number };
 export type VMCPUPolicy = { weight: number; quotaPercent: number };
+export type VMStartPolicy = { autostart: boolean; delaySeconds: number };
+export type VMNICModel = "virtio-net-pci" | "e1000" | "e1000e" | "rtl8139";
 
 export interface Inventory {
   hosts: Host[];
@@ -469,6 +475,8 @@ export interface VMEditJob extends JobBase {
     bootOrder?: VMBootOrder;
     cpuTopology?: VMCPUTopology;
     cpuPolicy?: VMCPUPolicy;
+    startPolicy?: VMStartPolicy;
+    nicModel?: VMNICModel;
     protection?: VMProtection;
     networkEgressKBps?: number;
     networkRateOnly?: boolean;

@@ -3,6 +3,7 @@ import type { Host, Resource } from "./api";
 import type { Translate } from "./i18n";
 import { bootDeviceName, bootDevices } from "./vm-boot-order";
 import { useVMGuestAgent } from "./vm-guest-agent";
+import { nicModelLabel } from "./vm-nic-model";
 
 function SettingsGroup({ title, facts }: { title: string; facts: [string, ReactNode][] }) {
   return <section className="vm-settings-section">
@@ -34,6 +35,11 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
         {device === "cdrom" && <small>{iso ?? t("Intet medie", "No media")}</small>}
         {device === "network" && <small>{vm.bootOrder ? network : t("Deaktiveret i automatisk rækkefølge", "Disabled in automatic order")}</small>}
       </li>)}</ol>
+      {(host?.capabilities.vmStartPolicy || vm.startPolicy) && <dl>
+        <div><dt>{t("Automatisk værtsopstart", "Automatic start at host boot")}</dt>
+          <dd>{vm.startPolicy?.autostart ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd></div>
+        <div><dt>{t("Startforsinkelse", "Start delay")}</dt><dd>{vm.startPolicy?.delaySeconds ?? 0} s</dd></div>
+      </dl>}
     </section>
     <SettingsGroup title={t("Virtualisering og firmware", "Virtualization and firmware")} facts={[
       [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu.available ? "QEMU" : unknown],
@@ -41,7 +47,7 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
       ["Secure Boot", vm.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
       [t("Virtuel TPM", "Virtual TPM"), vm.guestFirmware?.tpm2 ? "2.0" : t("Ingen", "None")],
       [t("Skærmkort", "Display adapter"), "VGA"],
-      [t("Netkorttype", "NIC type"), vm.networkVlan ? "VirtIO" : t("Ingen", "None")],
+      [t("Netkorttype", "NIC model"), vm.networkVlan ? nicModelLabel(vm.nicModel) : t("Ingen", "None")],
     ]} />
     <SettingsGroup title={t("VM-grænser", "VM limits")} facts={[
       [t("Virtuelle CPU’er", "Virtual CPUs"), vm.cpuCapacity ?? unknown],

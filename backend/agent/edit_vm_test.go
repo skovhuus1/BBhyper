@@ -30,6 +30,16 @@ func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 		if input.Valid(id) {
 			t.Fatalf("accepted a resource policy through network-only permissions: %+v", input)
 		}
+		input.CPUPolicy = nil
+		input.NICModel = new(compute.NICRTL8139)
+		if input.Valid(id) {
+			t.Fatalf("accepted an adapter model through network-only permissions: %+v", input)
+		}
+		input.NICModel = nil
+		input.StartPolicy = &compute.VMStartPolicy{Autostart: true, DelaySeconds: 20}
+		if input.Valid(id) {
+			t.Fatalf("accepted VM autostart through network-only permissions: %+v", input)
+		}
 	}
 }
 

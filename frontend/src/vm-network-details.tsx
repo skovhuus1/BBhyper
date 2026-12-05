@@ -3,6 +3,7 @@ import { api, RequestError, type Host, type Resource, type VMEditJob } from "./a
 import { errorText, type Translate } from "./i18n";
 import { useVMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkPolicy } from "./vm-network-policy";
+import { nicModelLabel } from "./vm-nic-model";
 
 export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, onQueued }: {
   vm: Resource; host?: Host; network: string; networkName?: string; t: Translate; rateCSRF?: string; onQueued?: (id: string) => void;
@@ -39,7 +40,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, 
       <table aria-label={t("Virtuelle netkort", "Virtual network adapters")}>
         <thead><tr>{labels.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody><tr>
-          <th scope="row">VIF 0<small>VirtIO</small></th>
+          <th scope="row">VIF 0<small>{nicModelLabel(vm.nicModel)}</small></th>
           <td className="mono">{vm.networkMac ?? "—"}</td>
           <td>{!vm.stale && vm.networkMtu ? vm.networkMtu : "—"}</td>
           <td><strong>{networkName ?? network}</strong>

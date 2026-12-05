@@ -34,6 +34,8 @@ func main() {
 			os.Exit(compute.CPUPolicyExitCode)
 		case errors.Is(err, network.ErrGuestPolicyUnavailable):
 			os.Exit(compute.GuestPolicyExitCode)
+		case errors.Is(err, compute.ErrVMNICModelUnavailable):
+			os.Exit(compute.NICModelExitCode)
 		}
 		os.Exit(1)
 	}
@@ -47,6 +49,8 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch args[0] {
+	case "vm-autostart":
+		return runVMAutostart(ctx, args[1:])
 	case "check-backup-node":
 		if len(args) != 1 {
 			return errors.New("the backup node check takes no arguments")
@@ -398,11 +402,15 @@ func run(ctx context.Context, args []string) error {
 		}
 		switch args[0] {
 		case "network-up":
+			recordHostVMStart(definition.ID)
 			if err := compute.ApplyVMCPUPolicy(ctx, definition); err != nil {
 				return err
 			}
 			if definition.NetworkVLAN == 0 {
 				return nil
+			}
+			if definition.NICModel.Effective() != compute.NICVirtIO && !definition.NICModel.Supported(ctx) {
+				return compute.ErrVMNICModelUnavailable
 			}
 			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, definition.NetworkGeneration,
 				os.Getenv("RUNTIME_DIRECTORY"), definition.NetworkEgressKBps, definition.GuestPolicy)

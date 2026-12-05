@@ -122,6 +122,9 @@ func TestNativeGuestNetwork(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_GUEST_POLICY") == "1" {
 		testNativeVIFPolicy(t, ctx, provider, peer)
 	}
+	if os.Getenv("BBHYPER_TEST_NIC_MODELS") == "1" {
+		testNativeVIFModels(t, ctx, provider, peer, source)
+	}
 	systemd(t, ctx, "stop", source)
 	if err := compute.Start(ctx, source); err != nil {
 		t.Fatal(err)
@@ -129,6 +132,34 @@ func TestNativeGuestNetwork(t *testing.T) {
 	expectGuestNetworkMarker(t, ctx, source, "BBHYPER_VLAN_ISOLATED")
 	testNativePortGroupRemoval(t, ctx, provider)
 	t.Log("BBHYPER_GUEST_NETWORK_OK real KVM guests reached the same VLAN and stayed isolated from a different VLAN before and after VM restart")
+}
+
+func testNativeVIFModels(t *testing.T, ctx context.Context, provider Linux, peer, source string) {
+	t.Helper()
+	for _, model := range []compute.VMNICModel{compute.NICE1000, compute.NICE1000E, compute.NICRTL8139, ""} {
+		systemd(t, ctx, "stop", source)
+		systemd(t, ctx, "stop", peer)
+		def, err := compute.Load(compute.DefinitionsDir, peer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = provider.EditVM(ctx, peer, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+			Revision: def.Revision(), Name: def.Name, VCPUs: def.VCPUs, MemoryMiB: def.MemoryMiB,
+			NetworkVLAN: def.NetworkVLAN, NetworkGeneration: def.NetworkGeneration, NICModel: &model,
+		}})
+		if err != nil {
+			t.Fatalf("set virtual network adapter %s: %v", model.Effective(), err)
+		}
+		if err := compute.Start(ctx, peer); err != nil {
+			t.Fatalf("boot guest with %s: %v", model.Effective(), err)
+		}
+		expectGuestNetworkMarker(t, ctx, peer, "BBHYPER_VLAN_READY")
+		if err := compute.Start(ctx, source); err != nil {
+			t.Fatal(err)
+		}
+		expectGuestNetworkMarker(t, ctx, source, "BBHYPER_VLAN_ISOLATED")
+		t.Logf("%s carried the expected VLAN traffic", model.Effective())
+	}
 }
 
 func testNativeVIFPolicy(t *testing.T, ctx context.Context, provider Linux, id string) {
@@ -357,7 +388,9 @@ func expectGuestNetworkMarker(t *testing.T, ctx context.Context, id, wanted stri
 	for lines.Scan() {
 		line := strings.TrimSpace(lines.Text())
 		if strings.HasPrefix(line, "BBHYPER_VLAN_") {
-			if line != wanted {
+			// A kernel driver can report link state on the same serial line.
+			marker, _, _ := strings.Cut(line, "[")
+			if strings.TrimSpace(marker) != wanted {
 				t.Fatalf("guest %s reported %s, expected %s", id, line, wanted)
 			}
 			return

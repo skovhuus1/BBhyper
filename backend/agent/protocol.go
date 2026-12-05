@@ -71,6 +71,8 @@ type Capabilities struct {
 	VMGuestPolicy         bool                         `json:"vmGuestPolicy,omitempty"`
 	VMCPUTopology         bool                         `json:"vmCpuTopology,omitempty"`
 	VMCPUPolicy           bool                         `json:"vmCpuPolicy,omitempty"`
+	VMStartPolicy         bool                         `json:"vmStartPolicy,omitempty"`
+	VMNICModels           []compute.VMNICModel         `json:"vmNicModels,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -119,6 +121,7 @@ type Resource struct {
 	NetworkMTU            int                 `json:"networkMtu,omitempty"`
 	GuestPolicy           network.GuestPolicy `json:"guestPolicy,omitzero"`
 	GuestPolicyActive     *bool               `json:"guestPolicyActive,omitempty"`
+	NICModel              compute.VMNICModel  `json:"nicModel,omitempty"`
 	NetworkLinkUp         *bool               `json:"networkLinkUp,omitempty"`
 	Paused                bool                `json:"paused,omitempty"`
 	ConfigurationRevision string              `json:"configurationRevision,omitempty"`
@@ -131,6 +134,7 @@ type Resource struct {
 	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
 	CPUTopology           compute.CPUTopology             `json:"cpuTopology,omitzero"`
 	CPUPolicy             compute.CPUPolicy               `json:"cpuPolicy,omitzero"`
+	StartPolicy           compute.VMStartPolicy           `json:"startPolicy,omitzero"`
 	BootOrder             compute.BootOrder               `json:"bootOrder,omitempty"`
 	Protection            compute.VMProtection            `json:"protection,omitzero"`
 	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
@@ -295,6 +299,16 @@ func (s Snapshot) Validate() error {
 		(len(s.Capabilities.PortGroups) > 0 && !s.Capabilities.VMCreate) {
 		return ErrProtocol
 	}
+	if len(s.Capabilities.VMNICModels) > 0 && !s.Capabilities.VMEdit {
+		return ErrProtocol
+	}
+	seenNICs := make(map[compute.VMNICModel]bool, len(s.Capabilities.VMNICModels))
+	for _, model := range s.Capabilities.VMNICModels {
+		if model == "" || !model.Valid() || seenNICs[model] {
+			return ErrProtocol
+		}
+		seenNICs[model] = true
+	}
 	groups := make(map[uint16]bool, len(s.Capabilities.PortGroups))
 	for _, group := range s.Capabilities.PortGroups {
 		if !group.Valid() || groups[group.VLAN] || (s.Capabilities.PortGroupLifecycle && group.Generation == "") {
@@ -334,6 +348,9 @@ func (s Snapshot) Validate() error {
 		if !r.GuestFirmware.Valid() || !r.GuestFirmware.IsZero() && r.Kind != "vm" {
 			return ErrProtocol
 		}
+		if r.NICModel != "" && (r.Kind != "vm" || !r.NICModel.Valid()) {
+			return ErrProtocol
+		}
 		if !r.BootOrder.Valid() || (r.BootOrder != "" && r.Kind != "vm") {
 			return ErrProtocol
 		}
@@ -351,6 +368,9 @@ func (s Snapshot) Validate() error {
 		if r.CPUPolicy != (compute.CPUPolicy{}) && (r.Kind != "vm" || r.CPUCapacity == nil ||
 			math.Trunc(*r.CPUCapacity) != *r.CPUCapacity || r.CPUPolicy.Weight == 0 || r.CPUPolicy.Weight > compute.MaxCPUWeight ||
 			float64(r.CPUPolicy.QuotaPercent) > *r.CPUCapacity*100) {
+			return ErrProtocol
+		}
+		if r.StartPolicy != (compute.VMStartPolicy{}) && (r.Kind != "vm" || !r.StartPolicy.Valid()) {
 			return ErrProtocol
 		}
 		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {

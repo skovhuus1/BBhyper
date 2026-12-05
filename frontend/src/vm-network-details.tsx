@@ -8,7 +8,7 @@ import { nicModelLabel } from "./vm-nic-model";
 export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, onQueued }: {
   vm: Resource; host?: Host; network: string; networkName?: string; t: Translate; rateCSRF?: string; onQueued?: (id: string) => void;
 }) {
-  const { report, status: agentStatus } = useVMGuestAgent(vm, host, t);
+  const { report, state: agentState, status: agentStatus } = useVMGuestAgent(vm, host, t);
   const [editor, setEditor] = useState<"rate" | "policy">();
   const editorID = useId();
   const opener = useRef<HTMLButtonElement>(null);
@@ -23,8 +23,10 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, 
     vm.paused ? ["paused", t("Pause", "Paused")] :
     vm.networkLinkUp === true ? ["online", t("Forbindelse oppe", "Link up")] :
     vm.networkLinkUp === false ? ["offline", t("Forbindelse nede", "Link down")] : ["configured", t("Konfigureret", "Configured")];
-  const addressStatus = hasAdapterReport ? t("Ingen adresser rapporteret", "No addresses reported") :
-    report?.addressesKnown ? t("Ingen IP for denne MAC", "No IP for this MAC") : t("Ingen IP registreret", "No IP recorded");
+  const addressStatus = report?.addressesKnown ? t("Ingen IP rapporteret for dette netkort", "No IP reported for this adapter") :
+    agentState === "checking" ? t("Henter IP-adresser…", "Checking IP addresses…") :
+      t("IP-adresser utilgængelige", "IP addresses unavailable");
+  const agentLabel = t("Gæsteagent", "Guest agent");
   const rateSupported = !!host?.capabilities.vmNetworkRate;
   const policySupported = !!host?.capabilities.vmGuestPolicy;
   const rateMutable = reachable && !!vm.configurationRevision && vm.status === "stopped";
@@ -85,6 +87,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, 
           </NetworkCell>
           <NetworkCell label={labels.addresses}>
             {addresses.length ? <AddressList addresses={addresses} /> : <span className="muted">{addressStatus}</span>}
+            <small>{agentLabel} · {agentStatus}</small>
           </NetworkCell>
           <NetworkCell label={labels.allowed}>
             {allowedIPs.length ? <AddressList addresses={allowedIPs} /> :
@@ -114,13 +117,13 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, 
       <VMOutboundRate id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={rateMutable} onQueued={onQueued} onClose={closeEditor} />}
     {connected && editor === "policy" && policySupported && rateCSRF && onQueued &&
       <VMNetworkPolicy id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={policyMutable} onQueued={onQueued} onClose={closeEditor} />}
-    <dl className="properties">
-      <dt>{t("Gæsteagent", "Guest agent")}</dt><dd>{agentStatus}</dd>
+    {(!connected || otherAddresses.length > 0) && <dl className="properties">
+      {!connected && <><dt>{agentLabel}</dt><dd>{agentStatus}</dd></>}
       {otherAddresses.length > 0 && <>
         <dt>{t("Øvrige rapporterede IP-adresser", "Other reported IP addresses")}</dt>
         <dd><AddressList addresses={otherAddresses} /></dd>
       </>}
-    </dl>
+    </dl>}
   </>;
 }
 

@@ -191,6 +191,36 @@ func TestGuestAgentShutdownSkipsDisabledCommand(t *testing.T) {
 	}
 }
 
+func TestGuestAgentAddressesIdentifyObservedAdapter(t *testing.T) {
+	vm := NewID()
+	mac := netengine.MAC(vm)
+	foreign := `{"hardware-address":"02:42:00:00:00:01","ip-addresses":[{"ip-address":"192.0.2.19","prefix":24}]}`
+	for _, test := range []struct {
+		name, devices, adapterMAC string
+		adapterAddresses          []string
+	}{
+		{"foreign adapter only", foreign, "", nil},
+		{"adapter without addresses", foreign + `,{"hardware-address":"` + mac + `"}`, mac, nil},
+		{"adapter with IPv4 and IPv6", foreign + `,{"hardware-address":"` + strings.ToUpper(mac) +
+			`","ip-addresses":[{"ip-address":"192.0.2.15","prefix":24},{"ip-address":"2001:db8::15","prefix":64}]}`,
+			mac, []string{"192.0.2.15/24", "2001:db8::15/64"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			connection, peer := net.Pipe()
+			defer connection.Close()
+			defer peer.Close()
+			wireReply := `{"return":[` + test.devices + "]}\n"
+			client := &guestAgent{connection: connection, input: bufio.NewReader(strings.NewReader(wireReply)), output: json.NewEncoder(io.Discard)}
+			report := GuestAgentReport{VMID: vm, State: GuestAgentResponsive}
+			report.readAddresses(client, mac)
+			if !report.Valid(vm) || !report.AddressesKnown || !slices.Contains(report.Addresses, "192.0.2.19/24") ||
+				report.AdapterMAC != test.adapterMAC || !slices.Equal(report.AdapterAddresses, test.adapterAddresses) {
+				t.Fatalf("reported the wrong adapter or addresses: %+v", report)
+			}
+		})
+	}
+}
+
 func TestGuestAgentReportRejectsUnboundAddresses(t *testing.T) {
 	vm := NewID()
 	report := GuestAgentReport{VMID: vm, State: GuestAgentResponsive, AddressesKnown: true, Addresses: []string{"192.0.2.15/24"}}

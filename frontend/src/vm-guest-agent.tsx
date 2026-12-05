@@ -3,30 +3,29 @@ import { api, type Host, type Resource, type VMGuestAgentReport } from "./api";
 import type { Translate } from "./i18n";
 
 export function useVMGuestAgent(vm: Resource, host: Host | undefined, t: Translate) {
-  const [observation, setObservation] = useState<{ report: VMGuestAgentReport; revision?: string }>();
-  const [failed, setFailed] = useState(false);
   const reachable = host?.status === "reachable" && !vm.stale;
   const supported = host?.capabilities.vmGuestAgent;
-  const check = supported && reachable && vm.guestAgentEnabled && vm.status === "running" && !vm.paused;
   const hostId = host?.id;
-  const revision = vm.configurationRevision;
-  const report = observation?.report.vmId === vm.externalId && observation?.revision === revision ? observation.report : undefined;
+  const check = supported && reachable && vm.guestAgentEnabled && vm.status === "running" && !vm.paused && hostId === vm.hostId;
+  const identity = check ? JSON.stringify([hostId, vm.externalId, vm.configurationRevision]) : undefined;
+  const [observation, setObservation] = useState<{ identity: string; report?: VMGuestAgentReport }>();
+  const latest = identity && observation?.identity === identity ? observation : undefined;
+  const report = latest?.report;
   useEffect(() => {
-    if (!check || !hostId) return;
+    setObservation(undefined);
+    if (!identity || !hostId) return;
+    const requestIdentity = identity;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const request = new AbortController();
     const path = "/hosts/" + hostId + "/vms/" + vm.externalId + "/guest-agent";
-    setObservation(undefined);
-    setFailed(false);
     async function refresh() {
       try {
         const next = await api<VMGuestAgentReport>(path, "GET", undefined, undefined, { signal: request.signal });
-        if (!request.signal.aborted && next.vmId === vm.externalId) {
-          setObservation({ report: next, revision });
-          setFailed(false);
+        if (!request.signal.aborted) {
+          setObservation({ identity: requestIdentity, report: next.vmId === vm.externalId ? next : undefined });
         }
       } catch {
-        if (!request.signal.aborted) setFailed(true);
+        if (!request.signal.aborted) setObservation({ identity: requestIdentity });
       } finally {
         if (!request.signal.aborted) timer = setTimeout(() => void refresh(), 10000);
       }
@@ -36,16 +35,24 @@ export function useVMGuestAgent(vm: Resource, host: Host | undefined, t: Transla
       request.abort();
       clearTimeout(timer);
     };
-  }, [check, hostId, vm.externalId, revision]);
+  }, [identity, hostId, vm.externalId]);
 
-  const status = !supported ? t("Gæsteagent ikke tilgængelig på værten", "Guest agent unavailable on this host") :
-    !reachable || (check && failed) ? t("Status utilgængelig", "Status unavailable") :
-    !vm.guestAgentEnabled || (check && report?.state === "disabled") ? t("Deaktiveret", "Disabled") :
-    vm.paused ? t("Sat på pause", "Paused") :
-    !check || report?.state === "inactive" ? t("VM’en kører ikke", "VM is not running") :
-    !report ? t("Kontrollerer…", "Checking…") :
-    report.state === "responsive" ? t("Svarer", "Responding") : t("Svarer ikke", "Not responding");
-  return { status, report: check && !failed && report?.state === "responsive" ? report : undefined };
+  const state = !reachable || hostId !== vm.hostId || (latest && !report) ? "unavailable" :
+    !supported ? "unsupported" :
+    !vm.guestAgentEnabled || report?.state === "disabled" ? "disabled" :
+    vm.paused ? "paused" :
+    !check || report?.state === "inactive" ? "inactive" : report?.state ?? "checking";
+  const labels = {
+    unavailable: t("Status utilgængelig", "Status unavailable"),
+    unsupported: t("Gæsteagent ikke tilgængelig på værten", "Guest agent unavailable on this host"),
+    disabled: t("Deaktiveret", "Disabled"),
+    paused: t("Sat på pause", "Paused"),
+    inactive: t("VM’en kører ikke", "VM is not running"),
+    checking: t("Kontrollerer…", "Checking…"),
+    responsive: t("Svarer", "Responding"),
+    unresponsive: t("Svarer ikke", "Not responding"),
+  };
+  return { state, status: labels[state], report: state === "responsive" ? report : undefined };
 }
 
 export function VMGuestAgent({ vm, host, t }: { vm: Resource; host: Host; t: Translate }) {

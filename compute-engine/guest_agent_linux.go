@@ -67,11 +67,15 @@ func (report *GuestAgentReport) readAddresses(client *guestAgent, adapterMAC str
 		return
 	}
 	var addresses, adapterAddresses []string
+	var observedMAC string
 	seen := make(map[netip.Prefix]bool)
 	adapterSeen := make(map[netip.Prefix]bool)
 	for _, device := range interfaces {
 		mac, err := net.ParseMAC(device.HardwareAddress)
 		matchesAdapter := err == nil && mac.String() == adapterMAC
+		if matchesAdapter {
+			observedMAC = adapterMAC
+		}
 		for _, item := range device.Addresses {
 			address, err := netip.ParseAddr(item.IP)
 			prefix := netip.PrefixFrom(address, item.Prefix)
@@ -92,7 +96,7 @@ func (report *GuestAgentReport) readAddresses(client *guestAgent, adapterMAC str
 		}
 	}
 	report.AddressesKnown, report.Addresses = true, addresses
-	report.AdapterMAC, report.AdapterAddresses = adapterMAC, adapterAddresses
+	report.AdapterMAC, report.AdapterAddresses = observedMAC, adapterAddresses
 }
 
 func (report *GuestAgentReport) readGuestSystem(client *guestAgent) {

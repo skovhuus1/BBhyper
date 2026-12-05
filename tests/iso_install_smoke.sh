@@ -239,7 +239,8 @@ PYTHON
 }
 first_f2_sent=false
 second_f2_sent=false
-for ((waited=0; waited<510; waited+=2)); do
+# Includes the graphical guest's first boot and the ordered guest boots after restart.
+for ((waited=0; waited<810; waited+=2)); do
     if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log" 2>/dev/null; then
         grep -F "BBHYPER_${node_role^^}_ROLE_FIRST_BOOT_OK" "$work/installed.log"
         grep -F "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log"
@@ -364,6 +365,6 @@ for ((waited=0; waited<510; waited+=2)); do
     fi
     sleep 2
 done
-tail -120 "$work/installed.log" >&2
+tail -120 "$work/installed.log" | sed '/BBHYPER_GRAPHICAL_TEST:/d' >&2
 grep -F 'BBHYPER_GRAPHICAL_TEST:' "$work/installed.log" >&2 || true
 exit 1

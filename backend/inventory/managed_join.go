@@ -49,11 +49,18 @@ type ManagedJoinStatus struct {
 
 type PXEJoinStatus struct {
 	ManagedJoinStatus
-	SystemUUID   string `json:"systemUuid"`
-	Version      string `json:"version"`
-	Address      string `json:"address"`
-	DatacenterID string `json:"datacenterId"`
-	ClusterID    string `json:"clusterId,omitempty"`
+	SystemUUID     string `json:"systemUuid"`
+	Version        string `json:"version"`
+	Address        string `json:"address"`
+	DatacenterID   string `json:"datacenterId"`
+	ClusterID      string `json:"clusterId,omitempty"`
+	TPMFingerprint string `json:"tpmFingerprint,omitempty"`
+}
+
+type joinDelivery struct {
+	secret         string
+	pxe            *nodejoin.PairingTarget
+	tpmFingerprint string
 }
 
 type joinApproval struct {
@@ -99,7 +106,7 @@ func (s *Service) ManagedJoinStatuses(ctx context.Context, organization string, 
 
 func (s *Service) IssueManagedJoin(ctx context.Context, actor auth.User, launchID string,
 	target ManagedJoinTarget, origin, webTrust string) (nodejoin.Profile, error) {
-	return s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, "", nil, nil)
+	return s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, joinDelivery{}, nil)
 }
 
 func (s *Service) IssueManagedJoinCode(ctx context.Context, actor auth.User, launchID string,
@@ -125,7 +132,7 @@ func (s *Service) issueManagedJoinCode(ctx context.Context, actor auth.User, lau
 	if err != nil {
 		return "", expires, err
 	}
-	profile, err := s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, secret, pxe, tx)
+	profile, err := s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, joinDelivery{secret: secret, pxe: pxe}, tx)
 	if err != nil {
 		return "", expires, err
 	}
@@ -133,7 +140,7 @@ func (s *Service) issueManagedJoinCode(ctx context.Context, actor auth.User, lau
 }
 
 func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchID string,
-	target ManagedJoinTarget, origin, webTrust, deliverySecret string, pxe *nodejoin.PairingTarget, tx pgx.Tx) (nodejoin.Profile, error) {
+	target ManagedJoinTarget, origin, webTrust string, delivery joinDelivery, tx pgx.Tx) (nodejoin.Profile, error) {
 	target.Name = strings.TrimSpace(target.Name)
 	if !agent.ValidID(launchID) || !agent.ValidID(target.DatacenterID) ||
 		(target.ClusterID != "" && !agent.ValidID(target.ClusterID)) ||
@@ -156,7 +163,7 @@ func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchI
 		Origin: origin, WebTrust: webTrust, ControllerCert: string(controller), Secret: secret}
 	automatic := tx != nil
 	prepare := func(tx pgx.Tx) error {
-		if err := prepareJoinInstallation(ctx, tx, actor, launchID, &p, pxe, automatic); err != nil {
+		if err := prepareJoinInstallation(ctx, tx, actor, launchID, &p, delivery, automatic); err != nil {
 			return err
 		}
 		if err := p.Validate(); err != nil {
@@ -166,7 +173,7 @@ func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchI
 			return err
 		}
 		var deliveryDigest, deliveryPayload []byte
-		if deliverySecret != "" {
+		if delivery.secret != "" {
 			plain, err := json.Marshal(p)
 			defer clear(plain)
 			if err != nil {
@@ -175,7 +182,7 @@ func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchI
 			if len(plain) > nodejoin.MaxProfileSize {
 				return nodejoin.ErrProfile
 			}
-			hash, _ := nodejoin.SecretDigest(deliverySecret)
+			hash, _ := nodejoin.SecretDigest(delivery.secret)
 			deliveryDigest = hash[:]
 			deliveryPayload, err = s.vault.Seal("node-join-delivery:"+launchID, plain)
 			if err != nil {
@@ -212,13 +219,18 @@ func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchI
 }
 
 func prepareJoinInstallation(ctx context.Context, tx pgx.Tx, actor auth.User, launchID string,
-	profile *nodejoin.Profile, pxe *nodejoin.PairingTarget, automatic bool) error {
+	profile *nodejoin.Profile, delivery joinDelivery, automatic bool) error {
 	var bmcID any
-	if pxe != nil {
+	if pxe := delivery.pxe; pxe != nil {
 		profile.SystemUUID = strings.ToLower(strings.TrimSpace(pxe.SystemUUID))
 		profile.Version = strings.TrimSpace(pxe.Version)
 		if !nodejoin.PhysicalID(profile.SystemUUID) || !update.ValidVersion(profile.Version) {
 			return ErrInput
+		}
+		if delivery.tpmFingerprint != "" {
+			if err := reservePXETPMIdentity(ctx, tx, launchID, profile, delivery.tpmFingerprint); err != nil {
+				return err
+			}
 		}
 	} else {
 		var status string
@@ -234,16 +246,17 @@ func prepareJoinInstallation(ctx context.Context, tx pgx.Tx, actor auth.User, la
 		}
 		bmcID = launchID
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO node_installer_registrations (id,organization_id,actor_id,bmc_launch_id,system_uuid,version)
-		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING`,
-		launchID, actor.OrganizationID, actor.ID, bmcID, profile.SystemUUID, profile.Version)
+	_, err := tx.Exec(ctx, `INSERT INTO node_installer_registrations (id,organization_id,actor_id,bmc_launch_id,system_uuid,version,pxe_ek_sha256)
+		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,'')) ON CONFLICT (id) DO NOTHING`,
+		launchID, actor.OrganizationID, actor.ID, bmcID, profile.SystemUUID, profile.Version, delivery.tpmFingerprint)
 	if err != nil {
 		return err
 	}
 	err = tx.QueryRow(ctx, `SELECT now()+interval '24 hours' FROM node_installer_registrations
 		WHERE id=$1 AND organization_id=$2 AND bmc_launch_id IS NOT DISTINCT FROM $3
 		  AND system_uuid=$4 AND version=$5 AND ($3::uuid IS NOT NULL OR actor_id=$6)
-		FOR UPDATE`, launchID, actor.OrganizationID, bmcID, profile.SystemUUID, profile.Version, actor.ID).Scan(&profile.ExpiresAt)
+		  AND pxe_ek_sha256 IS NOT DISTINCT FROM NULLIF($7,'')
+		FOR UPDATE`, launchID, actor.OrganizationID, bmcID, profile.SystemUUID, profile.Version, actor.ID, delivery.tpmFingerprint).Scan(&profile.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrJoinDenied
 	}
@@ -252,7 +265,7 @@ func prepareJoinInstallation(ctx context.Context, tx pgx.Tx, actor auth.User, la
 
 func (s *Service) PXEJoinStatuses(ctx context.Context, organization string) ([]PXEJoinStatus, error) {
 	rows, err := s.db.Query(ctx, `SELECT j.launch_id::text,j.name,j.expires_at,j.host_id::text,j.enrolled_at,
-		COALESCE(h.status,''),i.system_uuid::text,i.version,j.node_address,j.datacenter_id::text,COALESCE(j.cluster_id::text,'')
+		COALESCE(h.status,''),i.system_uuid::text,i.version,j.node_address,j.datacenter_id::text,COALESCE(j.cluster_id::text,''),COALESCE(i.pxe_ek_sha256,'')
 		FROM node_installer_registrations i JOIN managed_node_joins j ON j.launch_id=i.id
 		LEFT JOIN host_connections h ON h.id=j.host_id AND h.organization_id=i.organization_id
 		WHERE i.organization_id=$1 AND i.bmc_launch_id IS NULL ORDER BY i.created_at DESC,i.id LIMIT 30`, organization)
@@ -262,7 +275,7 @@ func (s *Service) PXEJoinStatuses(ctx context.Context, organization string) ([]P
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (PXEJoinStatus, error) {
 		var status PXEJoinStatus
 		err := row.Scan(&status.LaunchID, &status.Name, &status.ExpiresAt, &status.HostID, &status.EnrolledAt,
-			&status.HostStatus, &status.SystemUUID, &status.Version, &status.Address, &status.DatacenterID, &status.ClusterID)
+			&status.HostStatus, &status.SystemUUID, &status.Version, &status.Address, &status.DatacenterID, &status.ClusterID, &status.TPMFingerprint)
 		return status, err
 	})
 }
@@ -278,7 +291,7 @@ func (s *Service) ReadManagedJoinCode(ctx context.Context, secret string, target
 		FROM managed_node_joins j JOIN node_installer_registrations i ON i.id=j.launch_id
 		LEFT JOIN bmc_installer_launches l ON l.id=i.bmc_launch_id
 		WHERE j.delivery_digest=$1 AND j.expires_at>now() AND j.enrolled_at IS NULL AND j.grant_digest IS NOT NULL
-		AND i.system_uuid=$2 AND i.version=$3 AND (i.bmc_launch_id IS NULL OR
+		AND i.system_uuid=$2 AND i.version=$3 AND i.pxe_ek_sha256 IS NULL AND (i.bmc_launch_id IS NULL OR
 		(l.power_requested_at IS NOT NULL AND l.status IN ('running','started','needs_check')))`,
 		digest[:], target.SystemUUID, target.Version).Scan(&launchID, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {

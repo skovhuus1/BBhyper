@@ -5,10 +5,16 @@ set -efu
 part=
 prompt=no
 pxe=no
+pxe_boot=
 for arg in $(cat /proc/cmdline); do
     case "$arg" in
         bbhyper.join=prompt) prompt=yes ;;
         bbhyper.pxe-url=*) pxe=yes ;;
+        bbhyper.pxe-tpm=*)
+            [ -z "$pxe_boot" ] || exit 1
+            pxe_boot=${arg#*=}
+            test -n "$pxe_boot"
+            ;;
         bbhyper.join-partuuid=*)
             [ -z "$part" ] || exit 1
             part=${arg#*=}
@@ -16,6 +22,14 @@ for arg in $(cat /proc/cmdline); do
             ;;
     esac
 done
+
+if [ -n "$pxe_boot" ]; then
+    test "$pxe" = yes
+    test "$prompt" = no
+    test -z "$part"
+    in-target /usr/lib/bbhyper/bbhyper-release fetch-pxe-tpm-join --boot-config "$pxe_boot" --defer
+    exit 0
+fi
 
 copy_registration_code() {
     # Only the managed-install boot choice opts in to a provisioning disk.

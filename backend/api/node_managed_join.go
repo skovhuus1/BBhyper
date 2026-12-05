@@ -98,6 +98,64 @@ func (s *Server) issuePXEJoinCode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, pairingCodeResponse{code, expires})
 }
 
+func (s *Server) issuePXETPMJoin(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.authorize(w, r, "nodes.install-pxe")
+	if !ok {
+		return
+	}
+	if !s.secure || s.inventory == nil {
+		s.managedJoinError(w, inventory.ErrBootstrapController)
+		return
+	}
+	var body struct {
+		inventory.ManagedJoinTarget
+		nodejoin.PairingTarget
+		TPMFingerprint string `json:"tpmFingerprint"`
+		Confirmed      bool   `json:"confirmed"`
+	}
+	if !decodeBody(w, r, &body, 8192) {
+		return
+	}
+	if !body.Confirmed {
+		writeError(w, http.StatusBadRequest, "node_join_input", "Approve the physical system, TPM and installer version.")
+		return
+	}
+	trust, err := joinWebTrust()
+	if err != nil {
+		s.managedJoinError(w, err)
+		return
+	}
+	boot, expires, err := s.inventory.IssuePXETPMJoin(r.Context(), actor, r.PathValue("id"), body.ManagedJoinTarget,
+		body.PairingTarget, strings.ToLower(strings.TrimSpace(body.TPMFingerprint)), s.origin, trust)
+	if err != nil {
+		s.managedJoinError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		BootValue string    `json:"bootValue"`
+		ExpiresAt time.Time `json:"expiresAt"`
+	}{boot, expires})
+}
+
+func (s *Server) readPXETPMJoin(w http.ResponseWriter, r *http.Request) {
+	if !s.secure || s.inventory == nil || r.Header.Get("Authorization") != "" {
+		s.managedJoinError(w, inventory.ErrJoinDenied)
+		return
+	}
+	var request nodejoin.TPMProfileRequest
+	if !decodeBody(w, r, &request, 4096) {
+		return
+	}
+	data, err := s.inventory.ReadPXETPMJoin(r.Context(), request)
+	if err != nil {
+		s.managedJoinError(w, err)
+		return
+	}
+	defer clear(data)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}
+
 func (s *Server) issueBMCJoin(w http.ResponseWriter, r *http.Request) {
 	s.issueBMCJoinProfile(w, r, false)
 }
@@ -213,6 +271,8 @@ func (s *Server) managedJoinError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "node_join_denied", "The host profile is unavailable or expired.")
 	case errors.Is(err, inventory.ErrJoinPlacement):
 		writeError(w, http.StatusConflict, "node_join_placement", "The chosen datacenter or cluster is unavailable.")
+	case errors.Is(err, inventory.ErrPXETPMApproval):
+		writeError(w, http.StatusConflict, "node_join_tpm_approved", "The TPM already has a current approval for this system and version.")
 	case errors.Is(err, inventory.ErrExists):
 		writeError(w, http.StatusConflict, "node_join_exists", "This host is already registered.")
 	case errors.Is(err, inventory.ErrInput):

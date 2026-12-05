@@ -27,20 +27,30 @@ type PairingTarget struct {
 }
 
 func PairingCode(origin, certificate, secret string) (string, error) {
-	host, err := httpsOrigin(origin)
-	if _, ok := SecretDigest(secret); !ok || err != nil {
+	if _, ok := SecretDigest(secret); !ok {
 		return "", ErrPairing
+	}
+	digest, err := pairingCertificatePin(origin, certificate)
+	if err != nil {
+		return "", err
+	}
+	return origin + "/#bbh1." + secret + "." + base64.RawURLEncoding.EncodeToString(digest[:]), nil
+}
+
+func pairingCertificatePin(origin, certificate string) ([sha256.Size]byte, error) {
+	host, err := httpsOrigin(origin)
+	if err != nil {
+		return [sha256.Size]byte{}, ErrPairing
 	}
 	block, _ := pem.Decode([]byte(certificate))
 	if block == nil || block.Type != "CERTIFICATE" {
-		return "", ErrPairing
+		return [sha256.Size]byte{}, ErrPairing
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil || verifyPairingCertificate(cert, host) != nil {
-		return "", ErrPairing
+		return [sha256.Size]byte{}, ErrPairing
 	}
-	digest := sha256.Sum256(cert.Raw)
-	return origin + "/#bbh1." + secret + "." + base64.RawURLEncoding.EncodeToString(digest[:]), nil
+	return sha256.Sum256(cert.Raw), nil
 }
 
 func verifyPairingCertificate(cert *x509.Certificate, host string) error {
@@ -58,9 +68,24 @@ func FetchPairedProfile(ctx context.Context, code string, target PairingTarget) 
 	}
 	origin, fragment, _ := strings.Cut(strings.TrimSpace(code), "/#bbh1.")
 	secret, fingerprint, _ := strings.Cut(fragment, ".")
-	host, err := httpsOrigin(origin)
 	pin, pinErr := base64.RawURLEncoding.Strict().DecodeString(fingerprint)
-	if _, ok := SecretDigest(secret); !ok || err != nil || pinErr != nil || len(pin) != sha256.Size {
+	if _, ok := SecretDigest(secret); !ok || pinErr != nil || len(pin) != sha256.Size {
+		return nil, ErrPairing
+	}
+	data, err := requestPairing(ctx, target, origin, PairingPath, pin, secret, MaxProfileSize)
+	if err != nil {
+		return nil, err
+	}
+	if !validPairedProfile(data, origin, target) {
+		clear(data)
+		return nil, ErrPairing
+	}
+	return data, nil
+}
+
+func requestPairing(ctx context.Context, input any, origin, path string, pin []byte, secret string, limit int64) ([]byte, error) {
+	host, err := httpsOrigin(origin)
+	if err != nil || len(pin) != sha256.Size {
 		return nil, ErrPairing
 	}
 	transport := &http.Transport{
@@ -86,15 +111,17 @@ func FetchPairedProfile(ctx context.Context, code string, target PairingTarget) 
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	encoded, err := json.Marshal(target)
+	encoded, err := json.Marshal(input)
 	if err != nil {
 		return nil, ErrPairing
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+PairingPath, bytes.NewReader(encoded))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+path, bytes.NewReader(encoded))
 	if err != nil {
 		return nil, ErrPairing
 	}
-	request.Header.Set("Authorization", "Bearer "+secret)
+	if secret != "" {
+		request.Header.Set("Authorization", "Bearer "+secret)
+	}
 	request.Header.Set("Origin", origin)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
@@ -105,16 +132,16 @@ func FetchPairedProfile(ctx context.Context, code string, target PairingTarget) 
 	if response.StatusCode != http.StatusOK {
 		return nil, ErrPairing
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, MaxProfileSize+1))
-	if err != nil || len(data) > MaxProfileSize {
-		clear(data)
-		return nil, ErrPairing
-	}
-	profile, err := DecodeProfile(bytes.NewReader(data))
-	if err != nil || profile.Origin != origin || profile.SystemUUID != target.SystemUUID ||
-		profile.Version != target.Version || !time.Now().Before(profile.ExpiresAt) {
+	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil || int64(len(data)) > limit {
 		clear(data)
 		return nil, ErrPairing
 	}
 	return data, nil
+}
+
+func validPairedProfile(data []byte, origin string, target PairingTarget) bool {
+	profile, err := DecodeProfile(bytes.NewReader(data))
+	return err == nil && profile.Origin == origin && profile.SystemUUID == target.SystemUUID &&
+		profile.Version == target.Version && time.Now().Before(profile.ExpiresAt)
 }

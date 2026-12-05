@@ -38,6 +38,10 @@ jobs:
           fi
           go mod download
           go mod verify
+      - name: Klargør software-TPM til registreringsprøven
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends swtpm
       - name: Kør Go-tests og statisk analyse
         env:
           BBHYPER_TEST_NOTIFICATIONS_DB: postgres://fixture:local-ci-fixture@postgres:5432/notifications?sslmode=disable
@@ -48,6 +52,7 @@ jobs:
           BBHYPER_TEST_BACKUP_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
           BBHYPER_TEST_QUORUM_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
           BBHYPER_TEST_BMC_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
+          BBHYPER_TEST_SWTPM: "1"
         run: |
           go test ./...
           go vet ./...

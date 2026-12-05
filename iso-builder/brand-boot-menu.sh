@@ -35,6 +35,7 @@ sed -i '/^set default=0$/a set timeout=8' boot/grub/config.cfg
 sed -i 's/Start installer/Install BBHyper/; s/ --- quiet/ bbhyper.guided=1 --- quiet/' boot/grub/install_start.cfg
 cat >> boot/grub/install_start.cfg <<'EOF'
 
+# BBHyper PXE TPM enrollment v1
 menuentry 'Install BBHyper with host registration' {
     linux /install/vmlinuz apt-setup/use_mirror=false bbhyper.guided=1 bbhyper.join=prompt --- quiet
     initrd /install/initrd.gz

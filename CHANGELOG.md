@@ -2,6 +2,11 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.130
+
+- En PXE-vært med TPM 2.0 kan automatisk hente sin godkendte registreringsprofil under installationen. Panelet godkender system-UUID, TPM-fingeraftryk, ISO-version, management-IPv4 og placering. Disk og netværk vælges stadig i guiden.
+- PXE-opstartskonfigurationen fastlåser managements HTTPS-certifikat. Profilen krypteres til den godkendte TPM, og værten kan genoptage registreringen efter genstart. [Klargør automatisk PXE-registrering](INSTALLATION.md#registrér-en-pxe-vært-automatisk-med-tpm-20)
+
 ## 0.1.0-dev.129
 
 - **Installation fra BMC** kan levere registreringskoden på en midlertidig, skrivebeskyttet USB-disk via godkendt HTTPS. Vælg den dedikerede USB-plads og værtens placering i panelet. Installeren læser koden automatisk efter valg af installation med værtsregistrering.

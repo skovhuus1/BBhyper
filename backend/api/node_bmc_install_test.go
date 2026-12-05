@@ -25,9 +25,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/features"
+	"virtualization-platform/backend/inventory"
+	"virtualization-platform/backend/nodejoin"
 	"virtualization-platform/backend/nodepreflight/bmcinstall"
+	"virtualization-platform/backend/nodepreflight/redfish"
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/backend/updatecenter"
 	compute "virtualization-platform/compute-engine"
@@ -36,6 +40,11 @@ import (
 )
 
 func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
+	t.Run("Optical", func(t *testing.T) { testBMCInstallerLaunch(t, false) })
+	t.Run("RegistrationUSB", func(t *testing.T) { testBMCInstallerLaunch(t, true) })
+}
+
+func testBMCInstallerLaunch(t *testing.T, registration bool) {
 	dsn := os.Getenv("BBHYPER_TEST_BMC_DB")
 	if dsn == "" {
 		t.Skip("requires a disposable PostgreSQL database")
@@ -82,14 +91,22 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 	const system = "/redfish/v1/Systems/Node"
 	const collection = system + "/VirtualMedia"
 	const slot = collection + "/Drive"
+	const usbSlot = collection + "/Registration"
 	const reset = system + "/Actions/ComputerSystem.Reset"
 	const fixturePassword = "disposable Redfish test credential"
 	const iso = "disposable signed installer media"
 	physicalID := compute.NewID()
 	var mounted, bootOnce, powered, corruptISO, loseResponse atomic.Bool
+	var usbMounted, rejectUSB atomic.Bool
+	var usbImage, usbCredential, pairingCode atomic.Value
 	var starts, inserts, bootWrites atomic.Int32
 	var onReset func()
 	var imageAddress string
+	var management *httptest.Server
+	version := "0.1.0-dev.125"
+	if registration {
+		version = "0.1.0-dev.129"
+	}
 	bmc, bmcCA := bmcTestHTTPS(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/"+update.Image {
 			if _, _, supplied := r.BasicAuth(); supplied {
@@ -124,7 +141,71 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 				"BootSourceOverrideTarget@Redfish.AllowableValues": []string{"Cd"}}
 			value["Actions"] = map[string]any{"#ComputerSystem.Reset": map[string]any{"target": reset, "ResetType@Redfish.AllowableValues": []string{"On"}}}
 		case r.URL.Path == collection && r.Method == "GET":
-			value["Members"] = []map[string]string{{"@odata.id": slot}}
+			members := []map[string]string{{"@odata.id": slot}}
+			if registration {
+				members = append(members, map[string]string{"@odata.id": usbSlot})
+			}
+			value["Members"] = members
+		case r.URL.Path == usbSlot && r.Method == "GET":
+			value["MediaTypes"], value["Inserted"], value["WriteProtected"] = []string{"USBStick"}, usbMounted.Load(), true
+			if usbMounted.Load() {
+				value["Image"] = usbImage.Load()
+			} else {
+				value["Actions"] = map[string]any{"#VirtualMedia.InsertMedia": map[string]string{"target": usbSlot + "/Actions/VirtualMedia.InsertMedia"}}
+			}
+		case r.URL.Path == usbSlot+"/Actions/VirtualMedia.InsertMedia" && r.Method == "POST":
+			if rejectUSB.Load() {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			var body struct {
+				Image, UserName, Password, TransferProtocolType string
+				Inserted, WriteProtected                        bool
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil || management == nil || !strings.HasPrefix(body.Image, management.URL+"/api/v1/bmc-installer-media/") ||
+				body.UserName != redfish.RegistrationMediaUser || !body.Inserted || !body.WriteProtected ||
+				body.TransferProtocolType != "HTTPS" || powered.Load() || !mounted.Load() {
+				t.Error("invalid registration USB mount request")
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			request := func(password, offset string) (int, []byte, http.Header) {
+				req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, body.Image, nil)
+				req.SetBasicAuth(body.UserName, password)
+				if offset != "" {
+					req.Header.Set("Range", offset)
+				}
+				response, err := management.Client().Do(req)
+				if err != nil {
+					t.Error("could not read the management USB disk over TLS")
+					return 0, nil, nil
+				}
+				defer response.Body.Close()
+				data, _ := io.ReadAll(io.LimitReader(response.Body, 2<<20))
+				return response.StatusCode, data, response.Header
+			}
+			wrong, _ := nodejoin.RandomSecret()
+			if status, _, _ := request(wrong, ""); status != http.StatusUnauthorized {
+				t.Error("registration disk accepted a different credential")
+			}
+			status, sector, headers := request(body.Password, "bytes=0-511")
+			fullStatus, disk, _ := request(body.Password, "")
+			if status != 206 || len(sector) != 512 || headers.Get("Cache-Control") != "no-store" || fullStatus != 200 || len(disk) != 1440*1024 ||
+				!bytes.Equal(sector, disk[:512]) {
+				t.Error("BMC did not receive a private, range-readable FAT disk over HTTPS")
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			code, _, _ := strings.Cut(string(disk[33*512:]), "\x00")
+			if _, err := nodejoin.FetchPairedProfile(r.Context(), code, nodejoin.PairingTarget{SystemUUID: physicalID, Version: version}); err == nil {
+				t.Error("the BMC registration code worked before the power request was recorded")
+			}
+			usbImage.Store(body.Image)
+			usbCredential.Store(body.Password)
+			pairingCode.Store(code)
+			usbMounted.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+			return
 		case r.URL.Path == slot && r.Method == "GET":
 			value["MediaTypes"], value["Inserted"], value["WriteProtected"] = []string{"DVD"}, mounted.Load(), true
 			if mounted.Load() {
@@ -162,7 +243,7 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 			var journaled bool
 			err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bmc_installer_launches
 				WHERE system_uuid=$1 AND status='running' AND power_requested_at IS NOT NULL)`, physicalID).Scan(&journaled)
-			if err != nil || !journaled || !mounted.Load() || !bootOnce.Load() || string(body) != `{"ResetType":"On"}` {
+			if err != nil || !journaled || !mounted.Load() || !bootOnce.Load() || (registration && !usbMounted.Load()) || string(body) != `{"ResetType":"On"}` {
 				t.Errorf("power request bypassed journal or optical boot: %v", err)
 				w.WriteHeader(http.StatusConflict)
 				return
@@ -199,7 +280,7 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 	root, err := os.OpenRoot(dir)
 	must(err)
 	defer root.Close()
-	manifest, err := update.CreateManifest(root, "0.1.0-dev.125", "development", strings.Repeat("a", 40))
+	manifest, err := update.CreateManifest(root, version, "development", strings.Repeat("a", 40))
 	must(err)
 	payload, err := json.Marshal(manifest)
 	must(err)
@@ -215,11 +296,32 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 	t.Setenv("BBHYPER_BMC_INSTALLER_URL", imageAddress)
 	t.Setenv("BBHYPER_BMC_INSTALLER_CA_FILE", caFile)
 	updates := updatecenter.Load()
-	installer := bmcinstall.New(db, secretVault, updates)
+	var handler http.Handler
+	var inv *inventory.Service
+	var datacenter, nodeAddress string
+	origin := "https://management.example.test"
+	var controllerPEM []byte
+	if registration {
+		public, private, err := ed25519.GenerateKey(rand.Reader)
+		must(err)
+		cert := &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
+			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+		raw, err := x509.CreateCertificate(rand.Reader, cert, cert, public, private)
+		must(err)
+		controllerPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw})
+		inv = inventory.New(db, secretVault, &tls.Certificate{Certificate: [][]byte{raw}, PrivateKey: private}, time.Hour)
+		must(db.QueryRow(ctx, "INSERT INTO datacenters (organization_id,name) VALUES ($1,'Provisioned') RETURNING id::text", org).Scan(&datacenter))
+		nodeAddress, _, err = net.SplitHostPort(bmc.Listener.Addr().String())
+		must(err)
+		management = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+		defer management.Close()
+		origin = management.URL
+		t.Setenv("BBHYPER_NODE_JOIN_WEB_CERT_FILE", put("web.crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: management.Certificate().Raw})))
+	}
+	installer := bmcinstall.New(db, secretVault, updates, inv)
 	media, err := installer.Media()
 	must(err)
-	const origin = "https://management.example.test"
-	handler := New(log, db, nil, authenticator, features.Registry{}, nil, nil, nil, nil, nil, origin, true, installer, updates).Handler()
+	handler = New(log, db, nil, authenticator, features.Registry{}, inv, nil, nil, nil, nil, origin, true, installer, updates).Handler()
 	call := func(method, path, session string, csrf bool, input any, expected int, output any) {
 		t.Helper()
 		raw, err := json.Marshal(input)
@@ -243,6 +345,20 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 	credentials := bmcinstall.Credentials{Username: "operator", Password: fixturePassword, Certificate: string(bmcCA)}
 	approval := bmcinstall.Approval{ID: compute.NewID(), Target: bmcinstall.Target{Origin: bmc.URL, System: system, UUID: physicalID},
 		Slot: slot, Manifest: media.ID, Confirmed: true, Credentials: credentials}
+	if registration {
+		approval.Registration = &bmcinstall.RegistrationApproval{Slot: usbSlot,
+			ManagedJoinTarget: inventory.ManagedJoinTarget{Name: "Provisioned host", Address: nodeAddress, DatacenterID: datacenter}}
+		bad := approval
+		selection := *approval.Registration
+		selection.DatacenterID = compute.NewID()
+		bad.Registration = &selection
+		call("POST", "", admin, true, bad, 409, nil)
+		var queued bool
+		must(db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM bmc_installer_launches WHERE id=$1)", bad.ID).Scan(&queued))
+		if queued {
+			t.Fatal("an invalid registration left a bootable launch")
+		}
+	}
 	call("GET", "", restricted, false, nil, 403, nil)
 	call("POST", "", restricted, true, approval, 403, nil)
 	call("POST", "", admin, false, approval, 403, nil)
@@ -251,6 +367,14 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 	approval.Confirmed = true
 	call("POST", "", admin, true, approval, 202, nil)
 	call("POST", "", admin, true, approval, 202, nil)
+	if registration {
+		changed := approval
+		selection := *approval.Registration
+		selection.Name = "Changed host name"
+		changed.Registration = &selection
+		call("POST", "", admin, true, changed, 409, nil)
+		call("POST", "/"+approval.ID+"/pairing-code", admin, true, approval.Registration.ManagedJoinTarget, 403, nil)
+	}
 	another := approval
 	another.ID = compute.NewID()
 	call("POST", "", admin, true, another, 409, nil)
@@ -304,10 +428,64 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 	}
 	_, err = db.Exec(ctx, "UPDATE bmc_installer_launches SET lease_until=now()-interval '1 second' WHERE id=$1", approval.ID)
 	must(err)
-	_, _ = startWorker(bmcinstall.New(db, secretVault, updates))
+	_, _ = startWorker(bmcinstall.New(db, secretVault, updates, inv))
 	waitStatus(approval.ID, "started")
 	if starts.Load() != 1 {
 		t.Fatal("recovering after a management stop repeated the power request")
+	}
+	if registration {
+		code, ok := pairingCode.Load().(string)
+		if !ok || code == "" {
+			t.Fatal("the BMC did not receive a registration code")
+		}
+		target := nodejoin.PairingTarget{SystemUUID: physicalID, Version: version}
+		profileJSON, err := nodejoin.FetchPairedProfile(ctx, code, target)
+		must(err)
+		profile, err := nodejoin.DecodeProfile(bytes.NewReader(profileJSON))
+		clear(profileJSON)
+		must(err)
+		node, err := nodejoin.PrepareListener(t.TempDir(), profile)
+		must(err)
+		controller, err := agent.ServerTLS(controllerPEM)
+		must(err)
+		controller.Certificates = []tls.Certificate{node.Certificate}
+		agentID := compute.NewID()
+		fixture := &http.Server{TLSConfig: controller, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if len(r.TLS.VerifiedChains) == 0 || r.Header.Get("Authorization") != "Bearer "+node.Token {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, SystemUUID: physicalID,
+				Hostname: "provisioned", Version: version, Kernel: "6.12.1",
+				Resources: []agent.Resource{{Kind: "host", ExternalID: agentID, Name: "provisioned", Node: "provisioned", Status: "online"}}})
+		})}
+		listener, err := net.Listen("tcp4", node.Bind)
+		must(err)
+		go fixture.ServeTLS(listener, "", "")
+		defer fixture.Close()
+		claim := nodejoin.Claim{AgentID: agentID, Token: node.Token,
+			Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: node.Certificate.Certificate[0]}))}
+		receipt, err := nodejoin.Enroll(ctx, profile, claim)
+		must(err)
+		var placed string
+		must(db.QueryRow(ctx, "SELECT datacenter_id::text FROM host_connections WHERE id=$1", receipt.HostID).Scan(&placed))
+		if placed != datacenter {
+			t.Fatal("the registered agent did not land in the approved datacenter")
+		}
+		var stored []byte
+		must(db.QueryRow(ctx, "SELECT registration_media FROM managed_node_joins WHERE launch_id=$1", approval.ID).Scan(&stored))
+		if stored != nil {
+			t.Fatal("the registration image credential survived enrollment")
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, usbImage.Load().(string), nil)
+		must(err)
+		req.SetBasicAuth(redfish.RegistrationMediaUser, usbCredential.Load().(string))
+		response, err := management.Client().Do(req)
+		must(err)
+		response.Body.Close()
+		if response.StatusCode != http.StatusUnauthorized {
+			t.Fatal("the consumed registration image was still available")
+		}
 	}
 	var isolated struct{ Launches []bmcinstall.Launch }
 	call("GET", "", foreign, false, nil, 200, &isolated)
@@ -318,6 +496,7 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 	powered.Store(false)
 	bootOnce.Store(false)
 	mounted.Store(false)
+	usbMounted.Store(false)
 	corruptISO.Store(true)
 	call("POST", "", admin, true, another, 202, nil)
 	waitStatus(another.ID, "failed")
@@ -338,6 +517,21 @@ func TestBMCInstallerLaunchAndRecovery(t *testing.T) {
 	call("POST", "/"+another.ID+"/check", admin, true, credentials, 200, &observed)
 	if observed.Status != "started" || starts.Load() != 2 || inserts.Load() != 2 || bootWrites.Load() != 2 {
 		t.Fatal("checking the ambiguous power result triggered another write or did not confirm the launch")
+	}
+	if registration {
+		powered.Store(false)
+		bootOnce.Store(false)
+		mounted.Store(false)
+		usbMounted.Store(false)
+		rejectUSB.Store(true)
+		another.ID = compute.NewID()
+		call("POST", "", admin, true, another, 202, nil)
+		waitStatus(another.ID, "failed")
+		var reason string
+		must(db.QueryRow(ctx, "SELECT reason FROM bmc_installer_launches WHERE id=$1", another.ID).Scan(&reason))
+		if reason != "registration_media_not_mounted" || starts.Load() != 2 || bootWrites.Load() != 2 {
+			t.Fatal("the BMC proceeded after refusing the registration disk")
+		}
 	}
 }
 

@@ -167,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/pxe/registrations/{id}/pairing-code", s.issuePXEJoinCode)
 	mux.HandleFunc("POST "+nodejoin.PairingPath, s.readBMCJoinCode)
 	mux.HandleFunc("POST /api/v1/node-joins/{id}/claim", s.claimBMCJoin)
+	mux.HandleFunc("GET /api/v1/bmc-installer-media/{id}/registration.img", s.getBMCRegistrationImage)
 	mux.HandleFunc("GET /api/v1/nodes/preflights", s.listNodePreflights)
 	mux.HandleFunc("GET /api/v1/nodes/preflights/{id}", s.readNodePreflight)
 	mux.HandleFunc("POST /api/v1/nodes/preflights/{id}/stage", s.stageNodeBootstrap)

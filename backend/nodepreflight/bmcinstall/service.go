@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/nodepreflight/redfish"
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/backend/updatecenter"
@@ -54,48 +55,57 @@ type Target struct {
 type Approval struct {
 	ID string `json:"id"`
 	Target
-	Slot      string `json:"slot"`
-	Manifest  string `json:"manifestId"`
-	Confirmed bool   `json:"confirmed"`
+	Slot         string                `json:"slot"`
+	Manifest     string                `json:"manifestId"`
+	Confirmed    bool                  `json:"confirmed"`
+	Registration *RegistrationApproval `json:"registration,omitempty"`
 	Credentials
+}
+
+type RegistrationApproval struct {
+	Slot string `json:"slot"`
+	inventory.ManagedJoinTarget
 }
 
 type Launch struct {
 	ID string `json:"id"`
 	Target
-	Slot                                 string     `json:"slot"`
-	Manifest                             string     `json:"manifestId"`
-	Version                              string     `json:"version"`
-	Status                               string     `json:"status"`
-	Reason                               string     `json:"reason,omitempty"`
-	Power                                string     `json:"powerState,omitempty"`
-	PowerRequest                         *time.Time `json:"powerRequestedAt,omitempty"`
-	CreatedAt                            time.Time  `json:"createdAt"`
-	UpdatedAt                            time.Time  `json:"updatedAt"`
-	organization, actor, certificateHash string
+	Slot             string     `json:"slot"`
+	RegistrationSlot string     `json:"registrationSlot,omitempty"`
+	Manifest         string     `json:"manifestId"`
+	Version          string     `json:"version"`
+	Status           string     `json:"status"`
+	Reason           string     `json:"reason,omitempty"`
+	Power            string     `json:"powerState,omitempty"`
+	PowerRequest     *time.Time `json:"powerRequestedAt,omitempty"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
+
+	organization, actor, certificateHash, registrationHash string
 }
 
 type Service struct {
-	db      *pgxpool.Pool
-	vault   *secrets.Vault
-	updates *updatecenter.Service
-	source  mediaSource
+	db        *pgxpool.Pool
+	vault     *secrets.Vault
+	updates   *updatecenter.Service
+	inventory *inventory.Service
+	source    mediaSource
 }
 
-func New(db *pgxpool.Pool, vault *secrets.Vault, updates *updatecenter.Service) *Service {
-	return &Service{db: db, vault: vault, updates: updates, source: mediaSource{
+func New(db *pgxpool.Pool, vault *secrets.Vault, updates *updatecenter.Service, inventory *inventory.Service) *Service {
+	return &Service{db: db, vault: vault, updates: updates, inventory: inventory, source: mediaSource{
 		directory: os.Getenv("BBHYPER_BMC_INSTALLER_BUNDLE"),
 		address:   os.Getenv("BBHYPER_BMC_INSTALLER_URL"),
 		caFile:    os.Getenv("BBHYPER_BMC_INSTALLER_CA_FILE"),
 	}}
 }
 
-const launchColumns = `id::text,origin,system_path,system_uuid::text,slot_path,manifest_id,version,
-	status,reason,power_state,power_requested_at,created_at,updated_at,organization_id::text,actor_id::text,certificate_hash`
+const launchColumns = `id::text,origin,system_path,system_uuid::text,slot_path,registration_slot,manifest_id,version,
+	status,reason,power_state,power_requested_at,created_at,updated_at,organization_id::text,actor_id::text,certificate_hash,registration_hash`
 
 func (l *Launch) fields() []any {
-	return []any{&l.ID, &l.Origin, &l.System, &l.UUID, &l.Slot, &l.Manifest, &l.Version,
-		&l.Status, &l.Reason, &l.Power, &l.PowerRequest, &l.CreatedAt, &l.UpdatedAt, &l.organization, &l.actor, &l.certificateHash}
+	return []any{&l.ID, &l.Origin, &l.System, &l.UUID, &l.Slot, &l.RegistrationSlot, &l.Manifest, &l.Version,
+		&l.Status, &l.Reason, &l.Power, &l.PowerRequest, &l.CreatedAt, &l.UpdatedAt, &l.organization, &l.actor, &l.certificateHash, &l.registrationHash}
 }
 
 func (s *Service) List(ctx context.Context, organization string) ([]Launch, error) {
@@ -128,7 +138,7 @@ func (s *Service) find(ctx context.Context, id, org string) (Launch, error) {
 	return launch, err
 }
 
-func (s *Service) Queue(ctx context.Context, actor auth.User, approval Approval) (Launch, error) {
+func (s *Service) Queue(ctx context.Context, actor auth.User, approval Approval, webOrigin, webTrust string) (Launch, error) {
 	approval.Origin = strings.TrimSuffix(strings.TrimSpace(approval.Origin), "/")
 	approval.System = strings.TrimSpace(approval.System)
 	approval.UUID = strings.ToLower(strings.TrimSpace(approval.UUID))
@@ -141,9 +151,22 @@ func (s *Service) Queue(ctx context.Context, actor auth.User, approval Approval)
 	if err := redfish.ValidateInstallerTarget(approval.System, approval.UUID, approval.Slot); err != nil {
 		return Launch{}, ErrInput
 	}
+	var registrationSlot, registrationHash string
+	if registration := approval.Registration; registration != nil {
+		if registration.Slot == approval.Slot || len(registration.Slot) > 512 ||
+			redfish.ValidateInstallerTarget(approval.System, approval.UUID, registration.Slot) != nil {
+			return Launch{}, ErrInput
+		}
+		input, err := json.Marshal(registration)
+		if err != nil {
+			return Launch{}, err
+		}
+		registrationSlot = registration.Slot
+		registrationHash = fmt.Sprintf("%x", sha256.Sum256(input))
+	}
 	certHash := approval.Credentials.certificateHash()
 	if existing, err := s.find(ctx, approval.ID, actor.OrganizationID); !errors.Is(err, ErrMissing) {
-		return reuseLaunch(existing, err, actor, approval, certHash)
+		return reuseLaunch(existing, err, actor, approval, certHash, registrationHash)
 	}
 	if _, err := redfish.NewManagement(ctx, approval.Origin, approval.Username, approval.Password, []byte(approval.Certificate)); err != nil {
 		return Launch{}, ErrInput
@@ -151,6 +174,9 @@ func (s *Service) Queue(ctx context.Context, actor auth.User, approval Approval)
 	media, err := s.Media()
 	if err != nil || media.ID != approval.Manifest {
 		return Launch{}, ErrMedia
+	}
+	if registrationSlot != "" && (!media.RegistrationMedia || s.inventory == nil) {
+		return Launch{}, ErrRegistrationMedia
 	}
 	plain, err := json.Marshal(approval.Credentials)
 	if err != nil {
@@ -164,12 +190,18 @@ func (s *Service) Queue(ctx context.Context, actor auth.User, approval Approval)
 	var launch Launch
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `INSERT INTO bmc_installer_launches
-			(id,organization_id,actor_id,origin,system_path,system_uuid,slot_path,certificate_hash,manifest_id,version,credentials)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+launchColumns,
+			(id,organization_id,actor_id,origin,system_path,system_uuid,slot_path,certificate_hash,manifest_id,version,credentials,
+			 registration_slot,registration_hash)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING `+launchColumns,
 			approval.ID, actor.OrganizationID, actor.ID, approval.Origin, approval.System, approval.UUID, approval.Slot,
-			certHash, approval.Manifest, media.Version, sealed).Scan(launch.fields()...)
+			certHash, approval.Manifest, media.Version, sealed, registrationSlot, registrationHash).Scan(launch.fields()...)
 		if err != nil {
 			return err
+		}
+		if approval.Registration != nil {
+			if err := s.prepareRegistration(ctx, tx, actor, launch.ID, approval.Registration.ManagedJoinTarget, webOrigin, webTrust); err != nil {
+				return err
+			}
 		}
 		return audit(ctx, tx, launch, actor.ID, "node.bmc.launch", "queued")
 	})
@@ -179,17 +211,17 @@ func (s *Service) Queue(ctx context.Context, actor auth.User, approval Approval)
 		if errors.Is(err, ErrMissing) {
 			return Launch{}, ErrConflict
 		}
-		return reuseLaunch(existing, err, actor, approval, certHash)
+		return reuseLaunch(existing, err, actor, approval, certHash, registrationHash)
 	}
 	return launch, err
 }
 
-func reuseLaunch(existing Launch, err error, actor auth.User, approval Approval, certHash string) (Launch, error) {
+func reuseLaunch(existing Launch, err error, actor auth.User, approval Approval, certHash, registrationHash string) (Launch, error) {
 	if err != nil {
 		return Launch{}, err
 	}
 	if existing.Target != approval.Target || existing.actor != actor.ID || existing.Slot != approval.Slot ||
-		existing.Manifest != approval.Manifest || existing.certificateHash != certHash {
+		existing.Manifest != approval.Manifest || existing.certificateHash != certHash || existing.registrationHash != registrationHash {
 		return Launch{}, ErrConflict
 	}
 	return existing, nil

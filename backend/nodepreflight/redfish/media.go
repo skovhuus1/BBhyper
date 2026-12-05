@@ -41,14 +41,15 @@ type Client struct {
 func (c *Client) CloseIdleConnections() { c.http.CloseIdleConnections() }
 
 type Report struct {
-	System         string `json:"system"`
-	UUID           string `json:"uuid"`
-	PowerState     string `json:"powerState"`
-	Manufacturer   string `json:"manufacturer,omitempty"`
-	Model          string `json:"model,omitempty"`
-	SerialNumber   string `json:"serialNumber,omitempty"`
-	Slots          []Slot `json:"slots"`
-	CanSetBootOnce bool   `json:"canSetBootOnce"`
+	System            string `json:"system"`
+	UUID              string `json:"uuid"`
+	PowerState        string `json:"powerState"`
+	Manufacturer      string `json:"manufacturer,omitempty"`
+	Model             string `json:"model,omitempty"`
+	SerialNumber      string `json:"serialNumber,omitempty"`
+	Slots             []Slot `json:"slots"`
+	RegistrationSlots []Slot `json:"registrationSlots,omitempty"`
+	CanSetBootOnce    bool   `json:"canSetBootOnce"`
 }
 
 type Slot struct {
@@ -146,8 +147,13 @@ func (c *Client) Inspect(ctx context.Context, system, expectedUUID string) (Repo
 	report := Report{System: host.Path, UUID: host.UUID, PowerState: host.PowerState, Slots: make([]Slot, 0, len(slots)),
 		Manufacturer: host.Manufacturer, Model: host.Model, SerialNumber: host.SerialNumber, CanSetBootOnce: bootErr == nil}
 	for _, slot := range slots {
-		report.Slots = append(report.Slots, Slot{Path: slot.Path, Inserted: slot.Inserted,
-			WriteProtected: slot.WriteProtected, CanInsert: slot.insertTarget() != ""})
+		observed := Slot{Path: slot.Path, Inserted: slot.Inserted,
+			WriteProtected: slot.WriteProtected, CanInsert: slot.insertTarget() != ""}
+		if slot.optical() {
+			report.Slots = append(report.Slots, observed)
+		} else if slot.registrationUSB() && slot.empty() && observed.CanInsert {
+			report.RegistrationSlots = append(report.RegistrationSlots, observed)
+		}
 	}
 	return report, nil
 }
@@ -192,7 +198,7 @@ func (c *Client) Attach(ctx context.Context, system, expectedUUID, slotPath stri
 	}
 	var selected []mediaSlot
 	for _, slot := range slots {
-		if (slotPath == "" && slot.insertTarget() != "") || slot.Path == slotPath {
+		if slot.optical() && ((slotPath == "" && slot.insertTarget() != "") || slot.Path == slotPath) {
 			selected = append(selected, slot)
 		}
 	}
@@ -205,44 +211,69 @@ func (c *Client) Attach(ctx context.Context, system, expectedUUID, slotPath stri
 		result.AlreadyAttached = true
 		return result, nil
 	}
-	if slot.Inserted == nil || *slot.Inserted || slot.Image != "" || slot.insertTarget() == "" {
+	if !slot.empty() || slot.insertTarget() == "" {
 		return Attachment{}, errors.New("the selected optical slot must be confirmed empty and support InsertMedia")
 	}
-	host, err = c.readSystem(ctx, host.Path, host.UUID)
+	err = c.insertReadOnly(ctx, host, slot, insertMedia{Image: image.url})
+	return result, err
+}
+
+type insertMedia struct {
+	Image                string
+	Inserted             bool
+	WriteProtected       bool
+	TransferProtocolType string `json:",omitempty"`
+	UserName             string `json:",omitempty"`
+	Password             string `json:",omitempty"`
+}
+
+func (c *Client) insertReadOnly(ctx context.Context, host computer, slot mediaSlot, media insertMedia) error {
+	host, err := c.readSystem(ctx, host.Path, host.UUID)
 	if err != nil {
-		return Attachment{}, err
+		return err
 	}
 	if host.PowerState != "Off" {
-		return Attachment{}, errors.New("the selected Redfish system changed power state")
+		return errors.New("the selected Redfish system changed power state")
 	}
-	body, err := json.Marshal(struct {
-		Image          string
-		Inserted       bool
-		WriteProtected bool
-	}{image.url, true, true})
+	current, err := c.readSlot(ctx, slot.Path)
 	if err != nil {
-		return Attachment{}, err
+		return err
 	}
-	if err := c.request(ctx, http.MethodPost, slot.insertTarget(), body, nil); err != nil {
-		return Attachment{}, fmt.Errorf("InsertMedia not confirmed; inspect the slot before retrying: %w", err)
+	if current.optical() != slot.optical() || current.registrationUSB() != slot.registrationUSB() {
+		return errors.New("the selected Redfish media type changed")
+	}
+	if current.attached(media.Image) {
+		return nil
+	}
+	if !current.empty() || current.insertTarget() == "" {
+		return errors.New("the selected Redfish slot is no longer available")
+	}
+	media.Inserted, media.WriteProtected = true, true
+	body, err := json.Marshal(media)
+	if err != nil {
+		return err
+	}
+	defer clear(body)
+	if err := c.request(ctx, http.MethodPost, current.insertTarget(), body, nil); err != nil {
+		return fmt.Errorf("InsertMedia not confirmed; inspect the slot before retrying: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, attachTimeout)
 	defer cancel()
 	for {
 		current, err := c.readSlot(ctx, slot.Path)
 		if err != nil {
-			return Attachment{}, fmt.Errorf("could not confirm optical media after InsertMedia: %w", err)
+			return fmt.Errorf("could not confirm read-only media after InsertMedia: %w", err)
 		}
-		if current.attached(image.url) {
-			return result, nil
+		if current.attached(media.Image) {
+			return nil
 		}
-		if current.Image != "" && current.Image != image.url ||
+		if current.Image != "" && current.Image != media.Image ||
 			current.Inserted != nil && *current.Inserted && current.WriteProtected != nil && !*current.WriteProtected {
-			return Attachment{}, errors.New("the slot reported other media or writable media after InsertMedia")
+			return errors.New("the slot reported other media or writable media after InsertMedia")
 		}
 		select {
 		case <-ctx.Done():
-			return Attachment{}, errors.New("optical media is unconfirmed; inspect the slot before retrying")
+			return errors.New("read-only media is unconfirmed; inspect the slot before retrying")
 		case <-time.After(time.Second):
 		}
 	}
@@ -260,6 +291,18 @@ func (s mediaSlot) attached(image string) bool {
 	return s.Image == image && s.Inserted != nil && *s.Inserted && s.WriteProtected != nil && *s.WriteProtected
 }
 
+func (s mediaSlot) optical() bool {
+	return slices.Contains(s.MediaTypes, "CD") || slices.Contains(s.MediaTypes, "DVD")
+}
+
+func (s mediaSlot) registrationUSB() bool {
+	return !s.optical() && slices.Contains(s.MediaTypes, "USBStick")
+}
+
+func (s mediaSlot) empty() bool {
+	return s.Inserted != nil && !*s.Inserted && s.Image == ""
+}
+
 func (c *Client) inspect(ctx context.Context, path, expectedUUID string) (computer, []mediaSlot, error) {
 	expectedUUID = strings.ToLower(expectedUUID)
 	if !validSystemIdentity(path, expectedUUID) {
@@ -275,7 +318,7 @@ func (c *Client) inspect(ctx context.Context, path, expectedUUID string) (comput
 	}
 	var result []mediaSlot
 	for _, path := range collections {
-		slots, err := c.opticalSlots(ctx, path)
+		slots, err := c.mediaSlots(ctx, path)
 		if err != nil {
 			return computer{}, nil, err
 		}
@@ -345,7 +388,7 @@ func (c *Client) collections(ctx context.Context, host computer) ([]string, erro
 	return paths, nil
 }
 
-func (c *Client) opticalSlots(ctx context.Context, path string) ([]mediaSlot, error) {
+func (c *Client) mediaSlots(ctx context.Context, path string) ([]mediaSlot, error) {
 	var list struct {
 		reference
 		Members []reference
@@ -369,9 +412,7 @@ func (c *Client) opticalSlots(ctx context.Context, path string) ([]mediaSlot, er
 		if err != nil {
 			return nil, err
 		}
-		if slices.Contains(slot.MediaTypes, "CD") || slices.Contains(slot.MediaTypes, "DVD") {
-			result = append(result, slot)
-		}
+		result = append(result, slot)
 	}
 	return result, nil
 }

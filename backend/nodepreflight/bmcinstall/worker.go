@@ -154,10 +154,29 @@ func (s *Service) perform(ctx context.Context, launch Launch, lease string, seal
 	if err != nil {
 		return "failed", "media_not_mounted", ""
 	}
+	var registrationAddress string
+	if launch.RegistrationSlot != "" {
+		media, _, err := s.registrationMedia(ctx, launch.ID)
+		if err != nil {
+			return "failed", "registration_media_unavailable", "Off"
+		}
+		registrationAddress = media.Origin + RegistrationMediaPath(launch.ID)
+		if err := client.AttachRegistration(ctx, launch.System, launch.UUID, launch.RegistrationSlot,
+			registrationAddress, media.Credential); err != nil {
+			return "failed", "registration_media_not_mounted", ""
+		}
+	}
 	if err := client.SetOpticalBootOnce(ctx, launch.System, launch.UUID, attached.Slot, image); err != nil {
 		return "failed", "boot_not_confirmed", ""
 	}
-	if err := client.PowerOnInstaller(ctx, attached, image, func() error { return s.reservePower(ctx, launch, lease) }); err != nil {
+	if err := client.PowerOnInstaller(ctx, attached, image, func() error {
+		if registrationAddress != "" {
+			if err := client.ConfirmRegistration(ctx, launch.System, launch.UUID, launch.RegistrationSlot, registrationAddress); err != nil {
+				return err
+			}
+		}
+		return s.reservePower(ctx, launch, lease)
+	}); err != nil {
 		// finish re-reads the durable power marker. A lost commit response or
 		// an unreachable BMC must never turn recorded intent into a fresh start.
 		return "failed", "power_not_requested", ""

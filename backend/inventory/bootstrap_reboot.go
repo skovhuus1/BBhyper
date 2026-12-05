@@ -151,7 +151,7 @@ func (s *Service) PollBootstrapEnrollments(ctx context.Context, log *slog.Logger
 }
 
 func (s *Service) pollBootstrapEnrollments(ctx context.Context, log *slog.Logger) error {
-	if _, err := s.db.Exec(ctx, `UPDATE managed_node_joins j SET grant_digest=NULL,delivery_digest=NULL,delivery_payload=NULL
+	if _, err := s.db.Exec(ctx, `UPDATE managed_node_joins j SET grant_digest=NULL,delivery_digest=NULL,delivery_payload=NULL,registration_media=NULL
 		WHERE j.grant_digest IS NOT NULL AND (j.expires_at<=now() OR EXISTS (
 			SELECT 1 FROM bmc_installer_launches l WHERE l.id=j.launch_id AND l.status IN ('closed','failed')))`); err != nil {
 		return err

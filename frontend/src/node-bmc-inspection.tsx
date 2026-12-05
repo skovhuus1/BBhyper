@@ -12,6 +12,7 @@ type BMCInspection = {
   serialNumber?: string;
   canSetBootOnce: boolean;
   slots: { path: string; inserted?: boolean; writeProtected?: boolean; canInsert: boolean }[];
+  registrationSlots?: { path: string }[];
 };
 
 export default function NodeBMCInspection({ canLaunch, csrf, t }: { canLaunch: boolean; csrf?: string; t: Translate }) {

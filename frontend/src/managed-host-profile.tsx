@@ -33,12 +33,52 @@ export function managedJoinLabel(join: ManagedJoinStatus, t: Translate) {
     t("Afventer værtsregistrering", "Awaiting host registration");
 }
 
+export function useManagedHostPlacements(root?: string) {
+  const [placements, setPlacements] = useState<Placement[]>();
+  const [failure, setFailure] = useState<unknown>(null);
+  useEffect(() => {
+    if (!root) return;
+    const request = new AbortController();
+    setPlacements(undefined);
+    setFailure(null);
+    void api<Placement[]>(root + "/placements", "GET", undefined, undefined, { signal: request.signal })
+      .then(items => { if (!request.signal.aborted) setPlacements(items ?? []); })
+      .catch(error => { if (!request.signal.aborted) setFailure(error); });
+    return () => request.abort();
+  }, [root]);
+  return { placements, failure };
+}
+
+export function ManagedHostPlacementFields({ initial, placements, disabled, t }: {
+  initial?: PXEJoin | null; placements?: Placement[]; disabled: boolean; t: Translate;
+}) {
+  const [datacenter, setDatacenter] = useState(initial?.datacenterId ?? "");
+  const [cluster, setCluster] = useState(initial?.clusterId ?? "");
+  const datacenters = new Map(placements?.map(place => [place.datacenterId, place.datacenter]));
+  const clusters = placements?.filter(place => place.datacenterId === datacenter && place.clusterId);
+  return <>
+    <label>{t("Værtsnavn", "Host name")}<input name="name" required maxLength={160} disabled={disabled} defaultValue={initial?.name} /></label>
+    <label>{t("Management-IPv4", "Management IPv4 address")}
+      <input name="address" required maxLength={15} inputMode="decimal" placeholder="192.0.2.10" disabled={disabled} defaultValue={initial?.address} />
+    </label>
+    <label>{t("Datacenter", "Datacenter")}
+      <select name="datacenterId" required value={datacenter} onChange={event => { setDatacenter(event.target.value); setCluster(""); }} disabled={disabled || !placements}>
+        <option value="">{t("Vælg datacenter", "Select datacenter")}</option>
+        {[...datacenters].map(([id, name]) => <option value={id} key={id}>{name}</option>)}
+      </select>
+    </label>
+    <label>{t("Klynge", "Cluster")}
+      <select name="clusterId" disabled={disabled || !datacenter || !placements} value={cluster} onChange={event => setCluster(event.target.value)}>
+        <option value="">{t("Uden klynge", "Standalone")}</option>
+        {clusters?.map(place => <option value={place.clusterId} key={place.clusterId}>{place.cluster}</option>)}
+      </select>
+    </label>
+  </>;
+}
+
 export function ManagedHostProfile({ launch, pxe, csrf, t, onIssued }: {
   launch: string; pxe?: PXEJoin | null; csrf?: string; t: Translate; onIssued: () => void;
 }) {
-  const [placements, setPlacements] = useState<Placement[]>();
-  const [datacenter, setDatacenter] = useState(pxe?.datacenterId ?? "");
-  const [cluster, setCluster] = useState(pxe?.clusterId ?? "");
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [delivery, setDelivery] = useState<{ code: string; expiresAt: string }>();
@@ -47,18 +87,12 @@ export function ManagedHostProfile({ launch, pxe, csrf, t, onIssued }: {
   const isPXE = pxe !== undefined;
   const root = "/nodes/" + (isPXE ? "pxe" : "bmc");
 
-  useEffect(() => {
-    const request = new AbortController();
-    void api<Placement[]>(root + "/placements", "GET", undefined, undefined, { signal: request.signal })
-      .then(items => { if (!request.signal.aborted) setPlacements(items ?? []); })
-      .catch(error => { if (!request.signal.aborted) setFailure(error); });
-    return () => request.abort();
-  }, [root]);
+  const { placements, failure: placementFailure } = useManagedHostPlacements(root);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!csrf || busy || !datacenter) return;
     const input = Object.fromEntries(new FormData(event.currentTarget));
+    if (!csrf || busy || !input.datacenterId) return;
     const method = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
     const path = root + (isPXE ? "/registrations/" : "/launches/") + launch;
     const body = isPXE ? { ...input, confirmed: input.confirmed === "on" } : input;
@@ -86,8 +120,6 @@ export function ManagedHostProfile({ launch, pxe, csrf, t, onIssued }: {
     }
   }
 
-  const datacenters = new Map(placements?.map(place => [place.datacenterId, place.datacenter]));
-  const clusters = placements?.filter(place => place.datacenterId === datacenter && place.clusterId);
   if (delivery) {
     async function copyCode(code: string) {
       try {
@@ -128,35 +160,21 @@ export function ManagedHostProfile({ launch, pxe, csrf, t, onIssued }: {
           <input name="version" required maxLength={64} disabled={busy} defaultValue={pxe?.version} readOnly={!!pxe} spellCheck={false} />
         </label>
       </>}
-      <label>{t("Værtsnavn", "Host name")}<input name="name" required maxLength={160} disabled={busy} defaultValue={pxe?.name} /></label>
-      <label>{t("Management-IPv4", "Management IPv4 address")}
-        <input name="address" required maxLength={15} inputMode="decimal" placeholder="192.0.2.10" disabled={busy} defaultValue={pxe?.address} />
-      </label>
-      <label>{t("Datacenter", "Datacenter")}
-        <select name="datacenterId" required value={datacenter} onChange={event => { setDatacenter(event.target.value); setCluster(""); }} disabled={busy || !placements}>
-          <option value="">{t("Vælg datacenter", "Select datacenter")}</option>
-          {[...datacenters].map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-        </select>
-      </label>
-      <label>{t("Klynge", "Cluster")}
-        <select name="clusterId" disabled={busy || !datacenter || !placements} value={cluster} onChange={event => setCluster(event.target.value)}>
-          <option value="">{t("Uden klynge", "Standalone")}</option>
-          {clusters?.map(place => <option value={place.clusterId} key={place.clusterId}>{place.cluster}</option>)}
-        </select>
-      </label>
+      <ManagedHostPlacementFields initial={pxe} placements={placements} disabled={busy} t={t} />
     </div>
     {isPXE && <label className="bmc-approval"><input name="confirmed" type="checkbox" required disabled={busy} />
       {t("Godkend det fysiske system og den signerede ISO-version til netværksinstallation.",
         "Approve the physical system and signed ISO version for network installation.")}</label>}
     <div className="form-actions">
-      <button type="submit" value="code" className="primary" disabled={!csrf || !datacenter || busy}>
+      <button type="submit" value="code" className="primary" disabled={!csrf || !placements?.length || busy}>
         {busy ? t("Klargør profil…", "Preparing profile…") : t("Opret registreringskode", "Create registration code")}
       </button>
-      {!isPXE && <button type="submit" value="download" className="secondary" disabled={!csrf || !datacenter || busy}>
+      {!isPXE && <button type="submit" value="download" className="secondary" disabled={!csrf || !placements?.length || busy}>
         {t("Hent værtsprofil", "Download host profile")}
       </button>}
     </div>
     {failure != null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {placementFailure != null && <p className="error" role="alert">{errorText(placementFailure, t)}</p>}
   </form>;
 }
 

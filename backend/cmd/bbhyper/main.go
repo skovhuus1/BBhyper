@@ -96,7 +96,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity, settings.MetricsRetention)
 	notificationService := notifications.New(db, vault, privateRelay)
 	updateService := updatecenter.Load()
-	bmcInstaller := bmcinstall.New(db, vault, updateService)
+	bmcInstaller := bmcinstall.New(db, vault, updateService, inventoryService)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM, ResizeVMDisk: inventoryService.ResizeVMDisk,

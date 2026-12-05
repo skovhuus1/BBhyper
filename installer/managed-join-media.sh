@@ -4,9 +4,11 @@ set -efu
 # The operator chooses the managed install menu or explicitly names a partition.
 part=
 prompt=no
+pxe=no
 for arg in $(cat /proc/cmdline); do
     case "$arg" in
         bbhyper.join=prompt) prompt=yes ;;
+        bbhyper.pxe-url=*) pxe=yes ;;
         bbhyper.join-partuuid=*)
             [ -z "$part" ] || exit 1
             part=${arg#*=}
@@ -14,6 +16,35 @@ for arg in $(cat /proc/cmdline); do
             ;;
     esac
 done
+
+copy_registration_code() {
+    # Only the managed-install boot choice opts in to a provisioning disk.
+    # Ignore ordinary disks, writable USB media and ambiguous labels.
+    device=
+    for candidate in $(blkid -c /dev/null -t LABEL=BBHJOIN -o device 2>/dev/null || true); do
+        [ -b "$candidate" ] || continue
+        block=${candidate##*/}
+        sysfs=$(readlink -f "/sys/class/block/$block") || continue
+        case "$sysfs" in */usb[0-9]*/*) ;; *) continue ;; esac
+        [ "$(cat "/sys/class/block/$block/ro" 2>/dev/null || true)" = 1 ] || continue
+        [ -z "$device" ] || return 1
+        device=$candidate
+    done
+    [ -n "$device" ] || return 1
+    mount_dir=$(mktemp -d /run/bbhyper-registration.XXXXXX) || return 1
+    copied=no
+    if mount -t vfat -o ro,nosuid,nodev,noexec "$device" "$mount_dir"; then
+        key="$mount_dir/BBHJOIN.KEY"
+        if [ -f "$key" ] && [ ! -L "$key" ] && [ -s "$key" ] && [ "$(wc -c < "$key")" -le 1200 ] &&
+            install -m 0600 "$key" "$1"; then
+            copied=yes
+        fi
+        umount "$mount_dir"
+    fi
+    rmdir "$mount_dir"
+    [ "$copied" = yes ]
+}
+
 if [ "$prompt" = yes ]; then
     test -z "$part"
     . /usr/share/debconf/confmodule
@@ -24,6 +55,15 @@ if [ "$prompt" = yes ]; then
     db_subst bbhyper/setup/join-code VERSION "$version"
     code_file=$(mktemp /run/bbhyper-pairing.XXXXXX)
     trap 'rm -f -- "$code_file"' EXIT
+    if [ "$pxe" = no ] && copy_registration_code "$code_file"; then
+        if in-target /usr/lib/bbhyper/bbhyper-release fetch-management-join --code-file "$code_file" --defer; then
+            exit 0
+        fi
+        : > "$code_file"
+        db_fset bbhyper/setup/join-retry seen false
+        db_input critical bbhyper/setup/join-retry || true
+        db_go || exit 0
+    fi
     while :; do
         db_fset bbhyper/setup/join-code seen false
         db_input critical bbhyper/setup/join-code || true

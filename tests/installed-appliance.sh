@@ -75,6 +75,10 @@ try:
                 devices.append({"device": block["device"], "removable": block["removable"],
                                 "filename": media.get("file"), "status": block.get("io-status")})
             print(f"{prefix} QMP media {json.dumps(devices)}")
+            registers = execute("human-monitor-command", {"command-line": "info registers"})
+            for line in registers.splitlines():
+                if line.startswith(("RIP=", "EIP=", "CS =", "CR0=", "EFER=")):
+                    print(f"{prefix} vCPU {line}")
             screenshot = runtime / "ci-boot-failure.ppm"
             execute("screendump", {"filename": str(screenshot)})
             encoded = base64.b64encode(gzip.compress(screenshot.read_bytes())).decode()

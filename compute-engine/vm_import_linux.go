@@ -151,11 +151,11 @@ func provisionVMWithDisk(ctx context.Context, vm Definition, request, definition
 				return nil
 			})
 		}
-		if vm.NetworkVLAN == 0 {
+		if !vm.HasConnectedNetworkAdapters() {
 			return publish()
 		}
 		return network.WithGroupLock(ctx, groups, func() error {
-			if err := network.CheckVMGroup(groups, vm.NetworkVLAN, vm.NetworkGeneration); err != nil {
+			if err := vm.CheckNetworkGroups(groups); err != nil {
 				return err
 			}
 			return publish()

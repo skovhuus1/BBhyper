@@ -332,13 +332,15 @@ func diskConverterInput(file *os.File, info unix.Stat_t) openDiskImport {
 }
 
 type BackupRestoreOptions struct {
-	VMID              string
-	Name              string
-	NetworkVLAN       uint16
-	NetworkGeneration string
+	VMID               string
+	Name               string
+	NetworkVLAN        uint16
+	NetworkGeneration  string
+	AdditionalNetworks network.VMNetworkMappings
 }
 
 var errRestoreNetworkMissing = errors.New("the selected restore network no longer exists")
+var errRestoreNetworkMapping = errors.New("the selected network mappings do not match the saved VM adapters")
 
 func RestoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions) (Definition, error) {
 	return restoreLocalVMBackup(ctx, point, options, DefinitionsDir, "/var/lib", network.GroupsDir)
@@ -411,12 +413,10 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	}
 	return provisionVMWithDisk(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups,
 		func(stage string) (DiskConversion, error) {
-			if vm.NetworkVLAN != 0 {
-				if err := network.CheckVMGroup(groups, vm.NetworkVLAN, vm.NetworkGeneration); errors.Is(err, os.ErrNotExist) {
-					return DiskConversion{}, errRestoreNetworkMissing
-				} else if err != nil {
-					return DiskConversion{}, err
-				}
+			if err := vm.CheckNetworkGroups(groups); errors.Is(err, os.ErrNotExist) {
+				return DiskConversion{}, errRestoreNetworkMissing
+			} else if err != nil {
+				return DiskConversion{}, err
 			}
 			return restoreBackupFiles(ctx, point, vm, stage)
 		})
@@ -451,6 +451,11 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 		vm.Name = name
 	}
 	vm.SetGuestPolicy(original.GuestPolicy)
+	additional, err := restoreAdditionalNetworkAdapters(original.AdditionalNetworkAdapters, options.AdditionalNetworks)
+	if err != nil {
+		return Definition{}, err
+	}
+	vm.SetAdditionalNetworkAdapters(additional)
 	vm.NetworkGeneration = options.NetworkGeneration
 	if vm.NetworkVLAN != 0 && vm.NetworkGeneration == "" {
 		group, err := network.Group(groups, vm.NetworkVLAN)
@@ -466,6 +471,27 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 		return Definition{}, ErrImportUnavailable
 	}
 	return vm, nil
+}
+
+func restoreAdditionalNetworkAdapters(configuration VMAdditionalNetworkAdapters, selected network.VMNetworkMappings) (VMAdditionalNetworkAdapters, error) {
+	adapters := configuration.Items()
+	if selected == "" {
+		for index := range adapters {
+			adapters[index].VLAN, adapters[index].Generation = 0, ""
+		}
+		return NewVMAdditionalNetworkAdapters(adapters)
+	}
+	mappings := selected.Items()
+	if !selected.Valid() || len(mappings) != len(adapters) {
+		return "", errRestoreNetworkMapping
+	}
+	for index, mapping := range mappings {
+		if mapping.Slot != adapters[index].Slot {
+			return "", errRestoreNetworkMapping
+		}
+		adapters[index].VLAN, adapters[index].Generation = mapping.VLAN, mapping.Generation
+	}
+	return NewVMAdditionalNetworkAdapters(adapters)
 }
 
 func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string) (DiskConversion, error) {

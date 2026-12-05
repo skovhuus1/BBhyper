@@ -133,7 +133,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
             <th scope="row" role="rowheader" className="vm-network-device">VIF #{adapter.slot}<small>{nicModelLabel(adapter.model)}</small></th>
             <NetworkCell label={labels.network}>
               {group && <strong>{group.name}</strong>}
-              <span>VLAN {adapter.vlan}</span>
+              <span>{adapter.vlan ? "VLAN " + adapter.vlan : t("Frakoblet", "Disconnected")}</span>
               {reachable && adapter.mtu !== undefined && <small>MTU {adapter.mtu}</small>}
             </NetworkCell>
             <NetworkCell label={labels.mac}><span className="mono">{adapter.macAddress}</span></NetworkCell>
@@ -142,7 +142,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
               <small>{agentLabel} · {agentStatus}</small>
             </NetworkCell>
             <NetworkCell label={labels.status}>
-              {adapterStatus(adapter.linkUp)}
+              {adapter.vlan ? adapterStatus(adapter.linkUp) : <span className="status">{t("Frakoblet", "Disconnected")}</span>}
               {canEditAdditional && <button className="secondary vm-network-edit" type="button" disabled={!rateMutable || adapterSlot !== undefined}
                 aria-label={t("Redigér netkort", "Edit adapter") + " VIF #" + adapter.slot}
                 title={!rateMutable ? editBlocked : undefined} onClick={event => {

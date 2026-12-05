@@ -2,7 +2,8 @@
 
 ## Under udvikling
 
-- Tilføj, redigér og frakobl ekstra netkort under **VM → Netværk** på en stoppet VM. Hvert netkort viser sin portgruppe, MAC, IP og forbindelsesstatus.
+- Tilføj, redigér, frakobl og fjern ekstra netkort under **VM → Netværk** på en stoppet VM. Hvert netkort viser sin portgruppe, MAC, IP og forbindelsesstatus.
+- Vælg destinationsnetværk pr. ekstra netkort, når en VM gendannes fra backup. Frakoblede netkort bevarer deres model og placering.
 
 ## 0.1.0-dev.135
 

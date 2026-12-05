@@ -63,7 +63,7 @@ func restoreRegisteredBackup(ctx context.Context, id string, input backup.Restor
 		return Definition{}, ErrBackupJobConflict
 	}
 	return RestoreLocalVMBackup(ctx, point, BackupRestoreOptions{VMID: id, Name: input.Name,
-		NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration})
+		NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks})
 }
 
 func backupRestoreError(err error) string {
@@ -79,6 +79,8 @@ func backupRestoreError(err error) string {
 		return "port_group_plan_changed"
 	case errors.Is(err, errRestoreNetworkMissing):
 		return "vm_network_missing"
+	case errors.Is(err, errRestoreNetworkMapping):
+		return "backup_restore_network_mapping"
 	case errors.Is(err, os.ErrNotExist):
 		return "backup_catalog_missing"
 	case errors.Is(err, ErrImportUnavailable):

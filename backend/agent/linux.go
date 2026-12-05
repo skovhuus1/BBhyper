@@ -145,6 +145,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMFilesystemSnapshots = compute.VMFilesystemSnapshotsReady()
 		result.Capabilities.VMSnapshotRestore = compute.VMFilesystemSnapshotRestoreReady()
 		result.Capabilities.VMRestore = compute.VMRestoreReady()
+		result.Capabilities.VMRestoreNetworkMapping = result.Capabilities.VMRestore
 		result.Capabilities.VMBackupCheck = compute.VMBackupCheckReady()
 		result.Capabilities.VMBackupCheckSchedule = result.Capabilities.VMBackupCheck
 		result.Capabilities.VMBackupRemoteCheck = compute.VMBackupRemoteCheckReady()
@@ -305,7 +306,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		for _, adapter := range machine.AdditionalNetworkAdapters.Items() {
 			portID := network.VMPortID(machine.ID, adapter.Slot)
 			resource := VMNetworkAdapterResource{VMNetworkAdapter: adapter, MACAddress: network.MAC(portID)}
-			if status == "running" || status == "suspended" {
+			if adapter.Connected() && (status == "running" || status == "suspended") {
 				if tap, err := net.InterfaceByName(network.TapName(portID)); err == nil {
 					resource.MTU = tap.MTU
 					resource.LinkUp = new(tap.Flags&(net.FlagUp|net.FlagRunning) == net.FlagUp|net.FlagRunning)

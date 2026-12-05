@@ -291,7 +291,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		order = ""
 	}
 	adapters := d.NetworkAdapters()
-	bootIndexes := order.indexes(iso != "", len(adapters) > 0)
+	bootIndexes := order.indexes(iso != "", d.HasConnectedNetworkAdapters())
 	machine := "q35"
 	if d.GuestFirmware.SecureBoot {
 		machine += ",smm=on"
@@ -355,15 +355,21 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	if len(adapters) == 0 {
 		args = append(args, "-nic", "none")
 	}
-	for position, adapter := range adapters {
+	networkBoot := bootIndexes[BootPXE]
+	for _, adapter := range adapters {
 		portID := network.VMPortID(d.ID, adapter.Slot)
 		netdev := "guestnet"
 		if adapter.Slot != 0 {
 			netdev += strconv.Itoa(int(adapter.Slot))
 		}
+		if !adapter.Connected() {
+			args = append(args, "-device", string(adapter.Model.Effective())+",mac="+network.MAC(portID))
+			continue
+		}
 		nic := string(adapter.Model.Effective()) + ",netdev=" + netdev + ",mac=" + network.MAC(portID)
-		if index := bootIndexes[BootPXE]; position == 0 && index != "" {
-			nic += ",bootindex=" + index
+		if networkBoot != "" {
+			nic += ",bootindex=" + networkBoot
+			networkBoot = ""
 		}
 		args = append(args, "-netdev", "tap,id="+netdev+",ifname="+network.TapName(portID)+",script=no,downscript=no",
 			"-device", nic)

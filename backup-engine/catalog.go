@@ -6,6 +6,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"virtualization-platform/network-engine"
 )
 
 const ManagedRepositoriesDir = "/etc/bbhyper/backup-repositories"
@@ -32,14 +34,32 @@ type RepositorySummary struct {
 }
 
 type PointSummary struct {
-	ID             string     `json:"id"`
-	VMID           string     `json:"vmId,omitempty"`
-	VMName         string     `json:"vmName,omitempty"`
-	CreatedAt      *time.Time `json:"createdAt,omitempty"`
-	ManifestSHA256 string     `json:"manifestSha256,omitempty"`
-	VirtualBytes   uint64     `json:"virtualBytes,omitempty"`
-	Mode           string     `json:"mode,omitempty"`
-	Readable       bool       `json:"readable"`
+	ID                        string                `json:"id"`
+	VMID                      string                `json:"vmId,omitempty"`
+	VMName                    string                `json:"vmName,omitempty"`
+	CreatedAt                 *time.Time            `json:"createdAt,omitempty"`
+	ManifestSHA256            string                `json:"manifestSha256,omitempty"`
+	VirtualBytes              uint64                `json:"virtualBytes,omitempty"`
+	Mode                      string                `json:"mode,omitempty"`
+	Readable                  bool                  `json:"readable"`
+	AdditionalNetworkAdapters []PointNetworkAdapter `json:"additionalNetworkAdapters,omitempty"`
+}
+
+type PointNetworkAdapter struct {
+	Slot uint8  `json:"slot"`
+	VLAN uint16 `json:"vlan"`
+}
+
+func validPointNetworkAdapters(adapters []PointNetworkAdapter) bool {
+	var previous uint8
+	for _, adapter := range adapters {
+		if adapter.Slot <= previous || adapter.Slot > network.MaxAdditionalNetworkAdapterSlot ||
+			adapter.VLAN > network.MaxVLAN {
+			return false
+		}
+		previous = adapter.Slot
+	}
+	return true
 }
 
 type CatalogQuery struct {
@@ -105,11 +125,12 @@ func (c Catalog) Valid(q CatalogQuery) bool {
 				}
 				if !item.Readable {
 					return item.ID, item.VMID == "" && item.VMName == "" && item.CreatedAt == nil &&
-						item.ManifestSHA256 == "" && item.VirtualBytes == 0 && item.Mode == ""
+						item.ManifestSHA256 == "" && item.VirtualBytes == 0 && item.Mode == "" && len(item.AdditionalNetworkAdapters) == 0
 				}
 				return item.ID, ValidID(item.VMID) && item.CreatedAt != nil && !item.CreatedAt.IsZero() &&
 					digestPattern.MatchString(item.ManifestSHA256) && item.VirtualBytes != 0 && len(item.VMName) <= 1024 &&
-					(item.Mode == "" || item.Mode == FullDiskBackup || item.Mode == IncrementalDiskBackup)
+					(item.Mode == "" || item.Mode == FullDiskBackup || item.Mode == IncrementalDiskBackup) &&
+					validPointNetworkAdapters(item.AdditionalNetworkAdapters)
 			})
 	default:
 		return c.Reports != nil && len(c.Reports) <= q.Limit && len(c.Repositories) == 0 && len(c.Points) == 0 &&

@@ -1056,6 +1056,8 @@ sudo "$compute" backup restore --repository "$repo" \
 
 Gendannelsen opretter en stoppet VM med nyt id, selvstændig QCOW2-disk og den oprindelige firmwaretilstand. Brug `--network-vlan` til at vælge en portgruppe på destinationen. Standardindstillingen er frakoblet netværk. Tilslut eventuelt installationsmedie på destinationen. Brug et fast `--id` ved backup og et nyt fast `--vm-id` ved restore, hvis arbejdet skal kunne gentages med samme id.
 
+Brug `--network-adapter 1:203 --network-adapter 2:0` for at tilslutte det ekstra netkort i VIF #1 til VLAN 203 og lade VIF #2 være frakoblet. Angiv hvert ekstra netkort, hvis du bruger flaget. Se `manifest.definition.additionalNetworkAdapters` i gendannelsespunktet for de gemte placeringer. Uden flaget bevares de ekstra netkort som frakoblede.
+
 Destinationen skal understøtte privat filadgang, låsning, synkronisering og atomisk omdøbning. Den skal have plads til en selvstændig kopi af VM-disken. Backup- og gendannelseskommandoerne kører lokalt på værten uden management.
 
 Brug `restore-disk`, når du kun skal bruge systemdisken. Angiv en ny `.qcow2`-fil i en eksisterende mappe på destinationslageret.
@@ -1169,6 +1171,8 @@ sudo bbhyper-compute backup verify-offsite \
 ```
 
 Under **Gendan som ny VM** kan du angive et VM-navn og vælge destinationsnetværk. Lad navnet stå tomt for at bruge navnet fra backupen. Standardindstillingen er frakoblet netværk. Handlingen kræver `backups.restore` og opretter en stoppet VM på samme værts VM-lager. Når opgaven er færdig, viser historikken det nye VM-id, og værtsagenten opdaterer inventaret.
+
+Hvis backupen indeholder ekstra netkort, vises deres placering og tidligere VLAN. Vælg en destinationsportgruppe for hvert netkort, eller behold **Frakoblet**. Den nye VM får sine egne MAC-adresser, og hvert ekstra netkort bevarer sin model og placering. Værten kontrollerer destinationsgrupperne igen før den registrerer VM’en.
 
 Under **Gendannelsestest** kan du vælge tidsgrænse og starte en isoleret test af det valgte punkt. Installér og aktivér QEMU Guest Agent i originalgæsten før backup. Tidsgrænsen dækker opstart, gæsteagent og en valgfri applikationskontrol. Angiv en kommando, der findes i testgæsten, og skriv ét argument pr. linje. En exitkode på nul godkender applikationskontrollen. Handlingen kræver `backups.test` og en vært med KVM. Historikken viser køstatus, og rapportlisten viser resultatet for integritet, opstart, gæsteagent, applikation og oprydning.
 

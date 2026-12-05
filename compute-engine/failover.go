@@ -70,7 +70,7 @@ func validateFailoverConfiguration(vm Definition) error {
 		return ErrFailoverState
 	}
 	for _, adapter := range vm.NetworkAdapters() {
-		if adapter.Generation == "" {
+		if adapter.Connected() && adapter.Generation == "" {
 			return network.ErrGroupChanged
 		}
 	}

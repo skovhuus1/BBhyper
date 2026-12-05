@@ -67,7 +67,7 @@ func (report GuestAgentReport) Valid(vm string) bool {
 	}
 	var lastSlot uint8
 	for _, adapter := range report.AdditionalAdapters {
-		if adapter.Slot <= lastSlot || adapter.Slot > MaxAdditionalNetworkAdapterSlot ||
+		if adapter.Slot <= lastSlot || adapter.Slot > network.MaxAdditionalNetworkAdapterSlot ||
 			adapter.MAC != network.MAC(network.VMPortID(vm, adapter.Slot)) || !validAdapterAddresses(adapter.Addresses, seen) {
 			return false
 		}

@@ -23,6 +23,7 @@ export function VMAdditionalNetworkForm({ vm, host, adapter, slot, csrf, t, onQu
   const current = revision && revision === vm.configurationRevision && !vm.stale && vm.status === "stopped" && host.status === "reachable";
   const selection = groups.find(group => group.vlan === vlan);
   const same = adapter && adapter.vlan === vlan && adapter.generation === selection?.generation && (adapter.model ?? "virtio-net-pci") === model;
+  const validGroup = Boolean(selection?.generation) || Boolean(adapter && vlan === 0);
 
   async function send(input: AdapterRequest) {
     if (busy) return;
@@ -41,11 +42,11 @@ export function VMAdditionalNetworkForm({ vm, host, adapter, slot, csrf, t, onQu
   }
 
   function save(remove: boolean) {
-    if (!current || !revision || busy || retry || (!remove && (!selection?.generation || same))) return;
+    if (!current || !revision || busy || retry || (!remove && (!validGroup || same))) return;
     const adapters = (vm.additionalNetworkAdapters ?? []).filter(entry => entry.slot !== slot)
       .map<AdapterSelection>(({ slot, vlan, generation, model }) => ({ slot, vlan, generation, model }));
-    if (!remove && selection?.generation) {
-      adapters.push({ slot, vlan, generation: selection.generation, model });
+    if (!remove) {
+      adapters.push({ slot, vlan, generation: selection?.generation, model });
     }
     adapters.sort((left, right) => left.slot - right.slot);
     void send({ id: crypto.randomUUID(), revision, adapters });
@@ -62,7 +63,7 @@ export function VMAdditionalNetworkForm({ vm, host, adapter, slot, csrf, t, onQu
       "The host connection or VM state has changed.")}</p>}
     <label>{t("Vælg netværk", "Select network")}
       <select value={vlan} onChange={event => setVlan(Number(event.currentTarget.value))} autoFocus disabled={!current || busy || Boolean(retry)}>
-        <option value={0}>{t("Vælg netværk…", "Select a network…")}</option>
+        <option value={0}>{adapter ? t("Frakoblet", "Disconnected") : t("Vælg netværk…", "Select a network…")}</option>
         {groups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
       </select>
     </label>
@@ -75,11 +76,11 @@ export function VMAdditionalNetworkForm({ vm, host, adapter, slot, csrf, t, onQu
     <div className="form-actions">
       {retry ?
         <button type="button" className="primary" disabled={busy} onClick={() => void send(retry)}>{t("Prøv igen", "Retry")}</button> :
-        <button type="submit" className="primary" disabled={!current || busy || !selection || !!same}>
+        <button type="submit" className="primary" disabled={!current || busy || !validGroup || !!same}>
           {adapter ? t("Gem netkort", "Save adapter") : t("Tilslut netkort", "Attach adapter")}
         </button>}
       {adapter && !retry && <button type="button" className="secondary" disabled={!current || busy} onClick={() => save(true)}>
-        {t("Frakobl netkort", "Disconnect adapter")}
+        {t("Fjern netkort", "Remove adapter")}
       </button>}
       <button type="button" className="secondary" disabled={busy} onClick={onClose}>{t("Annullér", "Cancel")}</button>
     </div>

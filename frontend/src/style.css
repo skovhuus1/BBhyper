@@ -241,6 +241,11 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .backup-plan-copy-results { display: grid; gap: .35rem; padding: 0; margin: .45rem 0 0; list-style: none; }
 .backup-plan-copy-results li { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .5rem; }
 .filters { min-height: 2.9rem; display: flex; align-items: center; flex-wrap: wrap; gap: .27rem; padding: .48rem .7rem; }
+.restore-network-fields { flex: 1 0 100%; min-width: 0; display: grid; gap: .55rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); margin: .35rem 0; }
+.restore-network-fields label { display: grid; min-width: 0; gap: .25rem; }
+.restore-network-fields select { width: 100%; min-width: 0; }
+.restore-network-fields p { grid-column: 1 / -1; margin: 0; }
 .filter { padding: .24rem .47rem; border: 1px solid transparent; border-radius: .27rem; color: var(--muted); font-size: .75rem; white-space: nowrap; }
 .filter:hover { background: var(--soft); }
 .filter[aria-pressed="true"] { background: var(--selection); color: var(--selection-ink); font-weight: 680; border-color: var(--line); }

@@ -12,7 +12,9 @@ type BackupHost = {
 };
 type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
-type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number; manifestSha256?: string; mode?: BackupMode; readable: boolean };
+type PointNetworkAdapter = { slot: number; vlan: number };
+type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number;
+  manifestSha256?: string; mode?: BackupMode; readable: boolean; additionalNetworkAdapters?: PointNetworkAdapter[] };
 type Report = {
   id: string;
   startedAt: string;
@@ -200,7 +202,8 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       canCheck={canCheck} csrf={csrf} date={date} t={t} />}
     {host && point?.manifestSha256 && <BackupRestore key={"restore:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
       path={pointURL + "/" + point.id + "/restores"} digest={point.manifestSha256} host={host}
-      originalName={point.vmName} revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
+      originalName={point.vmName} sourceAdapters={point.additionalNetworkAdapters}
+      revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
     {point?.manifestSha256 && <BackupVerification key={pointURL + "/" + point.id + "/" + point.manifestSha256}
       path={pointURL + "/" + point.id + "/verifications"} digest={point.manifestSha256} date={date} csrf={csrf} canVerify={canVerify} t={t} />}
     {host && repo && point?.manifestSha256 && <BackupCopy key={"copy:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
@@ -1425,22 +1428,33 @@ function BackupCheckScheduleForm({ target, path, csrf, t, onCancel, onSave }: {
   </form>;
 }
 
-type RestoreTarget = { available: boolean; portGroups: { vlan: number; name: string; generation: string }[] };
-type RestoreSubmission = { id: string; manifestSha256: string; name: string; networkVlan?: number; networkGeneration?: string };
+type RestoreTarget = { available: boolean; networkMapping?: boolean; portGroups: { vlan: number; name: string; generation: string }[] };
+type RestoreSelection = { vlan: number; generation: string };
+type RestoreSubmission = { id: string; manifestSha256: string; name: string; networkVlan?: number; networkGeneration?: string;
+  additionalNetworks?: { slot: number; vlan: number; generation?: string }[] };
 
-function BackupRestore({ path, digest, host, originalName, revision, date, csrf, canRestore, t }: {
+function BackupRestore({ path, digest, host, originalName, sourceAdapters = [], revision, date, csrf, canRestore, t }: {
   path: string; digest: string; host: BackupHost; originalName?: string; revision: number;
+  sourceAdapters?: PointNetworkAdapter[];
   date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; t: Translate;
 }) {
   const target = useBackupRead<RestoreTarget>(canRestore ? "/hosts/" + host.id + "/backup-restore-target" : "", revision);
   const { jobs, setJobs, failure } = useBackupHistory<BackupRestoreJob>(path);
   const [name, setName] = useState("");
   const [vlan, setVlan] = useState(0);
+  const [adapterSelections, setAdapterSelections] = useState<Record<number, RestoreSelection | undefined>>({});
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const request = useRef<RestoreSubmission | null>(null);
   const network = target?.data?.portGroups?.find(group => group.vlan === vlan);
-  const valid = target?.data?.available && (vlan === 0 || network !== undefined) && new TextEncoder().encode(name.trim()).length <= 160;
+  const portGroups = target?.data?.portGroups ?? [];
+  const canMapAdapters = target?.data?.networkMapping === true;
+  const staleAdapterSelection = sourceAdapters.some(({ slot }) => {
+    const selection = adapterSelections[slot];
+    return selection && !portGroups.some(group => group.vlan === selection.vlan && group.generation === selection.generation);
+  });
+  const valid = target?.data?.available && (vlan === 0 || network !== undefined) &&
+    (sourceAdapters.length === 0 || canMapAdapters) && !staleAdapterSelection && new TextEncoder().encode(name.trim()).length <= 160;
   const running = jobs?.some(job => job.request.manifestSha256 === digest && ["queued", "running", "retrying"].includes(job.status));
 
   function change() {
@@ -1452,7 +1466,10 @@ function BackupRestore({ path, digest, host, originalName, revision, date, csrf,
     event.preventDefault();
     if (busy || !valid) return;
     const input = request.current ?? {id: crypto.randomUUID(), manifestSha256: digest, name: name.trim(),
-      networkVlan: network?.vlan, networkGeneration: network?.generation};
+      networkVlan: network?.vlan, networkGeneration: network?.generation,
+      additionalNetworks: canMapAdapters && sourceAdapters.length ? sourceAdapters.map(({ slot }) => ({
+        slot, vlan: adapterSelections[slot]?.vlan ?? 0, generation: adapterSelections[slot]?.generation,
+      })) : undefined};
     request.current = input;
     setBusy(true);
     setSubmitError(null);
@@ -1473,13 +1490,37 @@ function BackupRestore({ path, digest, host, originalName, revision, date, csrf,
         <input aria-label={t("VM-navn", "VM name")} value={name} placeholder={originalName} maxLength={160} disabled={busy}
           onChange={event => { setName(event.target.value); change(); }} />
       </label>
-      <label>{t("Destinationsnetværk", "Destination network")}
+      <label>{sourceAdapters.length ? t("Destinationsnetværk · VIF #0", "Destination network · VIF #0") : t("Destinationsnetværk", "Destination network")}
         <select aria-label={t("Destinationsnetværk", "Destination network")} value={vlan} disabled={busy}
           onChange={event => { setVlan(Number(event.target.value)); change(); }}>
           <option value={0}>{t("Frakoblet", "Disconnected")}</option>
           {target.data.portGroups?.map(group => <option key={group.vlan} value={group.vlan}>{group.name} · VLAN {group.vlan}</option>)}
         </select>
       </label>
+      {sourceAdapters.length > 0 && <fieldset className="restore-network-fields">
+        <legend>{t("Ekstra netkort fra backup", "Additional adapters from backup")}</legend>
+        {sourceAdapters.map(adapter => {
+          const selection = adapterSelections[adapter.slot];
+          const key = selection ? selection.vlan + "/" + selection.generation : "";
+          const stale = selection && !portGroups.some(group => group.vlan === selection.vlan && group.generation === selection.generation);
+          return <label key={adapter.slot}>VIF #{adapter.slot} · {t("Kilde", "Source")} {adapter.vlan ? "VLAN " + adapter.vlan : t("Frakoblet", "Disconnected")}
+            <select value={key} disabled={!canMapAdapters || busy} onChange={event => {
+              const next = portGroups.find(group => group.vlan + "/" + group.generation === event.target.value);
+              setAdapterSelections(previous => ({ ...previous, [adapter.slot]: next }));
+              change();
+            }}>
+              <option value="">{t("Frakoblet", "Disconnected")}</option>
+              {stale && <option value={key} disabled>{t("Portgruppen er ændret", "Port group changed")}</option>}
+              {portGroups.map(group => <option key={group.vlan} value={group.vlan + "/" + group.generation}>
+                {group.name} · VLAN {group.vlan}
+              </option>)}
+            </select>
+          </label>;
+        })}
+        {!canMapAdapters && <p className="field-note">{t("Opdatér værten for at gendanne en VM med ekstra netkort.",
+          "Update the host to restore a VM with additional network adapters.")}</p>}
+        {staleAdapterSelection && <p className="error" role="alert">{t("Vælg destinationsnetværket igen.", "Select the destination network again.")}</p>}
+      </fieldset>}
       <button type="submit" className="primary" disabled={!valid || busy || running || !jobs || failure !== null}>{t("Gendan VM", "Restore VM")}</button>
     </form>}
     {canRestore && !target && <p className="empty" role="status">{t("Henter destinationsnetværk…", "Loading destination networks…")}</p>}

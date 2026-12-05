@@ -89,6 +89,7 @@ type Capabilities struct {
 	VMFilesystemSnapshots     bool                               `json:"vmFilesystemSnapshots,omitempty"`
 	VMSnapshotRestore         bool                               `json:"vmFilesystemSnapshotRestore,omitempty"`
 	VMRestore                 bool                               `json:"vmRestore,omitempty"`
+	VMRestoreNetworkMapping   bool                               `json:"vmRestoreNetworkMapping,omitempty"`
 	VMBackupCheck             bool                               `json:"vmBackupCheck,omitempty"`
 	VMBackupCheckSchedule     bool                               `json:"vmBackupCheckSchedule,omitempty"`
 	VMBackupRemoteCheck       bool                               `json:"vmBackupRemoteCheck,omitempty"`
@@ -322,6 +323,9 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMMultipleNetworkAdapters && (!s.Capabilities.VMEdit || len(s.Capabilities.PortGroups) == 0) {
 		return ErrProtocol
 	}
+	if s.Capabilities.VMRestoreNetworkMapping && !s.Capabilities.VMRestore {
+		return ErrProtocol
+	}
 	nested := s.Capabilities.VMNestedVirtualization
 	if !nested.Valid() || nested != "" && !s.Capabilities.VMEdit || nested == compute.NestedReady && !s.Capabilities.KVMDevice {
 		return ErrProtocol
@@ -444,8 +448,8 @@ func (s Snapshot) Validate() error {
 		}
 		var lastSlot uint8
 		for _, adapter := range r.AdditionalNetworkAdapters {
-			if r.Kind != "vm" || adapter.Slot <= lastSlot || adapter.Slot > compute.MaxAdditionalNetworkAdapterSlot ||
-				!adapter.VMPort.Valid() || !adapter.Model.Valid() || adapter.MTU < 0 || adapter.MTU > 65535 ||
+			if r.Kind != "vm" || adapter.Slot <= lastSlot || !adapter.ValidAdditional() ||
+				adapter.MTU < 0 || adapter.MTU > 65535 || !adapter.Connected() && (adapter.MTU != 0 || adapter.LinkUp != nil) ||
 				adapter.MACAddress != network.MAC(network.VMPortID(r.ExternalID, adapter.Slot)) {
 				return ErrProtocol
 			}

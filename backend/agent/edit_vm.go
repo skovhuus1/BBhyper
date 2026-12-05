@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"virtualization-platform/compute-engine"
@@ -262,19 +263,19 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 }
 
 func checkVMAdditionalAdapters(ctx context.Context, configuration compute.VMAdditionalNetworkAdapters) error {
-	if configuration == "" {
-		return nil
-	}
-	if !network.Available(ctx) {
+	adapters := configuration.Items()
+	if slices.ContainsFunc(adapters, compute.VMNetworkAdapter.Connected) && !network.Available(ctx) {
 		return VMError{"vm_network_unavailable"}
 	}
-	for _, adapter := range configuration.Items() {
-		group, err := network.Group(network.GroupsDir, adapter.VLAN)
-		if err != nil {
-			return VMError{"vm_network_missing"}
-		}
-		if group.Generation != adapter.Generation {
-			return VMError{"port_group_plan_changed"}
+	for _, adapter := range adapters {
+		if adapter.Connected() {
+			group, err := network.Group(network.GroupsDir, adapter.VLAN)
+			if err != nil {
+				return VMError{"vm_network_missing"}
+			}
+			if group.Generation != adapter.Generation {
+				return VMError{"port_group_plan_changed"}
+			}
 		}
 		if adapter.Model.Effective() != compute.NICVirtIO && !adapter.Model.Supported(ctx) {
 			return VMError{"vm_nic_model_unavailable"}

@@ -279,7 +279,7 @@ export interface Resource {
 export interface VMAdditionalNetworkAdapter {
   slot: number;
   vlan: number;
-  generation: string;
+  generation?: string;
   model?: VMNICModel;
   macAddress: string;
   mtu?: number;
@@ -1001,7 +1001,8 @@ export interface FilesystemSnapshotRestoreJob extends JobBase {
 export interface BackupRestoreJob extends JobBase {
   kind: "backup.restore";
   phase?: "backup_restore_on_host";
-  request: BackupVerificationRequest & { name?: string; networkVlan?: number; networkGeneration?: string };
+  request: BackupVerificationRequest & { name?: string; networkVlan?: number; networkGeneration?: string;
+    additionalNetworks?: { slot: number; vlan: number; generation?: string }[] };
   result?: { vmId: string; vmName: string; restoredAt: string; virtualBytes: number; networkVlan?: number };
 }
 

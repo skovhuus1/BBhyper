@@ -436,7 +436,9 @@ func run(ctx context.Context, args []string) error {
 				if adapter.Model.Effective() != compute.NICVirtIO && !adapter.Model.Supported(ctx) {
 					return compute.ErrVMNICModelUnavailable
 				}
-				ports = append(ports, adapter.VMPort)
+				if adapter.Connected() {
+					ports = append(ports, adapter.VMPort)
+				}
 			}
 			return network.PrepareVMPorts(ctx, definition.ID, os.Getenv("RUNTIME_DIRECTORY"), ports)
 		case "network-down":
@@ -446,7 +448,9 @@ func run(ctx context.Context, args []string) error {
 			}
 			ports := make([]network.VMPort, 0, len(adapters))
 			for _, adapter := range adapters {
-				ports = append(ports, adapter.VMPort)
+				if adapter.Connected() {
+					ports = append(ports, adapter.VMPort)
+				}
 			}
 			return network.ReleaseVMPorts(ctx, definition.ID, ports)
 		case "run":

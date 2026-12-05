@@ -8,6 +8,7 @@ import (
 	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/network-engine"
 )
 
 func (s *Server) getBackupRestoreTarget(w http.ResponseWriter, r *http.Request) {
@@ -51,18 +52,19 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		ID                string `json:"id"`
-		ManifestSHA256    string `json:"manifestSha256"`
-		Name              string `json:"name,omitempty"`
-		NetworkVLAN       uint16 `json:"networkVlan,omitempty"`
-		NetworkGeneration string `json:"networkGeneration,omitempty"`
+		ID                 string                    `json:"id"`
+		ManifestSHA256     string                    `json:"manifestSha256"`
+		Name               string                    `json:"name,omitempty"`
+		NetworkVLAN        uint16                    `json:"networkVlan,omitempty"`
+		NetworkGeneration  string                    `json:"networkGeneration,omitempty"`
+		AdditionalNetworks network.VMNetworkMappings `json:"additionalNetworks,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 4096) {
 		return
 	}
 	job, err := s.jobs.SubmitBackupRestore(r.Context(), user, r.PathValue("id"), input.ID, backup.RestoreRequest{
 		VerificationRequest: backup.VerificationRequest{RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: input.ManifestSHA256},
-		Name:                input.Name, NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration,
+		Name:                input.Name, NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks,
 	})
 	var failure agent.VMError
 	switch {

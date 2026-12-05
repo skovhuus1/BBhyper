@@ -29,14 +29,15 @@ func (s *Service) SubmitBackupRestore(ctx context.Context, actor auth.User, host
 		err := tx.QueryRow(ctx, "SELECT id::text FROM jobs WHERE organization_id=$1 AND id=$2 AND kind=$3",
 			actor.OrganizationID, id, RestoreBackup).Scan(&existing)
 		if errors.Is(err, pgx.ErrNoRows) {
-			var available, occupied bool
+			var available, occupied, networkMapping bool
 			err = tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmRestore":true}',
-				EXISTS(SELECT 1 FROM host_resources WHERE host_id=$1 AND present AND kind='vm' AND external_id=$2)
-				FROM host_connections WHERE id=$1 AND organization_id=$3`, host, id, actor.OrganizationID).Scan(&available, &occupied)
+				EXISTS(SELECT 1 FROM host_resources WHERE host_id=$1 AND present AND kind='vm' AND external_id=$2),
+				capabilities @> '{"vmRestoreNetworkMapping":true}'
+				FROM host_connections WHERE id=$1 AND organization_id=$3`, host, id, actor.OrganizationID).Scan(&available, &occupied, &networkMapping)
 			if err != nil {
 				return err
 			}
-			if !available {
+			if !available || input.AdditionalNetworks != "" && !networkMapping {
 				return ErrPowerUnavailable
 			}
 			if occupied {
@@ -45,6 +46,12 @@ func (s *Service) SubmitBackupRestore(ctx context.Context, actor auth.User, host
 			network := agent.VMRequest{NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration}
 			if err := bindVMPortGroup(ctx, tx, host, id, RestoreBackup, &network); err != nil {
 				return err
+			}
+			for _, mapping := range input.AdditionalNetworks.Items() {
+				destination := agent.VMRequest{NetworkVLAN: mapping.VLAN, NetworkGeneration: mapping.Generation}
+				if err := bindVMPortGroup(ctx, tx, host, id, RestoreBackup, &destination); err != nil {
+					return err
+				}
 			}
 		} else if err != nil {
 			return err

@@ -11,12 +11,21 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
-// Keep space on the Q35 PCI bus for storage, the console and other devices.
-const MaxAdditionalNetworkAdapterSlot = 15
-
 type VMNetworkAdapter struct {
 	network.VMPort
 	Model VMNICModel `json:"model,omitempty"`
+}
+
+func (adapter VMNetworkAdapter) Connected() bool { return adapter.VLAN != 0 }
+
+func (adapter VMNetworkAdapter) ValidAdditional() bool {
+	if adapter.Slot == 0 || adapter.Slot > network.MaxAdditionalNetworkAdapterSlot || !adapter.Model.Valid() {
+		return false
+	}
+	if adapter.Connected() {
+		return adapter.VMPort.Valid()
+	}
+	return adapter.Generation == "" && adapter.EgressKBps <= network.MaxGuestEgressKBps && adapter.Policy.Valid()
 }
 
 // VMAdditionalNetworkAdapters keeps the definition comparable and stores
@@ -73,8 +82,10 @@ func (adapters *VMAdditionalNetworkAdapters) UnmarshalJSON(data []byte) error {
 
 func (d Definition) CheckNetworkGroups(directory string) error {
 	for _, adapter := range d.NetworkAdapters() {
-		if err := network.CheckVMGroup(directory, adapter.VLAN, adapter.Generation); err != nil {
-			return err
+		if adapter.Connected() {
+			if err := network.CheckVMGroup(directory, adapter.VLAN, adapter.Generation); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -83,12 +94,16 @@ func (d Definition) CheckNetworkGroups(directory string) error {
 func ValidAdditionalNetworkAdapters(adapters []VMNetworkAdapter) bool {
 	var last uint8
 	for _, adapter := range adapters {
-		if adapter.Slot <= last || adapter.Slot > MaxAdditionalNetworkAdapterSlot || !adapter.VMPort.Valid() || !adapter.Model.Valid() {
+		if adapter.Slot <= last || !adapter.ValidAdditional() {
 			return false
 		}
 		last = adapter.Slot
 	}
 	return true
+}
+
+func (d Definition) HasConnectedNetworkAdapters() bool {
+	return slices.ContainsFunc(d.NetworkAdapters(), VMNetworkAdapter.Connected)
 }
 
 func (d Definition) NetworkAdapters() []VMNetworkAdapter {

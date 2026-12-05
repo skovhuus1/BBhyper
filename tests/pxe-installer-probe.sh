@@ -25,11 +25,22 @@ xorriso -osirrox on -indev "$iso" \
 modules=("$work"/root/usr/lib/modules/*)
 [[ "${#modules[@]}" == 1 && -d "${modules[0]}" ]]
 kernel=${modules[0]##*/}
+xorriso -indev "$iso" -find /pool-udeb -type f -exec echo -- 2>"$work/iso.log" > "$work/package-list"
 for kind in nic-modules loop-modules; do
-    entry=$(xorriso -indev "$iso" -find /pool-udeb -name "$kind-$kernel-di_*.udeb" -type f -exec echo -- 2>"$work/iso.log")
-    entry=${entry#\'}
-    entry=${entry%\'}
-    [[ $entry == /pool-udeb/* && $entry != *$'\n'* ]]
+    matches=()
+    while IFS= read -r entry; do
+        entry=${entry#\'}
+        entry=${entry%\'}
+        if [[ $entry == /pool-udeb/* && ${entry##*/} == "$kind-$kernel-di_"*.udeb ]]; then
+            matches+=("$entry")
+        fi
+    done < "$work/package-list"
+    if [[ ${#matches[@]} != 1 ]]; then
+        printf 'Expected one %s package for %s and found %s\n' "$kind" "$kernel" "${#matches[@]}" >&2
+        grep -F "/$kind-" "$work/package-list" >&2 || true
+        exit 1
+    fi
+    entry=${matches[0]}
     xorriso -osirrox on -indev "$iso" -extract "$entry" "$work/packages/$kind.udeb" 2>"$work/iso.log"
     dpkg-deb -x "$work/packages/$kind.udeb" "$work/root"
 done

@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - Udgivelsesværktøjet kan læse optiske Redfish-pladser, montere et signaturverificeret BBHyper-ISO skrivebeskyttet over HTTPS og vælge mediet til næste værtsopstart.
+- I Værtstilslutning kan en administrator verificere en BMC og læse værtens identitet, strømstatus og optiske mediepladser.
 
 ## 0.1.0-dev.124
 

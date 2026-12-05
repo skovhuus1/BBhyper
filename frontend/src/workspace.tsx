@@ -29,6 +29,7 @@ const MetricsExport = lazy(() => import("./metrics-export"));
 const Notifications = lazy(() => import("./notifications"));
 const UpdateCenter = lazy(() => import("./update-center"));
 const NodePreflight = lazy(() => import("./node-preflight"));
+const NodeBMCInspection = lazy(() => import("./node-bmc-inspection"));
 const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
 const Quorum = lazy(() => import("./quorum"));
@@ -1175,6 +1176,7 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
   openUpdate?: (hostId: string) => void;
 }) {
   const [showPreflight, setShowPreflight] = useState(!canRead);
+  const [showBMC, setShowBMC] = useState(false);
   async function addHost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -1190,13 +1192,20 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
       <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")}</p><h1>{t("Værtstilslutning", "Host connections")}</h1></div>
       <div className="form-actions">
         {canInspectNodes && <button type="button" className="primary" aria-expanded={showPreflight}
-          onClick={() => { setShowPreflight(!showPreflight); setShowForm(false); }}>{showPreflight ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
+          onClick={() => { setShowPreflight(!showPreflight); setShowForm(false); setShowBMC(false); }}>{showPreflight ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
+        {canInspectNodes && <button type="button" className="secondary" aria-expanded={showBMC}
+          onClick={() => { setShowBMC(!showBMC); setShowPreflight(false); setShowForm(false); }}>
+          {showBMC ? t("Luk BMC-kontrol", "Close BMC inspection") : t("Kontrollér BMC", "Inspect BMC")}
+        </button>}
         {canManage && <button type="button" className="secondary" aria-expanded={showForm}
-          onClick={() => { setShowForm(!showForm); setShowPreflight(false); }}>{showForm ? t("Luk", "Close") : t("Tilslut vært", "Connect host")}</button>}
+          onClick={() => { setShowForm(!showForm); setShowPreflight(false); setShowBMC(false); }}>{showForm ? t("Luk", "Close") : t("Tilslut vært", "Connect host")}</button>}
       </div>
     </header>
     {showPreflight && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner nodekontrol…", "Opening node inspection…")}</p>}>
       <NodePreflight canEnroll={canEnrollNodes} csrf={csrf} t={t} language={language} />
+    </Suspense>}
+    {showBMC && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner BMC-kontrol…", "Opening BMC inspection…")}</p>}>
+      <NodeBMCInspection csrf={csrf} t={t} />
     </Suspense>}
     {showForm && canManage && <form className="surface connection-form" onSubmit={addHost}>
       <header className="section-heading"><h2>{t("Tilslut BBhyper-vært", "Connect a BBhyper host")}</h2></header>

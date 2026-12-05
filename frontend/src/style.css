@@ -452,6 +452,11 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .node-inventory { padding-inline-start: .8rem; }
 .node-inventory details + details { margin-top: .55rem; }
 .node-inventory .table-wrap { margin-top: .45rem; }
+.bmc-inspection .form-actions { padding: 0 .8rem .75rem; }
+.bmc-inspection form > .error { margin: 0 .8rem .75rem; }
+.bmc-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .75rem; margin: .75rem; padding: 0; list-style: none; }
+.bmc-slots > li { min-width: 0; padding: .65rem .8rem 0; border: 1px solid var(--line); border-radius: .45rem; }
+.bmc-slots .properties { padding-inline: 0; grid-template-columns: minmax(0, 1fr) auto; }
 .vm-heading-actions, .vm-form-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .vm-heading-actions { justify-content: flex-end; align-items: center; }
 .vm-form-actions { padding: .8rem; }

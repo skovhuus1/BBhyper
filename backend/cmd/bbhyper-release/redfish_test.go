@@ -29,6 +29,7 @@ func TestBMCReleaseCommandUsesSignedISO(t *testing.T) {
 		iso    = "installer media"
 	)
 	var mounted atomic.Bool
+	var bootPatches atomic.Int32
 	handler := http.NewServeMux()
 	handler.HandleFunc("GET /BBHyper-amd64.iso", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
@@ -37,7 +38,16 @@ func TestBMCReleaseCommandUsesSignedISO(t *testing.T) {
 		fmt.Fprint(w, iso)
 	})
 	handler.HandleFunc("GET "+system, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"@odata.id":%q,"UUID":%q,"SystemType":"Physical","PowerState":"Off","VirtualMedia":{"@odata.id":%q}}`, system, uuid, list)
+		enabled := "Disabled"
+		tag := `"initial"`
+		if bootPatches.Load() > 0 {
+			enabled = "Once"
+			tag = `"configured"`
+		}
+		w.Header().Set("ETag", tag)
+		fmt.Fprintf(w, `{"@odata.id":%q,"UUID":%q,"SystemType":"Physical","PowerState":"Off","VirtualMedia":{"@odata.id":%q},
+			"Boot":{"BootSourceOverrideEnabled":%q,"BootSourceOverrideTarget":"Cd",
+				"BootSourceOverrideTarget@Redfish.AllowableValues":["Cd","Pxe"],"BootSourceOverrideMode":"UEFI"}}`, system, uuid, list, enabled)
 	})
 	handler.HandleFunc("GET "+list, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"@odata.id":%q,"Members":[{"@odata.id":%q}]}`, list, slot)
@@ -62,6 +72,19 @@ func TestBMCReleaseCommandUsesSignedISO(t *testing.T) {
 			return
 		}
 		mounted.Store(true)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	handler.HandleFunc("PATCH "+system, func(w http.ResponseWriter, r *http.Request) {
+		var input map[string]map[string]string
+		err := json.NewDecoder(r.Body).Decode(&input)
+		boot := input["Boot"]
+		if r.Header.Get("If-Match") != `"initial"` || !mounted.Load() || err != nil ||
+			len(input) != 1 || len(boot) != 2 || boot["BootSourceOverrideEnabled"] != "Once" || boot["BootSourceOverrideTarget"] != "Cd" {
+			t.Errorf("unexpected boot update %v, %v", input, err)
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		bootPatches.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	server := httptest.NewTLSServer(handler)
@@ -115,5 +138,13 @@ func TestBMCReleaseCommandUsesSignedISO(t *testing.T) {
 	put(update.SignatureFile, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(private, body))))
 	if err := run(stage); err != nil || !mounted.Load() {
 		t.Fatalf("verified mount returned %v, mounted = %t", err, mounted.Load())
+	}
+	if bootPatches.Load() != 0 {
+		t.Fatal("ordinary media staging changed the boot override")
+	}
+	for range 2 {
+		if err := run(append(stage, "--boot-once")); err != nil || bootPatches.Load() != 1 {
+			t.Fatalf("one-time boot returned %v, PATCH count = %d", err, bootPatches.Load())
+		}
 	}
 }

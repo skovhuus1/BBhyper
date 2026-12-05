@@ -39,10 +39,11 @@ type Client struct {
 }
 
 type Report struct {
-	System     string `json:"system"`
-	UUID       string `json:"uuid"`
-	PowerState string `json:"powerState"`
-	Slots      []Slot `json:"slots"`
+	System         string `json:"system"`
+	UUID           string `json:"uuid"`
+	PowerState     string `json:"powerState"`
+	Slots          []Slot `json:"slots"`
+	CanSetBootOnce bool   `json:"canSetBootOnce"`
 }
 
 type Slot struct {
@@ -69,6 +70,8 @@ type computer struct {
 	UUID, SystemType, PowerState string
 	VirtualMedia                 reference
 	Links                        struct{ ManagedBy []reference }
+	ETag                         string `json:"@odata.etag"`
+	Boot                         bootOverride
 }
 
 type manager struct {
@@ -132,7 +135,9 @@ func (c *Client) Inspect(ctx context.Context, system, expectedUUID string) (Repo
 	if err != nil {
 		return Report{}, err
 	}
-	report := Report{System: host.Path, UUID: host.UUID, PowerState: host.PowerState, Slots: make([]Slot, 0, len(slots))}
+	_, bootErr := host.opticalBoot()
+	report := Report{System: host.Path, UUID: host.UUID, PowerState: host.PowerState, Slots: make([]Slot, 0, len(slots)),
+		CanSetBootOnce: bootErr == nil}
 	for _, slot := range slots {
 		report.Slots = append(report.Slots, Slot{Path: slot.Path, Inserted: slot.Inserted,
 			WriteProtected: slot.WriteProtected, CanInsert: slot.insertTarget() != ""})
@@ -248,8 +253,12 @@ func (c *Client) inspect(ctx context.Context, path, expectedUUID string) (comput
 
 func (c *Client) readSystem(ctx context.Context, path, expectedUUID string) (computer, error) {
 	var host computer
-	if err := c.request(ctx, http.MethodGet, path, nil, &host); err != nil {
+	tag, err := c.exchange(ctx, http.MethodGet, path, nil, "", &host)
+	if err != nil {
 		return computer{}, err
+	}
+	if tag != "" {
+		host.ETag = tag
 	}
 	host.UUID = strings.ToLower(host.UUID)
 	if host.Path != path || host.UUID != expectedUUID || host.SystemType != "Physical" {
@@ -341,33 +350,41 @@ func (c *Client) readSlot(ctx context.Context, path string) (mediaSlot, error) {
 }
 
 func (c *Client) request(ctx context.Context, method, path string, body []byte, output any) error {
+	_, err := c.exchange(ctx, method, path, body, "", output)
+	return err
+}
+
+func (c *Client) exchange(ctx context.Context, method, path string, body []byte, condition string, output any) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	target := *c.origin
 	target.Path, target.RawPath = path, ""
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), bytes.NewReader(body))
 	if err != nil {
-		return errors.New("could not construct Redfish request")
+		return "", errors.New("could not construct Redfish request")
 	}
 	req.SetBasicAuth(c.user, c.password)
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if condition != "" {
+		req.Header.Set("If-Match", condition)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("Redfish %s connection failed", method)
+		return "", fmt.Errorf("Redfish %s connection failed", method)
 	}
 	defer resp.Body.Close()
 	if output == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent) {
-		return nil
+		return "", nil
 	}
 	if output == nil || resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Redfish %s returned HTTP %d", method, resp.StatusCode)
+		return "", fmt.Errorf("Redfish %s returned HTTP %d", method, resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDocument+1))
 	if err != nil || len(data) > maxDocument || json.Unmarshal(data, output) != nil {
-		return errors.New("invalid Redfish document")
+		return "", errors.New("invalid Redfish document")
 	}
-	return nil
+	return resp.Header.Get("ETag"), nil
 }

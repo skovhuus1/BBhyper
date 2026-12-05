@@ -2,7 +2,7 @@
 
 ## Under udvikling
 
-- Udgivelsesværktøjet kan læse optiske Redfish-pladser og montere et signaturverificeret BBHyper-ISO over HTTPS som skrivebeskyttet installationsmedie på en slukket vært.
+- Udgivelsesværktøjet kan læse optiske Redfish-pladser, montere et signaturverificeret BBHyper-ISO skrivebeskyttet over HTTPS og vælge mediet til næste værtsopstart.
 
 ## 0.1.0-dev.124
 

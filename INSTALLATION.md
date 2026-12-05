@@ -80,7 +80,9 @@ bbhyper-release stage-bmc-media \
   --public-key /trusted/bbh-development-ed25519.pem
 ```
 
-Kommandoen kontrollerer signaturen, ISO’ens størrelse og SHA-256 før montering. Den bekræfter derefter, at BMC’en har indsat den valgte ISO med skrivebeskyttelse. En gentagelse genkender samme bekræftede medie. Ved en afbrudt handling bruges en ny inspektion af pladsen før et nyt forsøg. Vælg den virtuelle CD/DVD som bootmedie i BMC-konsollen, og gennemfør BBHypers installationsguide dér. [DMTF Redfish VirtualMedia](https://redfish.dmtf.org/schemas/v1/DSP0268_2025.3.pdf#page=1725)
+Kommandoen kontrollerer signaturen, ISO’ens størrelse og SHA-256 før montering. Den bekræfter derefter, at BMC’en har indsat den valgte ISO med skrivebeskyttelse. En gentagelse genkender samme bekræftede medie. Ved en afbrudt handling bruges en ny inspektion af pladsen før et nyt forsøg. [DMTF Redfish VirtualMedia](https://redfish.dmtf.org/schemas/v1/DSP0268_2025.3.pdf#page=1725)
+
+Tilføj `--boot-once`, hvis BMC-rapporten viser `canSetBootOnce: true`, og næste boot skal bruge det monterede ISO. Bootvalget kræver, at BMC’en annoncerer optisk opstart og leverer en revisionsværdi til den betingede Redfish-opdatering. En gentagelse genkender et allerede bekræftet valg af virtuel CD/DVD. Tænd derefter værten fra BMC-konsollen, og gennemfør BBHypers installationsguide. På en BMC uden funktionen kan du selv vælge den virtuelle CD/DVD i BMC-konsollen. [DMTF Redfish BootSourceOverride](https://redfish.dmtf.org/schemas/v1/DSP0268_2025.3.pdf#page=452)
 
 ## Klargør installationsmediet til PXE
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -23,6 +24,7 @@ func bmcMediaCommand(flags *flag.FlagSet, args []string, stage bool) error {
 	user := flags.String("username", "", "Redfish account name")
 	passPath := flags.String("password-file", "", "File containing the Redfish password")
 	var slot, imageURL, mediaCA, manifest, signature, key *string
+	var bootOnce *bool
 	if stage {
 		slot = flags.String("slot", "", "Exact optical slot path, required when selection is ambiguous")
 		imageURL = flags.String("iso-url", "", "Immutable HTTPS URL of the complete installer ISO")
@@ -30,6 +32,7 @@ func bmcMediaCommand(flags *flag.FlagSet, args []string, stage bool) error {
 		manifest = flags.String("manifest", "", "Signed release manifest file")
 		signature = flags.String("signature", "", "Manifest signature file")
 		key = flags.String("public-key", "", "Trusted release Ed25519 public key")
+		bootOnce = flags.Bool("boot-once", false, "Select the verified optical media for the next boot")
 	}
 	if err := parseFlags(flags, args); err != nil {
 		return err
@@ -68,6 +71,9 @@ func bmcMediaCommand(flags *flag.FlagSet, args []string, stage bool) error {
 	if report.PowerState != "Off" {
 		return errors.New("the selected Redfish system must be powered off")
 	}
+	if *bootOnce && !report.CanSetBootOnce {
+		return errors.New("one-time optical boot is unavailable on the selected Redfish system")
+	}
 	payload, err := smallFile(*manifest)
 	if err != nil {
 		return err
@@ -99,9 +105,15 @@ func bmcMediaCommand(flags *flag.FlagSet, args []string, stage bool) error {
 	if err != nil {
 		return err
 	}
+	if *bootOnce {
+		if err := client.SetOpticalBootOnce(ctx, attached.System, attached.UUID, attached.Slot, image); err != nil {
+			return fmt.Errorf("installer ISO is mounted at %s; %w", attached.Slot, err)
+		}
+	}
 	return encoder.Encode(struct {
 		redfish.Attachment
-		Version string `json:"version"`
-		SHA256  string `json:"sha256"`
-	}{attached, image.Version, image.SHA256})
+		Version  string `json:"version"`
+		SHA256   string `json:"sha256"`
+		BootOnce bool   `json:"bootOnce,omitempty"`
+	}{attached, image.Version, image.SHA256, *bootOnce})
 }

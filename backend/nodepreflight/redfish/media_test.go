@@ -230,3 +230,26 @@ func TestRedfishInspectionRequiresTrustedTLS(t *testing.T) {
 		t.Fatal("client accepted connection without a BMC trust certificate")
 	}
 }
+
+func TestOpticalBootPreservesCurrentSelection(t *testing.T) {
+	host := computer{PowerState: "Off", ETag: `W/"state-1"`, Boot: bootOverride{Enabled: "Disabled", AllowedTargets: []string{"Cd"}}}
+	if already, err := host.opticalBoot(); already || err != nil {
+		t.Fatalf("available boot override reported already=%t, err=%v", already, err)
+	}
+	host.Boot.Enabled, host.Boot.Target = "Once", "Cd"
+	if already, err := host.opticalBoot(); !already || err != nil {
+		t.Fatalf("existing optical override reported already=%t, err=%v", already, err)
+	}
+	host.Boot.Target = "Pxe"
+	if _, err := host.opticalBoot(); err == nil {
+		t.Fatal("an existing PXE selection could be overwritten")
+	}
+	host.Boot.Enabled, host.ETag = "Disabled", "*"
+	if _, err := host.opticalBoot(); err == nil {
+		t.Fatal("an unconditional request could replace the current boot selection")
+	}
+	host.ETag, host.PowerState = `"a"`, "On"
+	if _, err := host.opticalBoot(); err == nil {
+		t.Fatal("an active system accepted a boot override")
+	}
+}

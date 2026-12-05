@@ -122,7 +122,7 @@ Versionsbundne udviklingsbuilds kontrollerer, at updateren fra `0.1.0-dev.83` ka
 
 `bbhyper-release fetch-iso` henter en valgt GitHub-udgivelse som én verificeret `BBHyper-amd64.iso`, også når udgivelsen er delt på grund af GitHubs filgrænse. [Hent og saml installations-ISO](CONTRIBUTING.md#saml-et-opdelt-installations-iso)
 
-`bbhyper-release inspect-bmc` finder optiske mediepladser på et identificeret fysisk Redfish-system. `stage-bmc-media` verificerer et signeret BBHyper-ISO over HTTPS og monterer det skrivebeskyttet på en slukket vært. TLS- og monteringsforløbet er afprøvet med en Redfish-simulator. [Klargør installationsmedie via Redfish](INSTALLATION.md#klargør-installationsmedie-via-redfish)
+`bbhyper-release inspect-bmc` finder optiske mediepladser på et identificeret fysisk Redfish-system. `stage-bmc-media` verificerer et signeret BBHyper-ISO over HTTPS og monterer det skrivebeskyttet på en slukket vært. `--boot-once` kan vælge den virtuelle CD/DVD til næste opstart, når BMC’en understøtter et betinget opstartsvalg. TLS, montering og engangsvalg er afprøvet med en Redfish-simulator. [Klargør installationsmedie via Redfish](INSTALLATION.md#klargør-installationsmedie-via-redfish)
 
 **Fysiske diske** viser læste serienumre, modeller, hardwarestier, fysiske slots, Linux-software-RAID og SMART-resultater. Management gemmer den seneste observation fra værten. Visningen kræver `hardware.disks.read`. Fysiske slots og controllerens SMART-passthrough afhænger af hardwaren. [Diskoversigt](INSTALLATION.md#se-værtens-fysiske-diske)
 

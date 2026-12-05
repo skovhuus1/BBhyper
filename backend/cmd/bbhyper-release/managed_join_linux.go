@@ -36,6 +36,8 @@ func managedJoinCommand(flags *flag.FlagSet, args []string, command string) erro
 		file = flags.String("profile", "", "Management profile issued for this physical host")
 	case "fetch-management-join":
 		file = flags.String("code-file", "", "Private file containing the installer pairing code")
+	case "fetch-pxe-tpm-join":
+		file = flags.String("boot-config", "", "Public PXE management origin and TLS pin")
 	}
 	if file != nil {
 		deferred = flags.Bool("defer", false, "Store the verified profile for the next installed-system boot")
@@ -45,6 +47,9 @@ func managedJoinCommand(flags *flag.FlagSet, args []string, command string) erro
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("a local administrator is required to apply the host profile")
+	}
+	if command == "pxe-tpm-identity" {
+		return printPXETPMIdentity()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -58,12 +63,18 @@ func managedJoinCommand(flags *flag.FlagSet, args []string, command string) erro
 	}
 	if file != nil {
 		if *file == "" {
-			return errors.New("provide the private profile or code file issued by BBHyper management")
+			return errors.New("provide the profile, registration code file or PXE boot configuration issued by BBHyper management")
 		}
 		var err error
-		if command == "fetch-management-join" {
+		switch command {
+		case "fetch-management-join":
 			err = fetchManagedJoin(ctx, *file)
-		} else {
+		case "fetch-pxe-tpm-join":
+			if *deferred {
+				return preparePXETPMJoin(ctx, *file)
+			}
+			err = fetchPXETPMJoin(ctx, *file)
+		default:
 			err = stageManagedJoin(*file)
 		}
 		if err != nil {
@@ -163,14 +174,11 @@ func fetchManagedJoin(ctx context.Context, path string) error {
 	if err != nil || len(code) > 1200 {
 		return nodejoin.ErrPairing
 	}
-	banner, err := os.ReadFile("/etc/bbhyper/version")
-	version, ok := strings.CutPrefix(strings.TrimSpace(string(banner)), "BBHyper ")
-	if err != nil || !ok {
-		return nodejoin.ErrIdentity
+	target, err := installedJoinTarget()
+	if err != nil {
+		return err
 	}
-	data, err := nodejoin.FetchPairedProfile(ctx, string(code), nodejoin.PairingTarget{
-		SystemUUID: nodejoin.SystemUUID(), Version: version,
-	})
+	data, err := nodejoin.FetchPairedProfile(ctx, string(code), target)
 	defer clear(data)
 	if err != nil {
 		return err
@@ -180,6 +188,15 @@ func fetchManagedJoin(ctx context.Context, path string) error {
 		return err
 	}
 	return stageJoinProfile(profile, data)
+}
+
+func installedJoinTarget() (nodejoin.PairingTarget, error) {
+	banner, err := os.ReadFile("/etc/bbhyper/version")
+	version, ok := strings.CutPrefix(strings.TrimSpace(string(banner)), "BBHyper ")
+	if err != nil || !ok || version == "" {
+		return nodejoin.PairingTarget{}, nodejoin.ErrIdentity
+	}
+	return nodejoin.PairingTarget{SystemUUID: nodejoin.SystemUUID(), Version: version}, nil
 }
 
 func stageJoinProfile(profile nodejoin.Profile, data []byte) error {
@@ -209,13 +226,21 @@ func applyManagedJoin(ctx context.Context) error {
 	profile, data, err := readJoinProfile(joinProfilePath)
 	clear(data)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		ready, err := retryPXETPMJoin(ctx)
+		if err != nil || !ready {
+			return err
+		}
+		profile, data, err = readJoinProfile(joinProfilePath)
+		clear(data)
 	}
 	if err != nil {
 		return err
 	}
 	if !matchesJoinHost(profile) {
 		return nodejoin.ErrIdentity
+	}
+	if err := clearPendingPXEJoin(); err != nil {
+		return err
 	}
 	if time.Now().After(profile.ExpiresAt.Add(time.Hour)) {
 		return os.Remove(joinProfilePath)

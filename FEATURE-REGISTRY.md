@@ -210,7 +210,7 @@ Eksport af VM-diske og konfiguration i transportable formater.
 Netværksinstallation og konfigurerbar bootrækkefølge.
 
 - Implementering — In development
-- Test — Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Fysisk værtsvalidering står åben.
+- Test — Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Automatisk registrering med TPM 2.0 er implementeret. Validering på fysiske værter står åben.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kontrolleret PXE-netværk og PXE-kompatibel gæst eller værtsfirmware
 - Rolle — Infrastructure Operator
@@ -863,11 +863,12 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC-installeren kan læse registreringskoden automatisk fra en godkendt skrivebeskyttet USB-disk, når værtsregistrering vælges. Automatisk kodelevering på PXE, fysisk BMC-kompatibilitet og øvrige noderoller afventer.
+- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Fysisk PXE- og BMC-kompatibilitet samt øvrige noderoller afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/49)
+- Verifikationsbevis — GitHub-kørsel 47521445487 på den selvhostede runner BB afprøvede TPM-godkendelsen med to uafhængige swtpm-instanser og PostgreSQL 17. Management afviste forkert certifikat, værtsidentitet, ISO-version, anden TPM og dobbeltgodkendelse. Den anden TPM kunne heller ikke åbne den indfangede profil. Efter mTLS-registrering returnerede management den samme kvittering ved genforsøg og fjernede den midlertidige profil.
 - Verifikationsbevis — Redfish-simulatoren mod PostgreSQL 17 på buildbærbaren hentede registreringsdisken via TLS og Basic-godkendelse. Et forkert kodeord blev afvist, og byteintervaller matchede hele disken. Ugyldig placering efterlod ingen opstartsopgave. En bekræftet gendannelse gentog ikke tændkommandoen. mTLS-registreringen gemte værten i det valgte datacenter og fjernede diskens adgang. Linux læste de genererede FAT-filer med blkid og mcopy.
 - Verifikationsbevis — QEMU med KVM på buildbærbaren brugte den signerede dev.128-installatørkerne og initramfs med den ændrede finish-hook. Debian Installer læste en skrivebeskyttet virtuel USB-disk, hentede en profil med verificeret HTTPS og gemte profilen til root uden at åbne kodeprompten. Testen brugte en disponibel TLS-server og en prøvechroot.
 - Verifikationsbevis — Chrome mod management-API og en disponibel PGlite-database valgte USB-plads og datacenter i det danske panel. Det engelske mobilpanel viste den registrerede agent efter TLS-bekræftelse.

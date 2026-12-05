@@ -152,6 +152,15 @@ Vælg **Install BBHyper** eller **Install BBHyper (serial console)**. Installere
 
 Et installationsimage med **Install BBHyper with host registration** får også dette valg i den klargjorte PXE-menu, inklusive seriel konsol. [Registrér den installerede vært](#registrér-den-installerede-vært-med-en-værtsprofil)
 
+### Registrér en PXE-vært automatisk med TPM 2.0
+
+1. Start værten i et betroet Linux-miljø, og kør `sudo /usr/lib/bbhyper/bbhyper-release pxe-tpm-identity` med værktøjet fra dev.130 eller nyere. Det viser system-UUID og SHA-256-fingeraftrykket for værtens TPM 2.0-endorsementnøgle. BBHyper bruger standardprofilen ECC P-256 med RSA-2048 som reserve.
+2. Åbn **Værtstilslutning → PXE-registrering → Godkend PXE-vært** som superadministrator. Vælg **Automatisk med TPM 2.0**, og angiv de to værdier fra værten, den signerede ISO-version, management-IPv4 og placeringen. Godkend værten, og kopiér PXE-opstartskonfigurationen.
+3. Kør `prepare-pxe.sh` som vist ovenfor med opstartskonfigurationen som femte argument. Mediet skal være dev.130 eller nyere. Opstartskonfigurationen indeholder managements HTTPS-adresse og certifikatfingeraftryk. Du kan bruge den samme netværkskonfiguration til flere godkendte værter, som bruger samme managementserver og certifikat.
+4. Start værten med **Install BBHyper with TPM host registration** eller det tilsvarende serielle valg. Vælg disk og brug den godkendte management-IPv4 i guiden. BBHyper henter den krypterede profil automatisk og prøver igen efter genstart, hvis TPM eller managementforbindelsen først bliver tilgængelig dér. Godkendelsen udløber efter 24 timer. Panelet viser **Registreret, agent online** efter bekræftet mTLS.
+
+Installeren og den installerede vært skal kunne nå management over HTTPS, og management skal kunne nå agenten på TCP 9450. Brug en betroet DHCP-, TFTP- og HTTP-infrastruktur til den indledende netværksopstart. TPM-registreringen knytter profilen til den godkendte vært. Den godkender selve TPM-nøglen, mens stedets bootinfrastruktur kontrollerer opstartsprogrammerne.
+
 ## Kontrollér en ny node
 
 Åbn **Værtstilslutning → Kontrollér ny node** som superadministrator eller datacenteradministrator med organisationsadgang. Angiv en IP-adresse eller et hostname og SSH-porten. Hent SSH-fingeraftrykket, og sammenlign det med værtsnøglens SHA-256-fingeraftryk via serverens konsol eller en betroet kanal. Hvis panelet viser en ECDSA-nøgle, kan du på værten køre `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. Ved Ed25519 bruger du `ssh_host_ed25519_key.pub`.

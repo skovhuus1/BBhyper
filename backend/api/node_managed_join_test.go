@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-tpm/tpm2/transport"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
@@ -38,11 +39,11 @@ import (
 )
 
 func TestManagedJoinPinsAndConsumesApproval(t *testing.T) {
-	t.Run("BMC", func(t *testing.T) { testManagedJoin(t, false) })
-	t.Run("PXE", func(t *testing.T) { testManagedJoin(t, true) })
+	t.Run("BMC", func(t *testing.T) { testManagedJoin(t, false, nil, nil) })
+	t.Run("PXE", func(t *testing.T) { testManagedJoin(t, true, nil, nil) })
 }
 
-func testManagedJoin(t *testing.T, pxe bool) {
+func testManagedJoin(t *testing.T, pxe bool, tpm, otherTPM transport.TPM) {
 	dsn := os.Getenv("BBHYPER_TEST_BMC_DB")
 	if dsn == "" {
 		t.Skip("requires a disposable PostgreSQL database")
@@ -99,7 +100,10 @@ func testManagedJoin(t *testing.T, pxe bool) {
 	must(db.QueryRow(ctx, `INSERT INTO host_clusters (organization_id,datacenter_id,name)
 		VALUES ($1,$2,'Managed cluster') RETURNING id::text`, owner, dc).Scan(&cluster))
 	uuid, agentID, launchID := compute.NewID(), compute.NewID(), compute.NewID()
-	const version = "0.1.0-dev.127"
+	version := "0.1.0-dev.127"
+	if tpm != nil {
+		version = "0.1.0-dev.130"
+	}
 	if !pxe {
 		_, err = db.Exec(ctx, `INSERT INTO bmc_installer_launches
 			(id,organization_id,actor_id,origin,system_path,system_uuid,slot_path,certificate_hash,manifest_id,version,status,power_requested_at)
@@ -124,9 +128,27 @@ func testManagedJoin(t *testing.T, pxe bool) {
 	}
 	var handler http.Handler
 	var deliveryRequests atomic.Int32
+	var lastTPMEnvelope atomic.Pointer[[]byte]
+	var replayTPMEnvelope atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == nodejoin.PairingPath {
 			deliveryRequests.Add(1)
+		}
+		if r.URL.Path == nodejoin.PXETPMPath {
+			deliveryRequests.Add(1)
+			if replayTPMEnvelope.Load() {
+				_, _ = w.Write(*lastTPMEnvelope.Load())
+				return
+			}
+			result := httptest.NewRecorder()
+			handler.ServeHTTP(result, r)
+			if result.Code == http.StatusOK {
+				body := result.Body.Bytes()
+				lastTPMEnvelope.Store(&body)
+			}
+			w.WriteHeader(result.Code)
+			_, _ = w.Write(result.Body.Bytes())
+			return
 		}
 		handler.ServeHTTP(w, r)
 	}))
@@ -183,6 +205,17 @@ func testManagedJoin(t *testing.T, pxe bool) {
 		}{target, pairingTarget, true}
 	}
 	launchPath, codePath := basePath+"/profile", basePath+"/pairing-code"
+	manualCodeBody := codeBody
+	var fingerprint string
+	if tpm != nil {
+		fingerprint, err = nodejoin.PXETPMFingerprint(tpm)
+		must(err)
+		codePath = basePath + "/tpm"
+		codeBody = map[string]any{
+			"name": target.Name, "address": target.Address, "datacenterId": dc, "clusterId": cluster,
+			"systemUuid": uuid, "version": version, "tpmFingerprint": fingerprint, "confirmed": true,
+		}
+	}
 	call("GET", placementsPath, restricted, false, nil, 403, nil)
 	call("POST", codePath, restricted, true, codeBody, 403, nil)
 	call("POST", codePath, admin, false, codeBody, 403, nil)
@@ -200,11 +233,17 @@ func testManagedJoin(t *testing.T, pxe bool) {
 		call("POST", launchPath, admin, true, disallowed, 409, nil)
 		call("POST", launchPath, admin, true, target, 201, &first)
 	}
-	var published struct{ Code string }
+	var published struct{ Code, BootValue string }
 	call("POST", codePath, admin, true, codeBody, 201, &published)
 	call("POST", codePath, foreign, true, codeBody, 403, nil)
+	fetchProfile := func(ctx context.Context) ([]byte, error) {
+		if tpm != nil {
+			return nodejoin.FetchTPMPairedProfile(ctx, tpm, published.BootValue, pairingTarget)
+		}
+		return nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget)
+	}
 	if pxe {
-		previous, err := nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget)
+		previous, err := fetchProfile(ctx)
 		must(err)
 		first, err = nodejoin.DecodeProfile(bytes.NewReader(previous))
 		clear(previous)
@@ -212,36 +251,79 @@ func testManagedJoin(t *testing.T, pxe bool) {
 	}
 	oldCode := published.Code
 	call("POST", codePath, admin, true, codeBody, 201, &published)
-	if oldCode == published.Code {
-		t.Fatal("management reused the old retrieval credential")
-	}
-	wrongPin := published.Code[:strings.LastIndex(published.Code, ".")+1] + strings.Repeat("A", 43)
-	before := deliveryRequests.Load()
-	if _, err := nodejoin.FetchPairedProfile(ctx, wrongPin, pairingTarget); !errors.Is(err, nodejoin.ErrPairing) || deliveryRequests.Load() != before {
-		t.Fatal("the installer sent its credential before verifying the certificate")
-	}
-	for _, invalid := range []struct {
-		code   string
-		target nodejoin.PairingTarget
-	}{
-		{oldCode, pairingTarget},
-		{published.Code, nodejoin.PairingTarget{SystemUUID: compute.NewID(), Version: version}},
-		{published.Code, nodejoin.PairingTarget{SystemUUID: uuid, Version: "0.1.0-dev.126"}},
-	} {
-		if _, err := nodejoin.FetchPairedProfile(ctx, invalid.code, invalid.target); !errors.Is(err, nodejoin.ErrPairing) {
-			t.Fatal("management served the profile for a different code, system or version")
+	if tpm == nil {
+		if oldCode == published.Code {
+			t.Fatal("management reused the old retrieval credential")
+		}
+		wrongPin := published.Code[:strings.LastIndex(published.Code, ".")+1] + strings.Repeat("A", 43)
+		before := deliveryRequests.Load()
+		if _, err := nodejoin.FetchPairedProfile(ctx, wrongPin, pairingTarget); !errors.Is(err, nodejoin.ErrPairing) || deliveryRequests.Load() != before {
+			t.Fatal("the installer sent its credential before verifying the certificate")
+		}
+		for _, invalid := range []struct {
+			code   string
+			target nodejoin.PairingTarget
+		}{
+			{oldCode, pairingTarget},
+			{published.Code, nodejoin.PairingTarget{SystemUUID: compute.NewID(), Version: version}},
+			{published.Code, nodejoin.PairingTarget{SystemUUID: uuid, Version: "0.1.0-dev.126"}},
+		} {
+			if _, err := nodejoin.FetchPairedProfile(ctx, invalid.code, invalid.target); !errors.Is(err, nodejoin.ErrPairing) {
+				t.Fatal("management served the profile for a different code, system or version")
+			}
+		}
+	} else {
+		call("POST", "/api/v1/nodes/pxe/registrations/"+compute.NewID()+"/tpm", admin, true, codeBody, 409, nil)
+		call("POST", basePath+"/pairing-code", admin, true, manualCodeBody, 403, nil)
+		var config struct {
+			Version int    `json:"version"`
+			Origin  string `json:"origin"`
+			Pin     []byte `json:"pin"`
+		}
+		rawConfig, err := base64.RawURLEncoding.DecodeString(published.BootValue)
+		must(err)
+		must(json.Unmarshal(rawConfig, &config))
+		config.Pin = make([]byte, sha256.Size)
+		wrongConfig, err := json.Marshal(config)
+		must(err)
+		before := deliveryRequests.Load()
+		if _, err := nodejoin.FetchTPMPairedProfile(ctx, tpm, base64.RawURLEncoding.EncodeToString(wrongConfig), pairingTarget); !errors.Is(err, nodejoin.ErrPairing) || deliveryRequests.Load() != before {
+			t.Fatal("the installer sent its TPM identity before verifying the certificate")
+		}
+		for _, target := range []nodejoin.PairingTarget{
+			{SystemUUID: compute.NewID(), Version: version},
+			{SystemUUID: uuid, Version: "0.1.0-dev.129"},
+		} {
+			if _, err := nodejoin.FetchTPMPairedProfile(ctx, tpm, published.BootValue, target); !errors.Is(err, nodejoin.ErrPairing) {
+				t.Fatal("management served a TPM profile for a different system or version")
+			}
+		}
+		if _, err := nodejoin.FetchTPMPairedProfile(ctx, otherTPM, published.BootValue, pairingTarget); !errors.Is(err, nodejoin.ErrPairing) {
+			t.Fatal("management served a TPM profile to an unapproved device")
 		}
 	}
-	data, err := nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget)
+	data, err := fetchProfile(ctx)
 	must(err)
 	defer clear(data)
 	profile, err = nodejoin.DecodeProfile(bytes.NewReader(data))
 	must(err)
-	repeat, err := nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget)
+	repeat, err := fetchProfile(ctx)
 	must(err)
 	defer clear(repeat)
 	if !bytes.Equal(data, repeat) {
 		t.Fatal("the download changed the profile during a retry")
+	}
+	if tpm != nil {
+		envelope := lastTPMEnvelope.Load()
+		if envelope == nil || bytes.Contains(*envelope, []byte(profile.Secret)) || bytes.Equal(*envelope, data) {
+			t.Fatal("management sent the host profile in plaintext")
+		}
+		replayTPMEnvelope.Store(true)
+		otherData, err := nodejoin.FetchTPMPairedProfile(ctx, otherTPM, published.BootValue, pairingTarget)
+		replayTPMEnvelope.Store(false)
+		if err == nil || len(otherData) != 0 {
+			t.Fatal("the unapproved TPM decrypted an intercepted profile")
+		}
 	}
 	var sealed []byte
 	must(db.QueryRow(ctx, "SELECT delivery_payload FROM managed_node_joins WHERE launch_id=$1", launchID).Scan(&sealed))
@@ -308,13 +390,13 @@ func testManagedJoin(t *testing.T, pxe bool) {
 		persistedGrant != nil || deliveryDigest != nil || deliveryPayload != nil {
 		t.Fatal("registration did not preserve the agreed placement or clear the grant")
 	}
-	if _, err := nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget); !errors.Is(err, nodejoin.ErrPairing) {
+	if _, err := fetchProfile(ctx); !errors.Is(err, nodejoin.ErrPairing) {
 		t.Fatal("a completed registration left the profile downloadable")
 	}
 	if pxe {
 		var summary []inventory.PXEJoinStatus
 		call("GET", "/api/v1/nodes/pxe/registrations", admin, false, nil, 200, &summary)
-		if len(summary) != 1 || summary[0].HostStatus != "reachable" || summary[0].SystemUUID != uuid {
+		if len(summary) != 1 || summary[0].HostStatus != "reachable" || summary[0].SystemUUID != uuid || summary[0].TPMFingerprint != fingerprint {
 			t.Fatalf("live PXE inventory status missing: %+v", summary)
 		}
 		call("GET", "/api/v1/nodes/pxe/registrations", foreign, false, nil, 200, &summary)

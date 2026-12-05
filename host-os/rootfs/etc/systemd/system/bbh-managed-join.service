@@ -1,7 +1,8 @@
 [Unit]
 Description=Register the installed BBHyper host with its approved management server
 ConditionKernelCommandLine=!boot=live
-ConditionPathExists=/etc/bbhyper/management-join.json
+ConditionPathExists=|/etc/bbhyper/management-join.json
+ConditionPathExists=|/etc/bbhyper/pending-pxe-join.json
 Wants=network-online.target bbh-agent.service
 After=network-online.target bbh-agent.service
 

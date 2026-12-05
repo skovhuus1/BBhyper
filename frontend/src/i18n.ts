@@ -67,6 +67,7 @@ export function errorText(error: unknown, t: Translate) {
     case "node_bmc_launch_state": return t("Opgavens status eller værtens strømstatus tillader ikke handlingen lige nu.", "The request or host power state prevents this action right now.");
     case "node_bmc_power_check": return t("Strømstatus kunne ikke bekræftes. Kontrollér BMC-kontoen og det oprindelige certifikat.", "The power state could not be confirmed. Check the BMC account and the original certificate.");
     case "node_join_denied": return t("Værtsprofilen er udløbet eller utilgængelig.", "The host profile is expired or unavailable.");
+    case "node_join_tpm_approved": return t("TPM’en er allerede godkendt til den valgte vært og ISO-version.", "The TPM already has a current approval for this host and ISO version.");
     case "node_join_placement": return t("Det valgte datacenter eller den valgte klynge er utilgængelig.", "The selected datacenter or cluster is unavailable.");
     case "node_join_exists": return t("Værten er allerede registreret.", "The host is already enrolled.");
     case "node_join_input": return t("Vælg placering, værtsnavn og værtens management-IPv4.", "Select a placement, host name and the host's management IPv4 address.");

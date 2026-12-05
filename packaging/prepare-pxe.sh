@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 022
 
-if [[ $# != 4 ]]; then
-    printf 'Usage: %s RELEASE-DIRECTORY TRUSTED-PUBLIC-KEY HTTP-ROOT OUTPUT-DIRECTORY\n' "$0" >&2
+if [[ $# != 4 && $# != 5 ]]; then
+    printf 'Usage: %s RELEASE-DIRECTORY TRUSTED-PUBLIC-KEY HTTP-ROOT OUTPUT-DIRECTORY [TPM-PXE-BOOT-CONFIG]\n' "$0" >&2
     exit 2
 fi
 
@@ -11,6 +11,7 @@ release=$(realpath -- "$1")
 public_key=$(realpath -- "$2")
 http_root=${3%/}
 output=$(realpath -m -- "$4")
+boot_config=${5:-}
 project=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 release_tool=${BBHYPER_RELEASE_TOOL:-bbhyper-release}
 iso="$release/BBHyper-amd64.iso"
@@ -21,6 +22,13 @@ fi
 if [[ -e $output || -L $output ]]; then
     printf 'The PXE output path already exists.\n' >&2
     exit 2
+fi
+if [[ $# == 5 ]]; then
+    if [[ ! $boot_config =~ ^[A-Za-z0-9_-]{1,1536}$ ]]; then
+        printf 'Use the TPM PXE boot configuration copied from BBHyper management.\n' >&2
+        exit 2
+    fi
+    "$release_tool" verify-pxe-boot-config --config "$boot_config"
 fi
 
 "$release_tool" verify --manifest "$release/release-manifest.json" --signature "$release/release-manifest.sig" \
@@ -67,6 +75,23 @@ menuentry 'Install BBHyper with host registration' {
 }
 menuentry 'Install BBHyper with host registration (serial console)' {
     linux (http,$authority)$prefix/install/vmlinuz bbhyper.pxe-url=$http_root/BBHyper-amd64.iso bbhyper.pxe-sha256=$checksum bbhyper.guided=1 bbhyper.join=prompt console=ttyS0,115200 --- quiet
+    initrd (http,$authority)$prefix/install/initrd.gz
+}
+EOF
+fi
+if [[ -n $boot_config ]]; then
+    if ! grep -Fxq '# BBHyper PXE TPM enrollment v1' "$staging/installer-menu.cfg"; then
+        printf 'The signed installer does not support TPM PXE registration.\n' >&2
+        exit 2
+    fi
+    cat >> "$staging/tftp/boot/grub/grub.cfg" <<EOF
+set default=bbh-pxe-tpm
+menuentry 'Install BBHyper with TPM host registration' --id bbh-pxe-tpm {
+    linux (http,$authority)$prefix/install/vmlinuz bbhyper.pxe-url=$http_root/BBHyper-amd64.iso bbhyper.pxe-sha256=$checksum bbhyper.guided=1 bbhyper.pxe-tpm=$boot_config console=tty0 --- quiet
+    initrd (http,$authority)$prefix/install/initrd.gz
+}
+menuentry 'Install BBHyper with TPM host registration (serial console)' --id bbh-pxe-tpm-serial {
+    linux (http,$authority)$prefix/install/vmlinuz bbhyper.pxe-url=$http_root/BBHyper-amd64.iso bbhyper.pxe-sha256=$checksum bbhyper.guided=1 bbhyper.pxe-tpm=$boot_config console=ttyS0,115200 --- quiet
     initrd (http,$authority)$prefix/install/initrd.gz
 }
 EOF

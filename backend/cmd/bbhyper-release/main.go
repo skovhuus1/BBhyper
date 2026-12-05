@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 
+	"virtualization-platform/backend/nodejoin"
 	"virtualization-platform/update-engine"
 )
 
@@ -128,8 +129,14 @@ func run(args []string) error {
 		return fetchISO(flags, args[1:])
 	case "inspect-bmc", "stage-bmc-media":
 		return bmcMediaCommand(flags, args[1:], args[0] == "stage-bmc-media")
-	case "stage-management-join", "fetch-management-join", "apply-management-join":
+	case "stage-management-join", "fetch-management-join", "apply-management-join", "fetch-pxe-tpm-join", "pxe-tpm-identity":
 		return managedJoinCommand(flags, args[1:], args[0])
+	case "verify-pxe-boot-config":
+		value := flags.String("config", "", "PXE management origin and TLS pin from the management panel")
+		if err := parseFlags(flags, args[1:]); err != nil {
+			return err
+		}
+		return nodejoin.ValidatePXEBootValue(*value)
 	default:
 		return errors.New("unknown release command")
 	}

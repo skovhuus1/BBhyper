@@ -232,7 +232,8 @@ case "$firmware" in
         ;;
 esac
 guest_arguments=(-machine q35,accel=kvm:tcg -m 3584 -smp 2 -display none -monitor none -no-reboot
-    -drive "file=$work/blank.qcow2,if=virtio,serial=bbh-ci-install" "${boot_firmware[@]}")
+    -drive "file=$work/blank.qcow2,format=qcow2,if=none,id=install"
+    -device virtio-blk-pci,drive=install,serial=bbh-ci-install "${boot_firmware[@]}")
 qemu-system-x86_64 "${guest_arguments[@]}" -serial "file:$work/serial.log" \
     -netdev "$network" -device virtio-net-pci,netdev=network "${boot[@]}" \
     > "$work/qemu.log" 2>&1 &

@@ -153,9 +153,10 @@ type Resource struct {
 
 type VMNetworkAdapterResource struct {
 	compute.VMNetworkAdapter
-	MACAddress string `json:"macAddress"`
-	MTU        int    `json:"mtu,omitempty"`
-	LinkUp     *bool  `json:"linkUp,omitempty"`
+	MACAddress   string `json:"macAddress"`
+	MTU          int    `json:"mtu,omitempty"`
+	LinkUp       *bool  `json:"linkUp,omitempty"`
+	PolicyActive *bool  `json:"policyActive,omitempty"`
 }
 
 type Snapshot struct {

@@ -1163,9 +1163,11 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
           {detail.request.memoryTargetMiB !== undefined ? <>
             <dt>{t("Mål for RAM", "RAM target")}</dt><dd>{detail.request.memoryTargetMiB} MiB</dd>
           </> : detail.request.networkRateOnly ? <>
+            <dt>{t("Netkort", "Adapter")}</dt><dd>VIF #{detail.request.networkAdapterSlot ?? 0}</dd>
             <dt>{t("Udgående netværksgrænse", "Outbound network limit")}</dt>
             <dd>{detail.request.networkEgressKBps ? `${detail.request.networkEgressKBps} kB/s` : t("Ubegrænset", "Unlimited")}</dd>
           </> : detail.request.networkPolicyOnly && detail.request.guestPolicy ? <>
+            <dt>{t("Netkort", "Adapter")}</dt><dd>VIF #{detail.request.networkAdapterSlot ?? 0}</dd>
             <dt>{t("Tilladte kilde-IP’er", "Allowed source IPs")}</dt>
             <dd>{detail.request.guestPolicy.allowedIPs.join(", ") || t("Alle", "All")}</dd>
             <dt>{t("Trafikregler", "Traffic rules")}</dt><dd>{detail.request.guestPolicy.rules.length}</dd>

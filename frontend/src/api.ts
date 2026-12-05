@@ -286,6 +286,7 @@ export interface VMAdditionalNetworkAdapter {
   linkUp?: boolean;
   egressKBps?: number;
   policy?: VMGuestPolicy;
+  policyActive?: boolean;
 }
 
 export interface VMGuestAgentReport {
@@ -510,6 +511,7 @@ export interface VMEditSettings {
     nicModel?: VMNICModel;
     protection?: VMProtection;
     networkEgressKBps?: number;
+    networkAdapterSlot?: number;
     networkRateOnly?: boolean;
     networkPolicyOnly?: boolean;
     guestPolicy?: VMGuestPolicy;

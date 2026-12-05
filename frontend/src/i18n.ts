@@ -216,6 +216,7 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_share_mismatch": return t("ISO’ens indhold er forskelligt på de to værter. Vælg et medie, der matcher på begge værter.",
       "The ISO content differs between the two hosts. Choose media that matches on both hosts.");
     case "vm_network_missing": return t("Den valgte portgruppe findes ikke længere på værten.", "The selected port group is no longer defined on the host.");
+    case "vm_network_adapter_missing": return t("Netkortet findes ikke længere på VM’en.", "The VM no longer has this network adapter.");
     case "vm_network_unavailable": return t("Gæstenetværket er midlertidigt utilgængeligt på værten.", "Guest networking is temporarily unavailable on the host.");
     case "invalid_port_group": return t("Kontrollér portgruppens navn og VLAN. Brug VLAN 2–4094.", "Check the port group name and VLAN. Use VLAN 2–4094.");
     case "port_group_exists": return t("VLAN’et er allerede i brug på værten.", "The VLAN is already in use on the host.");

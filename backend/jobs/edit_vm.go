@@ -35,7 +35,7 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil ||
 		input.GuestPolicy != nil || input.CPUTopology != nil || input.CPUPolicy != nil || input.NICModel != nil || input.StartPolicy != nil
 	memoryChange := input.MemoryTargetMiB != nil || input.MemoryBalloonMinimumMiB != nil
-	additionalAdapters := input.AdditionalNetworkAdapters != nil
+	additionalAdapters := input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0
 	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange && !additionalAdapters {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}

@@ -113,7 +113,7 @@ func supportEventCode(value string) string {
 	case "host_unreachable", "host_not_found", "host_identity", "host_restart_workloads_active",
 		"host_restart_update_pending", "host_restart_backup_active", "host_restart_interrupted",
 		"vm_start_failed", "vm_power_state", "vm_power_conflict", "vm_edit_active",
-		"vm_revision_changed", "vm_network_missing", "vm_network_unavailable", "vm_iso_missing",
+		"vm_revision_changed", "vm_network_missing", "vm_network_adapter_missing", "vm_network_unavailable", "vm_iso_missing",
 		"vm_disk_capacity", "vm_disk_resize_unsupported", "vm_start_dependency_cycle",
 		"vm_start_dependency_unavailable", "vm_shutdown_timeout", "vm_shutdown_protected",
 		"vm_nested_kvm_unavailable", "vm_nested_cpu_unavailable", "vm_nested_module_disabled",

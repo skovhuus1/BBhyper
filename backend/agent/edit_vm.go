@@ -21,6 +21,7 @@ type VMEdit struct {
 	NetworkVLAN               uint16                               `json:"networkVlan"`
 	NetworkGeneration         string                               `json:"networkGeneration,omitempty"`
 	AdditionalNetworkAdapters *compute.VMAdditionalNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
+	NetworkAdapterSlot        uint8                                `json:"networkAdapterSlot,omitempty"`
 	NetworkEgressKBps         *uint32                              `json:"networkEgressKBps,omitempty"`
 	NetworkRateOnly           bool                                 `json:"networkRateOnly,omitempty"`
 	NetworkPolicyOnly         bool                                 `json:"networkPolicyOnly,omitempty"`
@@ -88,12 +89,13 @@ func (input VMEdit) Valid(id string) bool {
 		policyOnly := input.NetworkPolicyOnly && !input.NetworkRateOnly && input.NetworkEgressKBps == nil &&
 			input.GuestPolicy != nil && input.GuestPolicy.Valid()
 		return ValidID(id) && compute.ValidMediaDigest(input.Revision) && (rateOnly || policyOnly) &&
+			input.NetworkAdapterSlot <= network.MaxAdditionalNetworkAdapterSlot &&
 			input.Name == "" && input.VCPUs == 0 && input.MemoryMiB == 0 && input.NetworkVLAN == 0 &&
 			input.NetworkGeneration == "" && input.GuestAgentEnabled == nil && input.BootOrder == nil &&
 			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil && input.CPUPolicy == nil && input.NICModel == nil &&
 			input.StartPolicy == nil && input.NestedVirtualization == nil && input.MemoryBalloonMinimumMiB == nil
 	}
-	if input.GuestPolicy != nil {
+	if input.GuestPolicy != nil || input.NetworkAdapterSlot != 0 {
 		return false
 	}
 	machine := input.apply(compute.Definition{ID: id, Version: compute.Version, DiskGiB: 1})
@@ -102,10 +104,10 @@ func (input VMEdit) Valid(id string) bool {
 }
 
 func (input VMEdit) apply(machine compute.Definition) compute.Definition {
-	if input.NetworkEgressKBps != nil {
+	if input.NetworkEgressKBps != nil && input.NetworkAdapterSlot == 0 {
 		machine.NetworkEgressKBps = *input.NetworkEgressKBps
 	}
-	if input.GuestPolicy != nil {
+	if input.GuestPolicy != nil && input.NetworkAdapterSlot == 0 {
 		machine.SetGuestPolicy(*input.GuestPolicy)
 	}
 	if input.networkOnly() {
@@ -190,7 +192,10 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 				return err
 			}
 		}
-		if input.AdditionalNetworkAdapters != nil {
+		if input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0 {
+			if input.GuestPolicy != nil && !network.GuestPolicyAvailable(ctx) {
+				return VMError{"vm_guest_policy_unavailable"}
+			}
 			return checkVMAdditionalAdapters(ctx, next.AdditionalNetworkAdapters)
 		}
 		if input.NestedVirtualization != nil && next.NestedVirtualization {
@@ -303,6 +308,26 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 		return editLiveMemoryTarget(ctx, dir, existing, input, stateOf, check)
 	}
 	next := input.apply(existing)
+	if input.NetworkAdapterSlot != 0 {
+		adapters := existing.AdditionalNetworkAdapters.Items()
+		index := slices.IndexFunc(adapters, func(adapter compute.VMNetworkAdapter) bool {
+			return adapter.Slot == input.NetworkAdapterSlot
+		})
+		if index < 0 {
+			return VMEditResult{}, VMError{"vm_network_adapter_missing"}
+		}
+		if input.NetworkEgressKBps != nil {
+			adapters[index].EgressKBps = *input.NetworkEgressKBps
+		}
+		if input.GuestPolicy != nil {
+			adapters[index].Policy = *input.GuestPolicy
+		}
+		config, err := compute.NewVMAdditionalNetworkAdapters(adapters)
+		if err != nil {
+			return VMEditResult{}, VMError{"invalid_vm_edit"}
+		}
+		next.SetAdditionalNetworkAdapters(config)
+	}
 	if input.AdditionalNetworkAdapters != nil {
 		adapters := input.AdditionalNetworkAdapters.Items()
 		existingBySlot := make(map[uint8]compute.VMNetworkAdapter)

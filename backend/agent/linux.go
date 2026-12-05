@@ -310,6 +310,9 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 				if tap, err := net.InterfaceByName(network.TapName(portID)); err == nil {
 					resource.MTU = tap.MTU
 					resource.LinkUp = new(tap.Flags&(net.FlagUp|net.FlagRunning) == net.FlagUp|net.FlagRunning)
+					if adapter.Policy != (network.GuestPolicy{}) {
+						resource.PolicyActive = new(network.GuestPolicyObserved(ctx, portID, adapter.Policy))
+					}
 				}
 			}
 			additional = append(additional, resource)

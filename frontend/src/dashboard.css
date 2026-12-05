@@ -223,6 +223,9 @@
 .vm-network-advanced { border-top: 1px solid var(--line); }
 .vm-network-advanced > summary { cursor: pointer; padding: .75rem 1rem; font-size: .84rem; font-weight: 650; }
 .vm-network-advanced-content { display: grid; gap: 1rem; padding: .25rem 1rem 1rem; }
+.vm-network-adapter-settings { display: grid; gap: .75rem; min-width: 0; }
+.vm-network-adapter-settings + .vm-network-adapter-settings { border-top: 1px solid var(--line); padding-top: .85rem; }
+.vm-network-adapter-settings > h5 { margin: 0; font-size: .86rem; }
 .vm-network-advanced-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));

@@ -23,7 +23,8 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &input, 4096) {
 		return
 	}
-	if input.NetworkRateOnly || input.NetworkEgressKBps != nil || input.NetworkPolicyOnly || input.GuestPolicy != nil || input.AdditionalNetworkAdapters != nil {
+	if input.NetworkRateOnly || input.NetworkEgressKBps != nil || input.NetworkPolicyOnly || input.GuestPolicy != nil ||
+		input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0 {
 		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Use network management to change the VM network policy or outbound rate.")
 		return
 	}
@@ -75,6 +76,7 @@ func (s *Server) editVMNetworkRate(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID       string  `json:"id"`
 		Revision string  `json:"revision"`
+		Slot     uint8   `json:"slot,omitempty"`
 		Rate     *uint32 `json:"networkEgressKBps"`
 	}
 	if !decodeBody(w, r, &input, 1024) {
@@ -82,7 +84,7 @@ func (s *Server) editVMNetworkRate(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
 		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
-			Revision: input.Revision, NetworkRateOnly: true, NetworkEgressKBps: input.Rate,
+			Revision: input.Revision, NetworkAdapterSlot: input.Slot, NetworkRateOnly: true, NetworkEgressKBps: input.Rate,
 		}})
 	s.writeVMEditResult(w, job, err)
 }
@@ -95,6 +97,7 @@ func (s *Server) editVMNetworkPolicy(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID       string               `json:"id"`
 		Revision string               `json:"revision"`
+		Slot     uint8                `json:"slot,omitempty"`
 		Policy   *network.GuestPolicy `json:"guestPolicy"`
 	}
 	if !decodeBody(w, r, &input, 4096) {
@@ -106,7 +109,7 @@ func (s *Server) editVMNetworkPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
 		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
-			Revision: input.Revision, NetworkPolicyOnly: true, GuestPolicy: input.Policy,
+			Revision: input.Revision, NetworkAdapterSlot: input.Slot, NetworkPolicyOnly: true, GuestPolicy: input.Policy,
 		}})
 	s.writeVMEditResult(w, job, err)
 }

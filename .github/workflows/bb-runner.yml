@@ -1,0 +1,44 @@
+name: BBHyper på BB
+
+on:
+  push:
+    branches: [ci/bb-dev129-runner]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bbhyper-bb-validation
+  cancel-in-progress: false
+
+jobs:
+  native-bb:
+    if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
+    name: Installation og KVM på BB
+    runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
+    timeout-minutes: 90
+    steps:
+      - name: Byg og afprøv dev.129 i Debian på BB
+        shell: powershell
+        run: |
+          $sha = $env:GITHUB_SHA
+          if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Ugyldig CI-commit.' }
+          $bootstrap = @'
+          set -euo pipefail
+          workspace=$(mktemp -d /var/tmp/bbhyper-dev129-ci.XXXXXXXX)
+          trap 'rm -rf -- "$workspace"' EXIT
+          test -c /dev/kvm
+          docker info --format '{{.ServerVersion}}'
+          git init --quiet "$workspace/source"
+          git -C "$workspace/source" fetch --quiet --depth=2 --no-tags https://github.com/skovhuus1/BBhyper.git "$1"
+          git -C "$workspace/source" checkout --quiet --detach FETCH_HEAD
+          cd "$workspace/source"
+          test "$(git rev-parse HEAD)" = "$1"
+          test "$(git rev-parse HEAD^)" = 0febb72fb57519cb07e196c0b3d338a7577fa209
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/bb-runner.yml tests/bb-runner.sh)"
+          printf 'TEST_SOURCE %s\n' "$(git rev-parse HEAD^)"
+          bash tests/bb-runner.sh native 0.1.0-dev.129
+          '@
+          $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
+          wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash -s -- $sha"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -2,9 +2,16 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.125
+
 - Udgivelsesværktøjet kan læse optiske Redfish-pladser, montere et signaturverificeret BBHyper-ISO skrivebeskyttet over HTTPS og vælge mediet til næste værtsopstart.
 - Et godkendt Redfish-forløb kan tænde en slukket vært fra det valgte ISO og bruge en lokal startfil til at genoptage statuskontrollen efter et forbindelsesbrud.
 - I Værtstilslutning kan en administrator verificere en BMC og læse værtens identitet, strømstatus og optiske mediepladser.
+
+### Kompatibilitet
+
+- BMC-kontrollen bruger en betroet TLS-identitet og det fysiske system-UUID. Optisk opstart og tænding kræver, at BMC’en annoncerer de tilsvarende funktioner.
+- Genoptagelse af et registreret startforsøg læser værtens aktuelle strømstatus. Installationsguiden følger i værtskonsollen med særskilt valg og bekræftelse af måldisken.
 
 ## 0.1.0-dev.124
 

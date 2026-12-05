@@ -30,6 +30,7 @@ const Notifications = lazy(() => import("./notifications"));
 const UpdateCenter = lazy(() => import("./update-center"));
 const NodePreflight = lazy(() => import("./node-preflight"));
 const NodeBMCInspection = lazy(() => import("./node-bmc-inspection"));
+const PXERegistration = lazy(() => import("./managed-host-profile").then(module => ({ default: module.PXERegistrationPanel })));
 const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
 const Quorum = lazy(() => import("./quorum"));
@@ -127,6 +128,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canReadDisks = user.permissions.includes("hardware.disks.read");
   const canEnrollNodes = user.permissions.includes("nodes.enroll");
   const canLaunchBMC = user.permissions.includes("nodes.install-bmc");
+  const canApprovePXE = user.permissions.includes("nodes.install-pxe");
   const canCreateVM = user.permissions.includes("vms.create");
   const canPowerVM = user.permissions.includes("vms.power");
   const canEditVM = user.permissions.includes("vms.edit");
@@ -606,7 +608,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {canRead && <button className="nav-item" aria-current={activeView === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Oversigt", "Overview")}</button>}
           <div className="nav-group">
           <h2>{t("Infrastruktur", "Infrastructure")}</h2>
-          {(canRead || canInspectNodes) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {(canRead || canInspectNodes || canApprovePXE) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
@@ -729,7 +731,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             {renderDetails(selected)}
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
-          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} canLaunchBMC={canLaunchBMC} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
+          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} canLaunchBMC={canLaunchBMC} canApprovePXE={canApprovePXE} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} onConsole={openHostConsole}
             openJob={canReadJobs ? showJob : undefined} openUpdate={canManageUpdates ? openHostUpdate : undefined} t={t} language={language} /> :
           view === "quorum" && canRead ? <Suspense fallback={<p className="empty" role="status">{t("Henter klynger…", "Loading clusters…")}</p>}>
@@ -1168,16 +1170,19 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   </aside>;
 }
 
-function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, canLaunchBMC, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
+function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, canLaunchBMC, canApprovePXE, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
   hosts: Host[]; loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
-  canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; canLaunchBMC: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
+  canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; canLaunchBMC: boolean; canApprovePXE: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
   onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
   onConsole?: (host: Host) => void;
   openJob?: (id: string) => void;
   openUpdate?: (hostId: string) => void;
 }) {
-  const [showPreflight, setShowPreflight] = useState(!canRead);
-  const [showBMC, setShowBMC] = useState(false);
+  const [panel, setPanel] = useState<"preflight" | "bmc" | "pxe" | undefined>(!canRead && canInspectNodes ? "preflight" : undefined);
+  function togglePanel(next: "preflight" | "bmc" | "pxe") {
+    setPanel(current => current === next ? undefined : next);
+    setShowForm(false);
+  }
   async function addHost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -1192,21 +1197,27 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
     <header className="page-heading">
       <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")}</p><h1>{t("Værtstilslutning", "Host connections")}</h1></div>
       <div className="form-actions">
-        {canInspectNodes && <button type="button" className="primary" aria-expanded={showPreflight}
-          onClick={() => { setShowPreflight(!showPreflight); setShowForm(false); setShowBMC(false); }}>{showPreflight ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
-        {canInspectNodes && <button type="button" className="secondary" aria-expanded={showBMC}
-          onClick={() => { setShowBMC(!showBMC); setShowPreflight(false); setShowForm(false); }}>
-          {showBMC ? t("Luk BMC-kontrol", "Close BMC inspection") : t("Kontrollér BMC", "Inspect BMC")}
+        {canInspectNodes && <button type="button" className="primary" aria-expanded={panel === "preflight"}
+          onClick={() => togglePanel("preflight")}>{panel === "preflight" ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
+        {canInspectNodes && <button type="button" className="secondary" aria-expanded={panel === "bmc"}
+          onClick={() => togglePanel("bmc")}>
+          {panel === "bmc" ? t("Luk BMC-kontrol", "Close BMC inspection") : t("Kontrollér BMC", "Inspect BMC")}
+        </button>}
+        {canApprovePXE && <button type="button" className="secondary" aria-expanded={panel === "pxe"} onClick={() => togglePanel("pxe")}>
+          {panel === "pxe" ? t("Luk PXE", "Close PXE") : t("PXE-registrering", "PXE registration")}
         </button>}
         {canManage && <button type="button" className="secondary" aria-expanded={showForm}
-          onClick={() => { setShowForm(!showForm); setShowPreflight(false); setShowBMC(false); }}>{showForm ? t("Luk", "Close") : t("Tilslut vært", "Connect host")}</button>}
+          onClick={() => { setShowForm(!showForm); setPanel(undefined); }}>{showForm ? t("Luk", "Close") : t("Tilslut vært", "Connect host")}</button>}
       </div>
     </header>
-    {showPreflight && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner nodekontrol…", "Opening node inspection…")}</p>}>
+    {panel === "preflight" && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner nodekontrol…", "Opening node inspection…")}</p>}>
       <NodePreflight canEnroll={canEnrollNodes} csrf={csrf} t={t} language={language} />
     </Suspense>}
-    {showBMC && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner BMC-kontrol…", "Opening BMC inspection…")}</p>}>
+    {panel === "bmc" && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner BMC-kontrol…", "Opening BMC inspection…")}</p>}>
       <NodeBMCInspection canLaunch={canLaunchBMC} csrf={csrf} t={t} />
+    </Suspense>}
+    {panel === "pxe" && canApprovePXE && <Suspense fallback={<p role="status">{t("Åbner PXE-registrering…", "Opening PXE registration…")}</p>}>
+      <PXERegistration csrf={csrf} t={t} />
     </Suspense>}
     {showForm && canManage && <form className="surface connection-form" onSubmit={addHost}>
       <header className="section-heading"><h2>{t("Tilslut BBhyper-vært", "Connect a BBhyper host")}</h2></header>

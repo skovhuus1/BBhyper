@@ -38,6 +38,11 @@ import (
 )
 
 func TestManagedJoinPinsAndConsumesApproval(t *testing.T) {
+	t.Run("BMC", func(t *testing.T) { testManagedJoin(t, false) })
+	t.Run("PXE", func(t *testing.T) { testManagedJoin(t, true) })
+}
+
+func testManagedJoin(t *testing.T, pxe bool) {
 	dsn := os.Getenv("BBHYPER_TEST_BMC_DB")
 	if dsn == "" {
 		t.Skip("requires a disposable PostgreSQL database")
@@ -95,11 +100,13 @@ func TestManagedJoinPinsAndConsumesApproval(t *testing.T) {
 		VALUES ($1,$2,'Managed cluster') RETURNING id::text`, owner, dc).Scan(&cluster))
 	uuid, agentID, launchID := compute.NewID(), compute.NewID(), compute.NewID()
 	const version = "0.1.0-dev.127"
-	_, err = db.Exec(ctx, `INSERT INTO bmc_installer_launches
-		(id,organization_id,actor_id,origin,system_path,system_uuid,slot_path,certificate_hash,manifest_id,version,status,power_requested_at)
-		VALUES ($1,$2,$3,'https://bmc.example.test','/redfish/v1/Systems/Node',$4,'/redfish/v1/Systems/Node/VirtualMedia/Drive',
-		'recorded',$5,$6,'started',now())`, launchID, owner, actor, uuid, strings.Repeat("c", 64), version)
-	must(err)
+	if !pxe {
+		_, err = db.Exec(ctx, `INSERT INTO bmc_installer_launches
+			(id,organization_id,actor_id,origin,system_path,system_uuid,slot_path,certificate_hash,manifest_id,version,status,power_requested_at)
+			VALUES ($1,$2,$3,'https://bmc.example.test','/redfish/v1/Systems/Node',$4,'/redfish/v1/Systems/Node/VirtualMedia/Drive',
+			'recorded',$5,$6,'started',now())`, launchID, owner, actor, uuid, strings.Repeat("c", 64), version)
+		must(err)
+	}
 
 	pub, clientKey, err := ed25519.GenerateKey(rand.Reader)
 	must(err)
@@ -111,9 +118,18 @@ func TestManagedJoinPinsAndConsumesApproval(t *testing.T) {
 	controller, err := agent.ServerTLS(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}))
 	must(err)
 	inv := inventory.New(db, vault, identity, time.Hour)
-	bmc := bmcinstall.New(db, vault, nil)
+	var bmc *bmcinstall.Service
+	if !pxe {
+		bmc = bmcinstall.New(db, vault, nil)
+	}
 	var handler http.Handler
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	var deliveryRequests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == nodejoin.PairingPath {
+			deliveryRequests.Add(1)
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	defer server.Close()
 	handler = New(log, db, nil, authenticator, features.Registry{}, inv, nil, nil, nil, nil, server.URL, true, bmc).Handler()
 	certPath := filepath.Join(t.TempDir(), "management.crt")
@@ -153,22 +169,85 @@ func TestManagedJoinPinsAndConsumesApproval(t *testing.T) {
 			must(json.NewDecoder(out.Body).Decode(output))
 		}
 	}
-	launchPath := "/api/v1/nodes/bmc/launches/" + launchID + "/profile"
-	const placementsPath = "/api/v1/nodes/bmc/placements"
+	basePath := "/api/v1/nodes/bmc/launches/" + launchID
+	placementsPath := "/api/v1/nodes/bmc/placements"
+	pairingTarget := nodejoin.PairingTarget{SystemUUID: uuid, Version: version}
+	var codeBody any = target
+	if pxe {
+		basePath = "/api/v1/nodes/pxe/registrations/" + launchID
+		placementsPath = "/api/v1/nodes/pxe/placements"
+		codeBody = struct {
+			inventory.ManagedJoinTarget
+			nodejoin.PairingTarget
+			Confirmed bool `json:"confirmed"`
+		}{target, pairingTarget, true}
+	}
+	launchPath, codePath := basePath+"/profile", basePath+"/pairing-code"
 	call("GET", placementsPath, restricted, false, nil, 403, nil)
-	call("POST", launchPath, foreign, true, target, 403, nil)
-	call("POST", launchPath, admin, false, target, 403, nil)
+	call("POST", codePath, restricted, true, codeBody, 403, nil)
+	call("POST", codePath, admin, false, codeBody, 403, nil)
 	var placements []inventory.ManagedJoinPlacement
 	call("GET", placementsPath, admin, false, nil, 200, &placements)
 	if len(placements) != 1 || placements[0].ClusterID != cluster {
 		t.Fatalf("unscoped or missing placements: %+v", placements)
 	}
-	disallowed := target
-	disallowed.DatacenterID = foreignDC
-	call("POST", launchPath, admin, true, disallowed, 409, nil)
 	var first, profile nodejoin.Profile
-	call("POST", launchPath, admin, true, target, 201, &first)
-	call("POST", launchPath, admin, true, target, 201, &profile)
+	if !pxe {
+		call("POST", launchPath, foreign, true, target, 403, nil)
+		call("POST", launchPath, admin, false, target, 403, nil)
+		disallowed := target
+		disallowed.DatacenterID = foreignDC
+		call("POST", launchPath, admin, true, disallowed, 409, nil)
+		call("POST", launchPath, admin, true, target, 201, &first)
+	}
+	var published struct{ Code string }
+	call("POST", codePath, admin, true, codeBody, 201, &published)
+	call("POST", codePath, foreign, true, codeBody, 403, nil)
+	if pxe {
+		previous, err := nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget)
+		must(err)
+		first, err = nodejoin.DecodeProfile(bytes.NewReader(previous))
+		clear(previous)
+		must(err)
+	}
+	oldCode := published.Code
+	call("POST", codePath, admin, true, codeBody, 201, &published)
+	if oldCode == published.Code {
+		t.Fatal("management reused the old retrieval credential")
+	}
+	wrongPin := published.Code[:strings.LastIndex(published.Code, ".")+1] + strings.Repeat("A", 43)
+	before := deliveryRequests.Load()
+	if _, err := nodejoin.FetchPairedProfile(ctx, wrongPin, pairingTarget); !errors.Is(err, nodejoin.ErrPairing) || deliveryRequests.Load() != before {
+		t.Fatal("the installer sent its credential before verifying the certificate")
+	}
+	for _, invalid := range []struct {
+		code   string
+		target nodejoin.PairingTarget
+	}{
+		{oldCode, pairingTarget},
+		{published.Code, nodejoin.PairingTarget{SystemUUID: compute.NewID(), Version: version}},
+		{published.Code, nodejoin.PairingTarget{SystemUUID: uuid, Version: "0.1.0-dev.126"}},
+	} {
+		if _, err := nodejoin.FetchPairedProfile(ctx, invalid.code, invalid.target); !errors.Is(err, nodejoin.ErrPairing) {
+			t.Fatal("management served the profile for a different code, system or version")
+		}
+	}
+	data, err := nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget)
+	must(err)
+	defer clear(data)
+	profile, err = nodejoin.DecodeProfile(bytes.NewReader(data))
+	must(err)
+	repeat, err := nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget)
+	must(err)
+	defer clear(repeat)
+	if !bytes.Equal(data, repeat) {
+		t.Fatal("the download changed the profile during a retry")
+	}
+	var sealed []byte
+	must(db.QueryRow(ctx, "SELECT delivery_payload FROM managed_node_joins WHERE launch_id=$1", launchID).Scan(&sealed))
+	if len(sealed) == 0 || bytes.Contains(sealed, []byte(profile.Secret)) || bytes.Equal(sealed, data) {
+		t.Fatal("management stored the host profile in plaintext")
+	}
 	if first.Secret == profile.Secret || profile.SystemUUID != uuid || profile.Version != version || profile.NodeAddress != address {
 		t.Fatal("management failed to bind the new profile to the installer and address")
 	}
@@ -220,18 +299,35 @@ func TestManagedJoinPinsAndConsumesApproval(t *testing.T) {
 	if _, err := nodejoin.Enroll(ctx, profile, otherClaim); !errors.Is(err, nodejoin.ErrDenied) {
 		t.Fatal("the consumed profile accepted another agent")
 	}
-	var persistedGrant []byte
+	var persistedGrant, deliveryDigest, deliveryPayload []byte
 	var host, setCluster, name string
-	must(db.QueryRow(ctx, `SELECT h.id::text,h.cluster_id::text,h.name,j.grant_digest
+	must(db.QueryRow(ctx, `SELECT h.id::text,h.cluster_id::text,h.name,j.grant_digest,j.delivery_digest,j.delivery_payload
 		FROM host_connections h JOIN managed_node_joins j ON j.host_id=h.id WHERE j.launch_id=$1`, launchID).
-		Scan(&host, &setCluster, &name, &persistedGrant))
-	if host != receipt.HostID || setCluster != cluster || name != target.Name || persistedGrant != nil {
+		Scan(&host, &setCluster, &name, &persistedGrant, &deliveryDigest, &deliveryPayload))
+	if host != receipt.HostID || setCluster != cluster || name != target.Name ||
+		persistedGrant != nil || deliveryDigest != nil || deliveryPayload != nil {
 		t.Fatal("registration did not preserve the agreed placement or clear the grant")
 	}
-	var summary struct{ Joins []inventory.ManagedJoinStatus }
-	call("GET", "/api/v1/nodes/bmc/launches", admin, false, nil, 200, &summary)
-	if len(summary.Joins) != 1 || summary.Joins[0].HostStatus != "reachable" {
-		t.Fatalf("live inventory status missing: %+v", summary)
+	if _, err := nodejoin.FetchPairedProfile(ctx, published.Code, pairingTarget); !errors.Is(err, nodejoin.ErrPairing) {
+		t.Fatal("a completed registration left the profile downloadable")
 	}
-	call("POST", launchPath, admin, true, target, 409, nil)
+	if pxe {
+		var summary []inventory.PXEJoinStatus
+		call("GET", "/api/v1/nodes/pxe/registrations", admin, false, nil, 200, &summary)
+		if len(summary) != 1 || summary[0].HostStatus != "reachable" || summary[0].SystemUUID != uuid {
+			t.Fatalf("live PXE inventory status missing: %+v", summary)
+		}
+		call("GET", "/api/v1/nodes/pxe/registrations", foreign, false, nil, 200, &summary)
+		if len(summary) != 0 {
+			t.Fatal("PXE registrations from another organization were returned")
+		}
+	} else {
+		var summary struct{ Joins []inventory.ManagedJoinStatus }
+		call("GET", "/api/v1/nodes/bmc/launches", admin, false, nil, 200, &summary)
+		if len(summary.Joins) != 1 || summary.Joins[0].HostStatus != "reachable" {
+			t.Fatalf("live inventory status missing: %+v", summary)
+		}
+		call("POST", launchPath, admin, true, target, 409, nil)
+	}
+	call("POST", codePath, admin, true, codeBody, 409, nil)
 }

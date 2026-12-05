@@ -217,3 +217,30 @@ Template: bbhyper/setup/invalid-disk-confirmation
 Type: error
 Description: The confirmation must match the displayed disk paths exactly
 Description-da.UTF-8: Bekræftelsen skal svare nøjagtigt til de viste diskstier
+
+Template: bbhyper/setup/join-code
+Type: password
+Description: BBHyper host registration code
+ Enter the registration code created in the BBHyper management panel. The installer will fetch the profile through verified HTTPS. Leave the field empty to continue without a profile.
+ .
+ System UUID ${SYSTEM_UUID}
+ ISO version ${VERSION}
+Description-da.UTF-8: BBHyper-registreringskode
+ Indtast koden fra BBHypers managementpanel. Installeren henter profilen via verificeret HTTPS. Lad feltet være tomt for at fortsætte uden en profil.
+ .
+ System-UUID ${SYSTEM_UUID}
+ ISO-version ${VERSION}
+
+Template: bbhyper/setup/join-staged
+Type: note
+Description: Host profile ready
+ BBHyper will contact the selected management server after the first boot.
+Description-da.UTF-8: Værtsprofil klar
+ BBHyper kontakter den valgte managementserver efter første opstart.
+
+Template: bbhyper/setup/join-retry
+Type: note
+Description: The host profile could not be retrieved
+ Check the code, management network, installed version and system identity. You can try again or leave the code empty and register the host later.
+Description-da.UTF-8: Værtsprofilen kunne ikke hentes
+ Kontrollér koden, managementnettet, den installerede version og systemidentiteten. Du kan prøve igen eller lade koden være tom og registrere værten senere.

@@ -62,6 +62,8 @@ ISO-bygget kontrollerer ejer og rettigheder for rodmappen og de systemmapper, Re
 
 Det signerede ISO kan klargøres til BIOS- og UEFI-PXE. Værten bruger samme installationsguide efter en verificeret HTTP-overførsel fra installationsnetværket. Isolerede BIOS- og UEFI-prøver installerede BBHyper på tomme diske og bekræftede diskopstart med netkortet frakoblet. [Klargør installationsmediet til PXE](INSTALLATION.md#klargør-installationsmediet-til-pxe) · [Testresultat](https://github.com/skovhuus1/BBhyper/actions/runs/47465341377)
 
+Ved installation af en ekstra vært kan en superadministrator udstede en tidsbegrænset registreringskode fra en BMC-opgave eller fra PXE-registreringen i webpanelet. Installeren bruger koden til at verificere managements HTTPS-certifikat og hente den godkendte profil. Efter første opstart bekræfter management værtens identitet og version over mTLS og registrerer den i det valgte datacenter og den valgte klynge. [Registrér den installerede vært](INSTALLATION.md#registrér-den-installerede-vært-med-en-værtsprofil)
+
 Under **Værtstilslutning** kan en administrator verificere en ny nodes SSH-fingeraftryk og undersøge dens kompatibilitet og eksisterende arbejdsbelastning. BBHyper gemmer rapporten med organisationsafgrænset historik. SSH-adgangsoplysninger bruges til det enkelte kald. [Kontrollér en ny node](INSTALLATION.md#kontrollér-en-ny-node)
 
 Med en godkendt nodekontrol kan management sende den signerede BBHyper-applikationspakke fra sin cache over SSH. Noden gentager signatur- og SHA-256-kontrollen, gemmer pakken privat og returnerer en kvittering til rapporten. Overførslen fungerer med en lokal release uden internet på noden. [Klargør pakken på den nye node](INSTALLATION.md#klargør-pakken-på-den-nye-node)

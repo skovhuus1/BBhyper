@@ -1,10 +1,12 @@
 #!/bin/sh
 set -efu
 
-# The operator specifies a partition explicitly. Unrelated attached media is ignored.
+# The operator chooses the managed install menu or explicitly names a partition.
 part=
+prompt=no
 for arg in $(cat /proc/cmdline); do
     case "$arg" in
+        bbhyper.join=prompt) prompt=yes ;;
         bbhyper.join-partuuid=*)
             [ -z "$part" ] || exit 1
             part=${arg#*=}
@@ -12,6 +14,38 @@ for arg in $(cat /proc/cmdline); do
             ;;
     esac
 done
+if [ "$prompt" = yes ]; then
+    test -z "$part"
+    . /usr/share/debconf/confmodule
+    db_x_loadtemplatefile /usr/share/bbhyper-installer/guided.templates d-i
+    system_uuid=$(cat /sys/class/dmi/id/product_uuid 2>/dev/null || true)
+    version=$(sed -n 's/^BBHyper //p' /target/etc/bbhyper/version)
+    db_subst bbhyper/setup/join-code SYSTEM_UUID "${system_uuid:-Unknown}"
+    db_subst bbhyper/setup/join-code VERSION "$version"
+    code_file=$(mktemp /run/bbhyper-pairing.XXXXXX)
+    trap 'rm -f -- "$code_file"' EXIT
+    while :; do
+        db_fset bbhyper/setup/join-code seen false
+        db_input critical bbhyper/setup/join-code || true
+        db_go || exit 0
+        db_get bbhyper/setup/join-code
+        code=$RET
+        db_set bbhyper/setup/join-code ""
+        db_reset bbhyper/setup/join-code
+        if [ -z "$code" ]; then exit 0; fi
+        printf '%s' "$code" > "$code_file"
+        unset code RET
+        if in-target /usr/lib/bbhyper/bbhyper-release fetch-management-join --code-file "$code_file" --defer; then
+            db_input critical bbhyper/setup/join-staged || true
+            db_go || true
+            exit 0
+        fi
+        : > "$code_file"
+        db_fset bbhyper/setup/join-retry seen false
+        db_input critical bbhyper/setup/join-retry || true
+        db_go || exit 0
+    done
+fi
 [ -n "$part" ] || exit 0
 case "$part" in
     *[!0-9a-fA-F-]*|-*|*-) exit 1 ;;

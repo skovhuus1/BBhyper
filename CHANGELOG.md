@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Godkend en ekstra BMC- eller PXE-vært fra webpanelet, og brug en registreringskode i guiden. Installeren verificerer managements HTTPS-certifikat og henter den godkendte profil med samme ISO.
+
 ## 0.1.0-dev.127
 
 - **VM → Netværk** viser gæsteagentens status ved IP-adresserne. Tidligere adresser fjernes ved et mislykket opslag, og en rapporteret MAC knyttes til netkortet, når gæsteagenten observerer den.
@@ -11,7 +13,7 @@
 ### Kompatibilitet
 
 - Netkortets IP-adresser kræver en svarende QEMU Guest Agent. Portgruppe, VLAN, MAC og værtslink kommer fra værtsagenten.
-- Værtsprofilen kræver en godkendt management-TLS-identitet og adgang fra management til værtens agent på TCP 9450. Første administrators konto oprettes i den guidede installation. [Registrér en ISO-installeret vært](INSTALLATION.md#registrér-en-iso-installeret-vært-i-management)
+- Værtsprofilen kræver en godkendt management-TLS-identitet og adgang fra management til værtens agent på TCP 9450. Første administrators konto oprettes i den guidede installation. [Registrér en ISO-installeret vært](INSTALLATION.md#registrér-den-installerede-vært-med-en-værtsprofil)
 
 ## 0.1.0-dev.126
 

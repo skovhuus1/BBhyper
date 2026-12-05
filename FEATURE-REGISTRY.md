@@ -766,6 +766,7 @@ Flyt virtuelle diske mellem storage under drift.
 - Verifikationsbevis — QEMU- og OpenZFS-prøver kontrollerede fortsatte skrivninger på kilden ved annullering, oprydning af replikaen og bevarelse af brugerens snapshotbeskyttelse.
 - Verifikationsbevis — PostgreSQL 17 på buildbærbaren afprøvede kø, annullering, genoptaget oprydning og en annullering modtaget efter diskskiftets start.
 - Verifikationsbevis — Chrome med et isoleret API afprøvede start via højreklik, puljevalg og bekræftet annullering i opgavevisningen.
+- Verifikationsbevis — GitHub-kørsel 47566586639 kontrollerede, at en kold diskflytning bevarede VM’ens to netkort, og at en live diskflytning bevarede de samme to aktive Open vSwitch-porte og den gemte konfiguration.
 
 **Acceptkriterier**
 
@@ -958,6 +959,7 @@ Automatisk sikker genstart ved hostnedbrud.
 - Verifikationsbevis — TestNativeHAEventJournal og TestNativeHAFencingGate bekræftede journal og opstart i samme quorumrevision, bevarelse af 35 hændelser over flere sider og en særskilt journal pr. destination.
 - Verifikationsbevis — TestInventoryHAFailoverEvents og TestNotificationLifecycle bekræftede PostgreSQL 17-import, originalt tidsstempel, én alarm og én levering ved genforsøg, organisationsisolering og historik ved kvittering.
 - Verifikationsbevis — TestNativeHAGuestCheck afprøvede atomisk kø, afgrænset skriverolle, udløb og afvisning af et positivt svar efter ændret ejerskab eller Linux-opstart med etcd 3.6.16 på buildbærbaren.
+- Verifikationsbevis — GitHub-kørsel 47566586639 afviste HA-overtagelse før den simulerede Redfish-fencing, da destinationsværten manglede VM’ens ekstra portgruppe eller dens identitet var ændret. Med den validerede portgruppe startede QEMU fra destinationsvolumenet, og Open vSwitch viste begge korrekte VLAN.
 
 **Acceptkriterier**
 
@@ -1144,6 +1146,7 @@ Automatiske snapshots med retention.
 - Verifikationsbevis — På en disponibel dev.113-installation med de nye værtsbinærer ændrede kilde-VM’en en EFI-variabel, en vedvarende TPM-værdi og indhold på sin ext4-disk efter den bevarede generation. Gendannelse via mTLS oprettede en ny VM med samme firmwarefiler og den tidligere RAM-indstilling. Den startede som UEFI-gæst og læste den oprindelige EFI-variabel og TPM-værdi. Offlinelæsning af destinationsdisken bekræftede det tidligere ext4-indhold.
 - Verifikationsbevis — På buildbærbaren oprettede Chromium en plan med tre almindelige cron-kørsler med ét minuts mellemrum på en disponibel dev.113-installation med aktuelle management-, agent- og compute-binærer og aktuelt webpanel. Management og QCOW2 viste kun de to bevarede generationer, og den udløbne generations firmwarefiler var fjernet. Browseren valgte den ældste bevarede generation og fulgte gendannelsen i Opgaver. Prøven bekræftede genbrug af opgaven, uændret kildedisk, tidligere ext4-indhold og opstart med de tidligere EFI- og TPM-værdier.
 - Verifikationsbevis — TestReadQCOW2SnapshotTable afviser en afkortet post og læser en gyldig tabel, der ender ved det sidste snapshotnavn. QEMU 10.0.13 producerede denne diskstruktur gennem den almindelige QMP-snapshotkommando.
+- Verifikationsbevis — På gamer-pc’en gendannede en disponibel dev.113-installation med agent- og compute-binærer fra 103695e en snapshotgeneration efter fjernelse af netkortene fra kilden. Den nye VM beholdt to frakoblede netkort med de gemte pladser og modeller. Den installerede prøve bestod også over mTLS og startede UEFI-gæsten med de gemte EFI- og TPM-værdier.
 
 **Acceptkriterier**
 

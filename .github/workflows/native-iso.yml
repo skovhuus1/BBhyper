@@ -107,6 +107,8 @@ jobs:
             sudo /usr/bin/python3 tests/redfish-installer-probe.py "$tool" "$image/BBHyper-amd64.iso" \
               "$image/release-manifest.json" "$fixture/manifest.sig" "$fixture/public.pem" "$firmware"
           done
+      - name: Afprøv rollevalg og registreringstekst på dansk og engelsk
+        run: sudo /usr/bin/python3 tests/installer-role-probe.py .bbhyper-build/image/BBHyper-amd64.iso
       - name: Byg og afprøv grafisk gæst med appliance-kernen
         run: |
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest-debian.iso .bbhyper-build/image/BBHyper-amd64.iso

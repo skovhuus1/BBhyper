@@ -67,6 +67,16 @@ if [ "$prompt" = yes ]; then
     test -z "$part"
     . /usr/share/debconf/confmodule
     db_x_loadtemplatefile /usr/share/bbhyper-installer/guided.templates d-i
+    if [ -f /run/bbhyper-installer/guided ]; then
+        db_get debian-installer/locale
+        case "$RET" in
+            da_DK.UTF-8) language=da ;;
+            *) language=en ;;
+        esac
+        db_register debian-installer/language debconf/language
+        db_set debconf/language "$language"
+    fi
+    db_settitle bbhyper/setup/title
     system_uuid=$(cat /sys/class/dmi/id/product_uuid 2>/dev/null || true)
     version=$(sed -n 's/^BBHyper //p' /target/etc/bbhyper/version)
     db_subst bbhyper/setup/join-code SYSTEM_UUID "${system_uuid:-Unknown}"

@@ -136,7 +136,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
+				VMRestoreNetworkMapping: true,
+				VMBackupCheckSchedule:   true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
@@ -645,7 +646,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var target inventory.BackupRestoreTarget
 	targetURL := "/api/v1/hosts/" + host + "/backup-restore-target"
 	must(json.Unmarshal(read(targetURL, backupSession, http.StatusOK), &target))
-	if !target.Available || len(target.PortGroups) != 1 || target.PortGroups[0].Generation != destinationGeneration {
+	if !target.Available || !target.NetworkMapping || len(target.PortGroups) != 1 || target.PortGroups[0].Generation != destinationGeneration {
 		t.Fatalf("incorrect available restore target: %+v", target)
 	}
 	read(targetURL, otherSession, http.StatusNotFound)
@@ -659,8 +660,14 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	postPath(restoreURL, readOnlySession, restore(restoreID, destinationGeneration), true, http.StatusForbidden)
 	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), false, http.StatusForbidden)
 	postPath(restoreURL, otherSession, restore(restoreID, destinationGeneration), true, http.StatusNotFound)
-	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), true, http.StatusAccepted)
-	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), true, http.StatusAccepted)
+	mappings := []network.VMNetworkMapping{{Slot: 1, VLAN: 1, Generation: strings.Repeat("1", 64)}, {Slot: 3}}
+	restoreWithAdapters := restore(restoreID, destinationGeneration)
+	restoreWithAdapters["additionalNetworks"] = mappings
+	postPath(restoreURL, backupSession, restoreWithAdapters, true, http.StatusConflict)
+	mappings[0].Generation = destinationGeneration
+	postPath(restoreURL, backupSession, restoreWithAdapters, true, http.StatusAccepted)
+	postPath(restoreURL, backupSession, restoreWithAdapters, true, http.StatusAccepted)
+	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), true, http.StatusConflict)
 	checkURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/checks"
 	checkID, appFailureID := compute.NewID(), compute.NewID()
 	check := func(id, argument string, timeout int) map[string]any {
@@ -791,7 +798,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		if len(history) == 1 && history[0].ID == restoreID && history[0].Status == "completed" {
 			var receipt backup.RestoreReceipt
 			must(json.Unmarshal(history[0].Result, &receipt))
-			if receipt.VMID != restoreID || receipt.VMName != "Restored VM" || receipt.NetworkGeneration != destinationGeneration {
+			if receipt.VMID != restoreID || receipt.VMName != "Restored VM" || receipt.NetworkGeneration != destinationGeneration ||
+				!slices.Equal(receipt.AdditionalNetworks.Items(), mappings) {
 				t.Fatalf("unexpected restore receipt: %+v", receipt)
 			}
 			break

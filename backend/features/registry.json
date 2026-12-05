@@ -2064,12 +2064,13 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært, med valg af portgruppe. Værtskonsollen kan også gendanne disk eller fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Gendannelse til anden vært, overskrivningsflow og disk- og filvalg i webpanelet afventer.",
+      "testStatus": "Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært med valg af portgruppe for hvert netkort. Værtskonsollen kan også gendanne disk eller fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Gendannelse til anden vært, overskrivningsflow og disk- og filvalg i webpanelet afventer.",
       "validationEvidence": [
         "TestNativeVMBackup sammenlignede den gendannede disk med den oprindelige RAW-testdisk via QEMU og læste den gendannede BIOS-gæsts serielle bootmarkør i Debian 13. En separat UEFI-VM med swtpm fik EFI- og TPM-tilstanden tilbage byte for byte.",
         "Den lokale restore-disk-kommando skrev en selvstændig QCOW2 til en separat mappe. QEMU sammenlignede diskindholdet med den oprindelige disk. CLI-prøven afviste forkert manifestdigest samt optaget fil eller link og bekræftede, at backupen og VM-inventaret var uændrede.",
         "GitHub Actions 46888814138 afprøvede commit 9cc4172 på Debian 13 med KVM. Prøven listede mapper og sammenlignede filbytes og SHA-256 fra NTFS, FAT, exFAT, XFS, Btrfs og ext4 på LVM. Den særskilte ext4-prøve uden LVM afprøvede et navn med Unicode og linjeskift, en optaget destination, et symbolsk link og en tom fil via den byggede restore-file-kommando. Begge prøver verificerede backupen igen.",
-        "En disponibel Debian 13-node gendannede via systemd, sammenlignede den nye disk med QEMU og læste BIOS-gæstens serielle bootmarkør. Prøven afviste forkert digest og portgrupperevision og genbrugte disken efter en fjernet kvittering. Managementprøven med PGlite og mTLS afprøvede tilladelser, omvalg af portgruppe og opdatering af inventaret."
+        "En disponibel Debian 13-node gendannede via systemd, sammenlignede den nye disk med QEMU og læste BIOS-gæstens serielle bootmarkør. Prøven afviste forkert digest og portgrupperevision og genbrugte disken efter en fjernet kvittering. Managementprøven med PGlite og mTLS afprøvede tilladelser, omvalg af portgruppe og opdatering af inventaret.",
+        "TestNativeBackupRestoreMappedAdapters på udviklingsmaskinen gendannede en QCOW2 med samme indhold som kildedisken, bevarede to netkort med faste pladser, genererede ny MAC-adresse og afviste en ændret portgruppe. Det frakoblede kort blev i VM-konfigurationen. Chromium med simuleret API afprøvede individuelle netværksvalg og gentagelse af samme bestilling på dansk desktop og engelsk mobil."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Forstået backupformat, understøttet filsystem og destinationslager",

@@ -94,18 +94,19 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
           <h4 id={editorID + "-adapters"}>{t("Virtuelle netkort", "Virtual network adapters")}</h4>
           {!hasAdapters && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
             "No virtual network adapters are attached.")}</p>}
+          <p className="field-note">{agentLabel} · {agentStatus}</p>
         </div>
         <div className="vm-network-header-actions">
-        {editConnection ?? <p className="field-note">
-          {!host ? t("Værten er utilgængelig.", "The host is unreachable.") :
-            !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
-              t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
-        </p>}
-        {canEditAdditional && hasAdapters && nextSlot && <button className="secondary" type="button" disabled={!rateMutable || adapterSlot !== undefined}
-          title={!rateMutable ? editBlocked : undefined} onClick={event => {
-            adapterOpener.current = event.currentTarget;
-            setAdapterSlot(nextSlot);
-          }}>{t("Tilføj netkort", "Add adapter")}</button>}
+          {editConnection ?? <p className="field-note">
+            {!host ? t("Værten er utilgængelig.", "The host is unreachable.") :
+              !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
+                t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
+          </p>}
+          {canEditAdditional && hasAdapters && nextSlot && <button className="secondary" type="button" disabled={!rateMutable || adapterSlot !== undefined}
+            title={!rateMutable ? editBlocked : undefined} onClick={event => {
+              adapterOpener.current = event.currentTarget;
+              setAdapterSlot(nextSlot);
+            }}>{t("Tilføj netkort", "Add adapter")}</button>}
         </div>
       </div>
       {hasAdapters && <table role="table" aria-labelledby={editorID + "-adapters"}>
@@ -120,7 +121,6 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
           <NetworkCell label={labels.mac}><span className="mono">{vm.networkMac ?? "—"}</span></NetworkCell>
           <NetworkCell label={labels.addresses}>
             {addresses.length ? <AddressList addresses={addresses} /> : <span className="muted">{addressStatus}</span>}
-            <small>{agentLabel} · {agentStatus}</small>
           </NetworkCell>
           <NetworkCell label={labels.status}>
             {adapterStatus(vm.networkLinkUp)}
@@ -133,13 +133,13 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
             <th scope="row" role="rowheader" className="vm-network-device">VIF #{adapter.slot}<small>{nicModelLabel(adapter.model)}</small></th>
             <NetworkCell label={labels.network}>
               {group && <strong>{group.name}</strong>}
-              <span>{adapter.vlan ? "VLAN " + adapter.vlan : t("Frakoblet", "Disconnected")}</span>
+              <span>{adapter.vlan ? "VLAN " + adapter.vlan : "—"}</span>
               {reachable && adapter.mtu !== undefined && <small>MTU {adapter.mtu}</small>}
             </NetworkCell>
             <NetworkCell label={labels.mac}><span className="mono">{adapter.macAddress}</span></NetworkCell>
             <NetworkCell label={labels.addresses}>
-              {addresses.length ? <AddressList addresses={addresses} /> : <span className="muted">{addressStatus}</span>}
-              <small>{agentLabel} · {agentStatus}</small>
+              {addresses.length ? <AddressList addresses={addresses} /> :
+                <span className="muted">{adapter.vlan ? addressStatus : "—"}</span>}
             </NetworkCell>
             <NetworkCell label={labels.status}>
               {adapter.vlan ? adapterStatus(adapter.linkUp) : <span className="status">{t("Frakoblet", "Disconnected")}</span>}
@@ -201,12 +201,9 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
         </div>
       </details>}
     </div>
-    {(!hasAdapters || otherAddresses.length > 0) && <dl className="properties">
-      {!hasAdapters && <><dt>{agentLabel}</dt><dd>{agentStatus}</dd></>}
-      {otherAddresses.length > 0 && <>
-        <dt>{t("Øvrige rapporterede IP-adresser", "Other reported IP addresses")}</dt>
-        <dd><AddressList addresses={otherAddresses} /></dd>
-      </>}
+    {otherAddresses.length > 0 && <dl className="properties">
+      <dt>{t("Øvrige rapporterede IP-adresser", "Other reported IP addresses")}</dt>
+      <dd><AddressList addresses={otherAddresses} /></dd>
     </dl>}
   </>;
 }

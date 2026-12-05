@@ -638,6 +638,31 @@ request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-vm"
 grep -q "\"externalId\":\"$vm\"" "$temp/with-vm"
 test -f "/etc/bbhyper/vms/$vm.json"
 
+support_url="$origin/api/v1/hosts/$host/support-bundle"
+request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -X POST \
+    -D "$temp/support-headers" -o "$temp/support.zip" "$support_url"
+grep -Fiq 'content-type: application/zip' "$temp/support-headers"
+grep -Fiq "filename=\"BBHyper-support-$host.zip\"" "$temp/support-headers"
+python3 - "$temp/support.zip" "$host" "$vm" "$expected" <<'PY'
+import json
+import sys
+import zipfile
+
+path, host, vm, state = sys.argv[1:]
+with zipfile.ZipFile(path) as archive:
+    assert sorted(archive.namelist()) == ["host.json", "manifest.json", "resources.json", "timeline.json"]
+    assert json.loads(archive.read("host.json"))["id"] == host
+    resources = json.loads(archive.read("resources.json"))
+    assert any(resource.get("vmId") == vm and resource["state"] == state for resource in resources)
+    events = json.loads(archive.read("timeline.json"))
+    assert any(event.get("vmId") == vm and event["jobId"] == vm and event["kind"] == "vm.create"
+               and event["status"] == "completed" for event in events)
+    for member in archive.namelist():
+        body = archive.read(member)
+        assert b"bbhyper-ci" not in body and b"127.0.0.1" not in body and b"CI VM" not in body
+PY
+echo BBHYPER_SUPPORT_BUNDLE_OK
+
 # Seed a local probe and a synthetic catalog row inside the offline test appliance.
 probe=/usr/lib/bbhyper/bbh-ci-guest.iso
 digest=$(sha256sum "$probe")

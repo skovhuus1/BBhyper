@@ -118,6 +118,8 @@ I **Opdateringer** kan en superadministrator se management- og agentversioner, v
 
 Brug **Tilbage til opgaver** fra en opgaves detaljer for at vende tilbage til listen. Med **Se opgave** fra Opdateringscentret giver **Tilbage til opdateringer** adgang til samme visning igen. Browserens Tilbage og Frem følger opgavens detaljer. På mobil åbner detaljerne øverst og fylder arbejdsområdet.
 
+Vælg en vært i ressourcetræet og klik **Hent diagnostikpakke**. Superadministratorer og infrastrukturoperatører kan også hente ZIP-filen fra værtens handlingsmenu. Pakken indeholder senest registrerede vært- og VM-data og opgavehændelser fra de seneste 24 timer. Download virker også, hvis værten er offline. Pakken bruger et fast sæt felter og udelader legitimationsoplysninger, adresser, navne, stier og fritekst. Hentningen registreres i revisionsloggen.
+
 Management kan sende en signeret pakke fra sin cache til en valgt node via mTLS. Noden genverificerer pakken og returnerer en kvittering til opgavehistorikken. [Distribuér pakken til en node](INSTALLATION.md#distribuér-pakken-til-en-node)
 
 Efter levering kan Opdateringscenteret forhåndsvise kompatibilitet og systemfilændringer på noden. En særskilt godkendelse gemmer pakken, kandidatfilerne og backup på noden. Hvis filerne har ændret sig, kræver noden en ny plan. [Forhåndsvis og klargør på noden](INSTALLATION.md#forhåndsvis-og-klargør-på-noden)

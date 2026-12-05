@@ -1783,12 +1783,14 @@ Central logopsamling og syslog.
 
 Diagnostikpakker med fjernelse af følsomme oplysninger.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — API, adgangskontrol og ZIP-indhold er afprøvet med PostgreSQL 17. Chromium har afprøvet dansk desktop og engelsk mobil med simuleret API. Den samlede installation afventer CI.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilgængelig afgrænset diagnostik og gennemprøvet redaktion
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/99)
+- Verifikationsbevis — En disponibel database med en VM-opstartsfejl og indlagte testhemmeligheder gav et ZIP-arkiv med vært, VM-konfiguration og tidslinje. Adskillelse mellem værter og organisationer, CSRF, læserolle og revisionslog bestod.
+- Verifikationsbevis — Produktionsbuildet blev afprøvet i Chromium på BB. Download, værtsmenu, fejlvisning og skjult handling for en læserolle bestod.
 
 **Acceptkriterier**
 

@@ -880,6 +880,8 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "storage.zfs.scrub") return job.result?.pool ??
       hosts.find(host => host.id === job.hostId)?.capabilities.zfs?.pools?.find(pool => pool.guid === job.request.poolGuid)?.name ??
       job.request.poolGuid;
+    if (job.kind === "vm.edit")
+      return job.request.name || (vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId);
     if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export" || job.kind === "vm.storage.move")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??

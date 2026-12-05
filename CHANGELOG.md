@@ -2,10 +2,14 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.136
+
 - Tilføj, redigér, frakobl og fjern ekstra netkort under **VM → Netværk** på en stoppet VM. Hvert netkort viser sin portgruppe, MAC, IP og forbindelsesstatus.
 - Vis og redigér hastighedsgrænse, tilladte kilde-IP’er og trafikregler pr. netkort under **Avancerede netværksindstillinger**.
 - Vælg destinationsnetværk pr. ekstra netkort, når en VM gendannes fra backup. Frakoblede netkort bevarer deres model og placering. Ved gendannelse fra et lokalt snapshot starter de ekstra netkort frakoblet.
 - OVA-eksport bevarer ekstra netkorts placering, model og kildenetværk. Ved import kan du vælge en portgruppe pr. netkort eller lade det være frakoblet.
+- Denne prerelease samler også opstartsrækkefølge for afhængige VM’er, nested virtualisering, dynamisk RAM og diagnostikpakker fra værtens oversigt.
+- ISO-prøven giver langsomme testgæster en særskilt opstartsfrist. Den kontrollerer billede, tastatur og mus og gemmer QEMU-status og gæstens skærmbillede ved fejl.
 
 ## 0.1.0-dev.135
 

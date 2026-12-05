@@ -12,7 +12,23 @@ permissions:
   contents: read
 
 jobs:
+  signed-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - id: release
+        name: Vælg den nyeste publicerede udviklingsudgave
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo skovhuus1/BBhyper --limit 20 --json tagName,isDraft,isPrerelease \
+            --jq '[.[] | select(.isPrerelease and (.isDraft | not)) | .tagName | select(test("^v[0-9]+[.][0-9]+[.][0-9]+-dev[.][0-9]+$"))][0] // empty')
+          test -n "$tag"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
   pxe-installer-media:
+    needs: signed-media
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     strategy:
@@ -45,6 +61,13 @@ jobs:
         env:
           TEST_FIRMWARE: ${{ matrix.firmware }}
           TEST_PHASE: ${{ matrix.phase }}
+          BBHYPER_TEST_PXE_TAG: ${{ needs.signed-media.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          umask 077
           work=$(mktemp -d "$RUNNER_TEMP/pxe-media.XXXXXXXX")
-          sudo env BBHYPER_RELEASE_TOOL="$RUNNER_TEMP/bbhyper-release" bash tests/pxe-installer-probe.sh "$work" "$TEST_FIRMWARE" "$TEST_PHASE"
+          token=$(mktemp "$RUNNER_TEMP/pxe-token.XXXXXXXX")
+          trap 'rm -f -- "$token"' EXIT
+          printf '%s\n' "$GH_TOKEN" > "$token"
+          sudo env BBHYPER_RELEASE_TOOL="$RUNNER_TEMP/bbhyper-release" BBHYPER_TEST_PXE_TAG="$BBHYPER_TEST_PXE_TAG" \
+            BBHYPER_TEST_PXE_TOKEN_FILE="$token" bash tests/pxe-installer-probe.sh "$work" "$TEST_FIRMWARE" "$TEST_PHASE"

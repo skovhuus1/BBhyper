@@ -41,16 +41,7 @@ func (c *Client) SetOpticalBootOnce(ctx context.Context, system, expectedUUID, s
 	if image.url == "" || slotPath == "" {
 		return errors.New("verify and attach the installer ISO before setting the boot override")
 	}
-	host, slots, err := c.inspect(ctx, system, expectedUUID)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(slots, func(slot mediaSlot) bool {
-		return slot.Path == slotPath && slot.attached(image.url)
-	}) {
-		return errors.New("the chosen optical slot does not contain the verified read-only ISO")
-	}
-	host, err = c.readSystem(ctx, host.Path, host.UUID)
+	host, err := c.opticalAttachment(ctx, system, expectedUUID, slotPath, image)
 	if err != nil {
 		return err
 	}
@@ -81,4 +72,22 @@ func (c *Client) SetOpticalBootOnce(ctx context.Context, system, expectedUUID, s
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func (c *Client) opticalAttachment(ctx context.Context, system, uuid, slotPath string, image VerifiedISO) (computer, error) {
+	host, slots, err := c.inspect(ctx, system, uuid)
+	if err != nil {
+		return computer{}, err
+	}
+	if !slices.ContainsFunc(slots, func(slot mediaSlot) bool {
+		return slot.Path == slotPath && slot.attached(image.url)
+	}) {
+		return computer{}, errors.New("the chosen optical slot does not contain the verified read-only ISO")
+	}
+	if slices.ContainsFunc(slots, func(slot mediaSlot) bool {
+		return slot.Path != slotPath && (slot.Inserted == nil || *slot.Inserted || slot.Image != "")
+	}) {
+		return computer{}, errors.New("the one-time optical boot target is ambiguous because another slot may contain media")
+	}
+	return c.readSystem(ctx, host.Path, host.UUID)
 }

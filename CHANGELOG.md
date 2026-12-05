@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - Udgivelsesværktøjet kan læse optiske Redfish-pladser, montere et signaturverificeret BBHyper-ISO skrivebeskyttet over HTTPS og vælge mediet til næste værtsopstart.
+- Et godkendt Redfish-forløb kan tænde en slukket vært fra det valgte ISO og bruge en lokal startfil til at genoptage statuskontrollen efter et forbindelsesbrud.
 
 ## 0.1.0-dev.124
 

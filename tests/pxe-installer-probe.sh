@@ -57,14 +57,14 @@ printf 'Prepared installer module set for %s\n' "$kernel"
 install -d "$work/overlay/usr/lib/"{bbhyper-installer,debian-installer.d}
 busybox=$(command -v busybox)
 applets=$("$busybox" --list)
-for applet in ifconfig seq sleep wget; do grep -Fxq "$applet" <<< "$applets"; done
-install -m 0755 "$busybox" "$work/overlay/usr/lib/bbhyper-installer/pxe-busybox"
+for applet in ifconfig losetup mount seq sha256sum sleep udhcpc wget; do grep -Fxq "$applet" <<< "$applets"; done
+install -Dm0755 "$busybox" "$work/overlay/usr/lib/bbhyper-installer/pxe-tools/busybox"
 cat > "$work/overlay/usr/lib/bbhyper-installer/pxe-lease" <<'EOF'
 #!/bin/sh
 set -eu
 case "$1" in
     bound|renew)
-        /usr/lib/bbhyper-installer/pxe-busybox ifconfig "$interface" "$ip" netmask "$subnet" up
+        /usr/lib/bbhyper-installer/pxe-tools/busybox ifconfig "$interface" "$ip" netmask "$subnet" up
         ;;
 esac
 EOF
@@ -74,7 +74,7 @@ set -eu
 [ "$#" -eq 2 ]
 url=$1
 expected=$2
-tools=/usr/lib/bbhyper-installer/pxe-busybox
+tools=/usr/lib/bbhyper-installer/pxe-tools/busybox
 modprobe virtio_net
 modprobe loop
 modprobe isofs
@@ -89,12 +89,14 @@ for attempt in $("$tools" seq 1 50); do
 done
 [ -n "$nic" ]
 "$tools" ifconfig "$nic" up
-udhcpc -q -n -t 6 -T 2 -i "$nic" -s /usr/lib/bbhyper-installer/pxe-lease
+"$tools" udhcpc -q -n -t 6 -T 2 -i "$nic" -s /usr/lib/bbhyper-installer/pxe-lease
 install_dir=/bbhyper-pxe
 mkdir -p "$install_dir" /cdrom
 "$tools" wget -q -O "$install_dir/BBHyper-amd64.iso" "$url"
-printf '%s  %s\n' "$expected" "$install_dir/BBHyper-amd64.iso" | sha256sum -c
-mount -t iso9660 -o loop,ro "$install_dir/BBHyper-amd64.iso" /cdrom
+printf '%s  %s\n' "$expected" "$install_dir/BBHyper-amd64.iso" | "$tools" sha256sum -c
+loop=$("$tools" losetup -f)
+"$tools" losetup -r "$loop" "$install_dir/BBHyper-amd64.iso"
+"$tools" mount -t iso9660 -o ro "$loop" /cdrom
 test -s /cdrom/live/filesystem.squashfs
 printf 'BBHYPER_PXE_INSTALLER_MEDIA_READY\n' >&2
 EOF

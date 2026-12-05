@@ -14,20 +14,20 @@ concurrency:
 jobs:
   pxe-tpm-registration-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: PXE-registrering med TPM på BB
+    name: Tilslutning af VM-netværk på BB
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 10
     steps:
-      - name: Afprøv Debian-installeren med KVM og software-TPM i RAM
+      - name: Afprøv netværkstilslutning i Chromium på desktop og mobil
         shell: powershell
         run: |
           $bootstrap = @'
           set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.PGUcguKV'
-          printf '%s  %s\n' '4c83c27930f3ab971df4d5eda761cc2cf16460455184d5d3f5dd3c486a8a5d26' proof.sh 'd427a48369daeaf07028564312979248a8e0b696829a2b66a7bf81e72f4a5b3d' managed-pxe-tpm.test | sha256sum --check
+          cd '/dev/shm/bbh-pxe-tpm-ci.adL24amD'
+          printf '%s  %s\n' '94ed421bdcffc255df37a68797fc797ad625c379191f91658a53f5150eac0774' proof.sh '22931f3f0ebaf12cefc6c536a5ba3ad9d56c2905a568e767cf04133ad14accec' managed-pxe-tpm.test | sha256sum --check
           bash proof.sh | tee verified.log
-          grep -q '^BBHYPER_TEST_PXE_TPM_INSTALLER_VERIFIED$' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK d427a48369daeaf07028564312979248a8e0b696829a2b66a7bf81e72f4a5b3d'
+          grep -q '^BBHYPER_VM_NETWORK_ATTACHMENT_BROWSER_VERIFIED$' verified.log
+          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 22931f3f0ebaf12cefc6c536a5ba3ad9d56c2905a568e767cf04133ad14accec'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
           wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"

@@ -20,7 +20,7 @@ fi
 
 case "$role" in
     all-in-one) ;;
-    compute|backup)
+    compute|backup|quorum)
         install -d -m 0755 /target/etc/bbhyper
         install -m 0644 /dev/null "/target/etc/bbhyper/$role-only"
         ;;

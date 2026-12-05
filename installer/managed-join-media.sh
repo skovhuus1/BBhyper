@@ -61,7 +61,8 @@ copy_registration_code() {
 
 allow_media=$prompt
 if [ -z "$part" ] && [ -f /run/bbhyper-installer/guided ] &&
-    { [ -f /target/etc/bbhyper/compute-only ] || [ -f /target/etc/bbhyper/backup-only ]; }; then
+    { [ -f /target/etc/bbhyper/compute-only ] || [ -f /target/etc/bbhyper/backup-only ] ||
+      [ -f /target/etc/bbhyper/quorum-only ]; }; then
     prompt=yes
 fi
 if [ "$prompt" = yes ]; then

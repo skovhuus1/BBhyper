@@ -14,20 +14,20 @@ concurrency:
 jobs:
   pxe-tpm-registration-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: PXE-registrering med TPM på BB
+    name: Backup og værtsinventar på BB
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 10
     steps:
-      - name: Afprøv TLS-registrering med software-TPM og PostgreSQL i RAM
+      - name: Afprøv backup efter genoptaget agentkontakt med PostgreSQL i RAM
         shell: powershell
         run: |
           $bootstrap = @'
           set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.pozJgIiW'
-          printf '%s  %s\n' 'b2951c1aefaea4ce7d7e3115b93227dbfc2c6b93367f52454913f6332e562fef' proof.sh '1bc51dc35f3563fdb5aa69ed5aeb8b8390d3036a53830a918c86e5b7618980eb' managed-pxe-tpm.test | sha256sum --check
+          cd '/dev/shm/bbh-pxe-tpm-ci.adeeZaxw'
+          printf '%s  %s\n' '64c9ae06086221b87577969818d08b09ae78b87747216e80fe22886e1e8b23b3' proof.sh '075a2883c3b6a0405e8942908801f9cfce80a9758f1567a1361a940d9b513593' managed-pxe-tpm.test | sha256sum --check
           bash proof.sh | tee verified.log
-          grep -q '^--- PASS: TestManagedJoinTPMBindsAndConsumesApproval ' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 1bc51dc35f3563fdb5aa69ed5aeb8b8390d3036a53830a918c86e5b7618980eb'
+          grep -q '^--- PASS: TestBackupCatalogOrganizationAccess ' verified.log
+          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 075a2883c3b6a0405e8942908801f9cfce80a9758f1567a1361a940d9b513593'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
           wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"

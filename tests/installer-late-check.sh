@@ -18,6 +18,12 @@ printf 'bbhyper-ci:%s\n' "$password" > "$setup/local-account"
 unset password
 touch "$setup/guided"
 install -m 0600 /bbh-ci-login /target/usr/lib/bbhyper/bbh-ci-login
+if [ "$role" != all-in-one ]; then
+    install -m 0644 /bbh-ci-role /target/usr/lib/bbhyper/bbh-ci-role
+fi
+if [ "$role" = backup ]; then
+    install -m 0755 /bbh-ci-backup-receiver /target/usr/lib/bbhyper/bbh-ci-backup-receiver
+fi
 umask 022
 
 cp /bbh-ci-test /target/usr/lib/bbhyper/bbh-ci-test
@@ -80,7 +86,7 @@ cat > /target/etc/systemd/system/bbh-ci-test.service <<'UNIT'
 [Unit]
 Description=BBHyper isolated installation test
 Wants=bbh-web.service
-After=bbh-web.service bbh-agent.service ssh.service openvswitch-switch.service bbh-managed-join.timer
+After=bbh-web.service bbh-agent.service ssh.service openvswitch-switch.service bbh-managed-join.timer bbh-backup-node.service
 
 [Service]
 Type=oneshot

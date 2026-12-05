@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Vælg **Backupvært** i installationsguiden, og aktivér backupmodtageren fra managementpanelet. Den dedikerede vært modtager backups med BBHypers native protokol og reserverer sin kapacitet til backup.
+
 ## 0.1.0-dev.132
 
 - Vælg **Alt-i-én** eller en dedikeret **Virtualiseringsvært** i den samme installationsguide. Virtualiseringsværten bruger et eksisterende managementpanel og viser IP, MAC og registreringsstatus i værtskonsollen.

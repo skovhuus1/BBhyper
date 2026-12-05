@@ -158,8 +158,12 @@ class Host:
 
     def services(self):
         definitions = SERVICES
-        if not self.preview and Path("/etc/bbhyper/compute-only").is_file():
-            definitions = tuple(service for service in SERVICES if service[0] in {"bbh-agent", "openvswitch-switch", "ssh"})
+        if not self.preview:
+            backup = Path("/etc/bbhyper/backup-only").is_file()
+            if backup or Path("/etc/bbhyper/compute-only").is_file():
+                definitions = tuple(service for service in SERVICES if service[0] in {"bbh-agent", "openvswitch-switch", "ssh"})
+            if backup:
+                definitions += (("bbh-backup-node", "Backupmodtager", "Backup receiver"),)
         if self.preview:
             return [(da, en, "active") for _, da, en in definitions]
         units = [unit + ".service" for unit, _, _ in definitions]
@@ -417,9 +421,11 @@ class Console:
         self.status_row(self.panel, self.tr("Værtsnavn", "Hostname"), self.snapshot.get("Host", "—"))
         web = self.snapshot.get("Web", "")
         ready = web.startswith("https://")
-        compute = self.snapshot.get("Role") == "compute"
-        if compute:
-            self.status_row(self.panel, self.tr("Rolle", "Role"), self.tr("Virtualiseringsvært", "Virtualization host"))
+        role = self.snapshot.get("Role")
+        node = role in ("compute", "backup")
+        if node:
+            label = self.tr("Backupvært", "Backup host") if role == "backup" else self.tr("Virtualiseringsvært", "Virtualization host")
+            self.status_row(self.panel, self.tr("Rolle", "Role"), label)
             registered = self.snapshot.get("Join") == "registered"
             status = self.tr("Registreret", "Registered") if registered else self.tr("Afventer registrering", "Awaiting registration")
             self.status_row(self.panel, self.tr("Tilslutning", "Enrollment"), status, GREEN if registered else AMBER)
@@ -433,7 +439,7 @@ class Console:
         self.status_row(self.panel, self.tr("Management-IPv4", "Management IPv4"),
                         address if address and address[0].isdigit() else "—")
         self.status_row(self.panel, self.tr("MAC-adresse", "MAC address"), self.snapshot.get("MAC", "—"))
-        if not compute:
+        if not node:
             self.label(self.panel, web if ready else self.tr("HTTPS-adresse afventer", "Waiting for HTTPS address"),
                        17 if self.compact else 20, color=BLUE if ready else MUTED, bold=True).pack(anchor="w", pady=(4, 9))
         tk.Frame(self.panel, bg=BORDER, height=1).pack(fill="x", pady=(0, 7))
@@ -444,9 +450,15 @@ class Console:
                "Device unavailable": ("Ingen enhed", "No device")}.get(status, ("Ukendt", "Unknown"))
         cpu = self.snapshot.get("CPU", "—").replace(" logical CPUs", self.tr(" logiske kerner", " logical CPUs"))
         disk = self.snapshot.get("Disk", "—").replace(" free / ", self.tr(" fri / ", " free / ")).removesuffix(" total")
-        for name, value in (("CPU", cpu), (self.tr("Hukommelse", "Memory"), self.snapshot.get("RAM", "—")),
-                            (self.tr("Systemlager", "System storage"), disk), (self.tr("Kørende VM’er", "Running VMs"), vms),
-                            ("KVM", self.tr(*kvm))):
+        values = [("CPU", cpu), (self.tr("Hukommelse", "Memory"), self.snapshot.get("RAM", "—")),
+                  (self.tr("Lager", "Storage"), disk)]
+        if role == "backup":
+            state = self.snapshot.get("Backup", "unknown")
+            values.append((self.tr("Backupmodtager", "Backup receiver"),
+                           self.tr(*SERVICE_LABELS.get(state, SERVICE_LABELS["unknown"]))))
+        else:
+            values.extend(((self.tr("Kørende VM’er", "Running VMs"), vms), ("KVM", self.tr(*kvm))))
+        for name, value in values:
             self.status_row(self.panel, name, value)
 
     def status_row(self, parent, name, value, color=TEXT):

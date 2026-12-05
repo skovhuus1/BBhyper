@@ -50,17 +50,22 @@ vm=$(python3 -c 'import json,sys,uuid; machine=json.load(sys.stdin); assert mach
 firmware=false
 if [[ -f /usr/lib/bbhyper/bbh-ci-filesystem-firmware ]]; then
     firmware=true
-    python3 - "/etc/bbhyper/vms/$vm.json" <<'PYTHON'
+fi
+python3 - "/etc/bbhyper/vms/$vm.json" "$firmware" <<'PYTHON'
 import json
 import pathlib
 import sys
 
 path = pathlib.Path(sys.argv[1])
 definition = json.loads(path.read_text())
-definition["guestFirmware"] = {"mode": "uefi", "tpm2": True}
+definition["additionalNetworkAdapters"] = [
+    {"slot": 1, "vlan": 0, "model": "e1000"},
+    {"slot": 3, "vlan": 0, "model": "virtio-net-pci"},
+]
+if sys.argv[2] == "true":
+    definition["guestFirmware"] = {"mode": "uefi", "tpm2": True}
 path.write_text(json.dumps(definition))
 PYTHON
-fi
 unit="bbhyper-vm@$vm.service"
 disk="/var/lib/private/bbhyper-guest-$vm/disk.qcow2"
 install -d -m 0700 /var/lib/private "${disk%/*}"
@@ -279,6 +284,7 @@ path = pathlib.Path(sys.argv[1])
 definition = json.loads(path.read_text())
 definition["name"] = "Edited after the confirmed snapshot"
 definition["memoryMiB"] = 512
+definition.pop("additionalNetworkAdapters")
 path.write_text(json.dumps(definition))
 PYTHON
 systemctl restart bbh-agent.service
@@ -356,6 +362,10 @@ assert restored["id"] == sys.argv[2] and restored["name"] == sys.argv[3]
 assert restored["importedDisk"]["virtualBytes"] == 1024**3
 assert restored["vcpus"] == 1 and restored["memoryMiB"] == 384 and restored["guestAgentEnabled"]
 assert not restored.get("iso") and not restored.get("networkVlan")
+assert restored["additionalNetworkAdapters"] == [
+    {"slot": 1, "vlan": 0, "model": "e1000"},
+    {"slot": 3, "vlan": 0, "model": "virtio-net-pci"},
+], restored
 PYTHON
 echo BBHYPER_INSTALLED_FILESYSTEM_MANAGED_RESTORE_OK
 

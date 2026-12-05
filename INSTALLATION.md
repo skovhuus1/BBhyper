@@ -600,7 +600,7 @@ sudo /usr/lib/bbhyper/bbhyper-compute guest-filesystem-restore-vm \
   "$vm_id" "$revision" "$operation_id" "$destination_id" 'Gendannet VM'
 ```
 
-Nye snapshotgenerationer gemmer kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser, gæsteagentindstilling, EFI-variabler og vedvarende TPM-tilstand, hvor det er relevant. Gendannelse bruger generationens data. Den angivne revision identificerer den nuværende kilde-VM for at opdage ændringer under gendannelse. Den gendannede VM ligger på sin egen disk, er stoppet og har frakoblet netværk. Brug samme UUID og øvrige argumenter ved genforsøg.
+Nye snapshotgenerationer gemmer kilde-VM’ens CPU, RAM, diskcontroller, I/O-grænser, gæsteagentindstilling, EFI-variabler og vedvarende TPM-tilstand, hvor det er relevant. Gendannelse bruger generationens data. Den angivne revision identificerer den nuværende kilde-VM for at opdage ændringer under gendannelse. Den gendannede VM ligger på sin egen disk, er stoppet og har frakoblet netværk. De ekstra netkort beholder deres model og placering og kan tilsluttes igen under **VM → Netværk**. Brug samme UUID og øvrige argumenter ved genforsøg.
 
 Ældre generationer bruger kildens nuværende VM-konfiguration. For en UEFI-kilde uden virtuel TPM opretter BBHyper firmwarevariabler fra værtens skabelon. En ældre generation fra en kilde med virtuel TPM kan gendannes som disk via `guest-filesystem-restore`. Tag en ny generation for at få VM-konfiguration og TPM med i en direkte VM-gendannelse.
 

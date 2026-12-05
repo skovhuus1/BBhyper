@@ -189,6 +189,20 @@
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
+## Prøv installation og genstart af alle værtsroller
+
+Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.
+
+```bash
+sudo bash tests/native-iso-installed-checks.sh BBHyper-amd64.iso \
+  bbhyper-media.test bbhyper-console.test console-guest-debian.iso minio-s3-fixture
+sudo bash tests/iso_raid_install_smoke.sh BBHyper-amd64.iso both
+```
+
+Alt-i-én kører samtidig med de to dedikerede installationer, hvis Linux har mindst fire tilgængelige CPU’er, 7 GiB ledig RAM og 12 GiB fri diskplads i `TMPDIR` eller `/tmp`. Ellers kører rollerne i rækkefølge. De dedikerede installationer kører efter hinanden. Hver installation bruger sin egen midlertidige arbejdsmappe og skriver sit resultat og sin tid. Alle tre resultater skal være godkendt, før GitHub Actions fortsætter til RAID-prøverne.
+
+En Linux-prøve på buildbærbaren BB med erstattede installationer verificerede to samtidige workers, sekventiel kørsel ved hver af de tre ressourcegrænser, fejl i hver rolle og afbrydelse af begge processer. Den nøjagtige ISO-prøve bruger de rigtige installationer og eksisterende kontrolpunkter.
+
 ## Installeret snapshotprøve med UEFI og TPM
 
 Byg gæsteprøven på Debian 13 med `grub-efi-amd64-bin`, `mtools`, `tpm2-tools` og biblioteket `libtss2-tcti-device.so.0` ud over BIOS-prøvens pakker. Kør installationsprøven på en disponibel Linux-testvært med den almindelige BBHyper ISO.

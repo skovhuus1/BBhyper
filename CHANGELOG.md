@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- GitHub Actions kan afprøve installationen af Alt-i-én samtidig med de dedikerede værtsroller. Alle rolle- og RAID-prøver skal stadig bestå.
+
 ## 0.1.0-dev.133
 
 - Tilslut eller skift netværk øverst i VM’ens netværksfane. Se netværk, VLAN, MAC, IP og status sammen, og åbn de avancerede indstillinger for MTU, udgående grænse og trafikpolitik.

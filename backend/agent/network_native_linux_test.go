@@ -388,7 +388,9 @@ func expectGuestNetworkMarker(t *testing.T, ctx context.Context, id, wanted stri
 	for lines.Scan() {
 		line := strings.TrimSpace(lines.Text())
 		if strings.HasPrefix(line, "BBHYPER_VLAN_") {
-			if line != wanted {
+			// A kernel driver can report link state on the same serial line.
+			marker, _, _ := strings.Cut(line, "[")
+			if strings.TrimSpace(marker) != wanted {
 				t.Fatalf("guest %s reported %s, expected %s", id, line, wanted)
 			}
 			return

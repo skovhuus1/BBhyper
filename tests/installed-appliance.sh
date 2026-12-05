@@ -124,7 +124,7 @@ PY
     if [[ -f $restart_probe/ordered-vms ]]; then
         mapfile -t ordered < "$restart_probe/ordered-vms"
         test "${#ordered[@]}" -eq 3
-        python3 - "${ordered[@]}" <<'PY'
+        if ! python3 - "${ordered[@]}" <<'PY'
 import socket
 import sys
 import time
@@ -132,24 +132,36 @@ import time
 for vm in sys.argv[1:]:
     deadline = time.monotonic() + 55
     ready = False
+    last_error = ""
+    data = b""
     while time.monotonic() < deadline and not ready:
         try:
             with socket.socket(socket.AF_UNIX) as serial:
                 serial.settimeout(2)
                 serial.connect(f"/run/bbhyper-guest-{vm}/serial.sock")
-                data = b""
                 while time.monotonic() < deadline:
                     chunk = serial.recv(4096)
                     if not chunk:
                         break
-                    data = data[-128:] + chunk
+                    data = (data + chunk)[-4096:]
                     if b"BBHYPER_GRAPHICAL_VM_READY" in data:
                         ready = True
                         break
-        except OSError:
+        except OSError as error:
+            last_error = str(error)
             time.sleep(0.25)
-    assert ready, f"guest {vm} did not reach ACPI readiness"
+    assert ready, f"guest {vm} did not reach ACPI readiness: {last_error}\n{data.decode(errors='replace')}"
 PY
+        then
+            cat /run/bbhyper-vm-autostart/plan.json >&2 || true
+            systemctl list-timers --all 'bbhyper-vm-autostart-*' >&2 || true
+            journalctl --boot --no-pager -n 30 -u bbh-agent.service -u bbhhyper-boot-vm-plan.service >&2 || true
+            for id in "${ordered[@]}"; do
+                /usr/lib/bbhyper/bbhyper-compute status "$id" >&2 || true
+                journalctl --boot --no-pager -n 24 -u "bbhyper-vm-autostart-$id.service" -u "bbhyper-vm@$id.service" >&2 || true
+            done
+            exit 1
+        fi
         timestamps=()
         for id in "${ordered[@]}"; do
             timestamps+=("$(systemctl show -p ActiveEnterTimestampMonotonic --value "bbhyper-vm@$id.service")")

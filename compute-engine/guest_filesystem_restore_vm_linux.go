@@ -83,7 +83,8 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 			DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
 			StartPolicy:   VMStartPolicy{DelaySeconds: original.StartPolicy.DelaySeconds},
 			GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, BootOrder: original.BootOrder,
-			Protection: original.Protection, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
+			NestedVirtualization: original.NestedVirtualization,
+			Protection:           original.Protection, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
 		vm.SetGuestPolicy(original.GuestPolicy)
 		return vm.Validate()
 	})

@@ -10,6 +10,10 @@ trap 'close_media "$temp"' EXIT
 kernel="/boot/vmlinuz-$(uname -r)"
 modules=()
 input_modules=(atkbd evdev hid_generic usbhid xhci_pci)
+if [[ -n ${BBHYPER_TEST_KERNEL_ROOT:-} ]]; then
+    kernel="$BBHYPER_TEST_KERNEL_ROOT/boot/vmlinuz-${BBHYPER_TEST_KERNEL_RELEASE:?}"
+    modules=(--dirname "$BBHYPER_TEST_KERNEL_ROOT" --set-version "$BBHYPER_TEST_KERNEL_RELEASE")
+fi
 if [[ $# == 2 ]]; then
     mount_media "$(realpath -- "$2")" "$temp/media"
     kernel=$(boot_file "$temp/media/live/vmlinuz")
@@ -39,6 +43,17 @@ cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures
 if [[ ${BBHYPER_TEST_DISK_LIMITS:-0} == 1 ]]; then
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/disk-io" "$tests/fixtures/guest-disk-io.c"
 fi
+if [[ ${BBHYPER_TEST_NESTED:-0} == 1 ]]; then
+    if grep -qw vmx /proc/cpuinfo; then
+        input_modules+=(kvm_intel)
+    elif grep -qw svm /proc/cpuinfo; then
+        input_modules+=(kvm_amd)
+    else
+        printf 'The build host has no VMX or SVM CPU flag.\n' >&2
+        exit 1
+    fi
+    cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/nested-kvm" "$tests/fixtures/guest-nested-kvm.c"
+fi
 
 {
     for module in "${input_modules[@]}"; do
@@ -65,6 +80,19 @@ set -eu
 /bin/busybox mount -t devtmpfs dev /dev
 exec > /dev/ttyS0 2>&1
 printf 'BBHYPER_GRAPHICAL_VM_BOOT\n'
+if [ -x /bin/nested-kvm ]; then
+    if ! /bin/busybox grep -Eq '^flags.* (svm|vmx)( |$)' /proc/cpuinfo; then
+        result=BBHYPER_NESTED_CPU_HIDDEN
+    elif ( . /etc/load-input && /bin/nested-kvm ); then
+        result=BBHYPER_NESTED_KVM_EXECUTED
+    else
+        result=BBHYPER_NESTED_KVM_FAILED
+    fi
+    while true; do
+        printf '%s\n' "$result"
+        /bin/busybox sleep 1
+    done
+fi
 . /etc/load-input
 if [ -x /bin/disk-io ]; then
     exec /bin/disk-io

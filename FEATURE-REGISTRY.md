@@ -317,8 +317,8 @@ GPU-passthrough og vGPU på understøttet hardware.
 
 Virtualisering inde i virtuelle maskiner.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Indstilling, værtsdetektion og afvisning er implementeret. Native prøver på kompatible værter afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — KVM med eksponeret nested virtualization og kompatibel CPU
 - Rolle — Infrastructure Operator

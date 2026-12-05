@@ -550,8 +550,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Indstilling, værtsdetektion og afvisning er implementeret. Native prøver på kompatible værter afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "KVM med eksponeret nested virtualization og kompatibel CPU",

@@ -64,36 +64,37 @@ type Capabilities struct {
 	ZFS       *storage.ZFSInventory       `json:"zfs,omitempty"`
 	Multipath *storage.MultipathInventory `json:"multipath,omitempty"`
 
-	GuestFirmware         compute.GuestFirmwareSupport `json:"guestFirmware,omitzero"`
-	VMGuestAgent          bool                         `json:"vmGuestAgent,omitempty"`
-	VMBootOrder           bool                         `json:"vmBootOrder,omitempty"`
-	VMProtection          bool                         `json:"vmProtection,omitempty"`
-	VMNetworkRate         bool                         `json:"vmNetworkRate,omitempty"`
-	VMGuestPolicy         bool                         `json:"vmGuestPolicy,omitempty"`
-	VMCPUTopology         bool                         `json:"vmCpuTopology,omitempty"`
-	VMCPUPolicy           bool                         `json:"vmCpuPolicy,omitempty"`
-	VMStartPolicy         bool                         `json:"vmStartPolicy,omitempty"`
-	VMStartDependencies   bool                         `json:"vmStartDependencies,omitempty"`
-	VMNICModels           []compute.VMNICModel         `json:"vmNicModels,omitempty"`
-	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
-	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
-	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
-	VMXVAImport           bool                         `json:"vmXvaImport,omitempty"`
-	VMExport              bool                         `json:"vmExport,omitempty"`
-	VMStorageMove         bool                         `json:"vmStorageMove,omitempty"`
-	VMStorageLiveMove     bool                         `json:"vmStorageLiveMove,omitempty"`
-	VMBackup              bool                         `json:"vmBackup,omitempty"`
-	VMFilesystemSnapshots bool                         `json:"vmFilesystemSnapshots,omitempty"`
-	VMSnapshotRestore     bool                         `json:"vmFilesystemSnapshotRestore,omitempty"`
-	VMRestore             bool                         `json:"vmRestore,omitempty"`
-	VMBackupCheck         bool                         `json:"vmBackupCheck,omitempty"`
-	VMBackupCheckSchedule bool                         `json:"vmBackupCheckSchedule,omitempty"`
-	VMBackupRemoteCheck   bool                         `json:"vmBackupRemoteCheck,omitempty"`
-	VMBackupOffsiteVerify bool                         `json:"vmBackupOffsiteVerify,omitempty"`
-	VMBackupRetention     bool                         `json:"vmBackupRetention,omitempty"`
-	VMBackupCopy          bool                         `json:"vmBackupCopy,omitempty"`
-	VMExportImport        bool                         `json:"vmExportImport,omitempty"`
-	VMImportTransfer      bool                         `json:"vmImportTransfer,omitempty"`
+	GuestFirmware          compute.GuestFirmwareSupport       `json:"guestFirmware,omitzero"`
+	VMGuestAgent           bool                               `json:"vmGuestAgent,omitempty"`
+	VMBootOrder            bool                               `json:"vmBootOrder,omitempty"`
+	VMProtection           bool                               `json:"vmProtection,omitempty"`
+	VMNetworkRate          bool                               `json:"vmNetworkRate,omitempty"`
+	VMGuestPolicy          bool                               `json:"vmGuestPolicy,omitempty"`
+	VMCPUTopology          bool                               `json:"vmCpuTopology,omitempty"`
+	VMCPUPolicy            bool                               `json:"vmCpuPolicy,omitempty"`
+	VMStartPolicy          bool                               `json:"vmStartPolicy,omitempty"`
+	VMStartDependencies    bool                               `json:"vmStartDependencies,omitempty"`
+	VMNICModels            []compute.VMNICModel               `json:"vmNicModels,omitempty"`
+	VMNestedVirtualization compute.NestedVirtualizationStatus `json:"vmNestedVirtualization,omitempty"`
+	VMBackupTracking       bool                               `json:"vmBackupTracking,omitempty"`
+	VMDiskImport           bool                               `json:"vmDiskImport,omitempty"`
+	VMPackageImport        bool                               `json:"vmPackageImport,omitempty"`
+	VMXVAImport            bool                               `json:"vmXvaImport,omitempty"`
+	VMExport               bool                               `json:"vmExport,omitempty"`
+	VMStorageMove          bool                               `json:"vmStorageMove,omitempty"`
+	VMStorageLiveMove      bool                               `json:"vmStorageLiveMove,omitempty"`
+	VMBackup               bool                               `json:"vmBackup,omitempty"`
+	VMFilesystemSnapshots  bool                               `json:"vmFilesystemSnapshots,omitempty"`
+	VMSnapshotRestore      bool                               `json:"vmFilesystemSnapshotRestore,omitempty"`
+	VMRestore              bool                               `json:"vmRestore,omitempty"`
+	VMBackupCheck          bool                               `json:"vmBackupCheck,omitempty"`
+	VMBackupCheckSchedule  bool                               `json:"vmBackupCheckSchedule,omitempty"`
+	VMBackupRemoteCheck    bool                               `json:"vmBackupRemoteCheck,omitempty"`
+	VMBackupOffsiteVerify  bool                               `json:"vmBackupOffsiteVerify,omitempty"`
+	VMBackupRetention      bool                               `json:"vmBackupRetention,omitempty"`
+	VMBackupCopy           bool                               `json:"vmBackupCopy,omitempty"`
+	VMExportImport         bool                               `json:"vmExportImport,omitempty"`
+	VMImportTransfer       bool                               `json:"vmImportTransfer,omitempty"`
 }
 
 type Resource struct {
@@ -124,6 +125,7 @@ type Resource struct {
 	GuestPolicy           network.GuestPolicy `json:"guestPolicy,omitzero"`
 	GuestPolicyActive     *bool               `json:"guestPolicyActive,omitempty"`
 	NICModel              compute.VMNICModel  `json:"nicModel,omitempty"`
+	NestedVirtualization  bool                `json:"nestedVirtualization,omitempty"`
 	NetworkLinkUp         *bool               `json:"networkLinkUp,omitempty"`
 	Paused                bool                `json:"paused,omitempty"`
 	ConfigurationRevision string              `json:"configurationRevision,omitempty"`
@@ -305,6 +307,10 @@ func (s Snapshot) Validate() error {
 	if len(s.Capabilities.VMNICModels) > 0 && !s.Capabilities.VMEdit {
 		return ErrProtocol
 	}
+	nested := s.Capabilities.VMNestedVirtualization
+	if !nested.Valid() || nested != "" && !s.Capabilities.VMEdit || nested == compute.NestedReady && !s.Capabilities.KVMDevice {
+		return ErrProtocol
+	}
 	seenNICs := make(map[compute.VMNICModel]bool, len(s.Capabilities.VMNICModels))
 	for _, model := range s.Capabilities.VMNICModels {
 		if model == "" || !model.Valid() || seenNICs[model] {
@@ -354,7 +360,7 @@ func (s Snapshot) Validate() error {
 		if r.NICModel != "" && (r.Kind != "vm" || !r.NICModel.Valid()) {
 			return ErrProtocol
 		}
-		if !r.BootOrder.Valid() || (r.BootOrder != "" && r.Kind != "vm") {
+		if !r.BootOrder.Valid() || ((r.BootOrder != "" || r.NestedVirtualization) && r.Kind != "vm") {
 			return ErrProtocol
 		}
 		if r.Protection != (compute.VMProtection{}) && r.Kind != "vm" {

@@ -434,6 +434,9 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-edit-form .vm-edit-fields :is(input, select) { min-width: 0; min-height: 2.5rem; }
 .vm-edit-form .vm-edit-fields label.vm-start { display: flex; align-items: center; gap: .55rem; }
 .vm-edit-form .vm-edit-fields .vm-start input[type="checkbox"] { width: 1rem; height: 1rem; min-height: 0; flex: none; }
+.vm-nested-control { display: grid; gap: .35rem; }
+.vm-create-advanced > summary { cursor: pointer; }
+.vm-create-advanced > .vm-nested-control { padding-block-start: .65rem; }
 .vm-edit-fields.vm-start-settings { border-top: 1px solid var(--line); padding-block-start: .65rem; }
 .vm-start-settings legend { padding-inline-end: .55rem; font-weight: 600; }
 .vm-start-dependencies { display: grid; gap: .55rem; }

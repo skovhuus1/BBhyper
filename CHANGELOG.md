@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Aktivér **Virtualisering inde i VM’en** under oprettelse eller på en stoppet VM. Panelet viser, hvis værten mangler KVM, CPU-understøttelse eller en aktiv nested-indstilling.
+
 - Vælg **Start efter** under VM’ens opstartsindstillinger for at starte afhængige VM’er i rækkefølge ved værtsopstart. Værten bruger omvendt rækkefølge til kontrolleret nedlukning.
 - Netværksvælgeren fortæller, hvornår ændringen træder i kraft.
 

@@ -4,6 +4,7 @@ import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
 import { VMBootOrderSelect } from "./vm-boot-order";
 import { defaultNICModel, nicModelLabel } from "./vm-nic-model";
+import { NestedVirtualizationControl } from "./vm-nested-virtualization";
 import { portGroupLabel } from "./vms";
 
 type Settings = Omit<VMEditJob["request"], "vmId">;
@@ -79,6 +80,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       memoryMiB: vm.totalMemory / 2 ** 20, networkVlan: vm.networkVlan ?? 0,
       networkGeneration: vm.networkGeneration, groups: host.capabilities.portGroups ?? [],
       guestAgentEnabled: vm.guestAgentEnabled,
+      nestedVirtualization: vm.nestedVirtualization,
       bootOrder: vm.bootOrder,
       protection: vm.protection,
       cpuTopology: vm.cpuTopology,
@@ -188,6 +190,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
        startPolicy.delaySeconds !== (base.startPolicy?.delaySeconds ?? 0) ||
        changedDependencies);
     const nicModel = data.get("nicModel") as VMNICModel | null;
+    const nestedVirtualization = data.has("nestedVirtualization");
     const policyChoice = String(data.get("storagePolicy") ?? "");
     let storagePolicy: Submission["storagePolicy"];
     if (policyChoice === "remove") {
@@ -205,6 +208,8 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       networkGeneration: networkVlan === base.networkVlan ? base.networkGeneration ?? generation : generation,
       guestAgentEnabled: host.capabilities.vmGuestAgent && Boolean(base.guestAgentEnabled) !== data.has("guestAgentEnabled")
         ? data.has("guestAgentEnabled") : undefined,
+      nestedVirtualization: host.capabilities.vmNestedVirtualization && nestedVirtualization !== Boolean(base.nestedVirtualization)
+        ? nestedVirtualization : undefined,
       bootOrder: bootOrder !== null && bootOrder !== (base.bootOrder ?? "") ? bootOrder : undefined,
       startPolicy: changedStartPolicy ? startPolicy : undefined,
       nicModel: nicModel !== null && nicModel !== (base.nicModel ?? defaultNICModel) ? nicModel : undefined,
@@ -304,6 +309,8 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
           "Netværksændringen træder i kraft, næste gang du starter VM’en.",
           "The network change takes effect the next time you start the VM.")}</small>}
         {!networkOnly && <>
+          {(host.capabilities.vmNestedVirtualization || base.nestedVirtualization) && <NestedVirtualizationControl
+            status={host.capabilities.vmNestedVirtualization} enabled={base.nestedVirtualization} t={t} />}
           {!!host.capabilities.vmNicModels?.length && <label>{t("Netkorttype", "NIC model")}
             <select name="nicModel" defaultValue={base.nicModel ?? defaultNICModel}>
               {!host.capabilities.vmNicModels.includes(base.nicModel ?? defaultNICModel) &&

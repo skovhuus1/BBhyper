@@ -11,6 +11,7 @@ import { catalogHostError, catalogImageName } from "./catalog";
 import { ScrubProperties } from "./zfs-scrub";
 import { poolLayoutLabel } from "./zfs-pool-create";
 import { nicModelLabel } from "./vm-nic-model";
+import { NestedVirtualizationControl } from "./vm-nested-virtualization";
 
 const QuorumProvision = lazy(() => import("./quorum-provision"));
 
@@ -280,6 +281,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       request: importing && diskSource ? { ...hardware, source: diskSource, diskBus } : {
         ...hardware,
         guestAgentEnabled: host?.capabilities.vmGuestAgent && form.has("guestAgentEnabled") ? true : undefined,
+        nestedVirtualization: form.has("nestedVirtualization") || undefined,
         diskGiB: Number(form.get("disk")),
         zfsPoolGuid: zfsPoolGuid || undefined,
         storagePolicyId: storagePolicyId || undefined,
@@ -462,6 +464,10 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
           <input type="checkbox" name="guestAgentEnabled" />
           {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}
         </label>}
+        {!importing && host && <details className="full vm-create-advanced">
+          <summary>{t("Avanceret virtualisering", "Advanced virtualization")}</summary>
+          <NestedVirtualizationControl key={host.id} status={host.capabilities.vmNestedVirtualization} t={t} />
+        </details>}
         {ubuntuInstaller && customFirmware && <p className="note full">{t(
           "Ubuntu Autoinstall bruger BIOS. Med den valgte firmware kan du installere Ubuntu fra ISO’en.",
           "Ubuntu Autoinstall uses BIOS. With the selected firmware, you can install Ubuntu from the ISO.",

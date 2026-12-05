@@ -54,6 +54,8 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, network, t }: {
       [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu.available ? "QEMU" : unknown],
       [t("Opstartsfirmware", "Boot firmware"), vm.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"],
       ["Secure Boot", vm.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
+      [t("Virtualisering inde i VM’en", "Virtualization inside this VM"),
+        vm.nestedVirtualization ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
       [t("Virtuel TPM", "Virtual TPM"), vm.guestFirmware?.tpm2 ? "2.0" : t("Ingen", "None")],
       [t("Skærmkort", "Display adapter"), "VGA"],
       [t("Netkorttype", "NIC model"), vm.networkVlan ? nicModelLabel(vm.nicModel) : t("Ingen", "None")],

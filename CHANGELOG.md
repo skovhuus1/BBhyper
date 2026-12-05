@@ -2,6 +2,10 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.131
+
+- Tilslut, skift eller frakobl en portgruppe direkte under **Netværk** på en stoppet VM.
+
 ## 0.1.0-dev.130
 
 - En PXE-vært med TPM 2.0 kan automatisk hente sin godkendte registreringsprofil under installationen. Panelet godkender system-UUID, TPM-fingeraftryk, ISO-version, management-IPv4 og placering. Disk og netværk vælges stadig i guiden.

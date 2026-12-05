@@ -5,8 +5,9 @@ import { useVMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkPolicy } from "./vm-network-policy";
 import { nicModelLabel } from "./vm-nic-model";
 
-export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, onQueued }: {
-  vm: Resource; host?: Host; network: string; networkName?: string; t: Translate; rateCSRF?: string; onQueued?: (id: string) => void;
+export function VMNetworkDetails({ vm, host, network, networkName, t, editConnection, rateCSRF, onQueued }: {
+  vm: Resource; host?: Host; network: string; networkName?: string; t: Translate;
+  editConnection?: ReactNode; rateCSRF?: string; onQueued?: (id: string) => void;
 }) {
   const { report, state: agentState, status: agentStatus } = useVMGuestAgent(vm, host, t);
   const [editor, setEditor] = useState<"rate" | "policy">();
@@ -112,6 +113,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, 
           </NetworkCell>
         </tr></tbody>
       </table> : <p className="empty">{t("Ingen virtuelle netkort er tilsluttet.", "No virtual network adapters are attached.")}</p>}
+      {editConnection}
     </div>
     {connected && editor === "rate" && rateSupported && rateCSRF && onQueued &&
       <VMOutboundRate id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={rateMutable} onQueued={onQueued} onClose={closeEditor} />}

@@ -14,7 +14,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +116,7 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	}
 	defer client.Close()
 	observed, err := client.Inventory(t.Context())
-	if err != nil || observed.AgentID != id || !slices.Equal(observed.Resources, inventory.Resources) {
+	if err != nil || observed.AgentID != id || !reflect.DeepEqual(observed.Resources, inventory.Resources) {
 		t.Fatalf("unexpected inventory %v, %v", observed, err)
 	}
 	if observed.HAFailovers != nil {

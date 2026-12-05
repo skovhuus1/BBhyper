@@ -212,12 +212,40 @@ func TestGuestAgentAddressesIdentifyObservedAdapter(t *testing.T) {
 			wireReply := `{"return":[` + test.devices + "]}\n"
 			client := &guestAgent{connection: connection, input: bufio.NewReader(strings.NewReader(wireReply)), output: json.NewEncoder(io.Discard)}
 			report := GuestAgentReport{VMID: vm, State: GuestAgentResponsive}
-			report.readAddresses(client, mac)
+			report.readAddresses(client, mac, "")
 			if !report.Valid(vm) || !report.AddressesKnown || !slices.Contains(report.Addresses, "192.0.2.19/24") ||
 				report.AdapterMAC != test.adapterMAC || !slices.Equal(report.AdapterAddresses, test.adapterAddresses) {
 				t.Fatalf("reported the wrong adapter or addresses: %+v", report)
 			}
 		})
+	}
+}
+
+func TestGuestAgentAddressesIdentifyMultipleAdapters(t *testing.T) {
+	vm := NewID()
+	primary, secondary := netengine.MAC(vm), netengine.MAC(netengine.VMPortID(vm, 1))
+	adapters, err := NewVMAdditionalNetworkAdapters([]VMNetworkAdapter{{VMPort: netengine.VMPort{
+		Slot: 1, VLAN: 191, Generation: strings.Repeat("a", 64),
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := `{"return":[{"hardware-address":"` + primary + `","ip-addresses":[{"ip-address":"192.0.2.15","prefix":24}]},` +
+		`{"hardware-address":"` + secondary + `","ip-addresses":[{"ip-address":"198.51.100.15","prefix":24}]}]}` + "\n"
+	connection, peer := net.Pipe()
+	defer connection.Close()
+	defer peer.Close()
+	client := &guestAgent{connection: connection, input: bufio.NewReader(strings.NewReader(reply)), output: json.NewEncoder(io.Discard)}
+	report := GuestAgentReport{VMID: vm, State: GuestAgentResponsive}
+	report.readAddresses(client, primary, adapters)
+	if !report.Valid(vm) || report.AdapterMAC != primary || !slices.Equal(report.AdapterAddresses, []string{"192.0.2.15/24"}) ||
+		len(report.AdditionalAdapters) != 1 || report.AdditionalAdapters[0].MAC != secondary ||
+		!slices.Equal(report.AdditionalAdapters[0].Addresses, []string{"198.51.100.15/24"}) {
+		t.Fatalf("guest addresses not associated with the expected adapters: %+v", report)
+	}
+	report.AdditionalAdapters[0].MAC = primary
+	if report.Valid(vm) {
+		t.Fatal("accepted a primary MAC on a secondary adapter")
 	}
 }
 

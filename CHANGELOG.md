@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - VM’ens netværksfane samler enhed, MAC, værts-MTU, portgruppe, IP-adresser, udgående grænse, kilde-IP’er, trafikregler og linkstatus pr. netkort. På mobil vises felterne uden vandret rulning, og udgående grænse og trafikpolitik åbner i egne formularer i samme fane.
+- Det officielle signerede ISO kan klargøres til BIOS- og UEFI-PXE med den normale BBHyper-installationsguide.
 
 ## 0.1.0-dev.123
 

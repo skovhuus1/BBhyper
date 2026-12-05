@@ -24,6 +24,7 @@ type Runtime struct {
 }
 
 type Capabilities struct {
+	InstallationRole      string              `json:"installationRole,omitempty"`
 	BootUpdates           bool                `json:"bootUpdates,omitempty"`
 	BootReboot            bool                `json:"bootReboot,omitempty"`
 	HostConsole           bool                `json:"hostConsole,omitempty"`

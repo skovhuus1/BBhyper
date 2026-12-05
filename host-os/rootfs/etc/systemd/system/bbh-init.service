@@ -1,9 +1,8 @@
 [Unit]
 Description=BBHyper first boot setup
 ConditionKernelCommandLine=!boot=live
-Requires=postgresql@17-main.service
 After=postgresql@17-main.service network-online.target
-Wants=network-online.target
+Wants=network-online.target postgresql@17-main.service
 
 [Service]
 Type=oneshot

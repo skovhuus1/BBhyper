@@ -1240,7 +1240,11 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
       <div className="table-wrap"><table>
         <thead><tr>{[t("Vært", "Host"), t("Placering", "Location"), t("Motorer", "Runtimes"), t("Agent", "Agent"), "Status", t("Seneste kontakt", "Last contact"), ...(canManageSSH ? ["SSH"] : []), t("Handlinger", "Actions")].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{hosts.map(host => <tr key={host.id} onContextMenu={event => onHostMenu(event, host)}>
-          <td><strong>{host.name}</strong><small>{host.endpoint}</small></td>
+          <td><strong>{host.name}</strong>
+            {host.capabilities.installationRole === "compute" && <small>{t("Virtualiseringsvært", "Virtualization host")}</small>}
+            {host.capabilities.installationRole === "all-in-one" && <small>{t("Alt-i-én", "All-in-one")}</small>}
+            <small>{host.endpoint}</small>
+          </td>
           <td>{host.datacenter}{host.cluster && <small>{host.cluster}</small>}</td>
           <td>{host.status === "reachable" ? [host.capabilities.qemu.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"), host.capabilities.lxc.available && "LXC"].filter(Boolean).join(" · ") || "—" : "—"}</td><td>{host.version}</td>
           <td><Status value={host.status} t={t} /></td><td>{formatTime(host.lastContact,language)}</td>

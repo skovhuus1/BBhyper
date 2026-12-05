@@ -59,17 +59,31 @@ copy_registration_code() {
     [ "$copied" = yes ]
 }
 
+allow_media=$prompt
+if [ -z "$part" ] && [ -f /run/bbhyper-installer/guided ] && [ -f /target/etc/bbhyper/compute-only ]; then
+    prompt=yes
+fi
 if [ "$prompt" = yes ]; then
     test -z "$part"
     . /usr/share/debconf/confmodule
     db_x_loadtemplatefile /usr/share/bbhyper-installer/guided.templates d-i
+    if [ -f /run/bbhyper-installer/guided ]; then
+        db_get debian-installer/locale
+        case "$RET" in
+            da_DK.UTF-8) language=da ;;
+            *) language=en ;;
+        esac
+        db_register debian-installer/language debconf/language
+        db_set debconf/language "$language"
+    fi
+    db_settitle bbhyper/setup/title
     system_uuid=$(cat /sys/class/dmi/id/product_uuid 2>/dev/null || true)
     version=$(sed -n 's/^BBHyper //p' /target/etc/bbhyper/version)
     db_subst bbhyper/setup/join-code SYSTEM_UUID "${system_uuid:-Unknown}"
     db_subst bbhyper/setup/join-code VERSION "$version"
     code_file=$(mktemp /run/bbhyper-pairing.XXXXXX)
     trap 'rm -f -- "$code_file"' EXIT
-    if [ "$pxe" = no ] && copy_registration_code "$code_file"; then
+    if [ "$allow_media" = yes ] && [ "$pxe" = no ] && copy_registration_code "$code_file"; then
         if in-target /usr/lib/bbhyper/bbhyper-release fetch-management-join --code-file "$code_file" --defer; then
             exit 0
         fi

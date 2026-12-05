@@ -1,6 +1,7 @@
 [Unit]
 Description=Check BBHyper management IPv4 after network changes
 ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/etc/bbhyper/compute-only
 
 [Timer]
 OnBootSec=20s

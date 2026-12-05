@@ -157,14 +157,17 @@ class Host:
         return addresses, routes, dns
 
     def services(self):
+        definitions = SERVICES
+        if not self.preview and Path("/etc/bbhyper/compute-only").is_file():
+            definitions = tuple(service for service in SERVICES if service[0] in {"bbh-agent", "openvswitch-switch", "ssh"})
         if self.preview:
-            return ["active"] * len(SERVICES)
-        units = [unit + ".service" for unit, _, _ in SERVICES]
+            return [(da, en, "active") for _, da, en in definitions]
+        units = [unit + ".service" for unit, _, _ in definitions]
         _, output = command("systemctl", "is-active", *units)
         states = output.splitlines()
-        if len(states) != len(SERVICES):
-            states = ["unknown"] * len(SERVICES)
-        return states
+        if len(states) != len(definitions):
+            states = ["unknown"] * len(definitions)
+        return [(da, en, state) for (_, da, en), state in zip(definitions, states)]
 
     def gateway(self):
         if self.preview:
@@ -414,17 +417,25 @@ class Console:
         self.status_row(self.panel, self.tr("Værtsnavn", "Hostname"), self.snapshot.get("Host", "—"))
         web = self.snapshot.get("Web", "")
         ready = web.startswith("https://")
-        if self.host.live:
-            mode = self.tr("Installationsmedie", "Installation media")
+        compute = self.snapshot.get("Role") == "compute"
+        if compute:
+            self.status_row(self.panel, self.tr("Rolle", "Role"), self.tr("Virtualiseringsvært", "Virtualization host"))
+            registered = self.snapshot.get("Join") == "registered"
+            status = self.tr("Registreret", "Registered") if registered else self.tr("Afventer registrering", "Awaiting registration")
+            self.status_row(self.panel, self.tr("Tilslutning", "Enrollment"), status, GREEN if registered else AMBER)
         else:
-            mode = self.tr("Klar", "Ready") if ready else self.tr("Afventer", "Waiting")
-        self.status_row(self.panel, self.tr("Webpanel", "Web panel"), mode, GREEN if ready else AMBER)
+            if self.host.live:
+                mode = self.tr("Installationsmedie", "Installation media")
+            else:
+                mode = self.tr("Klar", "Ready") if ready else self.tr("Afventer", "Waiting")
+            self.status_row(self.panel, self.tr("Webpanel", "Web panel"), mode, GREEN if ready else AMBER)
         address = self.snapshot.get("IP", "").split(" ", 1)[0]
         self.status_row(self.panel, self.tr("Management-IPv4", "Management IPv4"),
                         address if address and address[0].isdigit() else "—")
         self.status_row(self.panel, self.tr("MAC-adresse", "MAC address"), self.snapshot.get("MAC", "—"))
-        self.label(self.panel, web if ready else self.tr("HTTPS-adresse afventer", "Waiting for HTTPS address"),
-                   17 if self.compact else 20, color=BLUE if ready else MUTED, bold=True).pack(anchor="w", pady=(4, 9))
+        if not compute:
+            self.label(self.panel, web if ready else self.tr("HTTPS-adresse afventer", "Waiting for HTTPS address"),
+                       17 if self.compact else 20, color=BLUE if ready else MUTED, bold=True).pack(anchor="w", pady=(4, 9))
         tk.Frame(self.panel, bg=BORDER, height=1).pack(fill="x", pady=(0, 7))
         self.label(self.panel, self.tr("Ressourcer", "Resources"), 14, color=BLUE, bold=True).pack(anchor="w", pady=(0, 4))
         vms = self.snapshot.get("VMs", "—").removesuffix(" running")
@@ -464,7 +475,7 @@ class Console:
         states = self.details.get("services", [])
         self.rows(
             [(self.tr(da, en), self.tr(*SERVICE_LABELS.get(state, (state, state))))
-             for (_, da, en), state in zip(SERVICES, states)],
+             for da, en, state in states],
             self.tr("Indlæser tjenester …", "Loading services …"),
         )
 

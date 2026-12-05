@@ -1,6 +1,7 @@
 [Unit]
 Description=BBHyper HTTPS web interface
 ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/etc/bbhyper/compute-only
 Requires=bbh-manager.service
 After=bbh-manager.service
 

@@ -83,3 +83,29 @@ func TestLocalConsoleF2EscapeSequences(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalConsoleShowsComputeEnrollment(t *testing.T) {
+	screen := consoleScreen{language: "da", summary: map[string]string{
+		"Role": "compute", "IP": "192.168.4.20", "MAC": "02:bb:00:00:04:20", "Join": "pending",
+	}}
+	for _, width := range []int{48, 80} {
+		frame := screen.render(width, 25)
+		for _, label := range []string{"Virtualiseringsvært", "192.168.4.20", "02:bb:00:00:04:20"} {
+			if !strings.Contains(frame, label) {
+				t.Errorf("the %d-column console is missing %q", width, label)
+			}
+		}
+		if !strings.Contains(strings.ToLower(frame), "afventer") || strings.Contains(strings.ToLower(frame), "web") {
+			t.Errorf("the %d-column compute console should show its pending registration", width)
+		}
+	}
+	screen.language = "en"
+	screen.summary["Join"] = "registered"
+	screen.summary["IP"] = "Waiting for a management IPv4 address"
+	frame := screen.render(80, 25)
+	for _, label := range []string{"Virtualization host", "Waiting for IPv4 address", "REGISTERED"} {
+		if !strings.Contains(frame, label) {
+			t.Errorf("the enrolled compute console is missing %q", label)
+		}
+	}
+}

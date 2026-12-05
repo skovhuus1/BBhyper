@@ -88,6 +88,25 @@ Description: IPv4 DNS server
 Description-da.UTF-8: IPv4 DNS-server
  Lad feltet stå tomt, hvis DNS skal konfigureres senere.
 
+Template: bbhyper/setup/role
+Type: select
+Choices-C: all-in-one, compute
+Choices: All-in-one (web panel and virtualization), Virtualization host (join an existing BBHyper panel)
+Choices-da.UTF-8: Alt-i-én (webpanel og virtualisering), Virtualiseringsvært (tilslut til et eksisterende BBHyper-panel)
+Default: all-in-one
+Description: What will this server do?
+ Choose All-in-one for your first BBHyper server.
+Description-da.UTF-8: Hvad skal serveren bruges til?
+ Vælg Alt-i-én til din første BBHyper-server.
+
+Template: bbhyper/setup/compute-account
+Type: string
+Default: localadmin
+Description: Local administrator username
+ Use this account to sign in on this host's console and over SSH.
+Description-da.UTF-8: Brugernavn til lokal administrator
+ Brug kontoen til at logge ind på denne værts konsol og via SSH.
+
 Template: bbhyper/setup/account
 Type: string
 Default: localadmin

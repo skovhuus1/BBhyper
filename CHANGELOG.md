@@ -2,6 +2,16 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.126
+
+- En superadministrator kan starte den guidede installation på en slukket fysisk vært fra **Værtstilslutning → Kontrollér BMC → Installation fra BMC**. Management verificerer det konfigurerede, signerede HTTPS-ISO, monterer det skrivebeskyttet og bekræfter optisk engangsopstart.
+- Panelet gemmer tændforsøget før Redfish-kommandoen. Opgaven følger strømstatus efter genindlæsning eller genstart af management uden at gentage en registreret tænding. Midlertidige BMC-adgangsoplysninger krypteres og ryddes efter brug.
+
+### Kompatibilitet
+
+- BMC’en skal støtte optisk engangsopstart og den almindelige Redfish-tændkommando. Den signerede installation skal kunne hentes fra en fast HTTPS-adresse af både management og BMC’en. [Opsætning](INSTALLATION.md#start-installationsguiden-fra-webpanelet)
+- Bekræftet tænding vises i panelet. Diskvalg og gennemførelse foregår i værtens installationskonsol.
+
 ## 0.1.0-dev.125
 
 - Udgivelsesværktøjet kan læse optiske Redfish-pladser, montere et signaturverificeret BBHyper-ISO skrivebeskyttet over HTTPS og vælge mediet til næste værtsopstart.

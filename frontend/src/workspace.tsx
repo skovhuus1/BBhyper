@@ -485,7 +485,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canReadMetrics={canReadMetrics}
               backupResetCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
               networkRateCSRF={canManagePortGroups ? csrf : undefined} networkEditCSRF={canEditVM ? csrf : undefined}
-              onNetworkRateQueued={canReadJobs ? showJob : undefined} onNetworkAdapterQueued={canReadJobs ? showJob : refreshInventory}
+              onNetworkRateQueued={canReadJobs ? showJob : refreshInventory} onNetworkAdapterQueued={canReadJobs ? showJob : refreshInventory}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
                 <VMPower key={power?.id} vm={selected} csrf={csrf} initialRequest={power} t={t}
                   onJob={showJob} onSettled={refreshInventory} /> : null}

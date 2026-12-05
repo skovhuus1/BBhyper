@@ -4,6 +4,7 @@ umask 077
 
 . /usr/share/debconf/confmodule
 db_x_loadtemplatefile /usr/share/bbhyper-installer/guided.templates d-i
+db_register debian-installer/language debconf/language
 db_settitle bbhyper/setup/title
 db_capb backup
 
@@ -50,10 +51,10 @@ while :; do
             ;;
         locale)
             if ask locale; then
-                case "$(get locale)" in
-                    da_DK.UTF-8) db_set debian-installer/locale da_DK.UTF-8 ;;
-                    *) db_set debian-installer/locale en_US.UTF-8 ;;
-                esac
+                locale=$(get locale)
+                db_set debian-installer/locale "$locale"
+                db_set debconf/language "${locale%%_*}"
+                db_settitle bbhyper/setup/title
                 step=keyboard
             else step=welcome
             fi ;;

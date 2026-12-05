@@ -66,6 +66,7 @@ type ObservedResource struct {
 	agent.Resource
 	NetworkMAC    string `json:"networkMac,omitempty"`
 	NetworkSwitch string `json:"networkSwitch,omitempty"`
+	CreatedBy     string `json:"createdBy,omitempty"`
 }
 
 type Inventory struct {
@@ -200,15 +201,19 @@ func (s *Service) List(ctx context.Context, organizationID string) (Inventory, e
 			return err
 		}
 		resources, err := tx.Query(ctx, `SELECT r.id::text,r.host_id::text,r.observed_at,
-			(h.status<>'reachable' OR NOT r.observation_valid),r.observed_state
+			(h.status<>'reachable' OR NOT r.observation_valid),r.observed_state,COALESCE(creator.username,'')
 			FROM host_resources r JOIN host_connections h ON h.id=r.host_id
+			LEFT JOIN jobs creation ON creation.id=CASE WHEN r.kind='vm' AND pg_input_is_valid(r.external_id,'uuid')
+				THEN r.external_id::uuid END AND creation.organization_id=h.organization_id
+				AND creation.status='completed' AND creation.kind IN ('vm.create','vm.create-with-media','vm.import','backup.restore')
+			LEFT JOIN users creator ON creator.id=creation.actor_id AND creator.organization_id=h.organization_id
 			WHERE h.organization_id=$1 AND r.present ORDER BY r.kind,r.external_id,r.id`, organizationID)
 		if err != nil {
 			return err
 		}
 		result.Resources, err = pgx.CollectRows(resources, func(row pgx.CollectableRow) (ObservedResource, error) {
 			var entry ObservedResource
-			if err := row.Scan(&entry.ID, &entry.HostID, &entry.ObservedAt, &entry.Stale, &entry.Resource); err != nil {
+			if err := row.Scan(&entry.ID, &entry.HostID, &entry.ObservedAt, &entry.Stale, &entry.Resource, &entry.CreatedBy); err != nil {
 				return entry, err
 			}
 			if entry.Stale {

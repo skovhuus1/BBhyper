@@ -4,6 +4,7 @@
 
 - VM-indstillinger kan aktivere automatisk opstart når værten starter og tilføje en forsinkelse. Planen gemmes for den aktuelle værtsopstart.
 - VM-indstillinger kan vælge et VirtIO-, Intel- eller Realtek-netkort, som værten understøtter. Netværksfanen viser den valgte model.
+- VM-indstillinger viser brugernavnet fra det gennemførte oprettelses-, import- eller gendannelsesjob.
 
 ## 0.1.0-dev.122
 

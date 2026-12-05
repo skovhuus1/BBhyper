@@ -218,6 +218,7 @@ export interface Host {
 export interface Resource {
   id: string;
   name: string;
+  createdBy?: string;
   kind: string;
   externalId: string;
   node?: string;

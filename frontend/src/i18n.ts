@@ -215,6 +215,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_edit_active": return t("VM’en skal være stoppet, før dens konfiguration kan ændres.", "The VM must be stopped before its configuration can be changed.");
     case "invalid_vm_cpu_policy": return t("CPU-loftet må højst være 100 % pr. vCPU. Brug 0 for ubegrænset.", "The CPU cap must be at most 100% per vCPU. Use 0 for unlimited.");
     case "vm_cpu_policy_unavailable": return t("Værten kunne ikke anvende den gemte CPU-politik.", "The host could not enforce the saved CPU policy.");
+    case "vm_start_policy_unavailable": return t("Værtens automatiske VM-opstart er ikke tilgængelig.", "Automatic VM startup is unavailable on the host.");
     case "invalid_vm_cpu_topology": return t("Sokler × kerner × tråde skal matche antallet af vCPU’er.", "Sockets × cores × threads must match the vCPU count.");
     case "vm_edit_conflict": return t("Opgavens id er allerede knyttet til en anden VM-redigering.", "The operation ID is already bound to another VM edit.");
     case "vm_revision_changed": return t("VM-konfigurationen er ændret. Åbn redigeringen igen.", "The VM configuration changed. Open the editor again.");

@@ -2,10 +2,20 @@
 
 ## Under udvikling
 
+- VM-indstillinger kan aktivere automatisk opstart når værten starter og tilføje en forsinkelse. Planen gemmes for den aktuelle værtsopstart.
+- VM-indstillinger kan vælge et VirtIO-, Intel- eller Realtek-netkort, som værten understøtter. Netværksfanen viser den valgte model.
+
+## 0.1.0-dev.122
+
 - En stoppet VM kan få en bestemt CPU-topologi, når antallet af sokler, kerner og tråde matcher de konfigurerede vCPU’er. Den gemte topologi vises under VM-grænser.
 - Under VM-indstillinger kan en stoppet VM få en CPU-vægt og et CPU-loft, som værten håndhæver med Linux cgroup v2 ved næste opstart.
 - VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler. Værten håndhæver den gemte politik på det virtuelle netkort ved næste opstart.
-- VM-indstillinger kan vælge et VirtIO-, Intel- eller Realtek-netkort, som værten understøtter. Netværksfanen viser den valgte model.
+
+### Kompatibilitet
+
+- Værten skal understøtte nftables til trafikpolitik og cgroup v2 til CPU-vægt og CPU-loft.
+- VM’en skal være stoppet for at ændre trafikpolitik, CPU-topologi og CPU-grænser. Værten anvender indstillingerne ved næste start.
+- CPU-topologiens sokler × kerner × tråde skal matche antallet af vCPU’er. For CPU-loftet svarer 100 % til én logisk værtskerne, og 0 er ubegrænset.
 
 ## 0.1.0-dev.121
 

@@ -1101,6 +1101,11 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
             <dt>{t("Trafikregler", "Traffic rules")}</dt><dd>{detail.request.guestPolicy.rules.length}</dd>
           </> : <>
             <dt>vCPU</dt><dd>{detail.request.vcpus}</dd>
+            {detail.request.startPolicy && <>
+              <dt>{t("Automatisk værtsopstart", "Automatic start at host boot")}</dt>
+              <dd>{detail.request.startPolicy.autostart ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd>
+              <dt>{t("Startforsinkelse", "Start delay")}</dt><dd>{detail.request.startPolicy.delaySeconds} s</dd>
+            </>}
             {detail.request.nicModel && <><dt>{t("Netkorttype", "NIC model")}</dt><dd>{nicModelLabel(detail.request.nicModel)}</dd></>}
             {detail.request.cpuPolicy && <>
               <dt>{t("CPU-vægt", "CPU weight")}</dt><dd>{detail.request.cpuPolicy.weight}</dd>

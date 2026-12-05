@@ -212,6 +212,8 @@ Under **VM → Indstillinger** kan en stoppet VM også få en fast CPU-topologi.
 
 Under **VM → Indstillinger → Netkorttype** kan en stoppet VM vælge VirtIO, Intel PRO/1000 MT, Intel 82574L eller Realtek RTL8139, når modellen findes i værtens QEMU. VirtIO er standard for eksisterende og nye VM’er. Det valgte netkort beholder VM’ens MAC-adresse og portgruppe og anvendes ved næste opstart. BBHyper-backup bevarer den gemte model.
 
+**VM → Indstillinger → Oprettet af** viser brugernavnet fra det gennemførte oprettelses-, import- eller gendannelsesjob i organisationen. VM’er uden et kendt job eller en konto med brugernavn vises som **Ukendt**.
+
 På værter med cgroup v2 kan en stoppet VM få en relativ CPU-vægt og et CPU-loft. Vægt 100 er standard. Loftet 100 % svarer til én logisk værtskerne og værdien 0 giver ubegrænset CPU-tid. Værten kontrollerer cgroup-værdierne før QEMU-opstart.
 
 Under **VM → Indstillinger** kan en stoppet VM vælges til automatisk opstart ved næste værtsstart. Forsinkelsen på op til 3.600 sekunder regnes fra det tidspunkt, hvor værtsagenten er klar. Hver VM forsøges startet én gang pr. værtsopstart. Deaktivering inden en planlagt start annullerer den. Ved gendannelse til en ny VM skal automatisk opstart vælges igen.

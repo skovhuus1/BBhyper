@@ -76,6 +76,7 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
     ]} />
     <SettingsGroup title={t("VM og placering", "VM and placement")} facts={[
       [t("Navn", "Name"), vm.name],
+      [t("Oprettet af", "Created by"), vm.createdBy || unknown],
       [t("Vært", "Host"), host?.name || unknown],
       ["UUID", <span className="mono">{vm.externalId}</span>],
       [t("Lagerpolitik", "Storage policy"), vm.storagePolicy?.name || t("Ingen tilknytning", "No assignment")],

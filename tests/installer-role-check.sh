@@ -4,7 +4,7 @@
     set -eu
     trap 'printf "BBHYPER_GUIDED_ROLE_FAILED\n" >/dev/ttyS1; poweroff -f' EXIT
     mkdir -p /target/etc/bbhyper
-    marker=/target/etc/bbhyper/compute-only
+    markers=/target/etc/bbhyper
     hook=/usr/lib/finish-install.d/25bbh_installer_role
     case " $(cat /proc/cmdline) " in
         *" bbhyper.guided=1 "*)
@@ -15,8 +15,12 @@
             "$hook"
             role=$(cat "$setup/role")
             case "$role" in
-                compute) test -f "$marker"; test ! -e "$setup/web-account" ;;
-                all-in-one) test ! -e "$marker"; test -s "$setup/web-account" ;;
+                compute|backup) test -f "$markers/$role-only"; test ! -e "$setup/web-account" ;;
+                all-in-one)
+                    test ! -e "$markers/compute-only"
+                    test ! -e "$markers/backup-only"
+                    test -s "$setup/web-account"
+                    ;;
                 *) exit 1 ;;
             esac
             printf 'BBHyper 0.1.0-test\n' > /target/etc/bbhyper/version
@@ -25,13 +29,15 @@
             ;;
         *" bbh.test-invalid-role=1 "*)
             if "$hook"; then exit 1; fi
-            test ! -e "$marker"
+            test ! -e "$markers/compute-only"
+            test ! -e "$markers/backup-only"
             role=invalid
             ;;
         *)
             "$hook"
             role=all-in-one
-            if [ -f "$marker" ]; then role=compute; fi
+            if [ -f "$markers/compute-only" ]; then role=compute; fi
+            if [ -f "$markers/backup-only" ]; then role=backup; fi
             ;;
     esac
     printf 'BBHYPER_GUIDED_ROLE_OK %s\n' "$role" >/dev/ttyS1

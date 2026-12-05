@@ -1300,6 +1300,8 @@ Registrér samme eksport på en gendannelsesvært med den relevante gendannelses
 
 Deaktivering af en eksport spærrer nye forespørgsler og publicering af igangværende uploads. Deaktivering af rollen stopper modtagertjenesten. Arkiverne bevares i begge tilfælde. Hvis tokenet eller managementcertifikatet skiftes, skal du registrere den samme eksport på afsenderen igen med samme navn og gendannelsesidentitet samt de nye forbindelsesoplysninger.
 
+Aktive overførsler gennem backupmodtageren blokerer en anmodning om genstart via BBHyper. Panelet viser, hvornår en overførsel spærrer. Under en godkendt genstart afviser modtageren midlertidigt nye overførsler, så igangværende arbejde kan nå at afslutte.
+
 ### Registrér WebDAV som backupmål
 
 Brug en dedikeret WebDAV-mappe over HTTPS. Kontoen skal kunne læse, oprette, flytte og fjerne prøvefiler i mappen. Som superadministrator vælger du **Backup og gendannelse → Tilføj backupmål → WebDAV / HTTPS** og angiver mappens URL. Brug et brugernavn med adgangskode eller et adgangstoken. Angiv certifikatmyndigheden som PEM, hvis serveren bruger en privat udsteder.

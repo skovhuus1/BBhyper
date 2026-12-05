@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Tilslut eller skift netværk øverst i VM’ens netværksfane. Se netværk, VLAN, MAC, IP og status sammen, og åbn de avancerede indstillinger for MTU, udgående grænse og trafikpolitik.
+
 ## 0.1.0-dev.131
 
 - Tilslut, skift eller frakobl en portgruppe direkte under **Netværk** på en stoppet VM.

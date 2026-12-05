@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUPolicy, type VMCPUTopology, type VMEditJob, type VMNICModel, type VMProtection, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
 import { VMBootOrderSelect } from "./vm-boot-order";
 import { defaultNICModel, nicModelLabel } from "./vm-nic-model";
+import { portGroupLabel } from "./vms";
 
 type Settings = Omit<VMEditJob["request"], "vmId">;
 type Submission = Settings & { id: string };
@@ -12,16 +13,19 @@ const noProtection: VMProtection = { delete: false, shutdown: false };
 const defaultCPUPolicy: VMCPUPolicy = { weight: 100, quotaPercent: 0 };
 const automaticTopology: VMCPUTopology = { sockets: 0, cores: 0, threads: 0 };
 
-export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
+export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, networkOnly = false }: {
   vm: Resource;
   host: Host;
   csrf?: string;
   t: Translate;
   onQueued: (jobId: string) => void;
   initiallyOpen?: boolean;
+  networkOnly?: boolean;
 }) {
   const [base, setBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
+  const networkLabelID = useId();
   const [protection, setProtection] = useState(vm.protection ?? noProtection);
+  const [pickedVlan, setPickedVlan] = useState(vm.networkVlan ?? 0);
   const [manualTopology, setManualTopology] = useState(!!vm.cpuTopology);
   const [repeat, setRepeat] = useState<Submission>();
   const [failure, setFailure] = useState<unknown>(null);
@@ -36,12 +40,21 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
   const poolGUID = vm.systemDiskZfsPoolGuid;
   const pool = host.capabilities.zfs?.pools?.find(candidate => candidate.guid === poolGUID);
   const editing = base !== undefined;
+  const hasNetwork = (vm.networkVlan ?? 0) > 0;
+  const networkBlocked = !csrf ? t("Sessionen kan ikke ændre VM’en.", "This session cannot edit the VM.") :
+    vm.stale || host.status !== "reachable" ? t("Værten er utilgængelig.", "The host is unreachable.") :
+    !stopped ? t("Stop VM’en for at ændre dens netværk.", "Stop the VM to change its network.") :
+      !revision || !vm.cpuCapacity || !vm.totalMemory ?
+        t("VM-konfigurationen er utilgængelig.", "The VM configuration is unavailable.") :
+        !hasNetwork && !host.capabilities.portGroups?.length ?
+          t("Værten har ingen portgrupper. Opret en under Gæstenetværk.", "The host has no port groups. Create one under Guest network.") : "";
+  const networkAction = hasNetwork ? t("Skift netværk", "Change network") : t("Tilslut netværk", "Attach network");
   const originalProtection = base?.protection ?? noProtection;
   const protectionChange = host.capabilities.vmProtection &&
     (protection.delete !== originalProtection.delete || protection.shutdown !== originalProtection.shutdown) ? protection : undefined;
 
   useEffect(() => {
-    if (!editing || !poolGUID) return;
+    if (!editing || networkOnly || !poolGUID) return;
     const request = new AbortController();
     void api<VMStoragePolicy[]>("/storage-policies", "GET", undefined, undefined, { signal: request.signal })
       .then(items => {
@@ -50,7 +63,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
         setPolicyError(null);
       }, error => { if (!request.signal.aborted) setPolicyError(error); });
     return () => request.abort();
-  }, [editing, poolGUID, policyReload]);
+  }, [editing, networkOnly, poolGUID, policyReload]);
 
   function draft(): Draft | undefined {
     if (!vm.configurationRevision || !vm.cpuCapacity || !vm.totalMemory) return undefined;
@@ -72,6 +85,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
     setFailure(null);
     setProtection(vm.protection ?? noProtection);
     setManualTopology(!!vm.cpuTopology);
+    setPickedVlan(vm.networkVlan ?? 0);
     setBase(draft());
   }
 
@@ -98,7 +112,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!base || obsolete || vm.stale || repeat) return;
+    if (!base || obsolete || vm.stale || repeat || (networkOnly && networkBlocked)) return;
     if (!stopped) {
       if (protectionChange) {
         const { revision, name, vcpus, memoryMiB, networkVlan, networkGeneration } = base;
@@ -113,6 +127,13 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       return;
     }
     const networkVlan = Number(option);
+    const generation = groups.find(group => group.vlan === networkVlan)?.generation;
+    if (networkOnly) {
+      if (networkVlan === base.networkVlan) return;
+      const { revision, name, vcpus, memoryMiB } = base;
+      void send({ id: crypto.randomUUID(), revision, name, vcpus, memoryMiB, networkVlan, networkGeneration: generation });
+      return;
+    }
     const vcpus = Number(data.get("vcpus"));
     let cpuTopology: VMCPUTopology | undefined;
     if (host.capabilities.vmCpuTopology) {
@@ -146,7 +167,6 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
     const changedStartPolicy = startPolicy &&
       (startPolicy.autostart !== (base.startPolicy?.autostart ?? false) || startPolicy.delaySeconds !== (base.startPolicy?.delaySeconds ?? 0));
     const nicModel = data.get("nicModel") as VMNICModel | null;
-    const generation = groups.find(group => group.vlan === networkVlan)?.generation;
     const policyChoice = String(data.get("storagePolicy") ?? "");
     let storagePolicy: Submission["storagePolicy"];
     if (policyChoice === "remove") {
@@ -172,75 +192,81 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
     });
   }
 
-  return <section className="vm-edit-controls" aria-label={t("VM-konfiguration", "VM configuration")}>
+  return <section className={networkOnly ? "vm-edit-controls vm-network-attachment" : "vm-edit-controls"}
+    aria-label={networkOnly ? t("Netværkstilslutning", "Network attachment") : t("VM-konfiguration", "VM configuration")}>
     {base ? <form className="vm-edit-form" onSubmit={save}>
-      <fieldset className="vm-edit-fields" disabled={busy || Boolean(repeat) || !stopped}>
-        <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
-        <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>
-        <label>RAM (MiB)<input name="memoryMiB" type="number" defaultValue={base.memoryMiB} min={1} required /></label>
-        {host.capabilities.vmCpuTopology && <div className="full vm-edit-topology">
-          <label className="vm-start"><input type="checkbox" checked={manualTopology}
-            onChange={event => setManualTopology(event.target.checked)} />{t("Angiv CPU-topologi", "Set CPU topology")}</label>
-          {manualTopology && <div className="vm-edit-topology-values">
-            <label>{t("Sokler", "Sockets")}<input type="number" name="sockets" min={1} max={65535} defaultValue={base.cpuTopology?.sockets ?? 1} required /></label>
-            <label>{t("Kerner pr. sokkel", "Cores per socket")}<input type="number" name="cores" min={1} max={65535} defaultValue={base.cpuTopology?.cores ?? base.vcpus} required /></label>
-            <label>{t("Tråde pr. kerne", "Threads per core")}<input type="number" name="threads" min={1} max={65535} defaultValue={base.cpuTopology?.threads ?? 1} required /></label>
+      <fieldset className="vm-edit-fields" disabled={busy || Boolean(repeat) || !stopped || (networkOnly && !!networkBlocked)}>
+        {!networkOnly && <>
+          <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
+          <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>
+          <label>RAM (MiB)<input name="memoryMiB" type="number" defaultValue={base.memoryMiB} min={1} required /></label>
+          {host.capabilities.vmCpuTopology && <div className="full vm-edit-topology">
+            <label className="vm-start"><input type="checkbox" checked={manualTopology}
+              onChange={event => setManualTopology(event.target.checked)} />{t("Angiv CPU-topologi", "Set CPU topology")}</label>
+            {manualTopology && <div className="vm-edit-topology-values">
+              <label>{t("Sokler", "Sockets")}<input type="number" name="sockets" min={1} max={65535} defaultValue={base.cpuTopology?.sockets ?? 1} required /></label>
+              <label>{t("Kerner pr. sokkel", "Cores per socket")}<input type="number" name="cores" min={1} max={65535} defaultValue={base.cpuTopology?.cores ?? base.vcpus} required /></label>
+              <label>{t("Tråde pr. kerne", "Threads per core")}<input type="number" name="threads" min={1} max={65535} defaultValue={base.cpuTopology?.threads ?? 1} required /></label>
+            </div>}
           </div>}
-        </div>}
-        {host.capabilities.vmCpuPolicy && <>
-          <label>{t("CPU-vægt", "CPU weight")}
-            <input type="number" name="cpuWeight" min={1} max={10000} defaultValue={base.cpuPolicy?.weight ?? defaultCPUPolicy.weight} required />
-          </label>
-          <label>{t("CPU-loft (%)", "CPU cap (%)")}
-            <input type="number" name="cpuQuotaPercent" min={0} max={4294967295}
-              defaultValue={base.cpuPolicy?.quotaPercent ?? defaultCPUPolicy.quotaPercent} required aria-describedby="cpu-policy-note" />
-          </label>
-          <small id="cpu-policy-note" className="full field-note">{t(
-            "100 % svarer til én værtskerne. Brug 0 for ubegrænset.", "100% is one host CPU core. Use 0 for unlimited.")}</small>
+          {host.capabilities.vmCpuPolicy && <>
+            <label>{t("CPU-vægt", "CPU weight")}
+              <input type="number" name="cpuWeight" min={1} max={10000} defaultValue={base.cpuPolicy?.weight ?? defaultCPUPolicy.weight} required />
+            </label>
+            <label>{t("CPU-loft (%)", "CPU cap (%)")}
+              <input type="number" name="cpuQuotaPercent" min={0} max={4294967295}
+                defaultValue={base.cpuPolicy?.quotaPercent ?? defaultCPUPolicy.quotaPercent} required aria-describedby="cpu-policy-note" />
+            </label>
+            <small id="cpu-policy-note" className="full field-note">{t(
+              "100 % svarer til én værtskerne. Brug 0 for ubegrænset.", "100% is one host CPU core. Use 0 for unlimited.")}</small>
+          </>}
+          {host.capabilities.vmBootOrder && <VMBootOrderSelect value={base.bootOrder} t={t} />}
+          {host.capabilities.vmStartPolicy && <>
+            <label className="vm-start"><input type="checkbox" name="autoStart" defaultChecked={base.startPolicy?.autostart} />
+              {t("Start automatisk ved værtsopstart", "Start automatically at host boot")}
+            </label>
+            <label>{t("Startforsinkelse (sekunder)", "Start delay (seconds)")}
+              <input name="startDelay" type="number" min={0} max={3600} defaultValue={base.startPolicy?.delaySeconds ?? 0} required />
+            </label>
+          </>}
         </>}
-        {host.capabilities.vmBootOrder && <VMBootOrderSelect value={base.bootOrder} t={t} />}
-        {host.capabilities.vmStartPolicy && <>
-          <label className="vm-start"><input type="checkbox" name="autoStart" defaultChecked={base.startPolicy?.autostart} />
-            {t("Start automatisk ved værtsopstart", "Start automatically at host boot")}
-          </label>
-          <label>{t("Startforsinkelse (sekunder)", "Start delay (seconds)")}
-            <input name="startDelay" type="number" min={0} max={3600} defaultValue={base.startPolicy?.delaySeconds ?? 0} required />
-          </label>
-        </>}
-        <label><span id="edit-vm-network-label">{t("Portgruppe", "Port group")}</span>
-          <select aria-labelledby="edit-vm-network-label" name="networkVlan" defaultValue={base.networkVlan} required>
+        <label><span id={networkLabelID}>{t("Portgruppe", "Port group")}</span>
+          <select aria-labelledby={networkLabelID} name="networkVlan" defaultValue={base.networkVlan}
+            autoFocus={networkOnly} onChange={networkOnly ? event => setPickedVlan(Number(event.target.value)) : undefined} required>
             <option value={0}>{t("Frakoblet", "Disconnected")}</option>
             {base.networkVlan !== 0 && !groups.some(group => group.vlan === base.networkVlan) &&
               <option value={base.networkVlan} disabled>VLAN {base.networkVlan} · {t("Utilgængelig", "Unavailable")}</option>}
-            {groups.map(group => <option key={group.vlan} value={group.vlan}>{group.name} · VLAN {group.vlan}</option>)}
+            {groups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
           </select>
         </label>
-        {!!host.capabilities.vmNicModels?.length && <label>{t("Netkorttype", "NIC model")}
-          <select name="nicModel" defaultValue={base.nicModel ?? defaultNICModel}>
-            {!host.capabilities.vmNicModels.includes(base.nicModel ?? defaultNICModel) &&
-              <option value={base.nicModel ?? defaultNICModel} disabled>{nicModelLabel(base.nicModel)} · {t("Utilgængelig", "Unavailable")}</option>}
-            {host.capabilities.vmNicModels.map(model => <option key={model} value={model}>{nicModelLabel(model)}</option>)}
-          </select>
-        </label>}
-        {host.capabilities.vmGuestAgent && <label className="vm-start">
-          <input type="checkbox" name="guestAgentEnabled" defaultChecked={base.guestAgentEnabled} />
-          {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}
-        </label>}
-        {poolGUID && <label>{t("Lagerpolitik", "Storage policy")}
-          <select name="storagePolicy" defaultValue="">
-            <option value="">{vm.storagePolicy ?
-              t("Behold ", "Keep ") + vm.storagePolicy.name + " · " + t("revision", "revision") + " " + vm.storagePolicy.revision :
-              t("Ingen tilknytning", "No assignment")}</option>
-            {vm.storagePolicy && <option value="remove">{t("Fjern tilknytning", "Remove assignment")}</option>}
-            {policies?.map(policy => <option key={policy.id} value={policy.id}
-              disabled={!pool || pool.health !== "ONLINE" || !policyAllowsPool(policy, pool) ||
-                (pool.vmVolumeAvailableBytes ?? -1) < policy.requirements.minimumFreeGiB * 2 ** 30}>
-              {policy.name} · {t("revision", "revision")} {policy.revision}
-            </option>)}
-          </select>
-        </label>}
+        {!networkOnly && <>
+          {!!host.capabilities.vmNicModels?.length && <label>{t("Netkorttype", "NIC model")}
+            <select name="nicModel" defaultValue={base.nicModel ?? defaultNICModel}>
+              {!host.capabilities.vmNicModels.includes(base.nicModel ?? defaultNICModel) &&
+                <option value={base.nicModel ?? defaultNICModel} disabled>{nicModelLabel(base.nicModel)} · {t("Utilgængelig", "Unavailable")}</option>}
+              {host.capabilities.vmNicModels.map(model => <option key={model} value={model}>{nicModelLabel(model)}</option>)}
+            </select>
+          </label>}
+          {host.capabilities.vmGuestAgent && <label className="vm-start">
+            <input type="checkbox" name="guestAgentEnabled" defaultChecked={base.guestAgentEnabled} />
+            {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}
+          </label>}
+          {poolGUID && <label>{t("Lagerpolitik", "Storage policy")}
+            <select name="storagePolicy" defaultValue="">
+              <option value="">{vm.storagePolicy ?
+                t("Behold ", "Keep ") + vm.storagePolicy.name + " · " + t("revision", "revision") + " " + vm.storagePolicy.revision :
+                t("Ingen tilknytning", "No assignment")}</option>
+              {vm.storagePolicy && <option value="remove">{t("Fjern tilknytning", "Remove assignment")}</option>}
+              {policies?.map(policy => <option key={policy.id} value={policy.id}
+                disabled={!pool || pool.health !== "ONLINE" || !policyAllowsPool(policy, pool) ||
+                  (pool.vmVolumeAvailableBytes ?? -1) < policy.requirements.minimumFreeGiB * 2 ** 30}>
+                {policy.name} · {t("revision", "revision")} {policy.revision}
+              </option>)}
+            </select>
+          </label>}
+        </>}
       </fieldset>
-      {host.capabilities.vmProtection && <fieldset className="vm-edit-fields vm-protection-fields" disabled={busy || Boolean(repeat) || vm.stale}>
+      {!networkOnly && host.capabilities.vmProtection && <fieldset className="vm-edit-fields vm-protection-fields" disabled={busy || Boolean(repeat) || vm.stale}>
         <legend>{t("Driftsbeskyttelse", "Operation protection")}</legend>
         <label className="vm-start">
           <input type="checkbox" checked={protection.delete} onChange={event => setProtection({ ...protection, delete: event.target.checked })} />
@@ -251,10 +277,10 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
           {t("Beskyt mod nedlukning og hård genstart", "Protect from shutdown and reset")}
         </label>
       </fieldset>}
-      {editing && poolGUID && <p className="field-note">
+      {!networkOnly && editing && poolGUID && <p className="field-note">
         {t("Systemdiskens pulje", "System disk pool")} {pool?.name ?? poolGUID}
       </p>}
-      {editing && poolGUID && policyError != null && <p className="error" role="alert">
+      {!networkOnly && editing && poolGUID && policyError != null && <p className="error" role="alert">
         {t("Lagerpolitikkerne kunne ikke hentes.", "Storage policies could not be loaded.")}
         <button type="button" className="secondary" onClick={() => setPolicyReload(previous => previous + 1)}>
           {t("Hent igen", "Reload")}
@@ -263,10 +289,11 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
       {obsolete && !repeat && <p className="error" role="alert">
         {t("Konfigurationen på værten er ændret. Åbn redigeringen igen.", "The host configuration changed. Open the editor again.")}
       </p>}
-      {!stopped && !repeat && <p className={host.capabilities.vmProtection ? "field-note" : "error"}>
+      {!networkOnly && !stopped && !repeat && <p className={host.capabilities.vmProtection ? "field-note" : "error"}>
         {host.capabilities.vmProtection ? t("VM’en skal stoppes for at ændre hardware og portgruppe.", "Stop the VM to change hardware and the port group.") :
           t("Stop VM’en før du gemmer ændringerne.", "Stop the VM before saving changes.")}
       </p>}
+      {networkOnly && networkBlocked && !repeat && <p className="field-note">{networkBlocked}</p>}
       {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}
       <div className="vm-power-actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => {setBase(undefined); setRepeat(undefined);}}>
@@ -274,11 +301,17 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false }: {
         </button>
         {repeat ? <button type="button" className="primary" disabled={!csrf || busy} onClick={() => void send(repeat)}>
           {t("Prøv samme redigering igen", "Retry the same edit")}
-        </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || vm.stale || (!stopped && !protectionChange)}>
-          {stopped ? t("Gem VM-konfiguration", "Save VM configuration") : t("Gem driftsbeskyttelse", "Save operation protection")}
+        </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || vm.stale ||
+          (networkOnly ? !!networkBlocked || pickedVlan === base.networkVlan : !stopped && !protectionChange)}>
+          {networkOnly ? (hasNetwork && pickedVlan === 0 ? t("Frakobl netværk", "Disconnect network") :
+            hasNetwork ? t("Gem netværk", "Save network") : t("Tilslut", "Attach")) :
+            stopped ? t("Gem VM-konfiguration", "Save VM configuration") : t("Gem driftsbeskyttelse", "Save operation protection")}
         </button>}
       </div>
-    </form> : <button type="button" className="secondary" disabled={!csrf || vm.stale || (!stopped && !host.capabilities.vmProtection) || !revision || !vm.cpuCapacity || !vm.totalMemory}
+    </form> : networkOnly ? <div className="vm-network-attachment-action">
+      <button type="button" className="secondary" disabled={!!networkBlocked} onClick={open}>{networkAction}</button>
+      {networkBlocked && <p className="field-note">{networkBlocked}</p>}
+    </div> : <button type="button" className="secondary" disabled={!csrf || vm.stale || (!stopped && !host.capabilities.vmProtection) || !revision || !vm.cpuCapacity || !vm.totalMemory}
       onClick={open} title={!stopped && !host.capabilities.vmProtection ? t("VM’en skal være stoppet", "The VM must be stopped") : undefined}>
       {t("Redigér VM", "Edit VM")}
     </button>}

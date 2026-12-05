@@ -203,6 +203,10 @@
 .vm-network-summary { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .8rem 1rem; }
 .vm-network-summary h4 { margin: 0; }
 .vm-network-summary span { flex: none; font-size: .79rem; }
+.vm-network-table > .vm-network-attachment { padding: .8rem 1rem; border-top: 1px solid var(--line); }
+.vm-network-attachment .vm-edit-fields { grid-template-columns: minmax(0, 27rem); }
+.vm-network-attachment-action { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .85rem; }
+.vm-network-attachment-action .field-note { margin: 0; }
 .vm-network-table th, .vm-network-table td { vertical-align: top; padding: .7rem .75rem; white-space: normal; overflow-wrap: anywhere; }
 .vm-network-table tbody tr:last-child > * { border-bottom: 0; }
 .vm-network-table th.vm-network-device { color: var(--ink); background: transparent; font-size: .8rem; }

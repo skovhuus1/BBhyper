@@ -489,6 +489,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "configuration"} /> : null}
+              networkEditAction={mode === "network" && canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
+                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} networkOnly /> : undefined}
               exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
                 <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
@@ -960,20 +962,21 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function VMWorkspacePanel({ title, children, actions, headerAction }: { title: string; children: ReactNode; actions?: ReactNode; headerAction?: ReactNode }) {
+function VMWorkspacePanel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return <section className="surface vm-workspace-panel">
-    <header className="section-heading"><h3>{title}</h3>{headerAction && <div className="trailing">{headerAction}</div>}</header>
+    <header className="section-heading"><h3>{title}</h3></header>
     <div className="vm-workspace-panel-body">{children}</div>
     {actions && <footer className="vm-workspace-actions">{actions}</footer>}
   </section>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, onNetworkRateQueued, mode, selectView }: {
+function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, onNetworkRateQueued, mode, selectView }: {
   resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
   containerActions?: ReactNode;
   editAction?: ReactNode;
+  networkEditAction?: ReactNode;
   exportAction?: ReactNode;
   resizeDiskAction?: ReactNode;
   storageMoveAction?: ReactNode;
@@ -1036,12 +1039,10 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "network") {
-    return <VMWorkspacePanel title={t("Gæstenetværk", "Guest network")} headerAction={editAction &&
-      <button type="button" className="secondary" onClick={() => selectView("configuration")}>
-        {t("Redigér VM-netværk", "Edit VM network")}
-      </button>}>
+    return <VMWorkspacePanel title={t("Gæstenetværk", "Guest network")}>
       <VMNetworkDetails key={resource.hostId + "/" + resource.externalId}
-        vm={resource} host={host} network={networkLabel} networkName={portGroup?.name} t={t} rateCSRF={networkRateCSRF} onQueued={onNetworkRateQueued} />
+        vm={resource} host={host} network={networkLabel} networkName={portGroup?.name} t={t}
+        editConnection={networkEditAction} rateCSRF={networkRateCSRF} onQueued={onNetworkRateQueued} />
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "storage") {

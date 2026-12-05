@@ -1,0 +1,199 @@
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import time
+
+
+def wait_for(description, check, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.02)
+    raise TimeoutError(description)
+
+
+class QMP:
+    def __init__(self, path):
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.settimeout(4)
+        self.socket.connect(str(path))
+        self.reader = self.socket.makefile("rb")
+        assert "QMP" in json.loads(self.reader.readline())
+        self.run("qmp_capabilities")
+
+    def close(self):
+        self.reader.close()
+        self.socket.close()
+
+    def run(self, command, **arguments):
+        request = {"execute": command, "arguments": arguments}
+        self.socket.sendall((json.dumps(request) + "\n").encode())
+        while True:
+            reply = json.loads(self.reader.readline())
+            if "error" in reply:
+                raise RuntimeError(f"{command}: {reply['error']}")
+            if "return" in reply:
+                return reply["return"]
+
+
+def writes(serial):
+    if not serial.exists():
+        return []
+    return [int(number) for number in re.findall(rb"BBH_WRITE (\d+)\r?\n", serial.read_bytes())]
+
+
+def migration_state(qmp):
+    result = qmp.run("query-migrate")
+    if result.get("status") == "failed":
+        raise RuntimeError(result)
+    return result
+
+
+def assert_disk_integrity(image, latest):
+    with image.open("rb") as disk:
+        sequences = []
+        for slot in range(64):
+            data = disk.read(4096)
+            sequence = int(data[:20])
+            sequences.append(sequence)
+            expected = f"{sequence:020}".encode() + b"\0" + bytes([sequence & 0xFF]) * (4096 - 21)
+            assert sequence % 64 == slot and data == expected, f"disk content differs at sequence {sequence}"
+        # A stopped guest may have persisted the next write before reporting it.
+        newest = max(sequences)
+        assert newest in (latest, latest + 1)
+        assert sorted(sequences) == list(range(newest - 63, newest + 1))
+
+
+def run(scratch, scenario):
+    migration_socket = "tcp:192.0.2.2:49280"
+    disk = scratch / "disk.raw"
+    with disk.open("wb") as handle:
+        handle.truncate(8 * 1024 * 1024)
+
+    with contextlib.ExitStack() as stack:
+        def start(role):
+            qmp_socket = scratch / f"{role}.qmp"
+            serial = scratch / f"{role}.serial"
+            log = stack.enter_context((scratch / f"{role}.log").open("w"))
+            command = [
+                "qemu-system-x86_64", "-nodefaults", "-machine", "pc-q35-10.0,accel=kvm",
+                "-cpu", "qemu64", "-smp", "2", "-m", "192", "-display", "none", "-no-reboot",
+                "-kernel", str(scratch.parent / "vmlinuz"), "-initrd", str(scratch.parent / "workload.img"),
+                "-append", "rdinit=/init console=ttyS0 panic=-1 quiet", "-serial", f"file:{serial}",
+                "-qmp", f"unix:{qmp_socket},server=on,wait=off",
+                "-drive", f"if=none,id=guest-disk,file={disk},format=raw,cache=none",
+                "-device", "virtio-blk-pci,drive=guest-disk,id=virtio-disk",
+            ]
+            if role == "target":
+                command.extend(("-incoming", "defer", "-S"))
+            namespace = os.environ[f"BBH_MIG_{role.upper()}_NAMESPACE"]
+            command = ["ip", "netns", "exec", namespace, *command]
+            process = subprocess.Popen(command, stdout=log, stderr=log)
+
+            def cleanup():
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
+            stack.callback(cleanup)
+
+            def ready():
+                if process.poll() is not None:
+                    raise RuntimeError(f"{role} failed: {log.name}\n{Path(log.name).read_text()}")
+                return qmp_socket.exists()
+
+            wait_for(f"{role} QMP startup", ready)
+            qmp = QMP(qmp_socket)
+            stack.callback(qmp.close)
+            return process, qmp, serial
+
+        source_process, source, source_serial = start("source")
+        wait_for("source guest writing", lambda: len(writes(source_serial)) >= 68, 60)
+        target_process, target, target_serial = start("target")
+        for role, qmp in (("client", source), ("server", target)):
+            qmp.run("object-add", **{"qom-type": "tls-creds-x509", "id": "tls",
+                                    "dir": str(scratch.parent / role), "endpoint": role, "verify-peer": True})
+            tls = {"tls-creds": "tls"}
+            if role == "client":
+                tls["tls-hostname"] = "wrong-target" if scenario == "wrong-name" else "bbh-migration-target"
+            qmp.run("migrate-set-parameters", **tls)
+        capabilities = [{"capability": "late-block-activate", "state": True}]
+        target.run("migrate-set-capabilities", capabilities=capabilities)
+        source.run("migrate-set-capabilities", capabilities=capabilities + [
+            {"capability": "pause-before-switchover", "state": True},
+        ])
+        target.run("migrate-incoming", uri=migration_socket)
+        source.run("migrate", uri=migration_socket)
+        if scenario == "wrong-name":
+            failure = wait_for("TLS identity must fail before switchover", lambda: observed_failure(source))
+            assert "certificate" in failure.lower() and "wrong-target" in failure.lower(), failure
+            previous = writes(source_serial)[-1]
+            wait_for("source keeps writing after TLS rejection", lambda: writes(source_serial)[-1] > previous)
+            assert not writes(target_serial)
+            print(f"BBH_MIGRATION_TLS_IDENTITY_REJECTED {failure}", flush=True)
+            return
+        wait_for("migration reaches pre-switchover", lambda: migration_state(source).get("status") == "pre-switchover")
+        assert not source.run("query-status")["running"]
+        assert not target.run("query-status")["running"]
+        cutover_start = time.monotonic()
+        source_latest = writes(source_serial)[-1]
+        if scenario == "cancel":
+            source.run("migrate_cancel")
+            wait_for("cancel acknowledged", lambda: migration_state(source).get("status") == "cancelled")
+            wait_for("cancelled source resumes writing", lambda: writes(source_serial)[-1] > source_latest)
+            assert not writes(target_serial)
+            print(f"BBH_MIGRATION_CANCEL_SOURCE_WRITES {source_latest} {writes(source_serial)[-1]}", flush=True)
+            return
+
+        source.run("migrate-continue", state="pre-switchover")
+        wait_for("source completed", lambda: migration_state(source).get("status") == "completed")
+        wait_for("target completed", lambda: migration_state(target).get("status") == "completed")
+        assert source.run("query-status")["status"] == "postmigrate"
+        assert not target.run("query-status")["running"]
+        assert not writes(target_serial)
+        assert_disk_integrity(disk, source_latest)
+        source.run("quit")
+        assert source_process.wait(timeout=5) == 0
+        target.run("cont")
+        first_destination = wait_for("destination first write", lambda: writes(target_serial))[0]
+        elapsed_ms = round((time.monotonic() - cutover_start) * 1000)
+        assert first_destination == source_latest + 1
+        wait_for("destination sustained writes", lambda: len(writes(target_serial)) >= 16)
+        target.run("stop")
+        destination_writes = writes(target_serial)
+        assert destination_writes == list(range(first_destination, destination_writes[-1] + 1))
+        assert len(writes(source_serial)) == source_latest
+        target.run("quit")
+        assert target_process.wait(timeout=5) == 0
+        assert_disk_integrity(disk, destination_writes[-1])
+        print(f"BBH_MIGRATION_SHARED_DISK_INTEGRITY tls {source_latest} {first_destination} {destination_writes[-1]} {elapsed_ms}ms", flush=True)
+
+
+def observed_failure(qmp):
+    state = qmp.run("query-migrate")
+    if state.get("status") == "failed":
+        return state.get("error-desc", "Unknown QEMU migration failure")
+    if state.get("status") in ("completed", "pre-switchover"):
+        raise RuntimeError(f"TLS unexpectedly accepted the destination identity: {state}")
+    return False
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("scratch", type=Path)
+    parser.add_argument("scenario", choices=["cancel", "commit", "wrong-name"])
+    args = parser.parse_args()
+    if os.stat(args.scratch).st_mode & 0o077:
+        raise RuntimeError("Private scratch directory required")
+    run(args.scratch, args.scenario)

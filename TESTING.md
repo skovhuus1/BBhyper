@@ -199,6 +199,17 @@
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
+## QEMU-overdragelse af en skrivende gæst
+
+Byg prøve-gæsten med en BBHyper-ISO, og kør derefter overdragelsesprøven som root på en Linux-testvært med KVM. Prøven bruger QEMU 10 med maskintypen `pc-q35-10.0`.
+
+```bash
+sudo bash tests/build-console-guest.sh /tmp/bbh-console-guest.iso /sti/til/BBHyper-amd64.iso
+sudo bash tests/live-migration-kvm.sh /tmp/bbh-console-guest.iso
+```
+
+To QEMU-processer i adskilte netværksnavnerum bruger en disponibel rå disk og TLS med midlertidige certifikater. Prøven afviser forkert destinationsnavn, bekræfter at kilden genoptager skrivninger ved annullering, og afslutter kildens QEMU-proces før destinationen fortsætter. Gæsten skriver sekvensnumre, synkroniserer og kontrollerer læste data. Efter overdragelsen kontrolleres 64 hele blokke på disken, og forsinkelsen måles fra observeret pause til første skrivning fra destinationen. Validering gennem klyngens jobmotor og overdragelse mellem fysiske værter afventer.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

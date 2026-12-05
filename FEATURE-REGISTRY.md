@@ -743,12 +743,14 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 
 Flyt aktive VM'er mellem kompatible hosts.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — QEMU-overdragelse under skrivebelastning er afprøvet i to isolerede processer på samme KVM-vært. Klyngejob og fysisk værtsflytning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/42)
+- Verifikationsbevis — Den native prøve på buildbærbaren fortsatte den samme gæstes skriveforløb fra sekvens 94 til 95 over TLS. Kildens QEMU-proces var afsluttet før destinationens første skrivning. Prøven målte 159 ms fra observeret pause og kontrollerede 64 blokke på den delte prøvedisk.
+- Verifikationsbevis — Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke.
 
 **Acceptkriterier**
 
@@ -1649,12 +1651,13 @@ Diskkryptering og central nøglestyring.
 
 Krypteret overførsel af VM-data.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — QEMU har overført gæstens tilstand med gensidigt verificeret TLS og afvist forkert destinationsnavn. Krypteret diskoverførsel og klyngeintegration afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
+- Verifikationsbevis — Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager.
 
 **Acceptkriterier**
 

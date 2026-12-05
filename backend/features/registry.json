@@ -1294,9 +1294,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "QEMU-overdragelse under skrivebelastning er afprøvet i to isolerede processer på samme KVM-vært. Klyngejob og fysisk værtsflytning afventer.",
+      "validationEvidence": [
+        "Den native prøve på buildbærbaren fortsatte den samme gæstes skriveforløb fra sekvens 94 til 95 over TLS. Kildens QEMU-proces var afsluttet før destinationens første skrivning. Prøven målte 159 ms fra observeret pause og kontrollerede 64 blokke på den delte prøvedisk.",
+        "Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine",
       "acceptanceCriteria": [
@@ -2855,9 +2858,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "QEMU har overført gæstens tilstand med gensidigt verificeret TLS og afvist forkert destinationsnavn. Krypteret diskoverførsel og klyngeintegration afventer.",
+      "validationEvidence": [
+        "Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible migrationsværter med betroede certifikater",
       "acceptanceCriteria": [

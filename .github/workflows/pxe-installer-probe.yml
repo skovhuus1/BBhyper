@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/pxe-installer-probe.yml'
+      - 'installer/*pxe*.sh'
+      - 'packaging/prepare-pxe.sh'
       - 'tests/pxe-installer-probe.sh'
 
 permissions:
@@ -29,14 +31,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
       - name: Klargør installationsprøven
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends busybox-static cpio grub-efi-amd64-bin grub-pc-bin iproute2 kmod ovmf qemu-system-x86 qemu-utils xorriso
+          sudo apt-get install -y --no-install-recommends binutils busybox-static cpio grub-efi-amd64-bin grub-pc-bin iproute2 kmod ovmf qemu-system-x86 qemu-utils xorriso
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-release" ./backend/cmd/bbhyper-release
       - name: Afprøv det signerede ISO fra et isoleret netværk
         env:
           TEST_FIRMWARE: ${{ matrix.firmware }}
           TEST_PHASE: ${{ matrix.phase }}
         run: |
           work=$(mktemp -d "$RUNNER_TEMP/pxe-media.XXXXXXXX")
-          sudo bash tests/pxe-installer-probe.sh "$work" "$TEST_FIRMWARE" "$TEST_PHASE"
+          sudo env BBHYPER_RELEASE_TOOL="$RUNNER_TEMP/bbhyper-release" bash tests/pxe-installer-probe.sh "$work" "$TEST_FIRMWARE" "$TEST_PHASE"

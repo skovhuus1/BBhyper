@@ -24,6 +24,7 @@ import (
 	"time"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
+	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
 
@@ -39,6 +40,7 @@ func TestNativeClusterVMFailover(t *testing.T) {
 func testNativeVMFailover(t *testing.T, mode string) {
 	ha := mode != "manual"
 	automatic := mode == "automatic"
+	checkAdapters := mode == "approved"
 	etcd, compute := os.Getenv("BBHYPER_TEST_ETCD_BINARY"), os.Getenv("BBHYPER_TEST_CLUSTER_COMPUTE")
 	if os.Geteuid() != 0 || !filepath.IsAbs(etcd) || !filepath.IsAbs(compute) {
 		t.Fatal("failover test requires root and absolute paths to etcd and BBHyper Compute")
@@ -134,10 +136,27 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		_ = exec.Command("systemctl", "clean", "--what=state", unit).Run()
 		_ = os.Remove(definition)
 	})
-	writeQuorumFixture(t, definition, quorumFixtureJSON(t, map[string]any{
+	machine := map[string]any{
 		"version": 3, "id": vm.ID, "name": "Fenced ZFS takeover", "vcpus": 1,
 		"memoryMiB": 128, "diskGiB": 1, "zfsVolume": volume.Ref, "ownership": previous,
-	}))
+	}
+	const additionalVLAN = 3425
+	destinationGroup := network.PortGroup{VLAN: additionalVLAN, Name: "Failover fixture", Generation: network.GroupRevision("ha-secondary")}
+	if checkAdapters {
+		if err := os.MkdirAll(network.GroupsDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := network.Group(network.GroupsDir, additionalVLAN); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the destination port group must start absent: %v", err)
+		}
+		groupFile := filepath.Join(network.GroupsDir, fmt.Sprintf("%d.json", additionalVLAN))
+		t.Cleanup(func() { _ = os.Remove(groupFile) })
+		machine["version"] = 5 // Definition version for a VM with additional network adapters.
+		machine["networkVlan"] = 1
+		machine["networkGeneration"] = network.GroupRevision("builtin:1")
+		machine["additionalNetworkAdapters"] = []network.VMPort{{Slot: 1, VLAN: additionalVLAN, Generation: destinationGroup.Generation}}
+	}
+	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
 	revision := func() string {
 		t.Helper()
 		return strings.TrimSpace(string(run(compute, "definition-revision", vm.ID)))
@@ -237,6 +256,22 @@ func testNativeVMFailover(t *testing.T, mode string) {
 				t.Fatalf("healthy source reached HA fencing or changed the definition: %v\n%s", err, out)
 			}
 			if _, err := client.Revoke(ctx, sourceLease); err != nil {
+				t.Fatal(err)
+			}
+			missing, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+			if err == nil || !strings.Contains(string(missing), "no such file or directory") || posts.Load() != 0 || revision() != before {
+				t.Fatalf("HA accepted an absent secondary port group or requested fencing: %v\n%s", err, missing)
+			}
+			replacement := destinationGroup
+			replacement.Generation = network.GroupRevision("replaced-ha-secondary")
+			if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: replacement, Revision: replacement.Generation}, false); err != nil {
+				t.Fatal(err)
+			}
+			changed, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+			if err == nil || !strings.Contains(string(changed), network.ErrGroupChanged.Error()) || posts.Load() != 0 || revision() != before {
+				t.Fatalf("HA accepted a stale secondary port group or requested fencing: %v\n%s", err, changed)
+			}
+			if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: destinationGroup, Revision: destinationGroup.Generation}, true); err != nil {
 				t.Fatal(err)
 			}
 			run("zfs", "set", "readonly=on", volume.Dataset)
@@ -368,6 +403,16 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	}
 	if replay := string(run("systemctl", "show", "-p", "MainPID", "--value", unit)); pid == "0\n" || pid != replay {
 		t.Fatalf("retry restarted or failed to start the VM: %s -> %s", pid, replay)
+	}
+	if checkAdapters {
+		for slot, vlan := range []int{1, additionalVLAN} {
+			tap := network.TapName(network.VMPortID(vm.ID, uint8(slot)))
+			tag := strings.TrimSpace(string(run("ovs-vsctl", "--timeout=3", "get", "Port", tap, "tag")))
+			if tag != fmt.Sprint(vlan) {
+				t.Fatalf("destination connected slot %d to %q instead of VLAN %d", slot, tag, vlan)
+			}
+		}
+		t.Log("BBHYPER_HA_MULTIPLE_ADAPTERS_OK")
 	}
 	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vm.ID+"/serial.sock")
 	if err != nil {

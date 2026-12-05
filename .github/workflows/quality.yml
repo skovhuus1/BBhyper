@@ -160,6 +160,9 @@ jobs:
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
       - name: Afprøv HA-overtagelse og opstartsreservation gennem systemd
         run: |
+          sudo apt-get install -y --no-install-recommends openvswitch-switch
+          sudo modprobe tun
+          sudo systemctl start openvswitch-switch.service
           version=v3.6.16
           archive="etcd-$version-linux-amd64.tar.gz"
           url="https://github.com/etcd-io/etcd/releases/download/$version/$archive"

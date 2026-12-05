@@ -58,6 +58,7 @@ import sys
 
 path = pathlib.Path(sys.argv[1])
 definition = json.loads(path.read_text())
+definition["version"] = 5
 definition["additionalNetworkAdapters"] = [
     {"slot": 1, "vlan": 0, "model": "e1000"},
     {"slot": 3, "vlan": 0, "model": "virtio-net-pci"},
@@ -285,6 +286,7 @@ definition = json.loads(path.read_text())
 definition["name"] = "Edited after the confirmed snapshot"
 definition["memoryMiB"] = 512
 definition.pop("additionalNetworkAdapters")
+definition["version"] = 1
 path.write_text(json.dumps(definition))
 PYTHON
 systemctl restart bbh-agent.service

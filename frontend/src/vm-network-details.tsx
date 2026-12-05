@@ -35,10 +35,8 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   const allowedIPs = vm.guestPolicy?.allowedIPs ?? [];
   const rules = vm.guestPolicy?.rules ?? [];
   const labels = {
-    device: t("Enhed", "Device"), mac: t("MAC-adresse", "MAC address"), mtu: t("Værts-MTU", "Host MTU"),
-    network: t("Netværk", "Network"), rate: t("Udgående grænse (kB/s)", "Outbound limit (kB/s)"),
-    addresses: t("IP-adresser", "IP addresses"), allowed: t("Tilladte kilde-IP’er", "Allowed source IPs"),
-    rules: t("Trafikregler", "Traffic rules"), status: t("Status", "Status"),
+    device: t("Enhed", "Device"), network: t("Netværk", "Network"),
+    mac: t("MAC-adresse", "MAC address"), addresses: t("IP-adresser", "IP addresses"), status: t("Status", "Status"),
   };
   const unavailable = t("Utilgængelig", "Unavailable");
   const editBlocked = !reachable ? t("Værten skal kunne kontaktes", "The host must be reachable") :
@@ -66,59 +64,82 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
 
   return <>
     <div className="vm-network-table">
-      <div className="vm-network-summary">
-        <h4 id={editorID + "-adapters"}>{t("Virtuelle netkort", "Virtual network adapters")}</h4>
-        <span className="muted">{connected ? t("1 netkort", "1 adapter") : t("0 netkort", "0 adapters")}</span>
+      <div className="vm-network-header">
+        <div className="vm-network-summary">
+          <h4 id={editorID + "-adapters"}>{t("Virtuelle netkort", "Virtual network adapters")}</h4>
+          {!connected && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
+            "No virtual network adapters are attached.")}</p>}
+        </div>
+        {editConnection ?? <p className="field-note">
+          {!host ? t("Værten er utilgængelig.", "The host is unreachable.") :
+            !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
+              t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
+        </p>}
       </div>
-      {connected ? <table role="table" aria-labelledby={editorID + "-adapters"}>
+      {connected && <table role="table" aria-labelledby={editorID + "-adapters"}>
         <thead role="rowgroup"><tr role="row">{Object.values(labels).map(label =>
           <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
         <tbody role="rowgroup"><tr role="row">
           <th scope="row" role="rowheader" className="vm-network-device">VIF #0<small>{nicModelLabel(vm.nicModel)}</small></th>
-          <NetworkCell label={labels.mac}><span className="mono">{vm.networkMac ?? "—"}</span></NetworkCell>
-          <NetworkCell label={labels.mtu}>{reachable && vm.networkMtu ? vm.networkMtu : "—"}</NetworkCell>
           <NetworkCell label={labels.network}>
             <strong>{networkName ?? network}</strong>
             {networkName && <small>VLAN {vm.networkVlan}</small>}
-            {vm.networkSwitch && <small className="mono">{vm.networkSwitch}</small>}
           </NetworkCell>
-          <NetworkCell label={labels.rate}>
-            <span>{rateValue}</span>
-            {editButton("rate", t("Redigér grænse", "Edit limit"), rateMutable, rateSupported)}
-          </NetworkCell>
+          <NetworkCell label={labels.mac}><span className="mono">{vm.networkMac ?? "—"}</span></NetworkCell>
           <NetworkCell label={labels.addresses}>
             {addresses.length ? <AddressList addresses={addresses} /> : <span className="muted">{addressStatus}</span>}
             <small>{agentLabel} · {agentStatus}</small>
-          </NetworkCell>
-          <NetworkCell label={labels.allowed}>
-            {allowedIPs.length ? <AddressList addresses={allowedIPs} /> :
-              <span>{policySupported || vm.guestPolicy ? t("Alle", "All") : unavailable}</span>}
-          </NetworkCell>
-          <NetworkCell label={labels.rules}>
-            {rules.length > 0 ?
-              <details className="vm-network-rules-preview"><summary>{rules.length === 1 ? t("1 regel", "1 rule") : rules.length + t(" regler", " rules")}</summary>
-                <ol>{rules.map((rule, index) => <li key={index}>
-                  {rule.direction === "in" ? t("Indgående", "Inbound") : t("Udgående", "Outbound")} ·
-                  {" "}{rule.action === "allow" ? t("Tillad", "Allow") : t("Blokér", "Block")} ·
-                  {" "}{rule.protocol === "any" ? t("Al IP-trafik", "Any IP traffic") : rule.protocol.toUpperCase()}
-                  {rule.port ? " " + rule.port : ""}{rule.peer ? " · " + rule.peer : ""}
-                </li>)}</ol>
-              </details> : <span className="muted">{policySupported || vm.guestPolicy ? t("Ingen regler", "No rules") : unavailable}</span>}
-            {!!vm.guestPolicy && <small>{reachable && vm.guestPolicyActive === true ? t("Politik aktiv", "Policy active") :
-              policyMutable ? t("Anvendes ved opstart", "Applies on start") : t("Aktivering ubekræftet", "Activation unconfirmed")}</small>}
-            {editButton("policy", t("Redigér politik", "Edit policy"), policyMutable, policySupported)}
           </NetworkCell>
           <NetworkCell label={labels.status}>
             <span className="status" data-state={linkState}><i aria-hidden="true" />{linkLabel}</span>
           </NetworkCell>
         </tr></tbody>
-      </table> : <p className="empty">{t("Ingen virtuelle netkort er tilsluttet.", "No virtual network adapters are attached.")}</p>}
-      {editConnection}
+      </table>}
+      {connected && <details className="vm-network-advanced">
+        <summary>{t("Avancerede netværksindstillinger", "Advanced network settings")}</summary>
+        <div className="vm-network-advanced-content">
+          <dl className="vm-network-advanced-settings">
+            {vm.networkSwitch && <div>
+              <dt>{t("Virtuel switch", "Virtual switch")}</dt><dd className="mono">{vm.networkSwitch}</dd>
+            </div>}
+            <div>
+              <dt>{t("Værts-MTU", "Host MTU")}</dt><dd>{reachable && vm.networkMtu ? vm.networkMtu : "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("Udgående grænse (kB/s)", "Outbound limit (kB/s)")}</dt>
+              <dd>
+                <span>{rateValue}</span>
+                {editButton("rate", t("Redigér grænse", "Edit limit"), rateMutable, rateSupported)}
+              </dd>
+            </div>
+            <div>
+              <dt>{t("Tilladte kilde-IP’er", "Allowed source IPs")}</dt>
+              <dd>{allowedIPs.length ? <AddressList addresses={allowedIPs} /> :
+                <span>{policySupported || vm.guestPolicy ? t("Alle", "All") : unavailable}</span>}</dd>
+            </div>
+            <div>
+              <dt>{t("Trafikregler", "Traffic rules")}</dt>
+              <dd>
+                {rules.length > 0 ? <ol className="vm-network-rule-list">{rules.map((rule, index) => <li key={index}>
+                  {rule.direction === "in" ? t("Indgående", "Inbound") : t("Udgående", "Outbound")} ·
+                  {" "}{rule.action === "allow" ? t("Tillad", "Allow") : t("Blokér", "Block")} ·
+                  {" "}{rule.protocol === "any" ? t("Al IP-trafik", "Any IP traffic") : rule.protocol.toUpperCase()}
+                  {rule.port ? " " + rule.port : ""}{rule.peer ? " · " + rule.peer : ""}
+                </li>)}</ol> :
+                  <span>{policySupported || vm.guestPolicy ? t("Ingen regler", "No rules") : unavailable}</span>}
+                {!!vm.guestPolicy && <small className="muted">{reachable && vm.guestPolicyActive === true ? t("Politik aktiv", "Policy active") :
+                  policyMutable ? t("Anvendes ved opstart", "Applies on start") : t("Aktivering ubekræftet", "Activation unconfirmed")}</small>}
+                {editButton("policy", t("Redigér politik", "Edit policy"), policyMutable, policySupported)}
+              </dd>
+            </div>
+          </dl>
+          {editor === "rate" && rateSupported && rateCSRF && onQueued &&
+            <VMOutboundRate id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={rateMutable} onQueued={onQueued} onClose={closeEditor} />}
+          {editor === "policy" && policySupported && rateCSRF && onQueued &&
+            <VMNetworkPolicy id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={policyMutable} onQueued={onQueued} onClose={closeEditor} />}
+        </div>
+      </details>}
     </div>
-    {connected && editor === "rate" && rateSupported && rateCSRF && onQueued &&
-      <VMOutboundRate id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={rateMutable} onQueued={onQueued} onClose={closeEditor} />}
-    {connected && editor === "policy" && policySupported && rateCSRF && onQueued &&
-      <VMNetworkPolicy id={editorID} vm={vm} t={t} csrf={rateCSRF} mutable={policyMutable} onQueued={onQueued} onClose={closeEditor} />}
     {(!connected || otherAddresses.length > 0) && <dl className="properties">
       {!connected && <><dt>{agentLabel}</dt><dd>{agentStatus}</dd></>}
       {otherAddresses.length > 0 && <>

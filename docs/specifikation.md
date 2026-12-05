@@ -398,6 +398,8 @@ BBHyper skal have et moderne, minimalistisk, professionelt enterprise-interface.
 
 Designet skal være hurtigt, responsivt og informationsrigt uden unødvendige grafiske elementer.
 
+Den primære handling og de vigtigste oplysninger skal være synlige med det samme på både desktop og mobil. Saml avancerede indstillinger bag en tydelig åbning, og vis årsagen tæt på en blokeret handling. Nye visninger skal fungere på dansk og engelsk og kunne betjenes med tastatur.
+
 Hovednavigation:
 
 - Dashboard

@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Tilslut eller skift netværk øverst i VM’ens netværksfane. Se netværk, VLAN, MAC, IP og status sammen, og åbn de avancerede indstillinger for MTU, udgående grænse og trafikpolitik.
+
 ## 0.1.0-dev.132
 
 - Vælg **Alt-i-én** eller en dedikeret **Virtualiseringsvært** i den samme installationsguide. Virtualiseringsværten bruger et eksisterende managementpanel og viser IP, MAC og registreringsstatus i værtskonsollen.

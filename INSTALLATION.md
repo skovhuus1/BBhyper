@@ -449,6 +449,8 @@ Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er so
 
 På en stoppet VM kan du vælge **Netværk → Tilslut netværk**, vælge en portgruppe og gemme ændringen. Når et netkort allerede er tilsluttet, bruger du **Skift netværk** til at vælge en anden portgruppe eller frakoble det. Valget anvendes ved næste VM-opstart. Forbindelsen kræver en tilgængelig BBHyper-vært med VM-redigering.
 
+Netkortets VLAN, MAC, IP og forbindelsesstatus står i oversigten. Åbn **Avancerede netværksindstillinger** for at finde værts-MTU, udgående grænse og trafikpolitik.
+
 En netværksadministrator kan vælge en vært i **Gæstenetværk**, angive navn og VLAN og vælge **Forhåndsvis**. Efter bekræftelse kan du følge oprettelsen i **Opgaver**. En værtsadministrator kan også oprette en portgruppe fra BBHyper-værtens konsol.
 
 Brug **Omdøb** ved en eksisterende portgruppe for at ændre det viste navn. Ved **Fjern** kontrollerer værten både kørende og stoppede VM-definitioner samt aktive switchporte. En ændring på værten kan kræve en ny forhåndsvisning. Opret portgruppen igen med samme VLAN, hvis du vil tage segmentet i brug på ny. VM-opgaver til den tidligere gruppe skal bruge et nyt valg i guiden.

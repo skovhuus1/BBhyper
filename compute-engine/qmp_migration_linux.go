@@ -9,19 +9,21 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
 const (
-	liveMigrationFD  = "bbhyper-migration"
-	liveMigrationTLS = "bbhyper-migration-tls"
+	liveMigrationFD        = "bbhyper-migration"
+	liveMigrationTLSPrefix = "bbhyper-migration-tls-"
 )
 
 var errMigrationMonitorState = errors.New("QEMU is not in the expected live migration state")
 
 type liveMigrationEndpoint struct {
 	incoming        bool
+	operationID     string
 	credentials     string
 	destinationName string
 }
@@ -30,7 +32,7 @@ type liveMigrationEndpoint struct {
 // It keeps the VM service restricted to Unix sockets. The certificate directory
 // must be provisioned by the caller for this exact migration and VM invocation.
 func startQEMULiveMigration(ctx context.Context, socket string, stream *os.File, endpoint liveMigrationEndpoint) error {
-	if stream == nil || !filepath.IsAbs(endpoint.credentials) ||
+	if stream == nil || !ValidID(endpoint.operationID) || !filepath.IsAbs(endpoint.credentials) ||
 		(endpoint.incoming && endpoint.destinationName != "") || (!endpoint.incoming && endpoint.destinationName == "") {
 		return errors.New("invalid live migration endpoint")
 	}
@@ -74,24 +76,25 @@ func startQEMULiveMigration(ctx context.Context, socket string, stream *os.File,
 		if endpoint.incoming {
 			role, command = "server", "migrate-incoming"
 		}
+		tlsID := liveMigrationTLSPrefix + endpoint.operationID
 		if err := monitor.callWith("object-add", map[string]any{
-			"qom-type": "tls-creds-x509", "id": liveMigrationTLS, "dir": endpoint.credentials,
+			"qom-type": "tls-creds-x509", "id": tlsID, "dir": endpoint.credentials,
 			"endpoint": role, "verify-peer": true,
 		}, nil); err != nil {
 			return err
 		}
-		parameters := map[string]string{"tls-creds": liveMigrationTLS}
+		parameters := map[string]string{"tls-creds": tlsID}
 		if !endpoint.incoming {
 			parameters["tls-hostname"] = endpoint.destinationName
 		}
 		if err := monitor.callWith("migrate-set-parameters", parameters, nil); err != nil {
-			_ = monitor.callWith("object-del", map[string]string{"id": liveMigrationTLS}, nil)
+			_ = monitor.callWith("object-del", map[string]string{"id": tlsID}, nil)
 			return err
 		}
 		if err := monitor.callWithFile("getfd", map[string]string{"fdname": liveMigrationFD}, stream, nil); err != nil {
 			_ = monitor.callWith("closefd", map[string]string{"fdname": liveMigrationFD}, nil)
 			_ = monitor.callWith("migrate-set-parameters", map[string]string{"tls-creds": ""}, nil)
-			_ = monitor.callWith("object-del", map[string]string{"id": liveMigrationTLS}, nil)
+			_ = monitor.callWith("object-del", map[string]string{"id": tlsID}, nil)
 			return err
 		}
 		// If the reply is lost, the caller must reconcile query-migrate before
@@ -103,19 +106,26 @@ func startQEMULiveMigration(ctx context.Context, socket string, stream *os.File,
 // clearQEMULiveMigrationTLS is used only after QEMU confirms a terminal outcome.
 // A different monitor caller's TLS configuration must never be replaced.
 func clearQEMULiveMigrationTLS(monitor *qmp) error {
-	var parameters struct {
-		Credentials string `json:"tls-creds"`
-	}
-	if err := monitor.call("query-migrate-parameters", &parameters); err != nil {
+	tlsID, err := qemuMigrationTLSIdentity(monitor)
+	if err != nil {
 		return err
 	}
-	if parameters.Credentials != liveMigrationTLS {
+	operation, ours := strings.CutPrefix(tlsID, liveMigrationTLSPrefix)
+	if !ours || !ValidID(operation) {
 		return errMigrationMonitorState
 	}
 	if err := monitor.callWith("migrate-set-parameters", map[string]string{"tls-creds": "", "tls-hostname": ""}, nil); err != nil {
 		return err
 	}
-	return monitor.callWith("object-del", map[string]string{"id": liveMigrationTLS}, nil)
+	return monitor.callWith("object-del", map[string]string{"id": tlsID}, nil)
+}
+
+func qemuMigrationTLSIdentity(monitor *qmp) (string, error) {
+	var parameters struct {
+		Credentials string `json:"tls-creds"`
+	}
+	err := monitor.call("query-migrate-parameters", &parameters)
+	return parameters.Credentials, err
 }
 
 func requireConnectedMigrationSocket(stream *os.File) error {

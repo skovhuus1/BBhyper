@@ -202,7 +202,7 @@ Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsæ
 
 ## QEMU-overdragelse af en skrivende gæst
 
-Byg prøve-gæsten med en BBHyper-ISO, og kør derefter overdragelsesprøven som root på en Linux-testvært med KVM. Prøven bruger QEMU 10 med maskintypen `pc-q35-10.0`.
+Byg prøve-gæsten med en BBHyper-ISO, og kør derefter overdragelsesprøven som root på en Linux-testvært med KVM og systemd. Prøven bruger QEMU 10 med maskintypen `pc-q35-10.0`.
 
 ```bash
 sudo bash tests/build-console-guest.sh /tmp/bbh-console-guest.iso /sti/til/BBHyper-amd64.iso
@@ -210,7 +210,7 @@ go test -c -o /tmp/bbh-live-migration-monitor ./compute-engine
 sudo bash tests/live-migration-kvm.sh /tmp/bbh-console-guest.iso /tmp/bbh-live-migration-monitor
 ```
 
-To QEMU-processer i adskilte netværksnavnerum bruger en disponibel rå disk og TLS med midlertidige certifikater. Den native Go-kode afleverer allerede tilsluttede TCP-sockets via lokal QMP. QEMU-processerne har ingen fælles netværksrute. Prøven afviser forkert destinationsnavn og gennemfører et genforsøg fra samme kørende kilde. En separat annullering bekræfter, at kilden genoptager skrivninger. Ved vellykket flytning afsluttes kildens QEMU-proces, før destinationen fortsætter. Gæsten skriver sekvensnumre, synkroniserer og kontrollerer læste data. Efter overdragelsen kontrolleres 64 hele blokke på disken, og forsinkelsen måles fra observeret pause til første skrivning fra destinationen. Validering gennem klyngens jobmotor og overdragelse mellem fysiske værter afventer.
+To QEMU-processer i adskilte netværksnavnerum bruger en disponibel rå disk og TLS med midlertidige certifikater. Den native Go-kode afleverer allerede tilsluttede TCP-sockets via lokal QMP. QEMU-processerne har ingen fælles netværksrute. Prøven afviser forkert destinationsnavn og gennemfører et genforsøg fra samme kørende kilde. En separat annullering bekræfter, at kilden genoptager skrivninger. Ved vellykket flytning skal lukningen matche migrations-id og systemd-invocation. Koden gemmer en privat kvittering, afslutter den observerede QEMU-proces og kontrollerer dens cgroup, før destinationen fortsætter. Prøven genafspiller kvitteringen efter afslutningen og afviser lukning før fuldført QMP-overdragelse. Gæsten skriver sekvensnumre, synkroniserer og kontrollerer læste data. Efter overdragelsen kontrolleres 64 hele blokke på disken, og forsinkelsen måles fra observeret pause til første skrivning fra destinationen. Validering gennem klyngens jobmotor og overdragelse mellem fysiske værter afventer.
 
 ## Prøv installation og genstart af alle værtsroller
 

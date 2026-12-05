@@ -83,6 +83,31 @@ func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node Nod
 	return current, nil
 }
 
+// ConfirmHostLiveMigrationCutover gives the source permission to retire its
+// old QEMU process only for this exact sealed operation and source boot.
+func ConfirmHostLiveMigrationCutover(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	if !move.LiveMigration || !move.valid() || move.Previous.Owner != node {
+		return ErrOwnershipConflict
+	}
+	config, err := readHostOwnership(directory, move.Previous.VM.ClusterID)
+	if err != nil {
+		return err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	state, err := store.readLiveMigration(ctx, move)
+	if err != nil {
+		return err
+	}
+	if state.record.Phase != liveMigrationCutover || !state.pending(move) {
+		return ErrOwnershipConflict
+	}
+	return nil
+}
+
 // ConfirmHostHAStart commits the observed start for this exact fenced claim.
 func ConfirmHostHAStart(ctx context.Context, directory string, move Handoff, guest *HAGuestCheckTarget) error {
 	if os.Geteuid() != 0 || !move.valid() || move.HAApproval == "" {

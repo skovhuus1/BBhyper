@@ -24,6 +24,7 @@ func TestNativeQMPMigrationEndpoint(t *testing.T) {
 	defer stream.Close()
 	endpoint := liveMigrationEndpoint{
 		incoming:        os.Getenv("BBHYPER_TEST_QMP_MIGRATION_ROLE") == "target",
+		operationID:     os.Getenv("BBHYPER_TEST_QMP_MIGRATION_OPERATION"),
 		credentials:     os.Getenv("BBHYPER_TEST_QMP_MIGRATION_CREDS"),
 		destinationName: os.Getenv("BBHYPER_TEST_QMP_MIGRATION_NAME"),
 	}

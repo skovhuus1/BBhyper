@@ -1,0 +1,291 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/cluster-engine"
+)
+
+var ErrLiveMigrationSource = errors.New("the live migration source could not be fenced")
+
+type liveMigrationSourceRecord struct {
+	Request LiveMigrationSourceFenceRequest `json:"request"`
+	Group   string                          `json:"group"`
+	PID     int32                           `json:"pid"`
+}
+
+type liveMigrationUnit struct {
+	state      string
+	invocation string
+	group      string
+	pid        uint64
+}
+
+func (input LiveMigrationSourceFenceRequest) Valid() bool {
+	move := input.Handoff
+	return move.LiveMigration && ValidID(move.ID) && move.Previous.Valid() &&
+		ValidID(move.Destination.NodeID) && ValidID(move.Destination.BootID) &&
+		move.Destination.NodeID != move.Previous.Owner.NodeID && !move.HAPlacement && !move.HAAutomatic &&
+		move.HAApproval == "" && ValidMediaDigest(input.DefinitionRevision) &&
+		systemdInvocationID.MatchString(input.Invocation) && input.Invocation != "00000000000000000000000000000000"
+}
+
+// FenceLiveMigrationSource stops the exact source QEMU after it has sent its
+// final migration state. It requires a completed QMP migration and a verified
+// process exit.
+func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationSourceFenceRequest) (cluster.FenceProof, error) {
+	if os.Geteuid() != 0 || !input.Valid() {
+		return cluster.FenceProof{}, ErrLiveMigrationSource
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.FenceProof{}, err
+	}
+	vm := input.Handoff.Previous.VM.ID
+	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		current, err := Load(DefinitionsDir, vm)
+		if err != nil {
+			return err
+		}
+		if current.Revision() != input.DefinitionRevision || current.Ownership != input.Handoff.Previous {
+			return ErrLiveMigrationSource
+		}
+		if err := EnsureVMStorageMoveIdle(DefinitionsDir, vm); err != nil {
+			return err
+		}
+		if err := cluster.ConfirmHostLiveMigrationCutover(ctx, ownershipDirectory, node, input.Handoff); err != nil {
+			return err
+		}
+		return retireLiveMigrationSource(ctx, input, DefinitionsDir, SocketPath(vm), "bbhyper-vm@"+vm+".service")
+	})
+	if err != nil {
+		return cluster.FenceProof{}, fmt.Errorf("%w: %w", ErrLiveMigrationSource, err)
+	}
+	return cluster.FenceProof{Handoff: input.Handoff, Evidence: "live-source-retired:" + input.Invocation}, nil
+}
+
+// retireLiveMigrationSource keeps a durable witness before asking QEMU to quit.
+// It can recover a lost quit response without treating a different invocation
+// or a guest stopped before migration as sufficient evidence.
+func retireLiveMigrationSource(ctx context.Context, input LiveMigrationSourceFenceRequest, journal, socket, unitName string) error {
+	var directory unix.Stat_t
+	if !input.Valid() || unix.Lstat(journal, &directory) != nil ||
+		directory.Mode&unix.S_IFMT != unix.S_IFDIR || directory.Uid != 0 || directory.Mode&0022 != 0 {
+		return ErrLiveMigrationSource
+	}
+	vm := input.Handoff.Previous.VM.ID
+	name := ".live-source-" + vm + "-" + input.Handoff.ID + ".json"
+	var record liveMigrationSourceRecord
+	err := readPrivateJobRecord(journal, name, &record)
+	switch {
+	case err == nil:
+		if record.Request != input || record.PID <= 1 || !validLiveMigrationSourceGroup(record.Group, unitName) {
+			return ErrLiveMigrationSource
+		}
+	case errors.Is(err, os.ErrNotExist):
+	default:
+		return err
+	}
+	unit, err := readLiveMigrationUnit(ctx, unitName)
+	if err != nil {
+		return err
+	}
+	if record.PID != 0 {
+		stopped, err := liveMigrationUnitEmpty(unit, record)
+		if err != nil || stopped {
+			return err
+		}
+		if unit.state == "deactivating" {
+			return awaitLiveMigrationSourceExit(ctx, record, unitName)
+		}
+	}
+	if unit.state != "active" || unit.invocation != input.Invocation || unit.pid <= 1 ||
+		!validLiveMigrationSourceGroup(unit.group, unitName) {
+		return ErrLiveMigrationSource
+	}
+
+	observed := false
+	err = withMonitor(ctx, socket, func(monitor *qmp) error {
+		pid, err := liveMigrationMonitorPID(monitor, unit.group)
+		if err != nil {
+			return err
+		}
+		var runtime Status
+		var migration struct {
+			Status string `json:"status"`
+		}
+		if err := monitor.call("query-status", &runtime); err != nil {
+			return err
+		}
+		if err := monitor.call("query-migrate", &migration); err != nil {
+			return err
+		}
+		identity, err := qemuMigrationTLSIdentity(monitor)
+		if err != nil {
+			return err
+		}
+		if runtime.Running || runtime.State != "postmigrate" || migration.Status != "completed" ||
+			identity != liveMigrationTLSPrefix+input.Handoff.ID {
+			return ErrLiveMigrationSource
+		}
+		if record.PID == 0 {
+			record = liveMigrationSourceRecord{Request: input, Group: unit.group, PID: pid}
+			if err := writePrivateJobRecord(journal, name, record); err != nil {
+				return err
+			}
+		} else if record.Group != unit.group || record.PID != pid {
+			return ErrLiveMigrationSource
+		}
+		observed = true
+		return monitor.call("quit", nil)
+	})
+	if err != nil && !observed {
+		return err
+	}
+	// The monitor can disappear as QEMU exits, including before its reply.
+	return awaitLiveMigrationSourceExit(ctx, record, unitName)
+}
+
+func liveMigrationMonitorPID(monitor *qmp, group string) (int32, error) {
+	conn, ok := monitor.conn.(*net.UnixConn)
+	if !ok {
+		return 0, ErrLiveMigrationSource
+	}
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var peer *unix.Ucred
+	var sockErr error
+	if err := raw.Control(func(fd uintptr) {
+		peer, sockErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	}); err != nil {
+		return 0, err
+	}
+	if sockErr != nil {
+		return 0, sockErr
+	}
+	if peer == nil || peer.Pid <= 1 {
+		return 0, ErrLiveMigrationSource
+	}
+	base := "/proc/" + strconv.Itoa(int(peer.Pid))
+	groupFile, err := os.ReadFile(filepath.Join(base, "cgroup"))
+	if err != nil {
+		return 0, err
+	}
+	var sameGroup bool
+	for line := range strings.SplitSeq(string(groupFile), "\n") {
+		if path, ok := strings.CutPrefix(line, "0::"); ok {
+			sameGroup = path == group
+			break
+		}
+	}
+	exe, err := os.Stat(filepath.Join(base, "exe"))
+	if err != nil {
+		return 0, err
+	}
+	qemu, err := os.Stat(QEMU)
+	if err != nil {
+		return 0, err
+	}
+	if !sameGroup || !os.SameFile(exe, qemu) {
+		return 0, ErrLiveMigrationSource
+	}
+	return peer.Pid, nil
+}
+
+func readLiveMigrationUnit(ctx context.Context, id string) (liveMigrationUnit, error) {
+	probe, stop := context.WithTimeout(ctx, 2*time.Second)
+	defer stop()
+	output, err := exec.CommandContext(probe, "/usr/bin/systemctl", "show",
+		"--property=Id,ActiveState,InvocationID,MainPID,ControlGroup,LoadState", id).Output()
+	if err != nil {
+		return liveMigrationUnit{}, err
+	}
+	values := make(map[string]string)
+	for line := range strings.SplitSeq(string(output), "\n") {
+		if name, value, ok := strings.Cut(line, "="); ok {
+			values[name] = value
+		}
+	}
+	if values["Id"] != id || values["ActiveState"] == "" {
+		return liveMigrationUnit{}, ErrLiveMigrationSource
+	}
+	var pid uint64
+	if values["MainPID"] != "" {
+		pid, err = strconv.ParseUint(values["MainPID"], 10, 64)
+		if err != nil {
+			return liveMigrationUnit{}, err
+		}
+	} else if values["LoadState"] != "not-found" {
+		return liveMigrationUnit{}, ErrLiveMigrationSource
+	}
+	return liveMigrationUnit{state: values["ActiveState"], invocation: values["InvocationID"], group: values["ControlGroup"], pid: pid}, nil
+}
+
+func validLiveMigrationSourceGroup(group, unitName string) bool {
+	return filepath.IsAbs(group) && filepath.Clean(group) == group && filepath.Base(group) == unitName
+}
+
+func liveMigrationUnitEmpty(unit liveMigrationUnit, record liveMigrationSourceRecord) (bool, error) {
+	if unit.invocation != "" && unit.invocation != record.Request.Invocation &&
+		unit.invocation != "00000000000000000000000000000000" {
+		return false, ErrLiveMigrationSource
+	}
+	if (unit.state != "inactive" && unit.state != "failed") || unit.pid != 0 {
+		return false, nil
+	}
+	if unit.group != "" && unit.group != record.Group {
+		return false, ErrLiveMigrationSource
+	}
+	events, err := os.ReadFile(filepath.Join("/sys/fs/cgroup", strings.TrimPrefix(record.Group, "/"), "cgroup.events"))
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for line := range strings.SplitSeq(string(events), "\n") {
+		switch line {
+		case "populated 0":
+			return true, nil
+		case "populated 1":
+			return false, nil
+		}
+	}
+	return false, ErrLiveMigrationSource
+}
+
+func awaitLiveMigrationSourceExit(ctx context.Context, record liveMigrationSourceRecord, unitName string) error {
+	deadline, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		unit, err := readLiveMigrationUnit(deadline, unitName)
+		if err != nil {
+			return err
+		}
+		empty, err := liveMigrationUnitEmpty(unit, record)
+		if err != nil || empty {
+			return err
+		}
+		select {
+		case <-deadline.Done():
+			return deadline.Err()
+		case <-ticker.C:
+		}
+	}
+}

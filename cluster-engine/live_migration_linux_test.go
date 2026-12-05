@@ -15,7 +15,7 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if binary == "" {
 		t.Skip("requires three disposable etcd voters")
 	}
-	store, _, relays, _, config := newOwnershipTestCluster(t, binary)
+	store, _, relays, authority, config := newOwnershipTestCluster(t, binary)
 	ctx := t.Context()
 	vm := VM{ClusterID: fixtureID(1), ID: fixtureID(22)}
 	source := NodeBoot{NodeID: fixtureID(23), BootID: fixtureID(24)}
@@ -38,6 +38,11 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	}
 	if err := store.ReserveLiveMigration(ctx, first); err != nil {
 		t.Fatalf("reserve replay: %v", err)
+	}
+	if authority != "" {
+		if err := ConfirmHostLiveMigrationCutover(ctx, authority, source, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the source received permission before cutover: %v", err)
+		}
 	}
 	if err := store.ReserveLiveMigration(ctx, other); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("competing operation reservation: %v", err)
@@ -88,6 +93,16 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if err := store.SealLiveMigrationCutover(ctx, other); err != nil {
 		t.Fatal(err)
 	}
+	if authority != "" {
+		if err := ConfirmHostLiveMigrationCutover(ctx, authority, source, other); err != nil {
+			t.Fatalf("the exact source boot could not verify sealed cutover: %v", err)
+		}
+		newBoot := source
+		newBoot.BootID = fixtureID(32)
+		if err := ConfirmHostLiveMigrationCutover(ctx, authority, newBoot, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("another source boot could retire the original process: %v", err)
+		}
+	}
 	if err := store.BeginLiveMigrationCancellation(ctx, other); !errors.Is(err, ErrLiveMigrationCutover) {
 		t.Fatalf("target cleanup was authorized after sealing: %v", err)
 	}
@@ -132,6 +147,11 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	}
 	if err := store.Authorize(ctx, newClaim); err != nil {
 		t.Fatalf("new writer rejected: %v", err)
+	}
+	if authority != "" {
+		if err := ConfirmHostLiveMigrationCutover(ctx, authority, source, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("an old source could still retire the guest after commit: %v", err)
+		}
 	}
 	if retry, err := store.CommitLiveMigration(ctx, other, unexpectedFence); err != nil || retry != newClaim {
 		t.Fatalf("committed operation replay: %+v, %v", retry, err)

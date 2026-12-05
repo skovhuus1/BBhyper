@@ -7,6 +7,7 @@ import re
 import socket
 import subprocess
 import time
+import uuid
 
 
 def wait_for(description, check, timeout=30):
@@ -73,6 +74,9 @@ def assert_disk_integrity(image, latest):
 
 def run(scratch, scenario):
     disk = scratch / "disk.raw"
+    vm = str(uuid.uuid4())
+    operation = str(uuid.uuid4())
+    source_unit = f"bbh-migration-source-{vm}.service"
     with disk.open("wb") as handle:
         handle.truncate(8 * 1024 * 1024)
 
@@ -95,9 +99,14 @@ def run(scratch, scenario):
                 command.extend(("-incoming", "defer", "-S"))
             namespace = os.environ[f"BBH_MIG_{role.upper()}_NAMESPACE"]
             command = ["ip", "netns", "exec", namespace, *command]
+            if role == "source":
+                command = ["systemd-run", "--quiet", "--wait", "--pipe", "--unit", source_unit, *command]
             process = subprocess.Popen(command, stdout=log, stderr=log)
 
             def cleanup():
+                if role == "source" and process.poll() is None:
+                    subprocess.run(["systemctl", "stop", source_unit], check=False, timeout=10,
+                                   stdout=log, stderr=log)
                 if process.poll() is None:
                     process.terminate()
                     try:
@@ -119,12 +128,34 @@ def run(scratch, scenario):
         source_process, source_socket, source_serial = start("source")
         wait_for("source guest writing", lambda: len(writes(source_serial)) >= 68, 60)
         target_process, target_socket, target_serial = start("target")
+        invocation = subprocess.check_output(["systemctl", "show", "--value", "--property=InvocationID", source_unit],
+                                             text=True, timeout=5).strip()
+
+        def fence_source(action):
+            environment = dict(os.environ)
+            environment.update(
+                BBHYPER_TEST_MIGRATION_FENCE_ACTION=action,
+                BBHYPER_TEST_MIGRATION_FENCE_VM=vm,
+                BBHYPER_TEST_MIGRATION_FENCE_OPERATION=operation,
+                BBHYPER_TEST_MIGRATION_FENCE_UNIT=source_unit,
+                BBHYPER_TEST_MIGRATION_FENCE_INVOCATION=invocation,
+                BBHYPER_TEST_MIGRATION_FENCE_JOURNAL=str(scratch),
+                BBHYPER_TEST_MIGRATION_FENCE_MONITOR=str(source_socket),
+            )
+            subprocess.run([os.environ["BBHYPER_TEST_MIGRATION_MONITOR"],
+                            "-test.run=^TestNativeLiveMigrationSourceFenceProcess$"],
+                           env=environment, timeout=15, check=True)
+
+        before = writes(source_serial)[-1]
+        fence_source("before-completion")
+        wait_for("source still runs before the cutover", lambda: writes(source_serial)[-1] > before)
 
         def start_endpoint(side, descriptor, monitor, credential_name, destination=""):
             environment = dict(os.environ)
             environment.update(
                 BBHYPER_TEST_QMP_MIGRATION_FD=str(descriptor),
                 BBHYPER_TEST_QMP_MIGRATION_ROLE=side,
+                BBHYPER_TEST_QMP_MIGRATION_OPERATION=operation,
                 BBHYPER_TEST_QMP_MIGRATION_MONITOR=str(monitor),
                 BBHYPER_TEST_QMP_MIGRATION_CREDS=str(scratch.parent / credential_name),
                 BBHYPER_TEST_QMP_MIGRATION_NAME=destination,
@@ -180,7 +211,11 @@ def run(scratch, scenario):
         assert not target.run("query-status")["running"]
         assert not writes(target_serial)
         assert_disk_integrity(disk, source_latest)
-        source.run("quit")
+        source.close()
+        fence_source("wrong-invocation")
+        fence_source("wrong-operation")
+        assert source_process.poll() is None
+        fence_source("fence")
         assert source_process.wait(timeout=5) == 0
         target.run("cont")
         first_destination = wait_for("destination first write", lambda: writes(target_serial))[0]
@@ -194,6 +229,8 @@ def run(scratch, scenario):
         target.run("quit")
         assert target_process.wait(timeout=5) == 0
         assert_disk_integrity(disk, destination_writes[-1])
+        fence_source("replay")
+        print("BBH_MIGRATION_SOURCE_EXIT_FENCE_REPLAY", flush=True)
         if scenario == "wrong-name":
             print("BBH_MIGRATION_TLS_RETRY_SAME_SOURCE", flush=True)
         print(f"BBH_MIGRATION_SHARED_DISK_INTEGRITY tls {source_latest} {first_destination} {destination_writes[-1]} {elapsed_ms}ms", flush=True)

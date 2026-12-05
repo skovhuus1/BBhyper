@@ -67,9 +67,9 @@ EOF
 cat > "$work/overlay/usr/lib/bbhyper-installer/pxe-media" <<'EOF'
 #!/bin/sh
 set -eu
+[ "$#" -eq 2 ]
 url=$1
 expected=$2
-cache=$3
 modprobe virtio_net
 modprobe loop
 modprobe isofs

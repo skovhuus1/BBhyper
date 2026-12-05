@@ -13,13 +13,14 @@ cleanup() {
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
     fi
-    close_media "$work"
+    rm -rf -- "$work"
 }
 trap cleanup EXIT
 
-mount_media "$image" "$work/media"
-kernel=$(boot_file "$work/media/live/vmlinuz")
-initrd=$(boot_file "$work/media/live/initrd.img")
+xorriso -osirrox on -indev "$image" \
+    -extract /live/vmlinuz "$work/vmlinuz" -extract /live/initrd.img "$work/initrd.img"
+kernel=$(boot_file "$work/vmlinuz")
+initrd=$(boot_file "$work/initrd.img")
 
 acceleration=tcg
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then

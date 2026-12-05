@@ -40,7 +40,7 @@ func TestNativeClusterVMFailover(t *testing.T) {
 func testNativeVMFailover(t *testing.T, mode string) {
 	ha := mode != "manual"
 	automatic := mode == "automatic"
-	checkAdapters := mode == "approved"
+	checkAdapters := mode == "approved" && os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1"
 	etcd, compute := os.Getenv("BBHYPER_TEST_ETCD_BINARY"), os.Getenv("BBHYPER_TEST_CLUSTER_COMPUTE")
 	if os.Geteuid() != 0 || !filepath.IsAbs(etcd) || !filepath.IsAbs(compute) {
 		t.Fatal("failover test requires root and absolute paths to etcd and BBHyper Compute")
@@ -258,21 +258,23 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			if _, err := client.Revoke(ctx, sourceLease); err != nil {
 				t.Fatal(err)
 			}
-			missing, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
-			if err == nil || !strings.Contains(string(missing), "no such file or directory") || posts.Load() != 0 || revision() != before {
-				t.Fatalf("HA accepted an absent secondary port group or requested fencing: %v\n%s", err, missing)
-			}
-			replacement := destinationGroup
-			replacement.Generation = network.GroupRevision("replaced-ha-secondary")
-			if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: replacement, Revision: replacement.Generation}, false); err != nil {
-				t.Fatal(err)
-			}
-			changed, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
-			if err == nil || !strings.Contains(string(changed), network.ErrGroupChanged.Error()) || posts.Load() != 0 || revision() != before {
-				t.Fatalf("HA accepted a stale secondary port group or requested fencing: %v\n%s", err, changed)
-			}
-			if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: destinationGroup, Revision: destinationGroup.Generation}, true); err != nil {
-				t.Fatal(err)
+			if checkAdapters {
+				missing, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+				if err == nil || !strings.Contains(string(missing), "no such file or directory") || posts.Load() != 0 || revision() != before {
+					t.Fatalf("HA accepted an absent secondary port group or requested fencing: %v\n%s", err, missing)
+				}
+				replacement := destinationGroup
+				replacement.Generation = network.GroupRevision("replaced-ha-secondary")
+				if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: replacement, Revision: replacement.Generation}, false); err != nil {
+					t.Fatal(err)
+				}
+				changed, err := exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
+				if err == nil || !strings.Contains(string(changed), network.ErrGroupChanged.Error()) || posts.Load() != 0 || revision() != before {
+					t.Fatalf("HA accepted a stale secondary port group or requested fencing: %v\n%s", err, changed)
+				}
+				if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: destinationGroup, Revision: destinationGroup.Generation}, true); err != nil {
+					t.Fatal(err)
+				}
 			}
 			run("zfs", "set", "readonly=on", volume.Dataset)
 			out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()

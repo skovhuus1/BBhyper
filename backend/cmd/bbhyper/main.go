@@ -20,6 +20,7 @@ import (
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
+	"virtualization-platform/backend/nodepreflight/bmcinstall"
 	"virtualization-platform/backend/notifications"
 	"virtualization-platform/backend/secrets"
 	"virtualization-platform/backend/updatecenter"
@@ -95,6 +96,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity, settings.MetricsRetention)
 	notificationService := notifications.New(db, vault, privateRelay)
 	updateService := updatecenter.Load()
+	bmcInstaller := bmcinstall.New(db, vault, updateService)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM, ResizeVMDisk: inventoryService.ResizeVMDisk,
@@ -138,6 +140,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	var workers sync.WaitGroup
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
 	workers.Go(func() { inventoryService.PollBootstrapEnrollments(pollContext, logger) })
+	workers.Go(func() { bmcInstaller.Run(pollContext, logger) })
 	workers.Go(func() { inventoryService.PruneMetricHistory(pollContext, logger) })
 	workers.Go(func() { notificationService.Run(pollContext, logger) })
 	workers.Go(func() {
@@ -160,7 +163,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		stopPolling()
 		workers.Wait()
 	}()
-	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, notificationService, settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies, updateService)
+	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, notificationService,
+		settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies, bmcInstaller, updateService)
 	server := &http.Server{
 		Addr: settings.Bind, Handler: service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

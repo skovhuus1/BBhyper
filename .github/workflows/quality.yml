@@ -47,6 +47,7 @@ jobs:
           BBHYPER_TEST_ISO_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
           BBHYPER_TEST_BACKUP_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
           BBHYPER_TEST_QUORUM_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
+          BBHYPER_TEST_BMC_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable
         run: |
           go test ./...
           go vet ./...

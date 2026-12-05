@@ -198,7 +198,7 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 		queue.Run(worker, log, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember)
 	}()
 	defer func() { stopWorker(); <-workerDone }()
-	api := New(log, db, nil, authentication, features.Registry{}, service, queue, nil, nil, nil, origin, false).Handler()
+	api := New(log, db, nil, authentication, features.Registry{}, service, queue, nil, nil, nil, origin, false, nil).Handler()
 	dist := os.Getenv("BBHYPER_TEST_QUORUM_DIST")
 	web.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if dist == "" || strings.HasPrefix(r.URL.Path, "/api/") {

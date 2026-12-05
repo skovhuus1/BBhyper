@@ -59,6 +59,12 @@ export function errorText(error: unknown, t: Translate) {
     case "node_bmc_target": return t("BMC’ens managementadresse kunne ikke bruges.", "The BMC management address is unavailable or disallowed.");
     case "node_bmc_busy": return t("To BMC-kontroller kører allerede. Prøv igen om lidt.", "Two BMC inspections are already running. Try again shortly.");
     case "node_bmc_unverified": return t("BMC’en kunne ikke bekræfte systemet og dets mediepladser. Kontrollér certifikat og system-UUID.", "The BMC could not confirm the system and its media slots. Check the certificate and system UUID.");
+    case "node_bmc_launch_input": return t("Kontrollér systemidentiteten, mediepladsen og godkendelsen.", "Check the system identity, media slot and approval.");
+    case "node_bmc_media": return t("Det signerede installationsmedie er utilgængeligt eller ændret.", "The signed installer media is unavailable or changed.");
+    case "node_bmc_launch_conflict": return t("Værten eller forespørgslen har allerede en opstartsopgave. Se listen nedenfor.", "The host or request already has a startup request. Check the list below.");
+    case "node_bmc_launch_missing": return t("BMC-opstartsopgaven blev ikke fundet.", "The BMC startup request was not found.");
+    case "node_bmc_launch_state": return t("Opgavens status eller værtens strømstatus tillader ikke handlingen lige nu.", "The request or host power state prevents this action right now.");
+    case "node_bmc_power_check": return t("Strømstatus kunne ikke bekræftes. Kontrollér BMC-kontoen og det oprindelige certifikat.", "The power state could not be confirmed. Check the BMC account and the original certificate.");
     case "node_bootstrap_approval": return t("Vælg en signeret pakke, og bekræft overførslen.", "Select a signed package and confirm the transfer.");
     case "node_bootstrap_unavailable": return t("Management mangler betroede signeringsnøgler eller værktøjet til pakkeverifikation.", "Management is missing trusted signing keys or the package verifier.");
     case "node_bootstrap_changed": return t("Nodens inventar er ændret. Kør en ny nodekontrol før overførsel.", "The node inventory changed. Run a fresh inspection before transferring the package.");

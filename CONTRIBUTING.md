@@ -2,7 +2,7 @@
 
 Arbejd på en branch med en entydig GitHub-sag som reference. Genbrug de eksisterende labels og forklar ændring, verifikation og relevante begrænsninger i pull request. Produktbranch `main` er mål for gennemgåede ændringer, og `development` samler integration.
 
-Serverhåndhævet branchbeskyttelse af `main` afventer understøttelse på repositoryets GitHub-plan. GitHub afviste opsætningen med HTTP 403 for det private repository.
+GitHub beskytter `main` mod sletning og historikomskrivning. Før den præcise udgivelsescommit kan fremføres, skal GitHub Actions have gennemført `go-quality`, `web-quality`, `compose` og `native-iso` på samme commit. Udgivelsesworkflowet verificerer derudover det versionsbundne installationsmedie og opdateringspakken. Kodegennemgang sker på pull requests til `development`. [Regelsæt for main](https://github.com/skovhuus1/BBhyper/rules/28838036)
 
 ```bash
 python3 scripts/sync-feature-registry.py --check

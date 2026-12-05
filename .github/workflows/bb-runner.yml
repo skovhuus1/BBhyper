@@ -12,24 +12,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  usb-registration-bb:
+  pxe-tpm-registration-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: USB-registrering på BB
+    name: PXE-registrering med TPM på BB
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 10
     steps:
-      - name: Afprøv installationsfilerne i KVM med RAM-baseret arbejdsmappe
+      - name: Afprøv TLS-registrering med software-TPM og PostgreSQL i RAM
         shell: powershell
         run: |
           $bootstrap = @'
           set -euo pipefail
-          test -c /dev/kvm
-          stage=/dev/shm/bbh-usb-ci.rxPoIujw
-          cd "$stage"
-          printf '%s  %s\n' '7f6447ff010db29ab326cc48bc7231516ff1c1e71bfd2834180590b910e98b8f' native-usb.sh '4684776465dabf437fa5abb0f729e09156d7fcd427467ebc8747004f660cbbc7' input.tar.gz | sha256sum --check
-          bash native-usb.sh '4684776465dabf437fa5abb0f729e09156d7fcd427467ebc8747004f660cbbc7' 'exact' < input.tar.gz | tee verified.log
-          grep -q '^BBHYPER_NATIVE_USB_REGISTRATION_OK ' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_USB_OK exact 4684776465dabf437fa5abb0f729e09156d7fcd427467ebc8747004f660cbbc7'
+          cd '/dev/shm/bbh-pxe-tpm-ci.YbX0ukgK'
+          printf '%s  %s\n' 'c702642dfb5dc911ac60a5e628606f7399f84921ceec3c3f8d9cb0b885f05b16' proof.sh '28e505e22f6f793eecb56e4a129691e532845f1cb842e2813feb13c0bb50d75f' managed-pxe-tpm.test | sha256sum --check
+          bash proof.sh | tee verified.log
+          grep -q '^--- PASS: TestManagedJoinTPMBindsAndConsumesApproval ' verified.log
+          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 28e505e22f6f793eecb56e4a129691e532845f1cb842e2813feb13c0bb50d75f'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
           wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"

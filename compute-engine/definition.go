@@ -63,6 +63,7 @@ type Definition struct {
 	BootOrder            BootOrder               `json:"bootOrder,omitempty"`
 	Protection           VMProtection            `json:"protection,omitzero"`
 	GuestAgentEnabled    bool                    `json:"guestAgentEnabled,omitempty"`
+	NestedVirtualization bool                    `json:"nestedVirtualization,omitempty"`
 	DiskBus              string                  `json:"diskBus,omitempty"`
 	ImportedDisk         ImportedDisk            `json:"importedDisk,omitzero"`
 	ZFSVolume            storage.VMVolumeRef     `json:"zfsVolume,omitzero"`

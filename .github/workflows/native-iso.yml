@@ -113,6 +113,23 @@ jobs:
         run: |
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest-debian.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_GUEST_ACPI=1 BBHYPER_TEST_DISK_RESIZE=1 BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest-debian.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
+      - name: Afprøv nested KVM på kompatible runners
+        run: |
+          set -euo pipefail
+          if grep -qw vmx /proc/cpuinfo; then
+            nested=/sys/module/kvm_intel/parameters/nested
+          elif grep -qw svm /proc/cpuinfo; then
+            nested=/sys/module/kvm_amd/parameters/nested
+          else
+            echo 'Runneren eksponerer hverken VMX eller SVM.'
+            exit 0
+          fi
+          if ! sudo grep -qixE 'Y|1' "$nested"; then
+            echo 'Runnerens KVM-modul har slået nested virtualisering fra.'
+            exit 0
+          fi
+          sudo env BBHYPER_TEST_NESTED=1 bash tests/build-console-guest.sh .bbhyper-build/nested-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
+          sudo env BBHYPER_TEST_NESTED_ISO="$PWD/.bbhyper-build/nested-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeNestedVirtualization$'
       - name: Mål diskens I/O-grænser og tynde allokering i en kørende Linux-gæst
         run: |
           sudo env BBHYPER_TEST_DISK_LIMITS=1 bash tests/build-console-guest.sh .bbhyper-build/disk-io-guest.iso .bbhyper-build/image/BBHyper-amd64.iso

@@ -132,6 +132,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMStartPolicy = compute.VMAutostartEnabled(ctx)
 		result.Capabilities.VMStartDependencies = result.Capabilities.VMStartPolicy
 		result.Capabilities.VMNICModels = compute.AvailableVMNICModels(ctx)
+		result.Capabilities.VMNestedVirtualization = compute.VMSupportedNestedVirtualization()
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport
@@ -320,6 +321,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			ConfigurationRevision: machine.Revision(),
 			GuestFirmware:         machine.GuestFirmware,
 			GuestAgentEnabled:     machine.GuestAgentEnabled,
+			NestedVirtualization:  machine.NestedVirtualization,
 			BootOrder:             machine.BootOrder,
 			Protection:            machine.Protection,
 			CPUTopology:           machine.CPUTopology,

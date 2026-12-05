@@ -11,6 +11,18 @@ export function quorumMembershipLabel(action: QuorumMembershipAction, t: Transla
   }
 }
 
+export function nestedVirtualizationErrorText(code: string, t: Translate) {
+  switch (code) {
+    case "vm_nested_kvm_unavailable": return t("Værten har ikke adgang til KVM.", "The host cannot access KVM.");
+    case "vm_nested_cpu_unavailable": return t("Værten kan ikke se CPU’ens Intel VT-x eller AMD-V.",
+      "The host cannot see Intel VT-x or AMD-V on its CPU.");
+    case "vm_nested_module_disabled": return t("Værtens KVM-modul har slået nested virtualisering fra.",
+      "The host KVM module has nested virtualization disabled.");
+    default: return t("Værten rapporterer endnu ingen understøttelse af nested virtualisering.",
+      "The host has not reported support for nested virtualization.");
+  }
+}
+
 export function errorText(error: unknown, t: Translate) {
   const code = error instanceof RequestError ? error.code : "";
   switch (code) {
@@ -333,6 +345,10 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_vm_guest_policy": return t("Kontrollér de tilladte IP-adresser og trafikreglerne.", "Check the allowed IP addresses and the traffic rules.");
     case "vm_guest_policy_unavailable": return t("Værten kunne ikke anvende VM’ens trafikpolitik.", "The host could not enforce the VM traffic policy.");
     case "vm_nic_model_unavailable": return t("Værten understøtter ikke den valgte netkorttype.", "The host does not support the selected NIC model.");
+    case "vm_nested_unavailable":
+    case "vm_nested_kvm_unavailable":
+    case "vm_nested_cpu_unavailable":
+    case "vm_nested_module_disabled": return nestedVirtualizationErrorText(code, t);
     case "vm_firmware_unavailable": return t("Værten understøtter ikke de valgte firmwareindstillinger.", "The host does not support the selected firmware settings.");
     case "vm_guest_agent_unsupported": return t("Værten understøtter endnu ikke gæsteagenten.", "The host does not yet support the guest agent.");
     case "invalid_vm_import": return t("Kontrollér diskens filnavn og de valgte VM-indstillinger.", "Check the disk filename and VM settings.");

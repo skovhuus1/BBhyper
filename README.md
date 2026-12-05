@@ -238,6 +238,8 @@ På værter med cgroup v2 kan en stoppet VM få en relativ CPU-vægt og et CPU-l
 
 Under **VM → Indstillinger** kan en stoppet VM vælges til automatisk opstart ved næste værtsstart. Forsinkelsen på op til 3.600 sekunder regnes fra det tidspunkt, hvor værtsagenten er klar. Hver VM forsøges startet én gang pr. værtsopstart. Deaktivering inden en planlagt start annullerer den. Ved gendannelse til en ny VM skal automatisk opstart vælges igen.
 
+Slå **Virtualisering inde i VM’en** til under VM-oprettelsens avancerede indstillinger eller under **VM → Indstillinger** på en stoppet VM. VM’en får værtens CPU-profil ved næste opstart. Værten skal have adgang til KVM, eksponere Intel VT-x eller AMD-V og have nested-funktionen aktiveret i KVM-modulet. Når en VM har funktionen slået til, kræver opstart fortsat en kompatibel vært.
+
 Under **Opstart og nedlukning → Start efter** vælger du de VM’er på samme vært, der skal køre først. Slå automatisk opstart til på dem, hvis værten skal starte hele kæden. Værten tager højde for de valgte VM’ers startforsinkelse. Hvis en nødvendig VM stadig er stoppet efter yderligere 60 sekunder, springes den afhængige start over, og årsagen registreres på værten. Indbyrdes afhængigheder, der danner en cyklus, afvises.
 
 Ved systemnedlukning beder værten gæsterne i afhængighedskæden om at lukke ned i omvendt rækkefølge. Kommandoen `sudo /usr/lib/bbhyper/bbhyper-compute vm-shutdown-plan` kan også afvikle rækkefølgen separat før vedligeholdelse. Hvis en gæst ikke stopper, beder planen ikke dens nødvendige VM’er om at stoppe og returnerer en fejl. En allerede igangsat systemnedlukning kan fortsætte efter tidsfristen.

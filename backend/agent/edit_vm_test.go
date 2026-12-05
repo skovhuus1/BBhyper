@@ -95,6 +95,49 @@ func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 		if input.Valid(id) {
 			t.Fatalf("accepted VM autostart through network-only permissions: %+v", input)
 		}
+		input.StartPolicy = nil
+		input.NestedVirtualization = new(true)
+		if input.Valid(id) {
+			t.Fatalf("accepted nested virtualization through network-only permissions: %+v", input)
+		}
+	}
+}
+
+func TestEditVMNestedVirtualizationPreservesAndClearsConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	request := VMRequest{Name: "Nested guest", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, NestedVirtualization: true}
+	machine := request.Definition(compute.NewID())
+	if !machine.NestedVirtualization {
+		t.Fatal("creation dropped the requested CPU profile")
+	}
+	if err := compute.Save(dir, machine); err != nil {
+		t.Fatal(err)
+	}
+	state := "stopped"
+	power := func(context.Context, string) (string, error) { return state, nil }
+	check := func(context.Context, compute.Definition) error { return nil }
+	edit := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: machine.Revision(), Name: machine.Name, VCPUs: machine.VCPUs, MemoryMiB: 512,
+	}}
+	first, err := editVMDefinition(t.Context(), dir, machine.ID, edit, power, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := compute.Load(dir, machine.ID); err != nil || !saved.NestedVirtualization {
+		t.Fatalf("older edit did not preserve the CPU profile: %+v, %v", saved, err)
+	}
+	edit.OperationID, edit.Revision = compute.NewID(), first.Revision
+	edit.NestedVirtualization = new(false)
+	state = "running"
+	if _, err := editVMDefinition(t.Context(), dir, machine.ID, edit, power, check); err != (VMError{"vm_edit_active"}) {
+		t.Fatalf("changed the live CPU profile: %v", err)
+	}
+	state = "stopped"
+	if _, err := editVMDefinition(t.Context(), dir, machine.ID, edit, power, check); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := compute.Load(dir, machine.ID); err != nil || saved.NestedVirtualization {
+		t.Fatalf("explicit disable did not clear the CPU profile: %+v, %v", saved, err)
 	}
 }
 

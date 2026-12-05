@@ -196,6 +196,7 @@ export interface Host {
     vmStartPolicy?: boolean;
     vmStartDependencies?: boolean;
     vmNicModels?: VMNICModel[];
+    vmNestedVirtualization?: VMNestedVirtualizationStatus;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -258,6 +259,7 @@ export interface Resource {
   guestPolicyActive?: boolean;
   paused?: boolean;
   configurationRevision?: string;
+  nestedVirtualization?: boolean;
   diskLimits?: DiskLimits;
   containerManaged?: boolean;
   containerPrivileged?: boolean;
@@ -372,6 +374,8 @@ export interface ISOURLRequest {
   auth?: ISOURLAuth;
 }
 
+export type VMNestedVirtualizationStatus = "ready" | "kvm_unavailable" | "cpu_unavailable" | "module_disabled";
+
 export interface VMRequest {
   peerISO?: PeerISOSource;
   name: string;
@@ -391,6 +395,7 @@ export interface VMRequest {
   networkGeneration?: string;
   guestFirmware?: GuestFirmware;
   guestAgentEnabled?: boolean;
+  nestedVirtualization?: boolean;
   start: boolean;
 }
 
@@ -475,6 +480,7 @@ export interface VMEditJob extends JobBase {
   kind: "vm.edit";
   request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
     guestAgentEnabled?: boolean;
+    nestedVirtualization?: boolean;
     bootOrder?: VMBootOrder;
     cpuTopology?: VMCPUTopology;
     cpuPolicy?: VMCPUPolicy;

@@ -99,6 +99,8 @@ func (s *Server) writeVMEditResult(w http.ResponseWriter, job jobs.Job, err erro
 		writeError(w, http.StatusConflict, "vm_edit_unavailable", "The host cannot change the VM configuration.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_guest_agent_unsupported":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the guest-agent channel.")
+	case errors.As(err, &vmError) && nestedVirtualizationError(vmError.Code):
+		writeError(w, http.StatusConflict, vmError.Code, "The host cannot expose hardware virtualization to this VM.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_missing":
 		writeError(w, http.StatusNotFound, vmError.Code, "The storage policy is unavailable.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_changed":

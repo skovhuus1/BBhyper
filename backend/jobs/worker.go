@@ -630,6 +630,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_firmware_unavailable", "vm_storage_policy_mismatch", "vm_zfs_pool_unavailable", "vm_zfs_volume_changed",
 			"vm_capacity", "vm_disk_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
 			"vm_ha_reserve", "vm_ha_admission_unavailable", "vm_guest_policy_unavailable", "vm_cpu_policy_unavailable", "vm_nic_model_unavailable",
+			"vm_nested_unavailable", "vm_nested_kvm_unavailable", "vm_nested_cpu_unavailable", "vm_nested_module_disabled",
 			"vm_network_missing", "invalid_port_group", "port_group_exists", "port_group_switch_conflict",
 			"port_group_in_use", "port_group_plan_changed", "port_group_name_unchanged",
 			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable", "vm_autoinstall_pending",

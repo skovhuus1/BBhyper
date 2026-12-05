@@ -13,24 +13,25 @@ import (
 )
 
 type VMEdit struct {
-	Revision          string                `json:"revision"`
-	Name              string                `json:"name"`
-	VCPUs             uint                  `json:"vcpus"`
-	MemoryMiB         uint64                `json:"memoryMiB"`
-	NetworkVLAN       uint16                `json:"networkVlan"`
-	NetworkGeneration string                `json:"networkGeneration,omitempty"`
-	NetworkEgressKBps *uint32               `json:"networkEgressKBps,omitempty"`
-	NetworkRateOnly   bool                  `json:"networkRateOnly,omitempty"`
-	NetworkPolicyOnly bool                  `json:"networkPolicyOnly,omitempty"`
-	GuestPolicy       *network.GuestPolicy  `json:"guestPolicy,omitempty"`
-	CPUTopology       *compute.CPUTopology  `json:"cpuTopology,omitempty"`
-	CPUPolicy         *compute.CPUPolicy    `json:"cpuPolicy,omitempty"`
-	StartPolicy       *VMStartPolicyEdit    `json:"startPolicy,omitempty"`
-	GuestAgentEnabled *bool                 `json:"guestAgentEnabled,omitempty"`
-	BootOrder         *compute.BootOrder    `json:"bootOrder,omitempty"`
-	Protection        *compute.VMProtection `json:"protection,omitempty"`
-	StoragePolicy     *VMStoragePolicyEdit  `json:"storagePolicy,omitempty"`
-	NICModel          *compute.VMNICModel   `json:"nicModel,omitempty"`
+	Revision             string                `json:"revision"`
+	Name                 string                `json:"name"`
+	VCPUs                uint                  `json:"vcpus"`
+	MemoryMiB            uint64                `json:"memoryMiB"`
+	NetworkVLAN          uint16                `json:"networkVlan"`
+	NetworkGeneration    string                `json:"networkGeneration,omitempty"`
+	NetworkEgressKBps    *uint32               `json:"networkEgressKBps,omitempty"`
+	NetworkRateOnly      bool                  `json:"networkRateOnly,omitempty"`
+	NetworkPolicyOnly    bool                  `json:"networkPolicyOnly,omitempty"`
+	GuestPolicy          *network.GuestPolicy  `json:"guestPolicy,omitempty"`
+	CPUTopology          *compute.CPUTopology  `json:"cpuTopology,omitempty"`
+	CPUPolicy            *compute.CPUPolicy    `json:"cpuPolicy,omitempty"`
+	StartPolicy          *VMStartPolicyEdit    `json:"startPolicy,omitempty"`
+	GuestAgentEnabled    *bool                 `json:"guestAgentEnabled,omitempty"`
+	BootOrder            *compute.BootOrder    `json:"bootOrder,omitempty"`
+	Protection           *compute.VMProtection `json:"protection,omitempty"`
+	StoragePolicy        *VMStoragePolicyEdit  `json:"storagePolicy,omitempty"`
+	NICModel             *compute.VMNICModel   `json:"nicModel,omitempty"`
+	NestedVirtualization *bool                 `json:"nestedVirtualization,omitempty"`
 }
 
 type VMStartPolicyEdit struct {
@@ -70,7 +71,7 @@ func (input VMEdit) Valid(id string) bool {
 			input.Name == "" && input.VCPUs == 0 && input.MemoryMiB == 0 && input.NetworkVLAN == 0 &&
 			input.NetworkGeneration == "" && input.GuestAgentEnabled == nil && input.BootOrder == nil &&
 			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil && input.CPUPolicy == nil && input.NICModel == nil &&
-			input.StartPolicy == nil
+			input.StartPolicy == nil && input.NestedVirtualization == nil
 	}
 	if input.GuestPolicy != nil {
 		return false
@@ -111,6 +112,9 @@ func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 	if input.GuestAgentEnabled != nil {
 		machine.GuestAgentEnabled = *input.GuestAgentEnabled
 	}
+	if input.NestedVirtualization != nil {
+		machine.NestedVirtualization = *input.NestedVirtualization
+	}
 	if input.BootOrder != nil {
 		machine.BootOrder = *input.BootOrder
 	}
@@ -144,6 +148,11 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 		return VMEditResult{}, VMError{"compute_unavailable"}
 	}
 	check := func(ctx context.Context, next compute.Definition) error {
+		if input.NestedVirtualization != nil && next.NestedVirtualization {
+			if code := compute.VMSupportedNestedVirtualization().ErrorCode(); code != "" {
+				return VMError{Code: code}
+			}
+		}
 		if input.NICModel != nil && !next.NICModel.Supported(ctx) {
 			return VMError{"vm_nic_model_unavailable"}
 		}

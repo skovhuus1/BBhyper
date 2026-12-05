@@ -2,6 +2,11 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.132
+
+- Vælg **Alt-i-én** eller en dedikeret **Virtualiseringsvært** i den samme installationsguide. Virtualiseringsværten bruger et eksisterende managementpanel og viser IP, MAC og registreringsstatus i værtskonsollen.
+- Installationsguiden skifter sprog med det samme. Registreringsskærmen bruger også det valgte sprog.
+
 ## 0.1.0-dev.131
 
 - Tilslut, skift eller frakobl en portgruppe direkte under **Netværk** på en stoppet VM.

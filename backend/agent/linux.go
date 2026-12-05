@@ -88,6 +88,11 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: localStorage.runtime, LXC: lxc.runtime, ZFS: &zfs},
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
 	}
+	if _, err := os.Stat("/etc/bbhyper/compute-only"); err == nil {
+		result.Capabilities.InstallationRole = "compute"
+	} else if _, err := os.Stat("/etc/bbhyper/manager.env"); err == nil {
+		result.Capabilities.InstallationRole = "all-in-one"
+	}
 	result.Capabilities.Multipath = &multipath
 	result.Capabilities.HostConsole = l.HostConsole
 	if l.HostRestart {

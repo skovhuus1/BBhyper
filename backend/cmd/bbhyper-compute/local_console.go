@@ -177,6 +177,9 @@ func (s *consoleScreen) open(ctx context.Context) {
 			{"Virtuelt netværk", "Virtual switching", "openvswitch-switch"},
 			{"OpenSSH", "OpenSSH", "ssh"},
 		} {
+			if s.summary["Role"] == "compute" && (service.unit == "bbh-manager" || service.unit == "bbh-web" || service.unit == "bbh-state") {
+				continue
+			}
 			state := consoleValue(consoleCommand(ctx, "systemctl", "is-active", service.unit), "unknown")
 			if s.language == "da" {
 				state = consoleValue(states[state], state)
@@ -294,6 +297,24 @@ func (s consoleScreen) render(width, height int) string {
 	case s.live:
 		f.line(5, 4, consolePending, s.text("Kører fra opstartsmedie", "Running from boot media"), false)
 		status = s.text("OPSTARTSMEDIE", "LIVE MEDIA")
+	case s.summary["Role"] == "compute":
+		if address == "" || strings.HasPrefix(address, "Waiting") {
+			address = s.text("Afventer IP-adresse", "Waiting for IPv4 address")
+		}
+		f.line(6, 4, consoleNormal, "IPv4  "+address, false)
+		status = s.text("AFVENTER REGISTRERING", "AWAITING ENROLLMENT")
+		if s.summary["Join"] == "registered" {
+			status, statusColor = s.text("REGISTRERET", "REGISTERED"), consoleReady
+		}
+		role := s.text("Virtualiseringsvært", "Virtualization host")
+		if width < 55 {
+			if s.summary["Join"] == "registered" {
+				role += s.text(" / Registreret", " / Registered")
+			} else {
+				role += s.text(" / Afventer", " / Pending")
+			}
+		}
+		f.line(5, 4, consoleHeading, role, false)
 	case strings.HasPrefix(web, "https://"):
 		f.line(5, 4, consoleReady, web, false)
 		f.line(6, 4, consoleNormal, "IPv4  "+address, false)

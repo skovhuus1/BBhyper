@@ -3,6 +3,7 @@ set -euo pipefail
 
 image=$(realpath -- "$1")
 test -s "$image"
+compute_role=${BBHYPER_TEST_COMPUTE_ROLE:-0}
 cache_probe=${2:-}
 console_probe=${3:-}
 graphical_guest=${4:-}
@@ -46,7 +47,12 @@ cp -- "$initrd" "$work/initrd"
 
 mkdir "$work/overlay"
 install -m 0755 "$tests/installer-late-check.sh" "$work/overlay/bbh-ci-install-check"
-install -m 0755 "$tests/installed-appliance.sh" "$work/overlay/bbh-ci-test"
+if [[ $compute_role == 1 ]]; then
+    install -m 0755 "$tests/installed-compute-role.sh" "$work/overlay/bbh-ci-test"
+    printf 'compute\n' > "$work/overlay/bbh-ci-role"
+else
+    install -m 0755 "$tests/installed-appliance.sh" "$work/overlay/bbh-ci-test"
+fi
 install -m 0755 "$tests/installed-boot-update.sh" "$work/overlay/bbh-ci-boot-update"
 install -m 0600 "$tests/installer-preseed.cfg" "$work/overlay/preseed.cfg"
 update_files=(etc/bbhyper/version usr/share/bbhyper/web/index.html usr/lib/bbhyper/bbhyper
@@ -60,6 +66,7 @@ if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
+if [[ $compute_role == 1 ]]; then overlay+=(bbh-ci-role); fi
 join_fixture=()
 join_kernel=
 join_vm=()
@@ -216,6 +223,11 @@ PYTHON
 first_f2_sent=false
 second_f2_sent=false
 for ((waited=0; waited<510; waited+=2)); do
+    if [[ $compute_role == 1 ]] && grep -Fq 'BBHYPER_COMPUTE_ROLE_REBOOT_OK' "$work/installed.log" 2>/dev/null; then
+        grep -F 'BBHYPER_COMPUTE_ROLE_FIRST_BOOT_OK' "$work/installed.log"
+        grep -F 'BBHYPER_COMPUTE_ROLE_REBOOT_OK' "$work/installed.log"
+        exit 0
+    fi
     if [[ -n $browser_pid ]] && ! kill -0 "$browser_pid" 2>/dev/null; then
         if ! wait "$browser_pid" || ! grep -Fx BBHYPER_INSTALLED_SNAPSHOT_BROWSER_OK "$work/browser.log"; then
             tail -35 "$work/browser.log" >&2

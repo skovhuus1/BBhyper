@@ -60,6 +60,8 @@ Management har lokal administration, HTTPS, krypteret opbevaring af agentcredent
 
 ISO-bygget kontrollerer ejer og rettigheder for rodmappen og de systemmapper, Redis og PostgreSQL bruger under opstart. Installationsprøven gentager kontrollen efter opstart på den nye disk. [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)
 
+Installationsguiden tilbyder **Alt-i-én** til første server og **Virtualiseringsvært** til ekstra kapacitet under et eksisterende BBHyper-panel. På den dedikerede vært kører BBHypers agent og lokale konsol. Tilslut værten med en godkendt værtsprofil. [Vælg værtsrolle](INSTALLATION.md#vælg-værtsrolle)
+
 Det signerede ISO kan klargøres til BIOS- og UEFI-PXE. Værten bruger samme installationsguide efter en verificeret HTTP-overførsel fra installationsnetværket. Isolerede BIOS- og UEFI-prøver installerede BBHyper på tomme diske og bekræftede diskopstart med netkortet frakoblet. [Klargør installationsmediet til PXE](INSTALLATION.md#klargør-installationsmediet-til-pxe) · [Testresultat](https://github.com/skovhuus1/BBhyper/actions/runs/47465341377)
 
 Ved installation af en ekstra vært kan en superadministrator udstede en tidsbegrænset registreringskode fra en BMC-opgave eller fra PXE-registreringen i webpanelet. Installeren bruger koden til at verificere managements HTTPS-certifikat og hente den godkendte profil. Efter første opstart bekræfter management værtens identitet og version over mTLS og registrerer den i det valgte datacenter og den valgte klynge. [Registrér den installerede vært](INSTALLATION.md#registrér-den-installerede-vært-med-en-værtsprofil)

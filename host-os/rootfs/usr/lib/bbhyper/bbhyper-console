@@ -22,7 +22,19 @@ else
     }
     bound=$(sed -n 's|^BBHYPER_PUBLIC_ORIGIN=https://||p' /etc/bbhyper/manager.env 2>/dev/null || true)
     link=$(link_for_address "$bound")
-    if [ -n "$link" ]; then
+    if [ -f /etc/bbhyper/compute-only ]; then
+        printf 'Role  compute\n'
+        address=$(/usr/lib/bbhyper/bbhyper-init --address)
+        case "$address" in
+            ''|127.*) printf 'IP    Waiting for a management IPv4 address\n' ;;
+            *) printf 'IP    %s\n' "$address"; link=$(link_for_address "$address") ;;
+        esac
+        if [ -s /etc/bbhyper-agent/managed/enrolled.json ]; then
+            printf 'Join  registered\n'
+        else
+            printf 'Join  pending\n'
+        fi
+    elif [ -n "$link" ]; then
         printf 'IP    %s\n' "$bound"
         if systemctl is-active --quiet bbh-web.service; then
             printf 'Web   https://%s\n' "$bound"

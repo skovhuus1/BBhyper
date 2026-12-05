@@ -54,6 +54,8 @@ for prompt in (
     send(enter)
 expect(b"Management network")
 send(down, down, enter)
+expect(b"What will this server do?")
+send(enter)
 expect(b"Local administrator username")
 send(enter)
 expect(b"Local administrator password")

@@ -25,7 +25,6 @@ export type InspectedTarget = {
   uuid: string;
   username: string;
   certificate: string;
-  powerState: string;
   canSetBootOnce: boolean;
   slots: { path: string; canInsert: boolean; inserted?: boolean }[];
 };
@@ -71,7 +70,7 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
     (launch.status === "queued" || launch.status === "running" || launch.status === "needs_check"));
   const statusLabels: Record<LaunchStatus, string> = {
     queued: t("I kø", "Queued"), running: t("Klargør opstart", "Preparing boot"),
-    started: t("Værten er tændt", "Host powered on"), failed: t("Fejlet", "Failed"),
+    started: t("Tænding bekræftet", "Power-on confirmed"), failed: t("Fejlet", "Failed"),
     needs_check: t("Strømstatus skal kontrolleres", "Power state needs a check"), closed: t("Afsluttet efter kontrol", "Closed after check"),
   };
   const powerLabels: Record<string, string> = {
@@ -103,7 +102,11 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
       {summary.launches.map(launch => <li key={launch.id}>
         <div className="bmc-launch-row">
           <div><strong>{launch.origin}</strong><small className="digest">{launch.uuid}</small></div>
-          <div><strong>{statusLabels[launch.status]}</strong><small>{launch.version} · {new Date(launch.createdAt).toLocaleString()}</small></div>
+          <div>
+            <strong>{launch.status === "running" && launch.powerRequestedAt
+              ? t("Afventer strømstatus", "Waiting for power state") : statusLabels[launch.status]}</strong>
+            <small>{launch.version} · {new Date(launch.createdAt).toLocaleString(t("da-DK", "en-GB"), { dateStyle: "medium", timeStyle: "short" })}</small>
+          </div>
           {launch.status === "needs_check" && <button type="button" className="secondary" aria-expanded={checking === launch.id}
             onClick={() => setChecking(checking === launch.id ? undefined : launch.id)}>{t("Kontrollér opstart", "Check startup")}</button>}
         </div>

@@ -173,7 +173,7 @@ if [[ $acceleration == kvm ]]; then
     common+=(-cpu host)
 fi
 
-if ! timeout 780 qemu-system-x86_64 "${common[@]}" "${join_fixture[@]}" -no-reboot -serial "file:$work/install.log" -cdrom "$image" \
+if ! timeout --foreground 780 qemu-system-x86_64 "${common[@]}" "${join_fixture[@]}" -no-reboot -serial "file:$work/install.log" -cdrom "$image" \
     -drive "file=$work/existing-storage.raw,if=none,format=raw,id=existingstorage" \
     -device virtio-blk-pci,drive=existingstorage,serial=bbh-ci-existing \
     -kernel "$kernel" -initrd "$work/initrd" -append "auto=true priority=critical console=ttyS0,115200$join_kernel"; then

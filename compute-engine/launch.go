@@ -318,6 +318,9 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	}
 	if d.NestedVirtualization {
 		args = append(args, "-cpu", "host")
+	} else if acceleration == "kvm" {
+		// Keep Q35's default CPU model and mask the extensions that KVM can expose.
+		args = append(args, "-cpu", "qemu64,vmx=off,svm=off")
 	}
 	if d.MemoryBalloon.MinimumMiB != 0 {
 		args = append(args, "-device", "virtio-balloon-pci,id=bbh-memory")

@@ -37,12 +37,17 @@ func TestNestedVirtualizationHostAndQEMUArguments(t *testing.T) {
 	vm := Definition{Version: Version, ID: NewID(), Name: "Nested guest", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1}
 	disk, monitor := filepath.Join(dir, "disk.qcow2"), filepath.Join(dir, "qmp.sock")
 	args, err := qemuArguments(vm, disk, monitor, "", "kvm")
+	index := slices.Index(args, "-cpu")
+	if err != nil || index < 0 || args[index+1] != "qemu64,vmx=off,svm=off" {
+		t.Fatalf("default KVM profile must mask VMX and SVM: %v, %v", args, err)
+	}
+	args, err = qemuArguments(vm, disk, monitor, "", "tcg")
 	if err != nil || slices.Contains(args, "-cpu") {
-		t.Fatalf("QEMU's existing CPU profile changed: %v, %v", args, err)
+		t.Fatalf("QEMU's software CPU profile changed: %v, %v", args, err)
 	}
 	vm.NestedVirtualization = true
 	args, err = qemuArguments(vm, disk, monitor, "", "kvm")
-	index := slices.Index(args, "-cpu")
+	index = slices.Index(args, "-cpu")
 	if err != nil || index < 0 || args[index+1] != "host" {
 		t.Fatalf("nested QEMU CPU = %v, %v", args, err)
 	}

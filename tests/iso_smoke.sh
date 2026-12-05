@@ -17,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-xorriso -osirrox on -indev "$image" \
+xorriso -osirrox on -indev "stdio:$image" \
     -extract /live/vmlinuz "$work/vmlinuz" -extract /live/initrd.img "$work/initrd.img"
 kernel=$(boot_file "$work/vmlinuz")
 initrd=$(boot_file "$work/initrd.img")

@@ -201,7 +201,7 @@ func readOVFHardware(system ovfSystem, disk ovfDisk) (DiskImportSuggestion, erro
 			result.MemoryMiB = (memory-1)>>20 + 1
 		case 10:
 			networkAdapters++
-			if networkAdapters > 16 || len(item.Networks) > 1 {
+			if networkAdapters > maxOVFNetworkAdapters || len(item.Networks) > 1 {
 				return DiskImportSuggestion{}, errOVFLayout
 			}
 			if networkAdapters == 1 {

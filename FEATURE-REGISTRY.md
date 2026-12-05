@@ -191,7 +191,7 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 Eksport af VM-diske og konfiguration i transportable formater.
 
 - Implementering — In development
-- Test — OVA-eksport fra værtskonsollen og webpanelet med genoptagelig hentning dækker en stoppet VM med én selvstændig lokal QCOW2-disk. Flere diske, virtuel TPM og afprøvning på andre platforme afventer.
+- Test — OVA-eksport fra værtskonsollen og webpanelet med genoptagelig hentning dækker en stoppet VM med én selvstændig systemdisk og flere virtuelle netkort. Flere diske, virtuel TPM og afprøvning på andre platforme afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, export-adapter
 - Kompatibilitet — QEMU-diskformat og kompatibel eksportdestination
 - Rolle — Infrastructure Operator
@@ -201,6 +201,7 @@ Eksport af VM-diske og konfiguration i transportable formater.
 - Verifikationsbevis — Chrome genkendte en eksports VirtIO-controller og bevarede et manuelt SATA-valg ved ny kontrol og afsendelse af importjobbet.
 - Verifikationsbevis — Agenten kørte eksporten i en rigtig systemd-tjeneste på Debian 13, hentede det verificerede arkiv over mTLS og læste et byteinterval. En mistet kvittering blev genskabt fra samme arkiv, og en forældet VM-revision blev afvist.
 - Verifikationsbevis — Chrome køsatte eksport i inventaret, blokerede en samtidig VM-start, genoptog status efter genstart af jobarbejderen og hentede den færdige fil fra en testagent over mTLS. SHA-256, byteinterval og HEAD blev verificeret, og en læser uden eksportrettighed fik afslag.
+- Verifikationsbevis — TestNativeVMExport på gamer-pc’en eksporterede og importerede to ekstra netkort med deres pladser og modeller. Den ene fik en ny portgruppe, den anden forblev frakoblet. Prøven afviste uoverensstemmende eksportmetadata og sammenlignede den importerede disks indhold med kilden.
 
 **Acceptkriterier**
 

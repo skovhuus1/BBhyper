@@ -1138,6 +1138,15 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
             <dd>{(detail.result?.virtualBytes ?? detail.request.source.virtualBytes).toLocaleString(language === "da" ? "da-DK" : "en-GB")} {t("byte", "bytes")}</dd>
             <dt>{t("Diskcontroller", "Disk controller")}</dt><dd>{detail.request.diskBus === "sata" ? "SATA" : "VirtIO"}</dd>
             <dt>Firmware</dt><dd>{detail.request.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd>
+            {(detail.request.networkVlan || detail.request.additionalNetworks?.length) ? <>
+              <dt>{t("Destinationsnetværk", "Destination networks")}</dt>
+              <dd><ul className="vm-network-addresses">
+                {!!detail.request.networkVlan && <li>VIF #0 · VLAN {detail.request.networkVlan}</li>}
+                {detail.request.additionalNetworks?.map(({slot, vlan}) => <li key={slot}>
+                  VIF #{slot} · {vlan ? "VLAN " + vlan : t("Frakoblet", "Disconnected")}
+                </li>)}
+              </ul></dd>
+            </> : null}
             {detail.result && <><dt>VM UUID</dt><dd className="mono">{detail.result.vmId}</dd></>}
           </dl>
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}

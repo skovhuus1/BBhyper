@@ -168,7 +168,7 @@ Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-d
 
 I **Opret VM** kan operatøren vælge **Importér eksisterende disk**, få kontrolleret diskens virtuelle kapacitet og følge konverteringen hos destinationsværten under **Opgaver**. [Importér en virtuel disk fra VM-guiden](INSTALLATION.md#importér-en-virtuel-disk-fra-vm-guiden)
 
-På værter med pakkeimport kan VM-guiden også læse en OVF- eller OVA-eksport med én selvstændig systemdisk. Guiden foreslår de tilgængelige VM-indstillinger, og du vælger destinationens portgruppe. [Importér en OVF- eller OVA-eksport](INSTALLATION.md#importér-en-ovf--eller-ova-eksport)
+På værter med pakkeimport kan VM-guiden også læse en OVF- eller OVA-eksport med én selvstændig systemdisk. Guiden foreslår de tilgængelige VM-indstillinger og viser kildenetværk og destinationsvalg pr. ekstra netkort. [Importér en OVF- eller OVA-eksport](INSTALLATION.md#importér-en-ovf--eller-ova-eksport)
 
 VM-guiden kan importere en XVA-fil fra XCP-ng med én HVM-gæst, én systemdisk og højst ét virtuelt netkort. BBHyper læser metadata og kontrollerer diskblokkene på destinationsværten. [Importér en XVA-eksport fra XCP-ng](INSTALLATION.md#importér-en-xva-eksport-fra-xcp-ng)
 

@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
+	"virtualization-platform/network-engine"
 )
 
 func TestVMImportExportQueue(t *testing.T) {
@@ -160,6 +162,42 @@ func TestVMImportExportQueue(t *testing.T) {
 		must(err)
 		if queued, err := service.SubmitVMImport(ctx, actor, host, importID, xva); err != nil || queued.Status != "queued" {
 			t.Fatalf("XVA did not queue on a compatible agent: %+v, %v", queued, err)
+		}
+	})
+
+	t.Run("OVA binds every selected port group", func(t *testing.T) {
+		ova := spec
+		ova.Source.Export = compute.VMImportExport{}
+		must(json.Unmarshal([]byte(`[{"slot":2,"sourceNetwork":"Source lab","model":"e1000"},{"slot":7}]`),
+			&ova.Source.Suggested.AdditionalNetworkAdapters))
+		group := network.PortGroup{VLAN: 52, Name: "Destination lab", Generation: strings.Repeat("c", 64)}
+		_, err := db.Exec(ctx, `UPDATE host_connections SET capabilities=jsonb_set(capabilities,'{portGroups}',$2::jsonb) WHERE id=$1`,
+			host, []network.PortGroup{group})
+		must(err)
+		choose := func(generation string) {
+			ova.AdditionalNetworks, err = network.NewVMNetworkMappings([]network.VMNetworkMapping{
+				{Slot: 2, VLAN: group.VLAN, Generation: generation}, {Slot: 7},
+			})
+			must(err)
+		}
+		choose(group.Generation)
+		id := compute.NewID()
+		_, err = service.SubmitVMImport(ctx, actor, host, id, ova)
+		wantCode(err, "vm_import_unavailable")
+		_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmMultipleNetworkAdapters":true}' WHERE id=$1`, host)
+		must(err)
+		choose(strings.Repeat("e", 64))
+		_, err = service.SubmitVMImport(ctx, actor, host, id, ova)
+		wantCode(err, "port_group_plan_changed")
+		choose(group.Generation)
+		for range 2 {
+			queued, err := service.SubmitVMImport(ctx, actor, host, id, ova)
+			must(err)
+			var request compute.VMImportSpec
+			must(json.Unmarshal(queued.Request, &request))
+			if queued.ID != id || request != ova {
+				t.Fatalf("the queued import lost its destination mappings: %+v", request)
+			}
 		}
 	})
 }

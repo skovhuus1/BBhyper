@@ -8,6 +8,8 @@ import (
 	"virtualization-platform/network-engine"
 )
 
+const maxOVFNetworkAdapters = network.MaxAdditionalNetworkAdapterSlot + 1
+
 type OVFNetworkAdapter struct {
 	Slot          uint8      `json:"slot"`
 	SourceNetwork string     `json:"sourceNetwork,omitempty"`

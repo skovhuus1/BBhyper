@@ -5,20 +5,22 @@ import { bootDeviceName, bootDevices } from "./vm-boot-order";
 import { useVMGuestAgent } from "./vm-guest-agent";
 import { nicModelLabel } from "./vm-nic-model";
 
-function SettingsGroup({ title, facts }: { title: string; facts: [string, ReactNode][] }) {
+function SettingsGroup({ title, facts, children }: { title: string; facts: [string, ReactNode][]; children?: ReactNode }) {
   return <section className="vm-settings-section">
     <h4>{title}</h4>
     <dl>{facts.map(([label, value]) => <div key={label}>
       <dt>{label}</dt><dd>{value}</dd>
     </div>)}</dl>
+    {children}
   </section>;
 }
 
-export function VMSettingsDetails({ vm, host, hostVMs, memory, network, t }: {
+export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, network, t }: {
   vm: Resource;
   host?: Host;
   hostVMs: Resource[];
   memory: string;
+  memoryAction?: ReactNode;
   network: string;
   t: Translate;
 }) {
@@ -26,6 +28,10 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, network, t }: {
   const iso = vm.externalISO?.path ?? vm.iso;
   const currentOrder = bootDevices(vm.bootOrder || (iso ? "cdrom,disk,network" : "disk,cdrom,network"));
   const unknown = t("Ukendt", "Unknown");
+  const balloon = vm.memoryBalloon;
+  const memoryTarget = balloon?.targetMiB ?? (vm.totalMemory ?? 0) / 2 ** 20;
+  const memoryActual = vm.stale ? undefined : vm.memoryActualBytes;
+  const ram = (mib: number) => mib.toLocaleString(t("da-DK", "en-GB"), { maximumFractionDigits: 1 }) + " MiB";
   return <div className="vm-settings-sections">
     <section className="vm-settings-section">
       <header><h4>{t("Opstartsorden", "Boot order")}</h4>
@@ -69,8 +75,13 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, network, t }: {
         [t("CPU-loft", "CPU cap"), vm.cpuPolicy ? vm.cpuPolicy.quotaPercent > 0 ?
           String(vm.cpuPolicy.quotaPercent) + "%" : t("Ubegrænset", "Unlimited") : t("Værtens standard", "Host default")],
       ] as [string, ReactNode][] : []),
-      [t("Fast hukommelse", "Fixed memory"), memory],
-    ]} />
+      balloon ? [t("RAM-interval", "RAM range"), ram(balloon.minimumMiB) + " – " + ram((vm.totalMemory ?? 0) / 2 ** 20)] :
+        [t("Fast hukommelse", "Fixed memory"), memory],
+      ...(balloon ? [
+        [t("Gemt RAM-mål", "Saved RAM target"), ram(memoryTarget)],
+        [t("Aktuel RAM-tildeling", "Current RAM allocation"), memoryActual ? ram(memoryActual / 2 ** 20) : unknown],
+      ] as [string, ReactNode][] : []),
+    ]}>{memoryAction}</SettingsGroup>
     {host?.capabilities.vmProtection && <SettingsGroup title={t("Driftsbeskyttelse", "Operation protection")} facts={[
       [t("Sletning", "Deletion"), vm.protection?.delete ? t("Blokeret", "Blocked") : t("Tilladt", "Allowed")],
       [t("Nedlukning og hård genstart", "Shutdown and reset"), vm.protection?.shutdown ? t("Blokeret", "Blocked") : t("Tilladt", "Allowed")],

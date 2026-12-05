@@ -103,6 +103,71 @@ func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 	}
 }
 
+func TestEditLiveMemoryLimitsAndReplay(t *testing.T) {
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Dynamic memory",
+		VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, MemoryBalloon: compute.MemoryBalloon{MinimumMiB: 256}}
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	state := "stopped"
+	power := func(context.Context, string) (string, error) { return state, nil }
+	pending := VMError{Code: "vm_memory_target_pending"}
+	calls := 0
+	apply := func(_ context.Context, next compute.Definition) error {
+		calls++
+		if saved, err := compute.Load(dir, vm.ID); err != nil || saved != next {
+			t.Fatalf("QEMU was asked to apply a target before it was saved: %+v, %v", saved, err)
+		}
+		if calls == 1 {
+			return pending
+		}
+		return nil
+	}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: vm.Revision(), MemoryTargetMiB: new(uint64(256))}}
+	mixed := input
+	mixed.Name = "Unexpected"
+	if !input.Valid(vm.ID) || mixed.Valid(vm.ID) {
+		t.Fatal("live memory edit could change unrelated settings")
+	}
+	edit := func(input VMEditInput) (VMEditResult, error) {
+		return editVMDefinition(t.Context(), dir, vm.ID, input, power, apply)
+	}
+	if _, err := edit(input); err != (VMError{"vm_memory_target_inactive"}) {
+		t.Fatalf("edited target while the VM was inactive: %v", err)
+	}
+	state = "running"
+	for _, invalid := range []uint64{255, 385} {
+		outOfRange := input
+		outOfRange.MemoryTargetMiB = new(invalid)
+		if _, err := edit(outOfRange); err != (VMError{"vm_memory_balloon_range"}) || calls != 0 {
+			t.Fatalf("edited out-of-range target %d: %v", invalid, err)
+		}
+	}
+	if _, err := edit(input); err != pending {
+		t.Fatalf("did not preserve the unconfirmed result: %v", err)
+	}
+	saved, err := compute.Load(dir, vm.ID)
+	if err != nil || saved.MemoryBalloon.TargetMiB != 256 || saved.MemoryMiB != vm.MemoryMiB || saved.LastEditID != input.OperationID {
+		t.Fatalf("pending target was not retained: %+v, %v", saved, err)
+	}
+	if got, err := edit(input); err != nil || got.Revision != saved.Revision() || calls != 2 {
+		t.Fatalf("replay did not reconfirm the saved target: %+v, %v", got, err)
+	}
+	conflict := input
+	conflict.MemoryTargetMiB = new(uint64(300))
+	if _, err := edit(conflict); err != (VMError{"vm_edit_conflict"}) {
+		t.Fatalf("the same operation changed the target: %v", err)
+	}
+	restore := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: saved.Revision(), MemoryTargetMiB: new(vm.MemoryMiB)}}
+	if _, err := edit(restore); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := compute.Load(dir, vm.ID); err != nil || after.MemoryBalloon.TargetMiB != 0 || after.MemoryBalloon.MinimumMiB != 256 {
+		t.Fatalf("raising RAM changed the configured floor: %+v, %v", after, err)
+	}
+}
+
 func TestEditVMNestedVirtualizationPreservesAndClearsConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	request := VMRequest{Name: "Nested guest", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, NestedVirtualization: true}

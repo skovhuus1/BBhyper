@@ -256,6 +256,11 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       return;
     }
     const form = new FormData(event.currentTarget);
+    const minimum = Number(form.get("memoryBalloonMinimumMiB"));
+    if (!pending.current && minimum > Number(form.get("memory"))) {
+      setError(new RequestError(400, "vm_memory_balloon_range"));
+      return;
+    }
     const profile = automatic && !pending.current ? {
       hostname: String(form.get("hostname") ?? "").trim(),
       username: String(form.get("username") ?? "").trim(),
@@ -282,6 +287,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         ...hardware,
         guestAgentEnabled: host?.capabilities.vmGuestAgent && form.has("guestAgentEnabled") ? true : undefined,
         nestedVirtualization: form.has("nestedVirtualization") || undefined,
+        memoryBalloonMinimumMiB: minimum || undefined,
         diskGiB: Number(form.get("disk")),
         zfsPoolGuid: zfsPoolGuid || undefined,
         storagePolicyId: storagePolicyId || undefined,
@@ -467,6 +473,11 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
         {!importing && host && <details className="full vm-create-advanced">
           <summary>{t("Avanceret virtualisering", "Advanced virtualization")}</summary>
           <NestedVirtualizationControl key={host.id} status={host.capabilities.vmNestedVirtualization} t={t} />
+          {host.capabilities.vmMemoryBalloon && <label key={host.id} className="vm-create-memory-minimum">
+            {t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}
+            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={0} />
+            <small className="field-note">{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
+          </label>}
         </details>}
         {ubuntuInstaller && customFirmware && <p className="note full">{t(
           "Ubuntu Autoinstall bruger BIOS. Med den valgte firmware kan du installere Ubuntu fra ISO’en.",
@@ -754,7 +765,8 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
-  if (job.kind === "vm.edit") return job.request.networkRateOnly ? t("Indstil VM-netværksgrænse", "Set VM network limit") : t("Redigér VM", "Edit VM");
+  if (job.kind === "vm.edit") return job.request.memoryTargetMiB !== undefined ? t("Justér VM-RAM", "Adjust VM RAM") :
+    job.request.networkRateOnly ? t("Indstil VM-netværksgrænse", "Set VM network limit") : t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
   if (job.kind === "vm.storage.move") return job.request.automaticPolicyRevision ?
     t("Automatisk lagerbalancering", "Automatic storage balancing") : job.request.live ?
@@ -1098,7 +1110,9 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         </dl>}
         {detail.kind === "vm.edit" && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
-          {detail.request.networkRateOnly ? <>
+          {detail.request.memoryTargetMiB !== undefined ? <>
+            <dt>{t("Mål for RAM", "RAM target")}</dt><dd>{detail.request.memoryTargetMiB} MiB</dd>
+          </> : detail.request.networkRateOnly ? <>
             <dt>{t("Udgående netværksgrænse", "Outbound network limit")}</dt>
             <dd>{detail.request.networkEgressKBps ? `${detail.request.networkEgressKBps} kB/s` : t("Ubegrænset", "Unlimited")}</dd>
           </> : detail.request.networkPolicyOnly && detail.request.guestPolicy ? <>

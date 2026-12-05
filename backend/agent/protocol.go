@@ -76,6 +76,7 @@ type Capabilities struct {
 	VMStartDependencies    bool                               `json:"vmStartDependencies,omitempty"`
 	VMNICModels            []compute.VMNICModel               `json:"vmNicModels,omitempty"`
 	VMNestedVirtualization compute.NestedVirtualizationStatus `json:"vmNestedVirtualization,omitempty"`
+	VMMemoryBalloon        bool                               `json:"vmMemoryBalloon,omitempty"`
 	VMBackupTracking       bool                               `json:"vmBackupTracking,omitempty"`
 	VMDiskImport           bool                               `json:"vmDiskImport,omitempty"`
 	VMPackageImport        bool                               `json:"vmPackageImport,omitempty"`
@@ -98,41 +99,43 @@ type Capabilities struct {
 }
 
 type Resource struct {
-	Kind                  string              `json:"kind"`
-	ExternalID            string              `json:"externalId"`
-	Name                  string              `json:"name"`
-	Node                  string              `json:"node,omitempty"`
-	Status                string              `json:"status"`
-	CPUCapacity           *float64            `json:"cpuCapacity,omitempty"`
-	MemoryBytes           *int64              `json:"memoryBytes,omitempty"`
-	TotalMemory           *int64              `json:"totalMemory,omitempty"`
-	MemoryPressure        *float64            `json:"memoryPressure,omitempty"`
-	DiskBytes             *int64              `json:"diskBytes,omitempty"`
-	TotalDisk             *int64              `json:"totalDisk,omitempty"`
-	DiskAllocatedBytes    *int64              `json:"diskAllocatedBytes,omitempty"`
-	SystemDiskDiscard     *bool               `json:"systemDiskDiscard,omitempty"`
-	ISO                   string              `json:"iso,omitempty"`
-	ExternalISO           compute.ExternalISO `json:"externalISO,omitzero"`
-	ISOSHA256             string              `json:"isoSha256,omitempty"`
-	ISOTemporary          bool                `json:"isoTemporary,omitempty"`
-	InstallationFinished  bool                `json:"installationFinished,omitempty"`
-	ISOCanPin             bool                `json:"isoCanPin,omitempty"`
-	UbuntuInstallPhase    string              `json:"ubuntuInstallPhase,omitempty"`
-	NetworkVLAN           uint16              `json:"networkVlan,omitempty"`
-	NetworkGeneration     string              `json:"networkGeneration,omitempty"`
-	NetworkEgressKBps     uint32              `json:"networkEgressKBps,omitempty"`
-	NetworkMTU            int                 `json:"networkMtu,omitempty"`
-	GuestPolicy           network.GuestPolicy `json:"guestPolicy,omitzero"`
-	GuestPolicyActive     *bool               `json:"guestPolicyActive,omitempty"`
-	NICModel              compute.VMNICModel  `json:"nicModel,omitempty"`
-	NestedVirtualization  bool                `json:"nestedVirtualization,omitempty"`
-	NetworkLinkUp         *bool               `json:"networkLinkUp,omitempty"`
-	Paused                bool                `json:"paused,omitempty"`
-	ConfigurationRevision string              `json:"configurationRevision,omitempty"`
-	DiskLimits            compute.DiskLimits  `json:"diskLimits,omitzero"`
-	ContainerManaged      bool                `json:"containerManaged,omitempty"`
-	ContainerPrivileged   bool                `json:"containerPrivileged,omitempty"`
-	Metrics               *MetricCounters     `json:"metrics,omitempty"`
+	Kind                  string                `json:"kind"`
+	ExternalID            string                `json:"externalId"`
+	Name                  string                `json:"name"`
+	Node                  string                `json:"node,omitempty"`
+	Status                string                `json:"status"`
+	CPUCapacity           *float64              `json:"cpuCapacity,omitempty"`
+	MemoryBytes           *int64                `json:"memoryBytes,omitempty"`
+	TotalMemory           *int64                `json:"totalMemory,omitempty"`
+	MemoryBalloon         compute.MemoryBalloon `json:"memoryBalloon,omitzero"`
+	MemoryActualBytes     uint64                `json:"memoryActualBytes,omitempty"`
+	MemoryPressure        *float64              `json:"memoryPressure,omitempty"`
+	DiskBytes             *int64                `json:"diskBytes,omitempty"`
+	TotalDisk             *int64                `json:"totalDisk,omitempty"`
+	DiskAllocatedBytes    *int64                `json:"diskAllocatedBytes,omitempty"`
+	SystemDiskDiscard     *bool                 `json:"systemDiskDiscard,omitempty"`
+	ISO                   string                `json:"iso,omitempty"`
+	ExternalISO           compute.ExternalISO   `json:"externalISO,omitzero"`
+	ISOSHA256             string                `json:"isoSha256,omitempty"`
+	ISOTemporary          bool                  `json:"isoTemporary,omitempty"`
+	InstallationFinished  bool                  `json:"installationFinished,omitempty"`
+	ISOCanPin             bool                  `json:"isoCanPin,omitempty"`
+	UbuntuInstallPhase    string                `json:"ubuntuInstallPhase,omitempty"`
+	NetworkVLAN           uint16                `json:"networkVlan,omitempty"`
+	NetworkGeneration     string                `json:"networkGeneration,omitempty"`
+	NetworkEgressKBps     uint32                `json:"networkEgressKBps,omitempty"`
+	NetworkMTU            int                   `json:"networkMtu,omitempty"`
+	GuestPolicy           network.GuestPolicy   `json:"guestPolicy,omitzero"`
+	GuestPolicyActive     *bool                 `json:"guestPolicyActive,omitempty"`
+	NICModel              compute.VMNICModel    `json:"nicModel,omitempty"`
+	NestedVirtualization  bool                  `json:"nestedVirtualization,omitempty"`
+	NetworkLinkUp         *bool                 `json:"networkLinkUp,omitempty"`
+	Paused                bool                  `json:"paused,omitempty"`
+	ConfigurationRevision string                `json:"configurationRevision,omitempty"`
+	DiskLimits            compute.DiskLimits    `json:"diskLimits,omitzero"`
+	ContainerManaged      bool                  `json:"containerManaged,omitempty"`
+	ContainerPrivileged   bool                  `json:"containerPrivileged,omitempty"`
+	Metrics               *MetricCounters       `json:"metrics,omitempty"`
 
 	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
 	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
@@ -311,6 +314,9 @@ func (s Snapshot) Validate() error {
 	if !nested.Valid() || nested != "" && !s.Capabilities.VMEdit || nested == compute.NestedReady && !s.Capabilities.KVMDevice {
 		return ErrProtocol
 	}
+	if s.Capabilities.VMMemoryBalloon && (!s.Capabilities.VMEdit || !s.Capabilities.VMCreate) {
+		return ErrProtocol
+	}
 	seenNICs := make(map[compute.VMNICModel]bool, len(s.Capabilities.VMNICModels))
 	for _, model := range s.Capabilities.VMNICModels {
 		if model == "" || !model.Valid() || seenNICs[model] {
@@ -362,6 +368,13 @@ func (s Snapshot) Validate() error {
 		}
 		if !r.BootOrder.Valid() || ((r.BootOrder != "" || r.NestedVirtualization) && r.Kind != "vm") {
 			return ErrProtocol
+		}
+		if r.MemoryBalloon != (compute.MemoryBalloon{}) || r.MemoryActualBytes != 0 {
+			if r.Kind != "vm" || r.TotalMemory == nil || *r.TotalMemory <= 0 ||
+				!r.MemoryBalloon.Valid(uint64(*r.TotalMemory)>>20) ||
+				(r.MemoryActualBytes != 0 && (r.MemoryBalloon.MinimumMiB == 0 || r.MemoryActualBytes > uint64(*r.TotalMemory))) {
+				return ErrProtocol
+			}
 		}
 		if r.Protection != (compute.VMProtection{}) && r.Kind != "vm" {
 			return ErrProtocol

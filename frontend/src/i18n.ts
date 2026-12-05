@@ -349,6 +349,13 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_nested_kvm_unavailable":
     case "vm_nested_cpu_unavailable":
     case "vm_nested_module_disabled": return nestedVirtualizationErrorText(code, t);
+    case "vm_memory_balloon_unavailable": return t("Dynamisk RAM er utilgængeligt for denne VM.", "Dynamic RAM is unavailable for this VM.");
+    case "vm_memory_balloon_range": return t("RAM-målet skal ligge mellem VM’ens minimum og maksimum.", "The RAM target must be within the VM’s minimum and maximum.");
+    case "vm_memory_target_inactive": return t("Start eller genoptag VM’en, før du justerer dens RAM.", "Start or resume the VM before adjusting its RAM.");
+    case "vm_memory_target_pending": return t("RAM-målet er gemt. Gæsten har endnu ikke bekræftet det. Kontrollér VirtIO-balloon-driveren.",
+      "The RAM target is saved. The guest has not confirmed it yet. Check the VirtIO balloon driver.");
+    case "vm_memory_target_unconfirmed": return t("RAM-målet er gemt, men værten kunne ikke anvende det på den kørende VM.",
+      "The RAM target is saved, but the host could not apply it to the running VM.");
     case "vm_firmware_unavailable": return t("Værten understøtter ikke de valgte firmwareindstillinger.", "The host does not support the selected firmware settings.");
     case "vm_guest_agent_unsupported": return t("Værten understøtter endnu ikke gæsteagenten.", "The host does not yet support the guest agent.");
     case "invalid_vm_import": return t("Kontrollér diskens filnavn og de valgte VM-indstillinger.", "Check the disk filename and VM settings.");

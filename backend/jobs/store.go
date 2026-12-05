@@ -256,6 +256,11 @@ func requireVMPlacement(ctx context.Context, tx pgx.Tx, host string, request age
 			return err
 		}
 	}
+	if request.MemoryBalloonMinimumMiB != 0 {
+		if err := requireVMMemoryBalloon(ctx, tx, host); err != nil {
+			return err
+		}
+	}
 	if request.ZFSPoolGUID == "" || request.StoragePlacement != nil {
 		return nil
 	}
@@ -276,6 +281,18 @@ func requireVMPlacement(ctx context.Context, tx pgx.Tx, host string, request age
 	}
 	if bytes < request.DiskGiB<<30 {
 		return agent.VMError{Code: "vm_disk_capacity"}
+	}
+	return nil
+}
+
+func requireVMMemoryBalloon(ctx context.Context, tx pgx.Tx, host string) error {
+	var supported bool
+	if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmMemoryBalloon":true}'::jsonb
+		FROM host_connections WHERE id=$1`, host).Scan(&supported); err != nil {
+		return err
+	}
+	if !supported {
+		return agent.VMError{Code: "vm_memory_balloon_unavailable"}
 	}
 	return nil
 }

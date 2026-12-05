@@ -41,6 +41,7 @@ type Definition struct {
 	CPUPolicy            CPUPolicy               `json:"cpuPolicy,omitzero"`
 	StartPolicy          VMStartPolicy           `json:"startPolicy,omitzero"`
 	MemoryMiB            uint64                  `json:"memoryMiB"`
+	MemoryBalloon        MemoryBalloon           `json:"memoryBalloon,omitzero"`
 	DiskGiB              uint64                  `json:"diskGiB"`
 	ISO                  string                  `json:"iso,omitempty"`
 	ExternalISO          ExternalISO             `json:"externalISO,omitzero"`
@@ -162,6 +163,9 @@ func (d Definition) Validate() error {
 	}
 	if !d.CPUTopology.Valid(d.VCPUs) {
 		return errors.New("the VM CPU topology must match its configured VCPUs")
+	}
+	if !d.MemoryBalloon.Valid(d.MemoryMiB) {
+		return errors.New("invalid VM dynamic memory range")
 	}
 	if !d.CPUPolicy.Valid(d.VCPUs) {
 		return errors.New("invalid VM CPU resource policy")

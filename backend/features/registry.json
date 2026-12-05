@@ -440,8 +440,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "RAM-grænser, gemt mål og faktisk QMP-tildeling er bundet til VM-konfigurationen. Native KVM- og browserprøver afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Gæstedriver og VirtIO-balloon",

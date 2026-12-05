@@ -238,6 +238,8 @@ På værter med cgroup v2 kan en stoppet VM få en relativ CPU-vægt og et CPU-l
 
 Under **VM → Indstillinger** kan en stoppet VM vælges til automatisk opstart ved næste værtsstart. Forsinkelsen på op til 3.600 sekunder regnes fra det tidspunkt, hvor værtsagenten er klar. Hver VM forsøges startet én gang pr. værtsopstart. Deaktivering inden en planlagt start annullerer den. Ved gendannelse til en ny VM skal automatisk opstart vælges igen.
 
+Angiv et positivt **Minimum for dynamisk RAM** ved oprettelse eller på en stoppet VM. Den sædvanlige RAM-værdi er maksimum, og 0 som minimum vælger fast RAM. Efter opstart kan du ændre RAM-målet inden for intervallet under **VM → Indstillinger → VM-grænser**. VirtIO-balloon-driveren i gæsten skal kunne bekræfte ændringen. Panelet viser det gemte mål og den målte tildeling hver for sig. Det gemte mål bruges igen efter en genstart.
+
 Slå **Virtualisering inde i VM’en** til under VM-oprettelsens avancerede indstillinger eller under **VM → Indstillinger** på en stoppet VM. VM’en får værtens CPU-profil ved næste opstart. Værten skal have adgang til KVM, eksponere Intel VT-x eller AMD-V og have nested-funktionen aktiveret i KVM-modulet. Når en VM har funktionen slået til, kræver opstart fortsat en kompatibel vært.
 
 Under **Opstart og nedlukning → Start efter** vælger du de VM’er på samme vært, der skal køre først. Slå automatisk opstart til på dem, hvis værten skal starte hele kæden. Værten tager højde for de valgte VM’ers startforsinkelse. Hvis en nødvendig VM stadig er stoppet efter yderligere 60 sekunder, springes den afhængige start over, og årsagen registreres på værten. Indbyrdes afhængigheder, der danner en cyklus, afvises.

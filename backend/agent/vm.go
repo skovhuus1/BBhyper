@@ -14,26 +14,27 @@ import (
 )
 
 type VMRequest struct {
-	Name                  string                 `json:"name"`
-	VCPUs                 uint                   `json:"vcpus"`
-	MemoryMiB             uint64                 `json:"memoryMiB"`
-	DiskGiB               uint64                 `json:"diskGiB"`
-	ZFSPoolGUID           string                 `json:"zfsPoolGuid,omitempty"`
-	StoragePolicyID       string                 `json:"storagePolicyId,omitempty"`
-	StoragePolicyRevision int64                  `json:"storagePolicyRevision,omitempty"`
-	StoragePlacement      *VMStoragePlacement    `json:"storagePlacement,omitempty"`
-	ISO                   string                 `json:"iso,omitempty"`
-	ExternalISO           compute.ExternalISO    `json:"externalISO,omitzero"`
-	ISOSHA256             string                 `json:"isoSha256,omitempty"`
-	ISOTemporary          bool                   `json:"isoTemporary,omitempty"`
-	ISOCacheID            string                 `json:"isoCacheId,omitempty"`
-	Start                 bool                   `json:"start"`
-	UbuntuProfile         *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
-	NetworkVLAN           uint16                 `json:"networkVlan,omitempty"`
-	NetworkGeneration     string                 `json:"networkGeneration,omitempty"`
-	GuestFirmware         compute.GuestFirmware  `json:"guestFirmware,omitzero"`
-	GuestAgentEnabled     bool                   `json:"guestAgentEnabled,omitempty"`
-	NestedVirtualization  bool                   `json:"nestedVirtualization,omitempty"`
+	Name                    string                 `json:"name"`
+	VCPUs                   uint                   `json:"vcpus"`
+	MemoryMiB               uint64                 `json:"memoryMiB"`
+	DiskGiB                 uint64                 `json:"diskGiB"`
+	ZFSPoolGUID             string                 `json:"zfsPoolGuid,omitempty"`
+	StoragePolicyID         string                 `json:"storagePolicyId,omitempty"`
+	StoragePolicyRevision   int64                  `json:"storagePolicyRevision,omitempty"`
+	StoragePlacement        *VMStoragePlacement    `json:"storagePlacement,omitempty"`
+	ISO                     string                 `json:"iso,omitempty"`
+	ExternalISO             compute.ExternalISO    `json:"externalISO,omitzero"`
+	ISOSHA256               string                 `json:"isoSha256,omitempty"`
+	ISOTemporary            bool                   `json:"isoTemporary,omitempty"`
+	ISOCacheID              string                 `json:"isoCacheId,omitempty"`
+	Start                   bool                   `json:"start"`
+	UbuntuProfile           *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
+	NetworkVLAN             uint16                 `json:"networkVlan,omitempty"`
+	NetworkGeneration       string                 `json:"networkGeneration,omitempty"`
+	GuestFirmware           compute.GuestFirmware  `json:"guestFirmware,omitzero"`
+	GuestAgentEnabled       bool                   `json:"guestAgentEnabled,omitempty"`
+	NestedVirtualization    bool                   `json:"nestedVirtualization,omitempty"`
+	MemoryBalloonMinimumMiB uint64                 `json:"memoryBalloonMinimumMiB,omitempty"`
 }
 
 type VMStoragePlacement struct {
@@ -64,6 +65,7 @@ func (request VMRequest) Definition(id string) compute.Definition {
 		GuestFirmware:        request.GuestFirmware,
 		GuestAgentEnabled:    request.GuestAgentEnabled,
 		NestedVirtualization: request.NestedVirtualization,
+		MemoryBalloon:        compute.MemoryBalloon{MinimumMiB: request.MemoryBalloonMinimumMiB},
 	}
 }
 

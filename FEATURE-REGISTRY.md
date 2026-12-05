@@ -257,8 +257,8 @@ Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
 Dynamisk hukommelsesstyring.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — RAM-grænser, gemt mål og faktisk QMP-tildeling er bundet til VM-konfigurationen. Native KVM- og browserprøver afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæstedriver og VirtIO-balloon
 - Rolle — Infrastructure Operator

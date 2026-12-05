@@ -55,7 +55,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	role := hostos.InstallationRole()
-	guestRuntime := role != hostos.RoleBackup
+	guestRuntime := hostos.GuestRuntimeAllowed(role)
 	virtualMachines := make(chan observations, 1)
 	storagePools := make(chan observations, 1)
 	containers := make(chan observations, 1)

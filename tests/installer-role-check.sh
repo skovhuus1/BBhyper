@@ -15,10 +15,11 @@
             "$hook"
             role=$(cat "$setup/role")
             case "$role" in
-                compute|backup) test -f "$markers/$role-only"; test ! -e "$setup/web-account" ;;
+                compute|backup|quorum) test -f "$markers/$role-only"; test ! -e "$setup/web-account" ;;
                 all-in-one)
                     test ! -e "$markers/compute-only"
                     test ! -e "$markers/backup-only"
+                    test ! -e "$markers/quorum-only"
                     test -s "$setup/web-account"
                     ;;
                 *) exit 1 ;;
@@ -31,6 +32,7 @@
             if "$hook"; then exit 1; fi
             test ! -e "$markers/compute-only"
             test ! -e "$markers/backup-only"
+            test ! -e "$markers/quorum-only"
             role=invalid
             ;;
         *)
@@ -38,6 +40,7 @@
             role=all-in-one
             if [ -f "$markers/compute-only" ]; then role=compute; fi
             if [ -f "$markers/backup-only" ]; then role=backup; fi
+            if [ -f "$markers/quorum-only" ]; then role=quorum; fi
             ;;
     esac
     printf 'BBHYPER_GUIDED_ROLE_OK %s\n' "$role" >/dev/ttyS1

@@ -1512,7 +1512,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Guiden har valg til alt-i-én, virtualiseringsvært og backupvært. Backupvalget er afprøvet i installatørens rolle- og sprogprøve. Den installerede backupmodtager, fysisk PXE- og BMC-kompatibilitet samt øvrige noderoller afventer validering.",
+      "testStatus": "ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Alt-i-én, virtualiseringsværten og backupværten er afprøvet på installerede QEMU-værter. Guiden har nu også valg til en quorumvært. Den installerede quorumvært, fysisk PXE- og BMC-kompatibilitet samt øvrige noderoller afventer validering.",
       "validationEvidence": [
         "GitHub-kørsel 47522400829 på BB brugte dev.129-installatørens kernel og initramfs med den ændrede finish-hook og release-CLI i en disponibel QEMU-gæst med TPM CRB. Installeren gemte den godkendte profil uden kodeprompt. Ved utilgængelig management gemte den genoptagelsestilstanden til root, og første nye forsøg hentede profilen og fortsatte til IPv4-kontrollen.",
         "GitHub-kørsel 47521445487 på den selvhostede runner BB afprøvede TPM-godkendelsen med to uafhængige swtpm-instanser og PostgreSQL 17. Management afviste forkert certifikat, værtsidentitet, ISO-version, anden TPM og dobbeltgodkendelse. Den anden TPM kunne heller ikke åbne den indfangede profil. Efter mTLS-registrering returnerede management den samme kvittering ved genforsøg og fjernede den midlertidige profil.",
@@ -1812,7 +1812,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. Automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.",
+      "testStatus": "Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. En dedikeret quorumvært kan vælges fra det samlede ISO. Den installerede værts stemme og opstart efter genstart, automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.",
       "validationEvidence": [
         "TestNativeOwnershipQuorum på buildbærbaren brugte tre etcd 3.6.16-processer med mTLS på klientforbindelsen. Prøven afviste et forkert etcd-cluster-id og manglende fencingbevis. Den genoptog samme overdragelse, efter at de to tabte stemmer og senere de afbrudte TCP-forbindelser var gendannet.",
         "TestNativeClusterStartup på buildbærbaren brugte BBHypers opstartskommandoer og en rigtig QEMU-proces som uprivilegeret bruger i et isoleret filsystem. Prøven afviste genbrug af opstartsbeviset og opstart fra den tidligere ejer efter en simuleret fencing.",

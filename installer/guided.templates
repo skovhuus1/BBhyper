@@ -90,9 +90,9 @@ Description-da.UTF-8: IPv4 DNS-server
 
 Template: bbhyper/setup/role
 Type: select
-Choices-C: all-in-one, compute, backup
-Choices: All-in-one (web panel and virtualization), Virtualization host (run guests), Backup host (receive backups)
-Choices-da.UTF-8: Alt-i-én (webpanel og virtualisering), Virtualiseringsvært (kør gæster), Backupvært (modtag backups)
+Choices-C: all-in-one, compute, backup, quorum
+Choices: All-in-one (web panel and virtualization), Virtualization host (run guests), Backup host (receive backups), Quorum host (provide a cluster vote)
+Choices-da.UTF-8: Alt-i-én (webpanel og virtualisering), Virtualiseringsvært (kør gæster), Backupvært (modtag backups), Quorumvært (giv klyngen en stemme)
 Default: all-in-one
 Description: What will this server do?
  Choose All-in-one for your first BBHyper server.

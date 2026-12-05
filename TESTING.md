@@ -13,6 +13,7 @@
 | Vælg installationens rolle og sprog | `sudo python3 tests/installer-role-probe.py /sti/BBHyper-amd64.iso` på QEMU med KVM | Afprøver de pakkede guider og installationshooks for begge roller, dansk og engelsk registrering med mulighed for at fortsætte, og rollevalg ved automatisk installation. Ugyldige eller dobbelte rollevalg afvises. |
 | Genstart og aktive backupoverførsler | `go test ./backup-engine -run TestNativeBackupRebootAdmission` på Linux som root | En igangværende overførsel spærrer genstartskontrollen. Reservationen afviser nye overførsler. Efter annullering kan filen publiceres og læses med samme bytes. Den installerede backupvært prøver også at bede om genstart over mTLS midt i en langsom overførsel. |
 | Dedikeret backupvært | `BBHYPER_TEST_BACKUP_ROLE=1 BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 bash tests/iso_install_smoke.sh /sti/BBHyper-amd64.iso` | Kontrollerer lokal konto, lagerrolle i agentinventaret, inaktive managementtjenester og afviste gæsteoperationer. Tildeler en IPv4 efter første opstart, aktiverer backupmodtageren over mTLS, overfører en fil og henter den tilbage efter genstart. |
+| Dedikeret quorumvært | `BBHYPER_TEST_QUORUM_ROLE=1 BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 bash tests/iso_install_smoke.sh /sti/BBHyper-amd64.iso` | Kontrollér registreringsprofil, ægte etcd-stemme og mTLS på en installeret vært. To isolerede prøvepeers giver tre stemmer. Afbryd én peer, skriv med de to resterende stemmer, og sammenlign medlems-id og gemt værdi efter genstart. |
 | Første administrator på ISO-værten | `tests/installed-appliance.sh` | Afprøver installationens brugernavn og otte tegn lange adgangskode i panelet og via SSH. Første login virker fra et routet privat net. Testen afviser forkert login og proxyheadere og kontrollerer, at første opsætning derefter er lukket. |
 | SSH på installeret vært | `tests/installed-appliance.sh` | Kontrollerer værtsnøglens filrettigheder og SSH-konfigurationen. Verificerer OpenSSH-svar på port 22, afslag med gammel revision, til- og frakobling gennem HTTPS-API’et og revisionsspor i databasen. |
 | Grafisk værtskonsol | `tests/installed-appliance.sh` på QEMU med standard-VGA | Kontrollerer den installerede konsols start, den aktive X-servers timeout og skærmstrømstyring samt fravær af en TCP-lytter på port 6000. Sender F2 til konsollen, genstarter tjenesten og afprøver, at det gemte sprog kan skiftes tilbage. |
@@ -188,6 +189,20 @@
 | Upload af permanent ISO | `go test ./backend/media -run TestISOUpload` og `tests/installed-appliance.sh` | Afprøver genoptagelse fra en gemt position, gentagelse af en del, rettigheder, format og SHA-256, kolliderende filnavne og publicering som permanent medie. Prøven på den installerede vært genstarter agenten mellem to dele og kontrollerer ISO’ens bytes efter frakobling og VM-sletning. |
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
+
+## Prøv installation og genstart af alle værtsroller
+
+Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.
+
+```bash
+sudo bash tests/native-iso-installed-checks.sh BBHyper-amd64.iso \
+  bbhyper-media.test bbhyper-console.test console-guest-debian.iso minio-s3-fixture
+sudo bash tests/iso_raid_install_smoke.sh BBHyper-amd64.iso both
+```
+
+Alt-i-én kører samtidig med de dedikerede installationer, hvis Linux har mindst fire tilgængelige CPU’er, 7 GiB ledig RAM og 12 GiB fri diskplads i `TMPDIR` eller `/tmp`. Ellers kører rollerne i rækkefølge. Virtualiseringsværten, backupværten og quorumværten kører efter hinanden. Hver installation bruger sin egen midlertidige arbejdsmappe og skriver sit resultat og sin tid. Alle fire resultater skal være godkendt, før GitHub Actions fortsætter til RAID-prøverne.
+
+En Linux-prøve på buildbærbaren BB med erstattede installationer verificerede to samtidige workers, sekventiel kørsel ved hver af de tre ressourcegrænser, fejl i hver rolle og afbrydelse af begge processer. Den nøjagtige ISO-prøve bruger de rigtige installationer og eksisterende kontrolpunkter.
 
 ## Installeret snapshotprøve med UEFI og TPM
 

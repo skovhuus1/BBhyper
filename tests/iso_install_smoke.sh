@@ -364,6 +364,6 @@ for ((waited=0; waited<510; waited+=2)); do
     fi
     sleep 2
 done
-tail -120 "$work/installed.log" >&2
+tail -120 "$work/installed.log" | sed '/BBHYPER_GRAPHICAL_TEST:/d' >&2
 grep -F 'BBHYPER_GRAPHICAL_TEST:' "$work/installed.log" >&2 || true
 exit 1

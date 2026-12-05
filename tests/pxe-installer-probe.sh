@@ -126,7 +126,8 @@ while ((SECONDS < deadline)); do
         printf 'BBHYPER_PXE_BOOT_VERIFIED %s %s\n' "$firmware" "$expected"
         exit 0
     fi
-    if ! kill -0 "$guest" 2>/dev/null || grep -Eq 'BBHYPER_PXE_INSTALLER_MEDIA_FAILED|Kernel panic' "$work/serial.log" 2>/dev/null; then break; fi
+    if ! kill -0 "$guest" 2>/dev/null ||
+        grep -Eq 'BBHYPER_PXE_INSTALLER_MEDIA_FAILED|Kernel panic|apt configuration problem' "$work/serial.log" 2>/dev/null; then break; fi
     sleep 1
 done
 if [[ $test_phase == install ]] && ! kill -0 "$guest" 2>/dev/null &&

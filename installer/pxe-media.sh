@@ -72,6 +72,10 @@ loop=$device
 "$tools" mount -t iso9660 -o ro "$loop" /cdrom
 attached=true
 test -s /cdrom/live/filesystem.squashfs
+printf '%s\n' \
+    'd-i cdrom-detect/hybrid boolean true' \
+    'd-i apt-setup/disable-cdrom-entries boolean true' |
+    debconf-set-selections
 attached=false
 loop=
 printf 'BBHYPER_PXE_INSTALLER_MEDIA_READY\n'

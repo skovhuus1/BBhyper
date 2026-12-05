@@ -76,10 +76,26 @@ func TestNativeBackupRestoreMappedAdapters(t *testing.T) {
 	if output, err := exec.CommandContext(ctx, imageTool, "compare", "-f", "raw", "-F", "qcow2", raw, path).CombinedOutput(); err != nil {
 		t.Fatalf("compare mapped VM disk with backup source: %s (%v)", output, err)
 	}
-	disconnected, err := restoreLocalVMBackup(ctx, point, BackupRestoreOptions{VMID: NewID(), AdditionalNetworks: mapping("", 0)},
+	disconnected, err := restoreLocalVMBackup(ctx, point, BackupRestoreOptions{VMID: NewID()},
 		definitions, state, groups)
-	if err != nil || len(disconnected.NetworkAdapters()) != 2 || disconnected.NetworkAdapters()[1].Connected() {
+	if err != nil || len(disconnected.NetworkAdapters()) != 2 || disconnected.HasConnectedNetworkAdapters() {
 		t.Fatalf("disconnected restore removed the adapter or attached it to a network: %+v, %v", disconnected, err)
+	}
+	guestState := filepath.Join(state, "private", "bbhyper-guest-"+disconnected.ID)
+	socket, stop := startBackupTestVM(t, ctx, disconnected, guestState, work)
+	defer stop()
+	awaitGuestSerial(t, ctx, serialSocketForMonitor(socket))
+	var devices string
+	if err := withMonitor(ctx, socket, func(monitor *qmp) error {
+		return monitor.callWith("human-monitor-command", map[string]string{"command-line": "info network"}, &devices)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, adapter := range disconnected.NetworkAdapters() {
+		mac := network.MAC(network.VMPortID(disconnected.ID, adapter.Slot))
+		if !strings.Contains(devices, mac) {
+			t.Fatalf("QEMU omitted disconnected VIF #%d: %s", adapter.Slot, devices)
+		}
 	}
 	t.Log("BBHYPER_RESTORED_VM_ADAPTERS_OK")
 }

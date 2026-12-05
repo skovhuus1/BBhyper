@@ -125,12 +125,15 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	if result.Capabilities.VMCreate {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
 		result.Capabilities.VMGuestAgent = true
+		result.Capabilities.VMMemoryBalloon = true
 		result.Capabilities.VMBootOrder = true
 		result.Capabilities.VMProtection = true
 		result.Capabilities.VMCPUTopology = true
 		result.Capabilities.VMCPUPolicy = compute.CPUControllerAvailable()
 		result.Capabilities.VMStartPolicy = compute.VMAutostartEnabled(ctx)
+		result.Capabilities.VMStartDependencies = result.Capabilities.VMStartPolicy
 		result.Capabilities.VMNICModels = compute.AvailableVMNICModels(ctx)
+		result.Capabilities.VMNestedVirtualization = compute.VMSupportedNestedVirtualization()
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport
@@ -247,7 +250,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 	}
 	nativeAllocation := storage.ObserveVMVolumeAllocation(ctx, expectedVolumes)
 	for _, machine := range machines {
-		state, _ := compute.StateWithSystemDisk(ctx, compute.SocketPath(machine.ID))
+		state, _ := compute.ObserveVMRuntime(ctx, machine)
 		if ctx.Err() != nil {
 			return observations{}
 		}
@@ -300,6 +303,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
+			MemoryBalloon: machine.MemoryBalloon, MemoryActualBytes: state.MemoryActualBytes,
 			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard,
 			SystemDiskZFSPoolGUID: machine.ZFSVolume.PoolGUID,
 			StoragePolicy:         machine.StoragePolicy,
@@ -319,6 +323,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			ConfigurationRevision: machine.Revision(),
 			GuestFirmware:         machine.GuestFirmware,
 			GuestAgentEnabled:     machine.GuestAgentEnabled,
+			NestedVirtualization:  machine.NestedVirtualization,
 			BootOrder:             machine.BootOrder,
 			Protection:            machine.Protection,
 			CPUTopology:           machine.CPUTopology,

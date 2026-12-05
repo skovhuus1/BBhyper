@@ -257,12 +257,13 @@ Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
 Dynamisk hukommelsesstyring.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — På BB sænkede og hævede KVM RAM i samme Linux-gæsteopstart. Det gemte mål blev anvendt ved ny gæsteopstart. Versionsbundet ISO-prøve afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæstedriver og VirtIO-balloon
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/14)
+- Verifikationsbevis — TestNativeMemoryBalloon bekræftede 384 → 256 → 384 MiB i QMP og målte ændringen i Linux MemTotal. En ny gæsteboot brugte det gemte mål på 288 MiB. BB med WSL2, Debian 6.12.118 og QEMU 10.0.13, commit a40605c695684e6886515346e94cfcc74a2cbb30.
 
 **Acceptkriterier**
 
@@ -317,12 +318,13 @@ GPU-passthrough og vGPU på understøttet hardware.
 
 Virtualisering inde i virtuelle maskiner.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — På AMD-værten BB oprettede en Linux-gæst en indre KVM-VM og verificerede dens portoutput og halt. Med standardprofil var virtualiseringsflaget skjult. Fysisk Intel og versioneret ISO afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — KVM med eksponeret nested virtualization og kompatibel CPU
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/18)
+- Verifikationsbevis — TestNativeNestedVirtualization på BB med WSL2, Debian 6.12.118 og QEMU 10.0.13 observerede begge forventede serielle markører på commit be50f924fda5f4c7593eaa1c7ad5d1f5a2a5e8f0.
 
 **Acceptkriterier**
 
@@ -372,8 +374,8 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
 Automatisk opstarts- og nedlukningsrækkefølge.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Go-prøver på Linux har afprøvet opstartsorden, timeout, afvisning af cykler og omvendt nedlukning. Afprøvning på installeret ISO afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Definerede VM-afhængigheder og tilgængelige lokale værtsservices
 - Rolle — Infrastructure Operator

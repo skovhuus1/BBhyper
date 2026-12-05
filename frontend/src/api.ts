@@ -194,7 +194,10 @@ export interface Host {
     vmCpuTopology?: boolean;
     vmCpuPolicy?: boolean;
     vmStartPolicy?: boolean;
+    vmStartDependencies?: boolean;
     vmNicModels?: VMNICModel[];
+    vmNestedVirtualization?: VMNestedVirtualizationStatus;
+    vmMemoryBalloon?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -257,6 +260,9 @@ export interface Resource {
   guestPolicyActive?: boolean;
   paused?: boolean;
   configurationRevision?: string;
+  memoryBalloon?: { minimumMiB: number; targetMiB?: number };
+  memoryActualBytes?: number;
+  nestedVirtualization?: boolean;
   diskLimits?: DiskLimits;
   containerManaged?: boolean;
   containerPrivileged?: boolean;
@@ -293,7 +299,7 @@ export type VMGuestRule = {
 export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[] };
 export type VMCPUTopology = { sockets: number; cores: number; threads: number };
 export type VMCPUPolicy = { weight: number; quotaPercent: number };
-export type VMStartPolicy = { autostart: boolean; delaySeconds: number };
+export type VMStartPolicy = { autostart: boolean; delaySeconds: number; dependencies?: string[] };
 export type VMNICModel = "virtio-net-pci" | "e1000" | "e1000e" | "rtl8139";
 
 export interface Inventory {
@@ -371,6 +377,8 @@ export interface ISOURLRequest {
   auth?: ISOURLAuth;
 }
 
+export type VMNestedVirtualizationStatus = "ready" | "kvm_unavailable" | "cpu_unavailable" | "module_disabled";
+
 export interface VMRequest {
   peerISO?: PeerISOSource;
   name: string;
@@ -390,6 +398,8 @@ export interface VMRequest {
   networkGeneration?: string;
   guestFirmware?: GuestFirmware;
   guestAgentEnabled?: boolean;
+  nestedVirtualization?: boolean;
+  memoryBalloonMinimumMiB?: number;
   start: boolean;
 }
 
@@ -470,10 +480,11 @@ export interface VMPowerJob extends JobBase {
   result?: VMJob["result"];
 }
 
-export interface VMEditJob extends JobBase {
-  kind: "vm.edit";
-  request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
+export interface VMEditSettings {
+    revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
     guestAgentEnabled?: boolean;
+    nestedVirtualization?: boolean;
+    memoryBalloonMinimumMiB?: number;
     bootOrder?: VMBootOrder;
     cpuTopology?: VMCPUTopology;
     cpuPolicy?: VMCPUPolicy;
@@ -484,7 +495,12 @@ export interface VMEditJob extends JobBase {
     networkRateOnly?: boolean;
     networkPolicyOnly?: boolean;
     guestPolicy?: VMGuestPolicy;
-    storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } } };
+    storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } };
+}
+
+export interface VMEditJob extends JobBase {
+  kind: "vm.edit";
+  request: Partial<VMEditSettings> & { vmId: string; revision: string; memoryTargetMiB?: number };
   result?: { id: string; revision: string };
 }
 export interface VMDiskResizeJob extends JobBase {

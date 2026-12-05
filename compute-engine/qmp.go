@@ -16,6 +16,7 @@ type Status struct {
 	State             string `json:"status"`
 	Running           bool   `json:"running"`
 	SystemDiskDiscard *bool  `json:"systemDiskDiscard,omitempty"`
+	MemoryActualBytes uint64 `json:"memoryActualBytes,omitempty"`
 }
 
 type reply struct {
@@ -65,14 +66,18 @@ func (m *qmp) fdSet(id int) ([]qmpFD, bool, error) {
 }
 
 func State(ctx context.Context, socket string) (Status, error) {
-	return readState(ctx, socket, false)
+	return readState(ctx, socket, false, false)
 }
 
 func StateWithSystemDisk(ctx context.Context, socket string) (Status, error) {
-	return readState(ctx, socket, true)
+	return readState(ctx, socket, true, false)
 }
 
-func readState(ctx context.Context, socket string, includeDisk bool) (Status, error) {
+func ObserveVMRuntime(ctx context.Context, vm Definition) (Status, error) {
+	return readState(ctx, SocketPath(vm.ID), true, vm.MemoryBalloon.MinimumMiB != 0)
+}
+
+func readState(ctx context.Context, socket string, includeDisk, includeMemory bool) (Status, error) {
 	if _, err := os.Lstat(socket); errors.Is(err, os.ErrNotExist) {
 		return Status{State: "stopped"}, nil
 	} else if err != nil {
@@ -83,7 +88,15 @@ func readState(ctx context.Context, socket string, includeDisk bool) (Status, er
 		if err := monitor.call("query-status", &state); err != nil {
 			return err
 		}
-		if includeDisk && (state.State == "running" || state.State == "paused") {
+		if state.State != "running" && state.State != "paused" {
+			return nil
+		}
+		if includeMemory {
+			if actual, err := queryMemoryBalloon(monitor); err == nil {
+				state.MemoryActualBytes = actual
+			}
+		}
+		if includeDisk {
 			var discard *bool
 			err := monitor.callWith("qom-get", map[string]string{
 				"path": "/machine/peripheral/" + systemDiskDevice + "/virtio-backend", "property": "discard",

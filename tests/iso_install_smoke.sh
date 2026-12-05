@@ -347,6 +347,7 @@ for ((waited=0; waited<510; waited+=2)); do
             if [[ -n $graphical_guest ]]; then
                 grep -F 'BBHYPER_GRAPHICAL_CONSOLE_OK' "$work/installed.log"
                 grep -F 'BBHYPER_VM_GRACEFUL_SHUTDOWN_OK' "$work/installed.log"
+                grep -F 'BBHYPER_VM_DEPENDENCY_ORDER_OK' "$work/installed.log"
             fi
         fi
         if [[ -n $cache_probe ]]; then

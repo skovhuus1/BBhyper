@@ -5,19 +5,22 @@ import { bootDeviceName, bootDevices } from "./vm-boot-order";
 import { useVMGuestAgent } from "./vm-guest-agent";
 import { nicModelLabel } from "./vm-nic-model";
 
-function SettingsGroup({ title, facts }: { title: string; facts: [string, ReactNode][] }) {
+function SettingsGroup({ title, facts, children }: { title: string; facts: [string, ReactNode][]; children?: ReactNode }) {
   return <section className="vm-settings-section">
     <h4>{title}</h4>
     <dl>{facts.map(([label, value]) => <div key={label}>
       <dt>{label}</dt><dd>{value}</dd>
     </div>)}</dl>
+    {children}
   </section>;
 }
 
-export function VMSettingsDetails({ vm, host, memory, network, t }: {
+export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, network, t }: {
   vm: Resource;
   host?: Host;
+  hostVMs: Resource[];
   memory: string;
+  memoryAction?: ReactNode;
   network: string;
   t: Translate;
 }) {
@@ -25,6 +28,10 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
   const iso = vm.externalISO?.path ?? vm.iso;
   const currentOrder = bootDevices(vm.bootOrder || (iso ? "cdrom,disk,network" : "disk,cdrom,network"));
   const unknown = t("Ukendt", "Unknown");
+  const balloon = vm.memoryBalloon;
+  const memoryTarget = balloon?.targetMiB ?? (vm.totalMemory ?? 0) / 2 ** 20;
+  const memoryActual = vm.stale ? undefined : vm.memoryActualBytes;
+  const ram = (mib: number) => mib.toLocaleString(t("da-DK", "en-GB"), { maximumFractionDigits: 1 }) + " MiB";
   return <div className="vm-settings-sections">
     <section className="vm-settings-section">
       <header><h4>{t("Opstartsorden", "Boot order")}</h4>
@@ -35,16 +42,26 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
         {device === "cdrom" && <small>{iso ?? t("Intet medie", "No media")}</small>}
         {device === "network" && <small>{vm.bootOrder ? network : t("Deaktiveret i automatisk rækkefølge", "Disabled in automatic order")}</small>}
       </li>)}</ol>
-      {(host?.capabilities.vmStartPolicy || vm.startPolicy) && <dl>
+    </section>
+    {(host?.capabilities.vmStartPolicy || vm.startPolicy) && <section className="vm-settings-section">
+      <h4>{t("Opstart og nedlukning", "Startup and shutdown")}</h4>
+      <dl>
         <div><dt>{t("Automatisk værtsopstart", "Automatic start at host boot")}</dt>
           <dd>{vm.startPolicy?.autostart ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")}</dd></div>
         <div><dt>{t("Startforsinkelse", "Start delay")}</dt><dd>{vm.startPolicy?.delaySeconds ?? 0} s</dd></div>
-      </dl>}
-    </section>
+        {host?.capabilities.vmStartDependencies && <div><dt>{t("Start efter", "Start after")}</dt><dd>
+          {vm.startPolicy?.dependencies?.length ? vm.startPolicy.dependencies.map(id =>
+            hostVMs.find(candidate => candidate.externalId === id && !candidate.stale)?.name ??
+              `${t("Utilgængelig VM", "Unavailable VM")} · ${id}`).join(", ") : t("Ingen afhængigheder", "No dependencies")}
+        </dd></div>}
+      </dl>
+    </section>}
     <SettingsGroup title={t("Virtualisering og firmware", "Virtualization and firmware")} facts={[
       [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu.available ? "QEMU" : unknown],
       [t("Opstartsfirmware", "Boot firmware"), vm.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"],
       ["Secure Boot", vm.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
+      [t("Virtualisering inde i VM’en", "Virtualization inside this VM"),
+        vm.nestedVirtualization ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
       [t("Virtuel TPM", "Virtual TPM"), vm.guestFirmware?.tpm2 ? "2.0" : t("Ingen", "None")],
       [t("Skærmkort", "Display adapter"), "VGA"],
       [t("Netkorttype", "NIC model"), vm.networkVlan ? nicModelLabel(vm.nicModel) : t("Ingen", "None")],
@@ -58,8 +75,13 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
         [t("CPU-loft", "CPU cap"), vm.cpuPolicy ? vm.cpuPolicy.quotaPercent > 0 ?
           String(vm.cpuPolicy.quotaPercent) + "%" : t("Ubegrænset", "Unlimited") : t("Værtens standard", "Host default")],
       ] as [string, ReactNode][] : []),
-      [t("Fast hukommelse", "Fixed memory"), memory],
-    ]} />
+      balloon ? [t("RAM-interval", "RAM range"), ram(balloon.minimumMiB) + " – " + ram((vm.totalMemory ?? 0) / 2 ** 20)] :
+        [t("Fast hukommelse", "Fixed memory"), memory],
+      ...(balloon ? [
+        [t("Gemt RAM-mål", "Saved RAM target"), ram(memoryTarget)],
+        [t("Aktuel RAM-tildeling", "Current RAM allocation"), memoryActual ? ram(memoryActual / 2 ** 20) : unknown],
+      ] as [string, ReactNode][] : []),
+    ]}>{memoryAction}</SettingsGroup>
     {host?.capabilities.vmProtection && <SettingsGroup title={t("Driftsbeskyttelse", "Operation protection")} facts={[
       [t("Sletning", "Deletion"), vm.protection?.delete ? t("Blokeret", "Blocked") : t("Tilladt", "Allowed")],
       [t("Nedlukning og hård genstart", "Shutdown and reset"), vm.protection?.shutdown ? t("Blokeret", "Blocked") : t("Tilladt", "Allowed")],

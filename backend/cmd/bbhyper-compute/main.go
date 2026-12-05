@@ -53,7 +53,7 @@ func run(ctx context.Context, args []string) error {
 	case hostos.RoleBackup:
 		switch args[0] {
 		case "local-console", "check-backup-node", "run-backup-node":
-		case "vm-autostart", "prepare-vm-transfer-runtime":
+		case "vm-autostart", "prepare-vm-transfer-runtime", "vm-shutdown-plan":
 			return nil
 		default:
 			return errors.New("this operation is unavailable on a dedicated BBHyper backup host")
@@ -61,7 +61,7 @@ func run(ctx context.Context, args []string) error {
 	case hostos.RoleQuorum:
 		switch args[0] {
 		case "local-console", "run-quorum-member", "quorum-node", "cluster-membership", "vm-ownership-enroll":
-		case "vm-autostart", "prepare-vm-transfer-runtime":
+		case "vm-autostart", "prepare-vm-transfer-runtime", "vm-shutdown-plan":
 			return nil
 		default:
 			return errors.New("this operation is unavailable on a dedicated BBHyper quorum host")
@@ -70,6 +70,8 @@ func run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "vm-autostart":
 		return runVMAutostart(ctx, args[1:])
+	case "vm-shutdown-plan":
+		return runVMShutdownPlan(ctx, args[1:])
 	case "check-backup-node":
 		if len(args) != 1 {
 			return errors.New("the backup node check takes no arguments")

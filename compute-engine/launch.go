@@ -39,8 +39,13 @@ func Start(ctx context.Context, id string) error {
 	}
 	unit := "bbhyper-vm@" + id + ".service"
 	timeout := 30 * time.Second
-	if definition, err := Load(DefinitionsDir, id); err == nil && definition.UbuntuAutoinstall {
-		timeout = 2 * time.Minute
+	if definition, err := Load(DefinitionsDir, id); err == nil {
+		if err := definition.checkNestedVirtualization(); err != nil {
+			return err
+		}
+		if definition.UbuntuAutoinstall {
+			timeout = 2 * time.Minute
+		}
 	}
 	startup, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -155,6 +160,9 @@ func Run(ctx context.Context, d Definition) error {
 	if err := checkVMOwnershipPermit(d, runtime); err != nil {
 		return err
 	}
+	if err := d.checkNestedVirtualization(); err != nil {
+		return err
+	}
 	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
 		if err := d.Validate(); err != nil {
 			return err
@@ -232,10 +240,10 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	systemDisk := systemDiskLocation{file: disk, volume: d.ZFSVolume.VolumeGUID}
 	if d.GuestFirmware.TPM2 {
 		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {
-			return runWithDiskLimits(ctx, args, socket, systemDisk, d.DiskLimits, files...)
+			return runWithVMSettings(ctx, args, socket, systemDisk, d, files...)
 		})
 	}
-	return runWithDiskLimits(ctx, args, socket, systemDisk, d.DiskLimits, files...)
+	return runWithVMSettings(ctx, args, socket, systemDisk, d, files...)
 }
 
 func startQEMU(ctx context.Context, args []string, files ...*os.File) (*exec.Cmd, error) {
@@ -261,6 +269,9 @@ func qemuCommand(ctx context.Context, args []string) *exec.Cmd {
 }
 
 func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]string, error) {
+	if d.NestedVirtualization && acceleration != "kvm" {
+		return nil, NestedVirtualizationError{Status: NestedNoKVM}
+	}
 	var diskJSON string
 	var err error
 	discard := "on"
@@ -304,6 +315,15 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-device", "usb-kbd,bus=consoleusb.0",
 		"-device", "usb-tablet,bus=consoleusb.0",
 		"-blockdev", diskJSON, "-device", diskDevice + ",bootindex=" + bootIndexes[BootDisk],
+	}
+	if d.NestedVirtualization {
+		args = append(args, "-cpu", "host")
+	} else if acceleration == "kvm" {
+		// Keep Q35's default CPU model and mask the extensions that KVM can expose.
+		args = append(args, "-cpu", "qemu64,vmx=off,svm=off")
+	}
+	if d.MemoryBalloon.MinimumMiB != 0 {
+		args = append(args, "-device", "virtio-balloon-pci,id=bbh-memory")
 	}
 	if d.GuestFirmware.Mode == FirmwareUEFI {
 		code, _ := d.GuestFirmware.ovmf()

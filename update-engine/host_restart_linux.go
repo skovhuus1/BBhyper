@@ -156,7 +156,7 @@ func ControlHostRestart(ctx context.Context, input HostRestartCommand) (HostRest
 	if err := lockGuestStarts(system, input.OperationID); err != nil {
 		return HostRestartReceipt{}, err
 	}
-	if err := checkRebootGuests(ctx); err != nil {
+	if err := checkRebootWorkloads(ctx); err != nil {
 		return HostRestartReceipt{}, err
 	}
 	receipt := HostRestartReceipt{HostRestartCommand: input, ApprovedAt: time.Now().UTC(), State: "scheduled"}
@@ -237,11 +237,15 @@ func RunApprovedHostRestart(ctx context.Context, operation string) error {
 	}
 	check, stop := context.WithTimeout(ctx, 25*time.Second)
 	defer stop()
-	if err := checkRebootGuests(check); err != nil {
-		if errors.Is(err, ErrBootGuestsActive) {
+	if err := checkRebootWorkloads(check); err != nil {
+		switch {
+		case errors.Is(err, ErrBootGuestsActive):
 			return fail("host_restart_workloads_active", err)
+		case errors.Is(err, ErrBootBackupActive):
+			return fail("host_restart_backup_active", err)
+		default:
+			return fail("host_restart_failed", err)
 		}
-		return fail("host_restart_failed", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return fail("host_restart_failed", err)

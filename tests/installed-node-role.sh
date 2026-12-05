@@ -2,7 +2,10 @@
 set -euo pipefail
 
 trap 'echo BBHYPER_INSTALLED_SMOKE_FAILED >&2' ERR
-test "$(stat -c '%u:%a' /etc/bbhyper/compute-only)" = 0:644
+umask 077
+role=$(< /usr/lib/bbhyper/bbh-ci-role)
+case "$role" in compute|backup) ;; *) exit 1 ;; esac
+test "$(stat -c '%u:%a' "/etc/bbhyper/$role-only")" = 0:644
 for service in bbh-init.service bbh-agent.service ssh.service openvswitch-switch.service bbh-managed-join.timer; do
     systemctl is-active --quiet "$service"
 done
@@ -28,20 +31,23 @@ controller=/var/lib/bbhyper/credentials/controller
 inventory=$(curl --silent --show-error --fail --max-time 12 --cacert "$agent/tls.crt" \
     --cert "$controller/tls.crt" --key "$controller/tls.key" \
     -H "Authorization: Bearer $(< "$agent/token")" https://127.0.0.1:9450/v1/inventory)
-python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["capabilities"]["installationRole"] == "compute"; assert data["capabilities"]["qemu"]["available"]' \
-    <<< "$inventory"
+python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["capabilities"]["installationRole"] == sys.argv[1]; assert data["capabilities"]["qemu"]["available"] == (sys.argv[1] == "compute")' \
+    "$role" <<< "$inventory"
 summary=$(/usr/lib/bbhyper/bbhyper-console)
-grep -Fx 'Role  compute' <<< "$summary"
+grep -Fx "Role  $role" <<< "$summary"
 grep -Fx 'Join  pending' <<< "$summary"
 test -z "$(sed -n '/^Web /p' <<< "$summary")"
 
 boot_id=$(< /proc/sys/kernel/random/boot_id)
-receipt=/var/lib/bbhyper/bbh-ci-compute-boot
+receipt="/var/lib/bbhyper/bbh-ci-$role-boot"
+if [[ $role == backup ]]; then
+    /usr/lib/bbhyper/bbh-ci-backup-receiver "$receipt"
+fi
 if [[ ! -s $receipt ]]; then
     echo "$boot_id" > "$receipt"
-    echo BBHYPER_COMPUTE_ROLE_FIRST_BOOT_OK
+    echo "BBHYPER_${role^^}_ROLE_FIRST_BOOT_OK"
     systemctl reboot --no-block
 else
     test "$boot_id" != "$(< "$receipt")"
-    echo BBHYPER_COMPUTE_ROLE_REBOOT_OK
+    echo "BBHYPER_${role^^}_ROLE_REBOOT_OK"
 fi

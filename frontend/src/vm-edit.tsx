@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Resource, type VMBootOrder, type VMCPUPolicy, type VMCPUTopology, type VMEditJob, type VMNICModel, type VMProtection, type VMStoragePolicy } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { policyAllowsPool } from "./storage-policies";
@@ -24,6 +24,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
 }) {
   const [base, setBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
   const networkLabelID = useId();
+  const networkOpener = useRef<HTMLButtonElement>(null);
   const [protection, setProtection] = useState(vm.protection ?? noProtection);
   const [pickedVlan, setPickedVlan] = useState(vm.networkVlan ?? 0);
   const [manualTopology, setManualTopology] = useState(!!vm.cpuTopology);
@@ -87,6 +88,12 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
     setManualTopology(!!vm.cpuTopology);
     setPickedVlan(vm.networkVlan ?? 0);
     setBase(draft());
+  }
+
+  function close() {
+    setBase(undefined);
+    setRepeat(undefined);
+    if (networkOnly) requestAnimationFrame(() => networkOpener.current?.focus());
   }
 
   async function send(request: Submission) {
@@ -230,7 +237,7 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
             </label>
           </>}
         </>}
-        <label><span id={networkLabelID}>{t("Portgruppe", "Port group")}</span>
+        <label><span id={networkLabelID}>{networkOnly ? t("Vælg netværk", "Choose network") : t("Portgruppe", "Port group")}</span>
           <select aria-labelledby={networkLabelID} name="networkVlan" defaultValue={base.networkVlan}
             autoFocus={networkOnly} onChange={networkOnly ? event => setPickedVlan(Number(event.target.value)) : undefined} required>
             <option value={0}>{t("Frakoblet", "Disconnected")}</option>
@@ -296,8 +303,8 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
       {networkOnly && networkBlocked && !repeat && <p className="field-note">{networkBlocked}</p>}
       {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}
       <div className="vm-power-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={() => {setBase(undefined); setRepeat(undefined);}}>
-          {t("Luk redigering", "Close editor")}
+        <button type="button" className="secondary" disabled={busy} onClick={close}>
+          {networkOnly ? t("Annullér", "Cancel") : t("Luk redigering", "Close editor")}
         </button>
         {repeat ? <button type="button" className="primary" disabled={!csrf || busy} onClick={() => void send(repeat)}>
           {t("Prøv samme redigering igen", "Retry the same edit")}
@@ -309,8 +316,9 @@ export function VMEdit({ vm, host, csrf, t, onQueued, initiallyOpen = false, net
         </button>}
       </div>
     </form> : networkOnly ? <div className="vm-network-attachment-action">
-      <button type="button" className="secondary" disabled={!!networkBlocked} onClick={open}>{networkAction}</button>
-      {networkBlocked && <p className="field-note">{networkBlocked}</p>}
+      <button ref={networkOpener} type="button" className={hasNetwork ? "secondary" : "primary"} disabled={!!networkBlocked}
+        aria-describedby={networkBlocked ? networkLabelID + "-blocked" : undefined} onClick={open}>{networkAction}</button>
+      {networkBlocked && <p id={networkLabelID + "-blocked"} className="field-note">{networkBlocked}</p>}
     </div> : <button type="button" className="secondary" disabled={!csrf || vm.stale || (!stopped && !host.capabilities.vmProtection) || !revision || !vm.cpuCapacity || !vm.totalMemory}
       onClick={open} title={!stopped && !host.capabilities.vmProtection ? t("VM’en skal være stoppet", "The VM must be stopped") : undefined}>
       {t("Redigér VM", "Edit VM")}

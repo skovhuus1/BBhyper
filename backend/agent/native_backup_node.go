@@ -8,18 +8,24 @@ import (
 	"time"
 
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/host-os"
 )
 
 func (l Linux) ConfigureNativeBackupNode(ctx context.Context, _ string, input backup.NativeBackupNodeCommand) (backup.NativeBackupNodeState, error) {
+	systemctl := func(action string) error {
+		return exec.CommandContext(ctx, "/usr/bin/systemctl", "--system", "--no-ask-password", action, backup.NativeBackupUnit).Run()
+	}
+	if input.Action == "enable" && hostos.InstallationRole() == hostos.RoleBackup && systemctl("is-active") != nil {
+		if err := exec.CommandContext(ctx, "/usr/lib/bbhyper/bbhyper-init", "--backup-certificate").Run(); err != nil {
+			return backup.NativeBackupNodeState{}, VMError{"backup_node_configuration_failed"}
+		}
+	}
 	state, err := backup.ConfigureNativeBackupNode(input)
 	if errors.Is(err, backup.ErrBusy) {
 		return state, VMError{"backup_node_busy"}
 	}
 	if err != nil {
 		return state, VMError{"backup_node_configuration_failed"}
-	}
-	systemctl := func(action string) error {
-		return exec.CommandContext(ctx, "/usr/bin/systemctl", "--system", "--no-ask-password", action, backup.NativeBackupUnit).Run()
 	}
 	var action string
 	switch input.Action {

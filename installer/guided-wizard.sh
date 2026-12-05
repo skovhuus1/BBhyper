@@ -114,10 +114,10 @@ while :; do
                 continue
             fi
             role=$(get role)
-            case "$role" in all-in-one|compute) ;; *) exit 1 ;; esac
+            case "$role" in all-in-one|compute|backup) ;; *) exit 1 ;; esac
             step=account ;;
         account)
-            if [ "$role" = compute ]; then account_question=compute-account; else account_question=account; fi
+            if [ "$role" = all-in-one ]; then account_question=account; else account_question=node-account; fi
             if ! ask "$account_question"; then step=role; continue; fi
             username=$(get "$account_question")
             case "$username" in

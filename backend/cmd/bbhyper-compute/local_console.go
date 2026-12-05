@@ -176,8 +176,11 @@ func (s *consoleScreen) open(ctx context.Context) {
 			{"Systemlager", "State storage", "bbh-state"},
 			{"Virtuelt netværk", "Virtual switching", "openvswitch-switch"},
 			{"OpenSSH", "OpenSSH", "ssh"},
+			{"Backupmodtager", "Backup receiver", "bbh-backup-node"},
 		} {
-			if s.summary["Role"] == "compute" && (service.unit == "bbh-manager" || service.unit == "bbh-web" || service.unit == "bbh-state") {
+			role := s.summary["Role"]
+			if (service.unit == "bbh-backup-node" && role != "backup") ||
+				((role == "compute" || role == "backup") && (service.unit == "bbh-manager" || service.unit == "bbh-web" || service.unit == "bbh-state")) {
 				continue
 			}
 			state := consoleValue(consoleCommand(ctx, "systemctl", "is-active", service.unit), "unknown")
@@ -297,7 +300,7 @@ func (s consoleScreen) render(width, height int) string {
 	case s.live:
 		f.line(5, 4, consolePending, s.text("Kører fra opstartsmedie", "Running from boot media"), false)
 		status = s.text("OPSTARTSMEDIE", "LIVE MEDIA")
-	case s.summary["Role"] == "compute":
+	case s.summary["Role"] == "compute" || s.summary["Role"] == "backup":
 		if address == "" || strings.HasPrefix(address, "Waiting") {
 			address = s.text("Afventer IP-adresse", "Waiting for IPv4 address")
 		}
@@ -307,6 +310,9 @@ func (s consoleScreen) render(width, height int) string {
 			status, statusColor = s.text("REGISTRERET", "REGISTERED"), consoleReady
 		}
 		role := s.text("Virtualiseringsvært", "Virtualization host")
+		if s.summary["Role"] == "backup" {
+			role = s.text("Backupvært", "Backup host")
+		}
 		if width < 55 {
 			if s.summary["Join"] == "registered" {
 				role += s.text(" / Registreret", " / Registered")
@@ -339,7 +345,6 @@ func (s consoleScreen) render(width, height int) string {
 	if height >= 22 && width >= 64 {
 		secondColumn := width/2 + 2
 		f.line(8, 4, consoleHeading, s.text("VÆRTSRESSOURCER", "HOST RESOURCES"), false)
-		f.line(8, secondColumn, consoleHeading, s.text("VIRTUALISERING", "VIRTUALIZATION"), false)
 		unavailable := s.text("Utilgængelig", "Unavailable")
 		cpu := strings.ReplaceAll(s.summary["CPU"], " logical CPUs", s.text(" logiske kerner", " logical CPUs"))
 		disk := strings.ReplaceAll(s.summary["Disk"], " free / ", s.text(" fri / ", " free / "))
@@ -351,8 +356,23 @@ func (s consoleScreen) render(width, height int) string {
 		f.line(9, 4, consoleNormal, "CPU   "+consoleValue(cpu, unavailable), false)
 		f.line(10, 4, consoleNormal, "RAM   "+consoleValue(s.summary["RAM"], unavailable), false)
 		f.line(11, 4, consoleNormal, "Disk  "+consoleValue(disk, unavailable), false)
-		f.line(9, secondColumn, consoleNormal, "KVM   "+consoleValue(kvm, unavailable), false)
-		f.line(10, secondColumn, consoleNormal, "VM    "+consoleValue(vms, unavailable), false)
+		if s.summary["Role"] == "backup" {
+			f.line(8, secondColumn, consoleHeading, "BACKUP", false)
+			state := s.summary["Backup"]
+			switch state {
+			case "active":
+				state = s.text("Aktiv", "Active")
+			case "inactive":
+				state = s.text("Stoppet", "Stopped")
+			case "failed":
+				state = s.text("Fejl", "Failed")
+			}
+			f.line(9, secondColumn, consoleNormal, s.text("Modtager", "Receiver")+" "+consoleValue(state, unavailable), false)
+		} else {
+			f.line(8, secondColumn, consoleHeading, s.text("VIRTUALISERING", "VIRTUALIZATION"), false)
+			f.line(9, secondColumn, consoleNormal, "KVM   "+consoleValue(kvm, unavailable), false)
+			f.line(10, secondColumn, consoleNormal, "VM    "+consoleValue(vms, unavailable), false)
+		}
 		f.line(12, 4, consoleDivider, strings.Repeat("-", width-8), false)
 		actionsRow = 13
 	}

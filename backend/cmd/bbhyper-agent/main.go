@@ -22,6 +22,7 @@ import (
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/host-os"
 	"virtualization-platform/update-engine"
 )
 
@@ -77,14 +78,18 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	if err != nil {
 		return err
 	}
-	importer, err := media.NewDownloaderWithApprovedOrigins(compute.MediaDir, os.Getenv("BBHYPER_ISO_HTTPS_ORIGINS"))
-	if err != nil {
-		return err
+	guestRuntime := hostos.InstallationRole() != hostos.RoleBackup
+	var importer *media.Downloader
+	if guestRuntime {
+		importer, err = media.NewDownloaderWithApprovedOrigins(compute.MediaDir, os.Getenv("BBHYPER_ISO_HTTPS_ORIGINS"))
+		if err != nil {
+			return err
+		}
+		if err := compute.EnsureVMTransferRuntime(ctx); err != nil {
+			logger.Warn("prepare VM transfer runtime", "error", err.Error())
+		}
 	}
-	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, ISOPeer: true, Disks: &agent.DiskMonitor{}}
-	if err := compute.EnsureVMTransferRuntime(ctx); err != nil {
-		logger.Warn("prepare VM transfer runtime", "error", err.Error())
-	}
+	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, ISOPeer: guestRuntime, Disks: &agent.DiskMonitor{}}
 	if system, err := os.OpenRoot("/"); err == nil {
 		receipt, receiptErr := update.BootedNodeInstall(system, version)
 		system.Close()
@@ -151,6 +156,17 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		UpdateReceiver:        receiver,
 		VXLAN:                 agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}}
 	newHandler := func(token string, control *tls.Config) (http.Handler, *tls.Config, error) {
+		if !guestRuntime {
+			backupOperations := agent.NativeOperations{
+				NativeBackupNode: operations.NativeBackupNode,
+				HostRestart:      operations.HostRestart,
+				HostConsole:      operations.HostConsole,
+				SSHAccess:        operations.SSHAccess,
+				UpdateReceiver:   operations.UpdateReceiver,
+			}
+			handler, err := agent.Handler(token, provider.AgentID, provider.Inventory, nil, nil, nil, nil, nil, nil, nil, backupOperations)
+			return handler, control, err
+		}
 		peer, err := agent.NewISOPeer(control.ClientCAs)
 		if err != nil {
 			return nil, nil, err
@@ -188,8 +204,10 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	monitor, endMonitor := context.WithCancel(ctx)
 	defer endMonitor()
 	go provider.Disks.Run(monitor)
-	go compute.RunHAGuestChecks(monitor, logger)
-	go runManagedBackupMounts(monitor)
+	if guestRuntime {
+		go compute.RunHAGuestChecks(monitor, logger)
+		go runManagedBackupMounts(monitor)
+	}
 	if listen == "127.0.0.1:9450" {
 		go serveManagedAgent(monitor, stateDir, logger, newHandler)
 	}

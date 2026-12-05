@@ -156,7 +156,7 @@ export interface Host {
   hostname: string;
   kernel: string;
   capabilities: {
-    installationRole?: "all-in-one" | "compute";
+    installationRole?: "all-in-one" | "compute" | "backup";
     hostRestartBootId?: string;
     hostConsole?: boolean;
     multipath?: MultipathInventory;

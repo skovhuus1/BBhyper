@@ -45,7 +45,7 @@ csrf=$(request -b "$cookie" "$origin/api/v1/session" | python3 -c 'import json,s
 request -b "$cookie" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
     --data-binary "{\"name\":\"ISO-installed host\",\"address\":\"$address\",\"datacenterId\":\"$dc\",\"clusterId\":\"$cluster\"}" \
     "$origin/api/v1/nodes/bmc/launches/$launch/profile" > "$temp/approved-profile.json"
-ip address add "$address/32" dev lo
+ip address add "$address/32" scope host dev lo
 /usr/lib/bbhyper/bbhyper-release stage-management-join --profile "$temp/approved-profile.json"
 rm -- "$temp/approved-profile.json"
 for ((waited=0; waited<50; waited++)); do

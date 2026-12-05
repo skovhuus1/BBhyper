@@ -60,7 +60,7 @@ Management har lokal administration, HTTPS, krypteret opbevaring af agentcredent
 
 ISO-bygget kontrollerer ejer og rettigheder for rodmappen og de systemmapper, Redis og PostgreSQL bruger under opstart. Installationsprøven gentager kontrollen efter opstart på den nye disk. [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)
 
-Det signerede ISO kan klargøres til BIOS- og UEFI-PXE. Værten bruger samme installationsguide efter en verificeret HTTP-overførsel fra installationsnetværket. [Klargør installationsmediet til PXE](INSTALLATION.md#klargør-installationsmediet-til-pxe)
+Det signerede ISO kan klargøres til BIOS- og UEFI-PXE. Værten bruger samme installationsguide efter en verificeret HTTP-overførsel fra installationsnetværket. En isoleret UEFI-prøve har installeret BBHyper på en tom disk og startet fra disken med netkortet frakoblet. [Klargør installationsmediet til PXE](INSTALLATION.md#klargør-installationsmediet-til-pxe) · [Testresultat](https://github.com/skovhuus1/BBhyper/actions/runs/47464562234)
 
 Under **Værtstilslutning** kan en administrator verificere en ny nodes SSH-fingeraftryk og undersøge dens kompatibilitet og eksisterende arbejdsbelastning. BBHyper gemmer rapporten med organisationsafgrænset historik. SSH-adgangsoplysninger bruges til det enkelte kald. [Kontrollér en ny node](INSTALLATION.md#kontrollér-en-ny-node)
 

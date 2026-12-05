@@ -25,6 +25,8 @@ jobs:
             phase: media
           - firmware: uefi
             phase: media
+          - firmware: bios
+            phase: install
           - firmware: uefi
             phase: install
     steps:

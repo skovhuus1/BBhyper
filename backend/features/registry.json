@@ -356,11 +356,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Brugerdefineret gæsteopstartsorden er afprøvet. I en isoleret prøve startede BBHyper-installationsprogrammet fra BIOS- og UEFI-PXE og monterede det samme verificerede ISO. Installation til disk og fysisk hardwarevalidering følges særskilt.",
+      "testStatus": "Brugerdefineret gæsteopstartsorden er afprøvet. Begge PXE-firmwaretyper hentede og monterede det samme signerede ISO. UEFI-prøven installerede BBHyper på en tom disk og startede den med netkortet frakoblet. Fuld BIOS-installation og fysisk validering følges særskilt.",
       "validationEvidence": [
         "TestNativeVMBootOrder bekræftede i QEMU på buildbærbaren, at BIOS valgte systemdisk, ISO og et PXE-program fra en isoleret TFTP-server i tre særskilte starter. TestVMBootOrderArguments bekræftede automatisk rækkefølge og fravalg af de enheder, der manglede.",
         "Chromium på buildbærbaren bekræftede, at den valgte rækkefølge sendes med VM-konfigurationens revision, og at ældre værtsagenter fortsat viser automatisk rækkefølge.",
-        "GitHub-kørsel 47462558361 startede d-i via SeaBIOS og OVMF på et isoleret netværk. Begge hentede det udgivne BBHyper dev.122-ISO over HTTP, kontrollerede SHA-256 og monterede det skrivebeskyttet."
+        "GitHub-kørsel 47464562234 brugte klargøringskommandoen og et isoleret QEMU-netværk til SeaBIOS og OVMF. Begge hentede det signerede dev.122-ISO. UEFI-prøven installerede på en tom disk og bekræftede korrekt BBHyper-version og aktiv webtjeneste ved diskopstart uden netkort."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kontrolleret PXE-netværk og PXE-kompatibel gæst eller værtsfirmware",

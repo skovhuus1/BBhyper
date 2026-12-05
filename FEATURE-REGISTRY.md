@@ -210,13 +210,14 @@ Eksport af VM-diske og konfiguration i transportable formater.
 Netværksinstallation og konfigurerbar bootrækkefølge.
 
 - Implementering — In development
-- Test — Brugerdefineret opstartsorden kan gemmes på en stoppet VM. BIOS-opstart fra systemdisk, ISO og PXE er afprøvet. En fuld netværksinstallation og UEFI-PXE afventer.
+- Test — Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Fysisk værtsvalidering står åben.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kontrolleret PXE-netværk og PXE-kompatibel gæst eller værtsfirmware
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/11)
 - Verifikationsbevis — TestNativeVMBootOrder bekræftede i QEMU på buildbærbaren, at BIOS valgte systemdisk, ISO og et PXE-program fra en isoleret TFTP-server i tre særskilte starter. TestVMBootOrderArguments bekræftede automatisk rækkefølge og fravalg af de enheder, der manglede.
 - Verifikationsbevis — Chromium på buildbærbaren bekræftede, at den valgte rækkefølge sendes med VM-konfigurationens revision, og at ældre værtsagenter fortsat viser automatisk rækkefølge.
+- Verifikationsbevis — GitHub-kørsel 47465341377 brugte klargøringskommandoen og et isoleret QEMU-netværk til SeaBIOS og OVMF. Begge hentede det signerede dev.122-ISO, installerede på en tom disk og bekræftede korrekt BBHyper-version og aktiv webtjeneste ved diskopstart uden netkort.
 
 **Acceptkriterier**
 

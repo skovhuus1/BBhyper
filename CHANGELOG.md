@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Det officielle signerede ISO kan klargøres til BIOS- og UEFI-PXE med den normale BBHyper-installationsguide.
+
 ## 0.1.0-dev.123
 
 - VM-indstillinger kan aktivere automatisk opstart når værten starter og tilføje en forsinkelse. Planen gemmes for den aktuelle værtsopstart.

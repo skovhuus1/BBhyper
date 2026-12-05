@@ -55,6 +55,7 @@ func (s *Server) inspectNodeBMC(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "node_bmc_input", "Provide a valid BMC address, account and TLS certificate.")
 		return
 	}
+	defer client.CloseIdleConnections()
 	report, err := client.Inspect(ctx, body.System, body.UUID)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "node_bmc_unverified", "The BMC could not confirm the requested physical system and its media.")

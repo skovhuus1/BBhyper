@@ -457,6 +457,20 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .bmc-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .75rem; margin: .75rem; padding: 0; list-style: none; }
 .bmc-slots > li { min-width: 0; padding: .65rem .8rem 0; border: 1px solid var(--line); border-radius: .45rem; }
 .bmc-slots .properties { padding-inline: 0; grid-template-columns: minmax(0, 1fr) auto; }
+.bmc-launch { margin: .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: .45rem; }
+.bmc-launch > h3 { margin: 0 0 .65rem; }
+.bmc-launch-form { display: grid; justify-items: start; gap: .75rem; }
+.bmc-launch-form .fields { padding: 0; width: 100%; }
+.bmc-launch-form > p, .bmc-launch-row + p { margin: 0; }
+.bmc-approval { display: flex; align-items: flex-start; gap: .5rem; }
+.bmc-approval input { width: auto; margin: .2rem 0 0; }
+.bmc-launches { display: grid; gap: .55rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.bmc-launches > li { padding: .8rem; border: 1px solid var(--line); border-radius: .45rem; }
+.bmc-launch-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem; align-items: center; }
+.bmc-launch-row > div { min-width: 0; overflow-wrap: anywhere; }
+.bmc-launch-row small { display: block; }
+.bmc-launch-row > button { justify-self: start; }
+.bmc-launches p, .bmc-check { margin: .65rem 0 0; }
 .vm-heading-actions, .vm-form-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .vm-heading-actions { justify-content: flex-end; align-items: center; }
 .vm-form-actions { padding: .8rem; }

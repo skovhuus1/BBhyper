@@ -38,6 +38,8 @@ type Client struct {
 	user, password string
 }
 
+func (c *Client) CloseIdleConnections() { c.http.CloseIdleConnections() }
+
 type Report struct {
 	System         string `json:"system"`
 	UUID           string `json:"uuid"`
@@ -150,6 +152,33 @@ func (c *Client) Inspect(ctx context.Context, system, expectedUUID string) (Repo
 	return report, nil
 }
 
+// PowerState reads only the physical system bound to the approved UUID.
+func (c *Client) PowerState(ctx context.Context, system, uuid string) (string, error) {
+	uuid = strings.ToLower(uuid)
+	if !validSystemIdentity(system, uuid) {
+		return "", errors.New("provide a Redfish System path and physical system UUID")
+	}
+	host, err := c.readSystem(ctx, system, uuid)
+	if err != nil {
+		return "", err
+	}
+	switch host.PowerState {
+	case "On", "Off", "PoweringOn", "PoweringOff", "Paused":
+		return host.PowerState, nil
+	}
+	return "", errors.New("unrecognized Redfish power state")
+}
+
+func ValidateInstallerTarget(system, uuid, slot string) error {
+	const virtualMedia = "/VirtualMedia/"
+	parent, name, found := strings.Cut(slot, virtualMedia)
+	if !validSystemIdentity(system, uuid) || !found || !segment.MatchString(name) || name == "." || name == ".." ||
+		(parent != system && !validResourcePath(managerPath, parent)) {
+		return errors.New("provide a Redfish System path, physical UUID and optical slot")
+	}
+	return nil
+}
+
 func (c *Client) Attach(ctx context.Context, system, expectedUUID, slotPath string, image VerifiedISO) (Attachment, error) {
 	if image.url == "" {
 		return Attachment{}, errors.New("verify the signed installer ISO before attaching it")
@@ -233,8 +262,7 @@ func (s mediaSlot) attached(image string) bool {
 
 func (c *Client) inspect(ctx context.Context, path, expectedUUID string) (computer, []mediaSlot, error) {
 	expectedUUID = strings.ToLower(expectedUUID)
-	if !validResourcePath(systemPath, path) || !hardwareID.MatchString(expectedUUID) ||
-		expectedUUID == "00000000-0000-0000-0000-000000000000" || expectedUUID == "ffffffff-ffff-ffff-ffff-ffffffffffff" {
+	if !validSystemIdentity(path, expectedUUID) {
 		return computer{}, nil, errors.New("provide a Redfish System path and physical system UUID")
 	}
 	host, err := c.readSystem(ctx, path, expectedUUID)
@@ -254,6 +282,11 @@ func (c *Client) inspect(ctx context.Context, path, expectedUUID string) (comput
 		result = append(result, slots...)
 	}
 	return host, result, nil
+}
+
+func validSystemIdentity(path, uuid string) bool {
+	return validResourcePath(systemPath, path) && hardwareID.MatchString(uuid) &&
+		uuid != "00000000-0000-0000-0000-000000000000" && uuid != "ffffffff-ffff-ffff-ffff-ffffffffffff"
 }
 
 func (c *Client) readSystem(ctx context.Context, path, expectedUUID string) (computer, error) {

@@ -25,6 +25,7 @@ import (
 	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backend/nodepreflight"
+	"virtualization-platform/backend/nodepreflight/bmcinstall"
 	"virtualization-platform/backend/notifications"
 	"virtualization-platform/backend/updatecenter"
 )
@@ -46,12 +47,13 @@ type Server struct {
 	secure          bool
 	isoUploadSlots  chan struct{}
 	bmcInspectSlots chan struct{}
+	bmcInstaller    *bmcinstall.Service
 }
 
 func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authentication *auth.Service,
 	features features.Registry, inventoryService *inventory.Service, jobService *jobs.Service, osCatalog *catalog.Service,
 	notificationService *notifications.Service, localAgent *config.LocalAgent, publicOrigin string, secureCookies bool,
-	updateServices ...*updatecenter.Service) *Server {
+	bmcInstaller *bmcinstall.Service, updateServices ...*updatecenter.Service) *Server {
 	var updateService *updatecenter.Service
 	if len(updateServices) > 0 {
 		updateService = updateServices[0]
@@ -62,6 +64,7 @@ func New(log *slog.Logger, db *pgxpool.Pool, redisClient *redis.Client, authenti
 		origin: publicOrigin, secure: secureCookies, inventory: inventoryService, jobs: jobService, osCatalog: osCatalog, localAgent: localAgent,
 		isoUploadSlots:  make(chan struct{}, 8),
 		bmcInspectSlots: make(chan struct{}, 2),
+		bmcInstaller:    bmcInstaller,
 		notifications:   notificationService, nodeInspector: nodepreflight.New(),
 	}
 }
@@ -152,6 +155,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/ssh/host-key", s.probeNodeHostKey)
 	mux.HandleFunc("POST /api/v1/nodes/preflights", s.inspectNode)
 	mux.HandleFunc("POST /api/v1/nodes/bmc/inspect", s.inspectNodeBMC)
+	mux.HandleFunc("GET /api/v1/nodes/bmc/launches", s.listBMCLaunches)
+	mux.HandleFunc("POST /api/v1/nodes/bmc/launches", s.queueBMCLaunch)
+	mux.HandleFunc("POST /api/v1/nodes/bmc/launches/{id}/check", s.checkBMCLaunch)
 	mux.HandleFunc("GET /api/v1/nodes/preflights", s.listNodePreflights)
 	mux.HandleFunc("GET /api/v1/nodes/preflights/{id}", s.readNodePreflight)
 	mux.HandleFunc("POST /api/v1/nodes/preflights/{id}/stage", s.stageNodeBootstrap)

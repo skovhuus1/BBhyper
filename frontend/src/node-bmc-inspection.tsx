@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { BMCLaunchPanel, type InspectedTarget } from "./node-bmc-launch";
 
 type BMCInspection = {
   system: string;
@@ -13,8 +14,9 @@ type BMCInspection = {
   slots: { path: string; inserted?: boolean; writeProtected?: boolean; canInsert: boolean }[];
 };
 
-export default function NodeBMCInspection({ csrf, t }: { csrf?: string; t: Translate }) {
+export default function NodeBMCInspection({ canLaunch, csrf, t }: { canLaunch: boolean; csrf?: string; t: Translate }) {
   const [report, setReport] = useState<BMCInspection>();
+  const [target, setTarget] = useState<InspectedTarget>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController>(undefined);
@@ -24,7 +26,11 @@ export default function NodeBMCInspection({ csrf, t }: { csrf?: string; t: Trans
     event.preventDefault();
     if (busy || !csrf) return;
     const form = event.currentTarget;
-    const fields = Object.fromEntries(new FormData(form));
+    const data = new FormData(form);
+    const origin = String(data.get("origin") ?? "");
+    const username = String(data.get("username") ?? "");
+    const certificate = String(data.get("certificate") ?? "");
+    const fields = Object.fromEntries(data);
     const password = form.elements.namedItem("password");
     if (password instanceof HTMLInputElement) password.value = "";
     const controller = new AbortController();
@@ -32,10 +38,14 @@ export default function NodeBMCInspection({ csrf, t }: { csrf?: string; t: Trans
     request.current = controller;
     setBusy(true);
     setReport(undefined);
+    setTarget(undefined);
     setFailure(null);
     try {
       const observed = await api<BMCInspection>("/nodes/bmc/inspect", "POST", fields, csrf, { signal: controller.signal });
-      if (!controller.signal.aborted) setReport(observed);
+      if (!controller.signal.aborted) {
+        setReport(observed);
+        setTarget({ ...observed, origin, username, certificate });
+      }
     } catch (error) {
       if (!controller.signal.aborted) setFailure(error);
     } finally {
@@ -52,7 +62,7 @@ export default function NodeBMCInspection({ csrf, t }: { csrf?: string; t: Trans
   };
   return <section className="surface bmc-inspection" aria-label={t("Kontrollér BMC", "Inspect BMC")}>
     <header className="section-heading"><h2>{t("Kontrollér BMC", "Inspect BMC")}</h2></header>
-    <form className="connection-form" onSubmit={inspect} aria-busy={busy} onChange={() => setReport(undefined)}>
+    <form className="connection-form" onSubmit={inspect} aria-busy={busy} onChange={() => { setReport(undefined); setTarget(undefined); }}>
       <div className="fields">
         <label>{t("BMC’ens HTTPS-adresse", "BMC HTTPS address")}
           <input name="origin" type="url" required maxLength={1024} placeholder="https://bmc.example.net" disabled={busy} /></label>
@@ -96,5 +106,7 @@ export default function NodeBMCInspection({ csrf, t }: { csrf?: string; t: Trans
         </li>)}
       </ul> : <p className="empty">{t("BMC’en rapporterede ingen optiske pladser.", "The BMC reported no optical slots.")}</p>}
     </div>}
+    {canLaunch && <BMCLaunchPanel target={target} csrf={csrf} t={t}
+      onQueued={() => { setReport(undefined); setTarget(undefined); }} />}
   </section>;
 }

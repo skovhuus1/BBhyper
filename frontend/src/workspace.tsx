@@ -126,6 +126,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canInspectNodes = user.permissions.includes("nodes.preflight");
   const canReadDisks = user.permissions.includes("hardware.disks.read");
   const canEnrollNodes = user.permissions.includes("nodes.enroll");
+  const canLaunchBMC = user.permissions.includes("nodes.install-bmc");
   const canCreateVM = user.permissions.includes("vms.create");
   const canPowerVM = user.permissions.includes("vms.power");
   const canEditVM = user.permissions.includes("vms.edit");
@@ -728,7 +729,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             {renderDetails(selected)}
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
-          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
+          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} canLaunchBMC={canLaunchBMC} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
             clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} onConsole={openHostConsole}
             openJob={canReadJobs ? showJob : undefined} openUpdate={canManageUpdates ? openHostUpdate : undefined} t={t} language={language} /> :
           view === "quorum" && canRead ? <Suspense fallback={<p className="empty" role="status">{t("Henter klynger…", "Loading clusters…")}</p>}>
@@ -1167,9 +1168,9 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
   </aside>;
 }
 
-function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
+function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, canLaunchBMC, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
   hosts: Host[]; loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
-  canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
+  canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; canLaunchBMC: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
   onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
   onConsole?: (host: Host) => void;
   openJob?: (id: string) => void;
@@ -1205,7 +1206,7 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
       <NodePreflight canEnroll={canEnrollNodes} csrf={csrf} t={t} language={language} />
     </Suspense>}
     {showBMC && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner BMC-kontrol…", "Opening BMC inspection…")}</p>}>
-      <NodeBMCInspection csrf={csrf} t={t} />
+      <NodeBMCInspection canLaunch={canLaunchBMC} csrf={csrf} t={t} />
     </Suspense>}
     {showForm && canManage && <form className="surface connection-form" onSubmit={addHost}>
       <header className="section-heading"><h2>{t("Tilslut BBhyper-vært", "Connect a BBhyper host")}</h2></header>

@@ -862,11 +862,13 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog for værtsagenten er afprøvet i QEMU. En simuleret BMC monterede signeret medie og startede den guidede optiske installer med BIOS og UEFI. Managementpanelet verificerer fysisk systemidentitet og mediepladser over TLS. Fysisk kompatibilitet, øvrige noderoller og installation fra panelet via BMC afventer.
+- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. CLI-prøven startede den guidede optiske installer via simuleret Redfish i både BIOS og UEFI. Panelets registrerede Redfish-opstart og genoptagelse er afprøvet mod en HTTPS-simulator. Fysisk kompatibilitet, øvrige noderoller og automatisk færdiginstallation med klyngeregistrering via BMC afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/49)
+- Verifikationsbevis — Management-API-prøven med disponibel PGlite-database og HTTPS-Redfish-simulator kontrollerede separat opstartsrettighed og CSRF, organisationsafgrænset historik, krypterede legitimationsoplysninger i køen og oprydning. En ny worker genoptog et allerede registreret tændforsøg efter simuleret managementstop uden en ekstra Reset-kommando. Et ændret ISO blev afvist før montering.
+- Verifikationsbevis — Chrome-prøven startede en Redfish-opgave fra den danske formular og genåbnede opgaven i den engelske mobilvisning. Et afvist tændsvar blev fulgt af en ny aflæsning af Off og dernæst On. Genoptagelse udløste ingen ekstra Redfish-skrivninger.
 - Verifikationsbevis — Redfish-prøver over TLS bandt et fysisk system til dets UUID, kontrollerede den signerede ISO og bekræftede den skrivebeskyttede montering via direkte og managerbaserede VirtualMedia-pladser. De afviste forkerte identiteter, optagne pladser, ændret strømtilstand, viderestilling og et ændret ISO.
 - Verifikationsbevis — Redfish-kommandoprøven satte og bekræftede ét optisk engangsvalg med If-Match efter montering. Gentagelse gav ingen ekstra skrivning. Prøverne bekræftede afvisning af et eksisterende PXE-valg, en ubetinget ETag-værdi og en tændt vært.
 - Verifikationsbevis — Chrome-prøven brugte management-API’et, en disponibel PGlite-database og en separat HTTPS-Redfish-simulator. Dansk og engelsk viste værtsidentitet og optiske pladser, og begge opslag blev journalført. Forkert UUID, manglende CSRF-token og en konto med læseadgang blev afvist.

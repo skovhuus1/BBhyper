@@ -55,6 +55,26 @@ Installatøren kontrollerer måldiskene før partitioneringen og slår skrivebes
 
 Åbn **Værtstilslutning → Kontrollér BMC** som administrator med ret til nodekontrol. Angiv BMC’ens HTTPS-adresse, Redfish-systemstien, det fysiske system-UUID og et betroet TLS-certifikat. Indtast BMC-kontoen, og vælg **Læs BMC-status**. Rapporten viser strømstatus, hardwareidentitet, optiske mediepladser og adgang til engangsvalg af optisk opstart. Management registrerer den bekræftede identitet i revisionsloggen og bruger adgangskoden til den enkelte forespørgsel.
 
+### Start installationsguiden fra webpanelet
+
+Servér den komplette ISO på en fast, versionsbundet HTTPS-adresse, som både managementserveren og BMC’en kan hente direkte. BMC’en skal stole på medieserverens certifikat. Læg `release-manifest.json` og `release-manifest.sig` fra samme udgivelse i en mappe, som managementservicen kan læse. Management bruger de samme betroede offentlige nøgler som opdateringskanalen.
+
+Angiv følgende i managementservicens miljø, for eksempel i en systemd-override for `bbh-manager.service`.
+
+```ini
+[Service]
+Environment=BBHYPER_BMC_INSTALLER_BUNDLE=/srv/bbhyper/releases/dev.125
+Environment=BBHYPER_BMC_INSTALLER_URL=https://provisioning.example.net/releases/dev.125/BBHyper-amd64.iso
+```
+
+Hvis medieserveren bruger en privat CA, angiv også en læsbar PEM-fil som `BBHYPER_BMC_INSTALLER_CA_FILE`. Genstart managementservicen efter opsætningen. Hold versionsadressen uforandret, mens en vært bruger mediet.
+
+Log ind som superadministrator, læs BMC-status for den slukkede vært, og vælg den optiske medieplads under **Installation fra BMC**. Bekræft udgivelse og vært, indtast BMC-adgangskoden igen, og klik **Start installationsguiden**. Management verificerer HTTPS-filens størrelse og SHA-256 mod det underskrevne manifest, monterer ISO’en skrivebeskyttet og bekræfter optisk engangsopstart, før den registrerer og sender tændkommandoen. Følg opgaven efter genindlæsning eller genstart af management. Adgangsoplysninger krypteres under opgaven og fjernes ved afslutning, afbrudt tændbekræftelse eller udløb.
+
+Hvis tændingen er registreret, og BMC’en endnu ikke har bekræftet resultatet, kan **Kontrollér opstart** læse strømstatus med den samme TLS-tillid. Læsningen sender ingen tændkommando. Efter fysisk kontrol kan du afslutte forsøget, når BMC’en læser `Off`, og mindst to minutter er gået. Åbn værtens konsol, når strømstatus er bekræftet, og gennemfør diskvalg og installation. Denne status bekræfter tændingen. Installationsforløbet og registrering i klyngen følges gennem værtskonsollen og værtsoversigten.
+
+### Klargør mediet fra kommandolinjen
+
 Brug `bbhyper-release` fra en administrationsmaskine med adgang til BMC’ens HTTPS-interface. Sammenlign systemstien og UUID’et med den fysiske servers inventar. Brug et betroet BMC-certifikat og en særskilt Redfish-konto med adgang til systemstatus og virtuelt medie. Opbevar adgangskoden i en fil, som kun operatøren kan læse.
 
 ```bash

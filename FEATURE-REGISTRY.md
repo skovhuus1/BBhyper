@@ -615,12 +615,13 @@ VLAN, VXLAN og EVPN.
 Firewall pr. VM, container, host og cluster.
 
 - Implementering — In development
-- Test — VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler. Værten anvender politikken med nftables ved VM-opstart. Kontroller for containere, værter og klynger afventer.
+- Test — VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler pr. netkort. Værten anvender politikken med nftables ved VM-opstart. Kontroller for containere, værter og klynger afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Kontrollerede firewall- og dataplanregler til alle fire ressourceomfang
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/34)
 - Verifikationsbevis — Chromium med simuleret management-API åbnede aktiv politik i netværkstabellen, viste reglen og indsendte en ny IPv4- og IPv6-kildeliste med en TCP-regel og VM-konfigurationens revision. Redigeringen var skjult ved ren læseadgang.
+- Verifikationsbevis — TestEditVMAdditionalAdapterTrafficControls gemte en selvstændig politik for det valgte netkort og afviste et netkort, som manglede. Chromium med simuleret API sendte en politik for VIF #1 fra dansk desktop og engelsk mobil med netværkstilladelse.
 
 **Acceptkriterier**
 
@@ -676,7 +677,7 @@ Subnet, puljer og reservationer.
 Båndbreddebegrænsning og trafikprioritering.
 
 - Implementering — In development
-- Test — En stoppet VM kan gemme en udgående netkortgrænse. Værten installerer grænsen gennem Open vSwitch ved næste start. Trafikprioritering og belastning med konkurrerende VM’er afventer.
+- Test — En stoppet VM kan gemme en udgående grænse pr. netkort. Værten installerer grænsen gennem Open vSwitch ved næste start. Trafikprioritering og belastning med konkurrerende VM’er afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Trafikstyring understøttet af OVS- eller Linux-dataplan
 - Rolle — Network Administrator
@@ -684,6 +685,7 @@ Båndbreddebegrænsning og trafikprioritering.
 - Verifikationsbevis — Open vSwitch-prøven på buildbærbaren bekræftede, at 1250 kB/s installerede en 10 Mbit/s Linux-policer, som droppede overskydende testpakker. En værdi uden for intervallet ændrede ikke OVS-konfigurationen, og porten blev genskabt uden policeren efter nulstilling.
 - Verifikationsbevis — Chromium på buildbærbaren afprøvede dansk, engelsk, mobilvisning og ændring af hastighedsgrænsen med VM-konfigurationens revision.
 - Verifikationsbevis — Chromium med simuleret management-API indsendte 1250 kB/s fra netværksfanen og genbrugte job-id og revision, da den første forespørgsel gav et midlertidigt serverproblem.
+- Verifikationsbevis — TestEditVMAdditionalAdapterTrafficControls bekræftede, at en udgående grænse kunne gemmes og genforsøges på ét ekstra netkort uden at ændre de øvrige porte. Chromium med simuleret API redigerede VIF #1 på dansk desktop og engelsk mobil.
 
 **Acceptkriterier**
 

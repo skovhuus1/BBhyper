@@ -187,8 +187,10 @@ import socket
 import sys
 import time
 
+# A nested host can spend over two minutes in the guest's early port I/O.
+# The ordered guests share a single boot window.
+deadline = time.monotonic() + 240
 for vm in sys.argv[1:]:
-    deadline = time.monotonic() + 55
     ready = False
     last_error = ""
     data = b""
@@ -905,7 +907,7 @@ WITH created AS (
     SELECT id, :'role', 'organization', organization_id FROM created
 )
 INSERT INTO sessions (token_digest, user_id, expires_at)
-SELECT decode(:'digest', 'hex'), id, now()+interval '3 minutes' FROM created;
+SELECT decode(:'digest', 'hex'), id, now()+interval '8 minutes' FROM created;
 SQL
         rm -- "$temp/console-session"
         printf '__Host-bbhyper-session=%s' "$cookie"

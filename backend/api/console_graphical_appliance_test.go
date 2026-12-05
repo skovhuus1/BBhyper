@@ -36,16 +36,20 @@ func TestInstalledGraphicalConsole(t *testing.T) {
 		t.Cleanup(func() { _ = ws.CloseNow() })
 		return ws
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
-	defer cancel()
 	serial := open(base + "/serial-console")
-	kind, data, err := serial.Read(ctx)
+	// Give nested KVM time to boot without extending the console I/O deadline.
+	boot, finishBoot := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer finishBoot()
+	kind, data, err := serial.Read(boot)
 	if err != nil || kind != websocket.MessageText || string(data) != "ready" {
 		t.Fatalf("could not attach the guest's serial witness: %v", err)
 	}
-	readConsoleMarker(t, ctx, serial, "BBHYPER_GRAPHICAL_VM_READY")
+	readConsoleMarker(t, boot, serial, "BBHYPER_GRAPHICAL_VM_READY")
+	finishBoot()
 	t.Log("Guest boot and serial input-device readiness confirmed")
 
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
 	ws := open(graphical)
 	stream := websocket.NetConn(ctx, ws, websocket.MessageBinary)
 	defer stream.Close()

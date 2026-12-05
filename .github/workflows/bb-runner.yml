@@ -18,16 +18,16 @@ jobs:
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 10
     steps:
-      - name: Afprøv PXE-panelet i Chromium på dansk og engelsk
+      - name: Afprøv Debian-installeren med KVM og software-TPM i RAM
         shell: powershell
         run: |
           $bootstrap = @'
           set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.kMOGYKDf'
-          printf '%s  %s\n' '48582fbae87e8b076e48c6e01c22e17f3f20856d9664b216f5f8aefa2faa3c9d' proof.sh '737c7082e1b46830d61f61b63a196b3822eb2a68d527a413752627f53cadebfb' managed-pxe-tpm.test | sha256sum --check
+          cd '/dev/shm/bbh-pxe-tpm-ci.9a4oNsqa'
+          printf '%s  %s\n' '66bed33c07f824dd5d3b28f15bd02d579ab6fb161b4087dbf581916fc1657170' proof.sh '831d3380d8e8f7ac2170fe6a59a7d9bd01d3a52be9cdfe7189e07cefcc9945eb' managed-pxe-tpm.test | sha256sum --check
           bash proof.sh | tee verified.log
-          grep -q '^BBHYPER_TEST_PXE_TPM_BROWSER_VERIFIED$' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 737c7082e1b46830d61f61b63a196b3822eb2a68d527a413752627f53cadebfb'
+          grep -q '^BBHYPER_TEST_PXE_TPM_INSTALLER_VERIFIED$' verified.log
+          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 831d3380d8e8f7ac2170fe6a59a7d9bd01d3a52be9cdfe7189e07cefcc9945eb'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
           wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"

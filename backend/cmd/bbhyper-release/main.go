@@ -25,7 +25,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|receive-bootstrap|install-bootstrap|activate-bootstrap|dependencies-manifest|sign-dependencies|install-dependencies|receive-dependencies|plan-node|prepare-node|install-node|recover-node|schedule-node|scheduled-node|cancel-scheduled-node|check|fetch|split-iso|assemble-iso|fetch-iso>")
+		return errors.New("usage: bbhyper-release <manifest|sign|verify|stage|receive-bootstrap|install-bootstrap|activate-bootstrap|dependencies-manifest|sign-dependencies|install-dependencies|receive-dependencies|plan-node|prepare-node|install-node|recover-node|schedule-node|scheduled-node|cancel-scheduled-node|check|fetch|split-iso|assemble-iso|fetch-iso|inspect-bmc|stage-bmc-media>")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	switch args[0] {
@@ -126,6 +126,8 @@ func run(args []string) error {
 		return imageCommand(flags, args[1:], args[0] == "split-iso")
 	case "fetch-iso":
 		return fetchISO(flags, args[1:])
+	case "inspect-bmc", "stage-bmc-media":
+		return bmcMediaCommand(flags, args[1:], args[0] == "stage-bmc-media")
 	default:
 		return errors.New("unknown release command")
 	}

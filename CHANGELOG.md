@@ -2,7 +2,15 @@
 
 ## Under udvikling
 
-- Godkend en ekstra BMC- eller PXE-vært fra webpanelet, og brug en registreringskode i guiden. Installeren verificerer managements HTTPS-certifikat og henter den godkendte profil med samme ISO.
+## 0.1.0-dev.128
+
+- En superadministrator kan oprette en registreringskode til en ekstra vært fra en BMC-opgave eller fra **Værtstilslutning → PXE-registrering**. Godkendelsen binder den fysiske identitet, ISO-version, management-IPv4 og det valgte datacenter og den valgte klynge.
+- **Install BBHyper with host registration** henter profilen efter kontrol af managements HTTPS-certifikat. Den installerede vært registreres over mTLS ved første opstart, og panelet viser den bekræftede agentstatus.
+- Registreringskoden kan bruges ved genforsøg inden udløb. Management sletter den krypterede profil, når værten er registreret, godkendelsen erstattes eller koden udløber.
+
+### Kompatibilitet
+
+- Det samme ISO bruges til selvstændig installation, BMC og PXE. Koden indtastes i installationsguiden, og installeren skal kunne nå management over HTTPS. Management skal kunne nå agenten på TCP 9450. [Registrér en installeret vært](INSTALLATION.md#registrér-den-installerede-vært-med-en-værtsprofil)
 
 ## 0.1.0-dev.127
 

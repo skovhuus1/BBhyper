@@ -1,0 +1,171 @@
+//go:build linux
+
+package cluster
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+	"time"
+)
+
+func TestNativeLiveMigrationOwnership(t *testing.T) {
+	binary := os.Getenv("BBHYPER_TEST_ETCD_BINARY")
+	if binary == "" {
+		t.Skip("requires three disposable etcd voters")
+	}
+	store, _, relays, _, config := newOwnershipTestCluster(t, binary)
+	ctx := t.Context()
+	vm := VM{ClusterID: fixtureID(1), ID: fixtureID(22)}
+	source := NodeBoot{NodeID: fixtureID(23), BootID: fixtureID(24)}
+	destination := NodeBoot{NodeID: fixtureID(25), BootID: fixtureID(26)}
+	claim, err := store.Bootstrap(ctx, vm, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := Handoff{ID: fixtureID(27), Previous: claim, Destination: destination, LiveMigration: true}
+	unexpectedFence := testFencer(func(context.Context, Handoff) (FenceProof, error) {
+		t.Fatal("the operation called the fence before enrolment and cutover were confirmed")
+		return FenceProof{}, nil
+	})
+	other := first
+	other.ID = fixtureID(28)
+	rebooted := first
+	rebooted.Destination.BootID = fixtureID(29)
+	if err := store.ReserveLiveMigration(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReserveLiveMigration(ctx, first); err != nil {
+		t.Fatalf("reserve replay: %v", err)
+	}
+	if err := store.ReserveLiveMigration(ctx, other); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("competing operation reservation: %v", err)
+	}
+	if err := store.ReserveLiveMigration(ctx, rebooted); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("reservation reused on a different destination boot: %v", err)
+	}
+	if _, err := store.CommitLiveMigration(ctx, first, unexpectedFence); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("commit before sealing: %v", err)
+	}
+	if _, err := store.Transfer(ctx, first, unexpectedFence); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("ordinary transfer tried to fence a live migration: %v", err)
+	}
+	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipInHandoff) {
+		t.Fatalf("reserved migration allowed a fresh source start: %v", err)
+	}
+	if err := store.Authorize(ctx, first.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("reserved migration authorized the destination: %v", err)
+	}
+	if err := store.CancelLiveMigration(ctx, first); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("cancel completed without locking out cutover: %v", err)
+	}
+	if err := store.BeginLiveMigrationCancellation(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SealLiveMigrationCutover(ctx, first); !errors.Is(err, ErrLiveMigrationCancelling) {
+		t.Fatalf("cutover proceeded while the destination was being discarded: %v", err)
+	}
+	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipInHandoff) {
+		t.Fatalf("the source was allowed to start before cleanup completed: %v", err)
+	}
+	if err := store.CancelLiveMigration(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CancelLiveMigration(ctx, first); err != nil {
+		t.Fatalf("cancel replay: %v", err)
+	}
+	if err := store.Authorize(ctx, claim); err != nil {
+		t.Fatalf("source authorization after cancellation: %v", err)
+	}
+	if err := store.ReserveLiveMigration(ctx, first); !errors.Is(err, ErrLiveMigrationCancelled) {
+		t.Fatalf("cancelled operation ID was reusable: %v", err)
+	}
+
+	if err := store.ReserveLiveMigration(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SealLiveMigrationCutover(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BeginLiveMigrationCancellation(ctx, other); !errors.Is(err, ErrLiveMigrationCutover) {
+		t.Fatalf("target cleanup was authorized after sealing: %v", err)
+	}
+	wrongProof := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
+		move.Previous.Owner.BootID = fixtureID(30)
+		return FenceProof{Handoff: move, Evidence: "other-source-boot"}, nil
+	})
+	if _, err := store.CommitLiveMigration(ctx, other, wrongProof); !errors.Is(err, ErrFencingUnconfirmed) {
+		t.Fatalf("fence from another source boot accepted: %v", err)
+	}
+	if err := store.Authorize(ctx, other.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("invalid proof authorized a destination: %v", err)
+	}
+	disconnected := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
+		for _, relay := range relays {
+			relay.setConnected(false)
+		}
+		return FenceProof{Handoff: move, Evidence: "isolated-source-after-cutover"}, nil
+	})
+	limited, cancel := context.WithTimeout(ctx, 3*time.Second)
+	_, err = store.CommitLiveMigration(limited, other, disconnected)
+	cancel()
+	for _, relay := range relays {
+		relay.setConnected(true)
+	}
+	if !errors.Is(err, ErrConsensusUnavailable) {
+		t.Fatalf("lost quorum was reported as a successful commit: %v", err)
+	}
+	store, recovered := reopenOwnershipAfterPartition(t, config, other)
+	reference := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
+		return FenceProof{Handoff: move, Evidence: "isolated-source-after-cutover"}, nil
+	})
+	if recovered.completed(other) {
+		reference = unexpectedFence
+	}
+	newClaim, err := store.CommitLiveMigration(ctx, other, reference)
+	if err != nil || newClaim != other.nextClaim() {
+		t.Fatalf("resumed commit: %+v, %v", newClaim, err)
+	}
+	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("previous owner still authorized: %v", err)
+	}
+	if err := store.Authorize(ctx, newClaim); err != nil {
+		t.Fatalf("new writer rejected: %v", err)
+	}
+	if retry, err := store.CommitLiveMigration(ctx, other, unexpectedFence); err != nil || retry != newClaim {
+		t.Fatalf("committed operation replay: %+v, %v", retry, err)
+	}
+	if err := store.ReserveLiveMigration(ctx, first); !errors.Is(err, ErrLiveMigrationCancelled) {
+		t.Fatalf("another migration erased the cancellation record: %v", err)
+	}
+
+	race := Handoff{ID: fixtureID(31), Previous: newClaim, Destination: source, LiveMigration: true}
+	if err := store.ReserveLiveMigration(ctx, race); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	cancelled := make(chan error, 1)
+	sealed := make(chan error, 1)
+	go func() {
+		<-start
+		cancelled <- store.BeginLiveMigrationCancellation(ctx, race)
+	}()
+	go func() {
+		<-start
+		sealed <- store.SealLiveMigrationCutover(ctx, race)
+	}()
+	close(start)
+	cancelErr, sealErr := <-cancelled, <-sealed
+	if (cancelErr == nil) == (sealErr == nil) {
+		t.Fatalf("one decision must win the race: cancel=%v, seal=%v", cancelErr, sealErr)
+	}
+	state, err := store.readLiveMigration(ctx, race)
+	if err != nil || !state.pending(race) {
+		t.Fatalf("the race lost the reserved ownership: %+v, %v", state, err)
+	}
+	if (cancelErr == nil && state.record.Phase != liveMigrationCancelling) ||
+		(sealErr == nil && state.record.Phase != liveMigrationCutover) {
+		t.Fatalf("the persisted phase differs from the winning decision: %+v", state.record)
+	}
+}

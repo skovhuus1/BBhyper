@@ -1,0 +1,240 @@
+package cluster
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	clientv3 "go.etcd.io/etcd/client/v3"
+)
+
+var (
+	ErrLiveMigrationCancelling = errors.New("the live migration is being cancelled")
+	ErrLiveMigrationCancelled  = errors.New("the live migration operation was cancelled")
+	ErrLiveMigrationCutover    = errors.New("the live migration has entered cutover")
+)
+
+const liveMigrationPrefix = "/bbhyper/v1/live-migrations/"
+
+type liveMigrationPhase string
+
+const (
+	liveMigrationReserved   liveMigrationPhase = "reserved"
+	liveMigrationCutover    liveMigrationPhase = "cutover"
+	liveMigrationCancelling liveMigrationPhase = "cancelling"
+	liveMigrationCancelled  liveMigrationPhase = "cancelled"
+	liveMigrationCommitted  liveMigrationPhase = "committed"
+)
+
+type liveMigrationRecord struct {
+	Handoff Handoff            `json:"handoff"`
+	Phase   liveMigrationPhase `json:"phase"`
+}
+
+type liveMigrationState struct {
+	ownership         Ownership
+	ownershipRevision int64
+	record            liveMigrationRecord
+	recordRevision    int64
+}
+
+func (move Handoff) liveMigrationKey() string {
+	return liveMigrationPrefix + move.Previous.VM.ClusterID + "/" + move.Previous.VM.ID + "/" + move.ID
+}
+
+func (state liveMigrationState) pending(move Handoff) bool {
+	return state.ownership.Claim == move.Previous &&
+		state.ownership.Pending != nil && *state.ownership.Pending == move
+}
+
+// ReserveLiveMigration prevents another handoff or a new VM start while the
+// existing QEMU process continues to run and the target is prepared.
+func (s *OwnershipStore) ReserveLiveMigration(ctx context.Context, move Handoff) error {
+	state, err := s.readLiveMigration(ctx, move)
+	if err != nil {
+		return err
+	}
+	switch state.record.Phase {
+	case liveMigrationReserved:
+		if state.pending(move) {
+			return nil
+		}
+	case liveMigrationCutover, liveMigrationCommitted:
+		return ErrLiveMigrationCutover
+	case liveMigrationCancelling:
+		return ErrLiveMigrationCancelling
+	case liveMigrationCancelled:
+		return ErrLiveMigrationCancelled
+	case "":
+		if state.ownership.Claim == move.Previous && state.ownership.Pending == nil &&
+			(state.ownership.Fenced == nil || state.ownership.Fenced.Handoff.ID != move.ID) {
+			state.ownership.Pending = &move
+			return s.writeLiveMigration(ctx, state, move, liveMigrationReserved)
+		}
+	}
+	return ErrOwnershipConflict
+}
+
+// SealLiveMigrationCutover closes cancellation before the source is stopped.
+// If the worker loses quorum or restarts, the same operation can resume.
+func (s *OwnershipStore) SealLiveMigrationCutover(ctx context.Context, move Handoff) error {
+	state, err := s.readLiveMigration(ctx, move)
+	if err != nil {
+		return err
+	}
+	if state.record.Phase == liveMigrationCancelled {
+		return ErrLiveMigrationCancelled
+	}
+	if state.record.Phase == liveMigrationCancelling {
+		return ErrLiveMigrationCancelling
+	}
+	if !state.pending(move) {
+		return ErrOwnershipConflict
+	}
+	switch state.record.Phase {
+	case liveMigrationCutover:
+		return nil
+	case liveMigrationReserved:
+		return s.writeLiveMigration(ctx, state, move, liveMigrationCutover)
+	default:
+		return ErrOwnershipConflict
+	}
+}
+
+// BeginLiveMigrationCancellation prevents cutover before the destination is discarded.
+func (s *OwnershipStore) BeginLiveMigrationCancellation(ctx context.Context, move Handoff) error {
+	state, err := s.readLiveMigration(ctx, move)
+	if err != nil {
+		return err
+	}
+	switch state.record.Phase {
+	case liveMigrationCancelled:
+		return nil
+	case liveMigrationCutover, liveMigrationCommitted:
+		return ErrLiveMigrationCutover
+	case liveMigrationCancelling:
+		if state.pending(move) {
+			return nil
+		}
+	case liveMigrationReserved:
+		if state.pending(move) {
+			return s.writeLiveMigration(ctx, state, move, liveMigrationCancelling)
+		}
+	}
+	return ErrOwnershipConflict
+}
+
+// CancelLiveMigration releases the reservation after the paused destination is
+// discarded. It retains the operation ID so an old request cannot start again.
+func (s *OwnershipStore) CancelLiveMigration(ctx context.Context, move Handoff) error {
+	state, err := s.readLiveMigration(ctx, move)
+	if err != nil {
+		return err
+	}
+	switch state.record.Phase {
+	case liveMigrationCancelled:
+		return nil
+	case liveMigrationCutover, liveMigrationCommitted:
+		return ErrLiveMigrationCutover
+	case liveMigrationCancelling:
+		if state.pending(move) {
+			state.ownership.Pending = nil
+			return s.writeLiveMigration(ctx, state, move, liveMigrationCancelled)
+		}
+	}
+	return ErrOwnershipConflict
+}
+
+// CommitLiveMigration establishes a new writer only after the trusted source
+// adapter has confirmed that the exact source boot and VM cannot resume writes.
+// A retry must obtain the same proof until quorum confirms the commit.
+func (s *OwnershipStore) CommitLiveMigration(ctx context.Context, move Handoff, fencer Fencer) (Claim, error) {
+	if fencer == nil {
+		return Claim{}, ErrOwnershipConflict
+	}
+	state, err := s.readLiveMigration(ctx, move)
+	if err != nil {
+		return Claim{}, err
+	}
+	if state.record.Phase == liveMigrationCommitted && state.ownership.completed(move) {
+		return state.ownership.Claim, nil
+	}
+	if state.record.Phase != liveMigrationCutover || !state.pending(move) {
+		return Claim{}, ErrOwnershipConflict
+	}
+	proof, err := fencer.Fence(ctx, move)
+	if err != nil {
+		return Claim{}, fmt.Errorf("%w: %w", ErrFencingUnconfirmed, err)
+	}
+	if proof.Handoff != move || !proof.valid() {
+		return Claim{}, ErrFencingUnconfirmed
+	}
+	claim := move.nextClaim()
+	state.ownership = Ownership{Claim: claim, Fenced: &proof}
+	if err := s.writeLiveMigration(ctx, state, move, liveMigrationCommitted); err != nil {
+		return Claim{}, err
+	}
+	return claim, nil
+}
+
+func (s *OwnershipStore) readLiveMigration(ctx context.Context, move Handoff) (liveMigrationState, error) {
+	if !move.LiveMigration || !move.valid() {
+		return liveMigrationState{}, ErrOwnershipConflict
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	vm := move.Previous.VM
+	key := move.liveMigrationKey()
+	result, err := s.kv.Txn(probe).Then(clientv3.OpGet(vm.key()), clientv3.OpGet(key)).Commit()
+	if err != nil {
+		return liveMigrationState{}, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+	}
+	if result.Header == nil || result.Header.ClusterId != s.clusterID {
+		return liveMigrationState{}, ErrConsensusIdentity
+	}
+	if len(result.Responses) != 2 || result.Responses[0].GetResponseRange() == nil || result.Responses[1].GetResponseRange() == nil {
+		return liveMigrationState{}, ErrOwnershipConflict
+	}
+	ownership, revision, err := decodeOwnership(vm, result.Responses[0].GetResponseRange().Kvs)
+	if err != nil {
+		return liveMigrationState{}, err
+	}
+	state := liveMigrationState{ownership: ownership, ownershipRevision: revision}
+	records := result.Responses[1].GetResponseRange().Kvs
+	if len(records) == 0 {
+		return state, nil
+	}
+	kv := records[0]
+	if len(records) != 1 || kv == nil || string(kv.Key) != key || kv.ModRevision <= 0 ||
+		kv.Lease != 0 || len(kv.Value) > 4096 || json.Unmarshal(kv.Value, &state.record) != nil ||
+		state.record.Handoff != move {
+		return liveMigrationState{}, ErrOwnershipConflict
+	}
+	switch state.record.Phase {
+	case liveMigrationReserved, liveMigrationCutover, liveMigrationCancelling, liveMigrationCancelled, liveMigrationCommitted:
+		state.recordRevision = kv.ModRevision
+	default:
+		return liveMigrationState{}, ErrOwnershipConflict
+	}
+	return state, nil
+}
+
+func (s *OwnershipStore) writeLiveMigration(ctx context.Context, state liveMigrationState, move Handoff, phase liveMigrationPhase) error {
+	record, err := json.Marshal(liveMigrationRecord{Handoff: move, Phase: phase})
+	if err != nil {
+		return err
+	}
+	key := move.liveMigrationKey()
+	written, err := s.writeOwnership(ctx, state.ownership, state.ownershipRevision,
+		[]clientv3.Op{clientv3.OpPut(key, string(record))},
+		clientv3.Compare(clientv3.ModRevision(key), "=", state.recordRevision))
+	if err != nil {
+		return err
+	}
+	if !written {
+		return ErrOwnershipConflict
+	}
+	return nil
+}

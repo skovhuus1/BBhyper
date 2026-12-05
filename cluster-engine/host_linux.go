@@ -77,7 +77,7 @@ func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node Nod
 		return Ownership{}, ErrFencingUnconfirmed
 	}
 	move := current.Fenced.Handoff
-	if move.ID != id || move.Destination != node || !current.completed(move) {
+	if move.LiveMigration || move.ID != id || move.Destination != node || !current.completed(move) {
 		return Ownership{}, ErrOwnershipConflict
 	}
 	return current, nil

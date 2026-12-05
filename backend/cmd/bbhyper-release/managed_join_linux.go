@@ -28,11 +28,16 @@ const (
 	joinAgentDir    = "/etc/bbhyper-agent"
 )
 
-func managedJoinCommand(flags *flag.FlagSet, args []string, stage bool) error {
+func managedJoinCommand(flags *flag.FlagSet, args []string, command string) error {
 	var file *string
 	var deferred *bool
-	if stage {
+	switch command {
+	case "stage-management-join":
 		file = flags.String("profile", "", "Management profile issued for this physical host")
+	case "fetch-management-join":
+		file = flags.String("code-file", "", "Private file containing the installer pairing code")
+	}
+	if file != nil {
 		deferred = flags.Bool("defer", false, "Store the verified profile for the next installed-system boot")
 	}
 	if err := parseFlags(flags, args); err != nil {
@@ -51,11 +56,17 @@ func managedJoinCommand(flags *flag.FlagSet, args []string, stage bool) error {
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return err
 	}
-	if stage {
+	if file != nil {
 		if *file == "" {
-			return errors.New("provide --profile with the file issued by BBHyper management")
+			return errors.New("provide the private profile or code file issued by BBHyper management")
 		}
-		if err := stageManagedJoin(*file); err != nil {
+		var err error
+		if command == "fetch-management-join" {
+			err = fetchManagedJoin(ctx, *file)
+		} else {
+			err = stageManagedJoin(*file)
+		}
+		if err != nil {
 			return err
 		}
 		if *deferred {
@@ -134,6 +145,44 @@ func stageManagedJoin(path string) error {
 	if err != nil {
 		return err
 	}
+	return stageJoinProfile(profile, data)
+}
+
+func fetchManagedJoin(ctx context.Context, path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return nodejoin.ErrPairing
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return nodejoin.ErrPairing
+	}
+	code, err := io.ReadAll(io.LimitReader(file, 1201))
+	defer clear(code)
+	if err != nil || len(code) > 1200 {
+		return nodejoin.ErrPairing
+	}
+	banner, err := os.ReadFile("/etc/bbhyper/version")
+	version, ok := strings.CutPrefix(strings.TrimSpace(string(banner)), "BBHyper ")
+	if err != nil || !ok {
+		return nodejoin.ErrIdentity
+	}
+	data, err := nodejoin.FetchPairedProfile(ctx, string(code), nodejoin.PairingTarget{
+		SystemUUID: nodejoin.SystemUUID(), Version: version,
+	})
+	defer clear(data)
+	if err != nil {
+		return err
+	}
+	profile, err := nodejoin.DecodeProfile(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	return stageJoinProfile(profile, data)
+}
+
+func stageJoinProfile(profile nodejoin.Profile, data []byte) error {
 	if !matchesJoinHost(profile) || time.Now().After(profile.ExpiresAt) {
 		return nodejoin.ErrIdentity
 	}

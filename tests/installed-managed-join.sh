@@ -36,18 +36,15 @@ INSERT INTO role_assignments (user_id,role_id,scope_kind,scope_id) VALUES ('$act
 INSERT INTO sessions (token_digest,user_id,expires_at) VALUES (decode('$digest','hex'),'$actor',now()+interval '1 hour');
 INSERT INTO datacenters (id,organization_id,name) VALUES ('$dc','$org','Fixture datacenter');
 INSERT INTO host_clusters (id,organization_id,datacenter_id,name) VALUES ('$cluster','$org','$dc','Fixture cluster');
-INSERT INTO bmc_installer_launches (id,organization_id,actor_id,origin,system_path,system_uuid,slot_path,certificate_hash,manifest_id,version,status,power_requested_at)
-VALUES ('$launch','$org','$actor','https://fixture-bmc.example.test','/redfish/v1/Systems/Node','$hardware',
-        '/redfish/v1/Systems/Node/VirtualMedia/Optical','fixture',repeat('c',64),'$version','started',now());
 SQL
 cookie="__Host-bbhyper-session=$session"
 csrf=$(request -b "$cookie" "$origin/api/v1/session" | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])')
 request -b "$cookie" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
-    --data-binary "{\"name\":\"ISO-installed host\",\"address\":\"$address\",\"datacenterId\":\"$dc\",\"clusterId\":\"$cluster\"}" \
-    "$origin/api/v1/nodes/bmc/launches/$launch/profile" > "$temp/approved-profile.json"
+    --data-binary "{\"name\":\"ISO-installed host\",\"address\":\"$address\",\"datacenterId\":\"$dc\",\"clusterId\":\"$cluster\",\"systemUuid\":\"$hardware\",\"version\":\"$version\",\"confirmed\":true}" \
+    "$origin/api/v1/nodes/pxe/registrations/$launch/pairing-code" |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])' > "$temp/pairing-code"
 ip address add "$address/32" scope host dev lo
-/usr/lib/bbhyper/bbhyper-release stage-management-join --profile "$temp/approved-profile.json"
-rm -- "$temp/approved-profile.json"
+/usr/lib/bbhyper/bbhyper-release fetch-management-join --code-file "$temp/pairing-code"
 for ((waited=0; waited<50; waited++)); do
     [[ -s $listen/enrolled.json && ! -e $profile ]] && break
     if systemctl is-failed --quiet bbh-managed-join.service; then
@@ -61,7 +58,13 @@ if [[ ! -s $listen/enrolled.json || -e $profile ]]; then
     exit 1
 fi
 host=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hostId"])' "$listen/enrolled.json")
-test "$(sql -c "SELECT h.cluster_id::text||':'||h.status FROM host_connections h JOIN managed_node_joins j ON j.host_id=h.id WHERE h.id='$host' AND j.grant_digest IS NULL")" = "$cluster:reachable"
+test "$(sql -c "SELECT h.cluster_id::text||':'||h.status FROM host_connections h JOIN managed_node_joins j ON j.host_id=h.id WHERE h.id='$host' AND j.grant_digest IS NULL AND j.delivery_payload IS NULL AND j.delivery_digest IS NULL")" = "$cluster:reachable"
+if /usr/lib/bbhyper/bbhyper-release fetch-management-join --code-file "$temp/pairing-code"; then
+    printf 'A consumed registration code still downloaded a profile.\n' >&2
+    exit 1
+fi
+rm -- "$temp/pairing-code"
+echo BBHYPER_INSTALLED_MANAGED_PAIRING_OK
 test "$(stat -c '%u:%a' "$listen/token")" = 0:600
 original=$(sha256sum "$listen/tls.crt" "$listen/token")
 systemctl restart bbh-agent.service

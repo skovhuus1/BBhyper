@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -44,6 +45,15 @@ type ManagedJoinStatus struct {
 	HostID     *string    `json:"hostId,omitempty"`
 	EnrolledAt *time.Time `json:"enrolledAt,omitempty"`
 	HostStatus string     `json:"hostStatus,omitempty"`
+}
+
+type PXEJoinStatus struct {
+	ManagedJoinStatus
+	SystemUUID   string `json:"systemUuid"`
+	Version      string `json:"version"`
+	Address      string `json:"address"`
+	DatacenterID string `json:"datacenterId"`
+	ClusterID    string `json:"clusterId,omitempty"`
 }
 
 type joinApproval struct {
@@ -89,6 +99,28 @@ func (s *Service) ManagedJoinStatuses(ctx context.Context, organization string, 
 
 func (s *Service) IssueManagedJoin(ctx context.Context, actor auth.User, launchID string,
 	target ManagedJoinTarget, origin, webTrust string) (nodejoin.Profile, error) {
+	return s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, "", nil)
+}
+
+func (s *Service) IssueManagedJoinCode(ctx context.Context, actor auth.User, launchID string,
+	target ManagedJoinTarget, origin, webTrust string, pxe *nodejoin.PairingTarget) (code string, expires time.Time, err error) {
+	secret, err := nodejoin.RandomSecret()
+	if err != nil {
+		return "", expires, err
+	}
+	code, err = nodejoin.PairingCode(origin, webTrust, secret)
+	if err != nil {
+		return "", expires, err
+	}
+	profile, err := s.issueManagedJoin(ctx, actor, launchID, target, origin, webTrust, secret, pxe)
+	if err != nil {
+		return "", expires, err
+	}
+	return code, profile.ExpiresAt, nil
+}
+
+func (s *Service) issueManagedJoin(ctx context.Context, actor auth.User, launchID string,
+	target ManagedJoinTarget, origin, webTrust, deliverySecret string, pxe *nodejoin.PairingTarget) (nodejoin.Profile, error) {
 	target.Name = strings.TrimSpace(target.Name)
 	if !agent.ValidID(launchID) || !agent.ValidID(target.DatacenterID) ||
 		(target.ClusterID != "" && !agent.ValidID(target.ClusterID)) ||
@@ -110,14 +142,7 @@ func (s *Service) IssueManagedJoin(ctx context.Context, actor auth.User, launchI
 	p := nodejoin.Profile{Schema: 1, LaunchID: launchID, NodeAddress: target.Address,
 		Origin: origin, WebTrust: webTrust, ControllerCert: string(controller), Secret: secret}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var status string
-		err := tx.QueryRow(ctx, `SELECT system_uuid::text,version,status,now()+interval '24 hours'
-			FROM bmc_installer_launches WHERE id=$1 AND organization_id=$2 FOR UPDATE`, launchID, actor.OrganizationID).
-			Scan(&p.SystemUUID, &p.Version, &status, &p.ExpiresAt)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (status == "closed" || status == "failed")) {
-			return ErrJoinDenied
-		}
-		if err != nil {
+		if err := prepareJoinInstallation(ctx, tx, actor, launchID, &p, pxe); err != nil {
 			return err
 		}
 		if err := p.Validate(); err != nil {
@@ -126,14 +151,33 @@ func (s *Service) IssueManagedJoin(ctx context.Context, actor auth.User, launchI
 		if _, _, err := managedPlacement(ctx, tx, actor.OrganizationID, target); err != nil {
 			return err
 		}
+		var deliveryDigest, deliveryPayload []byte
+		if deliverySecret != "" {
+			plain, err := json.Marshal(p)
+			defer clear(plain)
+			if err != nil {
+				return err
+			}
+			if len(plain) > nodejoin.MaxProfileSize {
+				return nodejoin.ErrProfile
+			}
+			hash, _ := nodejoin.SecretDigest(deliverySecret)
+			deliveryDigest = hash[:]
+			deliveryPayload, err = s.vault.Seal("node-join-delivery:"+launchID, plain)
+			if err != nil {
+				return err
+			}
+		}
 		result, err := tx.Exec(ctx, `INSERT INTO managed_node_joins
-			(launch_id,actor_id,datacenter_id,datacenter_organization_id,cluster_id,name,node_address,grant_digest,expires_at)
-			VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9)
+			(launch_id,actor_id,datacenter_id,datacenter_organization_id,cluster_id,name,node_address,grant_digest,expires_at,delivery_digest,delivery_payload)
+			VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9,$10,$11)
 			ON CONFLICT (launch_id) DO UPDATE SET actor_id=EXCLUDED.actor_id,datacenter_id=EXCLUDED.datacenter_id,
 				cluster_id=EXCLUDED.cluster_id,name=EXCLUDED.name,node_address=EXCLUDED.node_address,grant_digest=EXCLUDED.grant_digest,
+				delivery_digest=EXCLUDED.delivery_digest,delivery_payload=EXCLUDED.delivery_payload,
 				issued_at=now(),expires_at=EXCLUDED.expires_at
 			WHERE managed_node_joins.enrolled_at IS NULL`,
-			launchID, actor.ID, target.DatacenterID, actor.OrganizationID, target.ClusterID, target.Name, target.Address, digest[:], p.ExpiresAt)
+			launchID, actor.ID, target.DatacenterID, actor.OrganizationID, target.ClusterID, target.Name, target.Address,
+			digest[:], p.ExpiresAt, deliveryDigest, deliveryPayload)
 		if err != nil {
 			return err
 		}
@@ -146,6 +190,84 @@ func (s *Service) IssueManagedJoin(ctx context.Context, actor auth.User, launchI
 		return nodejoin.Profile{}, err
 	}
 	return p, nil
+}
+
+func prepareJoinInstallation(ctx context.Context, tx pgx.Tx, actor auth.User, launchID string,
+	profile *nodejoin.Profile, pxe *nodejoin.PairingTarget) error {
+	var bmcID any
+	if pxe != nil {
+		profile.SystemUUID = strings.ToLower(strings.TrimSpace(pxe.SystemUUID))
+		profile.Version = strings.TrimSpace(pxe.Version)
+		if !nodejoin.PhysicalID(profile.SystemUUID) || !update.ValidVersion(profile.Version) {
+			return ErrInput
+		}
+	} else {
+		var status string
+		err := tx.QueryRow(ctx, `SELECT system_uuid::text,version,status
+			FROM bmc_installer_launches WHERE id=$1 AND organization_id=$2 FOR UPDATE`, launchID, actor.OrganizationID).
+			Scan(&profile.SystemUUID, &profile.Version, &status)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (status == "closed" || status == "failed")) {
+			return ErrJoinDenied
+		}
+		if err != nil {
+			return err
+		}
+		bmcID = launchID
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO node_installer_registrations (id,organization_id,actor_id,bmc_launch_id,system_uuid,version)
+		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING`,
+		launchID, actor.OrganizationID, actor.ID, bmcID, profile.SystemUUID, profile.Version)
+	if err != nil {
+		return err
+	}
+	err = tx.QueryRow(ctx, `SELECT now()+interval '24 hours' FROM node_installer_registrations
+		WHERE id=$1 AND organization_id=$2 AND bmc_launch_id IS NOT DISTINCT FROM $3
+		  AND system_uuid=$4 AND version=$5 AND ($3::uuid IS NOT NULL OR actor_id=$6)
+		FOR UPDATE`, launchID, actor.OrganizationID, bmcID, profile.SystemUUID, profile.Version, actor.ID).Scan(&profile.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrJoinDenied
+	}
+	return err
+}
+
+func (s *Service) PXEJoinStatuses(ctx context.Context, organization string) ([]PXEJoinStatus, error) {
+	rows, err := s.db.Query(ctx, `SELECT j.launch_id::text,j.name,j.expires_at,j.host_id::text,j.enrolled_at,
+		COALESCE(h.status,''),i.system_uuid::text,i.version,j.node_address,j.datacenter_id::text,COALESCE(j.cluster_id::text,'')
+		FROM node_installer_registrations i JOIN managed_node_joins j ON j.launch_id=i.id
+		LEFT JOIN host_connections h ON h.id=j.host_id AND h.organization_id=i.organization_id
+		WHERE i.organization_id=$1 AND i.bmc_launch_id IS NULL ORDER BY i.created_at DESC,i.id LIMIT 30`, organization)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (PXEJoinStatus, error) {
+		var status PXEJoinStatus
+		err := row.Scan(&status.LaunchID, &status.Name, &status.ExpiresAt, &status.HostID, &status.EnrolledAt,
+			&status.HostStatus, &status.SystemUUID, &status.Version, &status.Address, &status.DatacenterID, &status.ClusterID)
+		return status, err
+	})
+}
+
+func (s *Service) ReadManagedJoinCode(ctx context.Context, secret string, target nodejoin.PairingTarget) ([]byte, error) {
+	digest, ok := nodejoin.SecretDigest(secret)
+	if !ok || !nodejoin.PhysicalID(target.SystemUUID) || !update.ValidVersion(target.Version) {
+		return nil, ErrJoinDenied
+	}
+	var launchID string
+	var sealed []byte
+	err := s.db.QueryRow(ctx, `SELECT j.launch_id::text,j.delivery_payload
+		FROM managed_node_joins j JOIN node_installer_registrations i ON i.id=j.launch_id
+		LEFT JOIN bmc_installer_launches l ON l.id=i.bmc_launch_id
+		WHERE j.delivery_digest=$1 AND j.expires_at>now() AND j.enrolled_at IS NULL AND j.grant_digest IS NOT NULL
+		AND i.system_uuid=$2 AND i.version=$3 AND (i.bmc_launch_id IS NULL OR
+		(l.power_requested_at IS NOT NULL AND l.status IN ('running','started','needs_check')))`,
+		digest[:], target.SystemUUID, target.Version).Scan(&launchID, &sealed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrJoinDenied
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.vault.Open("node-join-delivery:"+launchID, sealed)
 }
 
 func managedPlacement(ctx context.Context, tx pgx.Tx, org string, target ManagedJoinTarget) (datacenter, cluster string, err error) {
@@ -166,12 +288,28 @@ func managedPlacement(ctx context.Context, tx pgx.Tx, org string, target Managed
 }
 
 func managedApproval(ctx context.Context, query bootstrapQuery, launchID string, lock bool) (joinApproval, error) {
-	statement := `SELECT l.organization_id::text,j.actor_id::text,l.system_uuid::text,l.version,l.status,l.power_requested_at IS NOT NULL,
+	statement := `SELECT i.organization_id::text,j.actor_id::text,i.system_uuid::text,i.version,COALESCE(l.status,'approved'),
+		(i.bmc_launch_id IS NULL OR l.power_requested_at IS NOT NULL),
 		j.name,j.node_address,j.datacenter_id::text,COALESCE(j.cluster_id::text,''),j.grant_digest,j.expires_at,j.enrolled_at IS NOT NULL,
 		COALESCE(j.host_id::text,''),COALESCE(j.agent_id::text,''),j.agent_token_digest,j.agent_certificate_digest
-		FROM managed_node_joins j JOIN bmc_installer_launches l ON l.id=j.launch_id WHERE j.launch_id=$1`
+		FROM managed_node_joins j JOIN node_installer_registrations i ON i.id=j.launch_id
+		LEFT JOIN bmc_installer_launches l ON l.id=i.bmc_launch_id WHERE j.launch_id=$1`
 	if lock {
-		statement += ` FOR UPDATE OF l,j`
+		// Serialize against operator rotation in the same order as issuance.
+		var id string
+		err := query.QueryRow(ctx, `SELECT id::text FROM bmc_installer_launches WHERE id=$1
+			AND id=(SELECT bmc_launch_id FROM node_installer_registrations WHERE id=$1) FOR UPDATE`, launchID).Scan(&id)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return joinApproval{}, err
+		}
+		err = query.QueryRow(ctx, "SELECT id::text FROM node_installer_registrations WHERE id=$1 FOR UPDATE", launchID).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return joinApproval{}, ErrJoinDenied
+		}
+		if err != nil {
+			return joinApproval{}, err
+		}
+		statement += ` FOR UPDATE OF j`
 	}
 	var result joinApproval
 	err := query.QueryRow(ctx, statement, launchID).Scan(&result.organization, &result.actor, &result.uuid, &result.version, &result.status,
@@ -184,7 +322,7 @@ func managedApproval(ctx context.Context, query bootstrapQuery, launchID string,
 }
 
 func (j joinApproval) allows(digest [sha256.Size]byte) bool {
-	return !j.enrolled && j.requested && (j.status == "running" || j.status == "started" || j.status == "needs_check") &&
+	return !j.enrolled && j.requested && slices.Contains([]string{"approved", "running", "started", "needs_check"}, j.status) &&
 		time.Now().Before(j.expires) && subtle.ConstantTimeCompare(digest[:], j.secret) == 1
 }
 
@@ -257,7 +395,7 @@ func (s *Service) ClaimManagedJoin(ctx context.Context, launchID, secret string,
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE managed_node_joins SET grant_digest=NULL,host_id=$2,enrolled_at=now(),
+		_, err = tx.Exec(ctx, `UPDATE managed_node_joins SET grant_digest=NULL,delivery_digest=NULL,delivery_payload=NULL,host_id=$2,enrolled_at=now(),
 			agent_id=$3,agent_token_digest=$4,agent_certificate_digest=$5 WHERE launch_id=$1`,
 			launchID, id, snapshot.AgentID, token[:], certDigest[:])
 		if err != nil {

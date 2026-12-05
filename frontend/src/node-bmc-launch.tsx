@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
-import { ManagedHostProfile, type ManagedJoinStatus } from "./managed-host-profile";
+import { ManagedHostProfile, managedJoinLabel, type ManagedJoinStatus } from "./managed-host-profile";
 
 type LaunchStatus = "queued" | "running" | "started" | "failed" | "needs_check" | "closed";
 type Launch = {
@@ -104,7 +104,6 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
       {summary.launches.map(launch => {
         const join = summary.joins?.find(item => item.launchId === launch.id);
         const canIssue = !join?.enrolledAt && launch.status !== "failed" && launch.status !== "closed";
-        const expired = join && Date.parse(join.expiresAt) <= Date.now();
         return <li key={launch.id}>
         <div className="bmc-launch-row">
           <div><strong>{launch.origin}</strong><small className="digest">{launch.uuid}</small></div>
@@ -120,10 +119,7 @@ export function BMCLaunchPanel({ target, csrf, t, onQueued }: {
         {launch.reason && <p>{reasons[launch.reason]}</p>}
         {launch.status === "started" && !join?.enrolledAt &&
           <p>{t("Fortsæt i værtens installationskonsol.", "Continue in the host's installer console.")}</p>}
-        {join && <p>{join.enrolledAt
-          ? <>{join.name} · <strong>{join.hostStatus === "reachable" ? t("Registreret, agent online", "Enrolled, agent online")
-            : join.hostId ? t("Registreret, afventer agent", "Enrolled, awaiting agent") : t("Tidligere registreret", "Previously enrolled")}</strong></>
-          : expired ? t("Værtsprofil udløbet", "Host profile expired") : t("Afventer værtsregistrering", "Awaiting host registration")}</p>}
+        {join && <p>{join.enrolledAt && <>{join.name} · </>}<strong>{managedJoinLabel(join, t)}</strong></p>}
         {canIssue && <button className="secondary" type="button" aria-expanded={issuing === launch.id}
           onClick={() => setIssuing(issuing === launch.id ? undefined : launch.id)}>
           {t("Klargør værtsregistrering", "Prepare host registration")}

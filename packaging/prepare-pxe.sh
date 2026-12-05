@@ -58,6 +58,20 @@ menuentry 'Install BBHyper (serial console)' {
     initrd (http,$authority)$prefix/install/initrd.gz
 }
 EOF
+if xorriso -osirrox on -indev "$iso" -extract /boot/grub/install_start.cfg "$staging/installer-menu.cfg" >/dev/null 2>&1 &&
+    grep -Fq 'bbhyper.join=prompt' "$staging/installer-menu.cfg"; then
+    cat >> "$staging/tftp/boot/grub/grub.cfg" <<EOF
+menuentry 'Install BBHyper with host registration' {
+    linux (http,$authority)$prefix/install/vmlinuz bbhyper.pxe-url=$http_root/BBHyper-amd64.iso bbhyper.pxe-sha256=$checksum bbhyper.guided=1 bbhyper.join=prompt console=tty0 --- quiet
+    initrd (http,$authority)$prefix/install/initrd.gz
+}
+menuentry 'Install BBHyper with host registration (serial console)' {
+    linux (http,$authority)$prefix/install/vmlinuz bbhyper.pxe-url=$http_root/BBHyper-amd64.iso bbhyper.pxe-sha256=$checksum bbhyper.guided=1 bbhyper.join=prompt console=ttyS0,115200 --- quiet
+    initrd (http,$authority)$prefix/install/initrd.gz
+}
+EOF
+fi
+rm -f -- "$staging/installer-menu.cfg"
 for platform in i386-pc x86_64-efi; do
     cp -- "$staging/tftp/boot/grub/grub.cfg" "$staging/tftp/boot/grub/$platform/grub.cfg"
 done

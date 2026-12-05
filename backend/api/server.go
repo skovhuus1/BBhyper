@@ -24,6 +24,7 @@ import (
 	"virtualization-platform/backend/features"
 	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/jobs"
+	"virtualization-platform/backend/nodejoin"
 	"virtualization-platform/backend/nodepreflight"
 	"virtualization-platform/backend/nodepreflight/bmcinstall"
 	"virtualization-platform/backend/notifications"
@@ -160,6 +161,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/bmc/launches/{id}/check", s.checkBMCLaunch)
 	mux.HandleFunc("GET /api/v1/nodes/bmc/placements", s.listBMCJoinPlacements)
 	mux.HandleFunc("POST /api/v1/nodes/bmc/launches/{id}/profile", s.issueBMCJoin)
+	mux.HandleFunc("POST /api/v1/nodes/bmc/launches/{id}/pairing-code", s.issueBMCJoinCode)
+	mux.HandleFunc("GET /api/v1/nodes/pxe/placements", s.listPXEJoinPlacements)
+	mux.HandleFunc("GET /api/v1/nodes/pxe/registrations", s.listPXEJoins)
+	mux.HandleFunc("POST /api/v1/nodes/pxe/registrations/{id}/pairing-code", s.issuePXEJoinCode)
+	mux.HandleFunc("POST "+nodejoin.PairingPath, s.readBMCJoinCode)
 	mux.HandleFunc("POST /api/v1/node-joins/{id}/claim", s.claimBMCJoin)
 	mux.HandleFunc("GET /api/v1/nodes/preflights", s.listNodePreflights)
 	mux.HandleFunc("GET /api/v1/nodes/preflights/{id}", s.readNodePreflight)

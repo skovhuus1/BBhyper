@@ -75,21 +75,26 @@ Hvis tændingen er registreret, og BMC’en endnu ikke har bekræftet resultatet
 
 ### Registrér den installerede vært med en værtsprofil
 
-Vælg **Klargør værtsregistrering** på BMC-opgaven. Angiv værtsnavn, management-IPv4 og det eksisterende datacenter og den eventuelle klynge. **Hent værtsprofil** downloader en engangsprofil til det kontrollerede system-UUID og den valgte installerudgave. En ny profil erstatter den tidligere til samme opstart, og hver profil udløber efter 24 timer. Opbevar filen sammen med installationsmediet under installationen og fjern arbejdskopierne efter bekræftet registrering.
+På en BMC-opgave vælger du **Klargør værtsregistrering**. Management bruger det kontrollerede system-UUID og udgaven fra det signerede installationsmedie. På et PXE-net vælger du **Værtstilslutning → PXE-registrering → Godkend PXE-vært** og angiver det fysiske system-UUID og versionen på det signerede ISO. For begge forløb angiver du værtsnavn, management-IPv4, datacenter og eventuel klynge.
 
-Brug samme management-IPv4 i installationsguiden, og sørg for, at management kan nå værten på TCP 9450. ISO-installationens egne HTTPS- og klientcertifikater bruges som standard. Ved en ekstern TLS-proxy angives dens betroede servercertifikat eller CA via `BBHYPER_NODE_JOIN_WEB_CERT_FILE` i managementservicen.
+Vælg **Opret registreringskode** i panelet og **Install BBHyper with host registration** i bootmenuen. Brug samme management-IPv4 i guiden. Efter diskvalget og installationen viser guiden system-UUID og version og beder om koden. Installeren verificerer managements præcise HTTPS-certifikat, henter profilen og gemmer den med root-adgang til første opstart. Management skal være tilgængelig fra installeren over HTTPS og kunne nå værtens agent på TCP 9450.
 
-Profilen kan bruges ved første opstart på to måder.
+Koden kan bruges igen ved mistet downloadkvittering, indtil profilen er registreret, erstattet eller udløbet efter 24 timer. Den optages aldrig i PXE-konfigurationen. Ved en ekstern TLS-proxy angives det servercertifikat, som installeren faktisk ser, først i PEM-filen til `BBHYPER_NODE_JOIN_WEB_CERT_FILE`. Certifikatet skal dække managements HTTPS-navn eller IP-adresse.
 
-- Læg `bbhyper-management-join.json` i roden på en separat FAT-partition. Tilføj `bbhyper.join-partuuid=<PARTUUID>` til installerens kernellinje. Vælg den særskilte profilpartition, når du læser PARTUUID med `lsblk -o NAME,FSTYPE,PARTUUID`. Installeren læser den valgte partition skrivebeskyttet og klargør profilen efter installation. Systemdisken vælges og bekræftes særskilt i guiden.
-- På en allerede installeret, kompatibel vært kan den lokale administrator klargøre samme profil fra konsollen.
+På en allerede installeret vært kan den lokale administrator gemme registreringskoden i en root-ejet fil med adgangstilstand `0600` og køre følgende. Fjern kodefilen efter brug.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-release fetch-management-join --code-file /run/bbh-registreringskode
+```
+
+En BMC-opgave kan også levere profilen som JSON. **Hent værtsprofil** udsteder en ny profil og erstatter alle tidligere koder og profiler til samme opstart. Læg `bbhyper-management-join.json` i roden på en separat FAT-partition og tilføj `bbhyper.join-partuuid=<PARTUUID>` til installerens kernellinje. Læs PARTUUID for den særskilte profilpartition med `lsblk -o NAME,FSTYPE,PARTUUID`. Installeren monterer den valgte partition skrivebeskyttet. På en allerede installeret vært kan administrator klargøre JSON-profilen fra konsollen.
 
 ```bash
 sudo /usr/lib/bbhyper/bbhyper-release stage-management-join \
   --profile /sti/til/bbhyper-management-join.json
 ```
 
-Værten opretter en TLS-nøgle og særskilt agentadgang til managementforbindelsen og genoptager registreringen, når tjenesten og netværket er klar. Management læser hardwareidentitet, installeret version og inventar over mTLS, gemmer værten på den godkendte placering og fjerner registreringsbevillingens digest. Værten fjerner den midlertidige arbejdsprofil efter kvittering. **Registreret, agent online** i BMC-opgaven viser den bekræftede agentforbindelse. Ved senere udfald viser opgaven, at den registrerede vært afventer agenten.
+Værten opretter en TLS-nøgle og særskilt agentadgang til managementforbindelsen og genoptager registreringen, når tjenesten og netværket er klar. Management læser hardwareidentitet, installeret version og inventar over mTLS, gemmer værten på den godkendte placering og sletter den krypterede profil samt registreringsbevillingen. Værten fjerner den midlertidige arbejdsprofil efter kvittering. **Registreret, agent online** viser den bekræftede agentforbindelse i BMC-opgaven eller PXE-registreringen.
 
 ### Klargør mediet fra kommandolinjen
 
@@ -140,6 +145,8 @@ BBHYPER_RELEASE_TOOL=/usr/lib/bbhyper/bbhyper-release \
 Kommandoen verificerer signaturen og ISO-filen. Servér derefter outputmappen `http/` på den angivne HTTP-adresse og `tftp/` fra din TFTP-server. Giv BIOS-værter bootfilen `boot/grub/i386-pc/core.0` og x86-64 UEFI-værter `boot/grub/x86_64-efi/core.efi` i den eksisterende DHCP-konfiguration. Brug et kontrolleret installationsnetværk og tillad EFI-loaderen i værtens firmware med Secure Boot slået fra under PXE. [GRUB-netværksopstart](https://www.gnu.org/software/grub/manual/grub/html_node/Booting-GRUB-from-the-network.html)
 
 Vælg **Install BBHyper** eller **Install BBHyper (serial console)**. Installeren bruger DHCP til medieoverførslen, kontrollerer ISO’ens SHA-256 og monterer den skrivebeskyttet. Den normale BBHyper-guide styrer valg af disk og permanent managementnetværk. På en vært med flere netkort kan du tilføje `bbhyper.pxe-mac=` efterfulgt af bootkortets MAC-adresse på menupunktets kernellinje. Værten skal have RAM til ISO-filen og den kørende installer.
+
+Et installationsimage med **Install BBHyper with host registration** får også dette valg i den klargjorte PXE-menu, inklusive seriel konsol. [Registrér den installerede vært](#registrér-den-installerede-vært-med-en-værtsprofil)
 
 ## Kontrollér en ny node
 

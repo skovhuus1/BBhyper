@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"virtualization-platform/backend/media"
+	"virtualization-platform/backend/nodejoin"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
 	"virtualization-platform/host-os"
@@ -83,7 +84,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	zfs := <-zfsPools
 	multipath := <-multipathLUNs
 	result := Snapshot{
-		Protocol: ProtocolVersion, AgentID: l.AgentID, Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
+		Protocol: ProtocolVersion, AgentID: l.AgentID, SystemUUID: nodejoin.SystemUUID(), Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
 		Capabilities: Capabilities{KVMDevice: err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: localStorage.runtime, LXC: lxc.runtime, ZFS: &zfs},
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
 	}

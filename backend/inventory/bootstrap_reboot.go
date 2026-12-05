@@ -151,6 +151,9 @@ func (s *Service) PollBootstrapEnrollments(ctx context.Context, log *slog.Logger
 }
 
 func (s *Service) pollBootstrapEnrollments(ctx context.Context, log *slog.Logger) error {
+	if _, err := s.db.Exec(ctx, `UPDATE managed_node_joins SET grant_digest=NULL WHERE grant_digest IS NOT NULL AND expires_at<=now()`); err != nil {
+		return err
+	}
 	rows, err := s.db.Query(ctx, `WITH targets AS (
 			SELECT e.preflight_id,p.organization_id FROM node_bootstrap_pending_enrollments e
 			JOIN node_preflights p ON p.id=e.preflight_id WHERE e.last_attempt<now()-interval '25 seconds'

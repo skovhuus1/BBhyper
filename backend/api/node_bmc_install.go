@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/inventory"
 	"virtualization-platform/backend/nodepreflight/bmcinstall"
 )
 
@@ -30,9 +31,21 @@ func (s *Server) listBMCLaunches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := struct {
-		Media    *bmcinstall.Media   `json:"media,omitempty"`
-		Launches []bmcinstall.Launch `json:"launches"`
+		Media    *bmcinstall.Media             `json:"media,omitempty"`
+		Launches []bmcinstall.Launch           `json:"launches"`
+		Joins    []inventory.ManagedJoinStatus `json:"joins,omitempty"`
 	}{Launches: launches}
+	if s.inventory != nil && len(launches) != 0 {
+		ids := make([]string, len(launches))
+		for i, launch := range launches {
+			ids[i] = launch.ID
+		}
+		result.Joins, err = s.inventory.ManagedJoinStatuses(r.Context(), actor.OrganizationID, ids)
+		if err != nil {
+			s.managedJoinError(w, err)
+			return
+		}
+	}
 	if media, err := s.bmcInstaller.Media(); err == nil {
 		result.Media = &media
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -76,10 +77,6 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	if err != nil {
 		return err
 	}
-	peer, err := agent.NewISOPeer(tlsConfig.ClientCAs)
-	if err != nil {
-		return err
-	}
 	importer, err := media.NewDownloaderWithApprovedOrigins(compute.MediaDir, os.Getenv("BBHYPER_ISO_HTTPS_ORIGINS"))
 	if err != nil {
 		return err
@@ -106,61 +103,74 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		logger.Warn("could not prepare host console", "error", err.Error())
 	}
 	provider.HostConsole = hostConsole != nil
-	handler, err := agent.Handler(strings.TrimSpace(string(token)), provider.AgentID, provider.Inventory, provider.CreateVM,
-		importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
-		provider.OpenConsole,
-		agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
-			TestS3Connection:         provider.TestS3Connection,
-			RegisterS3Repository:     provider.RegisterS3Repository,
-			TestSFTPConnection:       provider.TestSFTPConnection,
-			RegisterSFTPRepository:   provider.RegisterSFTPRepository,
-			TestWebDAVConnection:     provider.TestWebDAVConnection,
-			RegisterWebDAVRepository: provider.RegisterWebDAVRepository,
-			NativeBackupNode:         provider.ConfigureNativeBackupNode,
-			TestFTPSConnection:       provider.TestFTPSConnection,
-			RegisterFTPSRepository:   provider.RegisterFTPSRepository,
-			TestRsyncConnection:      provider.TestRsyncConnection,
-			RegisterRsyncRepository:  provider.RegisterRsyncRepository,
-			TestNFSConnection:        provider.TestNFSConnection,
-			RegisterNFSRepository:    provider.RegisterNFSRepository,
-			TestSMBConnection:        provider.TestSMBConnection,
-			RegisterSMBRepository:    provider.RegisterSMBRepository,
-			ListLocalBackupStorage:   provider.ListLocalBackupStorage,
-			TestLocalRepository:      provider.TestLocalRepository,
-			RegisterLocalRepository:  provider.RegisterLocalRepository,
-			PreviewBackupRetention:   provider.PreviewBackupRetention, RunBackupRetention: provider.RunBackupRetention,
-			FilesystemSnapshot: provider.FilesystemSnapshot,
-			SnapshotRestore:    provider.RestoreFilesystemSnapshot,
-			SnapshotCatalog:    provider.FilesystemSnapshotCatalog,
-			HostRestart:        hostRestart,
-			HostConsole:        hostConsole,
-			QuorumObservation:  cluster.ObserveLocalQuorum,
-			QuorumMembership:   cluster.ChangeHostMembership,
-			QuorumProvision:    provider.ProvisionQuorum,
-			QuorumCertificates: provider.QuorumCertificates,
-			HAFailovers:        cluster.ReadLocalHAEvents,
-			RestoreBackup:      provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
-			PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
-			VMGuestAgent:          provider.VMGuestAgent,
-			VMBackupTracking:      provider.VMBackupTracking,
-			ResetVMBackupTracking: provider.ResetVMBackupTracking,
-			PreviewDiskImport:     provider.PreviewDiskImport, ImportVM: provider.ImportVM,
-			ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
-			ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare, ISOPeer: peer,
-			ReadZFSDatasets:       provider.ReadZFSDatasets,
-			ChangeMultipathPath:   provider.ChangeMultipathPath,
-			ChangeZFSDataset:      provider.ChangeZFSDataset,
-			ReadZFSScrub:          provider.ReadZFSScrub,
-			ScrubZFS:              provider.ScrubZFS,
-			ReadZFSPoolCandidates: provider.ReadZFSPoolCandidates,
-			CreateZFSPool:         provider.CreateZFSPool,
-			UpdateReceiver:        receiver,
-			VXLAN:                 agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}})
+	operations := agent.NativeOperations{BackupCatalog: provider.BackupCatalog, VerifyBackup: provider.VerifyBackup, CreateBackup: provider.CreateBackup,
+		TestS3Connection:         provider.TestS3Connection,
+		RegisterS3Repository:     provider.RegisterS3Repository,
+		TestSFTPConnection:       provider.TestSFTPConnection,
+		RegisterSFTPRepository:   provider.RegisterSFTPRepository,
+		TestWebDAVConnection:     provider.TestWebDAVConnection,
+		RegisterWebDAVRepository: provider.RegisterWebDAVRepository,
+		NativeBackupNode:         provider.ConfigureNativeBackupNode,
+		TestFTPSConnection:       provider.TestFTPSConnection,
+		RegisterFTPSRepository:   provider.RegisterFTPSRepository,
+		TestRsyncConnection:      provider.TestRsyncConnection,
+		RegisterRsyncRepository:  provider.RegisterRsyncRepository,
+		TestNFSConnection:        provider.TestNFSConnection,
+		RegisterNFSRepository:    provider.RegisterNFSRepository,
+		TestSMBConnection:        provider.TestSMBConnection,
+		RegisterSMBRepository:    provider.RegisterSMBRepository,
+		ListLocalBackupStorage:   provider.ListLocalBackupStorage,
+		TestLocalRepository:      provider.TestLocalRepository,
+		RegisterLocalRepository:  provider.RegisterLocalRepository,
+		PreviewBackupRetention:   provider.PreviewBackupRetention, RunBackupRetention: provider.RunBackupRetention,
+		FilesystemSnapshot: provider.FilesystemSnapshot,
+		SnapshotRestore:    provider.RestoreFilesystemSnapshot,
+		SnapshotCatalog:    provider.FilesystemSnapshotCatalog,
+		HostRestart:        hostRestart,
+		HostConsole:        hostConsole,
+		QuorumObservation:  cluster.ObserveLocalQuorum,
+		QuorumMembership:   cluster.ChangeHostMembership,
+		QuorumProvision:    provider.ProvisionQuorum,
+		QuorumCertificates: provider.QuorumCertificates,
+		HAFailovers:        cluster.ReadLocalHAEvents,
+		RestoreBackup:      provider.RestoreBackup, CheckBackup: provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
+		PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
+		VMGuestAgent:          provider.VMGuestAgent,
+		VMBackupTracking:      provider.VMBackupTracking,
+		ResetVMBackupTracking: provider.ResetVMBackupTracking,
+		PreviewDiskImport:     provider.PreviewDiskImport, ImportVM: provider.ImportVM,
+		ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
+		ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
+		ReadZFSDatasets:       provider.ReadZFSDatasets,
+		ChangeMultipathPath:   provider.ChangeMultipathPath,
+		ChangeZFSDataset:      provider.ChangeZFSDataset,
+		ReadZFSScrub:          provider.ReadZFSScrub,
+		ScrubZFS:              provider.ScrubZFS,
+		ReadZFSPoolCandidates: provider.ReadZFSPoolCandidates,
+		CreateZFSPool:         provider.CreateZFSPool,
+		UpdateReceiver:        receiver,
+		VXLAN:                 agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}}
+	newHandler := func(token string, control *tls.Config) (http.Handler, *tls.Config, error) {
+		peer, err := agent.NewISOPeer(control.ClientCAs)
+		if err != nil {
+			return nil, nil, err
+		}
+		native := operations
+		native.ISOPeer = peer
+		handler, err := agent.Handler(token, provider.AgentID, provider.Inventory, provider.CreateVM,
+			importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
+			provider.OpenConsole, native)
+		if err != nil {
+			return nil, nil, err
+		}
+		return peer.Handler(handler), peer.TLS(control), nil
+	}
+	handler, controlTLS, err := newHandler(strings.TrimSpace(string(token)), tlsConfig)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Addr: listen, Handler: peer.Handler(handler), TLSConfig: peer.TLS(tlsConfig),
+		Addr: listen, Handler: handler, TLSConfig: controlTLS,
 		ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 6 * time.Second, WriteTimeout: 36 * time.Second,
 		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024,
 	}
@@ -180,6 +190,9 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	go provider.Disks.Run(monitor)
 	go compute.RunHAGuestChecks(monitor, logger)
 	go runManagedBackupMounts(monitor)
+	if listen == "127.0.0.1:9450" {
+		go serveManagedAgent(monitor, stateDir, logger, newHandler)
+	}
 	started := make(chan struct{})
 	server.BaseContext = func(net.Listener) context.Context {
 		close(started)

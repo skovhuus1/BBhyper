@@ -19,12 +19,14 @@ LoadCredential=initial-account:/var/lib/bbhyper/credentials/initial-account
 Environment=BBHYPER_INSTALLER_ACCOUNT_FILE=%d/initial-account
 LoadCredential=agent-client-cert:/var/lib/bbhyper/credentials/controller/tls.crt
 LoadCredential=agent-client-key:/var/lib/bbhyper/credentials/controller/tls.key
+LoadCredential=node-join-web-cert:/var/lib/bbhyper/credentials/tls.crt
 LoadCredential=local-agent-token:/etc/bbhyper-agent/token
 LoadCredential=local-agent-cert:/etc/bbhyper-agent/tls.crt
 Environment=BBHYPER_MASTER_KEY_FILE=%d/master-key
 Environment=BBHYPER_BOOTSTRAP_TOKEN_FILE=%d/bootstrap-token
 Environment=BBHYPER_AGENT_CLIENT_CERT_FILE=%d/agent-client-cert
 Environment=BBHYPER_AGENT_CLIENT_KEY_FILE=%d/agent-client-key
+Environment=BBHYPER_NODE_JOIN_WEB_CERT_FILE=%d/node-join-web-cert
 Environment=BBHYPER_LOCAL_AGENT_TOKEN_FILE=%d/local-agent-token
 Environment=BBHYPER_LOCAL_AGENT_CERT_FILE=%d/local-agent-cert
 ExecStart=/usr/lib/bbhyper/bbhyper

@@ -1,0 +1,256 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/backend/nodejoin"
+	"virtualization-platform/host-os"
+)
+
+const (
+	joinProfilePath = "/etc/bbhyper/management-join.json"
+	joinAgentDir    = "/etc/bbhyper-agent"
+)
+
+func managedJoinCommand(flags *flag.FlagSet, args []string, stage bool) error {
+	var file *string
+	var deferred *bool
+	if stage {
+		file = flags.String("profile", "", "Management profile issued for this physical host")
+		deferred = flags.Bool("defer", false, "Store the verified profile for the next installed-system boot")
+	}
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("a local administrator is required to apply the host profile")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	lock, err := os.OpenFile(filepath.Join(joinAgentDir, ".managed-join.lock"), os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return err
+	}
+	if stage {
+		if *file == "" {
+			return errors.New("provide --profile with the file issued by BBHyper management")
+		}
+		if err := stageManagedJoin(*file); err != nil {
+			return err
+		}
+		if *deferred {
+			return nil
+		}
+		if err := installManagedJoinUnits(ctx); err != nil {
+			return err
+		}
+		if err := exec.CommandContext(ctx, "/usr/bin/systemctl", "enable", "--now", "bbh-managed-join.timer").Run(); err != nil {
+			return err
+		}
+		return exec.CommandContext(ctx, "/usr/bin/systemctl", "start", "--no-block", "bbh-managed-join.service").Run()
+	}
+	return applyManagedJoin(ctx)
+}
+
+func installManagedJoinUnits(ctx context.Context) error {
+	const dir = "/etc/systemd/system"
+	installed := false
+	for _, unit := range []string{"bbh-managed-join.service", "bbh-managed-join.timer"} {
+		path := filepath.Join(dir, unit)
+		embedded, err := hostos.ManagedJoinUnits.ReadFile("rootfs/etc/systemd/system/" + unit)
+		if err != nil {
+			return err
+		}
+		info, err := os.Lstat(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			if err := writeJoinState(path, embedded, 0644); err != nil {
+				return err
+			}
+			installed = true
+		case err != nil:
+			return err
+		case !info.Mode().IsRegular():
+			return errors.New("the existing managed join unit is not a regular file")
+		default:
+			current, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(current, embedded) {
+				return errors.New("the existing managed join unit differs from this release")
+			}
+		}
+	}
+	if installed {
+		return exec.CommandContext(ctx, "/usr/bin/systemctl", "daemon-reload").Run()
+	}
+	return nil
+}
+
+func readJoinProfile(path string) (nodejoin.Profile, []byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nodejoin.Profile{}, nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nodejoin.Profile{}, nil, nodejoin.ErrProfile
+	}
+	data, err := io.ReadAll(io.LimitReader(f, nodejoin.MaxProfileSize+1))
+	if err != nil || len(data) > nodejoin.MaxProfileSize {
+		clear(data)
+		return nodejoin.Profile{}, nil, nodejoin.ErrProfile
+	}
+	profile, err := nodejoin.DecodeProfile(bytes.NewReader(data))
+	if err != nil {
+		clear(data)
+		return nodejoin.Profile{}, nil, err
+	}
+	return profile, data, nil
+}
+
+func stageManagedJoin(path string) error {
+	profile, data, err := readJoinProfile(path)
+	defer clear(data)
+	if err != nil {
+		return err
+	}
+	if !matchesJoinHost(profile) || time.Now().After(profile.ExpiresAt) {
+		return nodejoin.ErrIdentity
+	}
+	prior, oldData, err := readJoinProfile(joinProfilePath)
+	clear(oldData)
+	if err == nil && prior.LaunchID != profile.LaunchID {
+		return nodejoin.ErrIdentity
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return writeJoinState(joinProfilePath, data, 0600)
+}
+
+type managedJoinReceipt struct {
+	LaunchID string `json:"launchId"`
+	nodejoin.Receipt
+}
+
+func applyManagedJoin(ctx context.Context) error {
+	if data, err := os.ReadFile("/proc/cmdline"); err != nil || slices.Contains(strings.Fields(string(data)), "boot=live") {
+		return errors.New("install BBHyper before applying the managed host profile")
+	}
+	profile, data, err := readJoinProfile(joinProfilePath)
+	clear(data)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !matchesJoinHost(profile) {
+		return nodejoin.ErrIdentity
+	}
+	if time.Now().After(profile.ExpiresAt.Add(time.Hour)) {
+		return os.Remove(joinProfilePath)
+	}
+	assigned, err := joinAddressAssigned(profile.NodeAddress)
+	if err != nil || !assigned {
+		return errors.New("the approved management IPv4 address is not assigned yet")
+	}
+	id, err := os.ReadFile(filepath.Join(joinAgentDir, "agent-id"))
+	agentID := strings.TrimSpace(string(id))
+	if err != nil || !nodejoin.PhysicalID(agentID) {
+		return nodejoin.ErrIdentity
+	}
+	state, err := nodejoin.PrepareListener(joinAgentDir, profile)
+	if errors.Is(err, nodejoin.ErrProfile) && time.Now().After(profile.ExpiresAt) {
+		return os.Remove(joinProfilePath)
+	}
+	if err != nil {
+		return err
+	}
+	claim := nodejoin.Claim{AgentID: agentID, Token: state.Token,
+		Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: state.Certificate.Certificate[0]}))}
+	receipt, err := nodejoin.Enroll(ctx, profile, claim)
+	if errors.Is(err, nodejoin.ErrDenied) && time.Now().After(profile.ExpiresAt) {
+		return os.Remove(joinProfilePath)
+	}
+	if err != nil {
+		return err
+	}
+	confirmed := managedJoinReceipt{LaunchID: profile.LaunchID, Receipt: receipt}
+	encoded, err := json.Marshal(confirmed)
+	if err != nil {
+		return err
+	}
+	if err := writeJoinState(filepath.Join(joinAgentDir, nodejoin.ListenerDirName, "enrolled.json"), encoded, 0600); err != nil {
+		return err
+	}
+	if err := os.Remove(joinProfilePath); err != nil {
+		return err
+	}
+	fmt.Println("BBHyper management has confirmed this host's registration.")
+	return nil
+}
+
+func matchesJoinHost(profile nodejoin.Profile) bool {
+	version, err := os.ReadFile("/etc/bbhyper/version")
+	return err == nil && profile.SystemUUID == nodejoin.SystemUUID() && strings.TrimSpace(string(version)) == "BBHyper "+profile.Version
+}
+
+func joinAddressAssigned(address string) (bool, error) {
+	assigned, err := net.InterfaceAddrs()
+	if err != nil {
+		return false, err
+	}
+	for _, current := range assigned {
+		ip, err := netip.ParsePrefix(current.String())
+		if err == nil && ip.Addr().String() == address {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func writeJoinState(path string, data []byte, mode os.FileMode) error {
+	parent := filepath.Dir(path)
+	pending, err := os.CreateTemp(parent, ".bbhyper-join-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(pending.Name())
+	if err := pending.Chmod(mode); err != nil {
+		_ = pending.Close()
+		return err
+	}
+	_, bodyErr := pending.Write(data)
+	if err := errors.Join(bodyErr, pending.Sync(), pending.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(pending.Name(), path); err != nil {
+		return err
+	}
+	dir, err := os.Open(parent)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
+}

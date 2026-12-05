@@ -65,6 +65,11 @@ export function errorText(error: unknown, t: Translate) {
     case "node_bmc_launch_missing": return t("BMC-opstartsopgaven blev ikke fundet.", "The BMC startup request was not found.");
     case "node_bmc_launch_state": return t("Opgavens status eller værtens strømstatus tillader ikke handlingen lige nu.", "The request or host power state prevents this action right now.");
     case "node_bmc_power_check": return t("Strømstatus kunne ikke bekræftes. Kontrollér BMC-kontoen og det oprindelige certifikat.", "The power state could not be confirmed. Check the BMC account and the original certificate.");
+    case "node_join_denied": return t("Værtsprofilen er udløbet eller utilgængelig.", "The host profile is expired or unavailable.");
+    case "node_join_placement": return t("Det valgte datacenter eller den valgte klynge er utilgængelig.", "The selected datacenter or cluster is unavailable.");
+    case "node_join_exists": return t("Værten er allerede registreret.", "The host is already enrolled.");
+    case "node_join_input": return t("Vælg placering, værtsnavn og værtens management-IPv4.", "Select a placement, host name and the host's management IPv4 address.");
+    case "node_join_trust": return t("Managements HTTPS- og klientcertifikater skal være sat op, før du kan hente en profil.", "Management HTTPS and client certificates must be configured before downloading a profile.");
     case "node_bootstrap_approval": return t("Vælg en signeret pakke, og bekræft overførslen.", "Select a signed package and confirm the transfer.");
     case "node_bootstrap_unavailable": return t("Management mangler betroede signeringsnøgler eller værktøjet til pakkeverifikation.", "Management is missing trusted signing keys or the package verifier.");
     case "node_bootstrap_changed": return t("Nodens inventar er ændret. Kør en ny nodekontrol før overførsel.", "The node inventory changed. Run a fresh inspection before transferring the package.");

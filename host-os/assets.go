@@ -36,3 +36,8 @@ var HAFailoverService []byte
 
 //go:embed rootfs/etc/systemd/system/bbh-ha-failover.timer
 var HAFailoverTimer []byte
+
+// ManagedJoinUnits supplies the same retry service when updating an older ISO.
+//
+//go:embed rootfs/etc/systemd/system/bbh-managed-join.service rootfs/etc/systemd/system/bbh-managed-join.timer
+var ManagedJoinUnits embed.FS

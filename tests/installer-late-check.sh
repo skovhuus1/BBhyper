@@ -20,6 +20,10 @@ chmod 0755 /target/usr/lib/bbhyper/bbh-ci-test
 install -m 0755 /bbh-ci-boot-update /target/usr/lib/bbhyper/bbh-ci-boot-update
 install -m 0600 /bbh-ci-boot-package.tar.zst /target/usr/lib/bbhyper/bbh-ci-boot-package.tar.zst
 cp /bbh-ci-guest.iso /target/usr/lib/bbhyper/bbh-ci-guest.iso
+if [ -f /bbh-ci-managed-join ]; then
+    install -m 0755 /bbh-ci-managed-join /target/usr/lib/bbhyper/bbh-ci-managed-join
+    install -m 0600 /bbh-ci-managed-join-sha /target/usr/lib/bbhyper/bbh-ci-managed-join-sha
+fi
 if [ -f /bbh-ci-s3-minio ]; then
     install -m 0755 /bbh-ci-s3-minio /target/usr/lib/bbhyper/bbh-ci-s3-minio
     install -m 0755 /bbh-ci-s3-setup /target/usr/lib/bbhyper/bbh-ci-s3-setup

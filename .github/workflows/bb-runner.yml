@@ -23,11 +23,11 @@ jobs:
         run: |
           $bootstrap = @'
           set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.98H97HbF'
-          printf '%s  %s\n' '94ed421bdcffc255df37a68797fc797ad625c379191f91658a53f5150eac0774' proof.sh 'fe9b658d40dda49266444af0751cd4401a5ffc94246919e96cb3458c0ff77013' managed-pxe-tpm.test | sha256sum --check
+          cd '/dev/shm/bbh-pxe-tpm-ci.5QES0WkT'
+          printf '%s  %s\n' '94ed421bdcffc255df37a68797fc797ad625c379191f91658a53f5150eac0774' proof.sh '2579905d6f776a639d34f7b69588d28eb6eb7937e9d5722e8084e9eb3ba595c8' managed-pxe-tpm.test | sha256sum --check
           bash proof.sh | tee verified.log
           grep -q '^BBHYPER_VM_NETWORK_ATTACHMENT_BROWSER_VERIFIED$' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK fe9b658d40dda49266444af0751cd4401a5ffc94246919e96cb3458c0ff77013'
+          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 2579905d6f776a639d34f7b69588d28eb6eb7937e9d5722e8084e9eb3ba595c8'
           '@
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
           wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"

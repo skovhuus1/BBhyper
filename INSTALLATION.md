@@ -53,6 +53,8 @@ Installatøren kontrollerer måldiskene før partitioneringen og slår skrivebes
 
 ## Klargør installationsmedie via Redfish
 
+Åbn **Værtstilslutning → Kontrollér BMC** som administrator med ret til nodekontrol. Angiv BMC’ens HTTPS-adresse, Redfish-systemstien, det fysiske system-UUID og et betroet TLS-certifikat. Indtast BMC-kontoen, og vælg **Læs BMC-status**. Rapporten viser strømstatus, hardwareidentitet, optiske mediepladser og adgang til engangsvalg af optisk opstart. Management registrerer den bekræftede identitet i revisionsloggen og bruger adgangskoden til den enkelte forespørgsel.
+
 Brug `bbhyper-release` fra en administrationsmaskine med adgang til BMC’ens HTTPS-interface. Sammenlign systemstien og UUID’et med den fysiske servers inventar. Brug et betroet BMC-certifikat og en særskilt Redfish-konto med adgang til systemstatus og virtuelt medie. Opbevar adgangskoden i en fil, som kun operatøren kan læse.
 
 ```bash

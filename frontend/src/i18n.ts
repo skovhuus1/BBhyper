@@ -55,6 +55,10 @@ export function errorText(error: unknown, t: Translate) {
     case "node_inspection": return t("Nodekontrollen gav et ugyldigt eller ufuldstændigt svar.", "The node inspection returned an invalid or incomplete response.");
     case "node_busy": return t("Nodekontrollen behandler andre forbindelser. Prøv igen om lidt.", "The node inspector is handling other connections. Try again shortly.");
     case "node_preflight_missing": return t("Den gemte nodekontrol blev ikke fundet.", "The saved node inspection was not found.");
+    case "node_bmc_input": return t("Kontrollér BMC-adressen, systemidentiteten, kontoen og TLS-certifikatet.", "Check the BMC address, system identity, account and TLS certificate.");
+    case "node_bmc_target": return t("BMC’ens managementadresse kunne ikke bruges.", "The BMC management address is unavailable or disallowed.");
+    case "node_bmc_busy": return t("To BMC-kontroller kører allerede. Prøv igen om lidt.", "Two BMC inspections are already running. Try again shortly.");
+    case "node_bmc_unverified": return t("BMC’en kunne ikke bekræfte systemet og dets mediepladser. Kontrollér certifikat og system-UUID.", "The BMC could not confirm the system and its media slots. Check the certificate and system UUID.");
     case "node_bootstrap_approval": return t("Vælg en signeret pakke, og bekræft overførslen.", "Select a signed package and confirm the transfer.");
     case "node_bootstrap_unavailable": return t("Management mangler betroede signeringsnøgler eller værktøjet til pakkeverifikation.", "Management is missing trusted signing keys or the package verifier.");
     case "node_bootstrap_changed": return t("Nodens inventar er ændret. Kør en ny nodekontrol før overførsel.", "The node inventory changed. Run a fresh inspection before transferring the package.");

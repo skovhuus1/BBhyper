@@ -42,6 +42,9 @@ type Report struct {
 	System         string `json:"system"`
 	UUID           string `json:"uuid"`
 	PowerState     string `json:"powerState"`
+	Manufacturer   string `json:"manufacturer,omitempty"`
+	Model          string `json:"model,omitempty"`
+	SerialNumber   string `json:"serialNumber,omitempty"`
 	Slots          []Slot `json:"slots"`
 	CanSetBootOnce bool   `json:"canSetBootOnce"`
 }
@@ -67,12 +70,13 @@ type reference struct {
 
 type computer struct {
 	reference
-	UUID, SystemType, PowerState string
-	VirtualMedia                 reference
-	Links                        struct{ ManagedBy []reference }
-	ETag                         string `json:"@odata.etag"`
-	Boot                         bootOverride
-	Actions                      map[string]resetAction
+	UUID, SystemType, PowerState      string
+	Manufacturer, Model, SerialNumber string
+	VirtualMedia                      reference
+	Links                             struct{ ManagedBy []reference }
+	ETag                              string `json:"@odata.etag"`
+	Boot                              bootOverride
+	Actions                           map[string]resetAction
 }
 
 type manager struct {
@@ -138,7 +142,7 @@ func (c *Client) Inspect(ctx context.Context, system, expectedUUID string) (Repo
 	}
 	_, bootErr := host.opticalBoot()
 	report := Report{System: host.Path, UUID: host.UUID, PowerState: host.PowerState, Slots: make([]Slot, 0, len(slots)),
-		CanSetBootOnce: bootErr == nil}
+		Manufacturer: host.Manufacturer, Model: host.Model, SerialNumber: host.SerialNumber, CanSetBootOnce: bootErr == nil}
 	for _, slot := range slots {
 		report.Slots = append(report.Slots, Slot{Path: slot.Path, Inserted: slot.Inserted,
 			WriteProtected: slot.WriteProtected, CanInsert: slot.insertTarget() != ""})

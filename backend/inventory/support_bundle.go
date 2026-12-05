@@ -99,8 +99,9 @@ func supportRelease(value string) string {
 func supportJobKind(value string) string {
 	return supportEnum(value, "host.restart", "vm.create", "vm.create-with-media", "vm.power", "vm.edit",
 		"vm.delete", "vm.disk.resize", "vm.disk.limits", "vm.storage.move", "vm.filesystem.snapshot",
-		"vm.filesystem.restore", "vm.install.finish", "vm.export", "vm.import",
-		"container.change", "network.portgroup.change", "network.vxlan.change", "cluster.quorum.membership",
+		"vm.filesystem.restore", "vm.finish-installation", "vm.export", "vm.import",
+		"container.change", "network.portgroup.create", "network.portgroup.remove", "network.portgroup.rename",
+		"network.vxlan.change", "cluster.quorum.membership",
 		"cluster.quorum.provision", "update.download", "update.deliver", "update.plan", "update.prepare", "update.boot",
 		"backup.create", "backup.copy", "backup.verify", "backup.restore", "backup.check", "backup.retention",
 		"storage.zfs.dataset.change", "storage.zfs.scrub", "storage.zfs.pool.create", "storage.multipath.path",
@@ -220,7 +221,9 @@ func supportResources(ctx context.Context, tx pgx.Tx, host supportHost) ([]suppo
 }
 
 func supportTimeline(ctx context.Context, tx pgx.Tx, organization, host string, since time.Time) ([]supportEvent, bool, error) {
-	rows, err := tx.Query(ctx, `SELECT j.id::text, COALESCE(j.request->>'vmId', ''), j.kind, e.status, e.detail, e.occurred_at
+	rows, err := tx.Query(ctx, `SELECT j.id::text,
+		CASE WHEN j.kind IN ('vm.create','vm.create-with-media') THEN j.id::text ELSE COALESCE(j.request->>'vmId', '') END,
+		j.kind, e.status, e.detail, e.occurred_at
 		FROM jobs j JOIN job_events e ON e.job_id=j.id
 		WHERE j.organization_id=$1 AND j.host_id=$2 AND e.occurred_at >= $3
 		ORDER BY e.occurred_at DESC, e.sequence DESC LIMIT $4`, organization, host, since, supportMaxEvents+1)
@@ -240,7 +243,7 @@ func supportTimeline(ctx context.Context, tx pgx.Tx, organization, host string, 
 		event.VMID = supportUUID(event.VMID)
 		event.Kind = supportJobKind(event.Kind)
 		event.Status = supportEnum(event.Status, "queued", "running", "retrying", "completed",
-			"failed", "canceled", "recovery_required", "awaiting_iso")
+			"failed", "canceled", "recovery_required")
 		event.Code = supportEventCode(event.Code)
 		event.OccurredAt = event.OccurredAt.UTC()
 		events = append(events, event)

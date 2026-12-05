@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -21,6 +22,7 @@ import (
 )
 
 const (
+	maxDefinitionBytes = 32 * 1024
 	DefinitionsDir     = "/etc/bbhyper/vms"
 	MediaDir           = "/var/lib/bbhyper/content/iso"
 	MediaCacheName     = ".catalog"
@@ -39,6 +41,7 @@ type Definition struct {
 	CPUPolicy            CPUPolicy               `json:"cpuPolicy,omitzero"`
 	StartPolicy          VMStartPolicy           `json:"startPolicy,omitzero"`
 	MemoryMiB            uint64                  `json:"memoryMiB"`
+	MemoryBalloon        MemoryBalloon           `json:"memoryBalloon,omitzero"`
 	DiskGiB              uint64                  `json:"diskGiB"`
 	ISO                  string                  `json:"iso,omitempty"`
 	ExternalISO          ExternalISO             `json:"externalISO,omitzero"`
@@ -61,6 +64,7 @@ type Definition struct {
 	BootOrder            BootOrder               `json:"bootOrder,omitempty"`
 	Protection           VMProtection            `json:"protection,omitzero"`
 	GuestAgentEnabled    bool                    `json:"guestAgentEnabled,omitempty"`
+	NestedVirtualization bool                    `json:"nestedVirtualization,omitempty"`
 	DiskBus              string                  `json:"diskBus,omitempty"`
 	ImportedDisk         ImportedDisk            `json:"importedDisk,omitzero"`
 	ZFSVolume            storage.VMVolumeRef     `json:"zfsVolume,omitzero"`
@@ -160,13 +164,16 @@ func (d Definition) Validate() error {
 	if !d.CPUTopology.Valid(d.VCPUs) {
 		return errors.New("the VM CPU topology must match its configured VCPUs")
 	}
+	if !d.MemoryBalloon.Valid(d.MemoryMiB) {
+		return errors.New("invalid VM dynamic memory range")
+	}
 	if !d.CPUPolicy.Valid(d.VCPUs) {
 		return errors.New("invalid VM CPU resource policy")
 	}
 	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
 		return errors.New("invalid VM firmware configuration")
 	}
-	if !d.StartPolicy.Valid() {
+	if !d.StartPolicy.Valid() || slices.Contains(d.StartPolicy.Dependencies.IDs(), d.ID) {
 		return errors.New("invalid VM host-start policy")
 	}
 	if !d.BootOrder.Valid() {
@@ -313,6 +320,9 @@ func writeDefinition(dir string, d Definition, replace bool) error {
 	if err != nil {
 		return err
 	}
+	if len(body)+1 > maxDefinitionBytes {
+		return errors.New("VM definition is too large")
+	}
 	temp, err := os.CreateTemp(dir, ".vm-*.json")
 	if err != nil {
 		return err
@@ -364,7 +374,7 @@ func Load(dir, id string) (Definition, error) {
 	if err != nil {
 		return Definition{}, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > 32*1024 {
+	if !info.Mode().IsRegular() || info.Size() > maxDefinitionBytes {
 		return Definition{}, errors.New("invalid VM definition file")
 	}
 	body, err := os.ReadFile(path)

@@ -148,6 +148,9 @@ func lockRestoreCheckDirectory(path string) (*os.File, error) {
 }
 
 func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, options RestoreCheckOptions, report *backup.RestoreReport) error {
+	if err := vm.checkNestedVirtualization(); err != nil {
+		return err
+	}
 	monitor := filepath.Join(work, "qmp.sock")
 	agent := filepath.Join(work, "guest-agent.sock")
 	args, err := qemuArguments(vm, filepath.Join(work, backup.DiskName), monitor, "", "kvm")

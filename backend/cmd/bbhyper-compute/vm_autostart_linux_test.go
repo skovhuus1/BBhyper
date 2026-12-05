@@ -43,7 +43,7 @@ func TestVMAutostartRetainsBootPlanAndHonorsCancellation(t *testing.T) {
 	}
 	count := 0
 	start := func(context.Context, string) error { count++; return nil }
-	if err := startPlannedVM(ctx, dir, state, vm.ID, start); err != nil || count != 0 {
+	if err := startPlannedVM(ctx, dir, state, vm.ID, vmDependencyWait, vmRunning, start); err != nil || count != 0 {
 		t.Fatalf("a cancelled timer still started the guest: %v", err)
 	}
 	vm.StartPolicy.Autostart = true
@@ -51,7 +51,7 @@ func TestVMAutostartRetainsBootPlanAndHonorsCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := startPlannedVM(ctx, dir, state, vm.ID, start); err != nil {
+		if err := startPlannedVM(ctx, dir, state, vm.ID, vmDependencyWait, vmRunning, start); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +61,7 @@ func TestVMAutostartRetainsBootPlanAndHonorsCancellation(t *testing.T) {
 	if _, err := recordVMStart(state, disabled.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := startPlannedVM(ctx, dir, state, disabled.ID, start); err != nil || count != 1 {
+	if err := startPlannedVM(ctx, dir, state, disabled.ID, vmDependencyWait, vmRunning, start); err != nil || count != 1 {
 		t.Fatalf("a previously started VM was restarted automatically: %v", err)
 	}
 }

@@ -1,5 +1,5 @@
 import { Activity, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { api, type Host, type Feature, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
+import { api, downloadHostSupportBundle, type Host, type Feature, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
 import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
@@ -11,6 +11,7 @@ import { VMEdit } from "./vm-edit";
 import { VMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkDetails } from "./vm-network-details";
 import { VMSettingsDetails } from "./vm-settings-details";
+import { VMMemoryTarget } from "./vm-memory-target";
 import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
@@ -122,6 +123,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canRead = user.permissions.includes("inventory.read");
   const canManage = user.permissions.includes("connections.manage");
   const canManageSSH = user.permissions.includes("hosts.ssh.manage");
+  const supportCSRF = user.permissions.includes("hosts.support.download") ? csrf : undefined;
   const canOpenHostConsole = user.permissions.includes("hosts.console.root");
   const canManageQuorum = user.permissions.includes("clusters.quorum.manage");
   const canInspectNodes = user.permissions.includes("nodes.preflight");
@@ -158,6 +160,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [view, setView] = useState<View>(canRead ? "overview" : canReadBackups ? "backups" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : "requirements");
   const [data, setData] = useState<Inventory | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
+  const [supportDownload, setSupportDownload] = useState<string>();
   const [busy, setBusy] = useState("");
   const [scope, setScope] = useState<Scope>(all);
   const [kind, setKind] = useState("");
@@ -474,8 +477,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
+    const hostVMs = (selectedHost && guestsByHost.get(selectedHost.id) || []).filter(resource => resource.kind === "vm");
     const diskMove = storageMoveMode(selected, selectedHost);
-    return <ResourceDetails key={selected?.id + "/" + mode} resource={selected} host={selectedHost} t={t} language={language} mode={mode}
+    return <ResourceDetails key={selected?.id + "/" + mode} resource={selected} host={selectedHost} hostVMs={hostVMs} t={t} language={language} mode={mode}
               selectView={inWorkspace && selected ? view => openVM(selected.id, view) : undefined}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
@@ -488,7 +492,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 selectedHost.capabilities.containerManagement && (!selected.containerPrivileged || canUsePrivilegedContainers) ?
                 <ContainerControls resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
-                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "configuration"} /> : null}
+                <VMEdit vm={selected} host={selectedHost} hostVMs={hostVMs} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "configuration"} /> : null}
+              memoryAction={mode === "configuration" && canEditVM && csrf && selected?.kind === "vm" && !selected.stale &&
+                selected.status === "running" && !selected.paused && selectedHost?.status === "reachable" && selectedHost.capabilities.vmMemoryBalloon ?
+                <VMMemoryTarget key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               networkEditAction={mode === "network" && canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} networkOnly /> : undefined}
               exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
@@ -554,6 +561,29 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     return items;
   }
 
+  const supportLabel = t("Hent diagnostikpakke", "Download support bundle");
+
+  async function downloadDiagnostics(host: Host) {
+    if (!supportCSRF || supportDownload) return;
+    setSupportDownload(host.id);
+    setFailure(null);
+    try {
+      const archive = await downloadHostSupportBundle(host.id, supportCSRF);
+      const url = URL.createObjectURL(archive);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "BBHyper-support-" + host.id + ".zip";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setSupportDownload(undefined);
+    }
+  }
+
   function hostMenuItems(host: Host): ResourceMenuItem[] {
     const hostScope: Scope = { kind: "host", id: host.id };
     const page = (view: View, label: string, icon: string) => ({ id: view, label, icon, run: () => navigate(view, hostScope) });
@@ -562,6 +592,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         run: () => { closeResourceMenu(); chooseScope(hostScope, roots.get(host.id)?.id); } },
       ...(openHostConsole && host.capabilities.hostConsole ? [{ id: "console", label: t("Åbn værtskonsol", "Open host console"),
         icon: "remote", run: () => openHostConsole(host) }] : []),
+      ...(supportCSRF && !supportDownload ? [{ id: "support", label: supportLabel, icon: "list",
+        run: () => { closeResourceMenu(true); void downloadDiagnostics(host); } }] : []),
       page("hosts", t("Værtstilslutning", "Host connections"), "link"),
       page("quorum", t("Klyngequorum", "Cluster quorum"), "cluster"),
       page("storage", t("Lager", "Storage"), "storage"),
@@ -674,8 +706,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu} renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>{createForms}</Dashboard> : <>
           <header className="page-heading">
             <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{t("Driftsoverblik", "Operations overview")}</h1></div>
-            {(scopeConsole || canCreateVM || canManage || canManageContainers) && <div className="vm-heading-actions">
+            {(scopeConsole || (scopeHost && supportCSRF) || canCreateVM || canManage || canManageContainers) && <div className="vm-heading-actions">
               {scopeConsole && <button className="secondary" type="button" onClick={() => openHostConsole?.(scopeConsole)}>{t("Åbn værtskonsol", "Open host console")}</button>}
+              {scopeHost && supportCSRF && <button className="secondary" type="button" disabled={Boolean(supportDownload)}
+                onClick={() => void downloadDiagnostics(scopeHost)}>{supportDownload === scopeHost.id ?
+                  t("Henter diagnostik…", "Downloading support bundle…") : supportLabel}</button>}
               {canManage && <button type="button" className={canCreateVM ? "secondary" : "primary"} onClick={connect}>{t("Tilslut vært", "Connect host")}</button>}
               {canManageContainers && <button type="button" className="secondary" aria-expanded={showContainer}
                 onClick={() => { setShowContainer(!showContainer); setShowVM(false); }}>{t("Opret container", "Create container")}</button>}
@@ -970,12 +1005,13 @@ function VMWorkspacePanel({ title, children, actions }: { title: string; childre
   </section>;
 }
 
-function ResourceDetails({ resource, host, t, language, onHost, installationAction, powerAction, containerActions, editAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, onNetworkRateQueued, mode, selectView }: {
-  resource?: Resource; host?: Host; t: Translate; language: Language; onHost: (id: string) => void;
+function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, onNetworkRateQueued, mode, selectView }: {
+  resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
   containerActions?: ReactNode;
   editAction?: ReactNode;
+  memoryAction?: ReactNode;
   networkEditAction?: ReactNode;
   exportAction?: ReactNode;
   resizeDiskAction?: ReactNode;
@@ -1034,7 +1070,8 @@ function ResourceDetails({ resource, host, t, language, onHost, installationActi
     return <VMWorkspacePanel title={t("VM-indstillinger", "VM settings")}
       actions={(exportAction || deleteAction) && <>{exportAction}{deleteAction}</>}>
       <VMSettingsDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
-        vm={resource} host={host} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)} network={networkLabel} t={t} />
+        vm={resource} host={host} hostVMs={hostVMs} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}
+        memoryAction={memoryAction} network={networkLabel} t={t} />
       {editAction && <div className="vm-workspace-editor">{editAction}</div>}
     </VMWorkspacePanel>;
   }

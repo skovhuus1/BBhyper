@@ -11,6 +11,61 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+func TestEditVMStartDependenciesRejectsCyclesAndMissingGuests(t *testing.T) {
+	dir := t.TempDir()
+	provider := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Gateway",
+		VCPUs: 1, MemoryMiB: 384, DiskGiB: 1}
+	client := provider
+	client.ID, client.Name = compute.NewID(), "Application"
+	client.StartPolicy = compute.VMStartPolicy{Autostart: true, Dependencies: compute.VMStartDependencies(provider.ID)}
+	for _, vm := range []compute.Definition{provider, client} {
+		if err := compute.Save(dir, vm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(context.Context, string) (string, error) { return "stopped", nil }
+	check := func(context.Context, compute.Definition) error { return nil }
+	for _, item := range []struct{ dependency, code string }{
+		{client.ID, "vm_start_dependency_cycle"},
+		{compute.NewID(), "vm_start_dependency_unavailable"},
+	} {
+		input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+			Revision: provider.Revision(), Name: provider.Name, VCPUs: provider.VCPUs, MemoryMiB: provider.MemoryMiB,
+			StartPolicy: &VMStartPolicyEdit{Autostart: true, Dependencies: new(compute.VMStartDependencies(item.dependency))},
+		}}
+		if _, err := editVMDefinition(t.Context(), dir, provider.ID, input, state, check); err != (VMError{item.code}) {
+			t.Fatalf("want %s, got %v", item.code, err)
+		}
+	}
+	if saved, err := compute.Load(dir, provider.ID); err != nil || saved != provider {
+		t.Fatalf("rejected policy changed the provider: %+v, %v", saved, err)
+	}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: client.Revision(), Name: client.Name, VCPUs: client.VCPUs, MemoryMiB: client.MemoryMiB,
+		StartPolicy: &VMStartPolicyEdit{DelaySeconds: 12},
+	}}
+	updated, err := editVMDefinition(t.Context(), dir, client.ID, input, state, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := compute.Load(dir, client.ID); err != nil || saved.StartPolicy.Autostart ||
+		saved.StartPolicy.DelaySeconds != 12 || saved.StartPolicy.Dependencies != client.StartPolicy.Dependencies {
+		t.Fatalf("older edit did not preserve the dependency: %+v, %v", saved, err)
+	}
+	input.OperationID, input.Revision = compute.NewID(), updated.Revision
+	input.StartPolicy.Dependencies = new(compute.VMStartDependencies)
+	first, err := editVMDefinition(t.Context(), dir, client.ID, input, state, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := editVMDefinition(t.Context(), dir, client.ID, input, state, check); err != nil || replay != first {
+		t.Fatalf("dependency removal cannot be replayed: %+v, %v", replay, err)
+	}
+	if saved, err := compute.Load(dir, client.ID); err != nil || saved.StartPolicy.Dependencies != "" {
+		t.Fatalf("cleared dependencies were not saved: %+v, %v", saved, err)
+	}
+}
+
 func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 	id := compute.NewID()
 	revision := strings.Repeat("a", 64)
@@ -36,10 +91,118 @@ func TestNetworkVMEditPermitsOnlyItsOwnChange(t *testing.T) {
 			t.Fatalf("accepted an adapter model through network-only permissions: %+v", input)
 		}
 		input.NICModel = nil
-		input.StartPolicy = &compute.VMStartPolicy{Autostart: true, DelaySeconds: 20}
+		input.StartPolicy = &VMStartPolicyEdit{Autostart: true, DelaySeconds: 20}
 		if input.Valid(id) {
 			t.Fatalf("accepted VM autostart through network-only permissions: %+v", input)
 		}
+		input.StartPolicy = nil
+		input.NestedVirtualization = new(true)
+		if input.Valid(id) {
+			t.Fatalf("accepted nested virtualization through network-only permissions: %+v", input)
+		}
+	}
+}
+
+func TestEditLiveMemoryLimitsAndReplay(t *testing.T) {
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Dynamic memory",
+		VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, MemoryBalloon: compute.MemoryBalloon{MinimumMiB: 256}}
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	state := "stopped"
+	power := func(context.Context, string) (string, error) { return state, nil }
+	pending := VMError{Code: "vm_memory_target_pending"}
+	calls := 0
+	apply := func(_ context.Context, next compute.Definition) error {
+		calls++
+		if saved, err := compute.Load(dir, vm.ID); err != nil || saved != next {
+			t.Fatalf("QEMU was asked to apply a target before it was saved: %+v, %v", saved, err)
+		}
+		if calls == 1 {
+			return pending
+		}
+		return nil
+	}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: vm.Revision(), MemoryTargetMiB: new(uint64(256))}}
+	mixed := input
+	mixed.Name = "Unexpected"
+	if !input.Valid(vm.ID) || mixed.Valid(vm.ID) {
+		t.Fatal("live memory edit could change unrelated settings")
+	}
+	edit := func(input VMEditInput) (VMEditResult, error) {
+		return editVMDefinition(t.Context(), dir, vm.ID, input, power, apply)
+	}
+	if _, err := edit(input); err != (VMError{"vm_memory_target_inactive"}) {
+		t.Fatalf("edited target while the VM was inactive: %v", err)
+	}
+	state = "running"
+	for _, invalid := range []uint64{255, 385} {
+		outOfRange := input
+		outOfRange.MemoryTargetMiB = new(invalid)
+		if _, err := edit(outOfRange); err != (VMError{"vm_memory_balloon_range"}) || calls != 0 {
+			t.Fatalf("edited out-of-range target %d: %v", invalid, err)
+		}
+	}
+	if _, err := edit(input); err != pending {
+		t.Fatalf("did not preserve the unconfirmed result: %v", err)
+	}
+	saved, err := compute.Load(dir, vm.ID)
+	if err != nil || saved.MemoryBalloon.TargetMiB != 256 || saved.MemoryMiB != vm.MemoryMiB || saved.LastEditID != input.OperationID {
+		t.Fatalf("pending target was not retained: %+v, %v", saved, err)
+	}
+	if got, err := edit(input); err != nil || got.Revision != saved.Revision() || calls != 2 {
+		t.Fatalf("replay did not reconfirm the saved target: %+v, %v", got, err)
+	}
+	conflict := input
+	conflict.MemoryTargetMiB = new(uint64(300))
+	if _, err := edit(conflict); err != (VMError{"vm_edit_conflict"}) {
+		t.Fatalf("the same operation changed the target: %v", err)
+	}
+	restore := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: saved.Revision(), MemoryTargetMiB: new(vm.MemoryMiB)}}
+	if _, err := edit(restore); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := compute.Load(dir, vm.ID); err != nil || after.MemoryBalloon.TargetMiB != 0 || after.MemoryBalloon.MinimumMiB != 256 {
+		t.Fatalf("raising RAM changed the configured floor: %+v, %v", after, err)
+	}
+}
+
+func TestEditVMNestedVirtualizationPreservesAndClearsConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	request := VMRequest{Name: "Nested guest", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, NestedVirtualization: true}
+	machine := request.Definition(compute.NewID())
+	if !machine.NestedVirtualization {
+		t.Fatal("creation dropped the requested CPU profile")
+	}
+	if err := compute.Save(dir, machine); err != nil {
+		t.Fatal(err)
+	}
+	state := "stopped"
+	power := func(context.Context, string) (string, error) { return state, nil }
+	check := func(context.Context, compute.Definition) error { return nil }
+	edit := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: machine.Revision(), Name: machine.Name, VCPUs: machine.VCPUs, MemoryMiB: 512,
+	}}
+	first, err := editVMDefinition(t.Context(), dir, machine.ID, edit, power, check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := compute.Load(dir, machine.ID); err != nil || !saved.NestedVirtualization {
+		t.Fatalf("older edit did not preserve the CPU profile: %+v, %v", saved, err)
+	}
+	edit.OperationID, edit.Revision = compute.NewID(), first.Revision
+	edit.NestedVirtualization = new(false)
+	state = "running"
+	if _, err := editVMDefinition(t.Context(), dir, machine.ID, edit, power, check); err != (VMError{"vm_edit_active"}) {
+		t.Fatalf("changed the live CPU profile: %v", err)
+	}
+	state = "stopped"
+	if _, err := editVMDefinition(t.Context(), dir, machine.ID, edit, power, check); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := compute.Load(dir, machine.ID); err != nil || saved.NestedVirtualization {
+		t.Fatalf("explicit disable did not clear the CPU profile: %+v, %v", saved, err)
 	}
 }
 

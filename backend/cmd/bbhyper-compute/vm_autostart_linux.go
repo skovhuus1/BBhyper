@@ -16,6 +16,7 @@ import (
 )
 
 const vmAutostartRun = "/run/bbhyper-vm-autostart"
+const vmDependencyWait = 60 * time.Second
 
 type vmAutostartPlan struct {
 	VMs       []vmAutostartItem `json:"vms"`
@@ -52,7 +53,7 @@ func runVMAutostart(ctx context.Context, args []string) error {
 		}
 		return result
 	case 1:
-		return startPlannedVM(ctx, compute.DefinitionsDir, vmAutostartRun, args[0], compute.Start)
+		return startPlannedVM(ctx, compute.DefinitionsDir, vmAutostartRun, args[0], vmDependencyWait, vmRunning, compute.Start)
 	default:
 		return errors.New("provide at most one VM identifier to vm-autostart")
 	}
@@ -99,6 +100,8 @@ func loadVMAutostartPlan(ctx context.Context, definitions, directory string) (pl
 		if err != nil {
 			return err
 		}
+		policies := make(map[string]compute.VMStartPolicy)
+		var enabled []string
 		for _, entry := range entries {
 			id, ok := strings.CutSuffix(entry.Name(), ".json")
 			if !ok || !compute.ValidID(id) {
@@ -109,9 +112,31 @@ func loadVMAutostartPlan(ctx context.Context, definitions, directory string) (pl
 				fmt.Fprintf(os.Stderr, "VM host-start plan skipped %s: %v\n", id, err)
 				continue
 			}
+			policies[id] = vm.StartPolicy
 			if vm.StartPolicy.Autostart {
-				plan.VMs = append(plan.VMs, vmAutostartItem{ID: id, DelaySeconds: vm.StartPolicy.DelaySeconds})
+				enabled = append(enabled, id)
 			}
+		}
+		for _, id := range enabled {
+			order, err := compute.VMDependencyOrder([]string{id}, func(id string) (compute.VMStartPolicy, error) {
+				policy, present := policies[id]
+				if !present {
+					return compute.VMStartPolicy{}, os.ErrNotExist
+				}
+				return policy, nil
+			})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "VM host-start plan skipped %s: %v\n", id, err)
+				continue
+			}
+			var delay uint16
+			for _, dependency := range order {
+				policy := policies[dependency]
+				if policy.Autostart {
+					delay = max(delay, policy.DelaySeconds)
+				}
+			}
+			plan.VMs = append(plan.VMs, vmAutostartItem{ID: id, DelaySeconds: delay})
 		}
 		file, err := os.CreateTemp(directory, ".plan-*")
 		if err != nil {
@@ -134,7 +159,7 @@ func scheduleVMAutostart(ctx context.Context, id string, delay time.Duration, co
 	defer cancel()
 	args := []string{"--quiet", "--collect",
 		"--unit=" + unit, "--on-active=" + interval, "--timer-property=AccuracySec=250ms",
-		"--property=Type=oneshot", "--property=TimeoutStartSec=90s"}
+		"--property=Type=oneshot", "--property=TimeoutStartSec=190s"}
 	output, err := exec.CommandContext(run, "/usr/bin/systemd-run", append(args, command...)...).CombinedOutput()
 	if err == nil {
 		return nil
@@ -145,24 +170,62 @@ func scheduleVMAutostart(ctx context.Context, id string, delay time.Duration, co
 	return fmt.Errorf("schedule host startup for VM %s: %s: %w", id, strings.TrimSpace(string(output)), err)
 }
 
-func startPlannedVM(ctx context.Context, definitions, directory, id string, start func(context.Context, string) error) error {
+func vmRunning(ctx context.Context, id string) bool {
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	status, err := compute.State(probe, compute.SocketPath(id))
+	return err == nil && status.Running
+}
+
+func startPlannedVM(ctx context.Context, definitions, directory, id string, wait time.Duration,
+	running func(context.Context, string) bool, start func(context.Context, string) error,
+) error {
 	if !compute.ValidID(id) {
 		return errors.New("invalid VM identifier")
 	}
-	return compute.WithDefinitionLock(ctx, definitions, false, func() error {
-		vm, err := compute.Load(definitions, id)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil || !vm.StartPolicy.Autostart {
+	deadline, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var waiting string
+		err := compute.WithDefinitionLock(ctx, definitions, false, func() error {
+			recorded, err := vmStartRecorded(directory, id)
+			if err != nil || recorded {
+				return err
+			}
+			vm, err := compute.Load(definitions, id)
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil || !vm.StartPolicy.Autostart {
+				return err
+			}
+			for _, dependency := range vm.StartPolicy.Dependencies.IDs() {
+				if !running(deadline, dependency) {
+					waiting = dependency
+					return nil
+				}
+			}
+			claimed, err := recordVMStart(directory, id)
+			if err != nil || !claimed {
+				return err
+			}
+			return start(ctx, id)
+		})
+		if err != nil || waiting == "" {
 			return err
 		}
-		claimed, err := recordVMStart(directory, id)
-		if err != nil || !claimed {
-			return err
+		select {
+		case <-deadline.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			_, err := recordVMStart(directory, id)
+			return errors.Join(fmt.Errorf("VM %s did not autostart because VM %s did not become ready", id, waiting), err)
+		case <-ticker.C:
 		}
-		return start(ctx, id)
-	})
+	}
 }
 
 func vmStartRecorded(directory, id string) (bool, error) {

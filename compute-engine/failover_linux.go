@@ -304,6 +304,9 @@ func verifyFailoverDestination(ctx context.Context, vm Definition) error {
 }
 
 func verifyFailoverHostLayout(vm Definition) error {
+	if err := vm.checkNestedVirtualization(); err != nil {
+		return err
+	}
 	retired, err := DefinitionRetired(DefinitionsDir, vm.ID)
 	if err != nil {
 		return err

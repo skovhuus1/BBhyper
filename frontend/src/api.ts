@@ -194,7 +194,10 @@ export interface Host {
     vmCpuTopology?: boolean;
     vmCpuPolicy?: boolean;
     vmStartPolicy?: boolean;
+    vmStartDependencies?: boolean;
     vmNicModels?: VMNICModel[];
+    vmNestedVirtualization?: VMNestedVirtualizationStatus;
+    vmMemoryBalloon?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -257,6 +260,9 @@ export interface Resource {
   guestPolicyActive?: boolean;
   paused?: boolean;
   configurationRevision?: string;
+  memoryBalloon?: { minimumMiB: number; targetMiB?: number };
+  memoryActualBytes?: number;
+  nestedVirtualization?: boolean;
   diskLimits?: DiskLimits;
   containerManaged?: boolean;
   containerPrivileged?: boolean;
@@ -293,7 +299,7 @@ export type VMGuestRule = {
 export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[] };
 export type VMCPUTopology = { sockets: number; cores: number; threads: number };
 export type VMCPUPolicy = { weight: number; quotaPercent: number };
-export type VMStartPolicy = { autostart: boolean; delaySeconds: number };
+export type VMStartPolicy = { autostart: boolean; delaySeconds: number; dependencies?: string[] };
 export type VMNICModel = "virtio-net-pci" | "e1000" | "e1000e" | "rtl8139";
 
 export interface Inventory {
@@ -371,6 +377,8 @@ export interface ISOURLRequest {
   auth?: ISOURLAuth;
 }
 
+export type VMNestedVirtualizationStatus = "ready" | "kvm_unavailable" | "cpu_unavailable" | "module_disabled";
+
 export interface VMRequest {
   peerISO?: PeerISOSource;
   name: string;
@@ -390,6 +398,8 @@ export interface VMRequest {
   networkGeneration?: string;
   guestFirmware?: GuestFirmware;
   guestAgentEnabled?: boolean;
+  nestedVirtualization?: boolean;
+  memoryBalloonMinimumMiB?: number;
   start: boolean;
 }
 
@@ -470,10 +480,11 @@ export interface VMPowerJob extends JobBase {
   result?: VMJob["result"];
 }
 
-export interface VMEditJob extends JobBase {
-  kind: "vm.edit";
-  request: { vmId: string; revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
+export interface VMEditSettings {
+    revision: string; name: string; vcpus: number; memoryMiB: number; networkVlan: number; networkGeneration?: string;
     guestAgentEnabled?: boolean;
+    nestedVirtualization?: boolean;
+    memoryBalloonMinimumMiB?: number;
     bootOrder?: VMBootOrder;
     cpuTopology?: VMCPUTopology;
     cpuPolicy?: VMCPUPolicy;
@@ -484,7 +495,12 @@ export interface VMEditJob extends JobBase {
     networkRateOnly?: boolean;
     networkPolicyOnly?: boolean;
     guestPolicy?: VMGuestPolicy;
-    storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } } };
+    storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } };
+}
+
+export interface VMEditJob extends JobBase {
+  kind: "vm.edit";
+  request: Partial<VMEditSettings> & { vmId: string; revision: string; memoryTargetMiB?: number };
   result?: { id: string; revision: string };
 }
 export interface VMDiskResizeJob extends JobBase {
@@ -1085,10 +1101,26 @@ export class RequestError extends Error {
 }
 
 export async function api<T>(path: string, method = "GET", data?: object, csrf?: string,
-  options?: { signal?: AbortSignal; headers?: HeadersInit }): Promise<T> {
+  options?: RequestOptions): Promise<T> {
+  const response = await request(path, method, data, csrf, options);
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
+
+export async function downloadHostSupportBundle(hostID: string, csrf: string): Promise<Blob> {
+  const response = await request("/hosts/" + encodeURIComponent(hostID) + "/support-bundle", "POST", undefined,
+    csrf, undefined, "application/zip");
+  if (response.headers.get("Content-Type") !== "application/zip") throw new RequestError(502, "request_failed");
+  return response.blob();
+}
+
+type RequestOptions = { signal?: AbortSignal; headers?: HeadersInit };
+
+async function request(path: string, method: string, data?: object, csrf?: string, options?: RequestOptions,
+  accept = "application/json"): Promise<Response> {
   const headers = new Headers(options?.headers);
   const binary = data instanceof Blob;
-  headers.set("Accept", "application/json");
+  headers.set("Accept", accept);
   if (data && !headers.has("Content-Type")) headers.set("Content-Type", binary ? "application/octet-stream" : "application/json");
   if (csrf) headers.set("X-CSRF-Token", csrf);
   const response = await fetch("/api/v1" + path, {
@@ -1103,6 +1135,5 @@ export async function api<T>(path: string, method = "GET", data?: object, csrf?:
     const body = await response.json().catch(() => null);
     throw new RequestError(response.status, body?.code ?? "request_failed");
   }
-  if (response.status === 204) return undefined as T;
-  return response.json();
+  return response;
 }

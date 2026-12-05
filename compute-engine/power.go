@@ -145,8 +145,10 @@ func changePower(ctx context.Context, id string, action PowerAction) (string, er
 	switch action {
 	case PowerStart:
 		err = Start(ctx, id)
+		var nested NestedVirtualizationError
 		if errors.Is(err, ErrDiskCapacity) || errors.Is(err, ErrVMHAReserve) || errors.Is(err, ErrVMHAAdmissionUnavailable) ||
-			errors.Is(err, network.ErrGuestPolicyUnavailable) || errors.Is(err, ErrVMCPUPolicyUnavailable) || errors.Is(err, ErrVMNICModelUnavailable) {
+			errors.Is(err, network.ErrGuestPolicyUnavailable) || errors.Is(err, ErrVMCPUPolicyUnavailable) || errors.Is(err, ErrVMNICModelUnavailable) ||
+			errors.As(err, &nested) {
 			return "", err
 		}
 	case PowerForceStop:

@@ -440,9 +440,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "På BB sænkede og hævede KVM RAM i samme Linux-gæsteopstart. Det gemte mål blev anvendt ved ny gæsteopstart. Versionsbundet ISO-prøve afventer.",
+      "validationEvidence": [
+        "TestNativeMemoryBalloon bekræftede 384 → 256 → 384 MiB i QMP og målte ændringen i Linux MemTotal. En ny gæsteboot brugte det gemte mål på 288 MiB. BB med WSL2, Debian 6.12.118 og QEMU 10.0.13, commit a40605c695684e6886515346e94cfcc74a2cbb30."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Gæstedriver og VirtIO-balloon",
       "acceptanceCriteria": [
@@ -550,9 +552,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "På AMD-værten BB oprettede en Linux-gæst en indre KVM-VM og verificerede dens portoutput og halt. Med standardprofil var virtualiseringsflaget skjult. Fysisk Intel og versioneret ISO afventer.",
+      "validationEvidence": [
+        "TestNativeNestedVirtualization på BB med WSL2, Debian 6.12.118 og QEMU 10.0.13 observerede begge forventede serielle markører på commit be50f924fda5f4c7593eaa1c7ad5d1f5a2a5e8f0."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "KVM med eksponeret nested virtualization og kompatibel CPU",
       "acceptanceCriteria": [
@@ -644,8 +648,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Go-prøver på Linux har afprøvet opstartsorden, timeout, afvisning af cykler og omvendt nedlukning. Afprøvning på installeret ISO afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Definerede VM-afhængigheder og tilgængelige lokale værtsservices",
@@ -3083,9 +3087,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "API, adgangskontrol og ZIP-indhold er afprøvet med PostgreSQL 17. Chromium har afprøvet dansk desktop og engelsk mobil med simuleret API. Den samlede installation afventer CI.",
+      "validationEvidence": [
+        "En disponibel database med en VM-opstartsfejl og indlagte testhemmeligheder gav et ZIP-arkiv med vært, VM-konfiguration og tidslinje. Adskillelse mellem værter og organisationer, CSRF, læserolle og revisionslog bestod.",
+        "Produktionsbuildet blev afprøvet i Chromium på BB. Download, værtsmenu, fejlvisning og skjult handling for en læserolle bestod."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelig afgrænset diagnostik og gennemprøvet redaktion",
       "acceptanceCriteria": [

@@ -14,25 +14,27 @@ import (
 )
 
 type VMRequest struct {
-	Name                  string                 `json:"name"`
-	VCPUs                 uint                   `json:"vcpus"`
-	MemoryMiB             uint64                 `json:"memoryMiB"`
-	DiskGiB               uint64                 `json:"diskGiB"`
-	ZFSPoolGUID           string                 `json:"zfsPoolGuid,omitempty"`
-	StoragePolicyID       string                 `json:"storagePolicyId,omitempty"`
-	StoragePolicyRevision int64                  `json:"storagePolicyRevision,omitempty"`
-	StoragePlacement      *VMStoragePlacement    `json:"storagePlacement,omitempty"`
-	ISO                   string                 `json:"iso,omitempty"`
-	ExternalISO           compute.ExternalISO    `json:"externalISO,omitzero"`
-	ISOSHA256             string                 `json:"isoSha256,omitempty"`
-	ISOTemporary          bool                   `json:"isoTemporary,omitempty"`
-	ISOCacheID            string                 `json:"isoCacheId,omitempty"`
-	Start                 bool                   `json:"start"`
-	UbuntuProfile         *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
-	NetworkVLAN           uint16                 `json:"networkVlan,omitempty"`
-	NetworkGeneration     string                 `json:"networkGeneration,omitempty"`
-	GuestFirmware         compute.GuestFirmware  `json:"guestFirmware,omitzero"`
-	GuestAgentEnabled     bool                   `json:"guestAgentEnabled,omitempty"`
+	Name                    string                 `json:"name"`
+	VCPUs                   uint                   `json:"vcpus"`
+	MemoryMiB               uint64                 `json:"memoryMiB"`
+	DiskGiB                 uint64                 `json:"diskGiB"`
+	ZFSPoolGUID             string                 `json:"zfsPoolGuid,omitempty"`
+	StoragePolicyID         string                 `json:"storagePolicyId,omitempty"`
+	StoragePolicyRevision   int64                  `json:"storagePolicyRevision,omitempty"`
+	StoragePlacement        *VMStoragePlacement    `json:"storagePlacement,omitempty"`
+	ISO                     string                 `json:"iso,omitempty"`
+	ExternalISO             compute.ExternalISO    `json:"externalISO,omitzero"`
+	ISOSHA256               string                 `json:"isoSha256,omitempty"`
+	ISOTemporary            bool                   `json:"isoTemporary,omitempty"`
+	ISOCacheID              string                 `json:"isoCacheId,omitempty"`
+	Start                   bool                   `json:"start"`
+	UbuntuProfile           *compute.UbuntuProfile `json:"ubuntuProfile,omitempty"`
+	NetworkVLAN             uint16                 `json:"networkVlan,omitempty"`
+	NetworkGeneration       string                 `json:"networkGeneration,omitempty"`
+	GuestFirmware           compute.GuestFirmware  `json:"guestFirmware,omitzero"`
+	GuestAgentEnabled       bool                   `json:"guestAgentEnabled,omitempty"`
+	NestedVirtualization    bool                   `json:"nestedVirtualization,omitempty"`
+	MemoryBalloonMinimumMiB uint64                 `json:"memoryBalloonMinimumMiB,omitempty"`
 }
 
 type VMStoragePlacement struct {
@@ -60,8 +62,10 @@ func (request VMRequest) Definition(id string) compute.Definition {
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO, ExternalISO: request.ExternalISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
 		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN, NetworkGeneration: request.NetworkGeneration,
-		GuestFirmware:     request.GuestFirmware,
-		GuestAgentEnabled: request.GuestAgentEnabled,
+		GuestFirmware:        request.GuestFirmware,
+		GuestAgentEnabled:    request.GuestAgentEnabled,
+		NestedVirtualization: request.NestedVirtualization,
+		MemoryBalloon:        compute.MemoryBalloon{MinimumMiB: request.MemoryBalloonMinimumMiB},
 	}
 }
 
@@ -100,6 +104,11 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 	}
 	if machine.GuestFirmware.NeedsHostSupport() && !compute.AvailableGuestFirmware().Supports(machine.GuestFirmware) {
 		return VMResult{}, VMError{"vm_firmware_unavailable"}
+	}
+	if machine.NestedVirtualization {
+		if code := compute.VMSupportedNestedVirtualization().ErrorCode(); code != "" {
+			return VMResult{}, VMError{Code: code}
+		}
 	}
 	if machine.NetworkVLAN != 0 {
 		if _, err := network.Group(network.GroupsDir, machine.NetworkVLAN); err != nil {
@@ -205,7 +214,10 @@ func validateVMISO(machine compute.Definition) error {
 }
 
 func vmStartCapacityCode(err error) string {
+	var nested compute.NestedVirtualizationError
 	switch {
+	case errors.As(err, &nested):
+		return nested.Status.ErrorCode()
 	case errors.Is(err, compute.ErrDiskCapacity):
 		return "vm_disk_capacity"
 	case errors.Is(err, compute.ErrVMHAReserve):

@@ -2,6 +2,14 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.135
+
+- Vælg **Start efter** under VM’ens opstartsindstillinger for at starte afhængige VM’er i rækkefølge ved værtsopstart. Værten bruger omvendt rækkefølge til kontrolleret nedlukning.
+- Aktivér **Virtualisering inde i VM’en** under oprettelse eller på en stoppet VM. Panelet viser, hvis værten mangler KVM, CPU-understøttelse eller en aktiv nested-indstilling.
+- Angiv et minimum for dynamisk RAM, og justér RAM-målet for en kørende VM fra dens indstillinger. Panelet viser både det gemte mål og den bekræftede tildeling.
+- Hent en diagnostikpakke fra værtens oversigt eller handlingsmenu. ZIP-filen samler værtens senest kendte status, VM-konfiguration og opgavehændelser med følsomme felter udeladt.
+- Netværksvælgeren fortæller, hvornår ændringen træder i kraft.
+
 ## 0.1.0-dev.134
 
 - Vælg **Quorumvært** i installationsguiden, og klargør stemmen fra den eksisterende quorumopgave i panelet. Den lokale konsol viser tjenestens status.

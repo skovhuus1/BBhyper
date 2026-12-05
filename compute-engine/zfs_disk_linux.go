@@ -51,7 +51,7 @@ func systemdDiskFD(name string) (*os.File, error) {
 
 func zfsDiskRequest(d Definition) [sha256.Size]byte {
 	request := d.ID + "/" + d.ZFSVolume.PoolGUID + "/" + d.ZFSVolume.VolumeGUID + "/" + strconv.FormatUint(d.SystemDiskBytes(), 10)
-	if d.Version == ClusterVersion {
+	if d.Clustered() {
 		request += "/" + d.Revision()
 	}
 	return sha256.Sum256([]byte(request))

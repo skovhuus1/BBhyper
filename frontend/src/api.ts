@@ -189,7 +189,9 @@ export interface Host {
     vmBootOrder?: boolean;
     vmProtection?: boolean;
     vmNetworkRate?: boolean;
+    vmGuestPolicy?: boolean;
     vmCpuTopology?: boolean;
+    vmCpuPolicy?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -223,6 +225,7 @@ export interface Resource {
   stale: boolean;
   cpuCapacity?: number;
   cpuTopology?: VMCPUTopology;
+  cpuPolicy?: VMCPUPolicy;
   memoryBytes?: number;
   totalMemory?: number;
   memoryPressure?: number;
@@ -244,6 +247,8 @@ export interface Resource {
   networkMtu?: number;
   networkLinkUp?: boolean;
   networkEgressKBps?: number;
+  guestPolicy?: VMGuestPolicy;
+  guestPolicyActive?: boolean;
   paused?: boolean;
   configurationRevision?: string;
   diskLimits?: DiskLimits;
@@ -272,7 +277,16 @@ export interface VMGuestAgentReport {
 export type VMBootDevice = "disk" | "cdrom" | "network";
 export type VMBootOrder = "" | `${VMBootDevice},${VMBootDevice},${VMBootDevice}`;
 export type VMProtection = { delete: boolean; shutdown: boolean };
+export type VMGuestRule = {
+  direction: "in" | "out";
+  action: "allow" | "drop";
+  protocol: "any" | "tcp" | "udp";
+  peer?: string;
+  port?: number;
+};
+export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[] };
 export type VMCPUTopology = { sockets: number; cores: number; threads: number };
+export type VMCPUPolicy = { weight: number; quotaPercent: number };
 
 export interface Inventory {
   hosts: Host[];
@@ -454,9 +468,12 @@ export interface VMEditJob extends JobBase {
     guestAgentEnabled?: boolean;
     bootOrder?: VMBootOrder;
     cpuTopology?: VMCPUTopology;
+    cpuPolicy?: VMCPUPolicy;
     protection?: VMProtection;
     networkEgressKBps?: number;
     networkRateOnly?: boolean;
+    networkPolicyOnly?: boolean;
+    guestPolicy?: VMGuestPolicy;
     storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } } };
   result?: { id: string; revision: string };
 }

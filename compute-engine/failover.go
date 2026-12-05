@@ -43,7 +43,7 @@ func (r HAFailoverRecovery) Valid() bool {
 }
 
 func failoverDefinition(staged Definition, move cluster.Handoff, claim cluster.Claim, revision string) (Definition, error) {
-	if staged.Version != ClusterVersion || staged.ID != move.Previous.VM.ID || claim.VM != move.Previous.VM ||
+	if !staged.Clustered() || staged.ID != move.Previous.VM.ID || claim.VM != move.Previous.VM ||
 		(staged.Ownership != move.Previous && staged.Ownership != claim) {
 		return Definition{}, ErrFailoverDefinition
 	}
@@ -59,7 +59,7 @@ func failoverDefinition(staged Definition, move cluster.Handoff, claim cluster.C
 }
 
 func validateFailoverConfiguration(vm Definition) error {
-	if vm.Version != ClusterVersion {
+	if !vm.Clustered() {
 		return ErrFailoverDefinition
 	}
 	if !vm.ZFSVolume.Valid() || (vm.StorageMove.OperationID != "" && !vm.StorageMove.SourceReleased) {

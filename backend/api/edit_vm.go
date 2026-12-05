@@ -6,6 +6,7 @@ import (
 
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/jobs"
+	"virtualization-platform/network-engine"
 )
 
 func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
@@ -21,8 +22,8 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &input, 4096) {
 		return
 	}
-	if input.NetworkRateOnly || input.NetworkEgressKBps != nil {
-		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Use the VM network limit endpoint to change the outbound rate.")
+	if input.NetworkRateOnly || input.NetworkEgressKBps != nil || input.NetworkPolicyOnly || input.GuestPolicy != nil {
+		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Use network management to change the VM network policy or outbound rate.")
 		return
 	}
 	if input.NetworkVLAN == nil {
@@ -55,13 +56,37 @@ func (s *Server) editVMNetworkRate(w http.ResponseWriter, r *http.Request) {
 	s.writeVMEditResult(w, job, err)
 }
 
+func (s *Server) editVMNetworkPolicy(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, jobs.NetworkRatePermission)
+	if !ok {
+		return
+	}
+	var input struct {
+		ID       string               `json:"id"`
+		Revision string               `json:"revision"`
+		Policy   *network.GuestPolicy `json:"guestPolicy"`
+	}
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	if input.Policy == nil || !input.Policy.Valid() {
+		writeError(w, http.StatusBadRequest, "invalid_vm_guest_policy", "Check the allowed IP addresses and the traffic rules.")
+		return
+	}
+	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
+		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
+			Revision: input.Revision, NetworkPolicyOnly: true, GuestPolicy: input.Policy,
+		}})
+	s.writeVMEditResult(w, job, err)
+}
+
 func (s *Server) writeVMEditResult(w http.ResponseWriter, job jobs.Job, err error) {
 	var vmError agent.VMError
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Check the requested VM configuration and revision.")
 	case errors.Is(err, jobs.ErrNetworkRatePermission):
-		writeError(w, http.StatusForbidden, "forbidden", "Permission to manage the VM network rate is required.")
+		writeError(w, http.StatusForbidden, "forbidden", "Permission to manage VM networks is required.")
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "vm_not_found", "The VM was not found.")
 	case errors.Is(err, jobs.ErrConflict):

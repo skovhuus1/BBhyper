@@ -47,6 +47,11 @@ export function VMSettingsDetails({ vm, host, memory, network, t }: {
       [t("Virtuelle CPU’er", "Virtual CPUs"), vm.cpuCapacity ?? unknown],
       [t("Sokler × kerner × tråde", "Sockets × cores × threads"), vm.cpuTopology ?
         `${vm.cpuTopology.sockets} × ${vm.cpuTopology.cores} × ${vm.cpuTopology.threads}` : t("Automatisk", "Automatic")],
+      ...((host?.capabilities.vmCpuPolicy || vm.cpuPolicy) ? [
+        [t("CPU-vægt", "CPU weight"), vm.cpuPolicy?.weight ?? t("Værtens standard", "Host default")],
+        [t("CPU-loft", "CPU cap"), vm.cpuPolicy ? vm.cpuPolicy.quotaPercent > 0 ?
+          String(vm.cpuPolicy.quotaPercent) + "%" : t("Ubegrænset", "Unlimited") : t("Værtens standard", "Host default")],
+      ] as [string, ReactNode][] : []),
       [t("Fast hukommelse", "Fixed memory"), memory],
     ]} />
     {host?.capabilities.vmProtection && <SettingsGroup title={t("Driftsbeskyttelse", "Operation protection")} facts={[

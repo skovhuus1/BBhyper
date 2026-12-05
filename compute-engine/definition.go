@@ -21,12 +21,13 @@ import (
 )
 
 const (
-	DefinitionsDir   = "/etc/bbhyper/vms"
-	MediaDir         = "/var/lib/bbhyper/content/iso"
-	MediaCacheName   = ".catalog"
-	Version          = 1
-	ZFSVolumeVersion = 2
-	ClusterVersion   = 3
+	DefinitionsDir     = "/etc/bbhyper/vms"
+	MediaDir           = "/var/lib/bbhyper/content/iso"
+	MediaCacheName     = ".catalog"
+	Version            = 1
+	ZFSVolumeVersion   = 2
+	ClusterVersion     = 3
+	GuestPolicyVersion = 4
 )
 
 type Definition struct {
@@ -35,6 +36,7 @@ type Definition struct {
 	Name                 string                  `json:"name"`
 	VCPUs                uint                    `json:"vcpus"`
 	CPUTopology          CPUTopology             `json:"cpuTopology,omitzero"`
+	CPUPolicy            CPUPolicy               `json:"cpuPolicy,omitzero"`
 	MemoryMiB            uint64                  `json:"memoryMiB"`
 	DiskGiB              uint64                  `json:"diskGiB"`
 	ISO                  string                  `json:"iso,omitempty"`
@@ -47,6 +49,7 @@ type Definition struct {
 	UbuntuAutoinstall    bool                    `json:"ubuntuAutoinstall,omitempty"`
 	NetworkVLAN          uint16                  `json:"networkVlan,omitempty"`
 	NetworkGeneration    string                  `json:"networkGeneration,omitempty"`
+	GuestPolicy          network.GuestPolicy     `json:"guestPolicy,omitzero"`
 	NetworkEgressKBps    uint32                  `json:"networkEgressKBps,omitempty"`
 	LastEditID           string                  `json:"lastEditId,omitempty"`
 	LastDiskResizeID     string                  `json:"lastDiskResizeId,omitempty"`
@@ -109,12 +112,38 @@ func NewID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }
 
+func (d Definition) Clustered() bool {
+	return d.Version == ClusterVersion || d.Version == GuestPolicyVersion && d.Ownership != (cluster.Claim{})
+}
+
+func (d *Definition) SetGuestPolicy(policy network.GuestPolicy) {
+	d.GuestPolicy = policy
+	if policy != (network.GuestPolicy{}) {
+		d.Version = GuestPolicyVersion
+		return
+	}
+	if d.Version == GuestPolicyVersion {
+		switch {
+		case d.Clustered():
+			d.Version = ClusterVersion
+		case d.ZFSVolume != (storage.VMVolumeRef{}):
+			d.Version = ZFSVolumeVersion
+		default:
+			d.Version = Version
+		}
+	}
+}
+
 func (d Definition) Validate() error {
-	clustered := d.Version == ClusterVersion
-	if (d.Version != Version && d.Version != ZFSVolumeVersion && !clustered) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
+	clustered := d.Clustered()
+	protected := d.GuestPolicy != (network.GuestPolicy{})
+	if (d.Version != Version && d.Version != ZFSVolumeVersion && d.Version != ClusterVersion && d.Version != GuestPolicyVersion) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
 		(d.LastDiskResizeID != "" && !ValidID(d.LastDiskResizeID)) ||
 		(d.LastDiskLimitsID != "" && !ValidID(d.LastDiskLimitsID)) {
 		return errors.New("invalid VM identifier or definition version")
+	}
+	if (d.Version == GuestPolicyVersion) != protected || !d.GuestPolicy.Valid() {
+		return errors.New("invalid VM guest network policy")
 	}
 	if (clustered && (!d.Ownership.Valid() || d.Ownership.VM.ID != d.ID)) || (!clustered && d.Ownership != (cluster.Claim{})) {
 		return errors.New("invalid cluster ownership claim")
@@ -128,6 +157,9 @@ func (d Definition) Validate() error {
 	}
 	if !d.CPUTopology.Valid(d.VCPUs) {
 		return errors.New("the VM CPU topology must match its configured VCPUs")
+	}
+	if !d.CPUPolicy.Valid(d.VCPUs) {
+		return errors.New("invalid VM CPU resource policy")
 	}
 	if !d.GuestFirmware.Valid() || (d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) && d.GuestFirmware.NeedsHostSupport()) {
 		return errors.New("invalid VM firmware configuration")
@@ -146,7 +178,7 @@ func (d Definition) Validate() error {
 		}
 	}
 	hasZFSVolume := d.ZFSVolume != (storage.VMVolumeRef{})
-	if (!clustered && (d.Version == ZFSVolumeVersion) != hasZFSVolume) ||
+	if (!clustered && !protected && (d.Version == ZFSVolumeVersion) != hasZFSVolume) ||
 		(hasZFSVolume && (!d.ZFSVolume.Valid() || d.ImportedDisk != (ImportedDisk{}))) {
 		return errors.New("invalid OpenZFS system disk")
 	}

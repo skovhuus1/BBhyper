@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -118,6 +119,9 @@ func TestNativeGuestNetwork(t *testing.T) {
 	if err != nil || !strings.Contains(string(filters), "police") {
 		t.Fatalf("guest traffic has no kernel policer: %v %s", err, filters)
 	}
+	if os.Getenv("BBHYPER_TEST_GUEST_POLICY") == "1" {
+		testNativeVIFPolicy(t, ctx, provider, peer)
+	}
 	systemd(t, ctx, "stop", source)
 	if err := compute.Start(ctx, source); err != nil {
 		t.Fatal(err)
@@ -125,6 +129,76 @@ func TestNativeGuestNetwork(t *testing.T) {
 	expectGuestNetworkMarker(t, ctx, source, "BBHYPER_VLAN_ISOLATED")
 	testNativePortGroupRemoval(t, ctx, provider)
 	t.Log("BBHYPER_GUEST_NETWORK_OK real KVM guests reached the same VLAN and stayed isolated from a different VLAN before and after VM restart")
+}
+
+func testNativeVIFPolicy(t *testing.T, ctx context.Context, provider Linux, id string) {
+	t.Helper()
+	systemd(t, ctx, "stop", id)
+	definition, err := compute.Load(compute.DefinitionsDir, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := network.GuestPolicy{
+		Addresses: network.GuestAddresses{netip.MustParseAddr("10.76.0.3")},
+		Rules:     network.GuestRules{{Direction: "out", Action: "drop", Protocol: "udp", Port: 5300}},
+	}
+	request := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: definition.Revision(), NetworkPolicyOnly: true, GuestPolicy: &policy,
+	}}
+	edit, err := provider.EditVM(ctx, id, request)
+	if err != nil {
+		t.Fatalf("set stopped VM policy: %v", err)
+	}
+	cpu := compute.CPUPolicy{Weight: 250, QuotaPercent: 75}
+	edit, err = provider.EditVM(ctx, id, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: edit.Revision, Name: definition.Name, VCPUs: definition.VCPUs, MemoryMiB: definition.MemoryMiB,
+		NetworkVLAN: definition.NetworkVLAN, NetworkGeneration: definition.NetworkGeneration, CPUPolicy: &cpu,
+	}})
+	if err != nil {
+		t.Fatalf("set CPU policy without replacing the network policy: %v", err)
+	}
+	if err := compute.Start(ctx, id); err != nil {
+		t.Fatalf("start the restricted VM: %v", err)
+	}
+	expectGuestNetworkMarker(t, ctx, id, "BBHYPER_VLAN_READY")
+	snapshot, err := provider.Inventory(ctx)
+	if err != nil || snapshot.Validate() != nil || !snapshot.Capabilities.VMGuestPolicy {
+		t.Fatalf("collect the VM network policy: %v", err)
+	}
+	var active bool
+	for _, resource := range snapshot.Resources {
+		if resource.ExternalID == id && resource.GuestPolicy == policy && resource.CPUPolicy == cpu && resource.GuestPolicyActive != nil {
+			active = *resource.GuestPolicyActive
+		}
+	}
+	if !active {
+		t.Fatal("the recorded policies were missing or the traffic policy was inactive on the VM TAP")
+	}
+	unit := "bbhyper-vm@" + id + ".service"
+	group, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=ControlGroup", "--value", unit).Output()
+	if err != nil || filepath.Base(strings.TrimSpace(string(group))) != unit {
+		t.Fatalf("locate the VM CPU control group: %s, %v", group, err)
+	}
+	weight, weightErr := os.ReadFile(filepath.Join("/sys/fs/cgroup", strings.TrimSpace(string(group)), "cpu.weight"))
+	quota, quotaErr := os.ReadFile(filepath.Join("/sys/fs/cgroup", strings.TrimSpace(string(group)), "cpu.max"))
+	if weightErr != nil || quotaErr != nil || strings.TrimSpace(string(weight)) != "250" || strings.TrimSpace(string(quota)) != "75000 100000" {
+		t.Fatalf("the running VM has unexpected CPU limits: %q, %q, %v, %v", weight, quota, weightErr, quotaErr)
+	}
+	request.OperationID, request.Revision, request.GuestPolicy = compute.NewID(), edit.Revision, new(network.GuestPolicy)
+	if _, err := provider.EditVM(ctx, id, request); err != (VMError{"vm_edit_active"}) {
+		t.Fatalf("the agent changed a running VM policy: %v", err)
+	}
+	systemd(t, ctx, "stop", id)
+	if network.GuestPolicyObserved(ctx, id, policy) {
+		t.Fatal("the guest policy survived TAP cleanup")
+	}
+	if _, err := provider.EditVM(ctx, id, request); err != nil {
+		t.Fatalf("clear a stopped VM policy: %v", err)
+	}
+	if err := compute.Start(ctx, id); err != nil {
+		t.Fatalf("restart the unrestricted guest: %v", err)
+	}
+	expectGuestNetworkMarker(t, ctx, id, "BBHYPER_VLAN_READY")
 }
 
 func testNativePortGroupRemoval(t *testing.T, ctx context.Context, provider Linux) {

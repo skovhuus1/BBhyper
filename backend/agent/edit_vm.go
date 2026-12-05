@@ -21,7 +21,10 @@ type VMEdit struct {
 	NetworkGeneration string                `json:"networkGeneration,omitempty"`
 	NetworkEgressKBps *uint32               `json:"networkEgressKBps,omitempty"`
 	NetworkRateOnly   bool                  `json:"networkRateOnly,omitempty"`
+	NetworkPolicyOnly bool                  `json:"networkPolicyOnly,omitempty"`
+	GuestPolicy       *network.GuestPolicy  `json:"guestPolicy,omitempty"`
 	CPUTopology       *compute.CPUTopology  `json:"cpuTopology,omitempty"`
+	CPUPolicy         *compute.CPUPolicy    `json:"cpuPolicy,omitempty"`
 	GuestAgentEnabled *bool                 `json:"guestAgentEnabled,omitempty"`
 	BootOrder         *compute.BootOrder    `json:"bootOrder,omitempty"`
 	Protection        *compute.VMProtection `json:"protection,omitempty"`
@@ -45,28 +48,45 @@ func (input VMStoragePolicyEdit) valid() bool {
 			storage.ValidZFSGUID(input.Placement.PoolGUID))
 }
 
+func (input VMEdit) networkOnly() bool {
+	return input.NetworkRateOnly || input.NetworkPolicyOnly
+}
+
 func (input VMEdit) Valid(id string) bool {
-	if input.NetworkRateOnly {
-		return ValidID(id) && compute.ValidMediaDigest(input.Revision) && input.NetworkEgressKBps != nil &&
-			*input.NetworkEgressKBps <= network.MaxGuestEgressKBps && input.Name == "" && input.VCPUs == 0 && input.MemoryMiB == 0 &&
-			input.NetworkVLAN == 0 && input.NetworkGeneration == "" && input.GuestAgentEnabled == nil && input.BootOrder == nil &&
-			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil
+	if input.networkOnly() {
+		rateOnly := input.NetworkRateOnly && !input.NetworkPolicyOnly && input.GuestPolicy == nil &&
+			input.NetworkEgressKBps != nil && *input.NetworkEgressKBps <= network.MaxGuestEgressKBps
+		policyOnly := input.NetworkPolicyOnly && !input.NetworkRateOnly && input.NetworkEgressKBps == nil &&
+			input.GuestPolicy != nil && input.GuestPolicy.Valid()
+		return ValidID(id) && compute.ValidMediaDigest(input.Revision) && (rateOnly || policyOnly) &&
+			input.Name == "" && input.VCPUs == 0 && input.MemoryMiB == 0 && input.NetworkVLAN == 0 &&
+			input.NetworkGeneration == "" && input.GuestAgentEnabled == nil && input.BootOrder == nil &&
+			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil && input.CPUPolicy == nil
+	}
+	if input.GuestPolicy != nil {
+		return false
 	}
 	machine := input.apply(compute.Definition{ID: id, Version: compute.Version, DiskGiB: 1})
 	return compute.ValidMediaDigest(input.Revision) && machine.Validate() == nil &&
-		(input.StoragePolicy == nil || input.StoragePolicy.valid())
+		(input.StoragePolicy == nil || input.StoragePolicy.valid()) && (input.CPUPolicy == nil || input.CPUPolicy.Weight != 0)
 }
 
 func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 	if input.NetworkEgressKBps != nil {
 		machine.NetworkEgressKBps = *input.NetworkEgressKBps
 	}
-	if input.NetworkRateOnly {
+	if input.GuestPolicy != nil {
+		machine.SetGuestPolicy(*input.GuestPolicy)
+	}
+	if input.networkOnly() {
 		return machine
 	}
 	machine.Name, machine.VCPUs, machine.MemoryMiB = strings.TrimSpace(input.Name), input.VCPUs, input.MemoryMiB
 	if input.CPUTopology != nil {
 		machine.CPUTopology = *input.CPUTopology
+	}
+	if input.CPUPolicy != nil {
+		machine.CPUPolicy = *input.CPUPolicy
 	}
 	machine.NetworkVLAN, machine.NetworkGeneration = input.NetworkVLAN, input.NetworkGeneration
 	if input.GuestAgentEnabled != nil {
@@ -105,26 +125,35 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 		return VMEditResult{}, VMError{"compute_unavailable"}
 	}
 	check := func(ctx context.Context, next compute.Definition) error {
+		if input.CPUPolicy != nil && !compute.CPUControllerAvailable() {
+			return VMError{"vm_cpu_policy_unavailable"}
+		}
 		if input.StoragePolicy != nil && input.StoragePolicy.Placement != nil {
 			err := storage.CheckVMVolumeStoragePolicy(ctx, next.ID, next.ZFSVolume, next.SystemDiskBytes(), next.StoragePolicy.Constraints)
 			if err != nil {
 				return vmStorageError(err)
 			}
 		}
-		if !input.NetworkRateOnly {
+		if input.GuestPolicy != nil && !network.GuestPolicyAvailable(ctx) {
+			return VMError{"vm_guest_policy_unavailable"}
+		}
+		if !input.networkOnly() {
 			_, ram := hostMemory()
 			if next.VCPUs > uint(runtime.NumCPU()) || (ram != nil && next.MemoryMiB > uint64(*ram)>>20) {
 				return VMError{"vm_capacity"}
 			}
 		}
 		if next.NetworkVLAN == 0 {
+			if input.GuestPolicy != nil && next.GuestPolicy != (network.GuestPolicy{}) {
+				return VMError{"vm_network_missing"}
+			}
 			return nil
 		}
 		group, err := network.Group(network.GroupsDir, next.NetworkVLAN)
 		if err != nil {
 			return VMError{"vm_network_missing"}
 		}
-		if input.NetworkRateOnly && next.NetworkGeneration == "" {
+		if input.networkOnly() && next.NetworkGeneration == "" {
 			if err := network.CheckVMGroup(network.GroupsDir, next.NetworkVLAN, next.NetworkGeneration); err != nil {
 				return VMError{"port_group_plan_changed"}
 			}
@@ -146,7 +175,7 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 		})
 	}
 	var err error
-	if input.NetworkVLAN != 0 || input.NetworkRateOnly {
+	if input.NetworkVLAN != 0 || input.networkOnly() {
 		err = network.WithGroupLock(ctx, network.GroupsDir, save)
 	} else {
 		err = save()
@@ -196,6 +225,9 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	}
 	if !next.CPUTopology.Valid(next.VCPUs) {
 		return VMEditResult{}, VMError{"invalid_vm_cpu_topology"}
+	}
+	if !next.CPUPolicy.Valid(next.VCPUs) {
+		return VMEditResult{}, VMError{"invalid_vm_cpu_policy"}
 	}
 	if next.Validate() != nil {
 		return VMEditResult{}, VMError{"invalid_vm_edit"}

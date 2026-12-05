@@ -17,9 +17,13 @@ func HasVLANPort(context.Context, uint16) (bool, error) { return false, errLinux
 
 func WithGroupLock(context.Context, string, func() error) error { return errLinux }
 
-func PreparePort(context.Context, string, uint16, string, string, uint32) error { return errLinux }
+func PreparePort(context.Context, string, uint16, string, string, uint32, GuestPolicy) error {
+	return errLinux
+}
 
-func ReleasePort(context.Context, string) error { return errLinux }
+func GuestPolicyAvailable(context.Context) bool                     { return false }
+func GuestPolicyObserved(context.Context, string, GuestPolicy) bool { return false }
+func ReleasePort(context.Context, string, bool) error               { return errLinux }
 
 func PreviewVXLAN(context.Context, uint16, *VXLAN) (VXLANPreview, error) {
 	return VXLANPreview{}, errLinux

@@ -37,7 +37,7 @@ func GenerateLocalQuorumRequests(context.Context, cluster.QuorumKeyRequest) (clu
 }
 
 func CheckVMOwnership(_ context.Context, d Definition) error {
-	if d.Version == ClusterVersion {
+	if d.Clustered() {
 		return ErrVMOwnership
 	}
 	return nil

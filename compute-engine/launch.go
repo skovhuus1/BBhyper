@@ -25,6 +25,7 @@ const mirrorSpareFDSet = 4
 
 const HAReserveExitCode = 76
 const HAAdmissionUnavailableExitCode = 77
+const GuestPolicyExitCode = 79
 
 var ErrVMHAReserve = errors.New("the VM cannot start within the configured CPU and RAM budgets for HA")
 var ErrVMHAAdmissionUnavailable = errors.New("the host could not verify the configured HA startup budget")
@@ -134,6 +135,10 @@ func parseVMPreflightError(line string) error {
 			return ErrVMHAReserve
 		case strconv.Itoa(HAAdmissionUnavailableExitCode):
 			return ErrVMHAAdmissionUnavailable
+		case strconv.Itoa(CPUPolicyExitCode):
+			return ErrVMCPUPolicyUnavailable
+		case strconv.Itoa(GuestPolicyExitCode):
+			return network.ErrGuestPolicyUnavailable
 		}
 	}
 	return nil

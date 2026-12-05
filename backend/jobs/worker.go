@@ -629,7 +629,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
 			"vm_firmware_unavailable", "vm_storage_policy_mismatch", "vm_zfs_pool_unavailable", "vm_zfs_volume_changed",
 			"vm_capacity", "vm_disk_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
-			"vm_ha_reserve", "vm_ha_admission_unavailable",
+			"vm_ha_reserve", "vm_ha_admission_unavailable", "vm_guest_policy_unavailable", "vm_cpu_policy_unavailable",
 			"vm_network_missing", "invalid_port_group", "port_group_exists", "port_group_switch_conflict",
 			"port_group_in_use", "port_group_plan_changed", "port_group_name_unchanged",
 			"invalid_installation", "vm_not_found", "vm_iso_changed", "vm_iso_locked", "vm_iso_pin_unavailable", "vm_autoinstall_pending",
@@ -639,7 +639,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",
 			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout",
 			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout", "vm_shutdown_protected", "vm_ownership_unconfirmed",
-			"invalid_vm_edit", "invalid_vm_cpu_topology", "vm_edit_conflict", "vm_revision_changed", "vm_edit_active",
+			"invalid_vm_edit", "invalid_vm_cpu_topology", "invalid_vm_cpu_policy", "vm_edit_conflict", "vm_revision_changed", "vm_edit_active",
 			"invalid_vm_delete", "vm_delete_storage", "vm_delete_active", "vm_delete_protected", "vm_delete_conflict", "vm_retired",
 			"vm_storage_move_in_progress", "vm_storage_move_release_unconfirmed", storageBalanceChanged:
 			return input.Code, false

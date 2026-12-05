@@ -30,6 +30,10 @@ func main() {
 			os.Exit(compute.HAReserveExitCode)
 		case errors.Is(err, compute.ErrVMHAAdmissionUnavailable):
 			os.Exit(compute.HAAdmissionUnavailableExitCode)
+		case errors.Is(err, compute.ErrVMCPUPolicyUnavailable):
+			os.Exit(compute.CPUPolicyExitCode)
+		case errors.Is(err, network.ErrGuestPolicyUnavailable):
+			os.Exit(compute.GuestPolicyExitCode)
 		}
 		os.Exit(1)
 	}
@@ -394,16 +398,19 @@ func run(ctx context.Context, args []string) error {
 		}
 		switch args[0] {
 		case "network-up":
+			if err := compute.ApplyVMCPUPolicy(ctx, definition); err != nil {
+				return err
+			}
 			if definition.NetworkVLAN == 0 {
 				return nil
 			}
 			return network.PreparePort(ctx, definition.ID, definition.NetworkVLAN, definition.NetworkGeneration,
-				os.Getenv("RUNTIME_DIRECTORY"), definition.NetworkEgressKBps)
+				os.Getenv("RUNTIME_DIRECTORY"), definition.NetworkEgressKBps, definition.GuestPolicy)
 		case "network-down":
 			if definition.NetworkVLAN == 0 {
 				return nil
 			}
-			return network.ReleasePort(ctx, definition.ID)
+			return network.ReleasePort(ctx, definition.ID, definition.GuestPolicy != (network.GuestPolicy{}))
 		case "run":
 			err := compute.Run(ctx, definition)
 			if ctx.Err() != nil {

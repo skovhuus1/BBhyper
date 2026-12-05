@@ -204,9 +204,13 @@ Under **VM → Netværk** viser BBHyper den konfigurerede MAC-adresse, portgrupp
 
 På en stoppet VM kan en netværksadministrator vælge **Redigér udgående grænse** og sætte en grænse i kB/s. Open vSwitch installerer en policer på VM’ens port ved næste start. Den gælder trafik fra gæsten. Værdien 0 fjerner grænsen ved næste start.
 
+Under **VM → Netværk → Redigér politik** kan en netværksadministrator gemme tilladte IPv4- og IPv6-kildeadresser og regler for indgående og udgående IP-trafik. Reglerne afprøves i den viste rækkefølge og kan matche alle IP-pakker eller TCP/UDP med valgfri modpart i CIDR-format og destinationsport. En tom adresseliste lader alle kildeadresser passere. Vælg også de IPv6-link-local-adresser, som gæsten skal sende fra. Kildeadressefilteret håndterer DHCP-opstart på IPv4 og adresseopslag for de valgte adresser særskilt fra trafikreglerne. Værten installerer politikken på VM’ens virtuelle netkort før opstart og afviser opstarten, hvis installationen ikke lykkes. Netværksfanen viser, når værten har observeret den gemte politik på netkortet. Konfigurationen kræver en værtsversion med nftables-understøttelse.
+
 Under **VM → Indstillinger** kan en stoppet VM på en understøttet vært få en brugerdefineret opstartsorden for systemdisk, ISO og PXE. Automatisk opstart prioriterer et monteret ISO foran systemdisken. Ved brugerdefineret opstart springes manglende medier og frakoblede netkort over. PXE kræver et tilsluttet netkort og en bootserver på netværket. Gæsteagenten leverer operativsystem, kernel og agentversion, når gæsten understøtter opslagene.
 
 Under **VM → Indstillinger** kan en stoppet VM også få en fast CPU-topologi. Antal sokler × kerner pr. sokkel × tråde pr. kerne skal være lig med antallet af vCPU’er. Automatisk topologi bruger QEMU’s standard. Den gemte indstilling anvendes ved næste VM-start og bevares i BBHyper-backup.
+
+På værter med cgroup v2 kan en stoppet VM få en relativ CPU-vægt og et CPU-loft. Vægt 100 er standard. Loftet 100 % svarer til én logisk værtskerne og værdien 0 giver ubegrænset CPU-tid. Værten kontrollerer cgroup-værdierne før QEMU-opstart.
 
 Under **VM → Indstillinger → Driftsbeskyttelse** kan en bruger med ret til at redigere VM’er blokere sletning og operatørens nedlukning, tvungne stop eller hårde genstart. Værten håndhæver beskyttelsen. Brugeren kan ændre den, mens VM’en kører. Gæstens egne handlinger og fysisk værtsstrøm følger deres normale adfærd.
 

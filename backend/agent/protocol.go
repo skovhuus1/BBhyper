@@ -68,7 +68,9 @@ type Capabilities struct {
 	VMBootOrder           bool                         `json:"vmBootOrder,omitempty"`
 	VMProtection          bool                         `json:"vmProtection,omitempty"`
 	VMNetworkRate         bool                         `json:"vmNetworkRate,omitempty"`
+	VMGuestPolicy         bool                         `json:"vmGuestPolicy,omitempty"`
 	VMCPUTopology         bool                         `json:"vmCpuTopology,omitempty"`
+	VMCPUPolicy           bool                         `json:"vmCpuPolicy,omitempty"`
 	VMBackupTracking      bool                         `json:"vmBackupTracking,omitempty"`
 	VMDiskImport          bool                         `json:"vmDiskImport,omitempty"`
 	VMPackageImport       bool                         `json:"vmPackageImport,omitempty"`
@@ -115,6 +117,8 @@ type Resource struct {
 	NetworkGeneration     string              `json:"networkGeneration,omitempty"`
 	NetworkEgressKBps     uint32              `json:"networkEgressKBps,omitempty"`
 	NetworkMTU            int                 `json:"networkMtu,omitempty"`
+	GuestPolicy           network.GuestPolicy `json:"guestPolicy,omitzero"`
+	GuestPolicyActive     *bool               `json:"guestPolicyActive,omitempty"`
 	NetworkLinkUp         *bool               `json:"networkLinkUp,omitempty"`
 	Paused                bool                `json:"paused,omitempty"`
 	ConfigurationRevision string              `json:"configurationRevision,omitempty"`
@@ -126,6 +130,7 @@ type Resource struct {
 	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
 	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
 	CPUTopology           compute.CPUTopology             `json:"cpuTopology,omitzero"`
+	CPUPolicy             compute.CPUPolicy               `json:"cpuPolicy,omitzero"`
 	BootOrder             compute.BootOrder               `json:"bootOrder,omitempty"`
 	Protection            compute.VMProtection            `json:"protection,omitzero"`
 	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
@@ -335,8 +340,17 @@ func (s Snapshot) Validate() error {
 		if r.Protection != (compute.VMProtection{}) && r.Kind != "vm" {
 			return ErrProtocol
 		}
+		if (r.GuestPolicy != (network.GuestPolicy{}) && (r.Kind != "vm" || !r.GuestPolicy.Valid())) ||
+			(r.GuestPolicyActive != nil && (r.GuestPolicy == (network.GuestPolicy{}) || r.NetworkVLAN == 0)) {
+			return ErrProtocol
+		}
 		if r.CPUTopology != (compute.CPUTopology{}) &&
 			(r.Kind != "vm" || r.CPUCapacity == nil || r.CPUTopology.Count() == 0 || float64(r.CPUTopology.Count()) != *r.CPUCapacity) {
+			return ErrProtocol
+		}
+		if r.CPUPolicy != (compute.CPUPolicy{}) && (r.Kind != "vm" || r.CPUCapacity == nil ||
+			math.Trunc(*r.CPUCapacity) != *r.CPUCapacity || r.CPUPolicy.Weight == 0 || r.CPUPolicy.Weight > compute.MaxCPUWeight ||
+			float64(r.CPUPolicy.QuotaPercent) > *r.CPUCapacity*100) {
 			return ErrProtocol
 		}
 		if r.StoragePolicy != (compute.StoragePolicyAssignment{}) && (r.Kind != "vm" || !r.StoragePolicy.Valid()) {

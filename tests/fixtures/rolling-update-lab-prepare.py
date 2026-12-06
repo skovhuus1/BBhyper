@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 lab = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-enroll.py")))
 quorum = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-quorum.py")))
+guest = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-guest.py")))
 require = lab["require"]
 CHANNEL = "development"
 TRUST = "/etc/bbhyper/update-keys/bbh-rolling-lab.pem"
@@ -149,6 +150,9 @@ def run_rollout(api, members, manifest, expect_kernel_failure):
                            guest_ssh=os.environ["BBHYPER_LAB_GUEST_SSH"], guest_max_gap=30,
                            timeout=360, expect_health_error=KERNEL_ERROR if expect_kernel_failure else None)
     acceptance["run_rolling"](args, api, *hosts, str(uuid4()))
+    generation = guest["shared_network_proof"]().read_text(encoding="ascii").strip()
+    guest["confirm_shared_guest_network"](api, hosts, generation)
+    print("BBHYPER_ROLLING_LAB_SHARED_GUEST_NETWORK_PERSISTED", flush=True)
     if expect_kernel_failure:
         verify_kernel_fault(destination, scoped_initramfs)
         print("BBHYPER_ROLLING_LAB_UPDATE_STOPPED", manifest, KERNEL_ERROR, flush=True)

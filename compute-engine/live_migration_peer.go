@@ -30,8 +30,12 @@ type LiveMigrationPeerPlan struct {
 }
 
 func (plan LiveMigrationPeerPlan) Valid() bool {
-	return plan.Stream.Valid() && validLiveMigrationAddress(plan.Source) && validLiveMigrationAddress(plan.Destination) &&
-		plan.Source.BitLen() == plan.Destination.BitLen() && plan.Source != plan.Destination
+	return plan.Stream.Valid() && ValidLiveMigrationPeerAddresses(plan.Source, plan.Destination)
+}
+
+func ValidLiveMigrationPeerAddresses(source, destination netip.Addr) bool {
+	return validLiveMigrationAddress(source) && validLiveMigrationAddress(destination) &&
+		source.BitLen() == destination.BitLen() && source != destination
 }
 
 func validLiveMigrationAddress(ip netip.Addr) bool {

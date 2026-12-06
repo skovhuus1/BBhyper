@@ -744,7 +744,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-trinnene er afprøvet med KVM og quorumbeskyttet skriveejerskab. Migrationskommandoerne er afprøvet over mTLS med disponible compute-operationer. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.
+- Test — QEMU-trinnene er afprøvet med KVM, og quorums skriveejerskab samt værtsagentens mTLS er afprøvet særskilt. Controllersekvensen genoptager gemte trin med kontrollerede værts- og quorumsvar. Tilkobling til den vedvarende jobkø og flytning mellem fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
@@ -760,6 +760,7 @@ Flyt aktive VM'er mellem kompatible hosts.
 - Verifikationsbevis — BBHypers Go-kommando konstaterede, at QEMU var pauset ved skiftet, og gennemførte den afsluttende overførsel på buildbærbaren. Prøven afviste forkert migrations-id og forkert procesopstart, genfandt den gennemførte overførsel uden en lokal kvittering og genlæste den gemte kvittering efter processtop. Destinationen fortsatte sekvens 90 med 91, og 64 diskblokke matchede. Tre etcd-vælgere krævede bekræftet parathed og lod den gemte annullering stå, da svaret om parathed kom for sent.
 - Verifikationsbevis — På buildbærbaren udvekslede to HTTP-testagenter over mTLS otte migrationskommandoer med disponible compute-operationer. Prøven afviste manglende certifikat, forkert token, en anden vært eller rolle, et andet job, en forkert VM-revision og en forkert procesopstart. Controllerklienten modtog kildens fulde konfiguration på over 4 KiB og afviste en kvittering med forkert ejerskabsgeneration.
 - Verifikationsbevis — Den native KVM-prøve registrerede kilde-VM’ens aktive systemd-opstart og QEMU-PID, afviste en ændret revision og en anden PID og genlæste samme opstart, mens QEMU var pauset ved skiftet. En ny klargøring uden gemt kilde blev afvist under overførslen. Den særskilte prøve med tre etcd-vælgere bestod.
+- Verifikationsbevis — På buildbærbaren genoptog controllerprøverne samme liveflytning fra de gemte JSON-trin efter afbrud ved forbindelsesstart, cutover, ejerskifte og aktivering. Kontrollerede værts- og quorumsvar viste, at forbindelsen åbnede én gang, kilden blev stoppet én gang, og destinationen først aktiverede efter gemt ejerskifte. Da agentens forbindelsesstatus gik tabt, måtte kilden bekræfte parathed, før controlleren fortsatte. De gemte trin indeholdt ikke adgangshemmeligheden.
 
 **Acceptkriterier**
 

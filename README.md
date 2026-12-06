@@ -296,6 +296,8 @@ Ved direkte overførsel lytter destinationen på den valgte IPv4- eller IPv6-adr
 
 Controlleren kan over mTLS klargøre destinationens modtager, bede kilden forbinde og se forbindelsens status på hver vært. Værtsagenten fortsætter samme forsøg, hvis et HTTP-svar går tabt, og genbruger den aktive modtager og kildeforbindelse. Efter en agentgenstart kan controlleren mangle agentens seneste forbindelsesstatus og skal afstemme med QEMU og quorum. [Prøver for værtsagent og KVM](TESTING.md)
 
+Controllersekvensen for liveflytning kan nu genoptage samme reservation fra et gemt trin. Den gemmer certifikatparret før netværksstart og bekræfter quorums nye skriveejer, før destinationen fortsætter. Adgangshemmeligheden til forbindelsen indgår kun i udvekslingen mellem controlleren og værtsagenterne. Sekvensen skal stadig kobles til den vedvarende jobkø og brugerhandlingerne. [Controllerens genoptagelsesprøver](TESTING.md)
+
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 
 En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diskidentitet og godkendte destinationsværter. Quorum gemmer politikken og dens kvitteringer, så registreringen kan læses ved afbrudt forbindelse til management. [Registrér en VM til HA](INSTALLATION.md#registrér-en-vm-til-ha)

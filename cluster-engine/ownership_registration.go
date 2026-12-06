@@ -4,9 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
+
+// InitialOwnershipRegistration identifies the management job and the VM
+// definition it reviewed, independently of the host boot chosen for the claim.
+type InitialOwnershipRegistration struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+}
+
+var registrationRevision = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+func (registration InitialOwnershipRegistration) valid() bool {
+	return uuidPattern.MatchString(registration.ID) && registrationRevision.MatchString(registration.Revision)
+}
 
 func (s *OwnershipStore) registrationBoot(ctx context.Context, vm VM, nodeID string) (NodeBoot, clientv3.LeaseID, error) {
 	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
@@ -21,21 +35,23 @@ func (s *OwnershipStore) registrationBoot(ctx context.Context, vm VM, nodeID str
 	return boot, lease, nil
 }
 
-func (s *OwnershipStore) checkInitialOwner(ctx context.Context, claim Claim) (bool, error) {
-	current, err := s.Observe(ctx, claim.VM)
+func (s *OwnershipStore) readInitialOwner(ctx context.Context, claim Claim) (Ownership, int64, error) {
+	current, revision, err := s.read(ctx, claim.VM)
 	if errors.Is(err, ErrOwnershipMissing) {
-		return false, nil
+		return Ownership{}, 0, nil
 	}
 	if err != nil {
-		return false, err
+		return Ownership{}, 0, err
 	}
 	if current.Claim != claim || current.Pending != nil || current.Fenced != nil {
-		return false, ErrOwnershipConflict
+		return Ownership{}, 0, ErrOwnershipConflict
 	}
-	return true, nil
+	return current, revision, nil
 }
 
-func (s *OwnershipStore) registerInitialOwner(ctx context.Context, claim Claim, protect func() error) error {
+func (s *OwnershipStore) registerInitialOwner(ctx context.Context, claim Claim, registration *InitialOwnershipRegistration,
+	protect func() error,
+) error {
 	boot, lease, err := s.registrationBoot(ctx, claim.VM, claim.Owner.NodeID)
 	if err != nil {
 		return err
@@ -43,29 +59,62 @@ func (s *OwnershipStore) registerInitialOwner(ctx context.Context, claim Claim, 
 	if boot != claim.Owner {
 		return ErrLiveMigrationSourceBootUnconfirmed
 	}
-	exists, err := s.checkInitialOwner(ctx, claim)
+	current, revision, err := s.readInitialOwner(ctx, claim)
 	if err != nil {
 		return err
 	}
-	if err := protect(); err != nil || exists {
+	if registration != nil && current.Registration != nil {
+		if *current.Registration != *registration {
+			return ErrOwnershipConflict
+		}
+		return nil
+	}
+	if err := protect(); err != nil || (revision != 0 && registration == nil) {
 		return err
 	}
 	// A replaced or expired heartbeat must not authorize the old boot after
 	// the local configuration has been protected.
 	key := hostPresenceKey(claim.VM.ClusterID, claim.Owner.NodeID)
 	heartbeat, _ := json.Marshal(boot)
-	created, err := s.write(ctx, Ownership{Claim: claim}, 0,
+	committed, err := s.write(ctx, Ownership{Claim: claim, Registration: registration}, revision,
 		clientv3.Compare(clientv3.LeaseValue(key), "=", int64(lease)),
 		clientv3.Compare(clientv3.Value(key), "=", string(heartbeat)))
-	if err != nil || created {
+	if err != nil || committed {
 		return err
 	}
-	exists, err = s.checkInitialOwner(ctx, claim)
+	current, revision, err = s.readInitialOwner(ctx, claim)
 	if err != nil {
 		return err
 	}
-	if !exists {
+	if revision == 0 || (registration != nil && current.Registration == nil) {
 		return ErrLiveMigrationSourceBootUnconfirmed
 	}
+	if registration != nil && *current.Registration != *registration {
+		return ErrOwnershipConflict
+	}
 	return nil
+}
+
+// An exact job receipt can be read even when the owner boot is no longer
+// present. It confirms the registration, without authorizing another boot.
+func (s *OwnershipStore) initialRegistrationReceipt(ctx context.Context, vm VM, nodeID string,
+	registration InitialOwnershipRegistration,
+) (Claim, error) {
+	current, err := s.Observe(ctx, vm)
+	if errors.Is(err, ErrOwnershipMissing) {
+		return Claim{}, nil
+	}
+	if err != nil {
+		return Claim{}, err
+	}
+	if current.Claim.Owner.NodeID != nodeID || current.Claim.Generation != 1 || current.Pending != nil || current.Fenced != nil {
+		return Claim{}, ErrOwnershipConflict
+	}
+	if current.Registration == nil {
+		return Claim{}, nil
+	}
+	if *current.Registration != registration {
+		return Claim{}, ErrOwnershipConflict
+	}
+	return current.Claim, nil
 }

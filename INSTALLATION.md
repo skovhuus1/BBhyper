@@ -825,6 +825,8 @@ Stop VM’en og fjern eventuelt installationsmedie. Åbn **VM → Flyttemål** m
 
 API-klienter med `vms.ownership.register` kan hente status og revision med `GET /api/v1/hosts/{id}/vms/{vm}/ownership-registration`. Send et nyt UUID i `id` og den viste `revision` i et `POST` til samme adresse. Ved et mistet svar bruges de samme værdier. En opgave der kræver kontrol, kan genoptages med `POST /api/v1/jobs/{id}/resume-ownership-registration`.
 
+Quorum gemmer opgavens kvittering sammen med den første ejer. Hvis værten genstarter, før opgaven får svar, kan BBHyper genfinde den gemte kvittering ved næste forsøg. Kvitteringen gælder den opstart, som quorum registrerede. **Flyttemål** viser, hvis VM’en kræver en sikker overtagelse efter værtsgenstart. For en ældre registrering uden jobkvittering skal den oprindelige værtsopstart kunne bekræftes, når den samme opgave genoptages.
+
 På VM’ens nuværende vært kan en root-administrator bruge den lokale kommando. Det kræver også [den lokale administrative quorumidentitet](#administrér-quorumets-stemmer) på værten.
 
 ```sh

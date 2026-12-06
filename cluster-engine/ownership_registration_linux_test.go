@@ -136,7 +136,7 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 	other := claim
 	other.VM.ID = fixtureID(1152)
 	stop := errors.New("definition was not persisted")
-	if err := store.registerInitialOwner(ctx, other, func() error { return stop }); !errors.Is(err, stop) {
+	if err := store.registerInitialOwner(ctx, other, nil, func() error { return stop }); !errors.Is(err, stop) {
 		t.Fatalf("registration accepted a failed protection step: %v", err)
 	}
 	if _, err := store.Observe(ctx, other.VM); !errors.Is(err, ErrOwnershipMissing) {
@@ -144,7 +144,7 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 	}
 	rotated := node
 	rotated.BootID = fixtureID(1154)
-	err = store.registerInitialOwner(ctx, other, func() error {
+	err = store.registerInitialOwner(ctx, other, nil, func() error {
 		_, err := admin.Put(ctx, key, string(quorumFixtureJSON(t, rotated)), lease)
 		return err
 	})
@@ -157,7 +157,7 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 	restore()
 	existing, err := store.Bootstrap(ctx, other.VM, previousBoot.Owner)
 	must(err)
-	if err := store.registerInitialOwner(ctx, other, func() error {
+	if err := store.registerInitialOwner(ctx, other, nil, func() error {
 		t.Fatal("registration tried to replace an established owner")
 		return nil
 	}); !errors.Is(err, ErrOwnershipConflict) {

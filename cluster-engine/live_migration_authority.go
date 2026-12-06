@@ -166,17 +166,27 @@ func (authority *LiveMigrationAuthority) VMRegistrationBoot(ctx context.Context,
 // RegisterInitialVMOwner commits ownership only after the selected enrolled
 // host has confirmed its protected VM definition through the controller.
 func (authority *LiveMigrationAuthority) RegisterInitialVMOwner(ctx context.Context, vmID, nodeID string,
-	protect func(Claim) error,
+	registration InitialOwnershipRegistration, protect func(Claim) error,
 ) (Claim, error) {
-	if protect == nil {
+	vm := VM{ClusterID: authority.scope.ClusterID, ID: vmID}
+	if !vm.valid() || !uuidPattern.MatchString(nodeID) || !registration.valid() || protect == nil {
 		return Claim{}, ErrOwnershipConflict
+	}
+	receipt, err := authority.store.initialRegistrationReceipt(ctx, vm, nodeID, registration)
+	if err != nil || receipt.Valid() {
+		return receipt, err
 	}
 	boot, err := authority.VMRegistrationBoot(ctx, vmID, nodeID)
 	if err != nil {
 		return Claim{}, err
 	}
-	claim := Claim{VM: VM{ClusterID: authority.scope.ClusterID, ID: vmID}, Owner: boot, Generation: 1}
-	if err := authority.store.registerInitialOwner(ctx, claim, func() error { return protect(claim) }); err != nil {
+	claim := Claim{VM: vm, Owner: boot, Generation: 1}
+	if err := authority.store.registerInitialOwner(ctx, claim, &registration, func() error { return protect(claim) }); err != nil {
+		// If another attempt succeeded during this one, recover only the
+		// exact receipt. A different registration can never be substituted.
+		if receipt, check := authority.store.initialRegistrationReceipt(ctx, vm, nodeID, registration); check == nil && receipt.Valid() {
+			return receipt, nil
+		}
 		return Claim{}, err
 	}
 	return claim, nil

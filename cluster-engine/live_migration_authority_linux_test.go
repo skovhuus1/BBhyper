@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,7 +120,7 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	if err := authority.ReserveLiveMigration(ctx, operation); !errors.Is(err, ErrLiveMigrationSourceBootUnconfirmed) {
 		t.Fatalf("a new migration accepted an unconfirmed source boot: %v", err)
 	}
-	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, source)
+	sourceLease := publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, source)
 	if err := authority.ReserveLiveMigration(ctx, operation); !errors.Is(err, ErrLiveMigrationTargetBootUnconfirmed) {
 		t.Fatalf("a new migration accepted an unconfirmed destination boot: %v", err)
 	}
@@ -127,14 +128,16 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	replacement.BootID = fixtureID(28)
 	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, destination)
 	unregistered := VM{ClusterID: scope.ClusterID, ID: fixtureID(515)}
+	registration := InitialOwnershipRegistration{ID: fixtureID(516), Revision: strings.Repeat("a", 64)}
+	expected := Claim{VM: unregistered, Owner: source, Generation: 1}
 	confirm := func(received Claim) error {
-		if received != (Claim{VM: unregistered, Owner: source, Generation: 1}) {
+		if received != expected {
 			t.Fatalf("the host received a different initial claim: %+v", received)
 		}
 		return nil
 	}
 	lost := errors.New("host protection reply lost")
-	if _, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, func(received Claim) error {
+	if _, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, registration, func(received Claim) error {
 		_ = confirm(received)
 		return lost
 	}); !errors.Is(err, lost) {
@@ -143,19 +146,85 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	if _, err := authority.VMOwner(ctx, unregistered.ID); !errors.Is(err, ErrOwnershipMissing) {
 		t.Fatalf("quorum published an owner before confirmation: %v", err)
 	}
-	first, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, confirm)
+	disconnected := &registrationReplyLostKV{KV: authority.store.kv}
+	interrupted := &LiveMigrationAuthority{scope: scope, store: newOwnershipStore(disconnected, writer.ClusterID)}
+	if _, err := interrupted.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, registration, confirm); !errors.Is(err, ErrConsensusUnavailable) || !disconnected.lost {
+		t.Fatalf("the simulated lost response was not ambiguous: %v", err)
+	}
+	if _, err := adminClient.Revoke(ctx, sourceLease); err != nil {
+		t.Fatal(err)
+	}
+	unexpectedWrite := func(Claim) error {
+		t.Fatal("recovery attempted to change the protected VM definition")
+		return nil
+	}
+	replayed, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, registration, unexpectedWrite)
+	if err != nil || replayed != expected {
+		t.Fatalf("could not recover an exact registration with no active heartbeat: %+v, %v", replayed, err)
+	}
+	reboot := NodeBoot{NodeID: source.NodeID, BootID: fixtureID(517)}
+	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, reboot)
+	replayed, err = authority.RegisterInitialVMOwner(ctx, unregistered.ID, reboot.NodeID, registration, unexpectedWrite)
+	if err != nil || replayed != expected {
+		t.Fatalf("reboot changed the recovered registration: %+v, %v", replayed, err)
+	}
+	restarted := expected
+	restarted.Owner = reboot
+	if err := store.Authorize(ctx, restarted); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("the restarted boot could use the old ownership: %v", err)
+	}
+	for _, invalid := range []struct {
+		nodeID  string
+		receipt InitialOwnershipRegistration
+	}{
+		{destination.NodeID, registration},
+		{source.NodeID, InitialOwnershipRegistration{ID: fixtureID(518), Revision: registration.Revision}},
+		{source.NodeID, InitialOwnershipRegistration{ID: registration.ID, Revision: strings.Repeat("b", 64)}},
+	} {
+		if _, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, invalid.nodeID, invalid.receipt, unexpectedWrite); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("another host, job or revision reused the registered claim: %v", err)
+		}
+	}
+	uncommitted := VM{ClusterID: scope.ClusterID, ID: fixtureID(521)}
+	retryRegistration := InitialOwnershipRegistration{ID: fixtureID(522), Revision: registration.Revision}
+	nextBoot := NodeBoot{NodeID: source.NodeID, BootID: fixtureID(523)}
+	if _, err := authority.RegisterInitialVMOwner(ctx, uncommitted.ID, source.NodeID, retryRegistration, func(claim Claim) error {
+		if claim.Owner != reboot {
+			t.Fatalf("the wrong boot was chosen before the heartbeat changed: %+v", claim)
+		}
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, nextBoot)
+		return nil
+	}); !errors.Is(err, ErrLiveMigrationSourceBootUnconfirmed) {
+		t.Fatalf("quorum published a registration after the host rebooted before commit: %v", err)
+	}
+	replayed, err = authority.RegisterInitialVMOwner(ctx, uncommitted.ID, source.NodeID, retryRegistration, func(claim Claim) error {
+		if claim.Owner != nextBoot {
+			t.Fatalf("the current boot was not used for uncommitted registration: %+v", claim)
+		}
+		return nil
+	})
+	if err != nil || replayed.Owner != nextBoot {
+		t.Fatalf("the uncommitted job did not register the new host boot on retry: %+v, %v", replayed, err)
+	}
+	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, source)
+	persisted, err := authority.VMOwner(ctx, unregistered.ID)
+	if err != nil || persisted.Claim != expected || persisted.Registration == nil || *persisted.Registration != registration {
+		t.Fatalf("quorum did not retain the exact job receipt: %+v, %v", persisted, err)
+	}
+	legacy := VM{ClusterID: scope.ClusterID, ID: fixtureID(519)}
+	legacyClaim, err := store.Bootstrap(ctx, legacy, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replayed, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, confirm)
-	if err != nil || replayed != first {
-		t.Fatalf("a repeated registration changed the owner: %+v, %v", replayed, err)
-	}
-	if _, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, destination.NodeID, func(Claim) error {
-		t.Fatal("management tried to displace an existing owner")
+	legacyRegistration := InitialOwnershipRegistration{ID: fixtureID(520), Revision: registration.Revision}
+	replayed, err = authority.RegisterInitialVMOwner(ctx, legacy.ID, source.NodeID, legacyRegistration, func(claim Claim) error {
+		if claim != legacyClaim {
+			t.Fatalf("registration changed an existing legacy claim: %+v", claim)
+		}
 		return nil
-	}); !errors.Is(err, ErrOwnershipConflict) {
-		t.Fatalf("registration could change the current owner: %v", err)
+	})
+	if err != nil || replayed != legacyClaim {
+		t.Fatalf("could not confirm a legacy claim with the same boot: %+v, %v", replayed, err)
 	}
 	foreignNode := NodeBoot{NodeID: fixtureID(506), BootID: fixtureID(507)}
 	publishTestLiveMigrationPresence(t, ctx, adminClient, foreign.ClusterID, foreignNode)
@@ -275,6 +344,46 @@ type migrationSnapshotKV struct {
 	clientv3.KV
 	reads int
 	after func()
+}
+
+type registrationReplyLostKV struct {
+	clientv3.KV
+	lost bool
+}
+
+func (kv *registrationReplyLostKV) Get(ctx context.Context, key string, opts ...clientv3.OpOption) (*clientv3.GetResponse, error) {
+	if kv.lost {
+		return nil, context.DeadlineExceeded
+	}
+	return kv.KV.Get(ctx, key, opts...)
+}
+
+func (kv *registrationReplyLostKV) Txn(ctx context.Context) clientv3.Txn {
+	return &registrationReplyLostTxn{Txn: kv.KV.Txn(ctx), kv: kv}
+}
+
+type registrationReplyLostTxn struct {
+	clientv3.Txn
+	kv *registrationReplyLostKV
+}
+
+func (txn *registrationReplyLostTxn) If(checks ...clientv3.Cmp) clientv3.Txn {
+	txn.Txn = txn.Txn.If(checks...)
+	return txn
+}
+
+func (txn *registrationReplyLostTxn) Then(operations ...clientv3.Op) clientv3.Txn {
+	txn.Txn = txn.Txn.Then(operations...)
+	return txn
+}
+
+func (txn *registrationReplyLostTxn) Commit() (*clientv3.TxnResponse, error) {
+	result, err := txn.Txn.Commit()
+	if err == nil && result.Succeeded {
+		txn.kv.lost = true
+		return nil, context.DeadlineExceeded
+	}
+	return result, err
 }
 
 func (kv *migrationSnapshotKV) Txn(ctx context.Context) clientv3.Txn {

@@ -48,7 +48,7 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 	must(t, err)
 	server := &Server{db: db, auth: authentication, log: log, inventory: inventory.New(db, nil, nil, time.Minute)}
 	server.jobs = jobs.New(db, nil, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
-		RegisterVMOwner: func(context.Context, string, string, jobs.VMOwnershipRegistrationRequest) (cluster.Claim, error) {
+		RegisterVMOwner: func(context.Context, string, string, string, jobs.VMOwnershipRegistrationRequest) (cluster.Claim, error) {
 			t.Error("an HTTP submission registered a VM inline")
 			return cluster.Claim{}, jobs.ErrLiveMigrationUnavailable
 		},

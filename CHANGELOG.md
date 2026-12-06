@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Genfind kvitteringen for en afsluttet VM-registrering, hvis værten genstarter, før opgaven får svar. **Flyttemål** viser, når VM’en stadig er knyttet til en tidligere værtsopstart.
 - Tilføj en acceptprøve for liveflytning på to værter med separate OpenZFS-puljer. Prøven følger det almindelige migrationsjob, måler afbrydelsen og kontrollerer gæstens hukommelse, systemdisk og klyngeejerskab.
 - Registrér en stoppet OpenZFS-VM i klyngen fra **VM → Flyttemål**. Registreringen kan følges og genoptages i **Opgaver**.
 - Registrér første klyngeejer for en stoppet VM på OpenZFS med `bbhyper-compute vm-ownership-register`. BBHyper bekræfter værtens aktuelle opstart i quorum og kontrollerer ejerskab ved næste VM-opstart.

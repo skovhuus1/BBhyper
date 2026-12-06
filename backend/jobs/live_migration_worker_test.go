@@ -282,10 +282,11 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 			Status: "stopped", ConfigurationRevision: request.Revision, SystemDiskZFSPoolGUID: "1"})
 		must(err)
 		fail := true
+		operation := compute.NewID()
 		registration := New(db, nil, nil, nil, nil, nil, nil, nil, NativeWorkerOperations{
-			RegisterVMOwner: func(_ context.Context, organization, host string, input VMOwnershipRegistrationRequest) (cluster.Claim, error) {
-				if organization != org || host != source || input != request {
-					t.Fatal("the worker lost the reviewed host or VM revision")
+			RegisterVMOwner: func(_ context.Context, organization, host, id string, input VMOwnershipRegistrationRequest) (cluster.Claim, error) {
+				if organization != org || host != source || id != operation || input != request {
+					t.Fatal("the worker lost the job, reviewed host or VM revision")
 				}
 				if fail {
 					return cluster.Claim{}, errors.New("host reply lost")
@@ -293,7 +294,7 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 				return owned, nil
 			},
 		})
-		job, err := registration.SubmitVMOwnershipRegistration(ctx, actor, source, compute.NewID(), request)
+		job, err := registration.SubmitVMOwnershipRegistration(ctx, actor, source, operation, request)
 		must(err)
 		run := func() {
 			t.Helper()

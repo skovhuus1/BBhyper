@@ -60,27 +60,32 @@ func (s *Service) vmOwnershipRegistrationReadiness(ctx context.Context, sourceID
 	defer closeQuorum()
 	ownership, err := authority.VMOwner(probe, vm.ExternalID)
 	switch {
-	case err == nil && ownership.Claim.Owner.NodeID == sourceID:
-		return "registered", ""
-	case err == nil:
+	case err == nil && ownership.Claim.Owner.NodeID != sourceID:
 		return "vm_ownership_conflict", ""
-	case !errors.Is(err, cluster.ErrOwnershipMissing):
+	case err != nil && !errors.Is(err, cluster.ErrOwnershipMissing):
 		return "quorum_unavailable", ""
-	case vm.Status != "stopped" && vm.Status != "failed":
+	case err != nil && vm.Status != "stopped" && vm.Status != "failed":
 		return "vm_ownership_requires_stopped", ""
-	case !compute.ValidMediaDigest(vm.ConfigurationRevision):
+	case err != nil && !compute.ValidMediaDigest(vm.ConfigurationRevision):
 		return "vm_definition_unavailable", ""
 	}
-	if _, err := authority.VMRegistrationBoot(probe, vm.ExternalID, sourceID); err != nil {
+	boot, err := authority.VMRegistrationBoot(probe, vm.ExternalID, sourceID)
+	if err != nil {
 		if errors.Is(err, cluster.ErrLiveMigrationSourceBootUnconfirmed) {
 			return "vm_ownership_boot_unconfirmed", ""
 		}
 		return "quorum_unavailable", ""
 	}
+	if ownership.Claim.Valid() {
+		if boot != ownership.Claim.Owner {
+			return "vm_ownership_previous_boot", ""
+		}
+		return "registered", ""
+	}
 	return "ready", vm.ConfigurationRevision
 }
 
-func (s *Service) RegisterVMOwner(ctx context.Context, organization, host string,
+func (s *Service) RegisterVMOwner(ctx context.Context, organization, host, operation string,
 	request jobs.VMOwnershipRegistrationRequest,
 ) (cluster.Claim, error) {
 	config := s.liveMigrationQuorum
@@ -97,7 +102,8 @@ func (s *Service) RegisterVMOwner(ctx context.Context, organization, host string
 		return cluster.Claim{}, err
 	}
 	defer closeQuorum()
-	claim, err := authority.RegisterInitialVMOwner(ctx, request.VMID, nodeID, func(claim cluster.Claim) error {
+	registration := cluster.InitialOwnershipRegistration{ID: operation, Revision: request.Revision}
+	claim, err := authority.RegisterInitialVMOwner(ctx, request.VMID, nodeID, registration, func(claim cluster.Claim) error {
 		return remote.ProtectVMOwnership(ctx, nodeID, compute.VMOwnershipRegistration{Claim: claim, Revision: request.Revision})
 	})
 	if err == nil {

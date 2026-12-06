@@ -28,7 +28,9 @@ func (request VMOwnershipRegistrationRequest) Valid() bool {
 	return agent.ValidID(request.VMID) && compute.ValidMediaDigest(request.Revision)
 }
 
-type VMOwnershipRegistrationWorker func(context.Context, string, string, VMOwnershipRegistrationRequest) (cluster.Claim, error)
+type VMOwnershipRegistrationWorker func(ctx context.Context, organization, host, operation string,
+	request VMOwnershipRegistrationRequest,
+) (cluster.Claim, error)
 
 func (s *Service) SubmitVMOwnershipRegistration(ctx context.Context, actor auth.User, host, operation string,
 	request VMOwnershipRegistrationRequest,
@@ -81,7 +83,7 @@ func (s *Service) runVMOwnershipRegistration(ctx context.Context, job Job) (clus
 	}
 	work, cancel := context.WithTimeout(ctx, 48*time.Second)
 	defer cancel()
-	return s.registerVMOwner(work, job.OrganizationID, job.HostID, request)
+	return s.registerVMOwner(work, job.OrganizationID, job.HostID, job.ID, request)
 }
 
 func vmOwnershipJobFailure(err error) (string, bool) {

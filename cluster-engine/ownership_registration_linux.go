@@ -36,7 +36,7 @@ func RegisterHostVMOwnership(ctx context.Context, claim Claim, protect func() er
 		return err
 	}
 	defer client.Close()
-	return newOwnershipStore(client, config.ClusterID).registerInitialOwner(ctx, claim, protect)
+	return newOwnershipStore(client, config.ClusterID).registerInitialOwner(ctx, claim, nil, protect)
 }
 
 // ConfirmHostVMOwnershipRegistration uses the host's read identity. Only
@@ -61,6 +61,6 @@ func ConfirmHostVMOwnershipRegistration(ctx context.Context, claim Claim) error 
 	if boot != claim.Owner {
 		return ErrLiveMigrationSourceBootUnconfirmed
 	}
-	_, err = store.checkInitialOwner(ctx, claim)
+	_, _, err = store.readInitialOwner(ctx, claim)
 	return err
 }

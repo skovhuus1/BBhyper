@@ -89,16 +89,7 @@ func ConfirmHostLiveMigrationCutover(ctx context.Context, directory string, node
 	if !move.LiveMigration || !move.valid() || move.Previous.Owner != node {
 		return ErrOwnershipConflict
 	}
-	config, err := readHostOwnership(directory, move.Previous.VM.ClusterID)
-	if err != nil {
-		return err
-	}
-	store, closeStore, err := OpenOwnershipStore(ctx, config)
-	if err != nil {
-		return err
-	}
-	defer closeStore()
-	state, err := store.readLiveMigration(ctx, move)
+	state, err := readHostLiveMigration(ctx, directory, move)
 	if err != nil {
 		return err
 	}
@@ -106,6 +97,36 @@ func ConfirmHostLiveMigrationCutover(ctx context.Context, directory string, node
 		return ErrOwnershipConflict
 	}
 	return nil
+}
+
+// ReadHostLiveMigrationDestination confirms ownership and the source exit for
+// the exact destination boot before the already staged QEMU can be resumed.
+func ReadHostLiveMigrationDestination(ctx context.Context, directory string, node NodeBoot, move Handoff) (Claim, error) {
+	if !move.LiveMigration || !move.valid() || move.Destination != node {
+		return Claim{}, ErrOwnershipConflict
+	}
+	state, err := readHostLiveMigration(ctx, directory, move)
+	if err != nil {
+		return Claim{}, err
+	}
+	if state.record.Phase != liveMigrationCommitted || !state.ownership.completed(move) ||
+		!liveMigrationSourceEvidence.MatchString(state.ownership.Fenced.Evidence) {
+		return Claim{}, ErrOwnershipConflict
+	}
+	return state.ownership.Claim, nil
+}
+
+func readHostLiveMigration(ctx context.Context, directory string, move Handoff) (liveMigrationState, error) {
+	config, err := readHostOwnership(directory, move.Previous.VM.ClusterID)
+	if err != nil {
+		return liveMigrationState{}, err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return liveMigrationState{}, err
+	}
+	defer closeStore()
+	return store.readLiveMigration(ctx, move)
 }
 
 // ConfirmHostHAStart commits the observed start for this exact fenced claim.

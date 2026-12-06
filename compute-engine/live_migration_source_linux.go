@@ -21,9 +21,9 @@ import (
 var ErrLiveMigrationSource = errors.New("the live migration source could not be fenced")
 
 type liveMigrationSourceRecord struct {
-	Request LiveMigrationSourceFenceRequest `json:"request"`
-	Group   string                          `json:"group"`
-	PID     int32                           `json:"pid"`
+	Request LiveMigrationVMRequest `json:"request"`
+	Group   string                 `json:"group"`
+	PID     int32                  `json:"pid"`
 }
 
 type liveMigrationUnit struct {
@@ -33,7 +33,7 @@ type liveMigrationUnit struct {
 	pid        uint64
 }
 
-func (input LiveMigrationSourceFenceRequest) Valid() bool {
+func (input LiveMigrationVMRequest) Valid() bool {
 	move := input.Handoff
 	return move.LiveMigration && ValidID(move.ID) && move.Previous.Valid() &&
 		ValidID(move.Destination.NodeID) && ValidID(move.Destination.BootID) &&
@@ -45,7 +45,7 @@ func (input LiveMigrationSourceFenceRequest) Valid() bool {
 // FenceLiveMigrationSource stops the exact source QEMU after it has sent its
 // final migration state. It requires a completed QMP migration and a verified
 // process exit.
-func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationSourceFenceRequest) (cluster.FenceProof, error) {
+func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest) (cluster.FenceProof, error) {
 	if os.Geteuid() != 0 || !input.Valid() {
 		return cluster.FenceProof{}, ErrLiveMigrationSource
 	}
@@ -79,10 +79,8 @@ func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationSourceFenc
 // retireLiveMigrationSource keeps a durable witness before asking QEMU to quit.
 // It can recover a lost quit response without treating a different invocation
 // or a guest stopped before migration as sufficient evidence.
-func retireLiveMigrationSource(ctx context.Context, input LiveMigrationSourceFenceRequest, journal, socket, unitName string) error {
-	var directory unix.Stat_t
-	if !input.Valid() || unix.Lstat(journal, &directory) != nil ||
-		directory.Mode&unix.S_IFMT != unix.S_IFDIR || directory.Uid != 0 || directory.Mode&0022 != 0 {
+func retireLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest, journal, socket, unitName string) error {
+	if !input.Valid() || !trustedLiveMigrationJournal(journal) {
 		return ErrLiveMigrationSource
 	}
 	vm := input.Handoff.Previous.VM.ID
@@ -91,7 +89,7 @@ func retireLiveMigrationSource(ctx context.Context, input LiveMigrationSourceFen
 	err := readPrivateJobRecord(journal, name, &record)
 	switch {
 	case err == nil:
-		if record.Request != input || record.PID <= 1 || !validLiveMigrationSourceGroup(record.Group, unitName) {
+		if record.Request != input || record.PID <= 1 || !validLiveMigrationUnitGroup(record.Group, unitName) {
 			return ErrLiveMigrationSource
 		}
 	case errors.Is(err, os.ErrNotExist):
@@ -112,7 +110,7 @@ func retireLiveMigrationSource(ctx context.Context, input LiveMigrationSourceFen
 		}
 	}
 	if unit.state != "active" || unit.invocation != input.Invocation || unit.pid <= 1 ||
-		!validLiveMigrationSourceGroup(unit.group, unitName) {
+		!validLiveMigrationUnitGroup(unit.group, unitName) {
 		return ErrLiveMigrationSource
 	}
 
@@ -156,6 +154,12 @@ func retireLiveMigrationSource(ctx context.Context, input LiveMigrationSourceFen
 	}
 	// The monitor can disappear as QEMU exits, including before its reply.
 	return awaitLiveMigrationSourceExit(ctx, record, unitName)
+}
+
+func trustedLiveMigrationJournal(journal string) bool {
+	var directory unix.Stat_t
+	return unix.Lstat(journal, &directory) == nil && directory.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		directory.Uid == 0 && directory.Mode&0022 == 0
 }
 
 func liveMigrationMonitorPID(monitor *qmp, group string) (int32, error) {
@@ -235,7 +239,7 @@ func readLiveMigrationUnit(ctx context.Context, id string) (liveMigrationUnit, e
 	return liveMigrationUnit{state: values["ActiveState"], invocation: values["InvocationID"], group: values["ControlGroup"], pid: pid}, nil
 }
 
-func validLiveMigrationSourceGroup(group, unitName string) bool {
+func validLiveMigrationUnitGroup(group, unitName string) bool {
 	return filepath.IsAbs(group) && filepath.Clean(group) == group && filepath.Base(group) == unitName
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -17,6 +18,8 @@ var (
 )
 
 const liveMigrationPrefix = "/bbhyper/v1/live-migrations/"
+
+var liveMigrationSourceEvidence = regexp.MustCompile(`^live-source-retired:[0-9a-f]{32}$`)
 
 type liveMigrationPhase string
 
@@ -168,7 +171,7 @@ func (s *OwnershipStore) CommitLiveMigration(ctx context.Context, move Handoff, 
 	if err != nil {
 		return Claim{}, fmt.Errorf("%w: %w", ErrFencingUnconfirmed, err)
 	}
-	if proof.Handoff != move || !proof.valid() {
+	if proof.Handoff != move || !proof.valid() || !liveMigrationSourceEvidence.MatchString(proof.Evidence) {
 		return Claim{}, ErrFencingUnconfirmed
 	}
 	claim := move.nextClaim()

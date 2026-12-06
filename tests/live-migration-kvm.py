@@ -76,7 +76,6 @@ def run(scratch, scenario):
     disk = scratch / "disk.raw"
     vm = str(uuid.uuid4())
     operation = str(uuid.uuid4())
-    source_unit = f"bbh-migration-source-{vm}.service"
     with disk.open("wb") as handle:
         handle.truncate(8 * 1024 * 1024)
 
@@ -99,13 +98,14 @@ def run(scratch, scenario):
                 command.extend(("-incoming", "defer", "-S"))
             namespace = os.environ[f"BBH_MIG_{role.upper()}_NAMESPACE"]
             command = ["ip", "netns", "exec", namespace, *command]
-            if role == "source":
-                command = ["systemd-run", "--quiet", "--wait", "--pipe", "--unit", source_unit, *command]
+            suffix = "-retry" if label == "retry-target" else ""
+            unit = f"bbh-migration-{role}-{vm}{suffix}.service"
+            command = ["systemd-run", "--quiet", "--wait", "--pipe", "--unit", unit, *command]
             process = subprocess.Popen(command, stdout=log, stderr=log)
 
             def cleanup():
-                if role == "source" and process.poll() is None:
-                    subprocess.run(["systemctl", "stop", source_unit], check=False, timeout=10,
+                if process.poll() is None:
+                    subprocess.run(["systemctl", "stop", unit], check=False, timeout=10,
                                    stdout=log, stderr=log)
                 if process.poll() is None:
                     process.terminate()
@@ -123,31 +123,39 @@ def run(scratch, scenario):
                 return qmp_socket.exists()
 
             wait_for(f"{role} QMP startup", ready)
-            return process, qmp_socket, serial
+            invocation = subprocess.check_output(["systemctl", "show", "--value", "--property=InvocationID", unit],
+                                                 text=True, timeout=5).strip()
+            return process, qmp_socket, serial, unit, invocation
 
-        source_process, source_socket, source_serial = start("source")
+        source_process, source_socket, source_serial, source_unit, source_invocation = start("source")
         wait_for("source guest writing", lambda: len(writes(source_serial)) >= 68, 60)
-        target_process, target_socket, target_serial = start("target")
-        invocation = subprocess.check_output(["systemctl", "show", "--value", "--property=InvocationID", source_unit],
-                                             text=True, timeout=5).strip()
+        target_process, target_socket, target_serial, target_unit, target_invocation = start("target")
 
-        def fence_source(action):
+        def run_unit_step(test_name, unit, invocation, monitor, action):
             environment = dict(os.environ)
             environment.update(
-                BBHYPER_TEST_MIGRATION_FENCE_ACTION=action,
-                BBHYPER_TEST_MIGRATION_FENCE_VM=vm,
-                BBHYPER_TEST_MIGRATION_FENCE_OPERATION=operation,
-                BBHYPER_TEST_MIGRATION_FENCE_UNIT=source_unit,
-                BBHYPER_TEST_MIGRATION_FENCE_INVOCATION=invocation,
-                BBHYPER_TEST_MIGRATION_FENCE_JOURNAL=str(scratch),
-                BBHYPER_TEST_MIGRATION_FENCE_MONITOR=str(source_socket),
+                BBHYPER_TEST_MIGRATION_UNIT_ACTION=action,
+                BBHYPER_TEST_MIGRATION_UNIT_VM=vm,
+                BBHYPER_TEST_MIGRATION_UNIT_OPERATION=operation,
+                BBHYPER_TEST_MIGRATION_UNIT_NAME=unit,
+                BBHYPER_TEST_MIGRATION_UNIT_INVOCATION=invocation,
+                BBHYPER_TEST_MIGRATION_UNIT_JOURNAL=str(scratch),
+                BBHYPER_TEST_MIGRATION_UNIT_MONITOR=str(monitor),
             )
-            subprocess.run([os.environ["BBHYPER_TEST_MIGRATION_MONITOR"],
-                            "-test.run=^TestNativeLiveMigrationSourceFenceProcess$"],
+            subprocess.run([os.environ["BBHYPER_TEST_MIGRATION_MONITOR"], f"-test.run=^{test_name}$"],
                            env=environment, timeout=15, check=True)
+
+        def fence_source(action):
+            run_unit_step("TestNativeLiveMigrationSourceFenceProcess", source_unit, source_invocation,
+                          source_socket, action)
+
+        def activate_target(action):
+            run_unit_step("TestNativeLiveMigrationDestinationActivation", target_unit, target_invocation,
+                          target_socket, action)
 
         before = writes(source_serial)[-1]
         fence_source("before-completion")
+        activate_target("before-completion")
         wait_for("source still runs before the cutover", lambda: writes(source_serial)[-1] > before)
 
         def start_endpoint(side, descriptor, monitor, credential_name, destination=""):
@@ -185,7 +193,7 @@ def run(scratch, scenario):
             assert not writes(target_serial)
             print(f"BBH_MIGRATION_TLS_IDENTITY_REJECTED {failure}", flush=True)
             source.close()
-            target_process, target_socket, target_serial = start("target", "retry-target")
+            target_process, target_socket, target_serial, target_unit, target_invocation = start("target", "retry-target")
             connect(target_socket, destination_name)
             source = QMP(source_socket)
             stack.callback(source.close)
@@ -217,17 +225,30 @@ def run(scratch, scenario):
         assert source_process.poll() is None
         fence_source("fence")
         assert source_process.wait(timeout=5) == 0
-        target.run("cont")
+        target.close()
+        activate_target("wrong-invocation")
+        activate_target("wrong-operation")
+        assert not writes(target_serial)
+        activate_target("activate")
+        target = QMP(target_socket)
+        stack.callback(target.close)
         first_destination = wait_for("destination first write", lambda: writes(target_serial))[0]
         elapsed_ms = round((time.monotonic() - cutover_start) * 1000)
         assert first_destination == source_latest + 1
         wait_for("destination sustained writes", lambda: len(writes(target_serial)) >= 16)
         target.run("stop")
+        target.close()
+        activate_target("replay")
+        target = QMP(target_socket)
+        stack.callback(target.close)
+        assert not target.run("query-status")["running"]
         destination_writes = writes(target_serial)
         assert destination_writes == list(range(first_destination, destination_writes[-1] + 1))
         assert len(writes(source_serial)) == source_latest
         target.run("quit")
         assert target_process.wait(timeout=5) == 0
+        activate_target("replay")
+        print("BBH_MIGRATION_DESTINATION_ACTIVATION_REPLAY", flush=True)
         assert_disk_integrity(disk, destination_writes[-1])
         fence_source("replay")
         print("BBH_MIGRATION_SOURCE_EXIT_FENCE_REPLAY", flush=True)

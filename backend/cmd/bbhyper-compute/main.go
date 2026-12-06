@@ -47,7 +47,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-live-migration-fence-source|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-live-migration-fence-source|vm-live-migration-activate|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	switch hostos.InstallationRole() {
 	case hostos.RoleBackup:
@@ -107,6 +107,8 @@ func run(ctx context.Context, args []string) error {
 		return runVMOwnershipHandoff(ctx, args[1:])
 	case "vm-live-migration-fence-source":
 		return runLiveMigrationFenceSource(ctx, args[1:])
+	case "vm-live-migration-activate":
+		return runLiveMigrationActivation(ctx, args[1:])
 	case "vm-ownership-activate":
 		return runVMOwnershipActivate(ctx, args[1:])
 	case "local-console":

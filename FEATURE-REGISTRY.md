@@ -744,7 +744,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-overdragelse, quorumbeskyttet skriveejerskab og bekræftet lukning af kildens systemd-proces er afprøvet. Styring fra klyngejobbet og fysisk værtsflytning afventer.
+- Test — QEMU-overdragelse, quorumbeskyttet skriveejerskab samt kildeafslutning og destinationsaktivering er afprøvet. Automatisk klargøring af destinationsværten, styring fra klyngejobbet og fysisk værtsflytning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
@@ -753,6 +753,7 @@ Flyt aktive VM'er mellem kompatible hosts.
 - Verifikationsbevis — Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke.
 - Verifikationsbevis — Tre etcd-vælgere på buildbærbaren accepterede kun én af to samtidige beslutninger om annullering og overdragelse. En afbrudt forbindelse efter testfencing gav ingen ny skriver, før samme overdragelse var bekræftet af quorum. Prøven afviste et bevis fra et forkert kilde-boot og genbrug af et annulleret opgave-id.
 - Verifikationsbevis — På buildbærbaren afviste den native prøve tidlig lukning, forkert systemd-invocation og forkert migrations-id. Ved korrekt job blev kildens QEMU-proces afsluttet og dens cgroup bekræftet tom før destinationens første skrivning. Gentagelse genlæste den private kvittering. En separat trevælgerprøve bekræftede, at quorum gav tilladelse til det forseglede job for det præcise kilde-boot.
+- Verifikationsbevis — På buildbærbaren afviste den native destinationsprøve tidlig aktivering, forkert systemd-invocation og forkert migrations-id. Den modtagende QEMU fortsatte den samme gæsts skrivninger fra sekvens 88 til 89, efter at kildeprocessen var afsluttet. Genafspilning af kvitteringen genstartede hverken en pauset eller en afsluttet modtager. De 64 diskblokke matchede. Den særskilte trevælgerprøve afviste aktivering før kildeafslutning og med et forkert destinations-boot.
 
 **Acceptkriterier**
 

@@ -102,13 +102,16 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		if err := ConfirmHostLiveMigrationCutover(ctx, authority, newBoot, other); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("another source boot could retire the original process: %v", err)
 		}
+		if _, err := ReadHostLiveMigrationDestination(ctx, authority, destination, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the destination could resume before the source was fenced: %v", err)
+		}
 	}
 	if err := store.BeginLiveMigrationCancellation(ctx, other); !errors.Is(err, ErrLiveMigrationCutover) {
 		t.Fatalf("target cleanup was authorized after sealing: %v", err)
 	}
 	wrongProof := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
 		move.Previous.Owner.BootID = fixtureID(30)
-		return FenceProof{Handoff: move, Evidence: "other-source-boot"}, nil
+		return FenceProof{Handoff: move, Evidence: "live-source-retired:abcde0123456789fabcde0123456789f"}, nil
 	})
 	if _, err := store.CommitLiveMigration(ctx, other, wrongProof); !errors.Is(err, ErrFencingUnconfirmed) {
 		t.Fatalf("fence from another source boot accepted: %v", err)
@@ -116,11 +119,17 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if err := store.Authorize(ctx, other.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("invalid proof authorized a destination: %v", err)
 	}
+	wrongMethod := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
+		return FenceProof{Handoff: move, Evidence: "unrelated-fencing-method"}, nil
+	})
+	if _, err := store.CommitLiveMigration(ctx, other, wrongMethod); !errors.Is(err, ErrFencingUnconfirmed) {
+		t.Fatalf("an unrelated fencing method could activate the receiving VM: %v", err)
+	}
 	disconnected := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
 		for _, relay := range relays {
 			relay.setConnected(false)
 		}
-		return FenceProof{Handoff: move, Evidence: "isolated-source-after-cutover"}, nil
+		return FenceProof{Handoff: move, Evidence: "live-source-retired:abcde0123456789fabcde0123456789f"}, nil
 	})
 	limited, cancel := context.WithTimeout(ctx, 3*time.Second)
 	_, err = store.CommitLiveMigration(limited, other, disconnected)
@@ -133,7 +142,7 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	}
 	store, recovered := reopenOwnershipAfterPartition(t, config, other)
 	reference := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
-		return FenceProof{Handoff: move, Evidence: "isolated-source-after-cutover"}, nil
+		return FenceProof{Handoff: move, Evidence: "live-source-retired:abcde0123456789fabcde0123456789f"}, nil
 	})
 	if recovered.completed(other) {
 		reference = unexpectedFence
@@ -151,6 +160,12 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if authority != "" {
 		if err := ConfirmHostLiveMigrationCutover(ctx, authority, source, other); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("an old source could still retire the guest after commit: %v", err)
+		}
+		if confirmed, err := ReadHostLiveMigrationDestination(ctx, authority, destination, other); err != nil || confirmed != newClaim {
+			t.Fatalf("the exact receiving boot could not verify the committed claim: %+v, %v", confirmed, err)
+		}
+		if _, err := ReadHostLiveMigrationDestination(ctx, authority, rebooted.Destination, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("a new destination boot reused the completed migration: %v", err)
 		}
 	}
 	if retry, err := store.CommitLiveMigration(ctx, other, unexpectedFence); err != nil || retry != newClaim {

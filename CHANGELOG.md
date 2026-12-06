@@ -2,6 +2,7 @@
 
 ## Kommende
 
+- **VM → Netværk** åbner formularen til ekstra netkort over listen. En genskabt portgruppe på samme VLAN kan vælges igen, og panelet afviser at gemme et forældet valg.
 - **Gæstenetværk** viser fysiske Ethernet-porte, deres MAC-adresser og linkstatus. En netværksadministrator kan forhåndsvise og godkende de VLAN-portgrupper, der må bruge en dedikeret port. Værten aktiverer en godkendt port og gendanner linket ved agentens opstart, når porten stadig opfylder sikkerhedskontrollen.
 - **Klargør netværk** fra en VM viser kun den relevante værts lokale portgrupper og vejen tilbage til VM’en. Fysiske porte og VXLAN ligger på den almindelige side for gæstenetværk.
 

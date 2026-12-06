@@ -65,7 +65,7 @@ export function HostPlacementDialog({ host, csrf, t, onClose, openJob }: {
       {placement && <small className="muted">{t("Du kan stadig flytte VM’er væk fra værten.", "You can still migrate VMs away from this host.")}</small>}
       {!placement && failure == null && <p role="status">{t("Henter klyngestatus…", "Loading cluster status…")}</p>}
       {failure != null && <p className="error" role="alert">{errorText(failure, t)}</p>}
-      {showEvacuation && <HostEvacuation hostID={host.id} csrf={csrf} t={t}
+      {showEvacuation && placement && <HostEvacuation hostID={host.id} placementRevision={placement.revision} csrf={csrf} t={t}
         openJob={openJob && (id => { close(); openJob(id); })} />}
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={close}>{t("Luk", "Close")}</button>

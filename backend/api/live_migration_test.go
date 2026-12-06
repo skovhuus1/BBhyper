@@ -165,6 +165,13 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 				}
 				return response
 			}
+			approveEvacuation := jobs.HostEvacuationSubmission{ID: compute.NewID(), PreviewRevision: strings.Repeat("a", 64)}
+			post(handler, "/api/v1/hosts/"+host+"/evacuation", approveEvacuation, false, http.StatusForbidden)
+			if role == "super-admin" || role == "cluster-admin" {
+				post(handler, "/api/v1/hosts/"+foreign+"/evacuation", approveEvacuation, true, http.StatusNotFound)
+			} else {
+				post(handler, "/api/v1/hosts/"+host+"/evacuation", approveEvacuation, true, http.StatusForbidden)
+			}
 			movePath := "/api/v1/vms/" + vm + "/migrate"
 			input := jobs.LiveMigrationSubmission{ID: compute.NewID(), SourceHostID: host, DestinationHostID: foreign, ReviewRevision: strings.Repeat("d", 64)}
 			ownershipPath := "/api/v1/hosts/" + host + "/vms/" + vm + "/ownership-registration"

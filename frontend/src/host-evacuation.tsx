@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type LiveMigrationDestination } from "./api";
+import { api, RequestError, type HostEvacuationJob, type LiveMigrationDestination } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { migrationReason, VMMigrationDestinations } from "./vm-migration-destinations";
 
@@ -10,35 +10,24 @@ type EvacuationWorkload = {
   status: string;
   destinations?: LiveMigrationDestination[];
 };
-type EvacuationPreview = { workloads: EvacuationWorkload[]; idle: number; unverified?: ("vm" | "container")[] };
+type EvacuationPreview = { workloads: EvacuationWorkload[]; idle: number; revision: string; unverified?: ("vm" | "container")[] };
+type EvacuationSubmission = { id: string; previewRevision: string; placementRevision: string };
 
-function workloadStatus(workload: EvacuationWorkload, t: Translate) {
-  switch (workload.status) {
-    case "evacuation_container_active":
-      return t("Stop containeren før genstart.", "Stop the container before rebooting.");
-    case "evacuation_vm_paused":
-      return t("Fortsæt VM’en, før den kan flyttes.", "Resume the VM before moving it.");
-    case "evacuation_vm_state_unconfirmed":
-      return t("Kontrollér VM’ens driftstilstand.", "Check the VM’s power state.");
-    case "evacuation_observation_changed":
-      return t("VM’en er ændret. Hent nyt overblik.", "The VM changed. Reload the preview.");
-    case "evacuation_no_destination":
-      return t("Ingen klyngeværter er klar til kontrol.", "No cluster hosts are ready for inspection.");
-    default:
-      return migrationReason(workload.status, t);
-  }
-}
-
-export function HostEvacuation({ hostID, csrf, t, openJob }: {
-  hostID: string; csrf?: string; t: Translate; openJob?: (id: string) => void;
+export function HostEvacuation({ hostID, placementRevision, csrf, t, openJob }: {
+  hostID: string; placementRevision: string; csrf?: string; t: Translate; openJob?: (id: string) => void;
 }) {
   const [preview, setPreview] = useState<EvacuationPreview>();
   const [failure, setFailure] = useState<unknown>(null);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<EvacuationWorkload>();
+  const [approval, setApproval] = useState<EvacuationSubmission>();
+  const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<unknown>(null);
+  const [queued, setQueued] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<string>("");
   const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const startButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     heading.current?.focus();
@@ -51,6 +40,34 @@ export function HostEvacuation({ hostID, csrf, t, openJob }: {
         error => { if (!request.signal.aborted) setFailure(error); });
     return () => request.abort();
   }, [hostID, refresh]);
+
+  const count = preview?.workloads.filter(workload => workload.status === "evacuation_candidates").length ?? 0;
+  const reviewed = approval?.previewRevision === preview?.revision && approval?.placementRevision === placementRevision;
+  const retryable = !(submissionError instanceof RequestError && submissionError.status < 500);
+
+  async function submit() {
+    if (!csrf || !approval || !reviewed || submitting || queued || !retryable) return;
+    setSubmitting(true);
+    setSubmissionError(null);
+    try {
+      const job = await api<HostEvacuationJob>("/hosts/" + encodeURIComponent(hostID) + "/evacuation", "POST", approval, csrf);
+      if (job.id !== approval.id || job.kind !== "host.evacuate") throw new RequestError(502, "evacuation_unavailable");
+      setQueued(true);
+      openJob?.(job.id);
+    } catch (error) {
+      setSubmissionError(error);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function reload() {
+    setPreview(undefined);
+    setFailure(null);
+    setApproval(undefined);
+    setSubmissionError(null);
+    setRefresh(previous => previous + 1);
+  }
 
   return <section className="host-evacuation" aria-labelledby="host-evacuation-title">
     <h3 id="host-evacuation-title" tabIndex={-1} ref={heading}>{t("Evakuering", "Evacuation")}</h3>
@@ -79,9 +96,9 @@ export function HostEvacuation({ hostID, csrf, t, openJob }: {
               <strong>{workload.name}</strong>
               <small className="muted">{candidates.length ?
                 t("Værter til kontrol", "Hosts to inspect") + " · " + candidates.map(candidate => candidate.name).join(", ") :
-                workloadStatus(workload, t)}</small>
+                migrationReason(workload.status, t)}</small>
             </div>
-            {!!workload.destinations?.length && <button className="secondary" type="button" ref={button => {
+            {!!workload.destinations?.length && <button className="secondary" type="button" disabled={submitting || queued} ref={button => {
               if (button) buttons.current.set(workload.id, button);
               else buttons.current.delete(workload.id);
             }} onClick={() => {
@@ -91,12 +108,31 @@ export function HostEvacuation({ hostID, csrf, t, openJob }: {
           </li>;
         })}
       </ul>}
-      {(preview || failure != null) && <div>
-        <button className="secondary" type="button" onClick={() => {
-          setPreview(undefined);
-          setFailure(null);
-          setRefresh(previous => previous + 1);
-        }}>{t("Hent gæster igen", "Refresh workloads")}</button>
+      {queued && <p role="status">{t("Evakueringen er sat i kø.", "The evacuation is queued.")}</p>}
+      {approval && !queued && <form className="vm-migration-confirm" aria-label={t("Bekræft evakuering", "Confirm evacuation")}
+        onSubmit={event => { event.preventDefault(); void submit(); }}>
+        <p>{t(`Sæt værten på pause for nye klyngeplaceringer, og kontrollér flyttemål for ${count} VM’er én ad gangen?`,
+          `Pause new cluster placements on the host and check destinations for ${count} VMs, one at a time?`)}</p>
+        {!reviewed && <p role="alert" className="error">{t("Placeringen er ændret. Hent status igen.", "The placement setting changed. Reload its status.")}</p>}
+        {submissionError != null && <p role="alert" className="error">{errorText(submissionError, t)}</p>}
+        <div className="form-actions">
+          <button type="button" className="secondary" disabled={submitting} onClick={() => {
+            setApproval(undefined);
+            setSubmissionError(null);
+            requestAnimationFrame(() => startButton.current?.focus());
+          }}>{t("Tilbage", "Back")}</button>
+          <button type="submit" className="primary" autoFocus disabled={submitting || !reviewed || !retryable}>
+            {submitting ? t("Opretter opgave…", "Queuing job…") :
+              submissionError ? t("Prøv samme opgave igen", "Retry the same job") : t("Start evakuering", "Start evacuation")}
+          </button>
+        </div>
+      </form>}
+      {(preview || failure != null) && !queued && <div className="form-actions">
+        <button className="secondary" type="button" disabled={submitting} onClick={reload}>{t("Hent gæster igen", "Refresh workloads")}</button>
+        {Boolean(csrf && count && preview?.revision && !approval) && <button type="button" className="primary" ref={startButton}
+          onClick={() => {
+            if (preview) setApproval({ id: crypto.randomUUID(), previewRevision: preview.revision, placementRevision });
+          }}>{t("Evakuér egnede VM’er", "Evacuate eligible VMs")}</button>}
       </div>}
     </>}
   </section>;

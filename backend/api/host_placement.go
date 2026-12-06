@@ -7,6 +7,7 @@ import (
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/inventory"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/cluster-engine"
 )
 
@@ -32,10 +33,23 @@ func (s *Server) hostPlacement(w http.ResponseWriter, r *http.Request) {
 		}
 		change = &input
 	}
-	state, err := s.inventory.HostPlacement(r.Context(), user.OrganizationID, hostID, change)
+	ctx := r.Context()
+	var state cluster.HostPlacement
+	var err error
+	if s.jobs != nil && change != nil && !change.Paused {
+		err = s.jobs.ResumeHostPlacement(ctx, user.OrganizationID, hostID, func(node string) error {
+			var err error
+			state, err = s.inventory.ChangeNodePlacement(ctx, node, change)
+			return err
+		})
+	} else {
+		state, err = s.inventory.HostPlacement(ctx, user.OrganizationID, hostID, change)
+	}
 	switch {
-	case errors.Is(err, inventory.ErrNotFound):
+	case errors.Is(err, inventory.ErrNotFound), errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "host_not_found", "The host was not found.")
+	case errors.Is(err, jobs.ErrEvacuationActive):
+		writeError(w, http.StatusConflict, "evacuation_in_progress", "Wait for the current evacuation before resuming placement.")
 	case errors.Is(err, rpctypes.ErrPermissionDenied):
 		writeError(w, http.StatusConflict, "host_placement_quorum_role", "The quorum role must permit host placement changes.")
 	case errors.Is(err, cluster.ErrHostPlacementChanged):

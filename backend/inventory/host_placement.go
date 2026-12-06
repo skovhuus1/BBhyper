@@ -18,6 +18,10 @@ func (s *Service) HostPlacement(ctx context.Context, organization, host string, 
 		}
 		return cluster.HostPlacement{}, err
 	}
+	return s.ChangeNodePlacement(ctx, node, change)
+}
+
+func (s *Service) ChangeNodePlacement(ctx context.Context, node string, change *cluster.HostPlacementChange) (cluster.HostPlacement, error) {
 	config := s.liveMigrationQuorum
 	if config == nil || !agent.ValidID(node) {
 		return cluster.HostPlacement{}, cluster.ErrLiveMigrationAuthority

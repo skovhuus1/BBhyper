@@ -224,6 +224,8 @@ På en stoppet VM uden primært netværk ligger netværksvælgeren direkte under
 
 På en stoppet VM med et netkort kan du vælge **Tilføj netkort** og vælge endnu en portgruppe. Brug **Redigér netkort** på rækken til at skifte portgruppe eller frakoble det valgte netkort. Netkortene beholder deres MAC-adresser mellem opstarter, og IP-adresser vises pr. netkort, når gæsteagenten rapporterer dem.
 
+Netværksfanen viser, om en ændring er i kø, gemt eller kræver handling. Når opgaven er færdig, henter panelet VM’ens aktuelle netkort fra inventaret. Brug **Se opgave** for at åbne detaljerne og **Tilbage** for at vende tilbage til fanen. Hvis en VM skal stoppes, eller en rolle mangler adgang, viser fanen årsagen ved netværksvalget.
+
 Tabellen knytter IPv4- og IPv6-adresser til netkortet via den MAC-adresse, som QEMU Guest Agent aflæser. Øvrige rapporterede adresser vises særskilt. Oversigten viser gæsteagentens status og fjerner tidligere adresser ved et mislykket opslag, eller når værten eller VM’en skifter tilstand.
 
 På en stoppet VM kan en netværksadministrator vælge **Redigér grænse** under det ønskede netkort i de avancerede netværksindstillinger og sætte en udgående grænse i kB/s. Open vSwitch installerer grænsen på det valgte netkorts port ved næste start. Værdien 0 fjerner grænsen ved næste start.

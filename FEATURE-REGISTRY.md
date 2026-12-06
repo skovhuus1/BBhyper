@@ -575,7 +575,7 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokale portgrupper verificeret i KVM. VM-netværksfanen kan åbne portgrupper på VM’ens vært og vende tilbage til samme VM. Central VXLAN-styring verificeret med to testagenter. Automatisk distribution over flere værter afventer.
+- Test — Lokale portgrupper verificeret i KVM. VM-netværksfanen åbner portgrupper på VM’ens vært, vender tilbage til samme VM og viser resultatet af netværksopgaven. Central VXLAN-styring verificeret med to testagenter. Automatisk distribution over flere værter afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -587,6 +587,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — Chromium på BB i CI 47529502180 tilsluttede en portgruppe fra VM’ens netværksfane på dansk desktop og frakoblede den på engelsk mobil. Værtens simulerede API modtog den valgte generation og VM-revision. Genafsendelse brugte samme opgave-id.
 - Verifikationsbevis — Chromium på BB med produktionsbuild fra f1204a6 viste det første netværksvalg direkte i fanen på dansk og engelsk ved 390 og 1440 px. Et tastaturvalg sendte den valgte portgruppegeneration til det simulerede API, mens annullering nulstillede vælgeren uden at sende en ændring.
 - Verifikationsbevis — Chrome med simuleret management-API åbnede portgrupper på den rigtige vært, oprettede en gruppe, vendte tilbage til samme VM og tilsluttede gruppen med korrekt generation og VM-revision. Prøven kørte på dansk og engelsk ved 390 og 1440 px og dækkede tastaturbetjening samt beskeder ved kørsels- og rettighedsblokering.
+- Verifikationsbevis — Chrome fulgte netværksopgaven på samme VM-fane ved genforsøg, gemt ændring og afvisning. Prøven åbnede også opgavedetaljerne særskilt og vendte tilbage til fanen. Management-API’et var simuleret.
 - Verifikationsbevis — En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven.
 - Verifikationsbevis — En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet.
 

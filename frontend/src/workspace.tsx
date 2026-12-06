@@ -170,6 +170,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [updateFocus, setUpdateFocus] = useState<{ hostId: string }>();
   const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView; power?: PowerRequest }>();
   const [networkSetup, setNetworkSetup] = useState<{ vmID: string; hostID: string; previousView: View }>();
+  const [networkJobs, setNetworkJobs] = useState(() => new Map<string, string>());
   const [resourceMenu, setResourceMenu] = useState<{ kind: "vm" | "host"; id: string; x: number; y: number; trigger: HTMLElement }>();
   const [showForm, setShowForm] = useState(false);
   const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string }>(false);
@@ -496,13 +497,20 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
     const hostVMs = (selectedHost && guestsByHost.get(selectedHost.id) || []).filter(resource => resource.kind === "vm");
     const diskMove = storageMoveMode(selected, selectedHost);
+    function onNetworkQueued(id: string) {
+      if (!selected) return;
+      setNetworkJobs(previous => new Map(previous).set(selected.id, id));
+      if (!canReadJobs) refreshInventory();
+    }
     return <ResourceDetails key={selected?.id + "/" + mode} resource={selected} host={selectedHost} hostVMs={hostVMs} t={t} language={language} mode={mode}
               selectView={inWorkspace && selected ? view => openVM(selected.id, view) : undefined}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
               backupResetCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
               networkRateCSRF={canManagePortGroups ? csrf : undefined} networkEditCSRF={canEditVM ? csrf : undefined}
-              onNetworkRateQueued={canReadJobs ? showJob : refreshInventory} onNetworkAdapterQueued={canReadJobs ? showJob : refreshInventory}
+              networkJobID={selected && networkJobs.get(selected.id)}
+              openNetworkJob={canReadJobs ? showJob : undefined} refreshInventory={refreshInventory}
+              onNetworkQueued={onNetworkQueued}
               powerAction={canPowerVM && selected?.kind === "vm" && byID.get(selected.hostId)?.capabilities.vmPower ?
                 <VMPower key={power?.id} vm={selected} csrf={csrf} initialRequest={power} t={t}
                   onJob={showJob} onSettled={refreshInventory} /> : null}
@@ -515,7 +523,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 selected.status === "running" && !selected.paused && selectedHost?.status === "reachable" && selectedHost.capabilities.vmMemoryBalloon ?
                 <VMMemoryTarget key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               networkEditAction={mode === "network" && canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
-                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} networkOnly
+                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={onNetworkQueued} networkOnly
                   openPortGroups={canManagePortGroups && selectedHost.capabilities.portGroupManagement ?
                     () => openPortGroups(selected) : undefined} /> : undefined}
               exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
@@ -925,6 +933,7 @@ function VMWindow({ title, children, t, onClose, onMenu, view, status, showConso
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    element?.querySelector<HTMLButtonElement>('#vm-tab-network[aria-selected="true"]')?.focus();
     return () => { element?.close(); };
   }, []);
   function contextMenu(event: MouseEvent) {
@@ -1026,7 +1035,7 @@ function VMWorkspacePanel({ title, children, actions }: { title: string; childre
   </section>;
 }
 
-function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, onNetworkRateQueued, onNetworkAdapterQueued, mode, selectView }: {
+function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
   resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -1044,8 +1053,10 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   backupResetCSRF?: string;
   networkRateCSRF?: string;
   networkEditCSRF?: string;
-  onNetworkRateQueued?: (id: string) => void;
-  onNetworkAdapterQueued: (id: string) => void;
+  networkJobID?: string;
+  openNetworkJob?: (id: string) => void;
+  onNetworkQueued: (id: string) => void;
+  refreshInventory: () => void;
   mode: VMView;
   selectView?: (view: VMView) => void;
 }) {
@@ -1102,8 +1113,9 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
     return <VMWorkspacePanel title={t("Gæstenetværk", "Guest network")}>
       <VMNetworkDetails key={resource.hostId + "/" + resource.externalId}
         vm={resource} host={host} network={networkLabel} networkName={portGroup?.name} t={t}
-        editConnection={networkEditAction} rateCSRF={networkRateCSRF} onQueued={onNetworkRateQueued}
-        editCSRF={networkEditCSRF} onAdapterQueued={onNetworkAdapterQueued} />
+        editConnection={networkEditAction}
+        rateCSRF={networkRateCSRF} editCSRF={networkEditCSRF} onQueued={onNetworkQueued}
+        jobID={networkJobID} openJob={openNetworkJob} onSettled={refreshInventory} />
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "storage") {

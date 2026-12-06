@@ -422,8 +422,8 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       </p>}
       {needsPortGroup && openPortGroups ? <button type="button" className="primary" onClick={openPortGroups}>
         {t("Åbn portgrupper", "Open port groups")}
-      </button> : <button ref={networkOpener} type="button" className={hasNetwork ? "secondary" : "primary"} disabled={!!networkBlocked}
-        aria-describedby={networkBlocked ? networkLabelID + "-blocked" : undefined} onClick={open}>{networkAction}</button>}
+      </button> : !networkBlocked && <button ref={networkOpener} type="button" className={hasNetwork ? "secondary" : "primary"}
+        onClick={open}>{networkAction}</button>}
     </div> : <button type="button" className="secondary" disabled={!csrf || vm.stale || (!stopped && !host.capabilities.vmProtection) || !revision || !vm.cpuCapacity || !vm.totalMemory}
       onClick={open} title={!stopped && !host.capabilities.vmProtection ? t("VM’en skal være stoppet", "The VM must be stopped") : undefined}>
       {t("Redigér VM", "Edit VM")}

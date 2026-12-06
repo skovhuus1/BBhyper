@@ -80,7 +80,13 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 		return org, host, vm
 	}
 	org, host, vm := fixture("Migration destination API")
-	_, foreign, foreignVM := fixture("Foreign migration destination API")
+	foreignOrg, foreign, foreignVM := fixture("Foreign migration destination API")
+	updateCluster := id(t, `INSERT INTO host_clusters(organization_id,datacenter_id,name)
+		SELECT organization_id,datacenter_id,'Local cluster' FROM host_connections WHERE id=$1 RETURNING id::text`, host)
+	foreignCluster := id(t, `INSERT INTO host_clusters(organization_id,datacenter_id,name)
+		SELECT $1,datacenter_id,'Foreign cluster' FROM host_connections WHERE id=$2 RETURNING id::text`, foreignOrg, foreign)
+	_, err = db.Exec(ctx, "UPDATE host_connections SET cluster_id=$1 WHERE id=$2", updateCluster, host)
+	must(t, err)
 	for _, role := range []string{"super-admin", "cluster-admin", "network-admin", "storage-admin", "read-only"} {
 		t.Run(role, func(t *testing.T) {
 			account := id(t, "INSERT INTO users (organization_id,email,password_hash) VALUES ($1,$2,'test') RETURNING id::text",
@@ -95,6 +101,29 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 			_, err = db.Exec(ctx, "INSERT INTO sessions (token_digest,user_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')", digest[:], account)
 			must(t, err)
 			token := base64.RawURLEncoding.EncodeToString(raw)
+			preflight := func(clusterID string, expected int) *httptest.ResponseRecorder {
+				t.Helper()
+				path := "/api/v1/updates/rolling-preflight?channel=stable&manifestId=" + strings.Repeat("a", 64) + "&clusterId=" + clusterID
+				request := httptest.NewRequest(http.MethodGet, path, nil)
+				request.AddCookie(&http.Cookie{Name: server.cookieName(), Value: token})
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, request)
+				if response.Code != expected {
+					t.Fatalf("rolling update preflight = %d, want %d: %s", response.Code, expected, response.Body)
+				}
+				return response
+			}
+			if role == "super-admin" {
+				preflight(foreignCluster, http.StatusNotFound)
+				response := preflight(updateCluster, http.StatusOK)
+				var report inventory.RollingUpdatePreflight
+				must(t, json.Unmarshal(response.Body.Bytes(), &report))
+				if report.Ready || len(report.Hosts) != 1 || report.Hosts[0].ID != host {
+					t.Fatalf("rolling update preflight included an out-of-scope or unconfirmed host: %+v", report)
+				}
+			} else {
+				preflight(updateCluster, http.StatusForbidden)
+			}
 			migrationSettings := func(method, hostID string, expected int) {
 				t.Helper()
 				request := httptest.NewRequest(method, "/api/v1/hosts/"+hostID+"/network/migration", nil)

@@ -45,6 +45,10 @@ func (s *Service) HostEvacuation(ctx context.Context, organization, host string)
 	if err != nil {
 		return HostEvacuationPreview{}, err
 	}
+	return s.previewHostEvacuation(probe, organization, host, snapshot)
+}
+
+func (s *Service) previewHostEvacuation(probe context.Context, organization, host string, snapshot agent.Snapshot) (HostEvacuationPreview, error) {
 	preview, err := evaluateEvacuationWorkloads(probe, snapshot.Resources, func(work context.Context, vm agent.Resource) (LiveMigrationDestinationView, error) {
 		observed, err := s.observeLiveMigrationDestinations(work, organization, host, vm.ExternalID, "")
 		switch {

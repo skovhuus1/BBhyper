@@ -16,6 +16,7 @@ const manageUpdates = "updates.manage"
 
 func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/updates", s.getUpdates)
+	mux.HandleFunc("GET /api/v1/updates/rolling-preflight", s.rollingUpdatePreflight)
 	mux.HandleFunc("POST /api/v1/updates/check", s.checkUpdate)
 	mux.HandleFunc("POST /api/v1/updates/download", s.submitUpdateDownload)
 	mux.HandleFunc("POST /api/v1/updates/jobs/{id}/{action}", s.changeUpdateDownload)

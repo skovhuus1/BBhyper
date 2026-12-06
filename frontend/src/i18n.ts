@@ -157,6 +157,8 @@ export function errorText(error: unknown, t: Translate) {
     case "host_placement_quorum_role": return t("Klyngens rolle mangler adgang til at ændre placering.", "The quorum role lacks permission to change placement.");
     case "host_placement_unavailable": return t("Klyngequorum er utilgængeligt.", "Cluster quorum is unavailable.");
     case "evacuation_inventory_unavailable": return t("Værtens aktuelle gæster kunne ikke kontrolleres. Hent gæsterne igen.", "The host’s current workloads could not be verified. Refresh the workloads.");
+    case "invalid_rolling_update_preflight": return t("Vælg en klynge og en opdateringspakke.", "Select a cluster and an update package.");
+    case "rolling_update_cluster_not_found": return t("Klyngen findes ikke længere i inventaret.", "The cluster is no longer in inventory.");
     case "evacuation_review_changed": return t("Gæsterne eller placeringen er ændret. Hent en ny plan.", "The workloads or placement changed. Reload the preview.");
     case "evacuation_observation_changed": return t("VM’en har ændret sig eller er flyttet. Hent en ny plan.", "The VM changed or moved. Reload the preview.");
     case "evacuation_no_destination": return t("Ingen klyngeværter er klar til kontrol.", "No cluster hosts are ready for inspection.");

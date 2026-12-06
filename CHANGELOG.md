@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Kontrollér quorum, diske, lagerredundans, HA-reserve, backup, signeret pakke og flyttemål under **Opdateringer → Klyngeopdatering**. Panelet viser, hvilke værter der kræver handling, og foreslår en opdateringsrækkefølge efter bestået kontrol.
+
 - **Evakuér egnede VM’er** sætter klyngeplacering på pause og flytter de godkendte VM’er én ad gangen. Opgaveforløbet viser den aktuelle VM, destinationsværten og eventuelle gæster, der stadig blokerer vedligeholdelse.
 
 - Se aktive gæster og mulige flyttemål i værtens evakueringsplan. Åbn den almindelige destinationskontrol og liveflytning for en VM direkte fra planen.

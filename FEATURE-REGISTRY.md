@@ -943,7 +943,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 Automatisk evakuering af egnede VM'er.
 
 - Implementering — In development
-- Test — En klyngeadministrator kan sætte nye klyngeplaceringer på pause og genoptage dem fra værtens handlingsmenu. Evakueringsplanen kan starte en persistent opgave, der pauser placering, kontrollerer flyttemål og afventer hver liveflytning før næste VM. Aktive eller uafklarede gæster vises i slutresultatet. Fuld driftsprøve af automatisk evakuering med fysiske eller native værter og efterfølgende værtsopdatering afventer.
+- Test — En klyngeadministrator kan sætte nye klyngeplaceringer på pause og genoptage dem fra værtens handlingsmenu. Evakueringsplanen kan starte en persistent opgave, der pauser placering, kontrollerer flyttemål og afventer hver liveflytning før næste VM. Aktive eller uafklarede gæster vises i slutresultatet. Den native acceptprøve med --evacuate kan kontrollere to serielle flytninger, disk og gæste-RAM, en tom kildevært og genoptagelse af placering. Kørsel på to disponerbare værter og efterfølgende værtsopdatering afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Klynge med ledig HA-kapacitet og migrerbare gæster
 - Rolle — Cluster Administrator

@@ -544,7 +544,13 @@ export interface LiveMigrationDestinationView {
   sourceIssue?: string;
   destinations: LiveMigrationDestination[];
 }
-export interface LiveMigrationDestination { id: string; name: string; status: string; reviewRevision?: string }
+export interface LiveMigrationDestination {
+  id: string;
+  name: string;
+  status: string;
+  reviewRevision?: string;
+  diskPool?: string;
+}
 export interface DiskLimits {
   readBytesPerSecond: number;
   writeBytesPerSecond: number;

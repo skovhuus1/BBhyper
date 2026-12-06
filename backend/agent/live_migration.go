@@ -16,24 +16,25 @@ const liveMigrationPath = "/v1/vm-live-migrations/"
 // LiveMigrationOperations binds the controller endpoints to the compute
 // engine's typed operations. Each operation still checks quorum locally.
 type LiveMigrationOperations struct {
-	InspectSource        func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
-	InspectDestination   func(context.Context, compute.LiveMigrationTarget) error
-	PrepareSource        func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
-	PrepareDestination   func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
-	ReserveDisk          func(context.Context, compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error)
-	OfferDisk            func(context.Context, compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskOffer, error)
-	ConnectDisk          func(context.Context, compute.LiveMigrationDiskConnection) (compute.LiveMigrationDiskProgress, error)
-	FinalizeDisk         func(context.Context, compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskFinalization, error)
-	PrepareTLS           func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
-	CheckSourceReady     func(context.Context, compute.LiveMigrationVMRequest) error
-	ContinueSource       func(context.Context, compute.LiveMigrationVMRequest) error
-	FenceSource          func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
-	FenceDiskSource      func(context.Context, compute.LiveMigrationDiskFence) (cluster.FenceProof, error)
-	CancelSource         func(context.Context, compute.LiveMigrationVMRequest) error
-	CancelPreparedSource func(context.Context, compute.LiveMigrationPreparation) error
-	DiscardDestination   func(context.Context, compute.LiveMigrationPreparation) error
-	ActivateDestination  func(context.Context, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
-	Peers                *LiveMigrationPeerOperations
+	InspectSource          func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
+	InspectDestination     func(context.Context, compute.LiveMigrationTarget) error
+	InspectDiskDestination func(context.Context, compute.LiveMigrationDiskTarget) error
+	PrepareSource          func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
+	PrepareDestination     func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
+	ReserveDisk            func(context.Context, compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error)
+	OfferDisk              func(context.Context, compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskOffer, error)
+	ConnectDisk            func(context.Context, compute.LiveMigrationDiskConnection) (compute.LiveMigrationDiskProgress, error)
+	FinalizeDisk           func(context.Context, compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskFinalization, error)
+	PrepareTLS             func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
+	CheckSourceReady       func(context.Context, compute.LiveMigrationVMRequest) error
+	ContinueSource         func(context.Context, compute.LiveMigrationVMRequest) error
+	FenceSource            func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
+	FenceDiskSource        func(context.Context, compute.LiveMigrationDiskFence) (cluster.FenceProof, error)
+	CancelSource           func(context.Context, compute.LiveMigrationVMRequest) error
+	CancelPreparedSource   func(context.Context, compute.LiveMigrationPreparation) error
+	DiscardDestination     func(context.Context, compute.LiveMigrationPreparation) error
+	ActivateDestination    func(context.Context, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
+	Peers                  *LiveMigrationPeerOperations
 }
 
 func (ops *LiveMigrationOperations) complete() bool {

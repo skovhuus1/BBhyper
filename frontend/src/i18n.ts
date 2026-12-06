@@ -200,6 +200,8 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_live_migration_source_boot_unconfirmed": return t("Kildeværtens aktuelle opstart kunne ikke bekræftes.", "The source host’s current boot could not be confirmed.");
     case "vm_live_migration_destination_boot_unconfirmed": return t("Destinationsværtens aktuelle opstart kunne ikke bekræftes.", "The destination host’s current boot could not be confirmed.");
     case "vm_live_migration_waiting_for_source": return t("Afventer klarmelding fra kildeværten.", "Waiting for the source host to report readiness.");
+    case "vm_live_migration_copying_disk": return t("Systemdisken kopieres, mens VM’en kører.", "The system disk is copying while the VM runs.");
+    case "vm_live_migration_waiting_for_disk": return t("Afventer, at destinationsværten bekræfter disken.", "Waiting for the destination host to confirm the disk.");
     case "vm_live_migration_continuing": return t("Opgaven fortsætter fra det senest bekræftede trin.", "The job continues from the last confirmed step.");
     case "vm_live_migration_unconfirmed": return t("Seneste trin kunne ikke bekræftes. Flytningen afventer kontrol.", "The last step could not be confirmed. The migration needs review.");
     case "live_migration_unavailable": return t("Liveflytning er utilgængelig lige nu.", "Live migration is currently unavailable.");

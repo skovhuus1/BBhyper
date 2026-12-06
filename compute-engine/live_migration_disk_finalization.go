@@ -59,7 +59,9 @@ func (proof LiveMigrationDiskFinalization) ValidFor(plan LiveMigrationPeerPlan) 
 	return ok && ecdsa.VerifyASN1(key, digest[:], proof.Signature)
 }
 
-func (identity *LiveMigrationTLSIdentity) signDiskFinalization(proof LiveMigrationDiskFinalization) (LiveMigrationDiskFinalization, error) {
+// SignDiskFinalization signs data prepared by the receiving host with the
+// private key of the exact destination invocation.
+func (identity *LiveMigrationTLSIdentity) SignDiskFinalization(proof LiveMigrationDiskFinalization) (LiveMigrationDiskFinalization, error) {
 	if !identity.request.Receiving || identity.request.VM != proof.Destination || !proof.Destination.usesReservedDisk() {
 		return LiveMigrationDiskFinalization{}, ErrLiveMigrationTLSIdentity
 	}

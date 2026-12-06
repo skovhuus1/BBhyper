@@ -198,7 +198,7 @@ func testDiskFenceAuthorization(t *testing.T, receipt LiveMigrationDiskReservati
 		},
 		Stream: LiveMigrationStream{Local: source, Peer: destination, TLS: senderCert, PeerCertificate: receiverCert.Certificate},
 	}
-	proof, err := receiver.signDiskFinalization(LiveMigrationDiskFinalization{Destination: destination, Binding: plan.Binding()})
+	proof, err := receiver.SignDiskFinalization(LiveMigrationDiskFinalization{Destination: destination, Binding: plan.Binding()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func testNativeAdoptMigrationDefinition(t *testing.T, ctx context.Context, disk 
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof, err := receiver.signDiskFinalization(LiveMigrationDiskFinalization{Destination: request, Binding: strings.Repeat("a", 64)})
+	proof, err := receiver.SignDiskFinalization(LiveMigrationDiskFinalization{Destination: request, Binding: strings.Repeat("a", 64)})
 	if err != nil {
 		t.Fatal(err)
 	}

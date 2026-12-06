@@ -32,6 +32,30 @@ func incomingMigrationIntentName(id string) string { return ".migration-incoming
 // InspectLiveMigrationDestination verifies the selected boot, the original
 // volume, the port groups and the VM's local slot under the definition lock.
 func InspectLiveMigrationDestination(ctx context.Context, target LiveMigrationTarget) error {
+	return inspectLiveMigrationDestination(ctx, target, func(_ bool) error {
+		return verifyFailoverDestination(ctx, target.Definition)
+	})
+}
+
+func InspectLiveMigrationDiskDestination(ctx context.Context, input LiveMigrationDiskTarget) error {
+	if !input.Valid() {
+		return ErrLiveMigrationDiskReservation
+	}
+	return inspectLiveMigrationDestination(ctx, input.Target, func(missing bool) error {
+		if !missing {
+			return ErrLiveMigrationDestinationBusy
+		}
+		vm := input.Target.Definition
+		if err := verifyFailoverHostLayout(vm); err != nil {
+			return err
+		}
+		disk := storage.IncomingVMVolume{VMID: vm.ID, Operation: input.Target.Preparation.Handoff.ID,
+			PoolGUID: input.PoolGUID, SizeBytes: vm.SystemDiskBytes(), Constraints: input.Constraints}
+		return disk.CheckReservation(ctx)
+	})
+}
+
+func inspectLiveMigrationDestination(ctx context.Context, target LiveMigrationTarget, inspectDisk func(bool) error) error {
 	input, staged := target.Preparation, target.Definition
 	if os.Geteuid() != 0 || !target.Valid() || !trustedLiveMigrationJournal(DefinitionsDir) {
 		return ErrLiveMigrationDestination
@@ -50,13 +74,14 @@ func InspectLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, staged.ID); err != nil {
 			return err
 		}
-		if _, err := liveMigrationDefinitionMissing(staged, input); err != nil {
+		missing, err := liveMigrationDefinitionMissing(staged, input)
+		if err != nil {
 			return err
 		}
 		if err := checkUnreservedMigrationDestination(ctx, DefinitionsDir, staged.ID); err != nil {
 			return err
 		}
-		if err := verifyFailoverDestination(ctx, staged); err != nil {
+		if err := inspectDisk(missing); err != nil {
 			return err
 		}
 		if target.CPU.Valid() {

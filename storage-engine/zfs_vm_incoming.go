@@ -35,6 +35,48 @@ func (disk IncomingVMVolume) target(ctx context.Context) (vmVolumeTarget, error)
 	return target, nil
 }
 
+// CheckReservation checks both names and the native reservation overhead
+// without allocating storage or changing the destination host.
+func (disk IncomingVMVolume) CheckReservation(ctx context.Context) error {
+	target, err := disk.target(ctx)
+	if err != nil {
+		return err
+	}
+	if err := disk.checkOrdinaryName(ctx, target); err != nil {
+		return err
+	}
+	if _, err := target.read(ctx, ""); !errors.Is(err, ErrVMVolumeNotFound) {
+		if err == nil {
+			err = ErrVMVolumeChanged
+		}
+		return err
+	}
+	return disk.checkReservationCapacity(ctx, target)
+}
+
+func (disk IncomingVMVolume) checkOrdinaryName(ctx context.Context, target vmVolumeTarget) error {
+	ordinary := target
+	ordinary.name = target.pool.Name + "/bbhyper-vm-" + disk.VMID
+	if _, err := ordinary.read(ctx, ""); !errors.Is(err, ErrVMVolumeNotFound) {
+		if err == nil {
+			err = ErrVMVolumeChanged
+		}
+		return err
+	}
+	return nil
+}
+
+func (disk IncomingVMVolume) checkReservationCapacity(ctx context.Context, target vmVolumeTarget) error {
+	reservation, err := target.plannedRefreservation(ctx, disk.SizeBytes)
+	if err != nil {
+		return err
+	}
+	if err := target.checkCurrentStoragePolicy(ctx, disk.Constraints, reservation); err != nil {
+		return err
+	}
+	return target.checkPool(ctx)
+}
+
 // Adopt moves a received volume to the VM's ordinary dataset path on the
 // same pool. The caller must hold the VM definition lock and confirm source
 // fencing and the completion of the disk transfer before calling it.
@@ -87,12 +129,7 @@ func (disk IncomingVMVolume) Reserve(ctx context.Context, expectedGUID string) (
 	if err != nil {
 		return VMVolume{}, err
 	}
-	ordinary := target
-	ordinary.name = target.pool.Name + "/bbhyper-vm-" + disk.VMID
-	if _, err := ordinary.read(ctx, ""); !errors.Is(err, ErrVMVolumeNotFound) {
-		if err == nil {
-			return VMVolume{}, ErrVMVolumeChanged
-		}
+	if err := disk.checkOrdinaryName(ctx, target); err != nil {
 		return VMVolume{}, err
 	}
 	volume, err := disk.read(ctx, target, expectedGUID)
@@ -102,14 +139,7 @@ func (disk IncomingVMVolume) Reserve(ctx context.Context, expectedGUID string) (
 	if expectedGUID != "" || !errors.Is(err, ErrVMVolumeNotFound) {
 		return volume, err
 	}
-	reservation, err := target.plannedRefreservation(ctx, disk.SizeBytes)
-	if err != nil {
-		return VMVolume{}, err
-	}
-	if err := target.checkCurrentStoragePolicy(ctx, disk.Constraints, reservation); err != nil {
-		return VMVolume{}, err
-	}
-	if err := target.checkPool(ctx); err != nil {
+	if err := disk.checkReservationCapacity(ctx, target); err != nil {
 		return VMVolume{}, err
 	}
 	createErr := target.create(ctx, disk.SizeBytes, vmVolumeMigrationOwner+"="+disk.Operation)

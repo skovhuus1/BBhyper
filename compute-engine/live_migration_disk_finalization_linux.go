@@ -46,7 +46,7 @@ func FinalizeLiveMigrationDisk(ctx context.Context, plan LiveMigrationPeerPlan) 
 								return err
 							}
 							return errors.Join(device.Sync(), device.Close())
-						}, identity.signDiskFinalization)
+						}, identity.SignDiskFinalization)
 					if err == nil && !proof.ValidFor(plan) {
 						return cluster.ErrOwnershipConflict
 					}

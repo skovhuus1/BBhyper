@@ -19,6 +19,8 @@ const (
 	liveMigrationOnHost            = "vm_live_migration_on_host"
 	liveMigrationResultUnconfirmed = "vm_live_migration_unconfirmed"
 	liveMigrationAwaitingSource    = "vm_live_migration_waiting_for_source"
+	liveMigrationCopyingDisk       = "vm_live_migration_copying_disk"
+	liveMigrationAwaitingDisk      = "vm_live_migration_waiting_for_disk"
 	liveMigrationContinuing        = "vm_live_migration_continuing"
 	liveMigrationSourceBootMissing = "vm_live_migration_source_boot_unconfirmed"
 	liveMigrationTargetBootMissing = "vm_live_migration_destination_boot_unconfirmed"
@@ -222,6 +224,12 @@ func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (
 		if result.Phase == liveMigrationTransferQueued && liveMigrationWaitsForSource(err) {
 			return empty, liveMigrationPending{code: liveMigrationAwaitingSource}
 		}
+		if result.Phase == liveMigrationDiskOffered && errors.Is(err, errLiveMigrationDiskCopying) {
+			return empty, liveMigrationPending{code: liveMigrationCopyingDisk}
+		}
+		if result.Phase == liveMigrationContinued && input.usesSeparateDisk() && liveMigrationWaitsForSource(err) {
+			return empty, liveMigrationPending{code: liveMigrationAwaitingDisk}
+		}
 		if errors.Is(err, context.DeadlineExceeded) && work.Err() != nil && previous != checkpoint.Phase {
 			// The worker reached its execution window after making durable
 			// progress. A new lease resumes the same operation.
@@ -234,7 +242,8 @@ func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (
 
 func liveMigrationCompatibilityFailure(code string) bool {
 	switch code {
-	case "live_migration_cpu_unsupported", "live_migration_cpu_mismatch", "live_migration_cpu_unavailable",
+	case "vm_zfs_pool_unavailable", "vm_storage_policy_mismatch", "vm_disk_capacity",
+		"live_migration_cpu_unsupported", "live_migration_cpu_mismatch", "live_migration_cpu_unavailable",
 		"live_migration_network_address", "live_migration_network_vlan", "live_migration_network_mtu", "live_migration_network_unreachable":
 		return true
 	default:
@@ -263,8 +272,9 @@ func (s *Service) loadLiveMigrationCheckpoint(ctx context.Context, job Job, leas
 }
 
 func (s *Service) saveLiveMigrationCheckpoint(ctx context.Context, job Job, lease, previous string, next LiveMigrationCheckpoint) error {
-	position := slices.Index(liveMigrationFlowStages[:], previous)
-	if position < 0 || position+1 >= len(liveMigrationFlowStages) || liveMigrationFlowStages[position+1] != next.Phase {
+	stages := liveMigrationStages(next.DiskReservation != nil)
+	position := slices.Index(stages, previous)
+	if position < 0 || position+1 >= len(stages) || stages[position+1] != next.Phase {
 		return ErrConflict
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {

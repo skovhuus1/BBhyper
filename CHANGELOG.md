@@ -16,6 +16,7 @@
 - Start hukommelsesoverførslen, når den særskilte disk er synkroniseret. Bekræft og gem afslutningen af de sidste diskskrivninger, mens kilden er pauset.
 - Lad den ventende modtager lukke diskforbindelsen og synkronisere OpenZFS-disken. Gem en signeret kvittering, og bevar diskens GUID ved overgangen til VM’ens normale lagernavn.
 - Stop kilden, når den har verificeret modtagerens diskbekræftelse. Efter quorumets ejerskifte tager destinationen det samme OpenZFS-volumen i brug og gemmer VM-konfigurationen, før den lader gæsten fortsætte.
+- Flyt en kørende VM fra **Flyt VM**, når destinationen har en kompatibel OpenZFS-pulje til en kopi af systemdisken. Panelet viser puljen før godkendelse, og opgaven viser diskens status under kopieringen.
 
 ## 0.1.0-dev.137
 

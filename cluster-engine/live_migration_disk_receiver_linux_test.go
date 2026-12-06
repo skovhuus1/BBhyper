@@ -83,9 +83,6 @@ func testNativeLiveMigrationDiskReceiver(t *testing.T, ctx context.Context, stor
 	publishTestLiveMigrationPresence(t, ctx, admin, vm.ClusterID, remote)
 	// The approved HA fixture already publishes the local boot. Reuse its
 	// exact identity and heartbeat for this separate live migration.
-	if err := store.ReserveLiveMigration(ctx, move); err != nil {
-		t.Fatal(err)
-	}
 	definition := filepath.Join(definitions, vm.ID+".json")
 	unit := "bbhyper-vm@" + vm.ID + ".service"
 	t.Cleanup(func() {
@@ -109,11 +106,22 @@ func testNativeLiveMigrationDiskReceiver(t *testing.T, ctx context.Context, stor
 	}
 	prepare := map[string]any{"handoff": move, "definitionRevision": revision}
 	target := map[string]any{"preparation": prepare, "definition": machine, "cpu": source.CPU}
+	diskTarget := map[string]any{"target": target, "poolGuid": poolGUID, "constraints": map[string]string{"media": "any"}}
+	must(compute, diskTarget, "vm-live-migration-inspect-disk-destination")
+	if current, err := store.Observe(ctx, vm); err != nil || current.Claim != owner || current.Pending != nil {
+		t.Fatalf("inspection changed the source write owner or reserved the move: %+v, %v", current, err)
+	}
+	staging := pool + "/bbhyper-incoming-" + move.ID
+	if out, err := run("zfs", nil, "list", staging); err == nil {
+		t.Fatalf("inspection created an incoming volume: %s", out)
+	}
+	if err := store.ReserveLiveMigration(ctx, move); err != nil {
+		t.Fatal(err)
+	}
 	var reserved struct {
 		Destination storage.VMVolumeRef `json:"destination"`
 	}
-	reservation := must(compute, map[string]any{"target": target, "poolGuid": poolGUID, "constraints": map[string]string{"media": "any"}},
-		"vm-live-migration-reserve-disk")
+	reservation := must(compute, diskTarget, "vm-live-migration-reserve-disk")
 	decode(reservation, &reserved)
 	if reserved.Destination.PoolGUID != poolGUID || !reserved.Destination.Valid() {
 		t.Fatalf("unexpected receiver volume: %+v", reserved)
@@ -163,7 +171,7 @@ func testNativeLiveMigrationDiskReceiver(t *testing.T, ctx context.Context, stor
 	if _, err := os.Stat(definition); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("discard retained the receiver definition: %v", err)
 	}
-	if out, err := run("zfs", nil, "list", pool+"/bbhyper-incoming-"+move.ID); err == nil {
+	if out, err := run("zfs", nil, "list", staging); err == nil {
 		t.Fatalf("discard retained the isolated receiver volume: %s", out)
 	}
 	if err := store.Authorize(ctx, owner); err != nil {

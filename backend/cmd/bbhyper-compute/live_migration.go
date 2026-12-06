@@ -31,6 +31,14 @@ func runLiveMigrationDestinationInspection(ctx context.Context, args []string) e
 	return compute.InspectLiveMigrationDestination(ctx, target)
 }
 
+func runLiveMigrationDiskDestinationInspection(ctx context.Context, args []string) error {
+	var target compute.LiveMigrationDiskTarget
+	if err := readLiveMigrationCommand(args, &target, 1<<20); err != nil {
+		return err
+	}
+	return compute.InspectLiveMigrationDiskDestination(ctx, target)
+}
+
 func runLiveMigrationSourcePreparation(ctx context.Context, args []string) error {
 	var input compute.LiveMigrationPreparation
 	if err := readLiveMigrationCommand(args, &input, 16<<10); err != nil {

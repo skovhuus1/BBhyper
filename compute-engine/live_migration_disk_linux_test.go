@@ -285,7 +285,7 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	if handoff {
 		err := withMonitor(ctx, to, func(m *qmp) error {
 			_, err := dstDisk.finalizeReceiver(m, dir, LiveMigrationDiskFinalization{Destination: targetVM, Binding: binding},
-				func() error { t.Fatal("flushed the export before RAM arrived"); return nil }, receiver.signDiskFinalization)
+				func() error { t.Fatal("flushed the export before RAM arrived"); return nil }, receiver.SignDiskFinalization)
 			return err
 		})
 		if !errors.Is(err, cluster.ErrLiveMigrationNotReady) {
@@ -405,7 +405,7 @@ func testNativeFinalizeMigrationReceiver(t *testing.T, ctx context.Context, disk
 				return err
 			}
 			return interrupted
-		}, receiver.signDiskFinalization)
+		}, receiver.SignDiskFinalization)
 		return err
 	})
 	if !errors.Is(err, interrupted) {
@@ -414,14 +414,14 @@ func testNativeFinalizeMigrationReceiver(t *testing.T, ctx context.Context, disk
 	var proof, replay LiveMigrationDiskFinalization
 	err = withMonitor(ctx, socket, func(m *qmp) error {
 		var err error
-		proof, err = disk.finalizeReceiver(m, dir, expected, target.Sync, receiver.signDiskFinalization)
+		proof, err = disk.finalizeReceiver(m, dir, expected, target.Sync, receiver.SignDiskFinalization)
 		if err != nil {
 			return err
 		}
 		replay, err = disk.finalizeReceiver(m, dir, expected, func() error {
 			t.Error("finalization replay flushed the disk a second time")
 			return nil
-		}, receiver.signDiskFinalization)
+		}, receiver.SignDiskFinalization)
 		return err
 	})
 	if err != nil || !proof.ValidFor(plan) || !bytes.Equal(proof.Signature, replay.Signature) {
@@ -439,7 +439,7 @@ func testNativeFinalizeMigrationReceiver(t *testing.T, ctx context.Context, disk
 	if wrong.ValidFor(sourcePlan) {
 		t.Fatal("the disk confirmation accepted a different zvol")
 	}
-	if _, err := sender.signDiskFinalization(expected); !errors.Is(err, ErrLiveMigrationTLSIdentity) {
+	if _, err := sender.SignDiskFinalization(expected); !errors.Is(err, ErrLiveMigrationTLSIdentity) {
 		t.Fatalf("the source signed as the receiver: %v", err)
 	}
 }

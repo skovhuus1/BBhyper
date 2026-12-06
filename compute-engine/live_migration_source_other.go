@@ -54,6 +54,10 @@ func InspectLiveMigrationDestination(context.Context, LiveMigrationTarget) error
 	return errors.New("live migration inspection requires Linux")
 }
 
+func InspectLiveMigrationDiskDestination(context.Context, LiveMigrationDiskTarget) error {
+	return errors.New("live migration disk inspection requires Linux")
+}
+
 func PrepareLiveMigrationTLS(context.Context, LiveMigrationVMRequest, bool) (LiveMigrationTLSRequest, error) {
 	return LiveMigrationTLSRequest{}, errors.New("live migration TLS preparation requires Linux")
 }

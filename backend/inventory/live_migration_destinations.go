@@ -16,6 +16,7 @@ type LiveMigrationDestination struct {
 	Name           string `json:"name"`
 	Status         string `json:"status"`
 	ReviewRevision string `json:"reviewRevision,omitempty"`
+	DiskPool       string `json:"diskPool,omitempty"`
 }
 
 type LiveMigrationDestinationView struct {

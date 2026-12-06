@@ -739,6 +739,8 @@ const states: Record<string, [string, string]> = {
   vm_storage_move_paused: ["Flytning sat på pause", "Move paused"],
   vm_live_migration_on_host: ["Flytter VM", "Moving VM"],
   vm_live_migration_waiting_for_source: ["Afventer kildeværten", "Waiting for the source host"],
+  vm_live_migration_copying_disk: ["Kopierer systemdisk", "Copying the system disk"],
+  vm_live_migration_waiting_for_disk: ["Afventer diskbekræftelse", "Waiting for disk confirmation"],
   vm_live_migration_continuing: ["Fortsætter flytningen", "Continuing migration"],
   backup_verify_on_host: ["Kontrolleres på værten", "Verifying on host"],
   backup_retention_on_host: ["Behandles på værten", "Processing on host"],
@@ -756,11 +758,15 @@ const states: Record<string, [string, string]> = {
 const liveMigrationPhases: Record<string, [string, string]> = {
   reserved: ["Flytning reserveret", "Migration reserved"],
   "source-prepared": ["Kilden er klar", "Source ready"],
+  "disk-reserved": ["Måldisken er reserveret", "Destination disk reserved"],
   "destination-prepared": ["Destinationen er klar", "Destination ready"],
   certified: ["Certifikaterne er klar", "Certificates ready"],
+  "disk-offered": ["Kopierer systemdisk", "Copying the system disk"],
+  "disk-synchronized": ["Systemdisken er synkroniseret", "System disk synchronized"],
   "transfer-queued": ["Overfører VM-tilstand", "Transferring VM state"],
   cutover: ["Skifter til destinationsværten", "Switching to the destination host"],
   continued: ["Overførslen er afsluttet", "Transfer finished"],
+  "disk-finalized": ["Destinationen har bekræftet disken", "Destination confirmed the disk"],
   "ownership-committed": ["Destinationen har overtaget ejerskabet", "Destination owns the VM"],
   completed: ["VM’en er i drift på destinationen", "VM running on the destination"],
 };
@@ -779,7 +785,8 @@ function jobState(job: Job) {
   }
   if (job.kind === "vm.host.live_migrate") {
     if (job.status === "retrying" && (job.errorCode === "vm_live_migration_waiting_for_source" ||
-      job.errorCode === "vm_live_migration_continuing")) return job.errorCode;
+      job.errorCode === "vm_live_migration_continuing" || job.errorCode === "vm_live_migration_copying_disk" ||
+      job.errorCode === "vm_live_migration_waiting_for_disk")) return job.errorCode;
     if (job.status === "running" && job.phase) return job.phase;
   }
   if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {

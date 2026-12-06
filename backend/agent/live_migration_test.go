@@ -73,7 +73,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
 	var sourceCalls, destinationCalls atomic.Int32
-	var inspections, diskCalls, receiverCalls, diskOfferCalls, diskConnectCalls, diskFinalizeCalls, diskFenceCalls atomic.Int32
+	var inspections, diskInspections, diskCalls, receiverCalls, diskOfferCalls, diskConnectCalls, diskFinalizeCalls, diskFenceCalls atomic.Int32
 	acceptSource := func(_ context.Context, input compute.LiveMigrationVMRequest) error {
 		if input != source {
 			t.Error("source received another operation")
@@ -98,6 +98,13 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 				return compute.ErrFailoverNetwork
 			case 4:
 				return compute.ErrLiveMigrationCPUMismatch
+			}
+			return nil
+		},
+		InspectDiskDestination: func(_ context.Context, input compute.LiveMigrationDiskTarget) error {
+			diskInspections.Add(1)
+			if input != diskTarget {
+				t.Error("disk inspection received a different placement")
 			}
 			return nil
 		},
@@ -442,6 +449,18 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	if inspections.Load() != 4 || sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("inspection reached a preparation or power callback")
+	}
+	reservationsBeforeInspection := diskCalls.Load()
+	if err := destClient.InspectLiveMigrationDiskDestination(ctx, move.Destination.NodeID, diskTarget); err != nil {
+		t.Fatalf("destination disk inspection: %v", err)
+	}
+	var wrongRoleInspection migrationInspectionReceipt
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/inspect-disk-destination",
+		diskTarget, &wrongRoleInspection); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+		t.Fatalf("source could inspect a destination disk: %v", err)
+	}
+	if diskInspections.Load() != 1 || diskCalls.Load() != reservationsBeforeInspection {
+		t.Fatal("disk inspection reached a reservation or accepted the source role")
 	}
 	var wrongRoleOffer compute.LiveMigrationPeerOffer
 	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/network-offer", check, &wrongRoleOffer); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {

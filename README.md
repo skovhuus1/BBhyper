@@ -288,6 +288,8 @@ Ved udvikling af liveflytning kan destinationsværten klargøre en QEMU-proces i
 
 Værtsagentens interne API kan udføre migrationstrinnene med controllerens klientcertifikat og værtens adgangstoken. Kilden læser selv den reserverede VM-revision og registrerer den aktive systemd-opstart og QEMU-proces, før den svarer. Et genforsøg kan hente samme konfiguration, mens overførslen er i gang. Hvert trin kontrollerer vært og migrations-id, og klienten kontrollerer kvitteringens tilhørsforhold. Det samlede migrationsjob og forbindelsen til dataoverførslen er under udvikling. [Prøver for værtsagent og KVM](TESTING.md)
 
+Koden til migrationscertifikater opretter særskilte nøgler på kilde og destination og udsteder to kortlivede certifikater fra en CA til den ene flytning. Anmodningen binder hver nøgle til værtsrollen, VM-revisionen samt værtens og QEMU-processens opstart. KVM-prøven bruger certifikaterne direkte i QEMU. Udstedelse gennem det samlede migrationsjob afventer. [TLS-prøve for liveflytning](TESTING.md#qemu-overdragelse-af-en-skrivende-gæst)
+
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 
 En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diskidentitet og godkendte destinationsværter. Quorum gemmer politikken og dens kvitteringer, så registreringen kan læses ved afbrudt forbindelse til management. [Registrér en VM til HA](INSTALLATION.md#registrér-en-vm-til-ha)

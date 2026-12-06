@@ -26,7 +26,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 cd -- "$scratch"
 xorriso -osirrox on -indev "$fixture" -extract /boot/vmlinuz vmlinuz -extract /boot/guest.img guest.img >/dev/null 2>&1
-mkdir root cancel commit discard wrong-name
+mkdir root cancel commit discard wrong-name wrong-ca
 (cd root; gzip -dc ../guest.img | cpio -id --quiet --no-absolute-filenames)
 gcc -Wall -Wextra -Werror -O2 -static -o root/bin/write-workload "$tests/fixtures/guest-migration-io.c"
 cat > root/init <<'INIT'
@@ -39,24 +39,6 @@ exec /bin/write-workload
 INIT
 chmod 755 root/init
 (cd root; find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > workload.img
-mkdir client server
-openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 1 -subj '/CN=BBHyper disposable migration CA' \
-    -keyout ca-key.pem -out ca-cert.pem >/dev/null 2>&1
-for role in client server; do
-    if [[ $role == server ]]; then
-        name=bbh-migration-target
-    else
-        name=bbh-migration-source
-    fi
-    openssl req -new -nodes -newkey rsa:2048 -subj "/CN=$name" \
-        -keyout "$role/$role-key.pem" -out "$role/request.csr" >/dev/null 2>&1
-    printf 'subjectAltName=DNS:%s\nextendedKeyUsage=%sAuth\nkeyUsage=digitalSignature,keyEncipherment\n' \
-        "$name" "$role" > "$role/extensions"
-    openssl x509 -req -in "$role/request.csr" -CA ca-cert.pem -CAkey ca-key.pem -CAcreateserial \
-        -days 1 -sha256 -extfile "$role/extensions" -out "$role/$role-cert.pem" >/dev/null 2>&1
-    cp ca-cert.pem "$role/ca-cert.pem"
-done
-
 suffix=${PWD##*.}
 export BBH_MIG_SOURCE_NAMESPACE="bbhm-${suffix}-source"
 export BBH_MIG_TARGET_NAMESPACE="bbhm-${suffix}-target"
@@ -64,7 +46,7 @@ ip netns add "$BBH_MIG_SOURCE_NAMESPACE"
 source_created=true
 ip netns add "$BBH_MIG_TARGET_NAMESPACE"
 target_created=true
-scenarios=(discard cancel commit wrong-name)
+scenarios=(discard cancel commit wrong-name wrong-ca)
 for scenario in "${scenarios[@]}"; do
     if ! python3 -I -u "$tests/live-migration-kvm.py" "$PWD/$scenario" "$scenario"; then
         for output in "$scenario"/*.log "$scenario"/*.serial; do

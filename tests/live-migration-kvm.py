@@ -132,7 +132,7 @@ def run(scratch, scenario):
         wait_for("source guest writing", lambda: len(writes(source_serial)) >= 68, 60)
         target_process, target_socket, target_serial, target_unit, target_invocation = start("target")
 
-        def run_unit_step(test_name, unit, invocation, monitor, action):
+        def run_unit_step(test_name, unit, invocation, monitor, action, **extra):
             environment = dict(os.environ)
             environment.update(
                 BBHYPER_TEST_MIGRATION_UNIT_ACTION=action,
@@ -142,6 +142,7 @@ def run(scratch, scenario):
                 BBHYPER_TEST_MIGRATION_UNIT_INVOCATION=invocation,
                 BBHYPER_TEST_MIGRATION_UNIT_JOURNAL=str(scratch),
                 BBHYPER_TEST_MIGRATION_UNIT_MONITOR=str(monitor),
+                **extra,
             )
             subprocess.run([os.environ["BBHYPER_TEST_MIGRATION_MONITOR"], f"-test.run=^{test_name}$"],
                            env=environment, timeout=15, check=True)
@@ -184,43 +185,51 @@ def run(scratch, scenario):
             print("BBH_MIGRATION_CANCEL_DESTINATION_DISCARDED", flush=True)
             return
 
-        def start_endpoint(side, descriptor, monitor, credential_name, destination=""):
+        def start_endpoint(side, descriptor, monitor, credentials, destination=""):
             environment = dict(os.environ)
             environment.update(
                 BBHYPER_TEST_QMP_MIGRATION_FD=str(descriptor),
                 BBHYPER_TEST_QMP_MIGRATION_ROLE=side,
                 BBHYPER_TEST_QMP_MIGRATION_OPERATION=operation,
                 BBHYPER_TEST_QMP_MIGRATION_MONITOR=str(monitor),
-                BBHYPER_TEST_QMP_MIGRATION_CREDS=str(scratch.parent / credential_name),
+                BBHYPER_TEST_QMP_MIGRATION_CREDS=str(credentials),
                 BBHYPER_TEST_QMP_MIGRATION_NAME=destination,
             )
             subprocess.run([os.environ["BBHYPER_TEST_MIGRATION_MONITOR"],
                             "-test.run=^TestNativeQMPMigrationEndpoint$"],
                            env=environment, pass_fds=(descriptor,), timeout=15, check=True)
 
-        def connect(target_monitor, name):
+        def connect(target_monitor, target_invocation, fault=""):
+            run_unit_step("TestNativeLiveMigrationTLSCredentials", source_unit, source_invocation, source_socket,
+                          "issue-tls", BBHYPER_TEST_MIGRATION_TARGET_INVOCATION=target_invocation,
+                          BBHYPER_TEST_MIGRATION_WRONG_AUTHORITY="1" if fault == "wrong-ca" else "0")
+            credentials = scratch / f"tls-{target_invocation}"
+            name = "wrong-target" if fault == "wrong-name" else (credentials / "target-name").read_text()
+            client = "other-client" if fault == "wrong-ca" else "client"
             # Both endpoints are connected outside the guests' namespaces.
             with socket.create_server(("127.0.0.1", 0)) as listener:
                 with socket.create_connection(listener.getsockname(), timeout=4) as outgoing:
                     incoming, _ = listener.accept()
                     with incoming:
-                        start_endpoint("target", incoming.fileno(), target_monitor, "server")
-                        start_endpoint("source", outgoing.fileno(), source_socket, "client", name)
+                        start_endpoint("target", incoming.fileno(), target_monitor, credentials / "server")
+                        start_endpoint("source", outgoing.fileno(), source_socket, credentials / client, name)
 
-        destination_name = "bbh-migration-target"
-        connect(target_socket, "wrong-target" if scenario == "wrong-name" else destination_name)
+        tls_fault = scenario if scenario in ("wrong-name", "wrong-ca") else ""
+        connect(target_socket, target_invocation, tls_fault)
         source = QMP(source_socket)
         stack.callback(source.close)
-        if scenario == "wrong-name":
+        if tls_fault:
             failure = wait_for("TLS identity must fail before switchover", lambda: observed_failure(source))
-            assert "certificate" in failure.lower() and "wrong-target" in failure.lower(), failure
+            assert "certificate" in failure.lower(), failure
+            if tls_fault == "wrong-name":
+                assert "wrong-target" in failure.lower(), failure
             previous = writes(source_serial)[-1]
             wait_for("source keeps writing after TLS rejection", lambda: writes(source_serial)[-1] > previous)
             assert not writes(target_serial)
-            print(f"BBH_MIGRATION_TLS_IDENTITY_REJECTED {failure}", flush=True)
+            print(f"BBH_MIGRATION_TLS_IDENTITY_REJECTED {tls_fault} {failure}", flush=True)
             source.close()
             target_process, target_socket, target_serial, target_unit, target_invocation = start("target", "retry-target")
-            connect(target_socket, destination_name)
+            connect(target_socket, target_invocation)
             source = QMP(source_socket)
             stack.callback(source.close)
         target = QMP(target_socket)
@@ -312,7 +321,7 @@ def run(scratch, scenario):
         assert_disk_integrity(disk, destination_writes[-1])
         fence_source("replay")
         print("BBH_MIGRATION_SOURCE_EXIT_FENCE_REPLAY", flush=True)
-        if scenario == "wrong-name":
+        if tls_fault:
             print("BBH_MIGRATION_TLS_RETRY_SAME_SOURCE", flush=True)
         print(f"BBH_MIGRATION_SHARED_DISK_INTEGRITY tls {source_latest} {first_destination} {destination_writes[-1]} {elapsed_ms}ms", flush=True)
 
@@ -329,7 +338,7 @@ def observed_failure(qmp):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("scratch", type=Path)
-    parser.add_argument("scenario", choices=["cancel", "commit", "discard", "wrong-name"])
+    parser.add_argument("scenario", choices=["cancel", "commit", "discard", "wrong-name", "wrong-ca"])
     args = parser.parse_args()
     if os.stat(args.scratch).st_mode & 0o077:
         raise RuntimeError("Private scratch directory required")

@@ -1661,13 +1661,14 @@ Diskkryptering og central nøglestyring.
 Krypteret overførsel af VM-data.
 
 - Implementering — In development
-- Test — Native QMP-kode har overført gæstens tilstand med gensidigt verificeret TLS, afvist forkert destinationsnavn og genoptaget samme kildegæst med korrekt certifikat. Krypteret diskoverførsel og klyngeintegration afventer.
+- Test — Native QMP-kode har overført gæstens tilstand med jobbundne certifikater og gensidigt verificeret TLS. KVM afviser forkert destinationsnavn og en anden CA og genoptager samme kildegæst med korrekte certifikater. Krypteret diskoverførsel og klyngeintegration afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
 - Verifikationsbevis — Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager.
 - Verifikationsbevis — På buildbærbaren afleverede den native Go-kode en tilsluttet TCP-socket til hver isoleret QEMU-proces via Unix QMP. En rettet TLS-identitet kunne genbruge den samme kørende kilde. Sekvens 98 fortsatte med 99, og diskprøvens 64 blokke matchede. Den særskilte prøve af annullering bevarede kildens skrivninger.
+- Verifikationsbevis — Go-prøven afviste ændret migrations-id, værtsrolle, boot, VM-revision og QEMU-opstart samt ændret signatur, forkert privat nøgle og et certifikat med en anden sessions CA. På buildbærbaren brugte de native QEMU-processer BBHypers tidsbegrænsede certifikater. Forkert destinationsnavn og en anden CA blev afvist, og efter begge afslag fortsatte den samme kildegæst.
 
 **Acceptkriterier**
 

@@ -12,27 +12,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  vm-network-browser-bb:
+  vm-network-browser:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Afprøv netkortvalg og portgrupper på BB
-    runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
+    name: Afprøv netkortvalg og portgrupper på GitHub
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ca33c4fd532b1ed8b8517905873aeb826b5413d3
+          persist-credentials: false
       - name: Byg webpanelet og afprøv dansk desktop og engelsk mobil
-        shell: powershell
         run: |
-          Write-Host "Ledig plads på Windows-systemdrevet i byte $((Get-PSDrive C).Free)"
-          $proof = @'
           set -euo pipefail
-          work=$(mktemp -d /dev/shm/bbh-vm-network-runner.XXXXXXXX)
-          trap 'rm -rf -- "$work"' EXIT
-          export BBHYPER_TEST_TEMP="$work"
-          curl --silent --show-error --fail --location --output "$work/proof.sh" \
-            https://raw.githubusercontent.com/skovhuus1/BBhyper/e2bf37bc993273c0ae47377922301b4a7e7e91c0/tests/bb-vm-network-generation.sh
-          sed 's@/var/tmp/bbh-vm-network-generation@/dev/shm/bbh-vm-network-generation@' "$work/proof.sh" > "$work/ram-proof.sh"
-          bash "$work/ram-proof.sh"
-          '@
-          $bytes = [Text.Encoding]::UTF8.GetBytes($proof.Replace("`r", ""))
-          $encoded = [Convert]::ToBase64String($bytes)
-          wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          test "$(git rev-parse HEAD)" = ca33c4fd532b1ed8b8517905873aeb826b5413d3
+          npm ci --no-audit --no-fund --prefix frontend
+          npm run build --prefix frontend
+          fixture=$(mktemp -d)
+          trap 'rm -rf -- "$fixture"' EXIT
+          npm install --no-package-lock --no-audit --no-fund --prefix "$fixture" playwright-core@1.65.2
+          NODE_PATH="$fixture/node_modules" BBHYPER_CHROME="$(command -v google-chrome)" node tests/vm-network-browser.cjs

@@ -29,32 +29,32 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 		t.Skip("requires a disposable PostgreSQL database")
 	}
 	ctx := t.Context()
-	must := func(err error) {
+	must := func(t *testing.T, err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	db, err := pgxpool.New(ctx, dsn)
-	must(err)
+	must(t, err)
 	defer db.Close()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	must(migrations.Apply(ctx, db, log))
+	must(t, migrations.Apply(ctx, db, log))
 	authentication, err := auth.New(db, "", make([]byte, 32), nil)
-	must(err)
+	must(t, err)
 	server := &Server{db: db, auth: authentication, log: log, inventory: inventory.New(db, nil, nil, time.Minute)}
 	handler := server.Handler()
-	id := func(query string, args ...any) string {
+	id := func(t *testing.T, query string, args ...any) string {
 		t.Helper()
 		var result string
-		must(db.QueryRow(ctx, query, args...).Scan(&result))
+		must(t, db.QueryRow(ctx, query, args...).Scan(&result))
 		return result
 	}
 	fixture := func(name string) (string, string, string) {
 		t.Helper()
-		org := id("INSERT INTO organizations (name) VALUES ($1) RETURNING id::text", name)
-		dc := id("INSERT INTO datacenters (organization_id,name) VALUES ($1,'Lab') RETURNING id::text", org)
-		host := id(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,
+		org := id(t, "INSERT INTO organizations (name) VALUES ($1) RETURNING id::text", name)
+		dc := id(t, "INSERT INTO datacenters (organization_id,name) VALUES ($1,'Lab') RETURNING id::text", org)
+		host := id(t, `INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,
 			capabilities,status,last_attempt,last_contact)
 			VALUES ($1,$2,$3,'Source','https://source.example.test','source','test','test','{}','reachable',now(),now()) RETURNING id::text`,
 			org, dc, compute.NewID())
@@ -62,24 +62,24 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 		_, err := db.Exec(ctx, `INSERT INTO host_resources (host_id,kind,external_id,observed_state,observed_at)
 			VALUES ($1,'vm',$2,$3,now())`, host, vm,
 			agent.Resource{Kind: "vm", ExternalID: vm, Status: "running", ConfigurationRevision: strings.Repeat("a", 64)})
-		must(err)
+		must(t, err)
 		return org, host, vm
 	}
 	org, host, vm := fixture("Migration destination API")
 	_, foreign, foreignVM := fixture("Foreign migration destination API")
 	for _, role := range []string{"super-admin", "cluster-admin", "storage-admin", "read-only"} {
 		t.Run(role, func(t *testing.T) {
-			account := id("INSERT INTO users (organization_id,email,password_hash) VALUES ($1,$2,'test') RETURNING id::text",
+			account := id(t, "INSERT INTO users (organization_id,email,password_hash) VALUES ($1,$2,'test') RETURNING id::text",
 				org, compute.NewID()+"@example.test")
 			_, err := db.Exec(ctx, `INSERT INTO role_assignments (user_id,role_id,scope_kind,scope_id)
 				VALUES ($1,$2,'organization',$3)`, account, role, org)
-			must(err)
+			must(t, err)
 			raw := make([]byte, 32)
 			_, err = rand.Read(raw)
-			must(err)
+			must(t, err)
 			digest := sha256.Sum256(raw)
 			_, err = db.Exec(ctx, "INSERT INTO sessions (token_digest,user_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')", digest[:], account)
-			must(err)
+			must(t, err)
 			token := base64.RawURLEncoding.EncodeToString(raw)
 			get := func(host, vm string, status int) *httptest.ResponseRecorder {
 				t.Helper()
@@ -121,10 +121,12 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 				}
 				capable := candidate.Status == "host_boot_unconfirmed"
 				capabilities := agent.Capabilities{VMCreate: capable, KVMDevice: capable, QEMU: agent.Runtime{Available: capable}}
-				candidate.ID = id(`INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,
+				agentID := compute.NewID()
+				candidate.ID = id(t, `INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,
 					version,kernel,capabilities,status,last_attempt,last_contact)
-					SELECT organization_id,datacenter_id,$2,$3,endpoint,hostname,version,kernel,$4,$5,now(),now()
-					FROM host_connections WHERE id=$1 RETURNING id::text`, host, compute.NewID(), candidate.Name, capabilities, reachability)
+					SELECT organization_id,datacenter_id,$2,$3,$4,hostname,version,kernel,$5,$6,now(),now()
+					FROM host_connections WHERE id=$1 RETURNING id::text`, host, agentID, candidate.Name,
+					"https://"+agentID+".example.test", capabilities, reachability)
 			}
 			scope := cluster.LiveMigrationQuorumScope{ClusterID: compute.NewID()}
 			server.inventory.ConfigureLiveMigration(scope, cluster.OwnershipConnection{})

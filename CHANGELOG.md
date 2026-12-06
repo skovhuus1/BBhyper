@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Kommende
+
+- Installationsmediet medtager OpenZFS-værktøjer og en driver til den leverede Linux-kernel. Offlineprøven opretter et spejl efter installation og kontrollerer automatisk import af samme pulje efter genstart.
+
 ## 0.1.0-dev.139
 
 - **Opret VM** viser netværksvalget blandt de grundlæggende felter. Hvis værten mangler portgrupper, viser feltet, at VM’en oprettes uden netværk, og hvor du kan tilslutte det bagefter.

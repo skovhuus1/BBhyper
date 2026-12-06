@@ -17,12 +17,26 @@ systemctl disable nginx.service redis-server.service postgresql.service
 # The appliance starts etcd only through the dedicated BBHyper quorum unit.
 systemctl disable etcd.service
 systemctl mask etcd.service
+for kernel_image in /boot/vmlinuz-*; do
+    test -s "$kernel_image"
+    kernel=${kernel_image#/boot/vmlinuz-}
+    dkms autoinstall -k "$kernel"
+    module=$(modinfo -k "$kernel" --filename zfs)
+    test -s "$module"
+    case "$(modinfo -k "$kernel" --field vermagic zfs)" in
+        "$kernel "*) ;;
+        *) printf 'OpenZFS does not match the installed kernel %s.\n' "$kernel" >&2; exit 1 ;;
+    esac
+done
 plymouth-set-default-theme bbhyper
 update-initramfs -u -k all
+# Keep the build machine's ephemeral DKMS signing identity off the appliance.
+rm -f -- /var/lib/dkms/mok.key /var/lib/dkms/mok.pub
 
 systemctl enable bbh-console.service bbh-local-console.service bbh-refresh-management.timer bbh-agent.service bbh-web.service
 systemctl enable bbh-managed-join.timer
 systemctl enable openvswitch-switch.service
+systemctl enable zfs.target zfs-import-cache.service
 systemctl disable ssh.socket
 systemctl enable ssh.service
 # Generate a distinct server identity on each installed machine.

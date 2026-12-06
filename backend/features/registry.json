@@ -680,7 +680,7 @@
         "0.1.0-dev.98"
       ],
       "status": "Implemented",
-      "testStatus": "Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. Den signerede dev.98-udgivelse bestod versionsbundet ISO-installation og opdatering fra dev.97.",
+      "testStatus": "Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. Den signerede dev.98-udgivelse bestod versionsbundet ISO-installation og opdatering fra dev.97. ISO med OpenZFS-driver og værktøjer afventer installations- og genstartsprøve.",
       "validationEvidence": [
         "CI 47031894105 afprøvede oprettelse og cacheimport af et OpenZFS-spejl, komprimering og data fra et snapshot. Scrub fandt og reparerede en korrumperet blok og bekræftede de reparerede bytes.",
         "Den versionsbundne ISO-prøve i 47032343590 bestod for commit 1dc1c129d0644dfc57002445a19c6dec9a8bd1fb. Den signerede dev.97 til dev.98-opdatering blev installeret og verificeret på en disponibel Debian-systemrod.",

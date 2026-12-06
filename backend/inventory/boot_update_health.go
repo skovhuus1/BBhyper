@@ -132,7 +132,7 @@ func postBootReceiptCheck(target jobs.BootUpdateHealthTarget, snapshot agent.Sna
 
 func kernelHealthCheck(snapshot agent.Snapshot, health agent.UpdateHostHealth) RollingUpdateCheck {
 	result := RollingUpdateCheck{ID: "kernel"}
-	if !health.KernelModules || health.Kernel != snapshot.Kernel {
+	if !health.KernelBootFiles || health.Kernel != snapshot.Kernel {
 		result.Code = "update_health_kernel_unconfirmed"
 	}
 	return result

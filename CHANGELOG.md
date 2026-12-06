@@ -2,7 +2,7 @@
 
 ## Under udvikling
 
-- **Efterkontrol** på en opstartsopgave verificerer det godkendte job og den nye Linux-opstart, kernel, systemtjenester, netværk, lager og klyngemedlemskab. Visningen forklarer, hvis management stadig afventer værten, eller et tjek kræver handling.
+- **Efterkontrol** på en opstartsopgave verificerer det godkendte job og den nye Linux-opstart, kernel og tilhørende bootfiler, systemtjenester, netværk, lager og klyngemedlemskab. Visningen forklarer, hvis management stadig afventer værten, eller et tjek kræver handling.
 
 - Kontrollér quorum, diske, lagerredundans, HA-reserve, backup, signeret pakke og flyttemål under **Opdateringer → Klyngeopdatering**. Panelet viser, hvilke værter der kræver handling, og foreslår en opdateringsrækkefølge efter bestået kontrol.
 

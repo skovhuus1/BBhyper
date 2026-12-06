@@ -34,7 +34,7 @@ const reasons: Record<string, [string, string]> = {
   update_health_wrong_boot: ["Den aktuelle opstart matcher en anden genstart.", "The current boot matches a different reboot."],
   update_health_role_changed: ["Værtens rolle har ændret sig siden genstarten blev godkendt.", "The host role changed after reboot approval."],
   update_health_unavailable: ["Agenten kunne ikke levere en helbredsrapport for denne opstart.", "The agent could not return a health report for this boot."],
-  update_health_kernel_unconfirmed: ["Den kørende kernel og dens modulmappe kunne ikke verificeres.", "The running kernel and its module directory could not be verified."],
+  update_health_kernel_unconfirmed: ["Den kørende kernel og dens bootfiler kunne ikke bekræftes.", "The running kernel and its boot files could not be verified."],
   update_health_services_unready: ["En påkrævet systemtjeneste er utilgængelig.", "A required system service is unavailable."],
   update_health_network_unready: ["Ingen aktive netkort med anvendelig IP-adresse blev fundet.", "No active interface with a usable IP address was found."],
   update_health_migration_network_unready: ["Det valgte migrationsnet kunne ikke bekræftes.", "The configured migration network could not be verified."],

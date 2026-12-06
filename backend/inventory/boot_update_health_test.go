@@ -62,7 +62,7 @@ func TestBootUpdateHealthRequiresTheApprovedRebootAndManifest(t *testing.T) {
 }
 
 func TestBootUpdateHealthReportsMissingPoolsAndFailedServices(t *testing.T) {
-	report := agent.UpdateHostHealth{Kernel: "6.12.79", KernelModules: true,
+	report := agent.UpdateHostHealth{Kernel: "6.12.79", KernelBootFiles: true,
 		Services: []agent.UpdateServiceHealth{{Unit: "bbh-agent.service", State: "active"}, {Unit: "bbh-web.service", State: "failed"}}}
 	if check := serviceHealthCheck(report); check.Code != "update_health_services_unready" || len(check.Affected) != 1 {
 		t.Fatalf("service failure not reported: %+v", check)

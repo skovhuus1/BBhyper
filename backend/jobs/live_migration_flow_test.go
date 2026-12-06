@@ -158,6 +158,7 @@ func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
 	targetVM := sourceVM
 	targetVM.Invocation = strings.Repeat("b", 32)
 	targetVM.CPU = compute.LiveMigrationCPU{Machine: "pc-q35-10.0", Fingerprint: strings.Repeat("d", 64), TSCFrequency: 2_500_000_000}
+	request.CPU = targetVM.CPU
 	sender, err := compute.NewLiveMigrationTLSIdentity(sourceVM, false)
 	if err != nil {
 		t.Fatal(err)

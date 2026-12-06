@@ -3,6 +3,9 @@ package jobs
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"slices"
@@ -38,11 +41,22 @@ type LiveMigrationRequest struct {
 	SourceAddress      netip.Addr                       `json:"sourceAddress"`
 	DestinationAddress netip.Addr                       `json:"destinationAddress"`
 	Network            compute.LiveMigrationNetwork     `json:"network,omitzero"`
+	CPU                compute.LiveMigrationCPU         `json:"cpu,omitzero"`
 }
 
 func (request LiveMigrationRequest) Valid() bool {
 	return request.Preparation.Valid() && compute.ValidLiveMigrationPeerAddresses(request.SourceAddress, request.DestinationAddress) &&
-		(request.Network == (compute.LiveMigrationNetwork{}) || request.Network.Matches(request.SourceAddress, request.DestinationAddress))
+		(request.Network == (compute.LiveMigrationNetwork{}) || request.Network.Matches(request.SourceAddress, request.DestinationAddress)) &&
+		(request.CPU == (compute.LiveMigrationCPU{}) || request.CPU.Valid())
+}
+
+// ReviewRevision binds a confirmation to the observed plan, independently of
+// the request identifier used to inspect it or submit the job.
+func (request LiveMigrationRequest) ReviewRevision() string {
+	request.Preparation.Handoff.ID = ""
+	encoded, _ := json.Marshal(request)
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:])
 }
 
 type LiveMigrationCertificates struct {
@@ -69,7 +83,7 @@ func (checkpoint LiveMigrationCheckpoint) ValidFor(request LiveMigrationRequest)
 	}
 	reached := func(phase string) bool { return index >= slices.Index(liveMigrationFlowStages[:], phase) }
 	if reached(liveMigrationSourcePrepared) {
-		if !checkpoint.Source.ValidFor(request.Preparation) {
+		if !checkpoint.Source.ValidFor(request.Preparation) || (request.CPU.Valid() && checkpoint.Source.CPU != request.CPU) {
 			return false
 		}
 	} else if checkpoint.Source != (compute.LiveMigrationSource{}) {
@@ -203,6 +217,9 @@ func (flow LiveMigrationFlow) advance(ctx context.Context, request LiveMigration
 		next.Phase = liveMigrationReserved
 	case liveMigrationReserved:
 		next.Source, err = flow.Source.PrepareLiveMigrationSource(ctx, sourceID, request.Preparation)
+		if err == nil && request.CPU.Valid() && next.Source.CPU != request.CPU {
+			return checkpoint, agent.VMError{Code: "live_migration_cpu_mismatch"}
+		}
 		next.Phase = liveMigrationSourcePrepared
 	case liveMigrationSourcePrepared:
 		next.Destination, err = flow.Destination.PrepareLiveMigrationDestination(ctx, destinationID,

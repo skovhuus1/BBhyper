@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, RequestError, type LiveMigrationDestination, type LiveMigrationDestinationView } from "./api";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, RequestError, type LiveMigrationDestination, type LiveMigrationDestinationView, type VMLiveMigrationJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 const reasons: Record<string, [string, string]> = {
@@ -32,14 +32,20 @@ const reasons: Record<string, [string, string]> = {
   inspection_source_not_ready: ["Kildeværten kunne ikke bekræfte den kørende VM.", "The source host could not confirm the running VM."],
 };
 
-type Inspection = { status: string } | { error: unknown };
+type Inspection = LiveMigrationDestination | { error: unknown };
+type Move = { id: string; target: string; reviewRevision: string } & (
+  { state: "confirm" | "submitting" | "queued" } | { state: "failed"; error: unknown }
+);
 
-export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: string; t: Translate }) {
+export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
+  host: string; vm: string; t: Translate; csrf?: string; openJob?: (id: string) => void;
+}) {
   const [revision, setRevision] = useState(0);
   const [report, setReport] = useState<LiveMigrationDestinationView>();
   const [failure, setFailure] = useState<unknown>(null);
   const [checking, setChecking] = useState<string>();
   const [inspections, setInspections] = useState(() => new Map<string, Inspection>());
+  const [move, setMove] = useState<Move>();
   const path = "/hosts/" + encodeURIComponent(host) + "/vms/" + encodeURIComponent(vm) + "/live-migration-destinations";
 
   useEffect(() => {
@@ -60,7 +66,10 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
       setChecking(undefined);
     }
     api<LiveMigrationDestination>(path + "/" + encodeURIComponent(id), "GET", undefined, undefined, { signal: request.signal })
-      .then(result => finish({ status: result.status }), error => finish({ error }));
+      .then(result => {
+        if (result.id === id) finish(result);
+        else finish({ error: new RequestError(502, "live_migration_unavailable") });
+      }, error => finish({ error }));
     return () => request.abort();
   }, [path, checking]);
 
@@ -69,18 +78,44 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
     setFailure(null);
     setChecking(undefined);
     setInspections(new Map());
+    setMove(undefined);
     setRevision(value => value + 1);
   }
 
-  const reason = (status: string) => status.startsWith("live_migration_cpu_") || status.startsWith("live_migration_network_") ? errorText(new RequestError(409, status), t) :
-    t(...(reasons[status] ?? ["Status ukendt", "Unknown status"]));
+  const reason = (status: string) => reasons[status] ? t(...reasons[status]) : errorText(new RequestError(409, status), t);
+  const submissionError = (error: unknown) => error instanceof RequestError && reasons[error.code] ? reason(error.code) : errorText(error, t);
+  const submitting = move?.state === "submitting";
+  const queued = move?.state === "queued";
+  const mustRecheck = move?.state === "failed" && move.error instanceof RequestError && [400, 404, 409].includes(move.error.status);
+
+  function checkTarget(id: string) {
+    setMove(undefined);
+    setChecking(id);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!csrf || !move || submitting || queued || mustRecheck) return;
+    setMove({ ...move, state: "submitting" });
+    try {
+      const job = await api<VMLiveMigrationJob>("/vms/" + encodeURIComponent(vm) + "/migrate", "POST", {
+        id: move.id, sourceHostId: host, destinationHostId: move.target, reviewRevision: move.reviewRevision,
+      }, csrf);
+      if (job.id !== move.id || job.kind !== "vm.host.live_migrate") throw new RequestError(502, "live_migration_unavailable");
+      setMove({ ...move, state: "queued" });
+      openJob?.(job.id);
+    } catch (error) {
+      setMove({ ...move, state: "failed", error });
+    }
+  }
+
   const loading = !report && failure === null;
   return <>
     <div className="vm-migration-toolbar">
       {report && !report.sourceIssue && report.destinations.length > 0 && <p className="field-note">
         {t("Vælg en vært for at kontrollere VM’en og forbindelsen mellem værterne.", "Choose a host to check the VM and the connection between hosts.")}
       </p>}
-      <button type="button" className="secondary" disabled={loading} onClick={refresh}>{t("Opdatér status", "Refresh status")}</button>
+      <button type="button" className="secondary" disabled={loading || submitting || queued} onClick={refresh}>{t("Opdatér status", "Refresh status")}</button>
     </div>
     {loading && <p role="status" className="muted">{t("Henter værterne i klyngen…", "Loading the cluster hosts…")}</p>}
     {failure !== null && <p role="alert" className="error">{errorText(failure, t)}</p>}
@@ -90,8 +125,11 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
         const inspection = inspections.get(host.id);
         const busy = checking === host.id;
         const status = inspection && "status" in inspection ? inspection.status : undefined;
+        const reviewRevision = inspection && "reviewRevision" in inspection ? inspection.reviewRevision : undefined;
         const cpuConfirmed = status === "cpu_storage_network_confirmed";
-        const success = cpuConfirmed || status === "storage_network_confirmed" || status === "migration_checks_confirmed";
+        const checksPassed = status === "migration_checks_confirmed";
+        const success = cpuConfirmed || status === "storage_network_confirmed" || checksPassed;
+        const selected = move?.target === host.id;
         const requestFailed = inspection && "error" in inspection;
         return <li key={host.id} className="vm-migration-host">
           <strong>{host.name}</strong>
@@ -104,9 +142,30 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
               t("Der mangler et konfigureret migrationsnet mellem værterne.", "A migration network must be configured between the hosts.") :
               t("CPU og migrationsforbindelse afventer kontrol.", "CPU and the migration connection still need to be checked.")}</small>}
           </div>
-          {host.status === "cluster_confirmed" && <button className="secondary" type="button"
-            aria-label={t("Kontrollér", "Check") + " " + host.name} aria-disabled={Boolean(checking)}
-            onClick={() => { if (!checking) setChecking(host.id); }}>{t("Kontrollér", "Check")}</button>}
+          {host.status === "cluster_confirmed" && (checksPassed && reviewRevision && csrf && !(selected && mustRecheck) ?
+            <button type="button" className="primary" disabled={Boolean(checking) || submitting || queued || selected}
+              aria-label={t("Flyt hertil", "Move here") + " · " + host.name}
+              onClick={() => setMove({ id: crypto.randomUUID(), target: host.id, reviewRevision, state: "confirm" })}>
+              {t("Flyt hertil", "Move here")}
+            </button> : <button className="secondary" type="button"
+              aria-label={t("Kontrollér", "Check") + " " + host.name} aria-disabled={Boolean(checking) || submitting || queued}
+              onClick={() => { if (!checking && !submitting && !queued) checkTarget(host.id); }}>{t("Kontrollér", "Check")}</button>)}
+          {selected && (queued ? <div className="vm-migration-confirm">
+            <p role="status">{t("Flytningen er sat i kø.", "The migration is queued.")}</p>
+            {openJob && <button className="secondary" type="button" onClick={() => openJob(move.id)}>{t("Se opgave", "View job")}</button>}
+          </div> : <form className="vm-migration-confirm" onSubmit={submit}
+            aria-label={t("Bekræft flytning", "Confirm migration")}>
+            <p>{t(`Flyt den kørende VM til ${host.name}?`, `Move the running VM to ${host.name}?`)}</p>
+            {move.state === "failed" && <p className="error" role="alert">{submissionError(move.error)}</p>}
+            <div className="vm-migration-confirm-actions">
+              <button type="button" className="secondary" disabled={submitting} onClick={() => setMove(undefined)}>{t("Tilbage", "Back")}</button>
+              {mustRecheck ? <button className="primary" type="button" onClick={() => checkTarget(host.id)}>{t("Kontrollér igen", "Check again")}</button> :
+                <button className="primary" type="submit" disabled={submitting} autoFocus>
+                  {submitting ? t("Opretter flytteopgaven…", "Queuing the migration…") :
+                    move.state === "failed" ? t("Prøv igen", "Try again") : t("Flyt VM", "Move VM")}
+                </button>}
+            </div>
+          </form>)}
         </li>;
       })}
     </ul> : <p>{t("Der er ingen andre registrerede værter.", "There are no other registered hosts.")}</p>)}

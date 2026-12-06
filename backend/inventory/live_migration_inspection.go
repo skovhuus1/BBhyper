@@ -6,34 +6,60 @@ import (
 	"time"
 
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 )
 
+const migrationChecksConfirmed = "migration_checks_confirmed"
+
 func (s *Service) InspectLiveMigrationDestination(ctx context.Context, organization, source, vm, destination string) (LiveMigrationDestination, error) {
+	candidate, _, err := s.inspectLiveMigrationDestination(ctx, organization, source, vm, destination, compute.NewID())
+	return candidate, err
+}
+
+func (s *Service) PrepareLiveMigration(ctx context.Context, organization string, input jobs.LiveMigrationSubmission) (jobs.LiveMigrationRequest, error) {
+	candidate, request, err := s.inspectLiveMigrationDestination(ctx, organization, input.SourceHostID, input.VMID, input.DestinationHostID, input.ID)
+	if err != nil {
+		return jobs.LiveMigrationRequest{}, err
+	}
+	if candidate.Status != migrationChecksConfirmed {
+		return jobs.LiveMigrationRequest{}, agent.VMError{Code: candidate.Status}
+	}
+	return request, nil
+}
+
+func (s *Service) inspectLiveMigrationDestination(ctx context.Context, organization, source, vm, destination, operation string) (LiveMigrationDestination, jobs.LiveMigrationRequest, error) {
+	var request jobs.LiveMigrationRequest
 	probe, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	observed, err := s.observeLiveMigrationDestinations(probe, organization, source, vm, destination)
 	if err != nil {
-		return LiveMigrationDestination{}, err
+		return LiveMigrationDestination{}, request, err
 	}
 	candidate := observed.view.Destinations[0]
 	if observed.view.SourceIssue != "" {
 		candidate.Status = observed.view.SourceIssue
-		return candidate, nil
+		return candidate, request, nil
 	}
 	boot, confirmed := observed.boots[destination]
 	if !confirmed {
-		return candidate, nil
+		return candidate, request, nil
 	}
 
-	input := compute.LiveMigrationPreparation{DefinitionRevision: observed.definitionRevision,
-		Handoff: cluster.Handoff{ID: compute.NewID(), Previous: observed.source, Destination: boot, LiveMigration: true}}
-	candidate.Status = s.inspectLiveMigrationHosts(probe, organization, source, destination, input)
-	return candidate, nil
+	request.Preparation = compute.LiveMigrationPreparation{DefinitionRevision: observed.definitionRevision,
+		Handoff: cluster.Handoff{ID: operation, Previous: observed.source, Destination: boot, LiveMigration: true}}
+	request.Network = s.liveMigrationQuorum.networkFor(request.Preparation.Handoff)
+	request.SourceAddress, request.DestinationAddress = request.Network.Source.Address, request.Network.Destination.Address
+	candidate.Status = s.inspectLiveMigrationHosts(probe, organization, source, destination, &request)
+	if candidate.Status == migrationChecksConfirmed {
+		candidate.ReviewRevision = request.ReviewRevision()
+	}
+	return candidate, request, nil
 }
 
-func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, source, destination string, input compute.LiveMigrationPreparation) string {
+func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, source, destination string, request *jobs.LiveMigrationRequest) string {
+	input := request.Preparation
 	from, sourceID, err := s.connectAgent(ctx, s.db, organization, source)
 	if err != nil {
 		return "source_inspection_unavailable"
@@ -62,7 +88,8 @@ func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, s
 	if !report.CPU.Valid() {
 		return "storage_network_confirmed"
 	}
-	network := s.liveMigrationQuorum.networkFor(input.Handoff)
+	request.CPU = report.CPU
+	network := request.Network
 	if network.Source == (compute.LiveMigrationNetworkEndpoint{}) || network.Destination == (compute.LiveMigrationNetworkEndpoint{}) {
 		return "cpu_storage_network_confirmed"
 	}
@@ -77,7 +104,7 @@ func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, s
 	if err := from.CheckLiveMigrationNetwork(ctx, sourceID, check, offer); err != nil {
 		return liveMigrationInspectionStatus(err, "inspection_migration_network_unverified")
 	}
-	return "migration_checks_confirmed"
+	return migrationChecksConfirmed
 }
 
 func liveMigrationInspectionStatus(err error, fallback string) string {

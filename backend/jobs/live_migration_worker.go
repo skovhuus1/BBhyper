@@ -42,6 +42,44 @@ type queuedLiveMigration struct {
 	DestinationHostID string `json:"destinationHostId"`
 }
 
+type LiveMigrationSubmission struct {
+	ID                string `json:"id"`
+	VMID              string `json:"-"`
+	SourceHostID      string `json:"sourceHostId"`
+	DestinationHostID string `json:"destinationHostId"`
+	ReviewRevision    string `json:"reviewRevision"`
+}
+
+func (input LiveMigrationSubmission) Valid() bool {
+	return agent.ValidID(input.ID) && agent.ValidID(input.VMID) && agent.ValidID(input.SourceHostID) &&
+		agent.ValidID(input.DestinationHostID) && input.SourceHostID != input.DestinationHostID && compute.ValidMediaDigest(input.ReviewRevision)
+}
+
+// ReplayLiveMigration resolves a lost submission response even after the
+// reservation or ownership has changed since the original check.
+func (s *Service) ReplayLiveMigration(ctx context.Context, actor auth.User, input LiveMigrationSubmission) (Job, error) {
+	if !input.Valid() {
+		return Job{}, ErrInvalid
+	}
+	var job Job
+	err := s.db.QueryRow(ctx, `SELECT `+columns+` FROM jobs WHERE organization_id=$1 AND id=$2`, actor.OrganizationID, input.ID).
+		Scan(job.destinations()...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	var saved queuedLiveMigration
+	if job.Kind != LiveMigrateVM || job.ActorID != actor.ID || job.HostID != input.SourceHostID ||
+		json.Unmarshal(job.Request, &saved) != nil || saved.VMID != input.VMID || saved.DestinationHostID != input.DestinationHostID ||
+		!saved.Valid() || saved.Preparation.Handoff.ID != input.ID || saved.Preparation.Handoff.Previous.VM.ID != input.VMID ||
+		saved.ReviewRevision() != input.ReviewRevision {
+		return Job{}, ErrConflict
+	}
+	return job, nil
+}
+
 func (s *Service) SubmitLiveMigration(ctx context.Context, actor auth.User, sourceHost, destinationHost string,
 	request LiveMigrationRequest,
 ) (Job, error) {
@@ -60,6 +98,9 @@ func (s *Service) SubmitLiveMigration(ctx context.Context, actor auth.User, sour
 			}
 			if !request.Network.Valid() {
 				return agent.VMError{Code: "live_migration_network_not_configured"}
+			}
+			if !request.CPU.Valid() {
+				return agent.VMError{Code: "live_migration_cpu_unavailable"}
 			}
 			return checkLiveMigrationInventory(ctx, tx, actor.OrganizationID, target, input)
 		})
@@ -85,7 +126,7 @@ func checkLiveMigrationInventory(ctx context.Context, tx pgx.Tx, organization, s
 	if sourceID != move.Previous.Owner.NodeID || destinationID != move.Destination.NodeID {
 		return cluster.ErrOwnershipConflict
 	}
-	if vm.Status != "running" || vm.ConfigurationRevision != input.Preparation.DefinitionRevision {
+	if vm.ExternalID != input.VMID || vm.Status != "running" || vm.Paused || vm.ConfigurationRevision != input.Preparation.DefinitionRevision {
 		return agent.VMError{Code: "vm_revision_changed"}
 	}
 	return nil

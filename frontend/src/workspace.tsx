@@ -482,7 +482,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     if (mode === "migration" && canMigrateVM && selected?.kind === "vm") {
       return <VMWorkspacePanel title={t("Destinationsværter", "Destination hosts")}>
         <VMMigrationDestinations key={selected.hostId + "/" + selected.externalId}
-          host={selected.hostId} vm={selected.externalId} t={t} />
+          host={selected.hostId} vm={selected.externalId} t={t} csrf={csrf} openJob={canReadJobs ? showJob : undefined} />
       </VMWorkspacePanel>;
     }
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
@@ -566,7 +566,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     if (canEditVM && host?.capabilities.vmEdit) {
       items.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
     }
-    if (canMigrateVM) items.push(item("migration", t("Kontrollér flyttemål", "Check migration destinations"), "host"));
+    if (canMigrateVM) items.push(item("migration", t("Flyt VM", "Move VM"), "host"));
     const diskMove = storageMoveMode(vm, host);
     if (diskMove) {
       items.push(item("storage", diskMove === "live" ? t("Flyt systemdisk under drift", "Move system disk live") :
@@ -833,6 +833,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
+            canMigrateVM={canMigrateVM}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}
             canManageSnapshots={user.permissions.includes("backups.create")} canRestoreSnapshots={user.permissions.includes("backups.restore")} csrf={csrf}

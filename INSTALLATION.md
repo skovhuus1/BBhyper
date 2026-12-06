@@ -817,11 +817,15 @@ LoadCredential=live-migration-quorum:/etc/bbhyper/credentials/live-migration-quo
 Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
 ```
 
-Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag. Oprettelse af flytteopgaver fra panelet er under udvikling.
+Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag.
 
 Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, deres virtualiseringsstatus og deres bekræftede opstart i quorum. Vælg **Kontrollér** ud for en bekræftet vært. Kilden læser CPU-profilen og revisionen fra VM’en. Destinationen afprøver CPU-profilen og kontrollerer den oprindelige skrivbare OpenZFS-enhed, portgrupperne og den lokale VM-tilstand. Hvis begge værter har et konfigureret migrationsnet, kontrollerer agenterne også forbindelsen.
 
 API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. Tilføj destinationsværtens id som sidste segment for at kontrollere den ene vært. `cluster_confirmed` angiver en bekræftet værtsopstart. `migration_checks_confirmed` angiver bekræftet CPU, systemdisk, portgrupper og migrationsforbindelse. Kaldet kan åbne en kortvarig testforbindelse uden at reservere eller flytte VM’en.
+
+Efter en godkendt kontrol vælger du **Flyt hertil** og bekræfter med **Flyt VM**. Når opgaven er accepteret, åbner panelet opgavens forløb, hvis rollen har adgang til **Opgaver**. Ved **Kræver kontrol** kan en administrator bruge **Genoptag flytning** til at fortsætte fra det gemte trin.
+
+API-klienter sender `id` som et nyt UUID, `sourceHostId`, `destinationHostId` og `reviewRevision` fra den godkendte kontrol til `POST /api/v1/vms/{vm}/migrate`. Bevar alle fire felter og samme VM-id ved et afbrudt svar. Serveren returnerer `202 Accepted` og opgavens adresse i `Location`. Hvis planen er ændret, skal klienten kontrollere destinationen igen. `POST /api/v1/jobs/{id}/resume-live-migration` genoptager en opgave, der kræver kontrol.
 
 ### Konfigurér det dedikerede migrationsnet
 

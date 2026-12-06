@@ -873,6 +873,7 @@ type JobDetailsProps = {
   canResizeVMDisk: boolean;
   canMoveVMStorage: boolean;
   canMoveLiveVMStorage: boolean;
+  canMigrateVM: boolean;
   canSetVMDiskLimits: boolean;
   canManageZFS: boolean;
   canManageMultipath: boolean;
@@ -981,7 +982,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
+function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canMigrateVM, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
@@ -1028,6 +1029,7 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
+        detail?.kind === "vm.host.live_migrate" ? "/jobs/" + id + "/resume-live-migration" :
         detail?.kind === "vm.storage.move" ? "/jobs/" + id + (detail.request.live ? "/resume-vm-live-storage-move" : "/resume-vm-storage-move") :
         detail?.kind === "storage.zfs.dataset.change" ? "/jobs/" + id + "/resume-zfs-change" :
         detail?.kind === "storage.zfs.scrub" ? "/jobs/" + id + "/resume-zfs-scrub" :
@@ -1086,12 +1088,17 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
     {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
     {detail && <>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
-        {detail.kind === "vm.host.live_migrate" && <dl className="properties">
-          <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
-          <dt>{t("Kildevært", "Source host")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd>
-          <dt>{t("Destinationsvært", "Destination host")}</dt>
-          <dd>{byID.get(detail.request.destinationHostId) ?? detail.request.destinationHostId}</dd>
-        </dl>}
+        {detail.kind === "vm.host.live_migrate" && <>
+          <dl className="properties">
+            <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>
+            <dt>{t("Kildevært", "Source host")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd>
+            <dt>{t("Destinationsvært", "Destination host")}</dt>
+            <dd>{byID.get(detail.request.destinationHostId) ?? detail.request.destinationHostId}</dd>
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
+          {canMigrateVM && csrf && detail.status === "recovery_required" && <button className="secondary" type="button"
+            disabled={resuming} onClick={() => void resume()}>{t("Genoptag flytning", "Resume migration")}</button>}
+        </>}
         {detail.kind === "cluster.quorum.membership" && <>
           <dl className="properties">
             <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>

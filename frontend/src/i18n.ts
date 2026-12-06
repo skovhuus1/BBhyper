@@ -202,6 +202,10 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_live_migration_waiting_for_source": return t("Afventer klarmelding fra kildeværten.", "Waiting for the source host to report readiness.");
     case "vm_live_migration_continuing": return t("Opgaven fortsætter fra det senest bekræftede trin.", "The job continues from the last confirmed step.");
     case "vm_live_migration_unconfirmed": return t("Seneste trin kunne ikke bekræftes. Flytningen afventer kontrol.", "The last step could not be confirmed. The migration needs review.");
+    case "live_migration_unavailable": return t("Liveflytning er utilgængelig lige nu.", "Live migration is currently unavailable.");
+    case "live_migration_review_changed": return t("VM’en eller værterne er ændret. Kontrollér flyttemålet igen.", "The VM or hosts changed. Check the destination again.");
+    case "live_migration_resume_unavailable": return t("Flytningen kan ikke genoptages fra sin aktuelle status.", "The migration cannot be resumed from its current status.");
+    case "live_migration_destination_not_found": return t("VM’en eller destinationsværten blev ikke fundet.", "The VM or destination host was not found.");
     case "live_migration_cpu_unsupported": return t("VM’ens CPU-indstillinger understøtter ikke liveflytning.", "The VM’s CPU settings do not support live migration.");
     case "live_migration_cpu_mismatch": return t("Værten kan ikke matche VM’ens CPU, maskintype eller ur.", "The host cannot match the VM’s CPU, machine type or clock.");
     case "live_migration_cpu_unavailable": return t("VM’ens CPU-profil kunne ikke bekræftes.", "The VM’s CPU profile could not be confirmed.");

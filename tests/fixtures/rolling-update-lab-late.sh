@@ -39,6 +39,19 @@ Address=$address/29
 LinkLocalAddressing=no
 IPv6AcceptRA=no
 NETWORK
+if [ "$role" = compute ]; then
+    cat > /target/etc/systemd/network/80-bbh-guest-uplink.network <<NETWORK
+[Match]
+MACAddress=52:54:00:bb:35:0${address##*.}
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+NETWORK
+fi
 chroot /target /usr/bin/systemctl enable systemd-networkd.service systemd-networkd-wait-online.service
 
 install -m 0600 /bbh-lab-host-key /target/etc/ssh/ssh_host_ed25519_key

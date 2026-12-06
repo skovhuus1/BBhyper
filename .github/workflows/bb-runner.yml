@@ -12,23 +12,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  pxe-tpm-registration-bb:
+  vm-network-browser-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Tilslutning af VM-netværk på BB
+    name: VM-netværksfane på BB
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Afprøv netværkstilslutning i Chromium på desktop og mobil
         shell: powershell
         run: |
-          $bootstrap = @'
-          set -euo pipefail
-          cd '/dev/shm/bbh-pxe-tpm-ci.adL24amD'
-          printf '%s  %s\n' '94ed421bdcffc255df37a68797fc797ad625c379191f91658a53f5150eac0774' proof.sh '22931f3f0ebaf12cefc6c536a5ba3ad9d56c2905a568e767cf04133ad14accec' managed-pxe-tpm.test | sha256sum --check
-          bash proof.sh | tee verified.log
-          grep -q '^BBHYPER_VM_NETWORK_ATTACHMENT_BROWSER_VERIFIED$' verified.log
-          printf '%s\n' 'BBHYPER_BB_RUNNER_PXE_TPM_OK 22931f3f0ebaf12cefc6c536a5ba3ad9d56c2905a568e767cf04133ad14accec'
-          '@
-          $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($bootstrap.Replace("`r`n", "`n")))
-          wsl.exe --distribution Debian --user root --exec bash -c "printf %s $encoded | base64 -d | bash"
+          $windowsPath = $env:GITHUB_WORKSPACE.Replace('\', '/')
+          $source = (wsl.exe --distribution Debian --user root --exec wslpath -a $windowsPath).Trim()
+          if ($LASTEXITCODE -or !$source) { throw 'WSL kunne ikke finde prøvefilerne.' }
+          wsl.exe --distribution Debian --user root --exec bash "$source/tests/bb-vm-network-browser.sh" "$source"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

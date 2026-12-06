@@ -791,8 +791,10 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "cluster.quorum.provision") return t("Klargør quorum-medlem", "Provision quorum member");
   if (job.kind === "network.vxlan.change") return job.request.remove ? t("Fjern VXLAN", "Remove VXLAN") : t("Forbind portgrupper", "Connect port groups");
   if (job.kind === "network.portgroup.create") return t("Opret portgruppe", "Create port group");
+  if (job.kind === "network.portgroup.create-shared") return t("Opret fælles portgruppe", "Create shared port group");
   if (job.kind === "network.portgroup.rename") return t("Omdøb portgruppe", "Rename port group");
   if (job.kind === "network.portgroup.remove") return t("Fjern portgruppe", "Remove port group");
+  if (job.kind === "network.uplink.change") return job.request.after ? t("Konfigurér fysisk port", "Configure physical port") : t("Frakobl fysisk port", "Disconnect physical port");
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
   if (job.kind === "iso.delete") return t("Slet ISO", "Delete ISO");
   if (job.kind === "vm.import") return t("VM-import", "VM import");
@@ -851,7 +853,7 @@ type JobDetailsProps = {
   hosts: Host[];
   language: Language;
   t: Translate;
-  canManageVXLAN: boolean;
+  canManagePortGroups: boolean;
   canCreateVM: boolean;
   canExportVM: boolean;
   canDeleteVM: boolean;
@@ -911,6 +913,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
     if (job.kind === "host.restart") return byID.get(job.hostId) ?? job.hostId;
+    if (job.kind === "network.uplink.change") return job.request.device.interface;
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
@@ -953,7 +956,9 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
               <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => onSelect(job.id)}>
                 <span><strong>{title(job)}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
               </button></td>
-              <td>{job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}{job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
+              <td>{job.kind === "network.portgroup.create-shared" ? t(`${job.request.hosts.length} værter`, `${job.request.hosts.length} hosts`) :
+                job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}
+                {job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
               <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
             </tr>)}</tbody>
           </table>
@@ -965,7 +970,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
+function JobDetails({ id, title, byID, format, hosts, language, t, canManagePortGroups, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
@@ -1021,7 +1026,8 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
         detail?.kind === "vm.filesystem.snapshot" ? "/jobs/" + id + "/filesystem-snapshot/resume" :
         detail?.kind === "vm.filesystem.restore" ? "/jobs/" + id + "/filesystem-snapshot-restore/resume" :
-        detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" : "/network/vxlan/jobs/" + id + "/resume";
+        detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" :
+        detail?.kind === "network.portgroup.create-shared" ? "/network/shared-port-groups/jobs/" + id + "/resume" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", membership ? { confirmed: true } : undefined, csrf);
       if (membership) setQuorumApproval("");
       const current = await api<JobDetail>("/jobs/" + id);
@@ -1450,9 +1456,34 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
             </Fragment>)}
           </dl>
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
-          {canManageVXLAN && detail.status === "recovery_required" &&
+          {canManagePortGroups && detail.status === "recovery_required" &&
             <button type="button" className="secondary" onClick={resume} disabled={resuming}>{t("Genoptag VXLAN-opgaven", "Resume VXLAN job")}</button>}
         </>}
+        {detail.kind === "network.portgroup.create-shared" && <>
+          <dl className="properties">
+            <dt>{t("Portgruppe", "Port group")}</dt><dd>{detail.request.name}</dd>
+            <dt>VLAN</dt><dd>{detail.request.vlan}</dd>
+            {detail.request.hosts.map(host => {
+              const status = detail.result?.hosts.find(item => item.hostId === host.hostId);
+              return <Fragment key={host.hostId}>
+                <dt>{byID.get(host.hostId) ?? host.hostId}</dt>
+                <dd>{status?.confirmed ? t("Bekræftet", "Confirmed") : status?.errorCode ?
+                  errorText(new RequestError(409, status.errorCode), t) : t("Afventer bekræftelse", "Awaiting confirmation")}</dd>
+              </Fragment>;
+            })}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canManagePortGroups && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" onClick={resume} disabled={resuming || !csrf}>
+              {t("Genoptag portgruppeopgaven", "Resume port group task")}
+            </button>}
+        </>}
+        {detail.kind === "network.uplink.change" && <dl className="properties">
+          <dt>{t("Fysisk port", "Physical port")}</dt><dd>{detail.request.device.interface}</dd>
+          <dt>{t("MAC-adresse", "MAC address")}</dt><dd className="mono">{detail.request.device.mac}</dd>
+          <dt>{t("VLAN efter ændringen", "VLANs after the change")}</dt>
+          <dd>{detail.request.after?.groups.map(group => group.vlan).join(", ") ?? t("Frakoblet", "Disconnected")}</dd>
+        </dl>}
         {portGroupJob(detail) && <dl className="properties">
           <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
           {detail.request.previousName && <><dt>{t("Tidligere navn", "Previous name")}</dt><dd>{detail.request.previousName}</dd></>}

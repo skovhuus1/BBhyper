@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { SharedPortGroups } from "./shared-port-groups";
 import { VXLANConnections } from "./vxlan";
+import { GuestUplinks } from "./guest-uplinks";
 
 export function GuestNetworks({ hosts, canManage, csrf, t, onQueued, initialHostID = "", onReturn }: {
   hosts: Host[];
@@ -76,7 +78,7 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued, initialHost
         <header className="section-heading"><h2>{t("Lokale portgrupper", "Local port groups")}</h2></header>
         <div className="fields">
           <label>{t("Vært", "Host")}
-            <select value={host.id} disabled={busy} onChange={event => {
+            <select value={host.id} disabled={busy || !!onReturn} onChange={event => {
               setHostID(event.target.value);
               chooseAction();
             }}>
@@ -138,6 +140,8 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued, initialHost
         </div>
       </form>}
     </div>}
-    <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
+    {canManage && !onReturn && <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />}
+    {host && !onReturn && <GuestUplinks key={host.id} host={host} csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />}
+    {!onReturn && <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />}
   </>;
 }

@@ -12,10 +12,11 @@ import (
 type PortGroupChange struct {
 	network.PortGroup
 	Action string `json:"action,omitempty"`
+	Shared bool   `json:"shared,omitempty"`
 }
 
 func (change PortGroupChange) Valid() bool {
-	if change.VLAN < 2 || change.VLAN > network.MaxVLAN || change.Generation != "" {
+	if change.VLAN < 2 || change.VLAN > network.MaxVLAN || change.Generation != "" || (change.Shared && change.Action != "") {
 		return false
 	}
 	switch change.Action {
@@ -32,12 +33,14 @@ type PortGroupPlan struct {
 	network.PortGroup
 	Switch       string `json:"switch"`
 	Action       string `json:"action,omitempty"`
+	Shared       bool   `json:"shared,omitempty"`
 	Revision     string `json:"revision,omitempty"`
 	PreviousName string `json:"previousName,omitempty"`
 }
 
 func (plan PortGroupPlan) Valid() bool {
-	if !plan.PortGroup.Valid() || plan.VLAN == 1 || plan.Switch != network.Switch || plan.Generation != "" {
+	if !plan.PortGroup.Valid() || plan.VLAN == 1 || plan.Switch != network.Switch || plan.Generation != "" ||
+		(plan.Shared && plan.Action != "") {
 		return false
 	}
 	switch plan.Action {
@@ -54,7 +57,7 @@ func (plan PortGroupPlan) Valid() bool {
 }
 
 func (plan PortGroupPlan) matchesChange(change PortGroupChange) bool {
-	return plan.Valid() && plan.VLAN == change.VLAN && plan.Action == change.Action &&
+	return plan.Valid() && plan.VLAN == change.VLAN && plan.Action == change.Action && plan.Shared == change.Shared &&
 		(change.Action == "remove" || plan.Name == change.Name)
 }
 
@@ -72,7 +75,8 @@ func (l Linux) PlanPortGroup(ctx context.Context, _ string, change PortGroupChan
 			return err
 		}
 		active := current.Revision != "" && !current.Removed
-		plan = PortGroupPlan{PortGroup: change.PortGroup, Switch: network.Switch, Action: change.Action, Revision: current.Revision}
+		plan = PortGroupPlan{PortGroup: change.PortGroup, Switch: network.Switch, Action: change.Action,
+			Shared: change.Shared, Revision: current.Revision}
 		switch {
 		case change.Action == "" && active:
 			return VMError{"port_group_exists"}
@@ -113,8 +117,8 @@ func (l Linux) ApplyPortGroup(ctx context.Context, id string, plan PortGroupPlan
 			return network.SyncGroups(network.GroupsDir)
 		}
 		if plan.Action == "" && current.Revision != "" && !current.Removed {
-			// Creation already supported a replay with the same desired definition.
-			if plan.Revision == "" && current.Name == plan.Name {
+			// A shared group must keep the same operation identity on every host.
+			if !plan.Shared && plan.Revision == "" && current.Name == plan.Name {
 				return network.SyncGroups(network.GroupsDir)
 			}
 			return VMError{"port_group_exists"}

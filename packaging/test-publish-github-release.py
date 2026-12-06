@@ -16,12 +16,17 @@ publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
 
 COMMIT = "a" * 40
+PREVIOUS_COMMIT = "b" * 40
 REPO = "example/BBHyper"
 
 
 class FixtureGitHub:
     def __init__(self):
         self.tag_commit = COMMIT
+        self.main = PREVIOUS_COMMIT
+        self.branch_comparison = "ahead"
+        self.main_updates = []
+        self.reject_main_update = False
         self.release = None
         self.assets = {}
         self.interrupt_upload = False
@@ -40,6 +45,18 @@ class FixtureGitHub:
                 return json.dumps({"object": {"type": "tag", "sha": "c" * 40}})
             if path == f"git/tags/{'c' * 40}":
                 return json.dumps({"object": {"type": "commit", "sha": self.tag_commit}})
+            if path == "git/ref/heads/main":
+                return json.dumps({"object": {"type": "commit", "sha": self.main}})
+            if path == f"compare/{self.main}...{COMMIT}":
+                return json.dumps({"status": self.branch_comparison})
+            if path == "git/refs/heads/main" and "PATCH" in args:
+                assert f"sha={COMMIT}" in args and "force=false" in args
+                assert self.release["draft"] and set(self.assets) == self.expected_assets
+                if self.reject_main_update:
+                    raise subprocess.CalledProcessError(1, args)
+                self.main = COMMIT
+                self.main_updates.append(COMMIT)
+                return ""
             if path == "releases?per_page=100":
                 if self.release and self.release["draft"] and self.hidden_draft_lookups:
                     self.hidden_draft_lookups -= 1
@@ -102,7 +119,7 @@ class PublishTests(unittest.TestCase):
         notes.write_text("Test release notes", encoding="utf-8")
         self.args = argparse.Namespace(repository=REPO, directory=self.directory, notes=notes, tag="v1.1.0",
                                        commit=COMMIT, channel="stable", public_key=Path("fixture.pem"),
-                                       release_tool=Path("bbhyper-release"))
+                                       release_tool=Path("bbhyper-release"), advance_main=False)
         self.github = FixtureGitHub()
         self.addCleanup(patch.stopall)
         patch.object(publisher, "gh", self.github.call).start()
@@ -163,6 +180,43 @@ class PublishTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "remote release tag"):
             publisher.update_release(self.args)
         self.assertIsNone(self.github.release)
+
+    def test_publisher_advances_main_once_after_asset_verification(self):
+        self.args.advance_main = True
+        self.github.interrupt_upload = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            publisher.update_release(self.args)
+        self.assertEqual(self.github.main, PREVIOUS_COMMIT)
+        self.assertTrue(self.github.release["draft"])
+
+        publisher.update_release(self.args)
+        publisher.update_release(self.args)
+        self.assertEqual(self.github.main_updates, [COMMIT])
+        self.assertEqual(self.github.publications, 1)
+
+    def test_cannot_publish_older_or_divergent_commit_as_main(self):
+        self.args.advance_main = True
+        for comparison in ("behind", "diverged"):
+            with self.subTest(comparison=comparison):
+                self.github.branch_comparison = comparison
+                with self.assertRaisesRegex(ValueError, "cannot fast-forward main"):
+                    publisher.update_release(self.args)
+                self.assertIsNone(self.github.release)
+                self.assertEqual(self.github.main, PREVIOUS_COMMIT)
+
+    def test_ref_update_rejection_keeps_the_verified_release_in_draft(self):
+        self.args.advance_main = True
+        self.github.reject_main_update = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            publisher.update_release(self.args)
+        self.assertTrue(self.github.release["draft"])
+        self.assertEqual(self.github.main, PREVIOUS_COMMIT)
+        self.assertEqual(self.github.publications, 0)
+        self.assertEqual(self.github.deleted, [])
+        self.github.reject_main_update = False
+        publisher.update_release(self.args)
+        self.assertEqual(self.github.uploads, [publisher.ASSET_NAMES])
+        self.assertEqual(self.github.main_updates, [COMMIT])
 
     def test_bad_signature_is_rejected_before_upload(self):
         self.verify.side_effect = subprocess.CalledProcessError(1, ["bbhyper-release", "verify"])

@@ -213,6 +213,9 @@
 .vm-network-header-actions:has(.vm-edit-form) { flex-basis: 100%; }
 .vm-network-attachment:has(.vm-edit-form) { flex: 1 1 100%; }
 .vm-network-attachment .vm-edit-fields { grid-template-columns: minmax(0, 27rem); }
+.vm-network-attachment-inline { grid-template-columns: minmax(0, 27rem) auto; align-items: end; justify-content: start; }
+.vm-network-attachment-inline > :is(p, small) { grid-column: 1 / -1; }
+.vm-network-attachment-inline > .vm-power-actions > button { min-height: 2.5rem; }
 .vm-network-attachment-action { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
 .vm-network-table > table { border-top: 1px solid var(--line); }
 .vm-network-table th, .vm-network-table td { vertical-align: top; padding: .7rem .75rem; white-space: normal; overflow-wrap: anywhere; }
@@ -266,6 +269,7 @@
 @container (max-width: 31rem) {
   .vm-network-header-actions, .vm-network-header-actions > .vm-network-attachment,
   .vm-network-header-actions > button, .vm-network-attachment-action > button { width: 100%; }
+  .vm-network-attachment-inline { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
   .vm-network-table tbody tr { grid-template-columns: minmax(0, 1fr); }
   .vm-network-table tbody td { grid-template-columns: minmax(0, 41%) minmax(0, 1fr); align-items: start; gap: .6rem; }
 }

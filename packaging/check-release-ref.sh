@@ -51,4 +51,17 @@ if ! git merge-base --is-ancestor "$commit" "refs/remotes/origin/$branch"; then
     echo "The release commit must be in the history of $branch." >&2
     exit 1
 fi
+if ! git merge-base --is-ancestor refs/remotes/origin/main "$commit"; then
+    echo "The release commit must fast-forward main." >&2
+    exit 1
+fi
+if ! git show "$commit:CHANGELOG.md" | awk -v heading="## ${tag#v}" '
+    $0 == heading { matches++; section = 1; next }
+    /^##[[:space:]]/ { section = 0 }
+    section && /[^[:space:]]/ { entries++ }
+    END { exit !(matches == 1 && entries > 0) }
+'; then
+    echo "The release commit must include a changelog entry for ${tag#v}." >&2
+    exit 1
+fi
 printf '%s\n' "$branch"

@@ -449,7 +449,7 @@ Kildefilen åbnes skrivebeskyttet. Den midlertidige kopi bruger værtens alminde
 
 Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er som udgangspunkt **Frakoblet**. Værter med aktiv Open vSwitch tilbyder **Lokalt gæstenet · VLAN 1**. VM’ens detaljer viser portgruppen og VLAN-ID’et.
 
-På en stoppet VM kan du vælge **Netværk → Tilslut netværk**, vælge en portgruppe og gemme ændringen. Når et netkort allerede er tilsluttet, bruger du **Skift netværk** til at vælge en anden portgruppe eller frakoble det. Valget anvendes ved næste VM-opstart. Forbindelsen kræver en tilgængelig BBHyper-vært med VM-redigering.
+På en stoppet VM uden primært netværk åbner du fanen **Netværk**, vælger en portgruppe og trykker **Tilslut netværk**. Når det primære netkort allerede er tilsluttet, bruger du **Skift netværk** til at vælge en anden portgruppe eller frakoble det. Ændringen anvendes ved næste VM-opstart. Forbindelsen kræver en tilgængelig BBHyper-vært med VM-redigering.
 
 Netkortets VLAN, MAC, IP og forbindelsesstatus står i oversigten. Åbn **Avancerede netværksindstillinger** for at finde værts-MTU, udgående grænse og trafikpolitik.
 

@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 187dd908d1f1316069f5af7b30d3cfef7bbbe25f
+          ref: e7972b96706cfd94c28e503c387cc39b5c967ee9
           persist-credentials: false
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Klargør Linux og byg det præcise værtsprogram
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 187dd908d1f1316069f5af7b30d3cfef7bbbe25f
+          test "$(git rev-parse HEAD)" = e7972b96706cfd94c28e503c387cc39b5c967ee9
           test -c /dev/kvm
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends bubblewrap guestfs-tools qemu-system-x86 qemu-utils
@@ -84,12 +84,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 187dd908d1f1316069f5af7b30d3cfef7bbbe25f
+          ref: e7972b96706cfd94c28e503c387cc39b5c967ee9
           persist-credentials: false
       - name: Kontrollér normal opstart og skrivninger med gæsteagent
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 187dd908d1f1316069f5af7b30d3cfef7bbbe25f
+          test "$(git rev-parse HEAD)" = e7972b96706cfd94c28e503c387cc39b5c967ee9
           test -c /dev/kvm
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends guestfs-tools qemu-system-x86 qemu-utils

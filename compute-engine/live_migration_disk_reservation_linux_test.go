@@ -3,6 +3,7 @@
 package compute
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -167,5 +168,74 @@ func TestNativeLiveMigrationDiskReservation(t *testing.T) {
 	}
 	if _, err := exec.CommandContext(ctx, "zfs", "list", "-Hp", name).CombinedOutput(); err == nil {
 		t.Fatal("cancellation retained the incoming zvol")
+	}
+	t.Run("adopt-open-volume", func(t *testing.T) {
+		testNativeAdoptIncomingVolume(t, ctx, pool, poolGUID)
+	})
+}
+
+func testNativeAdoptIncomingVolume(t *testing.T, ctx context.Context, pool, poolGUID string) {
+	t.Helper()
+	const size = 1 << 30
+	disk := storage.IncomingVMVolume{VMID: NewID(), Operation: NewID(), PoolGUID: poolGUID, SizeBytes: size,
+		Constraints: storage.VMStorageConstraints{Media: storage.VMStorageAny}}
+	reserved, err := disk.Reserve(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := disk.OpenDevice(ctx, reserved.Ref.VolumeGUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pinned.Close()
+	sample := bytes.Repeat([]byte{0xac, 0x37, 0xd8, 0x51}, 1024)
+	if _, err := pinned.WriteAt(sample, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := pinned.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	ordinary, err := storage.CreateVMVolume(ctx, disk.VMID, poolGUID, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := disk.Adopt(ctx, reserved.Ref.VolumeGUID); !errors.Is(err, storage.ErrVMVolumeChanged) {
+		t.Fatalf("adoption accepted an occupied destination: %v", err)
+	}
+	if _, err := storage.ReadVMVolume(ctx, disk.VMID, ordinary.Ref); err != nil {
+		t.Fatalf("adoption changed the existing volume: %v", err)
+	}
+	if err := storage.DestroyVMVolume(ctx, disk.VMID, ordinary.Ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := disk.Adopt(ctx, ordinary.Ref.VolumeGUID); !errors.Is(err, storage.ErrVMVolumeChanged) {
+		t.Fatalf("adoption accepted another GUID: %v", err)
+	}
+	adopted, err := disk.Adopt(ctx, reserved.Ref.VolumeGUID)
+	if err != nil || adopted.Ref != reserved.Ref || adopted.Dataset != pool+"/bbhyper-vm-"+disk.VMID {
+		t.Fatalf("did not adopt the pinned zvol: %+v, %v", adopted, err)
+	}
+	if replay, err := disk.Adopt(ctx, reserved.Ref.VolumeGUID); err != nil || replay.Ref != adopted.Ref || replay.Dataset != adopted.Dataset {
+		t.Fatalf("adoption did not recover its result: %+v, %v", replay, err)
+	}
+	if err := disk.Discard(ctx, reserved.Ref.VolumeGUID); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := storage.OpenVMVolumeDevice(ctx, disk.VMID, adopted.Ref, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	later := bytes.Repeat([]byte{0x5a}, len(sample))
+	if _, err := pinned.WriteAt(later, int64(len(sample))); err != nil {
+		t.Fatalf("the old descriptor stopped referring to the adopted disk: %v", err)
+	}
+	if err := pinned.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	actual := make([]byte, len(sample)+len(later))
+	if _, err := reopened.ReadAt(actual, 0); err != nil || !bytes.Equal(actual[:len(sample)], sample) ||
+		!bytes.Equal(actual[len(sample):], later) {
+		t.Fatalf("the VM could not reopen the same disk data: %v", err)
 	}
 }

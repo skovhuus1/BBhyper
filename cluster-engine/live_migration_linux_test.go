@@ -62,6 +62,9 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, destination, first); err != nil {
 			t.Fatalf("the exact reserved destination could not prepare QEMU: %v", err)
 		}
+		if err := ConfirmHostLiveMigrationDestinationCutover(ctx, authority, destination, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the receiver could finalize before quorum sealed cutover: %v", err)
+		}
 		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, rebooted.Destination, first); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("the reservation could be inherited by a new destination boot: %v", err)
 		}
@@ -211,6 +214,12 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if authority != "" {
 		if err := ConfirmHostLiveMigrationCutover(ctx, authority, source, other); err != nil {
 			t.Fatalf("the exact source boot could not verify sealed cutover: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationDestinationCutover(ctx, authority, destination, other); err != nil {
+			t.Fatalf("the exact receiver boot could not verify sealed cutover: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationDestinationCutover(ctx, authority, source, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the source could finalize as the receiving host: %v", err)
 		}
 		newBoot := source
 		newBoot.BootID = fixtureID(32)

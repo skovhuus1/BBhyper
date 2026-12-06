@@ -14,6 +14,7 @@
 - Gør den reserverede disk tilgængelig via gensidig TLS på destinationens migrationsinterface. Et genforsøg kan genfinde den samme adresse og port efter et mistet svar.
 - Kopiér den kørende VM’s systemdisk fra kildeværten over migrationsnettet. Kildeagenten kan genfinde kopieringen efter et mistet svar og afbryde den, mens gæsten fortsætter på sin oprindelige disk.
 - Start hukommelsesoverførslen, når den særskilte disk er synkroniseret. Bekræft og gem afslutningen af de sidste diskskrivninger, mens kilden er pauset.
+- Lad den ventende modtager lukke diskforbindelsen og synkronisere OpenZFS-disken. Gem en signeret kvittering, og bevar diskens GUID ved overgangen til VM’ens normale lagernavn.
 
 ## 0.1.0-dev.137
 

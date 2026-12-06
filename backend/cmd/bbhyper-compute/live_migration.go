@@ -79,6 +79,18 @@ func runLiveMigrationDiskConnection(ctx context.Context, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(progress)
 }
 
+func runLiveMigrationDiskFinalization(ctx context.Context, args []string) error {
+	var input compute.LiveMigrationPeerPlan
+	if err := readLiveMigrationCommand(args, &input, 32<<10); err != nil {
+		return err
+	}
+	proof, err := compute.FinalizeLiveMigrationDisk(ctx, input)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(proof)
+}
+
 func runLiveMigrationPreparation(ctx context.Context, args []string) error {
 	var target compute.LiveMigrationTarget
 	if err := readLiveMigrationCommand(args, &target, 1<<20); err != nil {

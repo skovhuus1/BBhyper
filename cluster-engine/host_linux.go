@@ -89,6 +89,12 @@ func ConfirmHostLiveMigrationCutover(ctx context.Context, directory string, node
 	return confirmPendingHostLiveMigration(ctx, directory, node, move.Previous.Owner, move, liveMigrationCutover)
 }
 
+// ConfirmHostLiveMigrationDestinationCutover allows the reserved receiver to
+// finalize its disk while quorum still records the original owner.
+func ConfirmHostLiveMigrationDestinationCutover(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Destination, move, liveMigrationCutover)
+}
+
 // ConfirmHostLiveMigrationSourceReadiness permits a readiness observation at
 // the original source boot while the operation can still be cancelled.
 func ConfirmHostLiveMigrationSourceReadiness(ctx context.Context, directory string, node NodeBoot, move Handoff) error {

@@ -73,7 +73,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
 	var sourceCalls, destinationCalls atomic.Int32
-	var inspections, diskCalls, receiverCalls, diskOfferCalls, diskConnectCalls atomic.Int32
+	var inspections, diskCalls, receiverCalls, diskOfferCalls, diskConnectCalls, diskFinalizeCalls atomic.Int32
 	acceptSource := func(_ context.Context, input compute.LiveMigrationVMRequest) error {
 		if input != source {
 			t.Error("source received another operation")
@@ -143,6 +143,10 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 				state = compute.LiveMigrationDiskSynchronized
 			}
 			return compute.LiveMigrationDiskProgress{Source: request.Plan.Stream.Local, Offer: request.Offer, State: state}, nil
+		},
+		FinalizeDisk: func(_ context.Context, plan compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskFinalization, error) {
+			diskFinalizeCalls.Add(1)
+			return compute.LiveMigrationDiskFinalization{Destination: plan.Stream.Local, Binding: plan.Binding()}, nil
 		},
 		PrepareTLS: func(_ context.Context, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {
 			if receiving {
@@ -382,6 +386,14 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			!progress.ValidFor(diskConnection) || progress.State != state {
 			t.Fatalf("source did not confirm disk copy state %s: %+v, %v", state, progress, err)
 		}
+	}
+	var invalidFinalization compute.LiveMigrationDiskFinalization
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/finalize-disk",
+		diskPlan, &invalidFinalization); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" || diskFinalizeCalls.Load() != 0 {
+		t.Fatalf("the source could finalize the receiving disk: %v, %d", err, diskFinalizeCalls.Load())
+	}
+	if _, err := destClient.FinalizeLiveMigrationDisk(ctx, move.Destination.NodeID, diskPlan); err == nil || diskFinalizeCalls.Load() != 1 {
+		t.Fatalf("the receiver accepted an unsigned disk confirmation: %v, %d", err, diskFinalizeCalls.Load())
 	}
 	if _, err := anonymous.InspectLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err == nil {
 		t.Fatal("an unauthenticated caller inspected the source definition")

@@ -48,20 +48,28 @@ func verifyLiveMigrationDiskBeforeMemory(monitor *qmp, plan LiveMigrationPeerPla
 }
 
 func captureLiveMigrationDestinationDisk(monitor *qmp, input LiveMigrationVMRequest) (liveMigrationDisk, error) {
+	reserved, err := readLiveMigrationReceiverReservation(input)
+	if err != nil {
+		return liveMigrationDisk{}, err
+	}
+	return reserved.receiverDisk(monitor)
+}
+
+func readLiveMigrationReceiverReservation(input LiveMigrationVMRequest) (liveMigrationDiskRecord, error) {
 	vm, err := Load(DefinitionsDir, input.Handoff.Previous.VM.ID)
 	if err != nil {
-		return liveMigrationDisk{}, err
+		return liveMigrationDiskRecord{}, err
 	}
 	preparation := LiveMigrationPreparation{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision}
-	reserved, err := loadReservedMigrationDisk(DefinitionsDir, vm, preparation, input.DestinationDisk)
-	if err != nil {
-		return liveMigrationDisk{}, err
-	}
+	return loadReservedMigrationDisk(DefinitionsDir, vm, preparation, input.DestinationDisk)
+}
+
+func (reserved liveMigrationDiskRecord) receiverDisk(monitor *qmp) (liveMigrationDisk, error) {
 	medium, err := qmpSystemDisk(monitor)
 	if err != nil {
 		return liveMigrationDisk{}, err
 	}
-	return liveMigrationDisk{operation: input.Handoff.ID, size: reserved.SizeBytes,
+	return liveMigrationDisk{operation: reserved.Preparation.Handoff.ID, size: reserved.SizeBytes,
 		disk: mirrorDisk{Node: medium.Name, Set: zfsSystemDiskFDSet, Volume: reserved.VolumeGUID}}, nil
 }
 

@@ -49,12 +49,19 @@ func PrepareLiveMigrationTLS(ctx context.Context, vm LiveMigrationVMRequest, rec
 func withAuthorizedLiveMigrationTLSEndpoint(ctx context.Context, vm LiveMigrationVMRequest, receiving bool,
 	action func(string, string, int32) error,
 ) error {
-	if !vm.Valid() {
-		return cluster.ErrOwnershipConflict
-	}
 	authorize := cluster.ConfirmHostLiveMigrationSourceReadiness
 	if receiving {
 		authorize = cluster.ConfirmHostLiveMigrationPreparation
+	}
+	return withLiveMigrationTLSEndpointAuthority(ctx, vm, receiving, authorize, action)
+}
+
+func withLiveMigrationTLSEndpointAuthority(ctx context.Context, vm LiveMigrationVMRequest, receiving bool,
+	authorize func(context.Context, string, cluster.NodeBoot, cluster.Handoff) error,
+	action func(string, string, int32) error,
+) error {
+	if !vm.Valid() {
+		return cluster.ErrOwnershipConflict
 	}
 	preparation := LiveMigrationPreparation{Handoff: vm.Handoff, DefinitionRevision: vm.DefinitionRevision}
 	return withAuthorizedLiveMigrationDefinition(ctx, preparation, authorize, func(d Definition, socket, unit string) error {

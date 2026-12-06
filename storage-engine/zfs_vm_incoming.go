@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 const vmVolumeMigrationOwner = "org.bbhyper:vm-migration"
@@ -32,6 +33,47 @@ func (disk IncomingVMVolume) target(ctx context.Context) (vmVolumeTarget, error)
 		return vmVolumeTarget{}, ErrZFSChangeBlocked
 	}
 	return target, nil
+}
+
+// Adopt moves a received volume to the VM's ordinary dataset path on the
+// same pool. The caller must hold the VM definition lock and confirm source
+// fencing and the completion of the disk transfer before calling it.
+func (disk IncomingVMVolume) Adopt(ctx context.Context, expectedGUID string) (VMVolume, error) {
+	if !ValidZFSGUID(expectedGUID) {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	staged, err := disk.target(ctx)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	ordinary := staged
+	ordinary.name = staged.pool.Name + "/bbhyper-vm-" + disk.VMID
+	current, err := disk.read(ctx, ordinary, expectedGUID)
+	if errors.Is(err, ErrVMVolumeNotFound) {
+		if _, err := disk.read(ctx, staged, expectedGUID); err != nil {
+			return VMVolume{}, err
+		}
+		if err := staged.checkPool(ctx); err != nil {
+			return VMVolume{}, err
+		}
+		_, renameErr := runZFSQuery(ctx, 10*time.Second, staged.tool, "rename", staged.name, ordinary.name)
+		current, err = disk.read(ctx, ordinary, expectedGUID)
+		if errors.Is(err, ErrVMVolumeNotFound) {
+			return VMVolume{}, errors.Join(ErrZFSUnconfirmed, renameErr)
+		}
+	}
+	if err != nil {
+		return VMVolume{}, err
+	}
+	// A replay is valid only when the exact, tagged volume is at the new
+	// path and the incoming path is gone. A replacement is left untouched.
+	if _, err := staged.read(ctx, ""); !errors.Is(err, ErrVMVolumeNotFound) {
+		if err == nil {
+			err = ErrVMVolumeChanged
+		}
+		return VMVolume{}, err
+	}
+	return current, nil
 }
 
 // Reserve creates the operation's empty zvol. Replays before the first receipt

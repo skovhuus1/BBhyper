@@ -273,25 +273,38 @@ func (d liveMigrationDisk) removeMirrorTarget(m *qmp) error {
 }
 
 func (d liveMigrationDisk) stopExport(m *qmp) error {
-	exported, err := d.exported(m)
+	exported, closing, err := d.exportStatus(m)
 	if err != nil {
 		return err
 	}
-	if !exported {
-		return errLiveMigrationDisk
-	}
-	if err := m.callWith("block-export-del", map[string]string{"id": d.exportID(), "mode": "safe"}, nil); err != nil {
-		return err
+	if exported && !closing {
+		if err := m.callWith("block-export-del", map[string]string{"id": d.exportID(), "mode": "safe"}, nil); err != nil {
+			return err
+		}
 	}
 	if err := m.call("nbd-server-stop", nil); err != nil {
-		return err
+		var unavailable qmpRejection
+		if !errors.As(err, &unavailable) || unavailable.description != "NBD server not running" {
+			return err
+		}
 	}
-	return m.callWith("object-del", map[string]string{"id": d.tlsID()}, nil)
+	if exported, _, err := d.exportStatus(m); err != nil || exported {
+		return errors.Join(errLiveMigrationDisk, err)
+	}
+	return d.clearMirrorTLS(m)
 }
 
 func (d liveMigrationDisk) exported(m *qmp) (bool, error) {
+	active, closing, err := d.exportStatus(m)
+	if closing {
+		return false, errLiveMigrationDisk
+	}
+	return active, err
+}
+
+func (d liveMigrationDisk) exportStatus(m *qmp) (present, closing bool, err error) {
 	if err := d.verifyAttached(m); err != nil {
-		return false, err
+		return false, false, err
 	}
 	var exports []struct {
 		ID           string `json:"id"`
@@ -300,14 +313,14 @@ func (d liveMigrationDisk) exported(m *qmp) (bool, error) {
 		ShuttingDown bool   `json:"shutting-down"`
 	}
 	if err := m.call("query-block-exports", &exports); err != nil {
-		return false, err
+		return false, false, err
 	}
 	if len(exports) == 0 {
-		return false, nil
+		return false, false, nil
 	}
 	if len(exports) != 1 || exports[0].ID != d.exportID() || exports[0].Type != "nbd" ||
-		exports[0].Node != d.disk.Node || exports[0].ShuttingDown {
-		return false, errLiveMigrationDisk
+		exports[0].Node != d.disk.Node {
+		return false, false, errLiveMigrationDisk
 	}
-	return true, nil
+	return true, exports[0].ShuttingDown, nil
 }

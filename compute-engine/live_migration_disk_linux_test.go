@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/storage-engine"
 )
 
 func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
@@ -55,6 +56,7 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	sourceVM := LiveMigrationVMRequest{Handoff: move, DefinitionRevision: strings.Repeat("a", 64), Invocation: strings.Repeat("b", 32)}
 	targetVM := sourceVM
 	targetVM.Invocation = strings.Repeat("c", 32)
+	targetVM.DestinationDisk = storage.VMVolumeRef{PoolGUID: "12", VolumeGUID: "52"}
 	sender, receiver := newMigrationTLSFixture(t, sourceVM, targetVM)
 	client, server, err := SignLiveMigrationTLS(sender.Request(), receiver.Request())
 	if err != nil {
@@ -72,6 +74,15 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	badClientTLS := credentials("wrong-ca", sender, untrustedClient)
 	serverTLS := credentials("server", receiver, server)
 	dstName := receiver.Request().DNSName()
+	sourceIP, targetIP := netip.MustParseAddr("192.0.2.31"), netip.MustParseAddr("192.0.2.32")
+	receivingPlan := LiveMigrationPeerPlan{
+		Source: sourceIP, Destination: targetIP,
+		Network: LiveMigrationNetwork{
+			Source:      LiveMigrationNetworkEndpoint{Address: sourceIP, Interface: "migrate0", MTU: 1500},
+			Destination: LiveMigrationNetworkEndpoint{Address: targetIP, Interface: "migrate0", MTU: 1500},
+		},
+		Stream: LiveMigrationStream{Local: targetVM, Peer: sourceVM, Receiving: true, TLS: server, PeerCertificate: client.Certificate},
+	}
 	// This credential set trusts the correct server but has a client leaf
 	// issued by a different CA.
 	trustedCA, err := os.ReadFile(filepath.Join(clientTLS, "ca-cert.pem"))
@@ -116,7 +127,7 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	guestWrite(guest, 1)
 
 	bind := netip.MustParseAddr("127.0.0.1")
-	binding := strings.Repeat("a", 64)
+	binding := receivingPlan.Binding()
 	wrongDisk := dstDisk
 	wrongDisk.disk.Volume = "53"
 	err = withMonitor(ctx, to, func(m *qmp) error {
@@ -272,6 +283,14 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	}
 	guestWrite(guest, 2)
 	if handoff {
+		err := withMonitor(ctx, to, func(m *qmp) error {
+			_, err := dstDisk.finalizeReceiver(m, dir, LiveMigrationDiskFinalization{Destination: targetVM, Binding: binding},
+				func() error { t.Fatal("flushed the export before RAM arrived"); return nil }, receiver.signDiskFinalization)
+			return err
+		})
+		if !errors.Is(err, cluster.ErrLiveMigrationNotReady) {
+			t.Fatalf("the destination finalized before receiving RAM: %v", err)
+		}
 		if err := withMonitor(ctx, from, func(m *qmp) error {
 			return verifyLiveMigrationSourceMirrorReady(m, dir, sourceVM, nil)
 		}); err != nil {
@@ -352,9 +371,7 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	if err != nil || receiverState.Running || (receiverState.State != "paused" && receiverState.State != "prelaunch") {
 		t.Fatalf("destination ran before the source exited: %+v, %v", receiverState, err)
 	}
-	if err := withMonitor(ctx, to, dstDisk.stopExport); err != nil {
-		t.Fatal(migrationDiskTestError(err))
-	}
+	testNativeFinalizeMigrationReceiver(t, ctx, dstDisk, to, dir, receivingPlan, target, receiver, sender)
 	command(from, "quit")
 	select {
 	case err := <-sourceExited:
@@ -374,6 +391,57 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	t.Logf("destination acknowledged the next guest write %s after the observed source pause", time.Since(pauseObserved).Round(time.Millisecond))
 	verifyMirrorDisk(t, source, 2, seed, 4<<20)
 	verifyMirrorDisk(t, target, 3, seed, 4<<20)
+}
+
+func testNativeFinalizeMigrationReceiver(t *testing.T, ctx context.Context, disk liveMigrationDisk, socket, dir string,
+	plan LiveMigrationPeerPlan, target *os.File, receiver, sender *LiveMigrationTLSIdentity,
+) {
+	t.Helper()
+	expected := LiveMigrationDiskFinalization{Destination: plan.Stream.Local, Binding: plan.Binding()}
+	interrupted := errors.New("disk flush response lost")
+	err := withMonitor(ctx, socket, func(m *qmp) error {
+		_, err := disk.finalizeReceiver(m, dir, expected, func() error {
+			if err := target.Sync(); err != nil {
+				return err
+			}
+			return interrupted
+		}, receiver.signDiskFinalization)
+		return err
+	})
+	if !errors.Is(err, interrupted) {
+		t.Fatal(migrationDiskTestError(err))
+	}
+	var proof, replay LiveMigrationDiskFinalization
+	err = withMonitor(ctx, socket, func(m *qmp) error {
+		var err error
+		proof, err = disk.finalizeReceiver(m, dir, expected, target.Sync, receiver.signDiskFinalization)
+		if err != nil {
+			return err
+		}
+		replay, err = disk.finalizeReceiver(m, dir, expected, func() error {
+			t.Error("finalization replay flushed the disk a second time")
+			return nil
+		}, receiver.signDiskFinalization)
+		return err
+	})
+	if err != nil || !proof.ValidFor(plan) || !bytes.Equal(proof.Signature, replay.Signature) {
+		t.Fatalf("the destination could not recover its disk confirmation: %+v, %v", proof, migrationDiskTestError(err))
+	}
+	sourcePlan := plan
+	sourcePlan.Stream.Local, sourcePlan.Stream.Peer = plan.Stream.Peer, plan.Stream.Local
+	sourcePlan.Stream.TLS.Certificate, sourcePlan.Stream.PeerCertificate = plan.Stream.PeerCertificate, plan.Stream.TLS.Certificate
+	sourcePlan.Stream.Receiving = false
+	if !proof.ValidFor(sourcePlan) {
+		t.Fatal("the matching source could not verify the destination confirmation")
+	}
+	wrong := proof
+	wrong.Destination.DestinationDisk.VolumeGUID = "53"
+	if wrong.ValidFor(sourcePlan) {
+		t.Fatal("the disk confirmation accepted a different zvol")
+	}
+	if _, err := sender.signDiskFinalization(expected); !errors.Is(err, ErrLiveMigrationTLSIdentity) {
+		t.Fatalf("the source signed as the receiver: %v", err)
+	}
 }
 
 func testNativeLiveMigrationSealReplay(t *testing.T, ctx context.Context, disk liveMigrationDisk, socket, dir string, source LiveMigrationVMRequest) {

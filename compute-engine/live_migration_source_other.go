@@ -34,6 +34,10 @@ func ConnectLiveMigrationDisk(context.Context, LiveMigrationDiskConnection) (Liv
 	return LiveMigrationDiskProgress{}, errors.New("live migration disk copy requires Linux")
 }
 
+func FinalizeLiveMigrationDisk(context.Context, LiveMigrationPeerPlan) (LiveMigrationDiskFinalization, error) {
+	return LiveMigrationDiskFinalization{}, errors.New("live migration disk finalization requires Linux")
+}
+
 func PrepareLiveMigrationSource(context.Context, LiveMigrationPreparation) (LiveMigrationSource, error) {
 	return LiveMigrationSource{}, errors.New("live migration source preparation requires Linux")
 }

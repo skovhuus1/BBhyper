@@ -29,7 +29,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           test -c /dev/kvm && test -c /dev/net/tun
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends docker-cli docker-buildx linux-image-amd64 mtools ovmf
+          apt-get install -y -qq --no-install-recommends docker-cli docker-buildx linux-image-amd64 mtools ovmf openssl python3
           systemctl start docker
           docker version --format '{{.Server.Version}}'
           work=$(mktemp -d /var/tmp/bbh-gamer-rolling.XXXXXXXX)

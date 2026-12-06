@@ -73,7 +73,7 @@ func TestRollingUpdateRefusesUnknownDiskHealthAndCapacity(t *testing.T) {
 		Plan:   &cluster.HAAdmissionPlan{Hosts: []cluster.HAHostBudget{{NodeID: node}}},
 		Report: &cluster.HAAdmissionReport{Covered: true},
 	}
-	if got := rollingReserveCheck(reserve, inventory); got != "ha_reserve_hosts_unavailable" {
+	if got := rollingReserveCheck(reserve, inventory, ""); got != "ha_reserve_hosts_unavailable" {
 		t.Fatalf("reserve with missing live lease = %q", got)
 	}
 }

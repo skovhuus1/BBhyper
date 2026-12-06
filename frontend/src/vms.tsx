@@ -13,6 +13,7 @@ import { poolLayoutLabel } from "./zfs-pool-create";
 import { nicModelLabel } from "./vm-nic-model";
 import { NestedVirtualizationControl } from "./vm-nested-virtualization";
 import { migrationReason } from "./vm-migration-destinations";
+import { RollingUpdateProgress, rollingUpdateActive } from "./rolling-update-progress";
 
 const QuorumProvision = lazy(() => import("./quorum-provision"));
 
@@ -777,6 +778,7 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
+  if (job.kind === "update.cluster" && job.result?.hosts.length && rollingUpdateActive(job)) return "running";
   if (job.kind === "backup.retention" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.filesystem.restore" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "host.restart" && job.phase && ["queued", "running", "retrying"].includes(job.status)) return job.phase;
@@ -806,6 +808,7 @@ function jobState(job: Job) {
 }
 
 function jobLabel(job: Job, t: Translate) {
+  if (job.kind === "update.cluster") return t("Klyngeopdatering", "Cluster update");
   if (job.kind === "host.restart") return t("Genstart vært", "Restart host");
   if (job.kind === "host.evacuate") return t("Evakuér vært", "Evacuate host");
   if (job.kind === "vm.host.live_migrate") return t("Flyt VM under drift", "Move VM live");
@@ -935,6 +938,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   const containerNames = new Map(resources.filter(resource => resource.containerManaged)
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
+    if (job.kind === "update.cluster") return job.request.plan.cluster;
     if (job.kind === "host.restart" || job.kind === "host.evacuate") return byID.get(job.hostId) ?? job.hostId;
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
@@ -1139,6 +1143,7 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
     {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
     {detail && <>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {detail.kind === "update.cluster" && <RollingUpdateProgress job={detail} t={t} />}
         {detail.kind === "host.evacuate" && <>
           <dl className="properties">
             <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>

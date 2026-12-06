@@ -194,6 +194,19 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 				}
 				return response
 			}
+			rollingPath := "/api/v1/updates/rolling-jobs"
+			rolling := jobs.RollingUpdateApproval{ID: compute.NewID(), Channel: "stable", ClusterID: updateCluster,
+				ManifestID: strings.Repeat("a", 64), Revision: strings.Repeat("b", 64)}
+			post(handler, rollingPath, rolling, false, http.StatusForbidden)
+			if role == "super-admin" {
+				post(handler, rollingPath, rolling, true, http.StatusBadRequest)
+				rolling.ApproveReboots = true
+				post(handler, rollingPath, rolling, true, http.StatusConflict)
+				rolling.ClusterID = foreignCluster
+				post(handler, rollingPath, rolling, true, http.StatusNotFound)
+			} else {
+				post(handler, rollingPath, rolling, true, http.StatusForbidden)
+			}
 			approveEvacuation := jobs.HostEvacuationSubmission{ID: compute.NewID(), PreviewRevision: strings.Repeat("a", 64)}
 			post(handler, "/api/v1/hosts/"+host+"/evacuation", approveEvacuation, false, http.StatusForbidden)
 			if role == "super-admin" || role == "cluster-admin" {

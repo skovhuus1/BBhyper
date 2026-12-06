@@ -68,6 +68,7 @@ func (s *Service) BootUpdateHealthTarget(ctx context.Context, org, id string) (B
 		LEFT JOIN LATERAL (
 			SELECT result FROM jobs p WHERE p.host_id=h.id AND p.organization_id=h.organization_id AND p.kind=$4
 			AND p.status='completed' AND p.result->>'planId'=j.request->>'planId'
+			AND (NULLIF(j.request->>'sourceJobId','') IS NULL OR p.id::text=j.request->>'sourceJobId')
 			ORDER BY p.finished_at DESC,p.id LIMIT 1
 		) prepared ON true
 		WHERE j.organization_id=$1 AND j.id=$2 AND j.kind=$3 AND j.request->>'action'='reboot'`, org, id, BootUpdate, PrepareUpdate).

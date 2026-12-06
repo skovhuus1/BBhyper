@@ -83,6 +83,8 @@ func (s *Server) submitHostEvacuation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "vm_job_conflict", "The operation identifier is already in use.")
 	case errors.Is(err, jobs.ErrEvacuationActive):
 		writeError(w, http.StatusConflict, "evacuation_in_progress", "This host already has an evacuation in progress.")
+	case errors.Is(err, jobs.ErrRollingUpdateActive):
+		writeError(w, http.StatusConflict, "rolling_update_conflict", "The cluster update is controlling this host.")
 	case errors.Is(err, jobs.ErrEvacuationUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "evacuation_unavailable", "The host evacuation worker is unavailable.")
 	case errors.Is(err, inventory.ErrEvacuationInventory), errors.Is(err, context.DeadlineExceeded):

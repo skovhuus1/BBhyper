@@ -25,6 +25,7 @@ type RollingUpdatePreflight struct {
 	Channel    string              `json:"channel"`
 	CheckedAt  time.Time           `json:"checkedAt"`
 	Ready      bool                `json:"ready"`
+	Revision   string              `json:"revision,omitempty"`
 	Hosts      []RollingUpdateNode `json:"hosts"`
 	Order      []string            `json:"order"`
 }
@@ -41,17 +42,17 @@ type RollingUpdateNode struct {
 	VotesAfter     int                  `json:"votesAfter,omitempty"`
 	VotesRequired  int                  `json:"votesRequired,omitempty"`
 	Checks         []RollingUpdateCheck `json:"checks"`
+	nodeID         string
+	planID         string
+	inspection     jobs.RollingHostInspection
 }
 
-type RollingUpdateCheck struct {
-	ID       string   `json:"id"`
-	Code     string   `json:"code,omitempty"`
-	Affected []string `json:"affected,omitempty"`
-}
+type RollingUpdateCheck = jobs.RollingUpdateCheck
 
 type rollingUpdateTarget struct {
 	id, name, agentID, preparationID string
 	prepared                         *update.NodePreview
+	pauseID, reservationID           string
 }
 
 func (s *Service) RollingUpdatePreflight(ctx context.Context, org, clusterID, channel, manifestID string) (RollingUpdatePreflight, error) {
@@ -68,19 +69,7 @@ func (s *Service) RollingUpdatePreflight(ctx context.Context, org, clusterID, ch
 	for _, target := range targets {
 		allowed[target.id] = true
 	}
-	var reserve cluster.MaintenanceReserve
-	quorum := s.liveMigrationQuorum
-	if quorum != nil {
-		nodes := make([]string, len(targets))
-		for i, target := range targets {
-			nodes[i] = target.agentID
-		}
-		authority, closeQuorum, err := cluster.OpenLiveMigrationAuthority(work, quorum.scope, quorum.connection)
-		if err == nil {
-			reserve, _ = authority.ObserveMaintenanceReserve(work, nodes)
-			_ = closeQuorum()
-		}
-	}
+	reserve := s.rollingReserve(work, targets)
 	var observers errgroup.Group
 	observers.SetLimit(4)
 	for index, target := range targets {
@@ -91,7 +80,46 @@ func (s *Service) RollingUpdatePreflight(ctx context.Context, org, clusterID, ch
 	}
 	_ = observers.Wait()
 	report.Order, report.Ready = rollingUpdateOrder(report.Hosts)
+	if report.Ready {
+		report.Revision = report.ApprovalPlan().Revision()
+	}
 	return report, nil
+}
+
+func (report RollingUpdatePreflight) ApprovalPlan() jobs.RollingUpdatePlan {
+	plan := jobs.RollingUpdatePlan{
+		ClusterID: report.ClusterID, Cluster: report.Cluster, ManifestID: report.ManifestID, Channel: report.Channel,
+	}
+	hosts := make(map[string]RollingUpdateNode, len(report.Hosts))
+	for _, host := range report.Hosts {
+		hosts[host.ID] = host
+		plan.Members = append(plan.Members, host.ID)
+	}
+	slices.Sort(plan.Members)
+	for _, id := range report.Order {
+		host := hosts[id]
+		plan.Hosts = append(plan.Hosts, jobs.RollingUpdateHost{ID: id, Name: host.Name, NodeID: host.nodeID,
+			Version: host.Version, TargetVersion: host.TargetVersion, PreparationID: host.PreparationID, PlanID: host.planID})
+	}
+	return plan
+}
+
+func (s *Service) rollingReserve(ctx context.Context, targets []rollingUpdateTarget) cluster.MaintenanceReserve {
+	quorum := s.liveMigrationQuorum
+	if quorum == nil {
+		return cluster.MaintenanceReserve{}
+	}
+	authority, closeQuorum, err := cluster.OpenLiveMigrationAuthority(ctx, quorum.scope, quorum.connection)
+	if err != nil {
+		return cluster.MaintenanceReserve{}
+	}
+	defer closeQuorum()
+	nodes := make([]string, len(targets))
+	for i, target := range targets {
+		nodes[i] = target.agentID
+	}
+	reserve, _ := authority.ObserveMaintenanceReserve(ctx, nodes)
+	return reserve
 }
 
 func (s *Service) rollingUpdateTargets(ctx context.Context, org string, report *RollingUpdatePreflight) ([]rollingUpdateTarget, error) {
@@ -128,7 +156,7 @@ func (s *Service) rollingUpdateTargets(ctx context.Context, org string, report *
 func (s *Service) rollingUpdateNode(ctx context.Context, org string, target rollingUpdateTarget, channel, manifestID string,
 	reserve cluster.MaintenanceReserve, allowed map[string]bool,
 ) RollingUpdateNode {
-	node := RollingUpdateNode{ID: target.id, Name: target.name, PreparationID: target.preparationID}
+	node := RollingUpdateNode{ID: target.id, Name: target.name, PreparationID: target.preparationID, nodeID: target.agentID}
 	client, agentID, err := s.connectAgent(ctx, s.db, org, target.id)
 	if err != nil {
 		node.Checks = []RollingUpdateCheck{{ID: "host", Code: "host_unreachable"}}
@@ -145,8 +173,10 @@ func (s *Service) rollingUpdateNode(ctx context.Context, org string, target roll
 	switch {
 	case !present || !agent.ValidID(snapshot.Capabilities.HostRestartBootID) || host.Boot.BootID != snapshot.Capabilities.HostRestartBootID:
 		node.addCheck("host", "boot_unconfirmed")
-	case host.Placement.Paused:
+	case target.pauseID == "" && host.Placement.Paused:
 		node.addCheck("host", "placement_paused")
+	case target.pauseID != "" && (!host.Placement.Paused || host.Placement.Revision != target.pauseID):
+		node.addCheck("host", "rolling_update_placement_changed")
 	default:
 		node.addCheck("host", "")
 	}
@@ -157,7 +187,7 @@ func (s *Service) rollingUpdateNode(ctx context.Context, org string, target roll
 		node.addCheck("quorum", rollingQuorumCheck(&node, observation, s.liveMigrationQuorum.scope.ClusterID, agentID))
 	}
 	node.Checks = append(node.Checks, rollingHardwareCheck(snapshot.Disks), rollingStorageCheck(snapshot))
-	node.AlreadyCurrent = snapshot.UpdateInstall != nil && snapshot.UpdateInstall.ManifestID == manifestID &&
+	node.AlreadyCurrent = snapshot.UpdateInstall != nil && snapshot.UpdateInstall.Valid() && snapshot.UpdateInstall.ManifestID == manifestID &&
 		snapshot.UpdateInstall.Channel == channel && snapshot.UpdateInstall.Version == snapshot.Version
 	if node.AlreadyCurrent {
 		node.TargetVersion = snapshot.Version
@@ -165,10 +195,13 @@ func (s *Service) rollingUpdateNode(ctx context.Context, org string, target roll
 	} else {
 		node.addCheck("version", rollingVersionCheck(ctx, client, &node, snapshot, target, channel, manifestID))
 	}
-	node.addCheck("reserve", rollingReserveCheck(reserve, snapshot))
+	node.addCheck("reserve", rollingReserveCheck(reserve, snapshot, target.pauseID))
+	if snapshot.UpdateBoot != nil {
+		node.inspection.Boot = *snapshot.UpdateBoot
+	}
 	if hostos.GuestRuntimeAllowed(snapshot.Capabilities.InstallationRole) {
 		node.Checks = append(node.Checks, rollingBackupCheck(ctx, client, snapshot))
-		node.Checks = append(node.Checks, s.rollingGuestCheck(ctx, org, target, snapshot, allowed))
+		node.Checks = append(node.Checks, s.rollingGuestCheck(ctx, org, target, snapshot, allowed, &node.inspection))
 	}
 	return node
 }
@@ -266,7 +299,13 @@ func rollingVersionCheck(ctx context.Context, client *agent.Client, node *Rollin
 	if !caps.BootUpdates || !caps.BootReboot || snapshot.UpdateBoot == nil || !snapshot.UpdateBoot.Valid() {
 		return "boot_update_unavailable"
 	}
-	if current := snapshot.UpdateBoot.Update; current != nil {
+	if current := snapshot.UpdateBoot.Update; target.reservationID != "" {
+		if current == nil || current.State != "scheduled" || current.OperationID != target.reservationID ||
+			current.ScheduledBoot != caps.HostRestartBootID || current.ReplaceConfig || target.prepared == nil ||
+			current.PlanID != target.prepared.PlanID || current.Version != target.prepared.Version || current.Channel != channel {
+			return "boot_update_busy"
+		}
+	} else if current != nil {
 		switch current.State {
 		case "installed", "canceled", "not_scheduled":
 		default:
@@ -278,6 +317,7 @@ func rollingVersionCheck(ctx context.Context, client *agent.Client, node *Rollin
 		return "package_not_prepared"
 	}
 	node.TargetVersion = target.prepared.Version
+	node.planID = target.prepared.PlanID
 	current, err := client.PlanUpdate(ctx, snapshot.AgentID, manifestID, agent.UpdatePlanRequest{Channel: channel})
 	if err != nil || !current.Valid(manifestID, channel, "") || current.PlanID != target.prepared.PlanID ||
 		current.InstalledVersion != snapshot.Version || current.Version != target.prepared.Version {
@@ -289,7 +329,7 @@ func rollingVersionCheck(ctx context.Context, client *agent.Client, node *Rollin
 	return ""
 }
 
-func rollingReserveCheck(reserve cluster.MaintenanceReserve, snapshot agent.Snapshot) string {
+func rollingReserveCheck(reserve cluster.MaintenanceReserve, snapshot agent.Snapshot, pauseID string) string {
 	if reserve.Plan == nil || reserve.Report == nil {
 		return "ha_reserve_unconfirmed"
 	}
@@ -299,7 +339,8 @@ func rollingReserveCheck(reserve cluster.MaintenanceReserve, snapshot agent.Snap
 	targetCovered := !hostos.GuestRuntimeAllowed(snapshot.Capabilities.InstallationRole)
 	for _, budget := range reserve.Plan.Hosts {
 		host, present := reserve.Hosts[budget.NodeID]
-		if !present || host.Placement.Paused {
+		expectedPause := pauseID != "" && budget.NodeID == snapshot.AgentID && host.Placement.Revision == pauseID
+		if !present || (host.Placement.Paused && !expectedPause) {
 			return "ha_reserve_hosts_unavailable"
 		}
 		targetCovered = targetCovered || budget.NodeID == snapshot.AgentID
@@ -361,7 +402,7 @@ func rollingBackupVerified(ctx context.Context, client *agent.Client, node, vm s
 }
 
 func (s *Service) rollingGuestCheck(ctx context.Context, org string, target rollingUpdateTarget,
-	snapshot agent.Snapshot, allowed map[string]bool,
+	snapshot agent.Snapshot, allowed map[string]bool, inspection *jobs.RollingHostInspection,
 ) RollingUpdateCheck {
 	result := RollingUpdateCheck{ID: "guests"}
 	preview, err := s.previewHostEvacuation(ctx, org, target.id, snapshot)
@@ -369,6 +410,7 @@ func (s *Service) rollingGuestCheck(ctx context.Context, org string, target roll
 		result.Code = "evacuation_inventory_unavailable"
 		return result
 	}
+	inspection.EvacuationRevision = preview.Revision
 	for _, vm := range preview.Workloads {
 		ready := false
 		for _, destination := range vm.Destinations {
@@ -387,6 +429,11 @@ func (s *Service) rollingGuestCheck(ctx context.Context, org string, target roll
 	}
 	if len(result.Affected) != 0 {
 		result.Code = "evacuation_guest_blocked"
+	} else {
+		for _, vm := range preview.Plan {
+			vm.Destinations = slices.DeleteFunc(slices.Clone(vm.Destinations), func(id string) bool { return !allowed[id] })
+			inspection.Workloads = append(inspection.Workloads, vm)
+		}
 	}
 	return result
 }
@@ -402,6 +449,9 @@ func rollingUpdateOrder(nodes []RollingUpdateNode) ([]string, bool) {
 			return order, false
 		}
 		if !node.AlreadyCurrent {
+			if len(ready) > 0 && node.TargetVersion != ready[0].TargetVersion {
+				return order, false
+			}
 			ready = append(ready, node)
 		}
 	}

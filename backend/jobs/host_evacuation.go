@@ -50,7 +50,8 @@ type EvacuationVM struct {
 
 type HostEvacuationRequest struct {
 	HostEvacuationSubmission
-	VMs []EvacuationVM `json:"vms"`
+	VMs             []EvacuationVM `json:"vms"`
+	RollingUpdateID string         `json:"rollingUpdateId,omitempty"`
 }
 
 func (input HostEvacuationRequest) valid(host string) bool {
@@ -123,6 +124,9 @@ func (s *Service) SubmitHostEvacuation(ctx context.Context, actor auth.User, hos
 		if _, err := lockEvacuationHost(ctx, tx, actor.OrganizationID, host); err != nil {
 			return err
 		}
+		if err := guardRollingUpdate(ctx, tx, actor.OrganizationID, host, ""); err != nil {
+			return err
+		}
 		pending, err := activeHostEvacuation(ctx, tx, host, request.ID)
 		if err != nil {
 			return err
@@ -169,6 +173,9 @@ func (s *Service) ResumeHostPlacement(ctx context.Context, org, host string, res
 		if err != nil {
 			return err
 		}
+		if err := guardRollingUpdate(ctx, tx, org, host, ""); err != nil {
+			return err
+		}
 		pending, err := activeHostEvacuation(ctx, tx, host, "")
 		if err != nil {
 			return err
@@ -191,6 +198,9 @@ func (s *Service) runHostEvacuation(ctx context.Context, job Job, lease string) 
 	}
 	if s.evacuation.Placement == nil || s.evacuation.Inspect == nil || s.evacuation.Remaining == nil || s.liveMigration == nil {
 		return progress, agent.VMError{Code: "evacuation_unavailable"}
+	}
+	if err := verifyRollingChild(work, s.db, job, input.RollingUpdateID); err != nil {
+		return progress, err
 	}
 	var current *evacuationMove
 	if len(progress.Moves) > 0 && progress.Moves[len(progress.Moves)-1].State == "moving" {
@@ -372,6 +382,13 @@ func (s *Service) saveEvacuationTurn(ctx context.Context, job Job, lease string,
 			return nil
 		}
 		if err := verifyEvacuationActor(ctx, tx, job); err != nil {
+			return err
+		}
+		var input HostEvacuationRequest
+		if err := json.Unmarshal(job.Request, &input); err != nil {
+			return err
+		}
+		if err := verifyRollingChild(ctx, tx, job, input.RollingUpdateID); err != nil {
 			return err
 		}
 		host, err := locateVM(ctx, tx, job.OrganizationID, job.HostID, child.VMID, "vmPower")

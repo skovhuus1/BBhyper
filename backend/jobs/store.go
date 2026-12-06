@@ -105,6 +105,7 @@ type Service struct {
 	quorumProvision    func(context.Context, string, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
 	liveMigration      LiveMigrationFlowProvider
 	evacuation         HostEvacuationOperations
+	rollingUpdate      RollingUpdateOperations
 	registerVMOwner    VMOwnershipRegistrationWorker
 }
 
@@ -143,6 +144,7 @@ type NativeWorkerOperations struct {
 	QuorumProvision    func(context.Context, string, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
 	LiveMigration      LiveMigrationFlowProvider
 	HostEvacuation     HostEvacuationOperations
+	RollingUpdate      RollingUpdateOperations
 	RegisterVMOwner    VMOwnershipRegistrationWorker
 }
 
@@ -190,6 +192,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.quorumProvision = native[0].QuorumProvision
 		s.liveMigration = native[0].LiveMigration
 		s.evacuation = native[0].HostEvacuation
+		s.rollingUpdate = native[0].RollingUpdate
 		s.registerVMOwner = native[0].RegisterVMOwner
 		s.copyPeerISO = native[0].CopyPeerISO
 		s.deleteISO = native[0].DeleteISO

@@ -303,7 +303,13 @@ Management verificerer sessionsrettighed og værtens identitet. Agenten bruger e
 
 Vælg **Opdateringer → Klyngeopdatering**, og vælg klyngen og den signerede pakke. Forhåndskontrollen læser værternes aktuelle opstart, projicerer quorum uden hver vært og kontrollerer diskstatus, OpenZFS-redundans, konfigureret HA-reserve, afprøvede gendannelsespunkter og gæsternes flyttemål i klyngen. Værter uden bekræftede resultater vises med den relevante årsag. Ved bestået kontrol foreslås værter uden quorumstemme først og quorumlederen sidst.
 
-Forhåndskontrollen læser aktuel status. Selve opdateringen kan fortsat styres via den eksisterende godkendelse pr. vært.
+### Start en klyngeopdatering
+
+Klargør den samme signerede pakke på klyngens værter. Kør **Kontrollér opdateringsklarhed**, og gennemgå den foreslåede rækkefølge. Markér godkendelsen af gæsteflytning og genstarter, og vælg **Start klyngeopdatering**. Det kræver rettigheder til opdatering og liveflytning.
+
+Følg værterne under **Klyngeopdatering** eller **Se opgave**. BBHyper kontrollerer den aktuelle vært igen, sætter nye klyngeplaceringer på pause, flytter egnede gæster, reserverer opstart og godkender genstart. Når installationskvittering, ny opstart og helbred er bekræftet, genoptages placering, og næste vært kan behandles. Genstart af management bevarer opgavens trin og opgave-id’er.
+
+En blokeret flytning, ændret plan eller fejlet efterkontrol stopper opgaven ved den aktuelle vært. Gennemgå opgavens årsag og værtens vedligeholdelsesstatus, før nye placeringer genoptages. Eksisterende enkeltværtsopgaver kan stadig bruges til en særskilt godkendt ændring. Det automatiske forløb afventer en samlet fysisk klyngeprøve.
 
 Vælg **Efterkontrol** på genstartsopgaven under **Opdateringer → Opstartopgaver**. BBHyper sammenligner installationskvitteringen og den nye opstart med det godkendte job. Efterkontrollen læser den kørende kernel, systemtjenester, aktive netkort, tidligere observerede lagerpuljer og klyngemedlemskab. Opstartsopgaver fra før ændringen kan mangle den gemte værtsstatus fra før genstart.
 

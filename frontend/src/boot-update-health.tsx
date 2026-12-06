@@ -44,6 +44,11 @@ const reasons: Record<string, [string, string]> = {
   update_health_quorum_unconfirmed: ["Quorum eller værtens nye opstart i klyngen kunne ikke bekræftes.", "Quorum or the host’s new cluster boot could not be verified."],
 };
 
+export function bootHealthReason(code: string, t: Translate) {
+  const reason = reasons[code];
+  return reason && t(...reason);
+}
+
 export function BootUpdateHealth({ operationId, host, t, onClose }: {
   operationId: string; host: string; t: Translate; onClose: () => void;
 }) {

@@ -13,6 +13,7 @@ type Draft = Settings & { groups: NonNullable<Host["capabilities"]["portGroups"]
 const noProtection: VMProtection = { delete: false, shutdown: false };
 const defaultCPUPolicy: VMCPUPolicy = { weight: 100, quotaPercent: 0 };
 const automaticTopology: VMCPUTopology = { sockets: 0, cores: 0, threads: 0 };
+const unavailableNetwork = -1;
 
 export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpen = false, networkOnly = false, openPortGroups }: {
   vm: Resource;
@@ -65,6 +66,11 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   const firstConnection = networkOnly && !hasNetwork;
   const base = editBase ?? (firstConnection && !networkBlocked ? draft() : undefined);
   const groups = base?.groups ?? [];
+  const pickedGroup = groups.find(group => group.vlan === pickedVlan);
+  const currentGroup = host.capabilities.portGroups?.find(group => group.vlan === pickedVlan);
+  const groupChanged = networkOnly && Boolean(pickedGroup && pickedGroup.generation !== currentGroup?.generation);
+  const networkChange = base && (pickedVlan === 0 || pickedGroup) &&
+    (pickedVlan !== base.networkVlan || Boolean(base.networkGeneration && pickedGroup?.generation !== base.networkGeneration));
   const editing = base !== undefined;
   const obsolete = editing && revision !== base.revision;
   const originalProtection = base?.protection ?? noProtection;
@@ -107,8 +113,11 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     setManualTopology(!!vm.cpuTopology);
     setStartDependencies(vm.startPolicy?.dependencies ?? []);
     setDependencyToAdd("");
-    setPickedVlan(vm.networkVlan ?? 0);
-    setEditBase(draft());
+    const config = draft();
+    const attached = config?.groups.find(group => group.vlan === config.networkVlan);
+    setPickedVlan(config?.networkVlan && (!attached || (config.networkGeneration && attached.generation !== config.networkGeneration))
+      ? unavailableNetwork : vm.networkVlan ?? 0);
+    setEditBase(config);
   }
 
   function close() {
@@ -160,7 +169,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     const networkVlan = Number(option);
     const generation = groups.find(group => group.vlan === networkVlan)?.generation;
     if (networkOnly) {
-      if (networkVlan === base.networkVlan) return;
+      if (!networkChange || groupChanged || pickedVlan !== networkVlan) return;
       const { revision, name, vcpus, memoryMiB } = base;
       void send({ id: crypto.randomUUID(), revision, name, vcpus, memoryMiB, networkVlan, networkGeneration: generation });
       return;
@@ -337,7 +346,9 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
               setPickedVlan(Number(event.target.value));
             } : undefined} required>
             <option value={0}>{firstConnection ? t("Vælg netværk", "Choose network") : t("Frakoblet", "Disconnected")}</option>
-            {base.networkVlan !== 0 && !groups.some(group => group.vlan === base.networkVlan) &&
+            {networkOnly && pickedVlan === unavailableNetwork &&
+              <option value={unavailableNetwork} disabled>VLAN {base.networkVlan} · {t("Tidligere portgruppe utilgængelig", "Previous port group unavailable")}</option>}
+            {!networkOnly && base.networkVlan !== 0 && !groups.some(group => group.vlan === base.networkVlan) &&
               <option value={base.networkVlan} disabled>VLAN {base.networkVlan} · {t("Utilgængelig", "Unavailable")}</option>}
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
           </select>
@@ -401,20 +412,23 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
           t("Stop VM’en før du gemmer ændringerne.", "Stop the VM before saving changes.")}
       </p>}
       {networkOnly && networkBlocked && !repeat && <p className="field-note">{networkBlocked}</p>}
+      {groupChanged && !repeat && <p className="error" role="alert">{t(
+        "Portgruppen er ændret. Annullér, og åbn netværksvalget igen.",
+        "The port group changed. Cancel and reopen the network selector.")}</p>}
       {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}
       <div className="vm-power-actions">
         {!firstConnection && cancel}
         {repeat ? <button type="button" className="primary" disabled={!csrf || busy} onClick={() => void send(repeat)}>
           {t("Prøv samme redigering igen", "Retry the same edit")}
         </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || vm.stale ||
-          (networkOnly ? !!networkBlocked || pickedVlan === base.networkVlan : !stopped && !protectionChange)}>
+          (networkOnly ? !!networkBlocked || !networkChange || groupChanged : !stopped && !protectionChange)}>
           {networkOnly ? (hasNetwork && pickedVlan === 0 ? t("Frakobl netværk", "Disconnect network") :
             hasNetwork ? t("Gem netværk", "Save network") : networkAction) :
             stopped ? t("Gem VM-konfiguration", "Save VM configuration") : t("Gem driftsbeskyttelse", "Save operation protection")}
         </button>}
         {firstConnection && (!!pickedVlan || obsolete || repeat) && cancel}
       </div>
-      {networkOnly && (hasNetwork || pickedVlan !== 0) && !networkBlocked && !obsolete && <small className="field-note">{t(
+      {networkOnly && networkChange && !networkBlocked && !obsolete && !groupChanged && <small className="field-note">{t(
         "Ændringen træder i kraft ved næste VM-start.", "The change takes effect the next time the VM starts.")}</small>}
     </form> : networkOnly ? <div className="vm-network-attachment-action">
       {networkBlocked && <p id={networkLabelID + "-blocked"} className="field-note">{networkBlocked}

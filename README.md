@@ -228,7 +228,7 @@ På en stoppet VM kan du vælge netværk direkte under **VM → Netværk** og tr
 
 Netkortets model, portgruppe, VLAN, MAC, IP-adresser og linkstatus vises samlet. På mobil vises de som felter under netkortet. IP-feltet viser blandt andet, om gæsteagenten er deaktiveret, eller om VM’en skal startes. Udvid **Avancerede netværksindstillinger** for at se switch, værts-MTU, udgående grænse, kilde-IP’er og trafikregler.
 
-På en stoppet VM med et netkort kan du vælge **Tilføj netkort** og vælge endnu en portgruppe. Brug **Redigér netkort** på rækken til at skifte portgruppe eller frakoble det valgte netkort. Netkortene beholder deres MAC-adresser mellem opstarter, og IP-adresser vises pr. netkort, når gæsteagenten rapporterer dem.
+På en stoppet VM med et netkort kan du vælge **Tilføj netkort** øverst i fanen. Formularen åbner over netkortlisten. Brug **Redigér netkort** på rækken til at skifte portgruppe eller frakoble netkortet. Hvis en tilknyttet portgruppe er ændret eller fjernet, viser rækken **Portgruppe utilgængelig**. Vælg den aktuelle portgruppe for at gemme tilknytningen, også når den bruger samme VLAN. Ændringer træder i kraft ved næste VM-start. Netkortene beholder deres MAC-adresser mellem opstarter, og IP-adresser vises pr. netkort, når gæsteagenten rapporterer dem.
 
 Netværksfanen viser, om en ændring er i kø, gemt eller kræver handling. Når opgaven er færdig, henter panelet VM’ens aktuelle netkort fra inventaret. Brug **Se opgave** for at åbne detaljerne og **Tilbage** for at vende tilbage til fanen. Brugere uden opgavelæseadgang får bekræftet, at anmodningen er sendt. Hvis en VM skal stoppes, eller en rolle mangler adgang, viser fanen årsagen ved netværksvalget.
 

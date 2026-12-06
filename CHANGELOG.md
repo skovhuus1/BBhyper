@@ -2,6 +2,7 @@
 
 ## Kommende
 
+- **Gæstenetværk → Fælles portgrupper** forhåndsviser og opretter samme portgruppe på flere værter i en klynge. Opgaven viser status pr. vært og kan genoptages med samme identitet.
 - **VM → Netværk** viser næste trin, når værten mangler netværk. Netværksadministratoren kan klargøre netværket, mens VM’en kører. Ved tilslutning viser fanen, om ændringen er gemt, og netkortoversigten forklarer, hvornår gæstens IP-adresser kan vises.
 
 ## 0.1.0-dev.139

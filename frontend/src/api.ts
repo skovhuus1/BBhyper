@@ -203,6 +203,7 @@ export interface Host {
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
+    sharedPortGroups?: boolean;
     vxlanManagement?: boolean;
     vxlanMonitoring?: boolean;
     isoMedia?: string[];
@@ -632,6 +633,23 @@ export interface PortGroupJob extends JobBase {
   kind: "network.portgroup.create" | "network.portgroup.rename" | "network.portgroup.remove";
   request: PortGroupPlan;
   result?: PortGroupPlan;
+}
+
+export interface SharedPortGroupPlan {
+  clusterId: string;
+  vlan: number;
+  name: string;
+  hosts: { hostId: string; plan: PortGroupPlan }[];
+}
+
+export interface SharedPortGroupPreview extends SharedPortGroupPlan {
+  previewToken: string;
+}
+
+export interface SharedPortGroupJob extends JobBase {
+  kind: "network.portgroup.create-shared";
+  request: SharedPortGroupPlan;
+  result?: { generation: string; hosts: { hostId: string; confirmed: boolean; errorCode?: string }[] };
 }
 
 type VXLANBinding = { vni: number; local: string; peer: string };
@@ -1100,7 +1118,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | SharedPortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -82,6 +82,9 @@ func (s *Service) SubmitPortGroup(ctx context.Context, actor auth.User, hostID, 
 		if created && !s.validPortGroupPreview(actor, hostID, id, preview) {
 			return ErrPortGroupPreview
 		}
+		if created {
+			return lockPortGroup(ctx, tx, actor.OrganizationID, id, hostID, plan.VLAN, false)
+		}
 		return nil
 	})
 	return job, err

@@ -70,6 +70,14 @@ func (s *Server) portGroupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "network_job_conflict", "The operation identifier is already in use.")
 	case errors.Is(err, jobs.ErrPortGroupPreview):
 		writeError(w, http.StatusConflict, "port_group_preview_required", "Preview this exact change on the selected host before applying it.")
+	case errors.Is(err, jobs.ErrSharedPortGroupPreview):
+		writeError(w, http.StatusConflict, "shared_port_group_preview_required", "Preview this change on the selected hosts before applying it.")
+	case errors.Is(err, jobs.ErrSharedPortGroupScope):
+		writeError(w, http.StatusConflict, "shared_port_group_scope", "Select reachable hosts in the same cluster that support shared port groups.")
+	case errors.Is(err, jobs.ErrSharedPortGroupBusy):
+		writeError(w, http.StatusConflict, "shared_port_group_busy", "Another port group operation uses this VLAN on one of the selected hosts.")
+	case errors.Is(err, jobs.ErrSharedPortGroupResume):
+		writeError(w, http.StatusConflict, "shared_port_group_resume_unavailable", "This shared port group job is not awaiting recovery.")
 	case errors.Is(err, jobs.ErrVXLANPreview):
 		writeError(w, http.StatusConflict, "vxlan_preview_required", "Preview both endpoints before applying the VXLAN change.")
 	case errors.Is(err, jobs.ErrVXLANBusy):

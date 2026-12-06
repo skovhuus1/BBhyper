@@ -241,6 +241,9 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups/preview", s.previewPortGroup)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups", s.submitPortGroup)
+	mux.HandleFunc("POST /api/v1/network/shared-port-groups/preview", s.previewSharedPortGroup)
+	mux.HandleFunc("POST /api/v1/network/shared-port-groups", s.submitSharedPortGroup)
+	mux.HandleFunc("POST /api/v1/network/shared-port-groups/jobs/{id}/resume", s.resumeSharedPortGroup)
 	mux.HandleFunc("POST /api/v1/network/vxlan/preview", s.previewVXLAN)
 	mux.HandleFunc("POST /api/v1/network/vxlan/status", s.checkVXLAN)
 	mux.HandleFunc("POST /api/v1/network/vxlan", s.submitVXLAN)

@@ -464,6 +464,12 @@ sudo /usr/lib/bbhyper/bbhyper-compute network define --vlan 203 --name "Testnet"
 
 Brug VLAN 2–4094 til egne portgrupper. To gæster på samme vært og portgruppe kan kommunikere over switchen. Tildel en IP-adresse i gæsten, eller tilslut en DHCP-server i den samme portgruppe. Trafikken mellem portgrupper er adskilt. En portgruppe kan også forbindes til en anden vært over VXLAN.
 
+### Opret en fælles portgruppe
+
+Åbn **Gæstenetværk → Fælles portgrupper**, vælg en klynge og markér mellem to og otte tilgængelige værter. Indtast gruppens navn og et ledigt VLAN fra 2 til 4094. Brug **Forhåndsvis** til at kontrollere de valgte værter og bekræft, at VLAN’et fører til samme netværk på dem alle. Tryk derefter **Opret fælles portgruppe**.
+
+Oprettelsen bruger den eksisterende gæsteswitch og det eksisterende VLAN på hver vært. Klargør uplinks og VLAN-trafik på forhånd. Værterne registrerer samme portgruppegeneration. **Opgaver** viser status pr. vært. Ved mistet forbindelse kan du genskabe forbindelsen og vælge **Genoptag portgruppeopgaven**. Værter, der allerede har bekræftet operationen, genkender samme opgave-id. En konflikt med en anden portgruppe kræver gennemgang af gruppen og værtsstatus.
+
 ### Forbind to værter med VXLAN
 
 Opret en portgruppe på hver vært. Vælg et fælles VNI mellem 1 og 16777215 og et dedikeret, betroet transportnet med unicast-adresser. Brug UDP-port 4789 mellem de to endepunkter. Gæster med MTU 1500 kræver en transportvej med mindst 1550 byte over IPv4 eller 1570 byte over IPv6.

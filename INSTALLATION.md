@@ -1531,6 +1531,18 @@ Ekstern levering er valgfri. Tilføj en eller flere kanaler i samme visning.
 
 Kanalindstillinger krypteres ved lagring, og URL'er, adgangskoder og signeringsnøgler vises kun ved indtastning. En ny observation kan lægge en leverance til en ny kanal for en stadig åben alarm. BBHyper gemmer leveringskøen i PostgreSQL, genoptager afbrudte leveringer efter genstart og forsøger midlertidigt fejlede leveringer op til fem gange. Efter et leveringsforsøg venter BBHyper mindst 15 minutter, før kanalen kan afsende en ny alarm for samme kilde. En SMTP-modtager eller webhook kan modtage den samme leverance igen, hvis management mister bekræftelsen efter afsendelse.
 
+### Skift den statiske management-gateway fra værtskonsollen
+
+For en fjernvært kan en administrator med adgang til værtsforbindelser vælge værten under **Gæstenetværk** og åbne **Management-gateway**. Brug **Forhåndsvis** til at kontrollere den aktuelle og den nye gateway, og vælg derefter **Prøv gateway i 90 sekunder**. **Gem gateway** sender bekræftelsen gennem en ny godkendt TLS-forbindelse fra managementserveren til værten. Hvis forbindelsen afbrydes, henter panelet status igen, når værten vender tilbage.
+
+Brug den lokale administrator-shell på en installeret vært med én statisk IPv4-default route via ifupdown. Den nye gateway skal ligge på samme subnet. Ændringen bevarer værtens management-IP og agentens certifikat.
+
+1. Kør `sudo /usr/lib/bbhyper/bbhyper-management-gateway preview 192.0.2.1` med den ønskede gateway. Kontrollér enheden, den aktuelle gateway og den nye gateway i svaret. Kopiér værdien under `revision`.
+2. Kør `sudo /usr/lib/bbhyper/bbhyper-management-gateway apply 192.0.2.1 --revision REVISION` med den viste revision. Gatewayen testes i 90 sekunder. Kopiér det returnerede opgave-id.
+3. Kontrollér fra managementserveren, at den stadig kan nå værten. Bekræft derefter fra den lokale shell med `sudo /usr/lib/bbhyper/bbhyper-management-gateway confirm OPGAVE_ID`. Først ved bekræftelsen gemmes gatewayen i værtens opstartskonfiguration.
+
+Ved manglende bekræftelse gendanner værten den gamle rute automatisk. Kør `sudo /usr/lib/bbhyper/bbhyper-management-gateway status` for at se resultatet, eller brug `rollback OPGAVE_ID` til at tilbageføre en ventende ændring med det samme. En genstart under prøveperioden bruger den oprindelige netværkskonfiguration.
+
 ## Første VM fra den lokale konsol
 
 Placér et godkendt ISO-medie i `/var/lib/bbhyper/content/iso`. Compute-motoren bruger samme konfiguration, når en VM genstartes.

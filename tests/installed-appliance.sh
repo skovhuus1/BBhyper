@@ -108,6 +108,27 @@ for ((waited=0; waited<60; waited++)); do
     sleep 1
 done
 grep -q '"status":"ready"' "$temp/ready"
+test -x /usr/lib/bbhyper/bbhyper-management-gateway
+systemctl is-active --quiet bbh-management-gateway.timer
+systemctl is-active --quiet bbh-management-gateway.socket
+python3 - <<'PY'
+import json
+import os
+import socket
+import stat
+from uuid import uuid4
+
+path = "/run/bbh-management-gateway.sock"
+metadata = os.lstat(path)
+assert stat.S_ISSOCK(metadata.st_mode) and stat.S_IMODE(metadata.st_mode) == 0o600 and metadata.st_uid == 0
+with socket.socket(socket.AF_UNIX) as gateway:
+    gateway.settimeout(8)
+    gateway.connect(path)
+    gateway.sendall(json.dumps({"action": "status", "id": str(uuid4())}).encode() + b"\n")
+    with gateway.makefile("rb") as stream:
+        response = json.loads(stream.readline(4096))
+    assert response["result"]["status"] == "idle", response
+PY
 menu_probe=/var/lib/bbhyper/bbh-ci-boot-menu
 if [[ -f $menu_probe/version ]]; then
     expected=$(< "$menu_probe/version")
@@ -119,9 +140,11 @@ if [[ -f $menu_probe/version ]]; then
         "$(< "$menu_probe/plan")" "$expected"
     rm -f -- /etc/bbhyper/update-keys/bbh-ci-boot-test.pem \
         /etc/systemd/system/bbh-system-update.service.d/99-bbh-ci-verify-menu.conf
+    echo BBHYPER_INSTALLED_GATEWAY_RESTORED_AFTER_UPDATE
     printf '\nBBHYPER_BOOT_MENU_UPDATED_BEFORE_RESTART\nBBHYPER_INSTALLED_SMOKE_OK\n'
     exit 0
 fi
+echo BBHYPER_INSTALLED_GATEWAY_READY
 test "$(< /etc/bbhyper/version)" = "BBHyper $(/usr/lib/bbhyper/bbhyper-agent --version)"
 /usr/bin/etcd --version
 test "$(systemctl is-enabled etcd.service || true)" = masked

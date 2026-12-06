@@ -1,0 +1,13 @@
+[Unit]
+Description=BBHyper local management gateway control socket
+ConditionKernelCommandLine=!boot=live
+
+[Socket]
+ListenStream=/run/bbh-management-gateway.sock
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -65,7 +65,8 @@ fi
 install -m 0755 "$tests/installed-boot-update.sh" "$work/overlay/bbh-ci-boot-update"
 install -m 0600 "$tests/installer-preseed.cfg" "$work/overlay/preseed.cfg"
 update_files=(etc/bbhyper/version usr/share/bbhyper/web/index.html usr/lib/bbhyper/bbhyper
-    usr/lib/bbhyper/bbhyper-agent usr/lib/bbhyper/bbhyper-compute usr/lib/bbhyper/bbhyper-release)
+    usr/lib/bbhyper/bbhyper-agent usr/lib/bbhyper/bbhyper-compute usr/lib/bbhyper/bbhyper-release
+    usr/lib/bbhyper/bbhyper-init)
 unsquashfs -no-progress -dest "$work/update-fixture" "$work/media/live/filesystem.squashfs" "${update_files[@]}" >/dev/null
 installed_version=$(< "$work/update-fixture/etc/bbhyper/version")
 installed_version=${installed_version#BBHyper }
@@ -332,6 +333,9 @@ for ((waited=0; waited<810; waited+=2)); do
         fi
         grep -F 'BBHYPER_BOOT_UPDATE_WITHOUT_DBUS_OK' "$work/installed.log"
         grep -F 'BBHYPER_BOOT_MENU_UPDATED_BEFORE_RESTART' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_GATEWAY_READY' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_GATEWAY_LEGACY_LAYOUT' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_GATEWAY_RESTORED_AFTER_UPDATE' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_LANGUAGE_OK' "$work/installed.log"

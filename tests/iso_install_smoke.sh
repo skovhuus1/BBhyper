@@ -116,6 +116,10 @@ if [[ -n $snapshot_web_driver ]]; then
     installed_network=(-netdev "user,id=snapshot-web,restrict=on,hostfwd=tcp:127.0.0.1:$browser_port-10.0.2.15:443"
         -device virtio-net-pci,netdev=snapshot-web,mac=52:54:00:bb:06:61)
 fi
+if [[ -z $node_role && -z $filesystem_guest ]]; then
+    installed_network+=(-netdev user,id=guest-uplink,restrict=on,net=192.0.2.0/24
+        -device virtio-net-pci,netdev=guest-uplink,mac=52:54:00:bb:06:62)
+fi
 if [[ -n $filesystem_guest ]]; then
     install -m 0755 "$tests/installed-guest-filesystem.sh" "$work/overlay/bbh-ci-test"
     install -m 0644 "$filesystem_guest" "$work/overlay/bbh-ci-filesystem-guest.iso"

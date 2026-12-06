@@ -470,12 +470,21 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: .8rem; gap: .75rem 1rem; max-width: 58rem; }
 .fields .full { grid-column: 1/ -1; }
 .fields .field-note { margin: 0; color: var(--muted); font-size: .82rem; }
-.shared-port-group { margin-block: .8rem; }
-.shared-port-group > summary { cursor: pointer; font-weight: 650; display: list-item; list-style-position: inside; align-content: center; }
+.shared-port-group, .guest-uplinks { margin-block: .8rem; }
+.shared-port-group > summary, .guest-uplinks > summary { cursor: pointer; font-weight: 650; display: list-item; list-style-position: inside; align-content: center; }
 .shared-port-group-hosts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .5rem; }
 .shared-port-group .shared-port-group-choice { display: flex; align-items: center; gap: .55rem; }
 .shared-port-group-choice input[type="checkbox"] { width: 1rem; height: 1rem; min-height: 0; margin: 0; flex: none; }
 .shared-port-group .properties ul { margin-block: 0; padding-inline-start: 1.15rem; }
+.guest-uplink-form { display: grid; gap: .75rem; padding: .8rem; }
+.guest-uplink-form > * { margin-block: 0; }
+.guest-uplink-form .form-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.guest-uplink-picker { align-items: end; }
+.guest-uplink-picker label { display: grid; flex: 1 1 15rem; gap: .35rem; max-width: 24rem; }
+.guest-uplink-properties { padding-inline: 0; overflow-wrap: anywhere; }
+.guest-uplink-groups { min-width: 0; padding: .6rem .75rem .75rem; border: 1px solid var(--line); border-radius: .4rem; }
+.guest-uplink-groups legend { padding-inline: .35rem; }
+.guest-uplink-groups .shared-port-group-choice { margin: 0; }
 .vm-iso-download { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; padding: .65rem; border: 1px solid var(--line); border-radius: .4rem; }
 .vm-iso-download > label { flex: 1 1 15rem; min-width: 0; }
 .node-findings, .node-inventory { margin: 0; padding: .65rem 1rem .65rem 2rem; }

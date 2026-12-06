@@ -801,6 +801,67 @@ for ((waited=0; waited<20; waited++)); do
 done
 grep -q '"vlan":203,"name":"Testnet"' "$temp/with-networks"
 echo BBHYPER_PORT_GROUP_API_OK
+
+uplink_mac=52:54:00:bb:06:62
+uplink_iface=$(grep -lFx "$uplink_mac" /sys/class/net/*/address)
+uplink_iface=${uplink_iface%/address}
+uplink_iface=${uplink_iface##*/}
+test -e "/sys/class/net/$uplink_iface/device"
+uplink_url="$origin/api/v1/hosts/$host/network/uplinks"
+uplink_id=047b7073-93ea-4cdd-95e3-e766999404db
+uplink_query=$(printf '{"id":"%s","interface":"%s","vlans":[203]}' "$uplink_id" "$uplink_iface")
+ip address add 192.0.2.10/32 dev "$uplink_iface"
+network_request "$uplink_url" > "$temp/uplink-protected-list"
+python3 - "$temp/uplink-protected-list" "$uplink_mac" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    port, = [item for item in json.load(source) if item["device"]["mac"] == sys.argv[2]]
+assert port["blocked"] == "uplink_protected"
+PY
+test "$(network_request --no-fail -o "$temp/uplink-protected" -w '%{http_code}' \
+    --data-binary "$uplink_query" "$uplink_url/preview")" = 409
+grep -q '"code":"uplink_protected"' "$temp/uplink-protected"
+ip address del 192.0.2.10/32 dev "$uplink_iface"
+
+uplink_plan=$(network_request --data-binary "$uplink_query" "$uplink_url/preview")
+printf '{"id":"%s",%s' "$uplink_id" "${uplink_plan#\{}" > "$temp/uplink-apply"
+sed 's/"vlan":203/"vlan":204/' "$temp/uplink-apply" > "$temp/uplink-tampered"
+test "$(network_request --no-fail -o "$temp/uplink-rejected" -w '%{http_code}' \
+    --data-binary "@$temp/uplink-tampered" "$uplink_url")" = 409
+grep -q '"code":"uplink_preview_required"' "$temp/uplink-rejected"
+uplink_port_record=$(ovs-vsctl --timeout=3 --if-exists get Port "$uplink_iface" _uuid)
+test -z "$uplink_port_record"
+network_request --data-binary "@$temp/uplink-apply" "$uplink_url" > "$temp/uplink-accepted"
+network_request --data-binary "@$temp/uplink-apply" "$uplink_url" > "$temp/uplink-replay"
+wait_job "$uplink_id" "$temp/uplink-job"
+grep -q '"kind":"network.uplink.change"' "$temp/uplink-job"
+if grep -q 'previewToken' "$temp/uplink-job"; then
+    echo "The uplink preview token leaked into the public job" >&2
+    exit 1
+fi
+network_request "$uplink_url" > "$temp/uplink-active"
+python3 - "$temp/uplink-active" "$uplink_mac" "$uplink_id" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    port, = [item for item in json.load(source) if item["device"]["mac"] == sys.argv[2]]
+assert "blocked" not in port
+assert port["binding"]["operation"] == sys.argv[3]
+assert [group["vlan"] for group in port["binding"]["groups"]] == [203]
+PY
+remove_uplink_id=20db22c0-d8e1-427d-9f48-30135e9d8dbb
+remove_uplink_plan=$(network_request --data-binary \
+    "$(printf '{"id":"%s","interface":"%s","remove":true}' "$remove_uplink_id" "$uplink_iface")" "$uplink_url/preview")
+printf '{"id":"%s",%s' "$remove_uplink_id" "${remove_uplink_plan#\{}" > "$temp/uplink-remove"
+network_request --data-binary "@$temp/uplink-remove" "$uplink_url" > "$temp/uplink-remove-accepted"
+wait_job "$remove_uplink_id" "$temp/uplink-remove-job"
+uplink_port_record=$(ovs-vsctl --timeout=3 --if-exists get Port "$uplink_iface" _uuid)
+test -z "$uplink_port_record"
+echo BBHYPER_GUEST_UPLINK_API_OK
+
 printf '{"id":"%s","name":"CI catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":%s,"catalogImageId":"%s","networkVlan":203}' \
     "$catalog_vm" "$start" "$image_id" > "$temp/catalog-vm"
 create "$temp/catalog-vm" > "$temp/catalog-accepted"

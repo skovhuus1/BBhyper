@@ -40,6 +40,8 @@ func (l Linux) ApplyGuestUplink(ctx context.Context, id string, plan network.Upl
 
 func guestUplinkError(err error) error {
 	switch {
+	case errors.Is(err, network.ErrUplinkUnconfirmed):
+		return VMError{Code: "uplink_unconfirmed"}
 	case errors.Is(err, network.ErrUplinkProtected):
 		return VMError{Code: "uplink_protected"}
 	case errors.Is(err, network.ErrUplinkChanged):

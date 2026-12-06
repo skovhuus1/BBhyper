@@ -2,6 +2,9 @@
 
 ## Kommende
 
+- **Gæstenetværk** viser fysiske Ethernet-porte, deres MAC-adresser og linkstatus. En netværksadministrator kan forhåndsvise og godkende de VLAN-portgrupper, der må bruge en dedikeret port.
+- **Klargør netværk** fra en VM viser kun den relevante værts lokale portgrupper og vejen tilbage til VM’en. Fysiske porte og VXLAN ligger på den almindelige side for gæstenetværk.
+
 - **Gæstenetværk → Fælles portgrupper** forhåndsviser og opretter samme portgruppe på flere værter i en klynge. Opgaven viser status pr. vært og kan genoptages med samme identitet.
 
 ## 0.1.0-dev.140

@@ -408,11 +408,14 @@ func restoreUplink(ctx context.Context, plan UplinkPlan, cause error) error {
 	defer cancel()
 	iface, err := net.InterfaceByName(plan.Device.Interface)
 	if err != nil || uplinkDevice(*iface) != plan.Device {
-		return errors.Join(cause, ErrUplinkChanged)
+		return errors.Join(ErrUplinkUnconfirmed, cause, err)
 	}
 	current, err := readUplink(ctx, plan.Device)
 	if err == nil && sameUplink(current, plan.Before) {
-		return errors.Join(cause, verifyUplink(ctx, plan.Device, plan.Before))
+		if err := verifyUplink(ctx, plan.Device, plan.Before); err != nil {
+			return errors.Join(ErrUplinkUnconfirmed, cause, err)
+		}
+		return cause
 	}
 	if err == nil && sameUplink(current, plan.After) {
 		err = verifyDedicatedInterface(ctx, *iface, current != nil)
@@ -426,7 +429,7 @@ func restoreUplink(ctx context.Context, plan UplinkPlan, cause error) error {
 		err = ErrUplinkChanged
 	}
 	if err != nil {
-		return errors.Join(cause, fmt.Errorf("verify guest uplink rollback: %w", err))
+		return errors.Join(ErrUplinkUnconfirmed, cause, err)
 	}
 	return cause
 }

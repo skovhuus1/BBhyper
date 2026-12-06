@@ -470,6 +470,12 @@ Brug VLAN 2–4094 til egne portgrupper. To gæster på samme vært og portgrupp
 
 Oprettelsen bruger den eksisterende gæsteswitch og det eksisterende VLAN på hver vært. Klargør uplinks og VLAN-trafik på forhånd. Værterne registrerer samme portgruppegeneration. **Opgaver** viser status pr. vært. Ved mistet forbindelse kan du genskabe forbindelsen og vælge **Genoptag portgruppeopgaven**. Værter, der allerede har bekræftet operationen, genkender samme opgave-id. En konflikt med en anden portgruppe kræver gennemgang af gruppen og værtsstatus.
 
+### Forbind gæstenetværk til en fysisk port
+
+Vælg værten i **Gæstenetværk** og fold **Fysiske porte (uplinks)** ud. Vælg en dedikeret Ethernet-port og de portgrupper, som må bruge forbindelsen. Den eksterne switchport skal være konfigureret til de samme taggede VLAN. BBHyper tillader VLAN 2–4094 og viser beskyttede porte, herunder porte i brug af værtens eget netværk.
+
+Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper før **Godkend ændring**. En ændring kan afbryde gæstetrafik på de berørte VLAN. Du kan følge opgaven i **Opgaver**. Hvis værtens bekræftelse mangler, skal du hente portene igen og kontrollere den observerede tilstand. Brug **Forhåndsvis frakobling** for at fjerne en eksisterende forbindelse.
+
 ### Forbind to værter med VXLAN
 
 Opret en portgruppe på hver vært. Vælg et fælles VNI mellem 1 og 16777215 og et dedikeret, betroet transportnet med unicast-adresser. Brug UDP-port 4789 mellem de to endepunkter. Gæster med MTU 1500 kræver en transportvej med mindst 1550 byte over IPv4 eller 1570 byte over IPv6.

@@ -232,6 +232,8 @@ Netværksfanen viser, om en ændring er i kø, gemt eller kræver handling. Når
 
 Under **Gæstenetværk → Fælles portgrupper** kan netværksadministratoren oprette én portgruppe på op til otte kompatible værter i samme klynge. Alle værter får samme portgruppegeneration på det valgte eksisterende VLAN. Opgaven viser bekræftelsen pr. vært og kan genoptages med samme identitet ved delvis gennemførelse. [Opret en fælles portgruppe](INSTALLATION.md#opret-en-fælles-portgruppe)
 
+Under **Gæstenetværk → Fysiske porte (uplinks)** kan netværksadministratoren forbinde udvalgte VLAN-portgrupper til en dedikeret fysisk Ethernet-port. Forhåndsvisningen viser den konkrete port og ændringen i portgrupper. [Forbind gæstenetværk til en fysisk port](INSTALLATION.md#forbind-gæstenetværk-til-en-fysisk-port)
+
 Tabellen knytter IPv4- og IPv6-adresser til netkortet via den MAC-adresse, som QEMU Guest Agent aflæser. Øvrige rapporterede adresser vises særskilt. Oversigten viser gæsteagentens status og fjerner tidligere adresser ved et mislykket opslag, eller når værten eller VM’en skifter tilstand.
 
 På en stoppet VM kan en netværksadministrator vælge **Redigér grænse** under det ønskede netkort i de avancerede netværksindstillinger og sætte en udgående grænse i kB/s. Open vSwitch installerer grænsen på det valgte netkorts port ved næste start. Værdien 0 fjerner grænsen ved næste start.

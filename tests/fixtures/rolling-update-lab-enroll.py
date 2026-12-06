@@ -81,16 +81,19 @@ def wait_for_registration(api, address, request, cluster, pool):
     return host_id
 
 
+def management():
+    return Management(os.environ["BBHYPER_LAB_ORIGIN"], os.environ["BBHYPER_LAB_CA"], os.environ["BBHYPER_LAB_USER"],
+                      Path(os.environ["BBHYPER_LAB_PASSWORD_FILE"]).read_text().strip())
+
+
 def main():
-    origin = os.environ["BBHYPER_LAB_ORIGIN"]
-    api = Management(origin, os.environ["BBHYPER_LAB_CA"], os.environ["BBHYPER_LAB_USER"],
-                     Path(os.environ["BBHYPER_LAB_PASSWORD_FILE"]).read_text().strip())
+    api = management()
     inventory, _ = api.request("/api/v1/inventory")
     require(len(inventory["hosts"]) == 1, "The isolated management must start with just its local host")
     controller = inventory["hosts"][0]
     require(controller["status"] == "reachable" and controller["capabilities"]["installationRole"] == "all-in-one"
             and controller["clusterId"] is None, "The management host is not standalone and reachable")
-    cluster = create_lab_cluster(urlsplit(origin).hostname, controller["id"])
+    cluster = create_lab_cluster(urlsplit(api.origin).hostname, controller["id"])
     datacenter = str(UUID(controller["datacenterId"]))
     members = [(os.environ[f"BBHYPER_LAB_{role}"], os.environ[f"BBHYPER_LAB_{role}_POOL"]) for role in ("FIRST", "LAST")]
     requests = [start_registration(api, address, datacenter, cluster) for address, _ in members]

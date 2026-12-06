@@ -21,6 +21,7 @@ test "$(readlink /proc/self/ns/net)" != "$2"
 image=$3
 shift 3
 test -c /dev/kvm
+command -v etcdctl >/dev/null
 source "$tests/boot-media.sh"
 subnet=10.77.34
 work=$(mktemp -d /var/tmp/bbh-rolling.XXXXXXXX)
@@ -154,6 +155,7 @@ curl --silent --show-error --fail --noproxy '*' --cacert "$BBHYPER_LAB_CA" \
 registration=$(python3 -B "$tests/fixtures/rolling-update-lab-enroll.py")
 read -r BBHYPER_LAB_CLUSTER_ID BBHYPER_LAB_FIRST_HOST BBHYPER_LAB_LAST_HOST <<< "$registration"
 export BBHYPER_LAB_CLUSTER_ID BBHYPER_LAB_FIRST_HOST BBHYPER_LAB_LAST_HOST
+python3 -B "$tests/fixtures/rolling-update-lab-quorum.py"
 
 printf '%s\n' BBHYPER_ROLLING_LAB_READY
 if [[ $# != 0 ]]; then "$@"; fi

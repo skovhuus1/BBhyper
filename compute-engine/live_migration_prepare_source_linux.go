@@ -23,11 +23,15 @@ func PrepareLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 			if d.NestedVirtualization {
 				return ErrLiveMigrationCPUUnsupported
 			}
+			uplinks, err := checkLiveMigrationGuestNetwork(ctx, d, 0)
+			if err != nil {
+				return err
+			}
 			request, cpu, err := captureLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit, d.VCPUs)
 			if err != nil {
 				return err
 			}
-			source = LiveMigrationSource{Request: request, Definition: d, CPU: cpu}
+			source = LiveMigrationSource{Request: request, Definition: d, CPU: cpu, GuestUplinkSlots: uplinks}
 			return nil
 		})
 	return source, err
@@ -47,6 +51,10 @@ func InspectLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 			if d.NestedVirtualization {
 				return ErrLiveMigrationCPUUnsupported
 			}
+			uplinks, err := checkLiveMigrationGuestNetwork(ctx, d, 0)
+			if err != nil {
+				return err
+			}
 			unit, request, err := readLiveMigrationSourceRuntime(ctx, input, unitName, nil)
 			if err != nil {
 				return err
@@ -55,7 +63,7 @@ func InspectLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 			if err != nil {
 				return err
 			}
-			source = LiveMigrationSource{Request: request, Definition: d, CPU: cpu}
+			source = LiveMigrationSource{Request: request, Definition: d, CPU: cpu, GuestUplinkSlots: uplinks}
 			return nil
 		})
 	return source, err

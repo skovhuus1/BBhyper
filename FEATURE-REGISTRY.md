@@ -736,7 +736,7 @@ Kopiér virtuel netværkstrafik til autoriseret analyse.
 Valider VLAN, MTU, uplinks og netværksforbindelser.
 
 - Implementering — In development
-- Test — VXLAN-status, rute-MTU, transportlink og pakketal verificeret i KVM. Migration og watchdog for management afventer.
+- Test — VXLAN-status, rute-MTU, transportlink og pakketal verificeret i KVM. Migrationskontrollen omfatter BBHyper-styrede fysiske gæsteporte på kilde og destination. Validering på installerede værter og watchdog for management afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller
 - Rolle — Network Administrator

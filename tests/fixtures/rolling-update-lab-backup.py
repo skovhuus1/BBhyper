@@ -12,6 +12,22 @@ from uuid import UUID, uuid4
 
 lab = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-enroll.py")))
 require = lab["require"]
+guest_fixture = runpy.run_path(str(Path(__file__).resolve().parents[1] / "build-rolling-guest.py"))
+RESTORE_PROBE = """grep -Fxq 'ID=debian' /etc/os-release || exit 10
+attempt=0
+until test "$(/usr/sbin/ip -o -4 addr show scope global | awk '{print $4}')" = "$1"; do
+    attempt=$((attempt + 1))
+    test "$attempt" -le 15 || exit 11
+    sleep 1
+done
+test -z "$(/usr/sbin/ip -4 route show default)" || exit 12
+for ethernet in /sys/class/net/*/address; do
+    if test -f "$ethernet"; then
+        read -r mac < "$ethernet"
+        test "$mac" != "$2" || exit 13
+    fi
+done
+"""
 
 
 def register_repository(address, repository):
@@ -54,9 +70,20 @@ def verify_guest_backup(api, source, address):
     try:
         report = complete_backup_job(api, point_url + "/checks", "backup.check", source.id, check, {
             "manifestSha256": digest, "timeoutSeconds": 150,
-            "application": "/usr/bin/grep", "arguments": ["-Fx", "ID=debian", "/etc/os-release"],
+            "application": "/bin/sh", "arguments": [
+                "-ec", RESTORE_PROBE, "bbh-restore-probe",
+                guest_fixture["RESTORE_IP"], guest_fixture["guest_mac"](source.vm),
+            ],
         })
     except (RuntimeError, TimeoutError):
+        with suppress(RuntimeError, TimeoutError):
+            results, _ = api.request(point_url + "/test-results")
+            for entry in results["reports"]:
+                if entry["id"] == check:
+                    phases = ("integrityVerified", "bootVerified", "guestAgentVerified",
+                              "applicationHealthStatus", "cleanupCompleted", "errorCode")
+                    print("BBHYPER_ROLLING_LAB_RESTORE_PHASES",
+                          {phase: entry.get(phase) for phase in phases}, file=sys.stderr, flush=True)
         with suppress(subprocess.SubprocessError):
             unit = f"bbhyper-backup-check@{check}.service"
             log = lab["ssh"](address, shlex.join(["sudo", "-n", "journalctl", "--no-pager", "-u", unit, "-n", "28"]))
@@ -69,7 +96,7 @@ def verify_guest_backup(api, source, address):
     checks = ("backupCompleted", "integrityVerified", "bootVerified", "guestAgentVerified",
               "restoreTested", "cleanupCompleted")
     require(all(report.get(field) is True for field in checks) and report["applicationHealthStatus"] == "passed",
-            "The restored test VM did not boot, report Debian through its guest agent and clean up")
+            "The restored test VM did not boot, verify its isolated Debian network or clean up")
     points, _ = api.request(location + "/points")
     require(points["repositoryId"] == repository and any(
         entry["id"] == point and entry["vmId"] == source.vm and entry["manifestSha256"] == digest

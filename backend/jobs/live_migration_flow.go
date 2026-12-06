@@ -64,6 +64,7 @@ type LiveMigrationRequest struct {
 	Network            compute.LiveMigrationNetwork     `json:"network,omitzero"`
 	CPU                compute.LiveMigrationCPU         `json:"cpu,omitzero"`
 	Disk               LiveMigrationDiskPlacement       `json:"disk,omitzero"`
+	GuestUplinkSlots   uint16                           `json:"guestUplinkSlots,omitempty"`
 }
 
 func (request LiveMigrationRequest) Valid() bool {
@@ -80,7 +81,8 @@ func (request LiveMigrationRequest) usesSeparateDisk() bool {
 
 func (request LiveMigrationRequest) diskTarget(source compute.LiveMigrationSource) compute.LiveMigrationDiskTarget {
 	return compute.LiveMigrationDiskTarget{Target: compute.LiveMigrationTarget{Preparation: request.Preparation,
-		Definition: source.Definition, CPU: source.CPU}, PoolGUID: request.Disk.PoolGUID, Constraints: request.Disk.Constraints}
+		Definition: source.Definition, CPU: source.CPU, GuestUplinkSlots: source.GuestUplinkSlots},
+		PoolGUID: request.Disk.PoolGUID, Constraints: request.Disk.Constraints}
 }
 
 // ReviewRevision binds a confirmation to the observed plan, independently of
@@ -123,7 +125,8 @@ func (checkpoint LiveMigrationCheckpoint) ValidFor(request LiveMigrationRequest)
 		return position >= 0 && index >= position
 	}
 	if reached(liveMigrationSourcePrepared) {
-		if !checkpoint.Source.ValidFor(request.Preparation) || (request.CPU.Valid() && checkpoint.Source.CPU != request.CPU) {
+		if !checkpoint.Source.ValidFor(request.Preparation) || (request.CPU.Valid() && checkpoint.Source.CPU != request.CPU) ||
+			request.GuestUplinkSlots&^checkpoint.Source.GuestUplinkSlots != 0 {
 			return false
 		}
 	} else if checkpoint.Source != (compute.LiveMigrationSource{}) {
@@ -329,6 +332,9 @@ func (flow LiveMigrationFlow) advance(ctx context.Context, request LiveMigration
 		if err == nil && request.CPU.Valid() && next.Source.CPU != request.CPU {
 			return checkpoint, agent.VMError{Code: "live_migration_cpu_mismatch"}
 		}
+		if err == nil && request.GuestUplinkSlots&^next.Source.GuestUplinkSlots != 0 {
+			return checkpoint, agent.VMError{Code: "live_migration_guest_source_uplink_unavailable"}
+		}
 		next.Phase = liveMigrationSourcePrepared
 	case liveMigrationSourcePrepared:
 		if request.usesSeparateDisk() {
@@ -346,7 +352,8 @@ func (flow LiveMigrationFlow) advance(ctx context.Context, request LiveMigration
 		}
 		fallthrough
 	case liveMigrationDiskReserved:
-		target := compute.LiveMigrationTarget{Preparation: request.Preparation, Definition: checkpoint.Source.Definition, CPU: checkpoint.Source.CPU}
+		target := compute.LiveMigrationTarget{Preparation: request.Preparation, Definition: checkpoint.Source.Definition,
+			CPU: checkpoint.Source.CPU, GuestUplinkSlots: checkpoint.Source.GuestUplinkSlots}
 		if checkpoint.DiskReservation != nil {
 			target.Disk = *checkpoint.DiskReservation
 		}

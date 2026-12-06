@@ -320,6 +320,8 @@ Ved liveflytning af standardmodellen `qemu64` læser BBHyper CPU-identitet, CPUI
 
 Vælg de to værters forbindelser under **Netværk → Migrationsnet**. Panelet henter hver værts eksisterende adresser, VLAN og MTU. Under **Flyttemål** kontrollerer værterne valget med en kort autentificeret TCP-forbindelse. Flyttejobbet gemmer de kontrollerede interfaceoplysninger og bekræfter dem igen før overførslen. [Konfigurér det dedikerede migrationsnet](INSTALLATION.md#konfigurér-det-dedikerede-migrationsnet)
 
+Hvis VM’en bruger en BBHyper-styret fysisk gæsteport, kontrollerer **Flyttemål** også gæsteforbindelsen på begge værter. Det relevante VLAN, portgruppens generation, porten i den virtuelle switch og fysisk link skal være bekræftet. Panelet viser, hvilken vært der skal kontrolleres under **Netværk**. Flyttejobbet gentager kontrollen ved klargøring.
+
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 
 En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diskidentitet og godkendte destinationsværter. Quorum gemmer politikken og dens kvitteringer, så registreringen kan læses ved afbrudt forbindelse til management. [Registrér en VM til HA](INSTALLATION.md#registrér-en-vm-til-ha)

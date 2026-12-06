@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -189,11 +190,34 @@ def confirm_guest(api, source, target, destination_pool, ssh_config):
         require(witness.sequence >= 2, "The Linux guest did not acknowledge two durable writes")
     acceptance["rolling_inventory"](api, [source, target], source.vm, source.id)
     path = source.path + "/live-migration-destinations/" + target.id
+    confirm_blocked_guest_uplink(api, source, target, path)
     candidate, _ = api.request(path)
     require(candidate["id"] == target.id and candidate["status"] == "migration_checks_confirmed"
             and candidate["diskPool"] == destination_pool,
             f"The Linux guest cannot migrate to the requested host and pool: {candidate.get('status')}")
     print("BBHYPER_ROLLING_LAB_GUEST_READY", source.vm, flush=True)
+
+
+def confirm_blocked_guest_uplink(api, source, target, path):
+    address = os.environ["BBHYPER_LAB_LAST"]
+    require(address == "10.77.34.4" and target.ssh[-1] == address, "Uplink fault requires the disposable destination")
+    port = observe_lab_uplink(api, target, address)
+    name = port["device"]["interface"]
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}", name) and port["linkUp"] and port["binding"],
+            "The dedicated test interface is not ready")
+    root = acceptance["remote_python"]
+    link = "import subprocess,sys; subprocess.run(['/usr/sbin/ip','link','set',sys.argv[1],sys.argv[2]], check=True)"
+    try:
+        subprocess.run(root(target.ssh, link, name, "down"), stdin=subprocess.DEVNULL, timeout=30, check=True)
+        candidate, _ = api.request(path)
+        require(candidate["id"] == target.id and candidate["status"] == "live_migration_guest_destination_uplink_unavailable"
+                and not candidate.get("reviewRevision"), f"The unhealthy destination was not blocked: {candidate.get('status')}")
+        acceptance["rolling_inventory"](api, [source, target], source.vm, source.id)
+    finally:
+        subprocess.run(root(target.ssh, link, name, "up"), stdin=subprocess.DEVNULL, timeout=30, check=True)
+    proof = json.loads(shared_network_proof().read_text(encoding="ascii"))
+    confirm_lab_uplinks(api, [source, target], ["10.77.34.3", address], proof["generation"], proof["uplinks"])
+    print("BBHYPER_ROLLING_LAB_BLOCKED_UNHEALTHY_GUEST_UPLINK", flush=True)
 
 
 def main(image):

@@ -45,7 +45,11 @@ qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 1 -m 768 -uuid "$vm" -
 pid=$!
 cleanup() {
     local result=$?
-    if ((result != 0)); then tail -60 "$work/guest.log" >&2; fi
+    if ((result != 0)); then
+        ip neigh show dev bbhguest >&2 || true
+        tail -8 "$work/ssh-status.log" >&2 || true
+        tail -60 "$work/guest.log" >&2
+    fi
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
 }
@@ -53,7 +57,7 @@ trap cleanup EXIT
 
 for ((attempt=0; attempt<40; attempt++)); do
     if ssh -F "$work/ssh-config" 10.77.35.2 'sudo -n systemctl is-active --quiet qemu-guest-agent.service' \
-        >/dev/null 2>&1; then break; fi
+        >/dev/null 2>"$work/ssh-status.log"; then break; fi
     kill -0 "$pid"
     sleep 1
 done

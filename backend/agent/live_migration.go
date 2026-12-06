@@ -8,6 +8,7 @@ import (
 
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
 
@@ -183,6 +184,12 @@ func (step migrationStep[T, R]) register(mux *http.ServeMux, agentID string, slo
 	handler := boundedOperationHandler(agentID, slots, "invalid_live_migration",
 		func(ctx context.Context, _ string, input T) (R, error) {
 			result, err := run(ctx, input)
+			if errors.Is(err, network.ErrGuestUplinkUnavailable) {
+				if step.destination {
+					return result, VMError{"live_migration_guest_destination_uplink_unavailable"}
+				}
+				return result, VMError{"live_migration_guest_source_uplink_unavailable"}
+			}
 			if err != nil {
 				return result, liveMigrationOperationError(err)
 			}
@@ -212,6 +219,8 @@ func liveMigrationOperationError(err error) error {
 		return VMError{"live_migration_ownership_conflict"}
 	case errors.Is(err, compute.ErrLiveMigrationTransferFailed):
 		return VMError{"live_migration_transfer_failed"}
+	case errors.Is(err, compute.ErrFailoverNetwork):
+		return VMError{"inspection_guest_network_unavailable"}
 	case errors.Is(err, storage.ErrVMVolumeCapacity):
 		return VMError{"vm_disk_capacity"}
 	case errors.Is(err, storage.ErrVMStoragePolicyMismatch):

@@ -192,6 +192,9 @@ func readManagedCatalog(ctx context.Context, config string, query CatalogQuery) 
 		return catalog, err
 	}
 	defer point.Close()
+	if query.ExpectedManifestSHA256 != "" && point.SHA256 != query.ExpectedManifestSHA256 {
+		return catalog, ErrIntegrity
+	}
 	reports, err := repository.RestoreReports(point)
 	if err != nil {
 		return catalog, err

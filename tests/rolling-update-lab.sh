@@ -65,6 +65,8 @@ CONFIG
 
 install_vm() {
     local node=$1 role=$2 dir=$work/$1 address=$subnet.$1 mac=52:54:00:bb:34:0$1
+    local install_disk=/dev/disk/by-id/virtio-bbh-ci-install boot_disk=/dev/vda
+    if [[ $role == compute ]]; then install_disk=/dev/sda; boot_disk=/dev/sda; fi
     mkdir "$dir"
     qemu-img create -q -f qcow2 "$dir/system.qcow2" 14G
     cat /proc/sys/kernel/random/uuid > "$dir/system-uuid"
@@ -73,7 +75,9 @@ install_vm() {
     cp -- "$work/client.pub" "$dir/bbh-lab-client.pub"
     cp -- "$work/password" "$dir/bbh-lab-password"
     cp -- "$tests/fixtures/rolling-update-lab-late.sh" "$dir/bbh-ci-install-check"
-    sed "s/^d-i netcfg\/get_hostname string .*/d-i netcfg\/get_hostname string bbh-lab-$node/" \
+    sed -e "s|^d-i netcfg/get_hostname string .*|d-i netcfg/get_hostname string bbh-lab-$node|" \
+        -e "s|^d-i partman-auto/disk string .*|d-i partman-auto/disk string $install_disk|" \
+        -e "s|^d-i grub-installer/bootdev string .*|d-i grub-installer/bootdev string $boot_disk|" \
         "$tests/installer-preseed.cfg" > "$dir/preseed.cfg"
     printf '%s\n' "$role" > "$dir/bbh-lab-role"
     printf '%s\n' "$address" > "$dir/bbh-lab-address"
@@ -87,8 +91,13 @@ vm_args() {
     local node=$1 dir=$work/$1
     vm=(-machine q35 -accel kvm -cpu host -smp 2 -m 2304 -nic none -display none -monitor none \
         -uuid "$(< "$dir/system-uuid")" \
-        -drive "file=$dir/system.qcow2,if=none,format=qcow2,id=systemdisk" \
-        -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
+        -drive "file=$dir/system.qcow2,if=none,format=qcow2,id=systemdisk")
+    if [[ $node == 2 ]]; then
+        vm+=(-device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
+    else
+        # QEMU's ATA disks answer SMART queries from the appliance's real disk probe.
+        vm+=(-device ide-hd,bus=ide.0,drive=systemdisk,serial=bbh-lab-system,bootindex=1)
+    fi
 }
 
 install_vm 2 all-in-one
@@ -96,11 +105,22 @@ install_vm 3 compute
 install_vm 4 compute
 for node in 2 3 4; do
     vm_args "$node"
+    kernel_args='auto=true priority=critical console=ttyS0,115200'
+    if [[ $node != 2 ]]; then kernel_args+=' bbhyper.role=compute'; fi
+    printf 'Starting installer for lab node %s\n' "$node"
     timeout --foreground 780 qemu-system-x86_64 "${vm[@]}" -no-reboot -serial "file:$work/$node/install.log" -cdrom "$image" \
-        -kernel "$kernel" -initrd "$work/$node/initrd" -append 'auto=true priority=critical console=ttyS0,115200' &
+        -kernel "$kernel" -initrd "$work/$node/initrd" -append "$kernel_args" &
     pids+=("$!")
 done
-for pid in "${pids[@]}"; do wait "$pid"; done
+for node in 2 3 4; do
+    result=0
+    wait "${pids[node - 2]}" || result=$?
+    if ((result != 0)); then
+        printf 'Installer for lab node %s exited with status %s\n' "$node" "$result" >&2
+        exit "$result"
+    fi
+    printf 'Installer finished for lab node %s\n' "$node"
+done
 pids=()
 
 for node in 2 3 4; do
@@ -109,10 +129,12 @@ for node in 2 3 4; do
     ip link set "$tap" master bbh-lab up
     vm_args "$node"
     if [[ $node != 2 ]]; then
+        port=1
         for disk in a b; do
             qemu-img create -q -f qcow2 "$work/$node/pool-$disk.qcow2" 4G
             vm+=(-drive "file=$work/$node/pool-$disk.qcow2,if=none,format=qcow2,id=pool$disk" \
-                -device "virtio-blk-pci,drive=pool$disk,serial=bbh-lab-pool-$disk")
+                -device "ide-hd,bus=ide.$port,drive=pool$disk,serial=bbh-lab-pool-$disk")
+            port=$((port + 1))
         done
     fi
     qemu-system-x86_64 "${vm[@]}" -boot c -netdev "tap,id=lab,ifname=$tap,script=no,downscript=no" \
@@ -135,8 +157,14 @@ for node in 3 4; do
 set -euo pipefail
 test -e /etc/bbhyper/compute-only
 test -c /dev/kvm
-zpool create -o ashift=12 -O mountpoint=none bbhroll mirror \
-    /dev/disk/by-id/virtio-bbh-lab-pool-a /dev/disk/by-id/virtio-bbh-lab-pool-b
+udevadm settle --timeout=10
+disks=$(lsblk -dnp -o PATH,SERIAL)
+first=$(awk '$2 == "bbh-lab-pool-a" {print $1}' <<< "$disks")
+second=$(awk '$2 == "bbh-lab-pool-b" {print $1}' <<< "$disks")
+test -b "$first"
+test -b "$second"
+test "$first" != "$second"
+zpool create -o ashift=12 -O mountpoint=none bbhroll mirror "$first" "$second"
 zpool status bbhroll | grep -Eq 'mirror-0[[:space:]]+ONLINE'
 HOST
     ssh -F "$work/ssh-config" "$subnet.$node" 'sudo -n zpool list -Hp -o guid bbhroll' > "$work/$node/pool-guid"

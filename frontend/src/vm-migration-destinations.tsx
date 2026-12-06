@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type LiveMigrationDestination, type LiveMigrationDestinationView, type VMLiveMigrationJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 
@@ -46,6 +46,7 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
   const [checking, setChecking] = useState<string>();
   const [inspections, setInspections] = useState(() => new Map<string, Inspection>());
   const [move, setMove] = useState<Move>();
+  const moveOpener = useRef<HTMLButtonElement>(null);
   const path = "/hosts/" + encodeURIComponent(host) + "/vms/" + encodeURIComponent(vm) + "/live-migration-destinations";
 
   useEffect(() => {
@@ -90,7 +91,17 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
 
   function checkTarget(id: string) {
     setMove(undefined);
+    setInspections(previous => {
+      const current = new Map(previous);
+      current.delete(id);
+      return current;
+    });
     setChecking(id);
+  }
+
+  function closeConfirmation() {
+    setMove(undefined);
+    requestAnimationFrame(() => moveOpener.current?.focus());
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -145,7 +156,10 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
           {host.status === "cluster_confirmed" && (checksPassed && reviewRevision && csrf && !(selected && mustRecheck) ?
             <button type="button" className="primary" disabled={Boolean(checking) || submitting || queued || selected}
               aria-label={t("Flyt hertil", "Move here") + " · " + host.name}
-              onClick={() => setMove({ id: crypto.randomUUID(), target: host.id, reviewRevision, state: "confirm" })}>
+              onClick={event => {
+                moveOpener.current = event.currentTarget;
+                setMove({ id: crypto.randomUUID(), target: host.id, reviewRevision, state: "confirm" });
+              }}>
               {t("Flyt hertil", "Move here")}
             </button> : <button className="secondary" type="button"
               aria-label={t("Kontrollér", "Check") + " " + host.name} aria-disabled={Boolean(checking) || submitting || queued}
@@ -158,7 +172,7 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
             <p>{t(`Flyt den kørende VM til ${host.name}?`, `Move the running VM to ${host.name}?`)}</p>
             {move.state === "failed" && <p className="error" role="alert">{submissionError(move.error)}</p>}
             <div className="vm-migration-confirm-actions">
-              <button type="button" className="secondary" disabled={submitting} onClick={() => setMove(undefined)}>{t("Tilbage", "Back")}</button>
+              <button type="button" className="secondary" disabled={submitting} onClick={closeConfirmation}>{t("Tilbage", "Back")}</button>
               {mustRecheck ? <button className="primary" type="button" onClick={() => checkTarget(host.id)}>{t("Kontrollér igen", "Check again")}</button> :
                 <button className="primary" type="submit" disabled={submitting} autoFocus>
                   {submitting ? t("Opretter flytteopgaven…", "Queuing the migration…") :

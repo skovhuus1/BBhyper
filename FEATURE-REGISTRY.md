@@ -755,6 +755,8 @@ Flyt aktive VM'er mellem kompatible hosts.
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/42)
+- Verifikationsbevis — GitHub-kørsel 47611971130 bestod API-prøven med PostgreSQL. Den afviste forkert rolle, manglende CSRF, en anden organisation og en forældet bekræftelse. Den accepterede den godkendte plan og returnerede samme job efter et ændret inventar. Genoptagelse satte det samme job i kø igen.
+- Verifikationsbevis — Chromium med simuleret management-API bestod VM-menu, destinationsbekræftelse med tastatur, nyt tjek, genafsendelse med samme opgave-id og åbning af samme opgaveforløb på dansk og engelsk ved 320–1440 px.
 - Verifikationsbevis — Den native prøve på buildbærbaren fortsatte den samme gæstes skriveforløb fra sekvens 94 til 95 over TLS. Kildens QEMU-proces var afsluttet før destinationens første skrivning. Prøven målte 159 ms fra observeret pause og kontrollerede 64 blokke på den delte prøvedisk.
 - Verifikationsbevis — Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke.
 - Verifikationsbevis — Tre etcd-vælgere på buildbærbaren accepterede kun én af to samtidige beslutninger om annullering og overdragelse. En afbrudt forbindelse efter testfencing gav ingen ny skriver, før samme overdragelse var bekræftet af quorum. Prøven afviste et bevis fra et forkert kilde-boot og genbrug af et annulleret opgave-id.

@@ -55,7 +55,7 @@ func TestNativeGuestUplink(t *testing.T) {
 	must(ip("link", "add", "bbu0", "type", "veth", "peer", "name", "bbu1"))
 	must(ip("link", "add", "bbg0", "type", "veth", "peer", "name", "bbg1"))
 	must(ip("link", "set", "bbg1", "netns", "bbh-uplink"))
-	for _, iface := range []string{"bbu0", "bbu1", "bbg0"} {
+	for _, iface := range []string{"bbu1", "bbg0"} {
 		must(ip("link", "set", iface, "up"))
 	}
 	must(ip("-n", "bbh-uplink", "address", "add", "192.0.2.2/30", "dev", "bbg1"))
@@ -73,6 +73,11 @@ func TestNativeGuestUplink(t *testing.T) {
 	}
 	must(changeUplink(ctx, device, nil, &binding))
 	must(verifyUplink(ctx, device, &binding))
+	link, err := net.InterfaceByName(device.Interface)
+	must(err)
+	if link.Flags&net.FlagUp == 0 {
+		t.Fatal("an unused dedicated port remained administratively down after adding the approved trunk")
+	}
 	_, err = ovs(ctx, "add-port", Switch, "bbg0", "vlan_mode=access", "tag=204")
 	must(err)
 	_, err = run(ctx, "/usr/bin/ping", "-n", "-c", "2", "-W", "2", "-I", "bbu1.204", "192.0.2.2")

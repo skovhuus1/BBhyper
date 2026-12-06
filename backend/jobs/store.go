@@ -84,6 +84,7 @@ type Service struct {
 	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
 	verifyUbuntu       func(context.Context, string, string, string) (agent.UbuntuResult, error)
 	applyPortGroup     func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
+	applyGuestUplink   func(context.Context, string, string, string, network.UplinkPlan) (network.UplinkPlan, error)
 	applyVXLAN         func(context.Context, string, string, string, network.VXLANPlan) error
 	inspectVXLAN       func(context.Context, string, string, string, uint16) (network.VXLANObservation, error)
 	powerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
@@ -124,6 +125,7 @@ type NativeWorkerOperations struct {
 	MoveVMStorage      func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	CopyPeerISO        PeerISOCopy
 	DeleteISO          DeleteISOOperation
+	ApplyGuestUplink   func(context.Context, string, string, string, network.UplinkPlan) (network.UplinkPlan, error)
 	VXLAN              VXLANWorkerOperations
 	PowerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
 	EditVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
@@ -172,6 +174,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.importVM = native[0].ImportVM
 		s.exportVM = native[0].ExportVM
 		s.moveVMStorage = native[0].MoveVMStorage
+		s.applyGuestUplink = native[0].ApplyGuestUplink
 		s.applyVXLAN, s.inspectVXLAN = native[0].VXLAN.Apply, native[0].VXLAN.Inspect
 		s.powerVM = native[0].PowerVM
 		s.editVM = native[0].EditVM

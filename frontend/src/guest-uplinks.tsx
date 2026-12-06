@@ -1,0 +1,155 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { api, RequestError, type GuestUplink, type GuestUplinkJob, type GuestUplinkPreview, type Host } from "./api";
+import { errorText, type Translate } from "./i18n";
+
+const maxVLANs = 64;
+
+export function GuestUplinks({ host, csrf, t, onQueued }: { host: Host; csrf?: string; t: Translate; onQueued: (id: string) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [ports, setPorts] = useState<GuestUplink[]>();
+  const [interfaceName, setInterface] = useState("");
+  const [selection, setSelection] = useState<number[]>([]);
+  const [preview, setPreview] = useState<{ id: string; plan: GuestUplinkPreview }>();
+  const [failure, setFailure] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const request = useRef<AbortController>(undefined);
+  const portPicker = useRef<HTMLSelectElement>(null);
+  const previewDetails = useRef<HTMLDListElement>(null);
+  const path = `/hosts/${host.id}/network/uplinks`;
+  const reachable = host.status === "reachable";
+  const supported = host.capabilities.guestUplinkManagement === true;
+  const port = ports?.find(item => item.device.interface === interfaceName);
+  const groups = (host.capabilities.portGroups ?? []).filter(group => group.vlan > 1);
+  const bindingVLANs = port?.binding?.groups.map(group => group.vlan) ?? [];
+  const displayedVLANs = preview ? preview.plan.before?.groups.map(group => group.vlan) ?? [] : bindingVLANs;
+  const sameSelection = selection.length === bindingVLANs.length && selection.every((vlan, index) => vlan === bindingVLANs[index]);
+  const label = (vlan: number) => {
+    const group = groups.find(item => item.vlan === vlan);
+    return group ? `${group.name} (VLAN ${vlan})` : `VLAN ${vlan}`;
+  };
+
+  useEffect(() => {
+    if (!expanded || !reachable || !supported) return;
+    const controller = new AbortController();
+    void api<GuestUplink[]>(path, "GET", undefined, undefined, { signal: controller.signal }).then(items => {
+      if (!controller.signal.aborted) setPorts(items);
+    }, error => {
+      if (!controller.signal.aborted) setFailure(error);
+    });
+    return () => controller.abort();
+  }, [expanded, reachable, supported, path, refresh]);
+
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => { if (preview) previewDetails.current?.focus(); }, [preview]);
+
+  function choosePort(name: string) {
+    setInterface(name);
+    setSelection(ports?.find(item => item.device.interface === name)?.binding?.groups.map(group => group.vlan) ?? []);
+    setPreview(undefined);
+    setFailure(null);
+    setSubmitted(false);
+  }
+
+  function reload() {
+    choosePort("");
+    setPorts(undefined);
+    setRefresh(previous => previous + 1);
+  }
+
+  async function send(remove = false) {
+    if (!csrf || !reachable || !supported || !port || port.blocked || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const options = { signal: controller.signal };
+    setBusy(true);
+    setFailure(null);
+    try {
+      if (preview) {
+        const job = await api<GuestUplinkJob>(path, "POST", { id: preview.id, ...preview.plan }, csrf, options);
+        if (controller.signal.aborted) return;
+        reload();
+        setSubmitted(true);
+        onQueued(job.id);
+      } else {
+        const id = crypto.randomUUID();
+        const plan = await api<GuestUplinkPreview>(path + "/preview", "POST", {
+          id, interface: port.device.interface, ...(remove ? { remove: true } : { vlans: selection }),
+        }, csrf, options);
+        if (!controller.signal.aborted) setPreview({ id, plan });
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof RequestError && error.code === "uplink_preview_required") setPreview(undefined);
+      setFailure(error);
+    } finally {
+      request.current = undefined;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (preview || (selection.length > 0 && !sameSelection)) void send();
+  }
+
+  return <details className="surface guest-uplinks" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary className="section-heading">{t("Fysiske porte (uplinks)", "Physical ports (uplinks)")}</summary>
+    {expanded && (!reachable || !supported ? <p className="empty">{!reachable ? t("Værten er utilgængelig.", "The host is unreachable.") :
+      t("Værten understøtter endnu ikke styring af fysiske gæsteporte.", "This host does not yet support guest uplink management.")}</p> :
+      <form className="guest-uplink-form" onSubmit={submit}>
+        {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+        {submitted && <p className="field-note" role="status">{t("Ændringen er sat i kø.", "The change is queued.")}</p>}
+        {!ports && failure === null && <p className="field-note" role="status">{t("Henter fysiske porte…", "Loading physical ports…")}</p>}
+        {ports?.length === 0 && <p className="field-note">{t("Værten rapporterer ingen fysiske Ethernet-porte.", "The host reports no physical Ethernet ports.")}</p>}
+        {!preview && <div className="form-actions guest-uplink-picker">
+          {!!ports?.length && <label>{t("Fysisk port", "Physical port")}
+            <select ref={portPicker} value={interfaceName} onChange={event => choosePort(event.target.value)} disabled={busy}>
+              <option value="">{t("Vælg en port", "Select a port")}</option>
+              {ports.map(item => <option value={item.device.interface} key={item.device.interface}>
+                {item.device.interface} · {item.blocked ? t("Beskyttet", "Protected") : item.binding ? t("Tilsluttet gæsteswitch", "Attached to guest switch") : t("Ledig", "Available")}
+              </option>)}
+            </select>
+          </label>}
+          {(ports || failure !== null) && <button className="secondary" type="button" disabled={busy} onClick={reload}>{t("Opdatér porte", "Refresh ports")}</button>}
+        </div>}
+        {port && <>
+          <dl className="properties guest-uplink-properties" ref={previewDetails} tabIndex={preview ? -1 : undefined}
+            aria-label={preview ? t("Forhåndsvisning af fysisk port", "Physical port preview") : undefined}>
+            <dt>{t("Vært / port", "Host / port")}</dt><dd>{host.name} / {port.device.interface}</dd>
+            <dt>{t("MAC-adresse", "MAC address")}</dt><dd className="mono">{preview?.plan.device.mac ?? port.device.mac}</dd>
+            <dt>{t("Kabelforbindelse", "Physical link")}</dt><dd>{port.linkUp ? t("Oppe", "Up") : t("Nede", "Down")}</dd>
+            <dt>{t("Nuværende portgrupper", "Current port groups")}</dt><dd>{displayedVLANs.length ? displayedVLANs.map(label).join(", ") : "—"}</dd>
+            {preview && <><dt>{t("Efter ændringen", "After the change")}</dt><dd>{preview.plan.after ?
+              preview.plan.after.groups.map(group => label(group.vlan)).join(", ") : t("Porten frakobles gæsteswitchen", "The port is disconnected from the guest switch")}</dd></>}
+          </dl>
+          {port.blocked && <p className="field-note">{errorText(new RequestError(409, port.blocked), t)}</p>}
+          {csrf && !port.blocked && <>
+            {preview ? <p className="field-note">{t("Gæsternes eksterne trafik på de berørte VLAN kan skifte eller blive afbrudt.", "External guest traffic on the affected VLANs may change or be interrupted.")}</p> : <>
+              {groups.length > 0 ? <fieldset className="guest-uplink-groups" disabled={busy}>
+                <legend>{t("Portgrupper på uplinket", "Port groups on the uplink")}</legend>
+                <div className="shared-port-group-hosts">{groups.map(group => <label className="shared-port-group-choice" key={group.vlan}>
+                  <input type="checkbox" checked={selection.includes(group.vlan)} disabled={!selection.includes(group.vlan) && selection.length >= maxVLANs}
+                    onChange={event => setSelection(event.target.checked ? [...selection, group.vlan].sort((a, b) => a - b) : selection.filter(vlan => vlan !== group.vlan))} />
+                  {label(group.vlan)}
+                </label>)}</div>
+                {selection.length === maxVLANs && <p className="field-note">{t("Højst 64 portgrupper pr. uplink.", "Up to 64 port groups per uplink.")}</p>}
+              </fieldset> : <p className="field-note">{t("Opret en portgruppe med VLAN 2 eller højere for at tilslutte denne port.", "Create a port group with VLAN 2 or higher to connect this port.")}</p>}
+            </>}
+            <div className="form-actions">
+              {preview && <button className="secondary" type="button" disabled={busy} onClick={() => {
+                setPreview(undefined);
+                setFailure(null);
+                requestAnimationFrame(() => portPicker.current?.focus());
+              }}>{t("Tilbage", "Back")}</button>}
+              {!preview && port.binding && <button className="secondary" type="button" disabled={busy} onClick={() => void send(true)}>{t("Forhåndsvis frakobling", "Preview disconnection")}</button>}
+              <button className="primary" type="submit" disabled={busy || (!preview && (!selection.length || sameSelection))}>
+                {busy ? t("Arbejder…", "Working…") : preview ? t("Godkend ændring", "Approve change") : t("Forhåndsvis", "Preview")}
+              </button>
+            </div>
+          </>}
+        </>}
+      </form>)}
+  </details>;
+}

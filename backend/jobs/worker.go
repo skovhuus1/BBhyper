@@ -394,6 +394,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if portGroupJob(job.Kind) {
 		return s.changePortGroup(ctx, job)
 	}
+	if job.Kind == ChangeGuestUplink {
+		return s.changeGuestUplink(ctx, job)
+	}
 	if job.Kind == CreateSharedPortGroup {
 		return s.createSharedPortGroup(ctx, job)
 	}
@@ -537,6 +540,9 @@ func unknownResult(kind string) string {
 	}
 	if portGroupJob(kind) {
 		return "network_apply_unconfirmed"
+	}
+	if kind == ChangeGuestUplink {
+		return "uplink_unconfirmed"
 	}
 	if kind == CreateSharedPortGroup {
 		return sharedPortGroupUnconfirmed
@@ -746,8 +752,12 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, true
 		case "invalid_vxlan", "vxlan_change_rejected", "vxlan_rolled_back":
 			return input.Code, false
+		case "invalid_uplink", "uplink_protected", "uplink_changed", "uplink_vlan_in_use", "uplink_unsupported":
+			return input.Code, false
+		case "uplink_unconfirmed":
+			return input.Code, true
 		case "vm_network_unavailable":
-			return input.Code, portGroupJob(kind)
+			return input.Code, portGroupJob(kind) || kind == ChangeGuestUplink
 		}
 	}
 	var response *agent.HTTPError

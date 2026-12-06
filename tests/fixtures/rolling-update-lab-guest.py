@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import shlex
 import subprocess
 import sys
 import time
@@ -23,23 +22,45 @@ require = acceptance["require"]
 VLAN = 204
 GUEST_NETWORK = "Rolling guest lab"
 GUEST_IP = "10.77.35.2"
+LAB_PORTS = {"10.77.34.3": ("52:54:00:bb:34:03", "52:54:00:bb:35:03"),
+             "10.77.34.4": ("52:54:00:bb:34:04", "52:54:00:bb:35:04")}
 
 
-def connect_lab_uplink(address):
-    mac = {"10.77.34.3": "52:54:00:bb:35:03", "10.77.34.4": "52:54:00:bb:35:04"}[address]
-    script = """set -eu
-test -f /etc/bbhyper/compute-only
-iface=$(grep -lFx "$1" /sys/class/net/*/address)
-iface=${iface%/address}
-iface=${iface##*/}
-ip link set "$iface" up
-ovs-vsctl --timeout=5 --may-exist add-br bbhyper-sw0 -- \
-    set Bridge bbhyper-sw0 external_ids:bbhyper-bridge=guest-v1 fail_mode=standalone -- \
-    --may-exist add-port bbhyper-sw0 "$iface" -- \
-    set Port "$iface" vlan_mode=trunk trunks="$2"
-test "$(ovs-vsctl --timeout=5 get Interface "$iface" ofport)" -gt 0
-"""
-    lab["ssh"](address, shlex.join(["sudo", "-n", "sh", "-c", script, "sh", mac, str(VLAN)]))
+def observe_lab_uplink(api, host, address):
+    ports, _ = api.request(f"/api/v1/hosts/{host.id}/network/uplinks")
+    management_mac, guest_mac = LAB_PORTS[address]
+    management_ports = [port for port in ports if port["device"]["mac"] == management_mac]
+    guest_ports = [port for port in ports if port["device"]["mac"] == guest_mac]
+    require(len(management_ports) == len(guest_ports) == 1,
+            f"Management did not identify both lab interfaces on {address}")
+    require(management_ports[0].get("blocked") == "uplink_protected" and not management_ports[0].get("binding"),
+            f"The management interface was not protected on {address}")
+    return guest_ports[0]
+
+
+def connect_lab_uplink(api, host, address, generation):
+    root = f"/api/v1/hosts/{host.id}/network/uplinks"
+    port = observe_lab_uplink(api, host, address)
+    require(not port.get("binding") and not port.get("blocked"), f"The dedicated lab interface was unavailable on {address}")
+    operation = str(uuid4())
+    preview, _ = api.request(root + "/preview", 200, {
+        "id": operation, "interface": port["device"]["interface"], "vlans": [VLAN],
+    })
+    require(preview["device"] == port["device"] and not preview.get("before")
+            and preview["after"] == uplink_binding(operation, generation),
+            f"Management preview did not match the dedicated port on {address}")
+    request = {"id": operation, **preview}
+    location = api.queue(root, request, "network.uplink.change", host.id)
+    require(api.queue(root, request, "network.uplink.change", host.id) == location,
+            f"Replaying the approved uplink changed its operation on {address}")
+    job = api.await_job(location, 100)
+    require(job["result"] == {"device": port["device"], "after": uplink_binding(operation, generation)}
+            and "previewToken" not in job["request"], f"The uplink job returned the wrong receipt on {address}")
+    return operation
+
+
+def uplink_binding(operation, generation):
+    return {"operation": operation, "groups": [{"vlan": VLAN, "generation": generation}]}
 
 
 def prepare_migration_network(api, host, address):
@@ -52,9 +73,8 @@ def prepare_migration_network(api, host, address):
 
 def prepare_shared_guest_network(api, hosts, addresses):
     require(tuple(addresses) == ("10.77.34.3", "10.77.34.4"), "Guest network is limited to the two disposable compute hosts")
-    # Both tagged uplinks reach the same isolated L2 segment.
-    for host, address in zip(hosts, addresses, strict=True):
-        connect_lab_uplink(address)
+    # The outer harness connects both dedicated ports to the same isolated L2 segment.
+    for host in hosts:
         api.refresh(host)
     root = "/api/v1/network/shared-port-groups"
     host_ids = sorted(host.id for host in hosts)
@@ -84,13 +104,32 @@ def prepare_shared_guest_network(api, hosts, addresses):
         {"hostId": host_id, "confirmed": True} for host_id in host_ids
     ], "Management did not confirm the same generation on both hosts")
     confirm_shared_guest_network(api, hosts, generation)
-    shared_network_proof().write_text(generation + "\n", encoding="ascii")
+    operations = {host.id: connect_lab_uplink(api, host, address, generation)
+                  for host, address in zip(hosts, addresses, strict=True)}
+    confirm_lab_uplinks(api, hosts, addresses, generation, operations)
+    shared_network_proof().write_text(json.dumps({"generation": generation, "uplinks": operations}) + "\n", encoding="ascii")
     print("BBHYPER_ROLLING_LAB_SHARED_GUEST_NETWORK_READY", VLAN, flush=True)
+    print("BBHYPER_ROLLING_LAB_MANAGED_UPLINKS_READY", VLAN, flush=True)
     return generation
 
 
 def shared_network_proof():
-    return Path(os.environ["BBHYPER_LAB_GUEST_DIR"]) / "shared-port-group-generation"
+    return Path(os.environ["BBHYPER_LAB_GUEST_DIR"]) / "shared-guest-network.json"
+
+
+def confirm_lab_uplinks(api, hosts, addresses, generation, operations):
+    require(set(operations) == {host.id for host in hosts}, "The test is missing one of its original uplink operations")
+    for host, address in zip(hosts, addresses, strict=True):
+        expected = uplink_binding(operations[host.id], generation)
+        deadline = time.monotonic() + 15
+        while True:
+            observed = observe_lab_uplink(api, host, address)
+            require(observed.get("binding") == expected and not observed.get("blocked"),
+                    f"The approved trunk or VLAN generation changed on {address}")
+            if observed["linkUp"]:
+                break
+            require(time.monotonic() < deadline, f"The approved physical port has no link on {address}")
+            time.sleep(1)
 
 
 def confirm_shared_guest_network(api, hosts, generation):

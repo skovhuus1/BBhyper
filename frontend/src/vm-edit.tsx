@@ -14,7 +14,7 @@ const noProtection: VMProtection = { delete: false, shutdown: false };
 const defaultCPUPolicy: VMCPUPolicy = { weight: 100, quotaPercent: 0 };
 const automaticTopology: VMCPUTopology = { sockets: 0, cores: 0, threads: 0 };
 
-export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpen = false, networkOnly = false }: {
+export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpen = false, networkOnly = false, openPortGroups }: {
   vm: Resource;
   host: Host;
   hostVMs?: Resource[];
@@ -23,6 +23,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   onQueued: (jobId: string) => void;
   initiallyOpen?: boolean;
   networkOnly?: boolean;
+  openPortGroups?: () => void;
 }) {
   const [editBase, setEditBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
   const networkLabelID = useId();
@@ -48,13 +49,14 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     candidate.kind === "vm" && candidate.externalId !== vm.externalId && !candidate.stale &&
     !startDependencies.includes(candidate.externalId));
   const hasNetwork = (vm.networkVlan ?? 0) > 0;
-  const networkBlocked = !csrf ? t("Sessionen kan ikke ændre VM’en.", "This session cannot edit the VM.") :
+  const noPortGroups = !hasNetwork && !host.capabilities.portGroups?.length;
+  const networkUnavailable = !csrf ? t("Sessionen kan ikke ændre VM’en.", "This session cannot edit the VM.") :
     vm.stale || host.status !== "reachable" ? t("Værten er utilgængelig.", "The host is unreachable.") :
     !stopped ? t("Stop VM’en for at ændre dens netværk.", "Stop the VM to change its network.") :
       !revision || !vm.cpuCapacity || !vm.totalMemory ?
-        t("VM-konfigurationen er utilgængelig.", "The VM configuration is unavailable.") :
-        !hasNetwork && !host.capabilities.portGroups?.length ?
-          t("Værten har ingen portgrupper. Opret en under Gæstenetværk.", "The host has no port groups. Create one under Guest network.") : "";
+        t("VM-konfigurationen er utilgængelig.", "The VM configuration is unavailable.") : "";
+  const needsPortGroup = !networkUnavailable && noPortGroups;
+  const networkBlocked = networkUnavailable || (needsPortGroup ? t("Værten har ingen portgrupper.", "The host has no port groups.") : "");
   const multipleAdapters = (vm.additionalNetworkAdapters?.length ?? 0) > 0;
   const networkAction = multipleAdapters
     ? hasNetwork ? t("Skift primært netværk", "Change primary network") : t("Tilslut primært netværk", "Attach primary network")
@@ -414,9 +416,14 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       {networkOnly && (hasNetwork || pickedVlan !== 0) && !networkBlocked && !obsolete && <small className="field-note">{t(
         "Ændringen træder i kraft ved næste VM-start.", "The change takes effect the next time the VM starts.")}</small>}
     </form> : networkOnly ? <div className="vm-network-attachment-action">
-      <button ref={networkOpener} type="button" className={hasNetwork ? "secondary" : "primary"} disabled={!!networkBlocked}
-        aria-describedby={networkBlocked ? networkLabelID + "-blocked" : undefined} onClick={open}>{networkAction}</button>
-      {networkBlocked && <p id={networkLabelID + "-blocked"} className="field-note">{networkBlocked}</p>}
+      {networkBlocked && <p id={networkLabelID + "-blocked"} className="field-note">{networkBlocked}
+        {needsPortGroup && !openPortGroups &&
+          (" " + t("Bed en netværksadministrator om at gøre et netværk tilgængeligt.", "Ask a network administrator to make a network available."))}
+      </p>}
+      {needsPortGroup && openPortGroups ? <button type="button" className="primary" onClick={openPortGroups}>
+        {t("Åbn portgrupper", "Open port groups")}
+      </button> : <button ref={networkOpener} type="button" className={hasNetwork ? "secondary" : "primary"} disabled={!!networkBlocked}
+        aria-describedby={networkBlocked ? networkLabelID + "-blocked" : undefined} onClick={open}>{networkAction}</button>}
     </div> : <button type="button" className="secondary" disabled={!csrf || vm.stale || (!stopped && !host.capabilities.vmProtection) || !revision || !vm.cpuCapacity || !vm.totalMemory}
       onClick={open} title={!stopped && !host.capabilities.vmProtection ? t("VM’en skal være stoppet", "The VM must be stopped") : undefined}>
       {t("Redigér VM", "Edit VM")}

@@ -92,12 +92,12 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
 
   return <>
     <div className="vm-network-table">
-      <div className="vm-network-header">
+      <div className="vm-network-header" data-empty={!hasAdapters}>
         <div className="vm-network-summary">
           <h4 id={editorID + "-adapters"}>{t("Virtuelle netkort", "Virtual network adapters")}</h4>
           {!hasAdapters && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
             "No virtual network adapters are attached.")}</p>}
-          <p className="field-note">{agentLabel} · {agentStatus}</p>
+          {hasAdapters && <p className="field-note">{agentLabel} · {agentStatus}</p>}
         </div>
         <div className="vm-network-header-actions">
           {editConnection ?? <p className="field-note">

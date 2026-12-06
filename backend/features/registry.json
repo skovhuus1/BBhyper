@@ -996,7 +996,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokale portgrupper verificeret i KVM. Central VXLAN-styring verificeret med to testagenter. Automatisk distribution over flere værter afventer.",
+      "testStatus": "Lokale portgrupper verificeret i KVM. VM-netværksfanen kan åbne portgrupper på VM’ens vært og vende tilbage til samme VM. Central VXLAN-styring verificeret med to testagenter. Automatisk distribution over flere værter afventer.",
       "validationEvidence": [
         "CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart.",
         "CI 46554611424 verificerede forhåndsvisning, gentaget oprettelse og afvisning af en modstridende lokal portgruppedefinition.",
@@ -1004,6 +1004,7 @@
         "CI 46556754130 verificerede omdøbning under drift, beskyttelse af VM-referencer og switchporte samt afvisning af ældre VM-anmodninger ved genbrug af et VLAN.",
         "Chromium på BB i CI 47529502180 tilsluttede en portgruppe fra VM’ens netværksfane på dansk desktop og frakoblede den på engelsk mobil. Værtens simulerede API modtog den valgte generation og VM-revision. Genafsendelse brugte samme opgave-id.",
         "Chromium på BB med produktionsbuild fra f1204a6 viste det første netværksvalg direkte i fanen på dansk og engelsk ved 390 og 1440 px. Et tastaturvalg sendte den valgte portgruppegeneration til det simulerede API, mens annullering nulstillede vælgeren uden at sende en ændring.",
+        "Chrome med simuleret management-API åbnede portgrupper på den rigtige vært, oprettede en gruppe, vendte tilbage til samme VM og tilsluttede gruppen med korrekt generation og VM-revision. Prøven kørte på dansk og engelsk ved 390 og 1440 px og dækkede tastaturbetjening samt beskeder ved kørsels- og rettighedsblokering.",
         "En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven.",
         "En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet."
       ],

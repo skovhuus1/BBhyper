@@ -169,6 +169,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [consoleHost, setConsoleHost] = useState<Pick<Host, "id" | "name">>();
   const [updateFocus, setUpdateFocus] = useState<{ hostId: string }>();
   const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView; power?: PowerRequest }>();
+  const [networkSetup, setNetworkSetup] = useState<{ vmID: string; hostID: string; previousView: View }>();
   const [resourceMenu, setResourceMenu] = useState<{ kind: "vm" | "host"; id: string; x: number; y: number; trigger: HTMLElement }>();
   const [showForm, setShowForm] = useState(false);
   const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string }>(false);
@@ -291,6 +292,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function chooseScope(next: Scope, resourceID = "") {
     clearJobNavigation();
+    setNetworkSetup(undefined);
     setScope(next);
     setView("overview");
     setKind("");
@@ -302,6 +304,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function navigate(next: View, nextScope: Scope = all) {
     clearJobNavigation();
+    setNetworkSetup(undefined);
     setUpdateFocus(undefined);
     if (next === "storage") refreshInventory();
     setView(next);
@@ -362,6 +365,20 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     if (jobID) clearJobNavigation();
     setResourceMenu(undefined);
     setVMWindow({ id, view, power });
+  }
+
+  function openPortGroups(vm: Resource) {
+    setNetworkSetup({ vmID: vm.id, hostID: vm.hostId, previousView: view });
+    setVMWindow(undefined);
+    setView("network");
+  }
+
+  function returnToVMNetwork() {
+    if (!networkSetup) return;
+    refreshInventory();
+    setNetworkSetup(undefined);
+    setView(networkSetup.previousView);
+    openVM(networkSetup.vmID, "network");
   }
 
   function openResourceMenu(event: MouseEvent, kind: "vm" | "host", id: string, anchored: boolean) {
@@ -498,7 +515,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 selected.status === "running" && !selected.paused && selectedHost?.status === "reachable" && selectedHost.capabilities.vmMemoryBalloon ?
                 <VMMemoryTarget key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               networkEditAction={mode === "network" && canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
-                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} networkOnly /> : undefined}
+                <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob} networkOnly
+                  openPortGroups={canManagePortGroups && selectedHost.capabilities.portGroupManagement ?
+                    () => openPortGroups(selected) : undefined} /> : undefined}
               exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
                 <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
@@ -776,7 +795,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <Quorum hosts={hosts} loaded={data !== null} language={language} t={t}
               csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
           </Suspense> :
-          view === "network" && canRead ? <GuestNetworks hosts={hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "network" && canRead ? <GuestNetworks key={networkSetup?.vmID} hosts={hosts} canManage={canManagePortGroups}
+            initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
             policyCSRF={canManageZFS ? csrf : undefined} multipathCSRF={canManageMultipath && canReadJobs ? csrf : undefined} onQueued={showJob} /> :

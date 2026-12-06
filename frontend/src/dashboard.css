@@ -201,6 +201,7 @@
 .vm-boot-devices small { display: block; }
 .vm-network-table { container-type: inline-size; min-width: 0; border: 1px solid var(--line); border-radius: .55rem; }
 .vm-network-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.15rem; padding: .85rem 1rem; }
+.vm-network-header[data-empty="true"] { display: grid; justify-content: stretch; }
 .vm-network-summary h4, .vm-network-header p { margin: 0; }
 .vm-network-summary p { margin-top: .3rem; font-size: .84rem; }
 .vm-network-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .75rem; min-width: 0; }

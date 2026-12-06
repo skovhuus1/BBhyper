@@ -246,6 +246,8 @@ En baseline-ISO kan afprøves med den aktuelle management-binær via `BBHYPER_TE
 
 Den native ISO-prøve installerer en virtualiseringsvært offline. Ved første opstart skal værten kunne oprette et OpenZFS-spejl og et komprimeret datasæt. Efter genstart skal puljen være online med samme GUID og datasæt. De to prøvemarkører er `BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED` og `BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED`. Testen kontrollerer også, at ISO-buildets private DKMS-nøgle er fraværende på den installerede vært. Prøven bruger disponible lokale testfiler og almindelig BIOS- eller UEFI-opstart.
 
+[Prøven på OpenZFS-flettekandidaten](https://github.com/skovhuus1/BBhyper/actions/runs/47679359347) bekræftede begge spejlmarkører, særskilte værts-id'er og en tilbagevenden til drift efter genstart for samtlige fire roller. Begge systemmedlemmer kunne hver for sig starte RAID 1-systemet via både BIOS og UEFI.
+
 `BBHYPER_INSTALLED_ZFS_HOST_IDS_DISTINCT` kræver et stabilt, særskilt OpenZFS-værts-id på de installerede compute-, backup- og quorumværter. Opsamlingen viser id’et både ved første opstart og efter genstart og afviser manglende observationer, ændrede id’er og dubletter. Ved opstart indlæser BBHyper kendte puljer fra ZFS-cachen. Testen kontrollerer, at automatisk import via diskscanning er slået fra.
 
 [ISO-kørsel 47671853731](https://github.com/skovhuus1/BBhyper/actions/runs/47671853731) afsluttede de enkelte rolleprøver med returkode 0. Den samlede prøve fejlede, fordi den filtrerede konsolloggen, før den sammenlignede OpenZFS-id’erne. Rettelsen videresender begge id-observationer og markørerne for spejlets oprettelse og import.

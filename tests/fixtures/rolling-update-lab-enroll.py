@@ -37,7 +37,8 @@ def start_registration(api, address, datacenter, cluster):
     require(UUID(system_uuid).int != 0, f"The disposable host {address} has no system identity")
     launch = str(uuid4())
     approval, _ = api.request(f"/api/v1/nodes/pxe/registrations/{launch}/pairing-code", 201, {
-        "name": f"Rolling update lab {address}", "address": address, "datacenterId": datacenter,
+        "name": f"Rolling update lab {'destination' if address == os.environ.get('BBHYPER_LAB_LAST') else 'source'}",
+        "address": address, "datacenterId": datacenter,
         "clusterId": cluster, "confirmed": True, "systemUuid": system_uuid, "version": version,
     })
     # Deliver the one-time registration code over pinned SSH on stdin.

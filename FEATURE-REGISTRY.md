@@ -750,7 +750,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, starte flytningen og åbne opgaveforløbet. Opgaven kan afbrydes inden overdragelsen og genoptage en uafklaret afbrydelse. En samlet prøve mellem forskellige fysiske værter afventer.
+- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, starte flytningen og åbne opgaveforløbet. Opgaven kan afbrydes inden overdragelsen og genoptage en uafklaret afbrydelse. Der er en samlet acceptprøve via management-API'et for en skrivende gæst med separate OpenZFS-puljer. Kørsel på to fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator

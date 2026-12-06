@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -381,13 +383,8 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	destinationGuest := dialMirrorGuest(t, ctx, serialSocketForMonitor(to))
-	defer destinationGuest.Close()
-	if err := destinationGuest.SetDeadline(time.Now().Add(8 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
 	command(to, "cont")
-	guestWrite(destinationGuest, 3)
+	verifyNativeMigrationDestinationWorkload(t, ctx, to, 2)
 	if err := withMonitor(ctx, to, func(m *qmp) error {
 		return verifyPausedLiveMigrationReceiver(m, move.ID)
 	}); !errors.Is(err, ErrLiveMigrationDestination) {
@@ -395,7 +392,37 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	}
 	t.Logf("destination acknowledged the next guest write %s after the observed source pause", time.Since(pauseObserved).Round(time.Millisecond))
 	verifyMirrorDisk(t, source, 2, seed, 4<<20)
-	verifyMirrorDisk(t, target, 3, seed, 4<<20)
+	verifyMirrorDisk(t, target, 196, seed, 4<<20)
+}
+
+func verifyNativeMigrationDestinationWorkload(t *testing.T, ctx context.Context, monitor string, lastSourceWrite byte) {
+	t.Helper()
+	const script = `
+from pathlib import Path
+import runpy
+import sys
+
+helper = runpy.run_path("../tests/fixtures/live-migration-host.py")
+helper["workload"](Path(sys.argv[1]), "destination", 8)
+`
+	output, err := exec.CommandContext(ctx, "python3", "-I", "-B", "-c", script, filepath.Dir(monitor)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("destination workload: %v\n%s", err, output)
+	}
+	dec := json.NewDecoder(bytes.NewReader(output))
+	for index, want := range []byte{lastSourceWrite, 193, 194, 195, 196} {
+		var event struct {
+			Event string `json:"event"`
+			Value byte   `json:"value"`
+		}
+		kind := "ack"
+		if index == 0 {
+			kind = "continued"
+		}
+		if err := dec.Decode(&event); err != nil || event.Event != kind || event.Value != want {
+			t.Fatalf("destination workload event %d: %+v, want %s %d: %v", index, event, kind, want, err)
+		}
+	}
 }
 
 func testNativeFinalizeMigrationReceiver(t *testing.T, ctx context.Context, disk liveMigrationDisk, socket, dir string,
@@ -533,7 +560,7 @@ func launchMigrationDiskVM(t *testing.T, ctx context.Context, dir, name string, 
 	args := []string{"-machine", "q35", "-accel", "tcg", "-m", "96", "-nodefaults", "-display", "none", "-monitor", "none",
 		"-serial", "unix:" + serialSocketForMonitor(socket) + ",server=on,wait=off", "-qmp", "unix:" + socket + ",server=on,wait=off",
 		"-add-fd", fmt.Sprintf("fd=3,set=%d,opaque=%s", disk.disk.Set, disk.disk.Volume), "-blockdev", block,
-		"-device", "ide-hd,bus=ide.0,drive=disk0,id=" + systemDiskDevice + ",bootindex=1",
+		"-device", "virtio-blk-pci,drive=disk0,id=" + systemDiskDevice + ",bootindex=1",
 	}
 	if incoming {
 		args = incomingQEMUArguments(args)

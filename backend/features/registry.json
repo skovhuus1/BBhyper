@@ -1303,7 +1303,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, starte flytningen og åbne opgaveforløbet. Opgaven kan afbrydes inden overdragelsen og genoptage en uafklaret afbrydelse. En samlet prøve mellem forskellige fysiske værter afventer.",
+      "testStatus": "QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, starte flytningen og åbne opgaveforløbet. Opgaven kan afbrydes inden overdragelsen og genoptage en uafklaret afbrydelse. Der er en samlet acceptprøve via management-API'et for en skrivende gæst med separate OpenZFS-puljer. Kørsel på to fysiske værter afventer.",
       "validationEvidence": [
         "GitHub-kørsel 47611971130 bestod API-prøven med PostgreSQL. Den afviste forkert rolle, manglende CSRF, en anden organisation og en forældet bekræftelse. Den accepterede den godkendte plan og returnerede samme job efter et ændret inventar. Genoptagelse satte det samme job i kø igen.",
         "Chromium med simuleret management-API bestod VM-menu, destinationsbekræftelse med tastatur, nyt tjek, genafsendelse med samme opgave-id og åbning af samme opgaveforløb på dansk og engelsk ved 320–1440 px.",

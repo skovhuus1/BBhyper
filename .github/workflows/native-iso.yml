@@ -95,6 +95,12 @@ jobs:
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
       - name: Start det byggede system uden netværk
         run: sudo bash tests/iso_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso "$BBHYPER_VERSION"
+      - name: Afprøv isolerede værter og quorum til klyngeopdatering
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- tests/rolling-update-lab.sh tests/fixtures/rolling-update-lab-*.sh tests/fixtures/rolling-update-lab-*.py; then exit 0; fi
+          sudo apt-get install -y --no-install-recommends etcd-client
+          sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso
       - name: Afprøv guidet optisk opstart gennem Redfish i BIOS og UEFI
         run: |
           set -euo pipefail
@@ -149,12 +155,6 @@ jobs:
           sudo env BBHYPER_TEST_BOOT_AGENT_GO="$(command -v go)" bash tests/native-iso-installed-checks.sh .bbhyper-build/image/BBHyper-amd64.iso \
             .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
             .bbhyper-build/console-guest-debian.iso "$minio"
-      - name: Afprøv isolerede værter og quorum til klyngeopdatering
-        if: github.event_name == 'pull_request'
-        run: |
-          if git diff --quiet HEAD^1 HEAD -- tests/rolling-update-lab.sh tests/fixtures/rolling-update-lab-*.sh tests/fixtures/rolling-update-lab-*.py; then exit 0; fi
-          sudo apt-get install -y --no-install-recommends etcd-client
-          sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso
       - name: Start RAID 1 fra hvert systemmedlem
         run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both
       - id: image

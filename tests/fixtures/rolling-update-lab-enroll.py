@@ -81,6 +81,24 @@ def wait_for_registration(api, address, request, cluster, pool):
     return host_id
 
 
+def wait_for_smart_inventory(api, host_ids):
+    expected_serials = {"bbh-lab-system", "bbh-lab-pool-a", "bbh-lab-pool-b"}
+    deadline = time.monotonic() + 90
+    observed = {}
+    while time.monotonic() < deadline:
+        for host_id in host_ids:
+            api.request(f"/api/v1/hosts/{host_id}/refresh", 204, method="POST")
+        inventory, _ = api.request("/api/v1/hardware/disks")
+        observed = {row["hostId"]: [(disk.get("serial"), disk.get("smartPassed")) for disk in row["devices"]]
+                    for row in inventory if row["hostId"] in host_ids and not row["stale"]}
+        if all(len(disks) == len(expected_serials)
+               and {serial for serial, passed in disks if passed is True} == expected_serials
+               for disks in (observed.get(host_id, []) for host_id in host_ids)):
+            return
+        time.sleep(2)
+    raise RuntimeError(f"Management did not report all three expected healthy SMART devices on each host: {observed}")
+
+
 def management():
     return Management(os.environ["BBHYPER_LAB_ORIGIN"], os.environ["BBHYPER_LAB_CA"], os.environ["BBHYPER_LAB_USER"],
                       Path(os.environ["BBHYPER_LAB_PASSWORD_FILE"]).read_text().strip())
@@ -101,6 +119,7 @@ def main():
     host_ids = [wait_for_registration(api, address, request, cluster, pool)
                 for (address, pool), request in zip(members, requests, strict=True)]
     require(len(set(host_ids + [controller["id"]])) == 3, "Management did not enroll three distinct hosts")
+    wait_for_smart_inventory(api, host_ids)
     print(cluster, *host_ids)
 
 

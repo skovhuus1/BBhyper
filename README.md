@@ -102,6 +102,8 @@ Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet sig
 
 Opdateringscenteret gemmer den første bekræftede kontakt, når en opdateret vært svarer over mTLS med sin installationskvittering og den nye version. Historikken viser værten, versionsskiftet, kanalen og den kørende kernel. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
 
+På en godkendt genstartsopgave verificerer **Efterkontrol** den kørende kernel og de tilhørende bootfiler på værten. En afvigende kernel, manglende kernelimage eller manglende initramfs vises under **Kernel** og blokerer godkendelsen af værtens tilstand.
+
 Hvis forbindelsen afbrydes under en godkendt opstartshandling, kan et senere inventarsvar fra den samme vært afslutte opgaven. Svaret skal matche det registrerede job og opdateringsplanen.
 
 Når opdatereren understøtter det, genereres værtens GRUB-menu fra den installerede version efter den signerede opdatering og før genstarten tilbage til normal drift. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)

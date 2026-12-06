@@ -204,6 +204,8 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .rolling-update-check { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: .5rem; }
 .rolling-update-check dd { margin: 0; overflow-wrap: anywhere; }
 .rolling-update-check small { display: block; opacity: .8; }
+.boot-update-health { width: min(41rem, calc(100vw - 1.5rem)); }
+.boot-update-health .rolling-update-check { padding: .3rem 0; overflow-wrap: anywhere; }
 @media (max-width: 550px) {
   .rolling-update-check { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
 }

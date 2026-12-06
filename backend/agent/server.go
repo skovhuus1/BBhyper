@@ -40,6 +40,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
+	UpdateHealth             func(context.Context, string) (UpdateHostHealth, error)
 	SSHAccess                func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
 	QuorumObservation        func(context.Context, string) cluster.QuorumObservation
 	QuorumMembership         func(context.Context, string, cluster.MembershipRequest, bool) (cluster.MembershipReceipt, error)
@@ -329,6 +330,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.HostRestart != nil {
 		mux.HandleFunc("PUT /v1/host-restarts/{id}", hostRestartHandler(agentID, operations.HostRestart))
+	}
+	if operations.UpdateHealth != nil {
+		mux.HandleFunc("GET /v1/update-health/{id}", updateHealthHandler(agentID, operations.UpdateHealth))
 	}
 	if operations.PowerVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/power", operationHandler(agentID, vmSlot, "invalid_vm_power", operations.PowerVM,

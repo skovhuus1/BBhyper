@@ -22,6 +22,19 @@ type MaintenanceReserve struct {
 	Plan   *HAAdmissionPlan
 }
 
+// ObserveMaintenanceBoot checks a single cloned or restarted host against its
+// current quorum identity. A readable policy is not needed to observe a lease.
+func (authority *LiveMigrationAuthority) ObserveMaintenanceBoot(ctx context.Context, node string) (NodeBoot, bool, error) {
+	if !uuidPattern.MatchString(node) {
+		return NodeBoot{}, false, ErrOwnershipConflict
+	}
+	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
+	defer cancel()
+	store := authority.store
+	boot, lease, err := readHostPresence(probe, store.kv, store.clusterID, hostPresenceKey(authority.scope.ClusterID, node), node)
+	return boot, lease != clientv3.NoLease, err
+}
+
 func (authority *LiveMigrationAuthority) ObserveMaintenanceReserve(ctx context.Context, requested []string) (MaintenanceReserve, error) {
 	work, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

@@ -250,6 +250,11 @@ second_f2_sent=false
 # Includes the graphical guest's first boot and the ordered guest boots after restart.
 for ((waited=0; waited<810; waited+=2)); do
     if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log" 2>/dev/null; then
+        grep -F "BBHYPER_INSTALLED_ZFS_HOST_ID $node_role " "$work/installed.log"
+        if [[ $node_role == compute ]]; then
+            grep -F 'BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED' "$work/installed.log"
+            grep -F 'BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED' "$work/installed.log"
+        fi
         grep -F "BBHYPER_${node_role^^}_ROLE_FIRST_BOOT_OK" "$work/installed.log"
         grep -F "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log"
         if [[ $node_role == quorum ]]; then

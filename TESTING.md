@@ -567,6 +567,8 @@ Ved succes viser sidste JSON-linje `result: passed`, VM- og opgave-id, de to pul
 
 [ISO-kørsel 47669852699](https://github.com/skovhuus1/BBhyper/actions/runs/47669852699) bekræftede tre installerede værter, hver virtualiseringsværts OpenZFS-spejl og HTTPS-forbindelsen til management. Prøven stoppede ved login før førstegangsopsætning. Gennemført tilmelding, quorum og begge klyngeopdateringsforløb afventer en ny ISO-kørsel.
 
+[ISO-kørsel 47673061955](https://github.com/skovhuus1/BBhyper/actions/runs/47673061955) bekræftede igen værterne og begge OpenZFS-spejle. Kørslens nye kontrol stoppede ved læsning af den private markør for managementrollen. Labbets SSH-kald bruger nu den eksisterende sudo-adgang til at læse markøren, før det aktiverer administratoren.
+
 Virtualiseringsværternes systemdisk og spejldiske er QEMU SATA-enheder med kendte serienumre. Management skal via det almindelige diskinventar bekræfte aktuel SMART-status for alle tre diske på hver virtualiseringsvært, inden labbet klargør quorum.
 
 Den disponerede installationsprofil aktiverer en systemd-tjeneste til managementnettet. Tjenesten finder den valgte MAC-adresse og sætter labbets statiske IPv4-adresse ved hver opstart. Labbet markerer hver vært klar, når SSH med fast værtsnøgle kan bekræfte værtsagentens status gennem `sudo -n systemctl` og læse opstarts-id'et. Ved afbrud logges sidste SSH-svar og tilstanden for det isolerede netværk.

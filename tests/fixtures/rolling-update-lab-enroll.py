@@ -105,7 +105,7 @@ def management(*, setup_installer_account=False):
     if setup_installer_account:
         controller = urlsplit(origin).hostname
         require(controller == "10.77.34.2", "Initial account setup is limited to the disposable controller")
-        require(ssh(controller, "cat /etc/bbhyper/rolling-lab-role") == "all-in-one",
+        require(ssh(controller, "sudo -n cat /etc/bbhyper/rolling-lab-role") == "all-in-one",
                 "Expected the disposable management installation")
     return Management(origin, os.environ["BBHYPER_LAB_CA"], os.environ["BBHYPER_LAB_USER"],
                       Path(os.environ["BBHYPER_LAB_PASSWORD_FILE"]).read_text().strip(),

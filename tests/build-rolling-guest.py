@@ -48,6 +48,7 @@ def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
     seed = temp / "nocloud"
     seed.mkdir(mode=0o700)
     mac = guest_mac(vm_id)
+    secondary_mac = guest_mac(vm_id, 1)
     public_key = host_key.with_suffix(".pub").read_text().strip()
     (seed / "meta-data").write_text(json.dumps({"instance-id": str(vm_id), "local-hostname": "bbh-rolling-guest"}))
     (seed / "network-config").touch()
@@ -61,6 +62,7 @@ def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
     user_data.chmod(0o600)
     (prepared / "known_hosts").write_text(f"{GUEST_IP} {public_key}\n{SECONDARY_IP} {public_key}\n")
     (prepared / "mac").write_text(mac + "\n")
+    (prepared / "secondary-mac").write_text(secondary_mac + "\n")
     (temp / "95-bbh-guest.cfg").write_text("datasource_list: [NoCloud]\nnetwork:\n  config: disabled\n")
     # Keep the original VLANs on their known MACs. The restore profiles run after these.
     source = temp / "08-bbh-source.network"
@@ -70,7 +72,7 @@ def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
     service = temp / "bbh-test-restore-network.service"
     network = "[Network]\nAddress={}\nLinkLocalAddressing=no\nIPv6AcceptRA=no\n"
     source.write_text(f"[Match]\nType=ether\nMACAddress={mac}\n\n" + network.format(GUEST_IP + "/29"))
-    secondary.write_text(f"[Match]\nType=ether\nMACAddress={guest_mac(vm_id, 1)}\n\n" + network.format(SECONDARY_IP + "/29"))
+    secondary.write_text(f"[Match]\nType=ether\nMACAddress={secondary_mac}\n\n" + network.format(SECONDARY_IP + "/29"))
     unused.write_text("[Match]\nType=ether\n\n[Link]\nUnmanaged=yes\n")
     restore.write_text(f"""from hashlib import sha256
 from pathlib import Path

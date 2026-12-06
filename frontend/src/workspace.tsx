@@ -845,7 +845,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             openHostUpdate={canManageUpdates ? openHostUpdate : undefined}
             backLabel={view === "jobs" ? t("Tilbage til opgaver", "Back to jobs") :
               view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
-            canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
+            canManagePortGroups={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}

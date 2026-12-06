@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Kommende
+
+- **Gæstenetværk → Fælles portgrupper** forhåndsviser og opretter samme portgruppe på flere værter i en klynge. Opgaven viser status pr. vært og kan genoptages med samme identitet.
+
 ## 0.1.0-dev.140
 
 - **VM → Netværk** viser **Klargør netværk**, når værten mangler et netværk til VM’en. En netværksadministrator kan klargøre det, mens VM’en kører, og vende direkte tilbage til samme VM.

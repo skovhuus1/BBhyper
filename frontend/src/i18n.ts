@@ -230,6 +230,13 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_vxlan": return t("Kontrollér værter, portgrupper, VNI og transportadresser.", "Check the hosts, port groups, VNI and underlay addresses.");
     case "vxlan_preview_required": return t("Forhåndsvis begge værter igen.", "Preview both hosts again.");
     case "vxlan_endpoints_busy": return t("En anden VXLAN-opgave har reserveret en af portgrupperne.", "Another VXLAN job has reserved one of the port groups.");
+    case "shared_port_group_preview_required": return t("Forhåndsvis portgruppen på de valgte værter igen.", "Preview the port group on the selected hosts again.");
+    case "shared_port_group_scope": return t("Vælg tilgængelige værter i samme klynge, som understøtter fælles portgrupper.", "Select reachable hosts in the same cluster that support shared port groups.");
+    case "shared_port_group_busy": return t("En anden portgruppeopgave bruger dette VLAN på en af værterne.", "Another port group task is using this VLAN on one of the hosts.");
+    case "shared_port_group_network_confirmation": return t("Bekræft, at VLAN’et fører til samme netværk på de valgte værter.", "Confirm that the VLAN leads to the same network on the selected hosts.");
+    case "shared_port_group_conflict": return t("En af værterne har en anden portgruppe på dette VLAN. Se status pr. vært.", "One host has a different port group on this VLAN. Check each host's status.");
+    case "shared_port_group_unconfirmed": return t("Oprettelsen af portgruppen er endnu ikke bekræftet på alle værter.", "Port group creation has not yet been confirmed on all hosts.");
+    case "shared_port_group_resume_unavailable": return t("Opgaven kan kun genoptages, når den afventer kontrol.", "This task can be resumed when it needs review.");
     case "vxlan_endpoints_conflict": return t("Endepunkterne passer ikke sammen. Kontrollér de eksisterende tunnelbindinger.", "The endpoints do not match. Check the current tunnel bindings.");
     case "vxlan_change_rejected": return t("Værten afviste VXLAN-ændringen. Kontrollér portgruppe, rute og MTU.", "The host rejected the VXLAN change. Check the port group, route and MTU.");
     case "vxlan_rolled_back": return t("Den anden vært afviste ændringen. Første vært er tilbageført.", "The second host rejected the change. The first host was rolled back.");

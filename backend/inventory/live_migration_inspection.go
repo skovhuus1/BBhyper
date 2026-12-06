@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/cluster-engine"
@@ -49,16 +50,25 @@ func (s *Service) inspectLiveMigrationDestination(ctx context.Context, organizat
 
 	request.Preparation = compute.LiveMigrationPreparation{DefinitionRevision: observed.definitionRevision,
 		Handoff: cluster.Handoff{ID: operation, Previous: observed.source, Destination: boot, LiveMigration: true}}
-	request.Network = s.liveMigrationQuorum.networkFor(request.Preparation.Handoff)
+	request.Network, err = s.liveMigrationNetwork(probe, organization, source, destination, request.Preparation.Handoff)
+	if errors.Is(err, cluster.ErrOwnershipConflict) {
+		candidate.Status = "inspection_ownership_changed"
+		return candidate, request, nil
+	}
+	if err != nil {
+		return LiveMigrationDestination{}, request, err
+	}
 	request.SourceAddress, request.DestinationAddress = request.Network.Source.Address, request.Network.Destination.Address
-	candidate.Status = s.inspectLiveMigrationHosts(probe, organization, source, destination, &request)
+	candidate.Status = s.inspectLiveMigrationHosts(probe, organization, source, &candidate, &request)
 	if candidate.Status == migrationChecksConfirmed {
 		candidate.ReviewRevision = request.ReviewRevision()
 	}
 	return candidate, request, nil
 }
 
-func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, source, destination string, request *jobs.LiveMigrationRequest) string {
+func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, source string, candidate *LiveMigrationDestination,
+	request *jobs.LiveMigrationRequest,
+) string {
 	input := request.Preparation
 	from, sourceID, err := s.connectAgent(ctx, s.db, organization, source)
 	if err != nil {
@@ -68,7 +78,7 @@ func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, s
 	if sourceID != input.Handoff.Previous.Owner.NodeID {
 		return "vm_owner_changed"
 	}
-	to, destinationID, err := s.connectAgent(ctx, s.db, organization, destination)
+	to, destinationID, err := s.connectAgent(ctx, s.db, organization, candidate.ID)
 	if err != nil {
 		return "destination_inspection_unavailable"
 	}
@@ -80,10 +90,28 @@ func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, s
 	if err != nil {
 		return liveMigrationInspectionStatus(err, "source_inspection_unavailable")
 	}
-	if err := to.InspectLiveMigrationDestination(ctx, destinationID, compute.LiveMigrationTarget{
-		Preparation: input, Definition: report.Definition, CPU: report.CPU,
-	}); err != nil {
-		return liveMigrationInspectionStatus(err, "destination_inspection_unavailable")
+	target := compute.LiveMigrationTarget{Preparation: input, Definition: report.Definition, CPU: report.CPU}
+	if err := to.InspectLiveMigrationDestination(ctx, destinationID, target); err != nil {
+		status := liveMigrationInspectionStatus(err, "destination_inspection_unavailable")
+		if status != "inspection_disk_unavailable" || !report.CPU.Valid() || !report.Definition.ZFSVolume.Valid() {
+			return status
+		}
+		var placement jobs.LiveMigrationDiskPlacement
+		var pool string
+		err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			var err error
+			placement, pool, err = jobs.SelectLiveMigrationDisk(ctx, tx, organization, source, candidate.ID, report.Definition)
+			return err
+		})
+		if err != nil {
+			return liveMigrationInspectionStatus(err, "destination_inspection_unavailable")
+		}
+		if err := to.InspectLiveMigrationDiskDestination(ctx, destinationID, compute.LiveMigrationDiskTarget{
+			Target: target, PoolGUID: placement.PoolGUID, Constraints: placement.Constraints,
+		}); err != nil {
+			return liveMigrationInspectionStatus(err, "destination_inspection_unavailable")
+		}
+		request.Disk, candidate.DiskPool = placement, pool
 	}
 	if !report.CPU.Valid() {
 		return "storage_network_confirmed"
@@ -113,7 +141,8 @@ func liveMigrationInspectionStatus(err error, fallback string) string {
 		return fallback
 	}
 	switch failure.Code {
-	case "inspection_disk_unavailable", "inspection_guest_network_unavailable", "inspection_unsupported_vm",
+	case "vm_zfs_pool_unavailable", "vm_storage_policy_mismatch", "vm_storage_policy_changed", "vm_disk_capacity",
+		"inspection_disk_unavailable", "inspection_guest_network_unavailable", "inspection_unsupported_vm",
 		"inspection_definition_conflict", "inspection_destination_busy", "live_migration_cpu_unsupported",
 		"live_migration_cpu_mismatch", "live_migration_cpu_unavailable", "live_migration_network_address",
 		"live_migration_network_vlan", "live_migration_network_mtu", "live_migration_network_unreachable":

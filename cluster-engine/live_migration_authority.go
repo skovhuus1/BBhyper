@@ -70,7 +70,7 @@ func SignLiveMigrationQuorumRequest(scope LiveMigrationQuorumScope, csr, ca, key
 }
 
 // LiveMigrationAuthority exposes the live handoff operations for a single
-// cluster. It cannot be used to bootstrap a VM or administer etcd members.
+// cluster. It has no access to etcd membership administration.
 type LiveMigrationAuthority struct {
 	scope LiveMigrationQuorumScope
 	store *OwnershipStore
@@ -147,6 +147,49 @@ func openPinnedLiveMigrationClient(ctx context.Context, config OwnershipConnecti
 
 func (authority *LiveMigrationAuthority) scopes(move Handoff) bool {
 	return move.ValidForLiveMigration() && move.Previous.VM.ClusterID == authority.scope.ClusterID
+}
+
+// VMOwner reads the committed or pending ownership of an enrolled VM.
+func (authority *LiveMigrationAuthority) VMOwner(ctx context.Context, vmID string) (Ownership, error) {
+	return authority.store.Observe(ctx, VM{ClusterID: authority.scope.ClusterID, ID: vmID})
+}
+
+func (authority *LiveMigrationAuthority) VMRegistrationBoot(ctx context.Context, vmID, nodeID string) (NodeBoot, error) {
+	vm := VM{ClusterID: authority.scope.ClusterID, ID: vmID}
+	if !vm.valid() || !uuidPattern.MatchString(nodeID) {
+		return NodeBoot{}, ErrOwnershipConflict
+	}
+	boot, _, err := authority.store.registrationBoot(ctx, vm, nodeID)
+	return boot, err
+}
+
+// RegisterInitialVMOwner commits ownership only after the selected enrolled
+// host has confirmed its protected VM definition through the controller.
+func (authority *LiveMigrationAuthority) RegisterInitialVMOwner(ctx context.Context, vmID, nodeID string,
+	registration InitialOwnershipRegistration, protect func(Claim) error,
+) (Claim, error) {
+	vm := VM{ClusterID: authority.scope.ClusterID, ID: vmID}
+	if !vm.valid() || !uuidPattern.MatchString(nodeID) || !registration.valid() || protect == nil {
+		return Claim{}, ErrOwnershipConflict
+	}
+	receipt, err := authority.store.initialRegistrationReceipt(ctx, vm, nodeID, registration)
+	if err != nil || receipt.Valid() {
+		return receipt, err
+	}
+	boot, err := authority.VMRegistrationBoot(ctx, vmID, nodeID)
+	if err != nil {
+		return Claim{}, err
+	}
+	claim := Claim{VM: vm, Owner: boot, Generation: 1}
+	if err := authority.store.registerInitialOwner(ctx, claim, &registration, func() error { return protect(claim) }); err != nil {
+		// If another attempt succeeded during this one, recover only the
+		// exact receipt. A different registration can never be substituted.
+		if receipt, check := authority.store.initialRegistrationReceipt(ctx, vm, nodeID, registration); check == nil && receipt.Valid() {
+			return receipt, nil
+		}
+		return Claim{}, err
+	}
+	return claim, nil
 }
 
 func (authority *LiveMigrationAuthority) ReserveLiveMigration(ctx context.Context, move Handoff) error {
@@ -238,6 +281,7 @@ func grantLiveMigrationQuorumRole(ctx context.Context, client *clientv3.Client, 
 		ownershipPrefix:     clientv3.PermissionType(clientv3.PermReadWrite),
 		liveMigrationPrefix: clientv3.PermissionType(clientv3.PermReadWrite),
 		hostPresencePrefix:  clientv3.PermissionType(clientv3.PermRead),
+		haProtectionPrefix:  clientv3.PermissionType(clientv3.PermRead),
 	} {
 		key := prefix + scope.ClusterID + "/"
 		missing[key] = permissionRange{clientv3.GetPrefixRangeEnd(key), kind}

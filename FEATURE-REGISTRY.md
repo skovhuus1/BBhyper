@@ -651,7 +651,7 @@ Active-backup og LACP.
 Separate management-, storage-, migrations- og backupnetværk.
 
 - Implementering — In development
-- Test — Migrationsnettet kan konfigureres pr. værtsagent. Panelet kontrollerer lokal adresse, VLAN og MTU og prøver en autentificeret forbindelse bundet til de valgte interfaces. Samlet administration af management-, lager- og backupnet samt en fysisk klyngeprøve afventer.
+- Test — Panelet kan læse aktive forbindelser fra hver værtsagent og gemme værtens migrationsnet. Destinationskontrollen bekræfter lokal adresse, VLAN og MTU og prøver en autentificeret forbindelse bundet til de valgte interfaces. Samlet administration af management-, lager- og backupnet samt en fysisk klyngeprøve afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adskilte interfaces, VLAN eller VRF med dokumenteret routing
 - Rolle — Network Administrator
@@ -750,7 +750,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, starte flytningen og åbne opgaveforløbet. Opgaven kan afbrydes inden overdragelsen og genoptage en uafklaret afbrydelse. En samlet prøve mellem forskellige fysiske værter afventer.
+- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, starte flytningen og åbne opgaveforløbet. Opgaven kan afbrydes inden overdragelsen og genoptage en uafklaret afbrydelse. Der er en samlet acceptprøve via management-API'et for en skrivende gæst med separate OpenZFS-puljer. Kørsel på to fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
@@ -1074,7 +1074,7 @@ Testbare failover-planer med opstartsafhængigheder.
 Forebyg split-brain og samtidige writes.
 
 - Implementering — In development
-- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. En dedikeret quorumvært kan vælges fra det samlede ISO. Den installerede værts stemme og opstart efter genstart, automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
+- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. Første ejer kan registreres fra VM-panelet eller en lokal kommando. Management gemmer den første ejers værtsopstart og jobkvittering sammen i quorum, så et afbrudt svar kan genfindes efter genstart. Start VM kan godkende den nye opstart efter en bekræftet planlagt genstart for samme værts stoppede VM uden aktiv HA-plan. Samlet start efter fysisk genstart, opdatering af en aktiv HA-plan, automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator
@@ -1674,11 +1674,21 @@ Diskkryptering og central nøglestyring.
 Krypteret overførsel af VM-data.
 
 - Implementering — In development
-- Test — Compute-motoren har etableret direkte IPv4- og IPv6-forbindelser i isolerede netværk og overført gæstens tilstand med gensidigt verificeret TLS. Værtsagentens styring af forbindelsen over mTLS er afprøvet. Krypteret diskoverførsel og det samlede klyngejob afventer.
+- Test — QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Controlleren kan vælge en særskilt OpenZFS-pulje, vise valget før godkendelse og genoptage de gemte faser. Afprøvning af det samlede klyngejob mellem fysiske værter afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
+- Verifikationsbevis — Controllerprøven genoptog den særskilte diskflytning fra gemte JSON-trin med kontrollerede værts- og quorumsvar. Den ventede på synkronisering, krævede en signeret diskbekræftelse før kildestop og ventede med aktivering til gemt ejerskifte.
+- Verifikationsbevis — GitHub-kørsel 47623641424 afviste kildestop uden modtagerens gyldige signatur og bekræftede, at den nye VM-definition gemmer den samme destinationsdisk efter ejerskiftet.
+- Verifikationsbevis — GitHub-kørsel 47622674052 genoptog destinationsbekræftelsen efter et mistet synkroniseringssvar og bekræftede, at et åbent OpenZFS-volumen kunne genåbnes med samme GUID og indhold efter navneskift.
+- Verifikationsbevis — GitHub-kørsel 47621719844 bekræftede, at et mistet svar efter sidste diskskrivning kunne genfindes, at diskene matchede, og at modtageren ventede på, at kildeprocessen blev stoppet.
+- Verifikationsbevis — GitHub-kørsel 47620809353 bekræftede genforsøg efter en delvis eller fuldført start af kildens spejling. Ved annullering kunne gæsten skrive videre på sin egen disk.
+- Verifikationsbevis — GitHub-kørsel 47619982664 genfandt destinationens NBD-port efter mistet kvittering og afviste et ændret tilbud og genåbning af en lukket port. Den samme kørsel bestod systemd-prøven på den reserverede OpenZFS-disk.
+- Verifikationsbevis — GitHub-kørsel 47619027185 startede modtageren via systemd med KVM og OpenZFS. QMP viste den reserverede disk ved den ventende proces, quorum beholdt kildeejeren, og annullering fjernede den særskilte VM-definition og volumen.
+- Verifikationsbevis — GitHub-kørsel 47617184755 genfandt samme OpenZFS-GUID efter mistet kvittering, afviste sletning af en udskiftet målvolumen og bevarede en ordinær VM-disk under annulleringen.
+- Verifikationsbevis — GitHub-kørsel 47616231927 overførte en skrivende gæst og kopierede systemdisken til en særskilt måldisk over TLS. Destinationsgæsten kvitterede for den næste skrivning 387 ms efter observeret kildepause og efter bekræftet afslutning af kildeprocessen.
+- Verifikationsbevis — GitHub-kørsel 47615529519 spejlede en 32 MiB-systemdisk over NBD med TLS mellem to QEMU-processer. Forkert destinationsnavn og en klient med certifikat fra en anden CA blev afvist. Efter det sidste gæstesvar matchede hele diskens SHA-256 på begge sider. Kilden skrev videre til sin egen disk efter afsluttet spejling.
 - Verifikationsbevis — Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager.
 - Verifikationsbevis — På buildbærbaren afleverede den native Go-kode en tilsluttet TCP-socket til hver isoleret QEMU-proces via Unix QMP. En rettet TLS-identitet kunne genbruge den samme kørende kilde. Sekvens 98 fortsatte med 99, og diskprøvens 64 blokke matchede. Den særskilte prøve af annullering bevarede kildens skrivninger.
 - Verifikationsbevis — Go-prøven afviste ændret migrations-id, værtsrolle, boot, VM-revision og QEMU-opstart samt ændret signatur, forkert privat nøgle og et certifikat med en anden sessions CA. På buildbærbaren brugte de native QEMU-processer BBHypers tidsbegrænsede certifikater. Forkert destinationsnavn og en anden CA blev afvist, og efter begge afslag fortsatte den samme kildegæst.

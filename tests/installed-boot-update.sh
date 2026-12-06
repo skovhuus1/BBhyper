@@ -150,6 +150,13 @@ LEGACY
 ExecStartPost=/usr/lib/bbhyper/bbh-ci-boot-update --check-boot-menu
 UNIT
     keep_trust=true
+    revision=$(observe)
+    operation=$(< /proc/sys/kernel/random/uuid)
+    printf '%s\n' "$operation" > "$menu_probe/operation"
+    cat /proc/sys/kernel/random/boot_id > "$menu_probe/previous-boot"
+    request --data-binary "$(printf '{"jobId":"%s","planId":"%s","revision":"%s","approved":true}' "$operation" "$plan" "$revision")" \
+        "$origin/api/v1/updates/hosts/$host/reboot" > "$work/reboot"
+    grep -Fq "\"id\":\"$operation\"" "$work/reboot"
     exit 0
 fi
 revision=$(observe)

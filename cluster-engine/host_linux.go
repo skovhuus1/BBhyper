@@ -51,6 +51,22 @@ func ReadCompletedHostHandoff(ctx context.Context, directory string, vm VM, node
 	return current.Fenced.Handoff, current.Claim, nil
 }
 
+// ConfirmHostPlannedVMRestart authorizes adoption of only the reviewed local
+// definition on the exact new Linux boot in the durable handoff.
+func ConfirmHostPlannedVMRestart(ctx context.Context, directory string, node NodeBoot, plan PlannedVMRestart) error {
+	if !plan.Valid() || plan.Handoff.Destination != node {
+		return ErrOwnershipConflict
+	}
+	current, err := ReadHostHandoffState(ctx, directory, plan.Handoff.Previous.VM, node, plan.Handoff.ID)
+	if err != nil {
+		return err
+	}
+	if !plan.matches(current) {
+		return ErrOwnershipConflict
+	}
+	return nil
+}
+
 // ReadHostHandoffState includes activation state. Only the boot that received
 // the transfer can use the completed handoff.
 func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node NodeBoot, id string) (Ownership, error) {
@@ -87,6 +103,12 @@ func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node Nod
 // switchover and retire the outgoing process for this exact sealed operation.
 func ConfirmHostLiveMigrationCutover(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
 	return confirmPendingHostLiveMigration(ctx, directory, node, move.Previous.Owner, move, liveMigrationCutover)
+}
+
+// ConfirmHostLiveMigrationDestinationCutover allows the reserved receiver to
+// finalize its disk while quorum still records the original owner.
+func ConfirmHostLiveMigrationDestinationCutover(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Destination, move, liveMigrationCutover)
 }
 
 // ConfirmHostLiveMigrationSourceReadiness permits a readiness observation at

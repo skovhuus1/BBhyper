@@ -17,6 +17,7 @@ import (
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
@@ -47,6 +48,17 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	prepare := compute.LiveMigrationPreparation{Handoff: move, DefinitionRevision: d.Revision()}
 	source := compute.LiveMigrationVMRequest{Handoff: move, DefinitionRevision: d.Revision(), Invocation: strings.Repeat("a", 32)}
 	cpu := compute.LiveMigrationCPU{Machine: "pc-q35-10.0", Fingerprint: strings.Repeat("d", 64), TSCFrequency: 2_500_000_000}
+	diskVM := d
+	diskVM.ZFSVolume = storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "2"}
+	diskPrep := compute.LiveMigrationPreparation{Handoff: move, DefinitionRevision: diskVM.Revision()}
+	diskTarget := compute.LiveMigrationDiskTarget{
+		Target:   compute.LiveMigrationTarget{Preparation: diskPrep, Definition: diskVM, CPU: cpu},
+		PoolGUID: "3", Constraints: storage.VMStorageConstraints{Media: storage.VMStorageAny},
+	}
+	diskReceipt := compute.LiveMigrationDiskReservation{
+		Preparation: diskPrep, Source: diskVM.ZFSVolume, Destination: storage.VMVolumeRef{PoolGUID: "3", VolumeGUID: "4"},
+		SizeBytes: diskVM.SystemDiskBytes(),
+	}
 	sourceReceipt := compute.LiveMigrationSource{Request: source, Definition: d, CPU: cpu}
 	if body, err := json.Marshal(sourceReceipt); err != nil || len(body) <= 4096 {
 		t.Fatalf("source receipt does not exercise the definition response limit: %d bytes, %v", len(body), err)
@@ -61,7 +73,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
 	var sourceCalls, destinationCalls atomic.Int32
-	var inspections atomic.Int32
+	var inspections, diskInspections, diskCalls, receiverCalls, diskOfferCalls, diskConnectCalls, diskFinalizeCalls, diskFenceCalls atomic.Int32
 	acceptSource := func(_ context.Context, input compute.LiveMigrationVMRequest) error {
 		if input != source {
 			t.Error("source received another operation")
@@ -89,6 +101,13 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			}
 			return nil
 		},
+		InspectDiskDestination: func(_ context.Context, input compute.LiveMigrationDiskTarget) error {
+			diskInspections.Add(1)
+			if input != diskTarget {
+				t.Error("disk inspection received a different placement")
+			}
+			return nil
+		},
 		PrepareSource: func(_ context.Context, input compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error) {
 			sourceCalls.Add(1)
 			if input != prepare {
@@ -97,11 +116,44 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			return sourceReceipt, nil
 		},
 		PrepareDestination: func(_ context.Context, input compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error) {
+			if input.Disk != (compute.LiveMigrationDiskReservation{}) {
+				if input.Preparation != diskPrep || input.Definition != diskVM || input.CPU != cpu || input.Disk != diskReceipt {
+					return compute.LiveMigrationVMRequest{}, cluster.ErrOwnershipConflict
+				}
+				receiver := destination
+				receiver.DefinitionRevision = diskPrep.DefinitionRevision
+				receiver.DestinationDisk = diskReceipt.Destination
+				receiverCalls.Add(1)
+				return receiver, nil
+			}
 			if input.Preparation != prepare || input.Definition.Revision() != d.Revision() || input.CPU != cpu {
 				t.Error("destination received another definition")
 			}
 			destinationCalls.Add(1)
 			return destination, nil
+		},
+		ReserveDisk: func(_ context.Context, input compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error) {
+			diskCalls.Add(1)
+			if input != diskTarget {
+				return compute.LiveMigrationDiskReservation{}, storage.ErrVMVolumeCapacity
+			}
+			return diskReceipt, nil
+		},
+		OfferDisk: func(_ context.Context, plan compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskOffer, error) {
+			diskOfferCalls.Add(1)
+			return compute.LiveMigrationDiskOffer{Address: netip.AddrPortFrom(plan.Destination, 12000),
+				Binding: plan.Binding()}, nil
+		},
+		ConnectDisk: func(_ context.Context, request compute.LiveMigrationDiskConnection) (compute.LiveMigrationDiskProgress, error) {
+			state := compute.LiveMigrationDiskCopying
+			if diskConnectCalls.Add(1) > 1 {
+				state = compute.LiveMigrationDiskSynchronized
+			}
+			return compute.LiveMigrationDiskProgress{Source: request.Plan.Stream.Local, Offer: request.Offer, State: state}, nil
+		},
+		FinalizeDisk: func(_ context.Context, plan compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskFinalization, error) {
+			diskFinalizeCalls.Add(1)
+			return compute.LiveMigrationDiskFinalization{Destination: plan.Stream.Local, Binding: plan.Binding()}, nil
 		},
 		PrepareTLS: func(_ context.Context, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {
 			if receiving {
@@ -126,6 +178,11 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		FenceSource: func(ctx context.Context, input compute.LiveMigrationVMRequest) (cluster.FenceProof, error) {
 			return proof, acceptSource(ctx, input)
 		},
+		FenceDiskSource: func(_ context.Context, input compute.LiveMigrationDiskFence) (cluster.FenceProof, error) {
+			diskFenceCalls.Add(1)
+			return cluster.FenceProof{Handoff: input.Plan.Stream.Local.Handoff,
+				Evidence: "live-source-retired:" + input.Plan.Stream.Local.Invocation}, nil
+		},
 		CancelSource: acceptSource,
 		CancelPreparedSource: func(_ context.Context, input compute.LiveMigrationPreparation) error {
 			if input != prepare {
@@ -145,9 +202,22 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			return activated, nil
 		},
 	}
+	registration := compute.VMOwnershipRegistration{Claim: move.Previous, Revision: prepare.DefinitionRevision}
+	registration.Claim.Generation = 1
+	var protects atomic.Int32
 	node := func(id string, native *LiveMigrationOperations) http.Handler {
 		t.Helper()
-		handler, err := Handler(token, id, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{LiveMigration: native})
+		operations := NativeOperations{LiveMigration: native}
+		if native != nil {
+			operations.ProtectVMOwnership = func(_ context.Context, input compute.VMOwnershipRegistration) error {
+				if input != registration {
+					t.Error("the agent received a different registration")
+				}
+				protects.Add(1)
+				return nil
+			}
+		}
+		handler, err := Handler(token, id, nil, nil, nil, nil, nil, nil, nil, nil, operations)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,6 +287,18 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(withoutToken.Close)
+	if err := anonymous.ProtectVMOwnership(ctx, move.Previous.Owner.NodeID, registration); err == nil {
+		t.Fatal("VM ownership protection accepted a token without mTLS")
+	}
+	var rejectedRegistration VMError
+	var registrationReply compute.VMOwnershipRegistration
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, ownershipRegistrationPath+registration.Claim.VM.ID,
+		registration, &registrationReply); !errors.As(err, &rejectedRegistration) || rejectedRegistration.Code != "invalid_vm_ownership_registration" {
+		t.Fatalf("the destination could protect a claim for a different node: %v", err)
+	}
+	if err := sourceClient.ProtectVMOwnership(ctx, move.Previous.Owner.NodeID, registration); err != nil || protects.Load() != 1 {
+		t.Fatalf("the source did not return the exact protected claim: %v, %d", err, protects.Load())
+	}
 	var unauthorized *HTTPError
 	if err := withoutToken.DiscardLiveMigrationDestination(ctx, move.Destination.NodeID, prepare); !errors.As(err, &unauthorized) ||
 		unauthorized.Status != http.StatusUnauthorized {
@@ -251,6 +333,125 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("an unauthorised or mismatched request reached the compute engine")
 	}
+	diskPath := liveMigrationPath + move.ID + "/reserve-disk"
+	var unexpectedDisk compute.LiveMigrationDiskReservation
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, diskPath, diskTarget, &unexpectedDisk); !errors.As(err, &rejected) ||
+		rejected.Code != "invalid_live_migration" {
+		t.Fatalf("the source could reserve the destination disk: %v", err)
+	}
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, liveMigrationPath+compute.NewID()+"/reserve-disk", diskTarget, &unexpectedDisk); !errors.As(err, &rejected) ||
+		rejected.Code != "invalid_live_migration" {
+		t.Fatalf("the destination could reserve another job's disk: %v", err)
+	}
+	if _, err := withoutToken.ReserveLiveMigrationDestinationDisk(ctx, move.Destination.NodeID, diskTarget); !errors.As(err, &unauthorized) ||
+		unauthorized.Status != http.StatusUnauthorized {
+		t.Fatalf("a requester without the token could reserve the destination disk: %v", err)
+	}
+	if diskCalls.Load() != 0 {
+		t.Fatal("an unauthorised disk reservation reached compute")
+	}
+	if receipt, err := destClient.ReserveLiveMigrationDestinationDisk(ctx, move.Destination.NodeID, diskTarget); err != nil || receipt != diskReceipt {
+		t.Fatalf("unexpected destination disk receipt: %+v, %v", receipt, err)
+	}
+	receiver := diskTarget.Target
+	receiver.Disk = diskReceipt
+	if prepared, err := destClient.PrepareLiveMigrationDestination(ctx, move.Destination.NodeID, receiver); err != nil ||
+		prepared.DestinationDisk != diskReceipt.Destination || prepared.DefinitionRevision != diskPrep.DefinitionRevision {
+		t.Fatalf("the destination did not bind the armed receiver to the reserved disk: %+v, %v", prepared, err)
+	}
+	receiver.Disk.Destination.PoolGUID = diskReceipt.Source.PoolGUID
+	if _, err := destClient.PrepareLiveMigrationDestination(ctx, move.Destination.NodeID, receiver); !errors.Is(err, ErrProtocol) ||
+		receiverCalls.Load() != 1 {
+		t.Fatalf("an invalid target disk reached the receiver: %v, %d", err, receiverCalls.Load())
+	}
+	outOfSpace := diskTarget
+	outOfSpace.PoolGUID = "5"
+	if _, err := destClient.ReserveLiveMigrationDestinationDisk(ctx, move.Destination.NodeID, outOfSpace); !errors.As(err, &rejected) ||
+		rejected.Code != "vm_disk_capacity" {
+		t.Fatalf("the destination did not report insufficient capacity: %v", err)
+	}
+	diskSource, diskDestination := source, destination
+	diskSource.DefinitionRevision = diskPrep.DefinitionRevision
+	diskDestination.DefinitionRevision, diskDestination.DestinationDisk = diskPrep.DefinitionRevision, diskReceipt.Destination
+	diskPlan := compute.LiveMigrationPeerPlan{
+		Source: check.Network.Source.Address, Destination: check.Network.Destination.Address, Network: check.Network,
+		Stream: compute.LiveMigrationStream{Local: diskDestination, Peer: diskSource, Receiving: true,
+			TLS: compute.LiveMigrationTLSCertificate{Authority: []byte{1}, Certificate: []byte{2}}, PeerCertificate: []byte{3}},
+	}
+	var invalidDiskOffer compute.LiveMigrationDiskOffer
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/offer-disk",
+		diskPlan, &invalidDiskOffer); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+		t.Fatalf("source could offer the destination disk: %v", err)
+	}
+	if _, err := withoutToken.OfferLiveMigrationDisk(ctx, move.Destination.NodeID, diskPlan); !errors.As(err, &unauthorized) ||
+		unauthorized.Status != http.StatusUnauthorized {
+		t.Fatalf("a requester without the token could offer the disk: %v", err)
+	}
+	withoutNetwork := diskPlan
+	withoutNetwork.Network = compute.LiveMigrationNetwork{}
+	if _, err := destClient.OfferLiveMigrationDisk(ctx, move.Destination.NodeID, withoutNetwork); !errors.Is(err, ErrProtocol) ||
+		diskOfferCalls.Load() != 0 {
+		t.Fatalf("an invalid disk offer reached the destination: %v, %d", err, diskOfferCalls.Load())
+	}
+	diskOffer, err := destClient.OfferLiveMigrationDisk(ctx, move.Destination.NodeID, diskPlan)
+	if err != nil || !diskOffer.ValidFor(diskPlan) || diskOfferCalls.Load() != 1 {
+		t.Fatalf("invalid disk offer receipt: %+v, %v", diskOffer, err)
+	}
+	outgoingDiskPlan := diskPlan
+	outgoingDiskPlan.Stream.Local, outgoingDiskPlan.Stream.Peer = diskSource, diskDestination
+	outgoingDiskPlan.Stream.TLS.Certificate, outgoingDiskPlan.Stream.PeerCertificate =
+		diskPlan.Stream.PeerCertificate, diskPlan.Stream.TLS.Certificate
+	outgoingDiskPlan.Stream.Receiving = false
+	diskConnection := compute.LiveMigrationDiskConnection{Plan: outgoingDiskPlan, Offer: diskOffer}
+	var invalidCopy compute.LiveMigrationDiskProgress
+	diskConnectPath := liveMigrationPath + move.ID + "/connect-disk"
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, diskConnectPath, diskConnection,
+		&invalidCopy); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+		t.Fatalf("destination could connect as disk source: %v", err)
+	}
+	if _, err := anonymous.ConnectLiveMigrationDisk(ctx, move.Previous.Owner.NodeID, diskConnection); err == nil {
+		t.Fatal("an unauthenticated controller could start the disk copy")
+	}
+	foreignOffer := diskConnection
+	foreignOffer.Offer.Binding = strings.Repeat("a", 64)
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, diskConnectPath, foreignOffer,
+		&invalidCopy); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" || diskConnectCalls.Load() != 0 {
+		t.Fatalf("source accepted a foreign disk offer: %v, %d", err, diskConnectCalls.Load())
+	}
+	for _, state := range []string{compute.LiveMigrationDiskCopying, compute.LiveMigrationDiskSynchronized} {
+		if progress, err := sourceClient.ConnectLiveMigrationDisk(ctx, move.Previous.Owner.NodeID, diskConnection); err != nil ||
+			!progress.ValidFor(diskConnection) || progress.State != state {
+			t.Fatalf("source did not confirm disk copy state %s: %+v, %v", state, progress, err)
+		}
+	}
+	var invalidFinalization compute.LiveMigrationDiskFinalization
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/finalize-disk",
+		diskPlan, &invalidFinalization); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" || diskFinalizeCalls.Load() != 0 {
+		t.Fatalf("the source could finalize the receiving disk: %v, %d", err, diskFinalizeCalls.Load())
+	}
+	if _, err := destClient.FinalizeLiveMigrationDisk(ctx, move.Destination.NodeID, diskPlan); err == nil || diskFinalizeCalls.Load() != 1 {
+		t.Fatalf("the receiver accepted an unsigned disk confirmation: %v, %d", err, diskFinalizeCalls.Load())
+	}
+	diskFence := compute.LiveMigrationDiskFence{Plan: outgoingDiskPlan, Proof: compute.LiveMigrationDiskFinalization{
+		Destination: diskDestination, Binding: diskOffer.Binding,
+	}}
+	if _, err := sourceClient.FenceLiveMigrationSourceWithDisk(ctx, move.Previous.Owner.NodeID, diskFence); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("a missing disk signature reached the source: %v", err)
+	}
+	diskFence.Proof.Signature = []byte{4} // The native compute test verifies real signatures.
+	var forbiddenFence cluster.FenceProof
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, liveMigrationPath+move.ID+"/fence-disk-source",
+		diskFence, &forbiddenFence); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" || diskFenceCalls.Load() != 0 {
+		t.Fatalf("the destination could retire the source: %v, %d", err, diskFenceCalls.Load())
+	}
+	diskOperation := move
+	diskOperation.ID = compute.NewID()
+	diskFence.Plan.Stream.Local.Handoff, diskFence.Plan.Stream.Peer.Handoff = diskOperation, diskOperation
+	diskFence.Proof.Destination, diskFence.Proof.Binding = diskFence.Plan.Stream.Peer, diskFence.Plan.Binding()
+	if result, err := sourceClient.FenceLiveMigrationSourceWithDisk(ctx, move.Previous.Owner.NodeID, diskFence); err != nil ||
+		result.Handoff != diskOperation || result.Evidence != proof.Evidence || diskFenceCalls.Load() != 1 {
+		t.Fatalf("the source did not return its retirement evidence: %+v, %v", result, err)
+	}
 	if _, err := anonymous.InspectLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err == nil {
 		t.Fatal("an unauthenticated caller inspected the source definition")
 	}
@@ -273,6 +474,18 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	if inspections.Load() != 4 || sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("inspection reached a preparation or power callback")
+	}
+	reservationsBeforeInspection := diskCalls.Load()
+	if err := destClient.InspectLiveMigrationDiskDestination(ctx, move.Destination.NodeID, diskTarget); err != nil {
+		t.Fatalf("destination disk inspection: %v", err)
+	}
+	var wrongRoleInspection migrationInspectionReceipt
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/inspect-disk-destination",
+		diskTarget, &wrongRoleInspection); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+		t.Fatalf("source could inspect a destination disk: %v", err)
+	}
+	if diskInspections.Load() != 1 || diskCalls.Load() != reservationsBeforeInspection {
+		t.Fatal("disk inspection reached a reservation or accepted the source role")
 	}
 	var wrongRoleOffer compute.LiveMigrationPeerOffer
 	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/network-offer", check, &wrongRoleOffer); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {

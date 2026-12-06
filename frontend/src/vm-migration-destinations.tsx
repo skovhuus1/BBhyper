@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type LiveMigrationDestination, type LiveMigrationDestinationView, type VMLiveMigrationJob } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { VMOwnershipRegistration } from "./vm-ownership-registration";
 
 const reasons: Record<string, [string, string]> = {
   source_unreachable: ["Kildeværtens VM-status er utilgængelig.", "The source host’s VM status is unavailable."],
@@ -18,7 +19,7 @@ const reasons: Record<string, [string, string]> = {
   cluster_confirmed: ["Klar til kontrol", "Ready to check"],
   storage_network_confirmed: ["Systemdisken og VM’ens portgrupper er bekræftet.", "The system disk and the VM’s port groups are confirmed."],
   cpu_storage_network_confirmed: ["CPU, systemdisk og netværk er bekræftet.", "CPU, system disk and network are confirmed."],
-  migration_checks_confirmed: ["CPU, systemdisk, portgrupper og migrationsforbindelse er bekræftet.", "CPU, system disk, port groups and migration connection are confirmed."],
+  migration_checks_confirmed: ["Klar til flytning", "Ready to migrate"],
   inspection_migration_network_incompatible: ["Værterne skal have samme VLAN, MTU og adressefamilie på migrationsnettet.", "The hosts need the same VLAN, MTU and address family on the migration network."],
   inspection_migration_network_unverified: ["Migrationsforbindelsen kunne ikke kontrolleres.", "The migration connection could not be checked."],
   source_inspection_unavailable: ["Kildeværten kunne ikke kontrollere den kørende VM.", "The source host could not inspect the running VM."],
@@ -37,8 +38,8 @@ type Move = { id: string; target: string; reviewRevision: string } & (
   { state: "confirm" | "submitting" | "queued" } | { state: "failed"; error: unknown }
 );
 
-export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
-  host: string; vm: string; t: Translate; csrf?: string; openJob?: (id: string) => void;
+export function VMMigrationDestinations({ host, vm, t, csrf, canRegister, openJob }: {
+  host: string; vm: string; t: Translate; csrf?: string; canRegister?: boolean; openJob?: (id: string) => void;
 }) {
   const [revision, setRevision] = useState(0);
   const [report, setReport] = useState<LiveMigrationDestinationView>();
@@ -121,22 +122,25 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
   }
 
   const loading = !report && failure === null;
+  const showRegistration = canRegister && (report?.sourceIssue === "vm_not_running" || report?.sourceIssue === "vm_ownership_unregistered");
   return <>
     <div className="vm-migration-toolbar">
       {report && !report.sourceIssue && report.destinations.length > 0 && <p className="field-note">
-        {t("Vælg en vært for at kontrollere VM’en og forbindelsen mellem værterne.", "Choose a host to check the VM and the connection between hosts.")}
+        {t("Kontrollér en vært for at se, om VM’en kan flyttes dertil.", "Check a host to see if the VM can move there.")}
       </p>}
       <button type="button" className="secondary" disabled={loading || submitting || queued} onClick={refresh}>{t("Opdatér status", "Refresh status")}</button>
     </div>
     {loading && <p role="status" className="muted">{t("Henter værterne i klyngen…", "Loading the cluster hosts…")}</p>}
     {failure !== null && <p role="alert" className="error">{errorText(failure, t)}</p>}
-    {report?.sourceIssue && <p role="status">{reason(report.sourceIssue)}</p>}
+    {showRegistration ? <VMOwnershipRegistration key={revision} host={host} vm={vm} t={t} csrf={csrf} openJob={openJob} /> :
+      report?.sourceIssue && <p role="status">{reason(report.sourceIssue)}</p>}
     {report && !report.sourceIssue && (report.destinations.length ? <ul className="vm-migration-hosts">
       {report.destinations.map(host => {
         const inspection = inspections.get(host.id);
         const busy = checking === host.id;
         const status = inspection && "status" in inspection ? inspection.status : undefined;
         const reviewRevision = inspection && "reviewRevision" in inspection ? inspection.reviewRevision : undefined;
+        const diskPool = inspection && "diskPool" in inspection ? inspection.diskPool : undefined;
         const cpuConfirmed = status === "cpu_storage_network_confirmed";
         const checksPassed = status === "migration_checks_confirmed";
         const success = cpuConfirmed || status === "storage_network_confirmed" || checksPassed;
@@ -149,12 +153,16 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
               <i aria-hidden="true" />{busy ? t("Kontrollerer VM’en på de to værter…", "Checking the VM on both hosts…") :
                 inspection ? "error" in inspection ? errorText(inspection.error, t) : reason(inspection.status) : reason(host.status)}
             </span>
+            {checksPassed && diskPool && <small className="muted">
+              {t(`Systemdisken kopieres til ${diskPool}.`, `The system disk will be copied to ${diskPool}.`)}
+            </small>}
             {success && !busy && status !== "migration_checks_confirmed" && <small className="muted">{cpuConfirmed ?
-              t("Der mangler et konfigureret migrationsnet mellem værterne.", "A migration network must be configured between the hosts.") :
+              t("Vælg en forbindelse for begge værter under Netværk → Migrationsnet.", "Select an interface for each host under Networks → Migration network.") :
               t("CPU og migrationsforbindelse afventer kontrol.", "CPU and the migration connection still need to be checked.")}</small>}
           </div>
           {host.status === "cluster_confirmed" && (checksPassed && reviewRevision && csrf && !(selected && mustRecheck) ?
             <button type="button" className="primary" disabled={Boolean(checking) || submitting || queued || selected}
+              data-confirming={selected || undefined}
               aria-label={t("Flyt hertil", "Move here") + " · " + host.name}
               onClick={event => {
                 moveOpener.current = event.currentTarget;

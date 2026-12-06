@@ -140,6 +140,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canMoveVMStorage = user.permissions.includes("vms.storage.move");
   const canMoveLiveVMStorage = user.permissions.includes("vms.storage.live_move");
   const canMigrateVM = user.permissions.includes("vms.migrate.live");
+  const canRegisterVMOwner = user.permissions.includes("vms.ownership.register");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
   const canManageZFS = user.permissions.includes("storage.zfs.manage");
   const canManageMultipath = user.permissions.includes("storage.multipath.manage");
@@ -480,9 +481,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
     if (mode === "migration" && canMigrateVM && selected?.kind === "vm") {
-      return <VMWorkspacePanel title={t("Destinationsværter", "Destination hosts")}>
+      const preparing = canRegisterVMOwner && ["stopped", "failed"].includes(statusOf(selected));
+      return <VMWorkspacePanel title={preparing ? t("Klyngeejerskab", "Cluster ownership") : t("Destinationsværter", "Destination hosts")}>
         <VMMigrationDestinations key={selected.hostId + "/" + selected.externalId}
-          host={selected.hostId} vm={selected.externalId} t={t} csrf={csrf} openJob={canReadJobs ? showJob : undefined} />
+          host={selected.hostId} vm={selected.externalId} t={t} csrf={csrf} canRegister={canRegisterVMOwner} openJob={canReadJobs ? showJob : undefined} />
       </VMWorkspacePanel>;
     }
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
@@ -612,7 +614,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       page("hosts", t("Værtstilslutning", "Host connections"), "link"),
       page("quorum", t("Klyngequorum", "Cluster quorum"), "cluster"),
       page("storage", t("Lager", "Storage"), "storage"),
-      page("network", t("Gæstenetværk", "Guest networks"), "link"),
+      page("network", t("Netværk", "Networks"), "link"),
       ...(canReadDisks ? [page("disks", t("Fysiske diske", "Physical disks"), "storage")] : []),
     ];
   }
@@ -662,7 +664,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
           {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
-          {canRead && <button className="nav-item" aria-current={activeView === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Netværk", "Networks")}</button>}
           {canReadDisks && <button className="nav-item" aria-current={activeView === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
           {(canImport || canDeleteISO) && <button className="nav-item" aria-current={activeView === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
           </div>
@@ -790,7 +792,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <Quorum hosts={hosts} loaded={data !== null} language={language} t={t}
               csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
           </Suspense> :
-          view === "network" && canRead ? <GuestNetworks hosts={hosts} canManage={canManagePortGroups} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "network" && canRead ? <GuestNetworks hosts={hosts} canManage={canManagePortGroups}
+            canManageMigration={user.permissions.includes("network.migration.manage")} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
             policyCSRF={canManageZFS ? csrf : undefined} multipathCSRF={canManageMultipath && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
@@ -834,6 +837,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canMigrateVM={canMigrateVM}
+            canRegisterVMOwner={canRegisterVMOwner}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}
             canManageSnapshots={user.permissions.includes("backups.create")} canRestoreSnapshots={user.permissions.includes("backups.restore")} csrf={csrf}

@@ -93,31 +93,9 @@ func prepareStorageMove(ctx context.Context, tx pgx.Tx, organization, host strin
 	}
 	request.SourcePoolGUID = vm.SystemDiskZFSPoolGUID
 	request.DiskBytes = uint64(*vm.TotalDisk)
-	if vm.StoragePolicy.Valid() {
-		err := tx.QueryRow(ctx, `SELECT version.requirements FROM vm_storage_policy_revisions version
-			JOIN vm_storage_policies policy ON policy.id=version.policy_id
-			WHERE policy.organization_id=$1 AND policy.id=$2 AND version.revision=$3`,
-			organization, vm.StoragePolicy.ID, vm.StoragePolicy.Revision).Scan(&request.Requirements)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return agent.VMError{Code: "vm_storage_policy_changed"}
-		}
-		if err != nil {
-			return err
-		}
-		if !request.Requirements.Valid() || request.Requirements.VMStorageConstraints != vm.StoragePolicy.Constraints {
-			return agent.VMError{Code: "vm_storage_policy_changed"}
-		}
-	} else {
-		source := slices.IndexFunc(pools, func(pool storage.ZFSPool) bool { return pool.GUID == request.SourcePoolGUID })
-		if source < 0 || pools[source].VMPlacement == nil || pools[source].Health != "ONLINE" {
-			return agent.VMError{Code: storage.VMStoragePoolUnavailable}
-		}
-		observed := pools[source].VMPlacement
-		media := storage.VMStorageAny
-		if observed.SolidState {
-			media = storage.VMStorageSolidState
-		}
-		request.Requirements.VMStorageConstraints = storage.VMStorageConstraints{Media: media, VdevFailures: observed.VdevFailures}
+	request.Requirements, err = storageRequirementsForMove(ctx, tx, organization, vm.StoragePolicy, pools, request.SourcePoolGUID)
+	if err != nil {
+		return err
 	}
 	if destination := request.DestinationPoolGUID; destination != "" {
 		if destination == request.SourcePoolGUID {
@@ -131,6 +109,39 @@ func prepareStorageMove(ctx context.Context, tx pgx.Tx, organization, host strin
 		}
 	}
 	return nil
+}
+
+func storageRequirementsForMove(ctx context.Context, tx pgx.Tx, organization string, policy compute.StoragePolicyAssignment,
+	pools []storage.ZFSPool, sourceGUID string,
+) (storage.VMStorageRequirements, error) {
+	var requirements storage.VMStorageRequirements
+	if policy.Valid() {
+		err := tx.QueryRow(ctx, `SELECT version.requirements FROM vm_storage_policy_revisions version
+			JOIN vm_storage_policies policy ON policy.id=version.policy_id
+			WHERE policy.organization_id=$1 AND policy.id=$2 AND version.revision=$3`,
+			organization, policy.ID, policy.Revision).Scan(&requirements)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return requirements, agent.VMError{Code: "vm_storage_policy_changed"}
+		}
+		if err != nil {
+			return requirements, err
+		}
+		if !requirements.Valid() || requirements.VMStorageConstraints != policy.Constraints {
+			return requirements, agent.VMError{Code: "vm_storage_policy_changed"}
+		}
+		return requirements, nil
+	}
+	source := slices.IndexFunc(pools, func(pool storage.ZFSPool) bool { return pool.GUID == sourceGUID })
+	if source < 0 || pools[source].VMPlacement == nil || pools[source].Health != "ONLINE" {
+		return requirements, agent.VMError{Code: storage.VMStoragePoolUnavailable}
+	}
+	observed := pools[source].VMPlacement
+	media := storage.VMStorageAny
+	if observed.SolidState {
+		media = storage.VMStorageSolidState
+	}
+	requirements.VMStorageConstraints = storage.VMStorageConstraints{Media: media, VdevFailures: observed.VdevFailures}
+	return requirements, nil
 }
 
 type storageMoveWait struct {

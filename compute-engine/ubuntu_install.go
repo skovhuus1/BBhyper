@@ -152,7 +152,7 @@ func writeUbuntuReceipt(state, name, proof string) error {
 }
 
 func launchUbuntu(ctx context.Context, d Definition, credential ubuntuCredentialData, state, runtime, media, acceleration string) error {
-	native, err := openZFSSystemDisk(ctx, d)
+	native, err := openZFSSystemDisk(ctx, d, nil)
 	if err != nil {
 		return err
 	}

@@ -127,27 +127,85 @@ func checkMigrationLink(ctx context.Context, endpoint LiveMigrationNetworkEndpoi
 	if link.MTU != int(endpoint.MTU) {
 		return ErrLiveMigrationNetworkMTU
 	}
-	output, err := exec.CommandContext(ctx, "/usr/sbin/ip", "-details", "-json", "link", "show", "dev", endpoint.Interface).Output()
+	details, err := migrationLinkDetails(ctx, "dev", endpoint.Interface)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrLiveMigrationNetworkVLAN, err)
+		return err
 	}
-	var details []struct {
-		Index int `json:"ifindex"`
-		Info  struct {
-			Kind string `json:"info_kind"`
-			Data struct {
-				VLAN     uint16 `json:"id"`
-				Protocol string `json:"protocol"`
-			} `json:"info_data"`
-		} `json:"linkinfo"`
-	}
-	if json.Unmarshal(output, &details) != nil || len(details) != 1 || details[0].Index != link.Index {
+	if len(details) != 1 || details[0].Index != link.Index {
 		return ErrLiveMigrationNetworkVLAN
 	}
-	info := details[0].Info
-	if endpoint.VLAN == 0 && info.Kind != "vlan" ||
-		endpoint.VLAN != 0 && info.Kind == "vlan" && info.Data.Protocol == "802.1Q" && info.Data.VLAN == endpoint.VLAN {
+	if vlan, supported := details[0].vlan(); supported && endpoint.VLAN == vlan {
 		return nil
 	}
 	return ErrLiveMigrationNetworkVLAN
+}
+
+type migrationLinkDetail struct {
+	Index int    `json:"ifindex"`
+	Name  string `json:"ifname"`
+	Info  struct {
+		Kind string `json:"info_kind"`
+		Data struct {
+			VLAN     uint16 `json:"id"`
+			Protocol string `json:"protocol"`
+		} `json:"info_data"`
+	} `json:"linkinfo"`
+}
+
+func (link migrationLinkDetail) vlan() (uint16, bool) {
+	if link.Info.Kind != "vlan" {
+		return 0, true
+	}
+	id := link.Info.Data.VLAN
+	return id, link.Info.Data.Protocol == "802.1Q" && id > 0 && id <= 4094
+}
+
+func migrationLinkDetails(ctx context.Context, selector ...string) ([]migrationLinkDetail, error) {
+	args := append([]string{"-details", "-json", "link", "show"}, selector...)
+	output, err := exec.CommandContext(ctx, "/usr/sbin/ip", args...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrLiveMigrationNetworkVLAN, err)
+	}
+	var links []migrationLinkDetail
+	if err := json.Unmarshal(output, &links); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrLiveMigrationNetworkVLAN, err)
+	}
+	return links, nil
+}
+
+// LiveMigrationNetworkEndpoints describes addresses already assigned to live
+// links. Choosing an endpoint does not change host networking.
+func LiveMigrationNetworkEndpoints(ctx context.Context) ([]LiveMigrationNetworkEndpoint, error) {
+	links, err := migrationLinkDetails(ctx)
+	if err != nil {
+		return nil, err
+	}
+	endpoints := []LiveMigrationNetworkEndpoint{}
+	for _, detail := range links {
+		vlan, supported := detail.vlan()
+		if !supported {
+			continue
+		}
+		link, err := net.InterfaceByIndex(detail.Index)
+		if err != nil || link.Name != detail.Name || link.Flags&net.FlagUp == 0 || link.MTU < 576 || link.MTU > 65535 {
+			continue
+		}
+		addresses, err := link.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, address := range addresses {
+			prefix, err := netip.ParsePrefix(address.String())
+			if err != nil {
+				continue
+			}
+			endpoint := LiveMigrationNetworkEndpoint{
+				Address: prefix.Addr().Unmap(), Interface: link.Name, VLAN: vlan, MTU: uint16(link.MTU),
+			}
+			if endpoint.Valid() {
+				endpoints = append(endpoints, endpoint)
+			}
+		}
+	}
+	return endpoints, nil
 }

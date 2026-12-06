@@ -14,12 +14,32 @@ func FenceLiveMigrationSource(context.Context, LiveMigrationVMRequest) (cluster.
 	return cluster.FenceProof{}, errors.New("live migration source fencing requires Linux")
 }
 
+func FenceLiveMigrationSourceWithDisk(context.Context, LiveMigrationDiskFence) (cluster.FenceProof, error) {
+	return cluster.FenceProof{}, errors.New("live migration disk fencing requires Linux")
+}
+
 func ActivateLiveMigrationDestination(context.Context, LiveMigrationVMRequest) (LiveMigrationActivation, error) {
 	return LiveMigrationActivation{}, errors.New("live migration destination activation requires Linux")
 }
 
 func PrepareLiveMigrationDestination(context.Context, LiveMigrationTarget) (LiveMigrationVMRequest, error) {
 	return LiveMigrationVMRequest{}, errors.New("live migration preparation requires Linux")
+}
+
+func ReserveLiveMigrationDestinationDisk(context.Context, LiveMigrationDiskTarget) (LiveMigrationDiskReservation, error) {
+	return LiveMigrationDiskReservation{}, errors.New("live migration disk reservation requires Linux")
+}
+
+func OfferLiveMigrationDisk(context.Context, LiveMigrationPeerPlan) (LiveMigrationDiskOffer, error) {
+	return LiveMigrationDiskOffer{}, errors.New("live migration disk export requires Linux")
+}
+
+func ConnectLiveMigrationDisk(context.Context, LiveMigrationDiskConnection) (LiveMigrationDiskProgress, error) {
+	return LiveMigrationDiskProgress{}, errors.New("live migration disk copy requires Linux")
+}
+
+func FinalizeLiveMigrationDisk(context.Context, LiveMigrationPeerPlan) (LiveMigrationDiskFinalization, error) {
+	return LiveMigrationDiskFinalization{}, errors.New("live migration disk finalization requires Linux")
 }
 
 func PrepareLiveMigrationSource(context.Context, LiveMigrationPreparation) (LiveMigrationSource, error) {
@@ -32,6 +52,10 @@ func InspectLiveMigrationSource(context.Context, LiveMigrationPreparation) (Live
 
 func InspectLiveMigrationDestination(context.Context, LiveMigrationTarget) error {
 	return errors.New("live migration inspection requires Linux")
+}
+
+func InspectLiveMigrationDiskDestination(context.Context, LiveMigrationDiskTarget) error {
+	return errors.New("live migration disk inspection requires Linux")
 }
 
 func PrepareLiveMigrationTLS(context.Context, LiveMigrationVMRequest, bool) (LiveMigrationTLSRequest, error) {

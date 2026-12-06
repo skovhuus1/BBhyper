@@ -18,7 +18,7 @@ var ErrLiveMigrationSourceCutover = errors.New("the live migration source did no
 // barrier while the cluster reservation is still cancellable.
 func CheckLiveMigrationSourceReady(ctx context.Context, input LiveMigrationVMRequest) error {
 	err := withAuthorizedLiveMigrationSource(ctx, input, cluster.ConfirmHostLiveMigrationSourceReadiness, func(socket, unit string) error {
-		return checkLiveMigrationSourceReady(ctx, input, socket, unit)
+		return checkLiveMigrationSourceReady(ctx, input, DefinitionsDir, socket, unit)
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", cluster.ErrLiveMigrationNotReady, err)
@@ -38,29 +38,36 @@ func ContinueLiveMigrationSource(ctx context.Context, input LiveMigrationVMReque
 	return nil
 }
 
-func checkLiveMigrationSourceReady(ctx context.Context, input LiveMigrationVMRequest, socket, unit string) error {
+func checkLiveMigrationSourceReady(ctx context.Context, input LiveMigrationVMRequest, journal, socket, unit string) error {
 	return withLiveMigrationCutoverMonitor(ctx, input, socket, unit, func(_ context.Context, monitor *qmp) error {
-		var migration struct {
-			Status string `json:"status"`
-		}
-		if err := monitor.call("query-migrate", &migration); err != nil {
+		if err := verifyQEMUMigrationBarrier(monitor); err != nil {
 			return err
 		}
-		if migration.Status == "failed" || migration.Status == "cancelled" {
-			return ErrLiveMigrationTransferFailed
-		}
-		if migration.Status != "pre-switchover" {
-			return cluster.ErrLiveMigrationNotReady
-		}
-		var machine Status
-		if err := monitor.call("query-status", &machine); err != nil {
-			return err
-		}
-		if machine.Running {
-			return cluster.ErrLiveMigrationNotReady
-		}
-		return nil
+		return verifyLiveMigrationSourceMirrorReady(monitor, journal, input, nil)
 	})
+}
+
+func verifyQEMUMigrationBarrier(monitor *qmp) error {
+	var migration struct {
+		Status string `json:"status"`
+	}
+	if err := monitor.call("query-migrate", &migration); err != nil {
+		return err
+	}
+	if migration.Status == "failed" || migration.Status == "cancelled" {
+		return ErrLiveMigrationTransferFailed
+	}
+	if migration.Status != "pre-switchover" {
+		return cluster.ErrLiveMigrationNotReady
+	}
+	var machine Status
+	if err := monitor.call("query-status", &machine); err != nil {
+		return err
+	}
+	if machine.Running {
+		return cluster.ErrLiveMigrationNotReady
+	}
+	return nil
 }
 
 func continueLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest, journal, socket, unit string) error {
@@ -77,7 +84,13 @@ func continueLiveMigrationSource(ctx context.Context, input LiveMigrationVMReque
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := withLiveMigrationCutoverMonitor(ctx, input, socket, unit, advanceQEMUOutgoingCutover); err != nil {
+	if err := withLiveMigrationCutoverMonitor(ctx, input, socket, unit,
+		func(probe context.Context, monitor *qmp) error {
+			if err := sealLiveMigrationSourceDisk(probe, monitor, journal, input); err != nil {
+				return err
+			}
+			return advanceQEMUOutgoingCutover(probe, monitor)
+		}); err != nil {
 		return err
 	}
 	return writePrivateJobRecord(journal, name, input)

@@ -540,11 +540,21 @@ export interface VMLiveMigrationJob extends JobBase {
   request: { vmId: string; destinationHostId: string };
   phase?: "vm_live_migration_on_host";
 }
+export interface VMOwnershipRegistrationJob extends JobBase {
+  kind: "vm.ownership.register";
+  request: { vmId: string; revision: string };
+}
 export interface LiveMigrationDestinationView {
   sourceIssue?: string;
   destinations: LiveMigrationDestination[];
 }
-export interface LiveMigrationDestination { id: string; name: string; status: string; reviewRevision?: string }
+export interface LiveMigrationDestination {
+  id: string;
+  name: string;
+  status: string;
+  reviewRevision?: string;
+  diskPool?: string;
+}
 export interface DiskLimits {
   readBytesPerSecond: number;
   writeBytesPerSecond: number;
@@ -1110,7 +1120,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMLiveMigrationJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMLiveMigrationJob | VMOwnershipRegistrationJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

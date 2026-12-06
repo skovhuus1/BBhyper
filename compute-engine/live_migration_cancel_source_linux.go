@@ -101,7 +101,10 @@ func cancelLiveMigrationSourceInvocation(ctx context.Context, input LiveMigratio
 		if expectedPID != 0 && pid != expectedPID {
 			return ErrLiveMigrationSourceCancellation
 		}
-		return confirmQEMUOutgoingCancellation(probe, monitor, input.Handoff.ID)
+		if err := confirmQEMUOutgoingCancellation(probe, monitor, input.Handoff.ID); err != nil {
+			return err
+		}
+		return cancelLiveMigrationSourceMirror(probe, monitor, journal, input)
 	})
 	if err != nil {
 		return err

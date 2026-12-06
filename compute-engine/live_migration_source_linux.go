@@ -39,6 +39,12 @@ type liveMigrationUnit struct {
 // process exit.
 func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest) (cluster.FenceProof, error) {
 	err := withAuthorizedLiveMigrationSource(ctx, input, cluster.ConfirmHostLiveMigrationCutover, func(socket, unit string) error {
+		if err := checkNoLiveMigrationSourceMirror(DefinitionsDir, input.Handoff.ID); err != nil {
+			return err
+		}
+		if _, err := os.Lstat(filepath.Join(DefinitionsDir, liveMigrationDiskFenceName(input.Handoff.ID))); !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(cluster.ErrLiveMigrationNotReady, err)
+		}
 		if err := retireLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit); err != nil {
 			return err
 		}
@@ -47,13 +53,17 @@ func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest)
 	if err != nil {
 		return cluster.FenceProof{}, fmt.Errorf("%w: %w", ErrLiveMigrationSource, err)
 	}
-	return cluster.FenceProof{Handoff: input.Handoff, Evidence: "live-source-retired:" + input.Invocation}, nil
+	return liveMigrationFenceProof(input), nil
+}
+
+func liveMigrationFenceProof(input LiveMigrationVMRequest) cluster.FenceProof {
+	return cluster.FenceProof{Handoff: input.Handoff, Evidence: "live-source-retired:" + input.Invocation}
 }
 
 func withAuthorizedLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest,
 	authorize func(context.Context, string, cluster.NodeBoot, cluster.Handoff) error, action func(string, string) error,
 ) error {
-	if !input.Valid() {
+	if !input.Valid() || input.usesReservedDisk() {
 		return cluster.ErrOwnershipConflict
 	}
 	preparation := LiveMigrationPreparation{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision}

@@ -61,6 +61,56 @@ func (plan LiveMigrationPeerPlan) Binding() string {
 	return hex.EncodeToString(binding[:])
 }
 
+// LiveMigrationDiskOffer names the NBD listener for the exact certified peer
+// plan. QEMU admits connections using the operation's mutual TLS credentials.
+type LiveMigrationDiskOffer struct {
+	Address netip.AddrPort `json:"address"`
+	Binding string         `json:"binding"`
+}
+
+func (offer LiveMigrationDiskOffer) ValidFor(plan LiveMigrationPeerPlan) bool {
+	return plan.ValidDiskTransport() && offer.Address.Addr() == plan.Destination &&
+		offer.Address.Port() != 0 && offer.Binding == plan.Binding()
+}
+
+func (plan LiveMigrationPeerPlan) ValidDiskTransport() bool {
+	if !plan.Valid() || !plan.Network.Valid() {
+		return false
+	}
+	source, destination := plan.Stream.Local, plan.Stream.Peer
+	if plan.Stream.Receiving {
+		source, destination = destination, source
+	}
+	return !source.usesReservedDisk() && destination.usesReservedDisk()
+}
+
+// LiveMigrationDiskConnection binds the outgoing copy to the receiving
+// invocation and the exact address already confirmed by its host.
+type LiveMigrationDiskConnection struct {
+	Plan  LiveMigrationPeerPlan  `json:"plan"`
+	Offer LiveMigrationDiskOffer `json:"offer"`
+}
+
+func (input LiveMigrationDiskConnection) Valid() bool {
+	return !input.Plan.Stream.Receiving && input.Offer.ValidFor(input.Plan)
+}
+
+const (
+	LiveMigrationDiskCopying      = "copying"
+	LiveMigrationDiskSynchronized = "synchronized"
+)
+
+type LiveMigrationDiskProgress struct {
+	Source LiveMigrationVMRequest `json:"source"`
+	Offer  LiveMigrationDiskOffer `json:"offer"`
+	State  string                 `json:"state"`
+}
+
+func (progress LiveMigrationDiskProgress) ValidFor(input LiveMigrationDiskConnection) bool {
+	return input.Valid() && progress.Source == input.Plan.Stream.Local && progress.Offer == input.Offer &&
+		(progress.State == LiveMigrationDiskCopying || progress.State == LiveMigrationDiskSynchronized)
+}
+
 // LiveMigrationPeerOffer is returned to the controller over its authenticated
 // channel. Its random admission secret is never sent on the peer connection.
 type LiveMigrationPeerOffer struct {

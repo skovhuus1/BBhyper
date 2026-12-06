@@ -2,12 +2,28 @@
 
 ## Under udvikling
 
+- **Start VM** kan overføre den stoppede VM’s ejerskab til samme værts nye Linux-opstart efter en bekræftet, planlagt genstart. En igangværende overdragelse eller aktiv HA-plan blokerer overførslen.
+- Gem bevis for stoppede gæster ved planlagt værtsgenstart og offlineopdatering. Værtsagenten rapporterer den bekræftede genstart med værts-id, opgave og de to Linux-opstarter.
+- Genfind kvitteringen for en afsluttet VM-registrering, hvis værten genstarter, før opgaven får svar. **Flyttemål** viser, når VM’en stadig er knyttet til en tidligere værtsopstart.
+- Tilføj en acceptprøve for liveflytning på to værter med separate OpenZFS-puljer. Prøven følger det almindelige migrationsjob, måler afbrydelsen og kontrollerer gæstens hukommelse, systemdisk og klyngeejerskab.
+- Registrér en stoppet OpenZFS-VM i klyngen fra **VM → Flyttemål**. Registreringen kan følges og genoptages i **Opgaver**.
+- Registrér første klyngeejer for en stoppet VM på OpenZFS med `bbhyper-compute vm-ownership-register`. BBHyper bekræfter værtens aktuelle opstart i quorum og kontrollerer ejerskab ved næste VM-opstart.
+- Vælg migrationsnet pr. vært under **Netværk → Migrationsnet**. Panelet henter værtens aktive forbindelser og viser adresse, VLAN og MTU. Indstillingen bruges ved næste kontrol af et flyttemål.
 - Følg netværksændringen direkte i VM’ens netværksfane og åbn opgaven ved behov.
 - Sammenlign systemdisk og netværk for flere flyttemål. Hvert resultat vises ved den vært, der blev kontrolleret.
 - Kontrollér også VM’ens CPU-profil, maskintype og ur under **Flyttemål**. BBHyper verificerer profilen igen ved klargøring af modtageren.
 - Afprøv det dedikerede migrationsnet under **Flyttemål**, og se, hvis en værts migrationsadresse, VLAN, MTU eller forbindelse kræver ændring.
 - Start liveflytning fra **Flyt VM** efter kontrol og bekræftelse af destinationen. Følg opgaven og genoptag den fra opgaveforløbet, hvis den kræver kontrol.
 - Afbryd en liveflytning fra **Opgaver**, inden overdragelsen begynder. Samme visning viser, om afbrydelsen afventer værterne, kan genoptages eller er afsluttet.
+- Tilføj en QEMU-prøve for krypteret systemdiskoverførsel under udviklingen af liveflytning uden delt lager.
+- Forbered flytning uden delt lager med en destinationsvolumen, der tilhører den enkelte flytning. Genforsøg og afbrydelse bruger den gemte volumenidentitet.
+- Klargør den ventende QEMU-modtager på flytningens særskilte OpenZFS-volumen og kontrollér diskens identitet ved opstart.
+- Gør den reserverede disk tilgængelig via gensidig TLS på destinationens migrationsinterface. Et genforsøg kan genfinde den samme adresse og port efter et mistet svar.
+- Kopiér den kørende VM’s systemdisk fra kildeværten over migrationsnettet. Kildeagenten kan genfinde kopieringen efter et mistet svar og afbryde den, mens gæsten fortsætter på sin oprindelige disk.
+- Start hukommelsesoverførslen, når den særskilte disk er synkroniseret. Bekræft og gem afslutningen af de sidste diskskrivninger, mens kilden er pauset.
+- Lad den ventende modtager lukke diskforbindelsen og synkronisere OpenZFS-disken. Gem en signeret kvittering, og bevar diskens GUID ved overgangen til VM’ens normale lagernavn.
+- Stop kilden, når den har verificeret modtagerens diskbekræftelse. Efter quorumets ejerskifte tager destinationen det samme OpenZFS-volumen i brug og gemmer VM-konfigurationen, før den lader gæsten fortsætte.
+- Flyt en kørende VM fra **Flyt VM**, når destinationen har en kompatibel OpenZFS-pulje til en kopi af systemdisken. Panelet viser puljen før godkendelse, og opgaven viser diskens status under kopieringen.
 
 ## 0.1.0-dev.137
 

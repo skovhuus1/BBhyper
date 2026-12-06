@@ -145,9 +145,10 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
           go test -c -o "$RUNNER_TEMP/compute-native.test" ./compute-engine
+          sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeLiveMigrationDiskReservation$' -test.timeout 1m
           sudo env BBHYPER_TEST_MIGRATION_CPU=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeLiveMigrationCPU$' -test.timeout 30s
           sudo bash tests/live-migration-network.sh "$RUNNER_TEMP/compute-native.test"
-          (cd compute-engine && env BBHYPER_TEST_QEMU=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeDiskMirror$' -test.timeout 2m)
+          (cd compute-engine && env BBHYPER_TEST_QEMU=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNative(DiskMirror|LiveMigrationEncryptedDisk)$' -test.timeout 2m)
           sudo groupadd --force kvm
           sudo install -d /etc/bbhyper/vms /usr/lib/bbhyper
           sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute

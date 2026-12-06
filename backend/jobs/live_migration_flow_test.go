@@ -15,7 +15,69 @@ import (
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
+
+func TestLiveMigrationFlowMovesSeparateDisk(t *testing.T) {
+	fixture := newLiveMigrationFlowFixtureWithDisk(t, true)
+	flow := LiveMigrationFlow{Quorum: fixture, Source: fixture, Destination: fixture}
+	var durable LiveMigrationCheckpoint
+	var phases []string
+	failure := errors.New("lost checkpoint")
+	fail := liveMigrationDiskReserved
+	save := func(_ context.Context, next LiveMigrationCheckpoint) error {
+		if next.Phase == fail {
+			fail = ""
+			return failure
+		}
+		encoded, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		durable = LiveMigrationCheckpoint{}
+		if err := json.Unmarshal(encoded, &durable); err != nil {
+			return err
+		}
+		phases = append(phases, durable.Phase)
+		return nil
+	}
+	run := func(phase string, expected error) {
+		t.Helper()
+		result, err := flow.Run(t.Context(), fixture.request, durable, save)
+		if !errors.Is(err, expected) || result.Phase != phase || durable.Phase != phase {
+			t.Fatalf("want phase %s and %v, got %s, durable %s and %v", phase, expected, result.Phase, durable.Phase, err)
+		}
+	}
+	run(liveMigrationSourcePrepared, failure)
+	fail = liveMigrationDestinationPrepared
+	run(liveMigrationDiskReserved, failure)
+	run(liveMigrationDiskOffered, errLiveMigrationDiskCopying)
+	if fixture.diskAllocations != 1 || fixture.diskOfferCalls != 1 || fixture.connections != 0 || fixture.fenced {
+		t.Fatal("allocated another disk or queued RAM before synchronization")
+	}
+	fixture.diskReady, fixture.ready = true, true
+	run(liveMigrationContinued, cluster.ErrLiveMigrationNotReady)
+	if fixture.fenced || fixture.activations != 0 {
+		t.Fatal("transferred ownership before the receiver confirmed its disk")
+	}
+	fixture.diskFinalizable = true
+	fail = liveMigrationDiskFinalized
+	run(liveMigrationContinued, failure)
+	if fixture.fenced {
+		t.Fatal("retired the source before saving the destination's signature")
+	}
+	fail = liveMigrationOwnershipCommitted
+	run(liveMigrationDiskFinalized, failure)
+	if fixture.fences != 1 || fixture.activations != 0 {
+		t.Fatal("resumed the destination before saving quorum ownership")
+	}
+	run(LiveMigrationCompleted, nil)
+	if durable.Destination.DestinationDisk != fixture.destination.DestinationDisk ||
+		fixture.fences != 1 || fixture.activations != 1 || fixture.diskOfferCalls != 1 ||
+		strings.Join(phases, ",") != strings.Join(liveMigrationDiskStages[1:], ",") {
+		t.Fatalf("migration did not finish in the expected order: %v", phases)
+	}
+}
 
 func TestLiveMigrationFlowResumesDurablePhases(t *testing.T) {
 	fixture := newLiveMigrationFlowFixture(t)
@@ -141,9 +203,20 @@ type liveMigrationFlowFixture struct {
 	confirmedSourceCancel  int
 	confirmedTargetDiscard int
 	discardError           error
+	receiverIdentity       *compute.LiveMigrationTLSIdentity
+	diskReservation        compute.LiveMigrationDiskReservation
+	diskAllocations        int
+	diskOfferCalls         int
+	diskReady              bool
+	diskFinalizable        bool
+	diskProof              compute.LiveMigrationDiskFinalization
 }
 
 func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
+	return newLiveMigrationFlowFixtureWithDisk(t, false)
+}
+
+func newLiveMigrationFlowFixtureWithDisk(t *testing.T, separateDisk bool) *liveMigrationFlowFixture {
 	t.Helper()
 	move := cluster.Handoff{ID: compute.NewID(), LiveMigration: true,
 		Previous: cluster.Claim{VM: cluster.VM{ClusterID: compute.NewID(), ID: compute.NewID()}, Generation: 1,
@@ -151,6 +224,9 @@ func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
 		Destination: cluster.NodeBoot{NodeID: compute.NewID(), BootID: compute.NewID()}}
 	definition := compute.Definition{Version: compute.ClusterVersion, ID: move.Previous.VM.ID, Name: "Migration flow fixture",
 		VCPUs: 2, MemoryMiB: 512, DiskGiB: 1, Ownership: move.Previous}
+	if separateDisk {
+		definition.ZFSVolume = storage.VMVolumeRef{PoolGUID: "11", VolumeGUID: "12"}
+	}
 	request := LiveMigrationRequest{Preparation: compute.LiveMigrationPreparation{Handoff: move, DefinitionRevision: definition.Revision()},
 		SourceAddress: netip.MustParseAddr("192.0.2.10"), DestinationAddress: netip.MustParseAddr("192.0.2.20")}
 	request.Network = compute.LiveMigrationNetwork{
@@ -162,6 +238,11 @@ func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
 	targetVM.Invocation = strings.Repeat("b", 32)
 	targetVM.CPU = compute.LiveMigrationCPU{Machine: "pc-q35-10.0", Fingerprint: strings.Repeat("d", 64), TSCFrequency: 2_500_000_000}
 	request.CPU = targetVM.CPU
+	if separateDisk {
+		targetVM.DestinationDisk = storage.VMVolumeRef{PoolGUID: "21", VolumeGUID: "22"}
+		request.Disk = LiveMigrationDiskPlacement{PoolGUID: targetVM.DestinationDisk.PoolGUID,
+			Constraints: storage.VMStorageConstraints{Media: storage.VMStorageAny}}
+	}
 	sender, err := compute.NewLiveMigrationTLSIdentity(sourceVM, false)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +252,7 @@ func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
 		t.Fatal(err)
 	}
 	return &liveMigrationFlowFixture{t: t, request: request, source: compute.LiveMigrationSource{Request: sourceVM, Definition: definition, CPU: targetVM.CPU},
-		destination: targetVM, sender: sender.Request(), receiver: receiver.Request(),
+		destination: targetVM, sender: sender.Request(), receiver: receiver.Request(), receiverIdentity: receiver,
 		claim:     cluster.Claim{VM: move.Previous.VM, Owner: move.Destination, Generation: move.Previous.Generation + 1},
 		admission: base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("z", 32)))}
 }
@@ -288,10 +369,83 @@ func (fixture *liveMigrationFlowFixture) PrepareLiveMigrationDestination(_ conte
 	input compute.LiveMigrationTarget,
 ) (compute.LiveMigrationVMRequest, error) {
 	if fixture.phase != liveMigrationReserved || input.Preparation != fixture.request.Preparation ||
-		input.Definition != fixture.source.Definition || input.CPU != fixture.source.CPU || host != input.Preparation.Handoff.Destination.NodeID {
+		input.Definition != fixture.source.Definition || input.CPU != fixture.source.CPU || host != input.Preparation.Handoff.Destination.NodeID ||
+		input.Disk != fixture.diskReservation {
 		return compute.LiveMigrationVMRequest{}, cluster.ErrOwnershipConflict
 	}
 	return fixture.destination, nil
+}
+
+func (fixture *liveMigrationFlowFixture) ReserveLiveMigrationDestinationDisk(_ context.Context, host string,
+	input compute.LiveMigrationDiskTarget,
+) (compute.LiveMigrationDiskReservation, error) {
+	if fixture.phase != liveMigrationReserved || input != fixture.request.diskTarget(fixture.source) ||
+		host != input.Target.Preparation.Handoff.Destination.NodeID {
+		return compute.LiveMigrationDiskReservation{}, cluster.ErrOwnershipConflict
+	}
+	if fixture.diskAllocations == 0 {
+		fixture.diskAllocations++
+		fixture.diskReservation = compute.LiveMigrationDiskReservation{Preparation: input.Target.Preparation,
+			Source: input.Target.Definition.ZFSVolume, Destination: fixture.destination.DestinationDisk,
+			SizeBytes: input.Target.Definition.SystemDiskBytes()}
+	}
+	return fixture.diskReservation, nil
+}
+
+func (fixture *liveMigrationFlowFixture) OfferLiveMigrationDisk(_ context.Context, host string,
+	plan compute.LiveMigrationPeerPlan,
+) (compute.LiveMigrationDiskOffer, error) {
+	if fixture.phase != liveMigrationReserved || !plan.ValidDiskTransport() || !plan.Stream.Receiving ||
+		plan.Stream.Local != fixture.destination || host != plan.Stream.Local.Handoff.Destination.NodeID {
+		return compute.LiveMigrationDiskOffer{}, cluster.ErrOwnershipConflict
+	}
+	fixture.diskOfferCalls++
+	return compute.LiveMigrationDiskOffer{Address: netip.AddrPortFrom(plan.Destination, 9424), Binding: plan.Binding()}, nil
+}
+
+func (fixture *liveMigrationFlowFixture) ConnectLiveMigrationDisk(_ context.Context, host string,
+	input compute.LiveMigrationDiskConnection,
+) (compute.LiveMigrationDiskProgress, error) {
+	source := input.Plan.Stream.Local
+	if fixture.phase != liveMigrationReserved || !input.Valid() || input.Offer.Address.Port() != 9424 ||
+		source != fixture.source.Request || host != source.Handoff.Previous.Owner.NodeID {
+		return compute.LiveMigrationDiskProgress{}, cluster.ErrOwnershipConflict
+	}
+	state := compute.LiveMigrationDiskCopying
+	if fixture.diskReady {
+		state = compute.LiveMigrationDiskSynchronized
+	}
+	return compute.LiveMigrationDiskProgress{Source: source, Offer: input.Offer, State: state}, nil
+}
+
+func (fixture *liveMigrationFlowFixture) FinalizeLiveMigrationDisk(_ context.Context, host string,
+	plan compute.LiveMigrationPeerPlan,
+) (compute.LiveMigrationDiskFinalization, error) {
+	if !fixture.continued || fixture.phase != liveMigrationCutover || !plan.Stream.Receiving ||
+		plan.Stream.Local != fixture.destination || host != plan.Stream.Local.Handoff.Destination.NodeID {
+		return compute.LiveMigrationDiskFinalization{}, cluster.ErrOwnershipConflict
+	}
+	if !fixture.diskFinalizable {
+		return compute.LiveMigrationDiskFinalization{}, cluster.ErrLiveMigrationNotReady
+	}
+	if len(fixture.diskProof.Signature) == 0 {
+		var err error
+		fixture.diskProof, err = fixture.receiverIdentity.SignDiskFinalization(compute.LiveMigrationDiskFinalization{
+			Destination: fixture.destination, Binding: plan.Binding()})
+		if err != nil {
+			return compute.LiveMigrationDiskFinalization{}, err
+		}
+	}
+	return fixture.diskProof, nil
+}
+
+func (fixture *liveMigrationFlowFixture) FenceLiveMigrationSourceWithDisk(_ context.Context, host string,
+	input compute.LiveMigrationDiskFence,
+) (cluster.FenceProof, error) {
+	if !input.Valid() || !input.Proof.ValidFor(input.Plan) || len(fixture.diskProof.Signature) == 0 {
+		return cluster.FenceProof{}, cluster.ErrLiveMigrationNotReady
+	}
+	return fixture.fenceSource(host, input.Plan.Stream.Local)
 }
 
 func (fixture *liveMigrationFlowFixture) PrepareLiveMigrationTLS(_ context.Context, host string,
@@ -381,6 +535,13 @@ func (fixture *liveMigrationFlowFixture) ContinueLiveMigrationSource(_ context.C
 func (fixture *liveMigrationFlowFixture) FenceLiveMigrationSource(_ context.Context, host string,
 	input compute.LiveMigrationVMRequest,
 ) (cluster.FenceProof, error) {
+	if fixture.request.usesSeparateDisk() {
+		return cluster.FenceProof{}, cluster.ErrOwnershipConflict
+	}
+	return fixture.fenceSource(host, input)
+}
+
+func (fixture *liveMigrationFlowFixture) fenceSource(host string, input compute.LiveMigrationVMRequest) (cluster.FenceProof, error) {
 	if fixture.phase != liveMigrationCutover || !fixture.continued || input != fixture.source.Request || host != input.Handoff.Previous.Owner.NodeID {
 		return cluster.FenceProof{}, cluster.ErrOwnershipConflict
 	}

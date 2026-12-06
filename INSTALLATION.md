@@ -801,7 +801,7 @@ Brug et etcd-quorum med aktiv adgangskontrol og en eksisterende [quorumadministr
      < live-migration.csr.pem > live-migration.cert.pem
    ```
 
-3. På quorumets administrationsvært tildeles klientcertifikatet skriveadgang til klyngens ejerskabs- og migrationsposter og læseadgang til værternes heartbeat. Kør kommandoen som root. Gentag den ved opgradering fra en udviklingsversion, hvor rollen allerede er oprettet uden læseadgang til heartbeat.
+3. På quorumets administrationsvært tildeles klientcertifikatet skriveadgang til klyngens ejerskabs- og migrationsposter og læseadgang til værternes heartbeat og klyngens HA-politikker. Kør kommandoen som root. Gentag den ved opgradering fra en version, hvor rollen allerede er oprettet uden denne læseadgang.
 
    ```sh
    bbhyper-compute quorum-node migration-grant --cluster "$CLUSTER_UUID"
@@ -819,6 +819,27 @@ Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
 
 Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag.
 
+### Registrér en VM’s første klyngeejer
+
+Stop VM’en og fjern eventuelt installationsmedie. Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Vælg **Registrér i klyngen**, bekræft, og følg registreringen i **Opgaver**. VM’en skal have en administreret, skrivbar OpenZFS-systemdisk. Værten skal være tilmeldt quorum, have publiceret sit aktuelle heartbeat og kunne læse VM-ejerskab og heartbeat i quorum. Panelet bruger managements afgrænsede quorumidentitet til at registrere ejeren.
+
+API-klienter med `vms.ownership.register` kan hente status og revision med `GET /api/v1/hosts/{id}/vms/{vm}/ownership-registration`. Send et nyt UUID i `id` og den viste `revision` i et `POST` til samme adresse. Ved et mistet svar bruges de samme værdier. En opgave der kræver kontrol, kan genoptages med `POST /api/v1/jobs/{id}/resume-ownership-registration`.
+
+Quorum gemmer opgavens kvittering sammen med den første ejer. Hvis værten genstarter, før opgaven får svar, kan BBHyper genfinde den gemte kvittering ved næste forsøg. Kvitteringen gælder den opstart, som quorum registrerede. **Flyttemål** viser, hvis VM’en kræver en sikker overtagelse efter værtsgenstart. For en ældre registrering uden jobkvittering skal den oprindelige værtsopstart kunne bekræftes, når den samme opgave genoptages.
+
+Efter en godkendt værtsgenstart eller offlineopdatering kan du vælge **Start VM** som normalt. For en stoppet klynge-VM uden en aktiv HA-plan bekræfter BBHyper det lokale genstartsbevis og quorumets heartbeat. Den nye opstart overtager ejerskabet på samme systemdisk, før VM’en starter. Hvis der er en aktiv HA-plan, en uafsluttet overdragelse eller et manglende genstartsbevis, viser opgaven, hvorfor start afventer.
+
+På VM’ens nuværende vært kan en root-administrator bruge den lokale kommando. Det kræver også [den lokale administrative quorumidentitet](#administrér-quorumets-stemmer) på værten.
+
+```sh
+revision=$(bbhyper-compute definition-revision "$VM_UUID")
+bbhyper-compute vm-ownership-register --cluster "$CLUSTER_UUID" --vm "$VM_UUID" --revision "$revision"
+```
+
+Gem revisionen, til registreringen er bekræftet. BBHyper gemmer først en VM-definition, der kræver den udpegede ejerskabsgeneration. Quorum registrerer kun den første ejer, hvis værtens heartbeat stadig tilhører den samme opstart. Ved afbrudt svar gentages kommandoen med samme revision. Hvis værten genstartede, før quorum registrerede ejeren, kan samme kommando afslutte registreringen for værtens nye opstart. VM’en afventer bekræftelsen, før den kan starte.
+
+Start VM’en via panelet, og brug **Flyttemål**, når den kører. Ved et eksisterende ejerskab skal det normale overdragelsesforløb bruges.
+
 Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, deres virtualiseringsstatus og deres bekræftede opstart i quorum. Vælg **Kontrollér** ud for en bekræftet vært. Kilden læser CPU-profilen og revisionen fra VM’en. Destinationen afprøver CPU-profilen og kontrollerer den oprindelige skrivbare OpenZFS-enhed, portgrupperne og den lokale VM-tilstand. Hvis begge værter har et konfigureret migrationsnet, kontrollerer agenterne også forbindelsen.
 
 API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. Tilføj destinationsværtens id som sidste segment for at kontrollere den ene vært. `cluster_confirmed` angiver en bekræftet værtsopstart. `migration_checks_confirmed` angiver bekræftet CPU, systemdisk, portgrupper og migrationsforbindelse. Kaldet kan åbne en kortvarig testforbindelse uden at reservere eller flytte VM’en.
@@ -833,7 +854,13 @@ API-klienter sender `id` som et nyt UUID, `sourceHostId`, `destinationHostId` og
 
 ### Konfigurér det dedikerede migrationsnet
 
-Tildel en adresse til hver værts migrationsinterface. Tilføj objektet `migrationNetwork` til JSON-filen med managementservicens migreringsadgang. Brug agentens registrerede UUID som nøgle. Værdierne indeholder migrationsadressen, Linux-interfacet, VLAN-id og MTU. Erstat eksempelværdierne med de registrerede værters værdier i testmiljøet.
+Tildel en adresse til hver værts migrationsinterface. Log ind som Network Administrator, Cluster Administrator eller Super Administrator, åbn **Netværk**, og vælg værten. Under **Migrationsnet** vælger du en aktiv forbindelse og gemmer. Panelet viser IP, VLAN og MTU fra værten. Gentag for destinationsværten. En Cluster Administrator eller Super Administrator kan derefter kontrollere forbindelsen under **VM → Flyttemål**.
+
+Begge værter skal have samme VLAN, samme MTU og samme adressefamilie. Tillad TCP mellem migrationsadresserne, så destinationen kan åbne kortvarige modtagere på dynamiske porte. Ændringer i panelet bruges ved næste destinationskontrol. Et flyttejob, der allerede er godkendt, bruger de oplysninger, der er gemt i jobbet.
+
+API-klienter med `network.migration.manage` kan hente værtens indstilling, revision og aktive forbindelser med `GET /api/v1/hosts/{id}/network/migration`. Gem med `PUT` på samme adresse og send `revision` samt et valgt `endpoint`. Send `clear: true` i stedet for `endpoint` for at fjerne værtens valg. Hent indstillingen igen efter et svar om ændret revision eller forbindelse.
+
+Eksisterende managementopsætninger kan angive et udgangspunkt i `migrationNetwork` i filen med migreringsadgang. Brug den registrerede agents UUID som nøgle. Panelets valg gælder for værten, også når administratoren vælger **Intet migrationsnet**.
 
 ```json
 {
@@ -844,7 +871,7 @@ Tildel en adresse til hver værts migrationsinterface. Tilføj objektet `migrati
 }
 ```
 
-VLAN `0` angiver et interface uden en lokal Linux-VLAN-enhed. Et tagget migrationsnet bruger et Linux-interface af typen 802.1Q med det angivne VLAN. Begge værter skal have samme VLAN, samme MTU og samme adressefamilie. Tillad TCP mellem deres migrationsadresser, så destinationen kan åbne kortvarige modtagere på dynamiske porte. Genstart managementservicen efter ændring af konfigurationen, og prøv forbindelsen under **VM → Flyttemål**.
+I filen angiver VLAN `0` et interface uden en lokal Linux-VLAN-enhed. Et tagget migrationsnet bruger et Linux-interface af typen 802.1Q med det angivne VLAN.
 
 ## Klargør et reserveret medlem fra panelet
 

@@ -54,14 +54,28 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 		Destination: cluster.NodeBoot{NodeID: id, BootID: compute.NewID()}},
 		ConfirmedAt: time.Now().UTC().Truncate(time.Second)}
 	poolSize := uint64(64 << 30)
+	boot := compute.NewID()
 	inventory := Snapshot{
 		Protocol: ProtocolVersion, AgentID: id, Hostname: "bbhyper-test", Version: "0.1.0", Kernel: "6.12",
 		Resources: []Resource{{Kind: "host", ExternalID: id, Name: "bbhyper-test", Node: "bbhyper-test", Status: "online"}},
-		Capabilities: Capabilities{ZFS: &storage.ZFSInventory{State: "available", Pools: []storage.ZFSPool{
+		Capabilities: Capabilities{HostRestartBootID: boot, ZFS: &storage.ZFSInventory{State: "available", Pools: []storage.ZFSPool{
 			{Name: "CI pool", GUID: poolGUID, Health: "DEGRADED", SizeBytes: &poolSize},
 		}}},
 		UpdateInstall: &update.NodeInstallReceipt{PlanID: strings.Repeat("a", 64), ManifestID: strings.Repeat("b", 64),
 			Channel: "stable", PreviousVersion: "0.0.1", Version: "0.1.0"},
+		GuestRestart: &update.GuestRestartWitness{OperationID: compute.NewID(), NodeID: id,
+			OldBootID: compute.NewID(), NewBootID: boot, Kind: "restart"},
+	}
+	for _, invalid := range []update.GuestRestartWitness{
+		{OperationID: compute.NewID(), NodeID: compute.NewID(), OldBootID: compute.NewID(), NewBootID: boot, Kind: "restart"},
+		{OperationID: compute.NewID(), NodeID: id, OldBootID: boot, NewBootID: boot, Kind: "restart"},
+		{OperationID: compute.NewID(), NodeID: id, OldBootID: compute.NewID(), NewBootID: compute.NewID(), Kind: "restart"},
+	} {
+		wrong := inventory
+		wrong.GuestRestart = &invalid
+		if !errors.Is(wrong.Validate(), ErrProtocol) {
+			t.Fatalf("the inventory accepted evidence for a different agent or boot: %+v", invalid)
+		}
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{26}, 32))
 	handler, err := Handler(token, id, func(context.Context) (Snapshot, error) { return inventory, nil },
@@ -118,6 +132,9 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	observed, err := client.Inventory(t.Context())
 	if err != nil || observed.AgentID != id || !reflect.DeepEqual(observed.Resources, inventory.Resources) {
 		t.Fatalf("unexpected inventory %v, %v", observed, err)
+	}
+	if observed.GuestRestart == nil || *observed.GuestRestart != *inventory.GuestRestart {
+		t.Fatalf("the verified agent response dropped the guest restart evidence: %+v", observed.GuestRestart)
 	}
 	if observed.HAFailovers != nil {
 		t.Fatal("an unavailable HA journal should not interrupt inventory or advance its cursor")

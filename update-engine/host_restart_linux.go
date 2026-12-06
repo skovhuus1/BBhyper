@@ -237,7 +237,7 @@ func RunApprovedHostRestart(ctx context.Context, operation string) error {
 	}
 	check, stop := context.WithTimeout(ctx, 25*time.Second)
 	defer stop()
-	if err := checkRebootWorkloads(check); err != nil {
+	if err := checkSealedGuestWorkloads(check, system); err != nil {
 		switch {
 		case errors.Is(err, ErrBootGuestsActive):
 			return fail("host_restart_workloads_active", err)
@@ -258,6 +258,10 @@ func RunApprovedHostRestart(ctx context.Context, operation string) error {
 func handoffHostRestart(ctx context.Context, system *os.Root, receipt HostRestartReceipt, request func(context.Context) error) error {
 	receipt.State = "requested"
 	if err := saveHostRestart(system, receipt); err != nil {
+		receipt.State, receipt.Code = "failed", "host_restart_failed"
+		return errors.Join(err, saveHostRestart(system, receipt), releaseGuestStarts(system, receipt.OperationID))
+	}
+	if err := recordGuestRestart(system, receipt.OperationID, receipt.BootID, guestRestartDirect); err != nil {
 		receipt.State, receipt.Code = "failed", "host_restart_failed"
 		return errors.Join(err, saveHostRestart(system, receipt), releaseGuestStarts(system, receipt.OperationID))
 	}

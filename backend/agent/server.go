@@ -83,6 +83,10 @@ type NativeOperations struct {
 	OpenVMExport             func(string) (*os.File, compute.VMExportArtifact, error)
 	MoveVMStorage            func(context.Context, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	LiveMigration            *LiveMigrationOperations
+	ProtectVMOwnership       func(context.Context, compute.VMOwnershipRegistration) error
+	InspectPlannedVMRestart  func(context.Context, string, PowerInput) (*cluster.PlannedVMRestart, error)
+	AdoptPlannedVMRestart    func(context.Context, cluster.PlannedVMRestart) error
+	MigrationEndpoints       func(context.Context) ([]compute.LiveMigrationNetworkEndpoint, error)
 	PowerVM                  func(context.Context, string, PowerInput) (VMResult, error)
 	EditVM                   func(context.Context, string, VMEditInput) (VMEditResult, error)
 	VMGuestAgent             func(context.Context, string, struct{}) (compute.GuestAgentReport, error)
@@ -290,6 +294,12 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.LiveMigration.complete() {
 		operations.LiveMigration.register(mux, agentID)
 	}
+	if operations.ProtectVMOwnership != nil {
+		registerVMOwnershipProtection(mux, agentID, operations.ProtectVMOwnership)
+	}
+	if operations.MigrationEndpoints != nil {
+		registerMigrationNetworkEndpoints(mux, agentID, slots, operations.MigrationEndpoints)
+	}
 	if operations.BrowseISO != nil {
 		mux.HandleFunc("PUT /v1/iso-library/{id}", operationHandler(agentID, make(chan struct{}, 2), "iso_library_invalid",
 			operations.BrowseISO, func(id string, input compute.ISOLibraryRequest) bool { return id == agentID && input.Valid() }))
@@ -323,6 +333,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.PowerVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/power", operationHandler(agentID, vmSlot, "invalid_vm_power", operations.PowerVM,
 			func(_ string, input PowerInput) bool { return input.Valid() }))
+	}
+	if operations.InspectPlannedVMRestart != nil && operations.AdoptPlannedVMRestart != nil {
+		registerPlannedVMRestart(mux, agentID, vmSlot, operations.InspectPlannedVMRestart, operations.AdoptPlannedVMRestart)
 	}
 	if operations.EditVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/configuration", operationHandler(agentID, vmSlot, "invalid_vm_edit",

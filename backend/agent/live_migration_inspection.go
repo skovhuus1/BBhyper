@@ -8,6 +8,7 @@ import (
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 var migrationInspectSource = migrationStep[compute.LiveMigrationPreparation, compute.LiveMigrationSource]{
@@ -22,7 +23,18 @@ var migrationInspectSource = migrationStep[compute.LiveMigrationPreparation, com
 
 type migrationInspectionReceipt struct {
 	compute.LiveMigrationPreparation
-	CPU compute.LiveMigrationCPU `json:"cpu,omitzero"`
+	CPU      compute.LiveMigrationCPU `json:"cpu,omitzero"`
+	PoolGUID string                   `json:"poolGuid,omitempty"`
+}
+
+var migrationInspectDiskDestination = migrationStep[compute.LiveMigrationDiskTarget, migrationInspectionReceipt]{
+	path: "inspect-disk-destination", destination: true,
+	identify: func(input compute.LiveMigrationDiskTarget) (cluster.Handoff, bool) {
+		return input.Target.Preparation.Handoff, input.Valid()
+	},
+	confirm: func(input compute.LiveMigrationDiskTarget, output migrationInspectionReceipt) bool {
+		return output.LiveMigrationPreparation == input.Target.Preparation && output.CPU == input.Target.CPU && output.PoolGUID == input.PoolGUID
+	},
 }
 
 var migrationInspectDestination = migrationStep[compute.LiveMigrationTarget, migrationInspectionReceipt]{
@@ -53,6 +65,13 @@ func (ops LiveMigrationOperations) registerInspections(mux *http.ServeMux, agent
 					migrationInspectionError(ops.InspectDestination(ctx, input))
 			})
 	}
+	if ops.InspectDiskDestination != nil {
+		migrationInspectDiskDestination.register(mux, agentID, slots, 1<<20,
+			func(ctx context.Context, input compute.LiveMigrationDiskTarget) (migrationInspectionReceipt, error) {
+				return migrationInspectionReceipt{LiveMigrationPreparation: input.Target.Preparation, CPU: input.Target.CPU,
+					PoolGUID: input.PoolGUID}, migrationInspectionError(ops.InspectDiskDestination(ctx, input))
+			})
+	}
 }
 
 func migrationInspectionError(err error) error {
@@ -65,8 +84,11 @@ func migrationInspectionError(err error) error {
 		return VMError{Code: "inspection_unsupported_vm"}
 	case errors.Is(err, compute.ErrFailoverDefinition):
 		return VMError{Code: "inspection_definition_conflict"}
-	case errors.Is(err, compute.ErrLiveMigrationDestinationBusy), errors.Is(err, compute.ErrVMRetired), errors.Is(err, compute.ErrVMStateLayout):
+	case errors.Is(err, compute.ErrLiveMigrationDestinationBusy), errors.Is(err, compute.ErrVMRetired), errors.Is(err, compute.ErrVMStateLayout),
+		errors.Is(err, storage.ErrVMVolumeChanged):
 		return VMError{Code: "inspection_destination_busy"}
+	case errors.Is(err, storage.ErrZFSUnavailable), errors.Is(err, storage.ErrZFSChangeBlocked):
+		return VMError{Code: storage.VMStoragePoolUnavailable}
 	case errors.Is(err, cluster.ErrOwnershipInHandoff):
 		return VMError{Code: "inspection_handoff_pending"}
 	default:
@@ -80,5 +102,10 @@ func (c *Client) InspectLiveMigrationSource(ctx context.Context, agentID string,
 
 func (c *Client) InspectLiveMigrationDestination(ctx context.Context, agentID string, input compute.LiveMigrationTarget) error {
 	_, err := migrationInspectDestination.send(ctx, c, agentID, input)
+	return err
+}
+
+func (c *Client) InspectLiveMigrationDiskDestination(ctx context.Context, agentID string, input compute.LiveMigrationDiskTarget) error {
+	_, err := migrationInspectDiskDestination.send(ctx, c, agentID, input)
 	return err
 }

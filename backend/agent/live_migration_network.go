@@ -72,3 +72,40 @@ func (c *Client) CheckLiveMigrationNetwork(ctx context.Context, agentID string, 
 	_, err := migrationNetworkConnect.send(ctx, c, agentID, migrationNetworkConnection{Check: check, Offer: offer})
 	return err
 }
+
+const migrationNetworkEndpointsPath = "/v1/migration-network-endpoints/"
+
+type migrationEndpointReport struct {
+	AgentID   string                                 `json:"agentId"`
+	Endpoints []compute.LiveMigrationNetworkEndpoint `json:"endpoints"`
+}
+
+func registerMigrationNetworkEndpoints(mux *http.ServeMux, agentID string, slots chan struct{},
+	read func(context.Context) ([]compute.LiveMigrationNetworkEndpoint, error),
+) {
+	mux.HandleFunc("PUT "+migrationNetworkEndpointsPath+"{id}", operationHandler(agentID, slots, "invalid_migration_network",
+		func(ctx context.Context, _ string, _ struct{}) (migrationEndpointReport, error) {
+			endpoints, err := read(ctx)
+			return migrationEndpointReport{AgentID: agentID, Endpoints: endpoints}, migrationInspectionError(err)
+		},
+		func(id string, _ struct{}) bool { return id == agentID }))
+}
+
+func (c *Client) LiveMigrationNetworkEndpoints(ctx context.Context, agentID string) ([]compute.LiveMigrationNetworkEndpoint, error) {
+	if !ValidID(agentID) {
+		return nil, ErrProtocol
+	}
+	var result migrationEndpointReport
+	if err := c.jsonOperationLimit(ctx, agentID, migrationNetworkEndpointsPath+agentID, struct{}{}, &result, 1<<20); err != nil {
+		return nil, err
+	}
+	if result.AgentID != agentID || result.Endpoints == nil {
+		return nil, ErrProtocol
+	}
+	for _, endpoint := range result.Endpoints {
+		if !endpoint.Valid() {
+			return nil, ErrProtocol
+		}
+	}
+	return result.Endpoints, nil
+}

@@ -61,10 +61,11 @@ type FenceProof struct {
 }
 
 type Ownership struct {
-	Claim            Claim       `json:"claim"`
-	Pending          *Handoff    `json:"pending,omitempty"`
-	Fenced           *FenceProof `json:"fenced,omitempty"`
-	HAStartConfirmed bool        `json:"haStartConfirmed,omitempty"`
+	Claim            Claim                         `json:"claim"`
+	Pending          *Handoff                      `json:"pending,omitempty"`
+	Fenced           *FenceProof                   `json:"fenced,omitempty"`
+	HAStartConfirmed bool                          `json:"haStartConfirmed,omitempty"`
+	Registration     *InitialOwnershipRegistration `json:"registration,omitempty"`
 }
 
 type Fencer interface {
@@ -287,7 +288,7 @@ func (move Handoff) nextClaim() Claim {
 }
 
 func (proof FenceProof) valid() bool {
-	return proof.Handoff.valid() && strings.TrimSpace(proof.Evidence) != "" && len(proof.Evidence) <= 256
+	return proof.Handoff.valid() && strings.TrimSpace(proof.Evidence) != "" && len(proof.Evidence) <= 256 && proof.validPlannedRestart()
 }
 
 func (entry Ownership) valid(vm VM) bool {
@@ -298,6 +299,9 @@ func (entry Ownership) valid(vm VM) bool {
 		return false
 	}
 	if entry.HAStartConfirmed && (entry.Fenced == nil || entry.Fenced.Handoff.HAApproval == "") {
+		return false
+	}
+	if entry.Registration != nil && (entry.Claim.Generation != 1 || entry.Fenced != nil || !entry.Registration.valid()) {
 		return false
 	}
 	return entry.Pending == nil || (entry.Pending.valid() && entry.Pending.Previous == entry.Claim &&

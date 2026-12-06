@@ -8,6 +8,7 @@ import (
 
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const liveMigrationPath = "/v1/vm-live-migrations/"
@@ -15,19 +16,25 @@ const liveMigrationPath = "/v1/vm-live-migrations/"
 // LiveMigrationOperations binds the controller endpoints to the compute
 // engine's typed operations. Each operation still checks quorum locally.
 type LiveMigrationOperations struct {
-	InspectSource        func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
-	InspectDestination   func(context.Context, compute.LiveMigrationTarget) error
-	PrepareSource        func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
-	PrepareDestination   func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
-	PrepareTLS           func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
-	CheckSourceReady     func(context.Context, compute.LiveMigrationVMRequest) error
-	ContinueSource       func(context.Context, compute.LiveMigrationVMRequest) error
-	FenceSource          func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
-	CancelSource         func(context.Context, compute.LiveMigrationVMRequest) error
-	CancelPreparedSource func(context.Context, compute.LiveMigrationPreparation) error
-	DiscardDestination   func(context.Context, compute.LiveMigrationPreparation) error
-	ActivateDestination  func(context.Context, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
-	Peers                *LiveMigrationPeerOperations
+	InspectSource          func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
+	InspectDestination     func(context.Context, compute.LiveMigrationTarget) error
+	InspectDiskDestination func(context.Context, compute.LiveMigrationDiskTarget) error
+	PrepareSource          func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
+	PrepareDestination     func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
+	ReserveDisk            func(context.Context, compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error)
+	OfferDisk              func(context.Context, compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskOffer, error)
+	ConnectDisk            func(context.Context, compute.LiveMigrationDiskConnection) (compute.LiveMigrationDiskProgress, error)
+	FinalizeDisk           func(context.Context, compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskFinalization, error)
+	PrepareTLS             func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
+	CheckSourceReady       func(context.Context, compute.LiveMigrationVMRequest) error
+	ContinueSource         func(context.Context, compute.LiveMigrationVMRequest) error
+	FenceSource            func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
+	FenceDiskSource        func(context.Context, compute.LiveMigrationDiskFence) (cluster.FenceProof, error)
+	CancelSource           func(context.Context, compute.LiveMigrationVMRequest) error
+	CancelPreparedSource   func(context.Context, compute.LiveMigrationPreparation) error
+	DiscardDestination     func(context.Context, compute.LiveMigrationPreparation) error
+	ActivateDestination    func(context.Context, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
+	Peers                  *LiveMigrationPeerOperations
 }
 
 func (ops *LiveMigrationOperations) complete() bool {
@@ -78,7 +85,44 @@ var (
 		},
 		confirm: func(input compute.LiveMigrationTarget, result compute.LiveMigrationVMRequest) bool {
 			return result.Valid() && result.Handoff == input.Preparation.Handoff &&
-				result.DefinitionRevision == input.Preparation.DefinitionRevision && result.CPU == input.CPU
+				result.DefinitionRevision == input.Preparation.DefinitionRevision && result.CPU == input.CPU &&
+				result.DestinationDisk == input.Disk.Destination
+		},
+	}
+	migrationReserveDisk = migrationStep[compute.LiveMigrationDiskTarget, compute.LiveMigrationDiskReservation]{
+		path: "reserve-disk", destination: true,
+		identify: func(input compute.LiveMigrationDiskTarget) (cluster.Handoff, bool) {
+			return input.Target.Preparation.Handoff, input.Valid()
+		},
+		confirm: func(input compute.LiveMigrationDiskTarget, result compute.LiveMigrationDiskReservation) bool {
+			return result.ValidFor(input)
+		},
+	}
+	migrationOfferDisk = migrationStep[compute.LiveMigrationPeerPlan, compute.LiveMigrationDiskOffer]{
+		path: "offer-disk", destination: true,
+		identify: func(plan compute.LiveMigrationPeerPlan) (cluster.Handoff, bool) {
+			return plan.Stream.Local.Handoff, plan.Stream.Receiving && plan.ValidDiskTransport()
+		},
+		confirm: func(plan compute.LiveMigrationPeerPlan, offer compute.LiveMigrationDiskOffer) bool {
+			return offer.ValidFor(plan)
+		},
+	}
+	migrationConnectDisk = migrationStep[compute.LiveMigrationDiskConnection, compute.LiveMigrationDiskProgress]{
+		path: "connect-disk",
+		identify: func(input compute.LiveMigrationDiskConnection) (cluster.Handoff, bool) {
+			return input.Plan.Stream.Local.Handoff, input.Valid()
+		},
+		confirm: func(input compute.LiveMigrationDiskConnection, progress compute.LiveMigrationDiskProgress) bool {
+			return progress.ValidFor(input)
+		},
+	}
+	migrationFinalizeDisk = migrationStep[compute.LiveMigrationPeerPlan, compute.LiveMigrationDiskFinalization]{
+		path: "finalize-disk", destination: true,
+		identify: func(plan compute.LiveMigrationPeerPlan) (cluster.Handoff, bool) {
+			return plan.Stream.Local.Handoff, plan.Stream.Receiving && plan.ValidDiskTransport()
+		},
+		confirm: func(plan compute.LiveMigrationPeerPlan, proof compute.LiveMigrationDiskFinalization) bool {
+			return proof.ValidFor(plan)
 		},
 	}
 	migrationReady = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
@@ -91,6 +135,16 @@ var (
 		path: "fence-source", identify: migrationInvocation,
 		confirm: func(input compute.LiveMigrationVMRequest, result cluster.FenceProof) bool {
 			return result.Handoff == input.Handoff && result.Evidence == "live-source-retired:"+input.Invocation
+		},
+	}
+	migrationFenceDisk = migrationStep[compute.LiveMigrationDiskFence, cluster.FenceProof]{
+		path: "fence-disk-source",
+		identify: func(input compute.LiveMigrationDiskFence) (cluster.Handoff, bool) {
+			return input.Plan.Stream.Local.Handoff, input.Valid()
+		},
+		confirm: func(input compute.LiveMigrationDiskFence, result cluster.FenceProof) bool {
+			vm := input.Plan.Stream.Local
+			return result.Handoff == vm.Handoff && result.Evidence == "live-source-retired:"+vm.Invocation
 		},
 	}
 	migrationCancel = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
@@ -158,6 +212,12 @@ func liveMigrationOperationError(err error) error {
 		return VMError{"live_migration_ownership_conflict"}
 	case errors.Is(err, compute.ErrLiveMigrationTransferFailed):
 		return VMError{"live_migration_transfer_failed"}
+	case errors.Is(err, storage.ErrVMVolumeCapacity):
+		return VMError{"vm_disk_capacity"}
+	case errors.Is(err, storage.ErrVMStoragePolicyMismatch):
+		return VMError{"vm_storage_policy_mismatch"}
+	case errors.Is(err, compute.ErrLiveMigrationDiskReservation):
+		return VMError{"live_migration_disk_unavailable"}
 	case errors.Is(err, compute.ErrLiveMigrationCPUUnsupported):
 		return VMError{"live_migration_cpu_unsupported"}
 	case errors.Is(err, compute.ErrLiveMigrationCPUMismatch):
@@ -191,6 +251,18 @@ func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) 
 	ops.registerInspections(mux, agentID, slots)
 	migrationPrepareSource.register(mux, agentID, slots, commandLimit, ops.PrepareSource)
 	migrationPrepare.register(mux, agentID, slots, 1<<20, ops.PrepareDestination)
+	if ops.ReserveDisk != nil {
+		migrationReserveDisk.register(mux, agentID, slots, 1<<20, ops.ReserveDisk)
+	}
+	if ops.OfferDisk != nil {
+		migrationOfferDisk.register(mux, agentID, slots, 32<<10, ops.OfferDisk)
+	}
+	if ops.ConnectDisk != nil {
+		migrationConnectDisk.register(mux, agentID, slots, 32<<10, ops.ConnectDisk)
+	}
+	if ops.FinalizeDisk != nil {
+		migrationFinalizeDisk.register(mux, agentID, slots, 32<<10, ops.FinalizeDisk)
+	}
 	migrationSourceTLS.register(mux, agentID, slots, commandLimit,
 		func(ctx context.Context, input compute.LiveMigrationVMRequest) (compute.LiveMigrationTLSRequest, error) {
 			return ops.PrepareTLS(ctx, input, false)
@@ -209,6 +281,16 @@ func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) 
 			}
 			return result, err
 		})
+	if ops.FenceDiskSource != nil {
+		migrationFenceDisk.register(mux, agentID, slots, 32<<10,
+			func(ctx context.Context, input compute.LiveMigrationDiskFence) (cluster.FenceProof, error) {
+				result, err := ops.FenceDiskSource(ctx, input)
+				if err == nil && migrationFenceDisk.confirm(input, result) {
+					ops.Peers.retire(input.Plan.Stream.Local.Handoff, false)
+				}
+				return result, err
+			})
+	}
 	migrationCancel.register(mux, agentID, slots, commandLimit,
 		acknowledgeMigration(func(ctx context.Context, input compute.LiveMigrationVMRequest) error {
 			if err := ops.CancelSource(ctx, input); err != nil {
@@ -275,6 +357,22 @@ func (c *Client) PrepareLiveMigrationDestination(ctx context.Context, agentID st
 	return migrationPrepare.send(ctx, c, agentID, input)
 }
 
+func (c *Client) ReserveLiveMigrationDestinationDisk(ctx context.Context, agentID string, input compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error) {
+	return migrationReserveDisk.send(ctx, c, agentID, input)
+}
+
+func (c *Client) OfferLiveMigrationDisk(ctx context.Context, agentID string, plan compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskOffer, error) {
+	return migrationOfferDisk.send(ctx, c, agentID, plan)
+}
+
+func (c *Client) ConnectLiveMigrationDisk(ctx context.Context, agentID string, input compute.LiveMigrationDiskConnection) (compute.LiveMigrationDiskProgress, error) {
+	return migrationConnectDisk.send(ctx, c, agentID, input)
+}
+
+func (c *Client) FinalizeLiveMigrationDisk(ctx context.Context, agentID string, plan compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskFinalization, error) {
+	return migrationFinalizeDisk.send(ctx, c, agentID, plan)
+}
+
 func (c *Client) PrepareLiveMigrationTLS(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {
 	if receiving {
 		return migrationDestinationTLS.send(ctx, c, agentID, input)
@@ -294,6 +392,10 @@ func (c *Client) ContinueLiveMigrationSource(ctx context.Context, agentID string
 
 func (c *Client) FenceLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) (cluster.FenceProof, error) {
 	return migrationFence.send(ctx, c, agentID, input)
+}
+
+func (c *Client) FenceLiveMigrationSourceWithDisk(ctx context.Context, agentID string, input compute.LiveMigrationDiskFence) (cluster.FenceProof, error) {
+	return migrationFenceDisk.send(ctx, c, agentID, input)
 }
 
 func (c *Client) CancelLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) error {

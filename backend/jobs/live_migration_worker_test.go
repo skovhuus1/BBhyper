@@ -273,6 +273,60 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 	if strings.Contains(string(serialized), fixture.admission) {
 		t.Fatal("PostgreSQL stored the direct peer admission secret")
 	}
+	t.Run("first ownership registration survives a lost host response", func(t *testing.T) {
+		request := VMOwnershipRegistrationRequest{VMID: compute.NewID(), Revision: strings.Repeat("a", 64)}
+		owned := cluster.Claim{VM: cluster.VM{ClusterID: move.Previous.VM.ClusterID, ID: request.VMID},
+			Owner: move.Previous.Owner, Generation: 1}
+		_, err := db.Exec(ctx, `INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
+			VALUES ($1,'vm',$2,$3,now())`, source, request.VMID, agent.Resource{Kind: "vm", ExternalID: request.VMID,
+			Status: "stopped", ConfigurationRevision: request.Revision, SystemDiskZFSPoolGUID: "1"})
+		must(err)
+		fail := true
+		operation := compute.NewID()
+		registration := New(db, nil, nil, nil, nil, nil, nil, nil, NativeWorkerOperations{
+			RegisterVMOwner: func(_ context.Context, organization, host, id string, input VMOwnershipRegistrationRequest) (cluster.Claim, error) {
+				if organization != org || host != source || id != operation || input != request {
+					t.Fatal("the worker lost the job, reviewed host or VM revision")
+				}
+				if fail {
+					return cluster.Claim{}, errors.New("host reply lost")
+				}
+				return owned, nil
+			},
+		})
+		job, err := registration.SubmitVMOwnershipRegistration(ctx, actor, source, operation, request)
+		must(err)
+		run := func() {
+			t.Helper()
+			current, lease, err := registration.claim(ctx, RegisterVMOwner)
+			must(err)
+			if current.ID != job.ID {
+				t.Fatal("the worker claimed another registration")
+			}
+			must(registration.execute(ctx, current, lease))
+			_, err = db.Exec(ctx, `UPDATE jobs SET available_at=clock_timestamp() WHERE id=$1`, job.ID)
+			must(err)
+		}
+		for i := 0; i < maxAttempts; i++ {
+			run()
+		}
+		var status, code string
+		must(db.QueryRow(ctx, `SELECT status,error_code FROM jobs WHERE id=$1`, job.ID).Scan(&status, &code))
+		if status != "recovery_required" || code != vmOwnershipRegistrationUnconfirmed {
+			t.Fatalf("the lost response was not recoverable: %s %s", status, code)
+		}
+		if _, err := registration.SubmitPower(ctx, actor, source, compute.NewID(), PowerRequest{VMID: request.VMID, Action: compute.PowerStart}, false); !errors.Is(err, ErrPowerBusy) {
+			t.Fatalf("power bypassed the registration awaiting recovery: %v", err)
+		}
+		must(registration.ResumeVMOwnershipRegistration(ctx, actor, job.ID))
+		fail = false
+		run()
+		var result cluster.Claim
+		must(db.QueryRow(ctx, `SELECT status,result FROM jobs WHERE id=$1`, job.ID).Scan(&status, &result))
+		if status != "completed" || result != owned {
+			t.Fatalf("the same registration did not finish: %s %+v", status, result)
+		}
+	})
 }
 
 type rejectedLiveMigrationReservation struct {

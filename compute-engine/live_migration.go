@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/storage-engine"
 )
 
 var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -44,15 +45,21 @@ func (cpu LiveMigrationCPU) qemuOptions() string {
 // LiveMigrationVMRequest binds the named migration to one VM definition and
 // systemd invocation. The host command determines its role in the handoff.
 type LiveMigrationVMRequest struct {
-	Handoff            cluster.Handoff  `json:"handoff"`
-	DefinitionRevision string           `json:"definitionRevision"`
-	Invocation         string           `json:"invocation"`
-	CPU                LiveMigrationCPU `json:"cpu,omitzero"`
+	Handoff            cluster.Handoff     `json:"handoff"`
+	DefinitionRevision string              `json:"definitionRevision"`
+	Invocation         string              `json:"invocation"`
+	CPU                LiveMigrationCPU    `json:"cpu,omitzero"`
+	DestinationDisk    storage.VMVolumeRef `json:"destinationDisk,omitzero"`
 }
 
 func (input LiveMigrationVMRequest) Valid() bool {
 	return (LiveMigrationPreparation{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision}).Valid() &&
-		systemdInvocationID.MatchString(input.Invocation) && input.Invocation != "00000000000000000000000000000000" && input.CPU.validOrLegacy()
+		systemdInvocationID.MatchString(input.Invocation) && input.Invocation != "00000000000000000000000000000000" &&
+		input.CPU.validOrLegacy() && (!input.usesReservedDisk() || input.DestinationDisk.Valid())
+}
+
+func (input LiveMigrationVMRequest) usesReservedDisk() bool {
+	return input.DestinationDisk != (storage.VMVolumeRef{})
 }
 
 // LiveMigrationPreparation identifies the VM and revision before its systemd
@@ -79,19 +86,21 @@ type LiveMigrationSource struct {
 
 func (source LiveMigrationSource) ValidFor(input LiveMigrationPreparation) bool {
 	return source.Request.Valid() && source.Request.Handoff == input.Handoff &&
-		source.Request.DefinitionRevision == input.DefinitionRevision &&
+		source.Request.DefinitionRevision == input.DefinitionRevision && !source.Request.usesReservedDisk() &&
 		source.CPU.validOrLegacy() && source.Definition.Validate() == nil && input.matchesDefinition(source.Definition)
 }
 
 // LiveMigrationTarget is the exact definition staged on the receiving host.
 type LiveMigrationTarget struct {
-	Preparation LiveMigrationPreparation `json:"preparation"`
-	Definition  Definition               `json:"definition"`
-	CPU         LiveMigrationCPU         `json:"cpu,omitzero"`
+	Preparation LiveMigrationPreparation     `json:"preparation"`
+	Definition  Definition                   `json:"definition"`
+	CPU         LiveMigrationCPU             `json:"cpu,omitzero"`
+	Disk        LiveMigrationDiskReservation `json:"disk,omitzero"`
 }
 
 func (target LiveMigrationTarget) Valid() bool {
-	return target.CPU.validOrLegacy() && target.Definition.Validate() == nil && target.Preparation.matchesDefinition(target.Definition)
+	return target.CPU.validOrLegacy() && target.Definition.Validate() == nil && target.Preparation.matchesDefinition(target.Definition) &&
+		(target.Disk == (LiveMigrationDiskReservation{}) || (target.CPU.Valid() && target.Disk.matchesTarget(target)))
 }
 
 // LiveMigrationActivation records a confirmed destination activation. The

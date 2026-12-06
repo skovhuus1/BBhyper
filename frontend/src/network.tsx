@@ -2,10 +2,12 @@ import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { VXLANConnections } from "./vxlan";
+import { MigrationNetwork } from "./migration-network";
 
-export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
+export function GuestNetworks({ hosts, canManage, canManageMigration, csrf, t, onQueued }: {
   hosts: Host[];
   canManage: boolean;
+  canManageMigration: boolean;
   csrf?: string;
   t: Translate;
   onQueued: (id: string) => void;
@@ -59,7 +61,7 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
   }
 
   return <>
-    <header className="page-heading"><h1>{t("Gæstenetværk", "Guest networks")}</h1></header>
+    <header className="page-heading"><h1>{t("Netværk", "Networks")}</h1></header>
     {!hosts.length && <div className="surface"><p className="empty">{t("Ingen værter er tilsluttet.", "No hosts are connected.")}</p></div>}
     {host && <div className="inventory-layout">
       <section className="surface">
@@ -128,6 +130,7 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
         </div>
       </form>}
     </div>}
+    {host && canManageMigration && <MigrationNetwork key={host.id} hostId={host.id} hostName={host.name} csrf={csrf} t={t} />}
     <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
   </>;
 }

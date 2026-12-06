@@ -27,3 +27,7 @@ func ListenLiveMigrationNetwork(context.Context, LiveMigrationNetworkCheck) (*Li
 func CheckLiveMigrationNetwork(context.Context, LiveMigrationNetworkCheck, LiveMigrationPeerOffer) error {
 	return ErrLiveMigrationNetworkAddress
 }
+
+func LiveMigrationNetworkEndpoints(context.Context) ([]LiveMigrationNetworkEndpoint, error) {
+	return nil, ErrLiveMigrationNetworkAddress
+}

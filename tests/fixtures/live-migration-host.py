@@ -194,6 +194,14 @@ def main(options):
     if options["action"] == "workload":
         workload(Path(f"/run/bbhyper-guest-{vm}"), options["role"], options["timeout"])
         return
+    if options["action"] == "boot":
+        version = command("/usr/lib/bbhyper/bbhyper-agent", "--version")
+        require(Path("/etc/bbhyper/version").read_text().strip() == "BBHyper " + version,
+                "The agent binary and installed version file differ")
+        print(json.dumps({"identity": boot_identity(), "version": version,
+                          "kernel": Path("/proc/sys/kernel/osrelease").read_text().strip(),
+                          "poolName": pool_name(options["pool"])}))
+        return
     pool = pool_name(options["pool"])
     status = unit_status(vm)
     path = Path("/etc/bbhyper/vms") / f"{vm}.json"

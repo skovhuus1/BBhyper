@@ -2,6 +2,9 @@
 
 ## Under udvikling
 
+- Tilføj en klyngeprøve, der følger en reel Linux-gæsts vedvarende diskskrivninger gennem liveflytning, værtsgenstarter og efterkontrol.
+- Klyngeprøven kan klargøre en isoleret managementserver og to virtualiseringsværter med separate OpenZFS-spejle fra det byggede ISO.
+
 - **Start klyngeopdatering** lader en administrator godkende opdateringsrækkefølgen og genstarterne. BBHyper gemmer forløbet, flytter egnede gæster og fortsætter først, når den aktuelle vært har bestået efterkontrollen. Panelet viser resultatet pr. vært.
 
 - **Efterkontrol** på en opstartsopgave verificerer det godkendte job og den nye Linux-opstart, kernel og tilhørende bootfiler, systemtjenester, netværk, lager og klyngemedlemskab. Visningen forklarer, hvis management stadig afventer værten, eller et tjek kræver handling.

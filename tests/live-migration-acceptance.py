@@ -1,4 +1,4 @@
-"""Verify live migration and host evacuation on two enrolled disposable BBHyper hosts."""
+"""Verify live migration, evacuation and rolling updates on disposable BBHyper hosts."""
 
 import argparse
 import base64
@@ -25,6 +25,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST_HELPER = (ROOT / "tests/fixtures/live-migration-host.py").read_text(encoding="utf-8")
+ROLLING_GUEST = (ROOT / "tests/fixtures/rolling-update-guest.py").read_text(encoding="utf-8")
 DISK_PHASES = ["reserved", "source-prepared", "disk-reserved", "destination-prepared", "certified",
                "disk-offered", "disk-synchronized", "transfer-queued", "cutover", "continued",
                "disk-finalized", "ownership-committed", "completed"]
@@ -103,7 +104,7 @@ class Management:
                 and job["kind"] == kind and job["hostId"] == host, "Incorrect job receipt")
         return location
 
-    def await_job(self, location, timeout, observe=None, *, during_restart=False):
+    def await_job(self, location, timeout, observe=None, *, during_restart=False, expected="completed"):
         deadline = time.monotonic() + timeout
         previous = None
         while time.monotonic() < deadline:
@@ -125,19 +126,28 @@ class Management:
             if state != previous:
                 print(f"{job['kind']} {location.rsplit('/', 1)[-1]}: " + " / ".join(part for part in state if part), flush=True)
                 previous = state
-            if state[0] == "completed":
+            if state[0] == expected:
                 return job
             require(state[0] in ("queued", "running", "retrying"), f"Job ended with {state}")
             time.sleep(0.5)
         raise TimeoutError(f"Job did not finish in time: {location}")
 
 
+def ssh_python(target, timeout=8):
+    require(re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.:-]*", target),
+            "Provide an SSH host, alias or user@host")
+    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+            "-o", f"ConnectTimeout={timeout}", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", target]
+
+
+def remote_python(ssh, program, *args):
+    command = shlex.join(["python3", "-u", "-c", program, *args])
+    return [*ssh, f'set -- {command}; if [ "$(id -u)" -eq 0 ]; then exec "$@"; else exec sudo -n "$@"; fi']
+
+
 class Host:
     def __init__(self, target, host_id, vm, pool):
-        require(re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.:-]*", target),
-                "Provide an SSH host, alias or user@host")
-        self.ssh = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                    "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", target]
+        self.ssh = ssh_python(target)
         self.id = host_id
         self.vm = vm
         self.pool = pool
@@ -146,8 +156,7 @@ class Host:
 
     def invocation(self, action, **options):
         arguments = json.dumps({"action": action, "vm": self.vm, "pool": self.pool, **options})
-        command = shlex.join(["python3", "-u", "-c", HOST_HELPER, arguments])
-        return [*self.ssh, f'set -- {command}; if [ "$(id -u)" -eq 0 ]; then exec "$@"; else exec sudo -n "$@"; fi']
+        return remote_python(self.ssh, HOST_HELPER, arguments)
 
     def call(self, action, *, expected_identity=None, **options):
         try:
@@ -496,6 +505,226 @@ def run_evacuation(args, api, guest_hosts, boot_sector, operation):
                       "result": "passed"}), flush=True)
 
 
+class GuestWitness:
+    def __init__(self, ssh, vm, operation, max_gap):
+        self.ssh = ssh_python(ssh, timeout=4)
+        self.vm = vm
+        self.operation = operation
+        self.max_gap = max_gap
+        self.boot = None
+        self.sequence = 0
+        self.last = None
+        self.largest_gap = 0
+        self.stop = threading.Event()
+        self.error = None
+        self.thread = threading.Thread(target=self.monitor, daemon=True)
+
+    def __enter__(self):
+        self.sample()
+        self.thread.start()
+        return self
+
+    def __exit__(self, kind, value, trace):
+        self.stop.set()
+        self.thread.join(timeout=10)
+        if kind is None:
+            require(not self.thread.is_alive(), "The guest witness did not stop")
+            self.watch()
+
+    def monitor(self):
+        try:
+            while not self.stop.wait(0.35):
+                self.sample()
+        except (RuntimeError, ValueError, OSError, KeyError) as error:
+            self.error = error
+
+    def watch(self):
+        if self.error is not None:
+            raise RuntimeError(f"Guest witness failed: {self.error}") from None
+
+    def wait_next(self):
+        previous = self.sequence
+        deadline = time.monotonic() + self.max_gap
+        while self.sequence == previous:
+            self.watch()
+            require(time.monotonic() < deadline, "No guest write was confirmed after the cluster update")
+            time.sleep(0.1)
+
+    def sample(self):
+        now = time.monotonic()
+        if self.last is not None and now - self.last < 1:
+            return
+        number = self.sequence + 1
+        try:
+            output = subprocess.check_output(remote_python(self.ssh, ROLLING_GUEST, self.vm, self.operation, str(number)),
+                                             stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=8)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            if self.last is None or (isinstance(error, subprocess.CalledProcessError) and error.returncode != 255):
+                raise RuntimeError(f"Guest probe failed: {error.stderr}") from None
+            require(time.monotonic() - self.last <= self.max_gap, "The writing VM stopped responding during the cluster update")
+            return
+        proof = json.loads(output)
+        boot = str(uuid.UUID(proof["bootId"]))
+        require(proof["vmId"] == self.vm and proof["sequence"] == number and (self.boot is None or self.boot == boot),
+                "The VM restarted, changed identity or lost its durable write sequence")
+        observed = time.monotonic()
+        if self.last is not None:
+            self.largest_gap = max(self.largest_gap, observed - self.last)
+            require(self.largest_gap <= self.max_gap, "Guest write acknowledgements exceeded the configured interval")
+        self.boot, self.sequence, self.last = boot, number, observed
+
+
+def job_time(value):
+    observed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(observed.tzinfo is not None, "A job timestamp lacks a timezone")
+    return observed
+
+
+def verify_rolling_boot(api, host, baseline, step, approved, operation, expect_health_error):
+    require(approved["id"] == host.id and approved["nodeId"] == baseline["identity"]["nodeId"]
+            and approved["version"] == baseline["version"], "The approved host differs from the original SSH observation")
+    schedule_id, reboot_id = (str(uuid.UUID(step[key])) for key in ("scheduleJobId", "rebootJobId"))
+    api.refresh(host)
+    schedule, _ = api.request(f"/api/v1/jobs/{schedule_id}")
+    reboot, _ = api.request(f"/api/v1/jobs/{reboot_id}")
+    health, _ = api.request(f"/api/v1/updates/boot-jobs/{reboot_id}/health")
+    expected_version = approved["targetVersion"]
+    for action, job, job_id, receipt in (("schedule", schedule, schedule_id, "scheduled"), ("reboot", reboot, reboot_id, "installed")):
+        require(job["id"] == job_id and job["kind"] == "update.boot" and job["hostId"] == host.id
+                and job["status"] == "completed" and job["request"]["action"] == action
+                and job["request"]["rollingUpdateId"] == operation and job["request"]["sourceJobId"] == approved["preparationId"]
+                and job["result"]["operationId"] == job_id and job["result"]["planId"] == approved["planId"]
+                and job["result"]["version"] == expected_version and job["result"]["scheduledBoot"] == baseline["identity"]["bootId"]
+                and (job["result"]["state"] == receipt or (action == "reboot" and job["result"]["state"] == "rebooting")),
+                f"The {action} receipt does not match the authorized package, host and original boot")
+    require(job_time(schedule["finishedAt"]) <= job_time(reboot["createdAt"]), "The host was rebooted before the reservation was confirmed")
+    boot = str(uuid.UUID(health["bootId"]))
+    require(health["operationId"] == reboot_id and health["hostId"] == host.id and health["version"] == expected_version
+            and boot != baseline["identity"]["bootId"] and health["previousKernel"] == baseline["kernel"],
+            "The after-check is not bound to a new boot of the approved host")
+    observed = host.call("boot", expected_identity={"nodeId": baseline["identity"]["nodeId"], "bootId": boot})
+    require(observed["version"] == expected_version and observed["kernel"] == health["kernel"]
+            and observed["poolName"] == baseline["poolName"], "SSH did not confirm the reported post-update host")
+    checks = {row["id"]: row.get("code") for row in health["checks"]}
+    required = {"reboot", "kernel", "services", "network", "storage", "quorum"}
+    require(required <= checks.keys() and checks["reboot"] is None, "The after-check lacks required host evidence")
+    if expect_health_error:
+        require(health["state"] == "needs_attention" and expect_health_error in checks.values(),
+                f"The after-check did not report the expected lab failure: {checks}")
+    else:
+        require(health["state"] == "ready" and all(code is None for code in checks.values()), f"Host health checks failed: {checks}")
+    return {"hostId": host.id, "rebootId": reboot_id, "bootId": boot, "version": expected_version, "kernel": health["kernel"],
+            "checks": checks}, schedule, reboot
+
+
+def rolling_inventory(api, hosts, guest, active_owner):
+    for host in hosts:
+        api.refresh(host)
+    inventory, _ = api.request("/api/v1/inventory")
+    connections = {entry["id"]: entry for entry in inventory["hosts"]}
+    host_ids = {host.id for host in hosts}
+    for host in hosts:
+        entry = connections[host.id]
+        nodes = [resource for resource in inventory["resources"] if resource["kind"] == "host"
+                 and resource["hostId"] == host.id and not resource.get("stale")]
+        require(entry["status"] == "reachable" and len(nodes) == 1 and nodes[0]["externalId"] == host.identity["nodeId"],
+                f"SSH node does not match the current enrollment for {host.id}")
+    workloads = [resource for resource in inventory["resources"] if resource["hostId"] in host_ids
+                 and resource["kind"] in ("vm", "container") and resource["status"] != "stopped"]
+    require(len(workloads) == 1 and workloads[0]["kind"] == "vm" and workloads[0]["hostId"] == active_owner
+            and workloads[0]["externalId"] == guest and workloads[0]["status"] == "running"
+            and not workloads[0].get("stale") and not workloads[0].get("paused"),
+            "The specified Linux test VM must be the only running workload on these hosts")
+
+
+def run_rolling(args, api, source, target, operation):
+    ordered = [target, source]
+    vm = source.vm
+    before = {}
+    for host in ordered:
+        baseline = host.call("boot")
+        host.identity = baseline["identity"]
+        before[host.id] = baseline
+    require(all(source.identity[key] != target.identity[key] for key in ("nodeId", "bootId")), "Hosts are not separate running systems")
+    rolling_inventory(api, ordered, vm, source.id)
+    with GuestWitness(args.guest_ssh, vm, operation, args.guest_max_gap) as witness:
+        evidence = rolling_evidence(args, api, source, target, before, operation, witness)
+    print(json.dumps({**evidence, "result": "passed", "rollingUpdateId": operation, "manifestId": args.manifest,
+                      "vmId": vm, "guestBootId": witness.boot, "guestWriteAcknowledgements": witness.sequence,
+                      "maxGuestWriteGapMs": round(witness.largest_gap * 1000)}), flush=True)
+
+
+def rolling_evidence(args, api, source, target, before, operation, witness):
+    ordered = [target, source]
+    vm = source.vm
+    candidate, _ = api.request(source.path + "/live-migration-destinations/" + target.id)
+    require(candidate["status"] == "migration_checks_confirmed" and candidate["diskPool"] == before[target.id]["poolName"],
+            f"The destination cannot receive the test VM on the requested pool: {candidate}")
+    query = urllib.parse.urlencode({"clusterId": args.cluster, "channel": args.channel, "manifestId": args.manifest})
+    preflight, _ = api.request("/api/v1/updates/rolling-preflight?" + query)
+    allowed = {host.id for host in ordered}
+    require(preflight["clusterId"] == str(args.cluster) and preflight["manifestId"] == args.manifest and preflight["channel"] == args.channel
+            and {entry["id"] for entry in preflight["hosts"]} == allowed, "The rollout must contain only the two disposable hosts")
+    require(preflight["ready"] and re.fullmatch(r"[a-f0-9]{64}", preflight.get("revision", ""))
+            and preflight["order"] == [host.id for host in ordered],
+            f"Expected an eligible rollout with the empty destination first: {preflight['order']} {preflight['hosts']}")
+    approval = {"id": operation, "clusterId": str(args.cluster), "channel": args.channel, "manifestId": args.manifest,
+                "revision": preflight["revision"], "approveReboots": True}
+    location = api.queue("/api/v1/updates/rolling-jobs", approval, "update.cluster", "")
+    expect_fault = args.expect_health_error
+    parent = api.await_job(location, args.timeout, witness.watch, during_restart=True, expected="failed" if expect_fault else "completed")
+    request = parent["request"]
+    plan = request["plan"]
+    require(request["approval"] == approval and plan["clusterId"] == approval["clusterId"]
+            and plan["manifestId"] == approval["manifestId"] and plan["channel"] == approval["channel"]
+            and [entry["id"] for entry in plan["hosts"]] == [host.id for host in ordered],
+            "The persistent request changed the approved cluster, package or order")
+    approved_hosts = {entry["id"]: entry for entry in plan["hosts"]}
+    steps = parent["result"]["hosts"]
+    require([entry["id"] for entry in steps] == ([target.id] if expect_fault else [host.id for host in ordered]),
+            "An unexpected host started, or a required host did not finish")
+    first = steps[0]
+    require(not first.get("evacuationJobId"), "The empty first host unexpectedly needed evacuation")
+    evidence, _, _ = verify_rolling_boot(api, target, before[target.id], first, approved_hosts[target.id], operation, expect_fault)
+    results = [evidence]
+    migration_id = None
+    if expect_fault:
+        require(parent["errorCode"] == "rolling_update_health_failed" and first["phase"] == "health"
+                and any(check.get("code") == expect_fault for check in first["checks"]), "The parent did not stop at the expected failed after-check")
+        placement, _ = api.request(f"/api/v1/hosts/{target.id}/placement")
+        require(placement == {"paused": True, "revision": first["pauseId"]}, "Placement was resumed on the unhealthy host")
+        saved = source.call("boot")
+        require(saved == before[source.id], "The second host rebooted despite the failure")
+        rolling_inventory(api, ordered, vm, source.id)
+    else:
+        require(all(entry["phase"] == "completed" for entry in steps), "A host was skipped")
+        second = steps[1]
+        evacuation_id = str(uuid.UUID(second["evacuationJobId"]))
+        evacuation, _ = api.request(f"/api/v1/jobs/{evacuation_id}")
+        require(evacuation["request"]["rollingUpdateId"] == operation and evacuation["status"] == "completed",
+                "The second host's evacuation does not belong to this rollout")
+        migration = evacuation_children(api, evacuation, evacuation_id, [vm], source.id, target.id)[vm]
+        migration_id = migration["id"]
+        owner = migration["result"]["ownership"]["owner"]
+        require(owner == {"nodeId": target.identity["nodeId"], "bootId": evidence["bootId"]},
+                "The guest did not migrate to the updated destination boot")
+        evidence, schedule, reboot = verify_rolling_boot(api, source, before[source.id], second, approved_hosts[source.id], operation, None)
+        results.append(evidence)
+        finished = [job_time(event["at"]) for event in parent["events"]
+                    if event["status"] == "running" and event.get("detail") == "completed"]
+        require(len(finished) == 2 and finished[0] <= job_time(evacuation["createdAt"])
+                <= job_time(evacuation["finishedAt"]) <= job_time(schedule["createdAt"])
+                <= job_time(reboot["createdAt"]) <= finished[1],
+                "The second host was processed before the first recovered, or reboot was queued before guest evacuation")
+        for host, step in zip(ordered, steps):
+            placement, _ = api.request(f"/api/v1/hosts/{host.id}/placement")
+            require(placement == {"paused": False, "revision": step["resumeId"]}, "The recovered host did not resume placement")
+        rolling_inventory(api, ordered, vm, target.id)
+    witness.wait_next()
+    require(witness.sequence >= 3, "Too few guest writes were seen during the cluster update")
+    return {"hosts": results, "migrationId": migration_id, "expectedHealthFailure": expect_fault}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--origin", required=True, help="HTTPS management origin")
@@ -508,6 +737,17 @@ def main():
                       help="restart the disposable source and verify ordinary Start VM before migration")
     mode.add_argument("--evacuate", action="store_true",
                       help="evacuate two writing guests one at a time through the management API")
+    mode.add_argument("--rolling-update", action="store_true",
+                      help="update an empty destination, then evacuate and update the second host")
+    parser.add_argument("--cluster", type=uuid.UUID, help="management cluster ID for the rolling update")
+    parser.add_argument("--manifest", help="verified update manifest SHA-256 prepared on both hosts")
+    parser.add_argument("--channel", choices=("development", "beta", "stable"), default="development")
+    parser.add_argument("--guest-id", type=uuid.UUID, help="running Linux test VM with a tested backup on the source")
+    parser.add_argument("--guest-ssh", help="root or passwordless sudo on the test VM")
+    parser.add_argument("--guest-max-gap", type=int, default=30, help="maximum seconds between acknowledged guest writes")
+    parser.add_argument("--expect-health-error", choices=("update_health_services_unready", "update_health_pools_unready",
+                                                          "update_health_quorum_unconfirmed"),
+                        help="first host must report this independently arranged post-boot lab fault")
     for role in ("source", "destination"):
         parser.add_argument(f"--{role}-host", required=True, type=uuid.UUID, help="management host ID")
         parser.add_argument(f"--{role}-ssh", required=True, help="root or passwordless sudo on the disposable host")
@@ -519,11 +759,25 @@ def main():
             "Use distinct hosts and pool GUIDs with a timeout of at least 30 seconds")
     for guid in (args.source_pool, args.destination_pool):
         require(re.fullmatch(r"[1-9][0-9]{0,19}", guid) and int(guid) < 2**64, "Invalid OpenZFS pool GUID")
-    boot_sector = build_boot_sector()
+    if args.rolling_update:
+        require(args.cluster and re.fullmatch(r"[a-f0-9]{64}", args.manifest or "") and args.guest_id and args.guest_ssh
+                and args.guest_max_gap >= 5, "Rolling mode requires a cluster, signed manifest, guest id, SSH and at least five seconds per probe")
+        boot_sector = None
+    else:
+        require(not (args.cluster or args.manifest or args.guest_id or args.guest_ssh or args.expect_health_error),
+                "The cluster, manifest, guest and health fault options require --rolling-update")
+        boot_sector = build_boot_sector()
     password = args.password_file.read_text(encoding="utf-8").rstrip("\r\n") if args.password_file else getpass("BBHyper password: ")
     api = Management(args.origin, args.ca_file, args.username, password)
     del password
     operation = str(uuid.uuid4())
+    if args.rolling_update:
+        vm = str(args.guest_id)
+        source = Host(args.source_ssh, str(args.source_host), vm, args.source_pool)
+        target = Host(args.destination_ssh, str(args.destination_host), vm, args.destination_pool)
+        print(f"Rolling update job: {operation}, test VM: {vm}", flush=True)
+        run_rolling(args, api, source, target, operation)
+        return
     guest_hosts = []
     for _ in range(2 if args.evacuate else 1):
         vm = str(uuid.uuid4())

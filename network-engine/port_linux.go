@@ -176,7 +176,7 @@ func HasVLANPort(ctx context.Context, vlan uint16) (bool, error) {
 			return true, nil
 		}
 	}
-	return false, nil
+	return managedUplinkUsesVLAN(ctx, switchPorts, vlan)
 }
 
 func ensureSwitch(ctx context.Context) error {

@@ -330,6 +330,19 @@ func verifyVXLAN(ctx context.Context, group PortGroup, expected *VXLAN) error {
 }
 
 func validateVXLAN(ctx context.Context, group PortGroup, binding VXLAN) (*VXLANUnderlay, error) {
+	if exists, err := switchExists(ctx); err != nil {
+		return nil, err
+	} else if exists {
+		ports, err := ovs(ctx, "list-ports", Switch)
+		if err != nil {
+			return nil, err
+		}
+		if inUse, err := managedUplinkUsesVLAN(ctx, strings.Fields(ports), group.VLAN); err != nil {
+			return nil, err
+		} else if inUse {
+			return nil, ErrUplinkVLANInUse
+		}
+	}
 	route, err := vxlanRoute(ctx, binding)
 	if err != nil {
 		return nil, err

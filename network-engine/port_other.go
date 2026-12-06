@@ -26,7 +26,12 @@ func ReleaseVMPorts(context.Context, string, []VMPort) error         { return er
 
 func GuestPolicyAvailable(context.Context) bool                     { return false }
 func GuestPolicyObserved(context.Context, string, GuestPolicy) bool { return false }
-func ReleasePort(context.Context, string, bool) error               { return errLinux }
+func GuestUplinks(context.Context) ([]UplinkObservation, error)     { return nil, errLinux }
+func PreviewUplink(context.Context, string, UplinkChange) (UplinkPlan, error) {
+	return UplinkPlan{}, errLinux
+}
+func ApplyUplink(context.Context, string, UplinkPlan) error { return errLinux }
+func ReleasePort(context.Context, string, bool) error       { return errLinux }
 
 func PreviewVXLAN(context.Context, uint16, *VXLAN) (VXLANPreview, error) {
 	return VXLANPreview{}, errLinux

@@ -12,9 +12,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  storage-ready-bb:
+    if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
+    name: Kontrollér WSL-lageret på BB
+    runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
+    timeout-minutes: 3
+    steps:
+      - name: Læs Linux-lagerets monteringsstatus
+        shell: powershell
+        run: |
+          $options = @(wsl.exe --distribution Debian --user root --exec findmnt --noheadings --output OPTIONS --target /var/lib/docker)
+          if ($LASTEXITCODE -or !$options) { throw 'WSL kunne ikke læse lagerets monteringsstatus.' }
+          if (($options -join '').Trim().Split(',') -notcontains 'rw') {
+            throw 'WSL-lageret er skrivebeskyttet.'
+          }
+          Write-Host 'BBHYPER_BB_WSL_STORAGE_WRITABLE'
+
   openzfs-kernel-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
     name: OpenZFS-driver på BB
+    needs: storage-ready-bb
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 18
     steps:
@@ -33,6 +50,7 @@ jobs:
   vm-network-browser-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
     name: VM-netværksfane på BB
+    needs: storage-ready-bb
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
     timeout-minutes: 10
     steps:

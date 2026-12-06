@@ -121,13 +121,19 @@ func verifyPausedLiveMigrationReceiver(monitor *qmp, operation string) error {
 	if err := monitor.call("query-migrate", &migration); err != nil {
 		return err
 	}
+	if migration.Status == "failed" || migration.Status == "cancelled" {
+		return ErrLiveMigrationTransferFailed
+	}
+	if migration.Status != "completed" {
+		return cluster.ErrLiveMigrationNotReady
+	}
 	identity, err := qemuMigrationTLSIdentity(monitor)
 	if err != nil {
 		return err
 	}
-	if migration.Status != "completed" || identity != liveMigrationTLSPrefix+operation ||
+	if identity != liveMigrationTLSPrefix+operation ||
 		runtime.Running || (runtime.State != "paused" && runtime.State != "prelaunch") {
-		return cluster.ErrLiveMigrationNotReady
+		return ErrLiveMigrationDestination
 	}
 	return nil
 }

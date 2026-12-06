@@ -388,6 +388,11 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	}
 	command(to, "cont")
 	guestWrite(destinationGuest, 3)
+	if err := withMonitor(ctx, to, func(m *qmp) error {
+		return verifyPausedLiveMigrationReceiver(m, move.ID)
+	}); !errors.Is(err, ErrLiveMigrationDestination) {
+		t.Fatalf("the running receiver was treated as if it were still waiting: %v", err)
+	}
 	t.Logf("destination acknowledged the next guest write %s after the observed source pause", time.Since(pauseObserved).Round(time.Millisecond))
 	verifyMirrorDisk(t, source, 2, seed, 4<<20)
 	verifyMirrorDisk(t, target, 3, seed, 4<<20)

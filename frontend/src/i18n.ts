@@ -160,10 +160,11 @@ export function errorText(error: unknown, t: Translate) {
     case "evacuation_review_changed": return t("Gæsterne eller placeringen er ændret. Hent en ny plan.", "The workloads or placement changed. Reload the preview.");
     case "evacuation_observation_changed": return t("VM’en har ændret sig eller er flyttet. Hent en ny plan.", "The VM changed or moved. Reload the preview.");
     case "evacuation_no_destination": return t("Ingen klyngeværter er klar til kontrol.", "No cluster hosts are ready for inspection.");
-    case "evacuation_in_progress": return t("Værten har allerede en evakuering i gang. Følg den under Opgaver.", "This host already has an evacuation in progress. Follow it under Jobs.");
+    case "evacuation_in_progress": return t("Værten har en igangværende evakuering eller flytning, der kræver kontrol. Åbn Opgaver.", "This host has an active evacuation or a migration that needs review. Open Jobs.");
     case "evacuation_unavailable": return t("Evakuering er utilgængelig. Kontrollér managementserverens quorumforbindelse.", "Evacuation is unavailable. Check the management server’s quorum connection.");
     case "evacuation_unconfirmed": return t("Kontrollér evakueringsopgaven og dens flytninger, før du prøver igen.", "Review the evacuation job and its migrations before retrying.");
     case "evacuation_workloads_remaining": return t("Værten har stadig aktive gæster eller uafklaret gæstestatus.", "The host still has active workloads or unverified workload status.");
+    case "evacuation_guest_jobs_pending": return t("Værten har gæsteopgaver, der stadig afventer, kører eller kræver kontrol.", "The host still has guest jobs that are queued, running or require review.");
     case "evacuation_migration_failed": return t("En VM-flytning stoppede evakueringen. Åbn flytteopgaven for at se hvorfor.", "A VM migration stopped the evacuation. Open the migration job for details.");
     case "evacuation_access_revoked": return t("Evakueringen stoppede, fordi adgangen til at flytte VM’er er ændret.", "The evacuation stopped because migration permission changed.");
     case "evacuation_container_active": return t("Stop containeren før genstart.", "Stop the container before rebooting.");

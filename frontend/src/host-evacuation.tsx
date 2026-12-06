@@ -13,8 +13,8 @@ type EvacuationWorkload = {
 type EvacuationPreview = { workloads: EvacuationWorkload[]; idle: number; revision: string; unverified?: ("vm" | "container")[] };
 type EvacuationSubmission = { id: string; previewRevision: string; placementRevision: string };
 
-export function HostEvacuation({ hostID, placementRevision, csrf, t, openJob }: {
-  hostID: string; placementRevision: string; csrf?: string; t: Translate; openJob?: (id: string) => void;
+export function HostEvacuation({ hostID, placementRevision, refreshPlacement, csrf, t, openJob }: {
+  hostID: string; placementRevision: string; refreshPlacement: () => void; csrf?: string; t: Translate; openJob?: (id: string) => void;
 }) {
   const [preview, setPreview] = useState<EvacuationPreview>();
   const [failure, setFailure] = useState<unknown>(null);
@@ -67,6 +67,7 @@ export function HostEvacuation({ hostID, placementRevision, csrf, t, openJob }: 
     setApproval(undefined);
     setSubmissionError(null);
     setRefresh(previous => previous + 1);
+    refreshPlacement();
   }
 
   return <section className="host-evacuation" aria-labelledby="host-evacuation-title">

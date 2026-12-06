@@ -429,14 +429,16 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 		}
 		_, err = db.Exec(ctx, "UPDATE jobs SET status='completed' WHERE id=$1", children[1])
 		must(err)
+		_, err = service().SubmitPower(ctx, actor, source, compute.NewID(), PowerRequest{VMID: two[0].ID, Action: compute.PowerStart}, false)
+		must(err)
 		tick()
-		tick() // final inventory still has a pinned container
+		tick() // final check has a pinned container and a pre-existing guest operation
 		finished, err := service().Get(ctx, org, evacuation.ID)
 		must(err)
 		var progress evacuationProgress
 		must(json.Unmarshal(finished.Result, &progress))
 		if finished.Status != "failed" || finished.ErrorCode != "evacuation_workloads_remaining" ||
-			len(progress.Moves) != 2 || len(progress.Blockers) != 1 || !placed.Paused {
+			len(progress.Moves) != 2 || len(progress.Blockers) != 2 || progress.Blockers[1].Code != "evacuation_guest_jobs_pending" || !placed.Paused {
 			t.Fatalf("reported an unsafe all-clear: %s %s %+v", finished.Status, finished.ErrorCode, progress)
 		}
 		must(service().ResumeHostPlacement(ctx, org, source, func(node string) error {

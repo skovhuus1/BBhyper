@@ -153,11 +153,11 @@ func lockEvacuationHost(ctx context.Context, tx pgx.Tx, org, host string) (strin
 func activeHostEvacuation(ctx context.Context, tx pgx.Tx, host, except string) (bool, error) {
 	var pending bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs parent WHERE parent.host_id=$1 AND parent.kind=$2 AND parent.id::text<>$4
-		AND (parent.status IN ('queued','running','retrying') OR EXISTS (
-			SELECT 1 FROM jobs child WHERE child.id::text=parent.result #>> '{moves,-1,jobId}'
+		AND (parent.status IN ('queued','running','retrying') OR (parent.status IN ('failed','recovery_required') AND EXISTS (
+			SELECT 1 FROM jobs child WHERE child.id=(parent.result #>> '{moves,-1,jobId}')::uuid
 			AND child.host_id=parent.host_id AND child.organization_id=parent.organization_id AND child.kind=$3
-			AND child.status IN ('queued','running','retrying')
-		)))`, host, EvacuateHost, LiveMigrateVM, except).Scan(&pending)
+			AND child.status IN ('queued','running','retrying','recovery_required')
+		))))`, host, EvacuateHost, LiveMigrateVM, except).Scan(&pending)
 	return pending, err
 }
 
@@ -226,6 +226,13 @@ func (s *Service) runHostEvacuation(ctx context.Context, job Job, lease string) 
 		if err != nil {
 			return progress, agent.VMError{Code: "evacuation_inventory_unavailable"}
 		}
+		pending, err := s.evacuationPendingWorkloads(work, job)
+		if err != nil {
+			return progress, err
+		}
+		if pending {
+			progress.Blockers = append(progress.Blockers, EvacuationBlocker{Code: "evacuation_guest_jobs_pending"})
+		}
 		if len(progress.Blockers) != 0 {
 			return progress, agent.VMError{Code: "evacuation_workloads_remaining"}
 		}
@@ -272,6 +279,17 @@ func (s *Service) runHostEvacuation(ctx context.Context, job Job, lease string) 
 		progress.Moves = progress.Moves[:len(progress.Moves)-1]
 	}
 	return progress, err
+}
+
+func (s *Service) evacuationPendingWorkloads(ctx context.Context, job Job) (bool, error) {
+	var pending bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE organization_id=$1
+		AND status IN ('queued','running','retrying','recovery_required')
+		AND ((host_id=$2::uuid AND kind=ANY($3::text[])) OR
+			(kind=$4 AND request->>'destinationHostId'=$2::text)))`, job.OrganizationID, job.HostID,
+		[]string{CreateVM, CreateVMWithMedia, ImportVM, RestoreBackup, FinishInstallation, PowerVM,
+			FilesystemSnapshotRestore, ChangeContainer, LiveMigrateVM}, LiveMigrateVM).Scan(&pending)
+	return pending, err
 }
 
 func (s *Service) evacuationPlacement(ctx context.Context, job Job, input HostEvacuationRequest, revision string) (cluster.HostPlacement, error) {

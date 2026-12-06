@@ -39,9 +39,14 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
     vm.paused ? ["paused", t("Pause", "Paused")] :
     linkUp === true ? ["online", t("Forbindelse oppe", "Link up")] :
     linkUp === false ? ["offline", t("Forbindelse nede", "Link down")] : ["configured", t("Konfigureret", "Configured")];
+  const addressMessages: Partial<Record<typeof agentState, string>> = {
+    checking: t("Henter IP-adresser…", "Checking IP addresses…"),
+    disabled: t("Gæsteagenten er deaktiveret", "Guest agent is disabled"),
+    inactive: t("Vises, når VM’en kører", "Shown while the VM is running"),
+    paused: t("Vises, når VM’en fortsætter", "Shown when the VM resumes"),
+  };
   const addressStatus = report?.addressesKnown ? t("Ingen IP rapporteret for dette netkort", "No IP reported for this adapter") :
-    agentState === "checking" ? t("Henter IP-adresser…", "Checking IP addresses…") :
-      t("IP-adresser utilgængelige", "IP addresses unavailable");
+    addressMessages[agentState] ?? t("IP-adresser utilgængelige", "IP addresses unavailable");
   const agentLabel = t("Gæsteagent", "Guest agent");
   const rateSupported = !!host?.capabilities.vmNetworkRate;
   const policySupported = !!host?.capabilities.vmGuestPolicy;
@@ -98,7 +103,8 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
     return () => { request.abort(); clearTimeout(timer); };
   }, [jobID, canTrackJob, onSettled]);
 
-  const jobMessage = status?.status === "completed" ? t("Netværksændringen er gemt.", "The network change was saved.") :
+  const jobMessage = !canTrackJob ? t("Ændringen er sendt. Opgavestatus kræver læseadgang.", "Change submitted. Task status requires read access.") :
+    status?.status === "completed" ? t("Netværksændringen er gemt.", "The network change was saved.") :
     status?.status === "recovery_required" ? t("Netværksændringen kræver kontrol.", "The network change needs review.") :
     status?.status === "failed" ? t("Netværksændringen kunne ikke gemmes.", "The network change could not be saved.") :
     status?.status === "canceled" ? t("Netværksændringen er annulleret.", "The network change was canceled.") :

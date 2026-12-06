@@ -50,13 +50,14 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     !startDependencies.includes(candidate.externalId));
   const hasNetwork = (vm.networkVlan ?? 0) > 0;
   const noPortGroups = !hasNetwork && !host.capabilities.portGroups?.length;
-  const networkUnavailable = !csrf ? t("Sessionen kan ikke ændre VM’en.", "This session cannot edit the VM.") :
-    vm.stale || host.status !== "reachable" ? t("Værten er utilgængelig.", "The host is unreachable.") :
+  const canReachHost = !vm.stale && host.status === "reachable";
+  const needsPortGroup = Boolean(csrf) && canReachHost && noPortGroups;
+  const networkBlocked = !csrf ? t("Sessionen kan ikke ændre VM’en.", "This session cannot edit the VM.") :
+    !canReachHost ? t("Værten er utilgængelig.", "The host is unreachable.") :
+    needsPortGroup ? t("Værten har ingen netværk at vælge.", "There are no networks to choose on this host.") :
     !stopped ? t("Stop VM’en for at ændre dens netværk.", "Stop the VM to change its network.") :
       !revision || !vm.cpuCapacity || !vm.totalMemory ?
         t("VM-konfigurationen er utilgængelig.", "The VM configuration is unavailable.") : "";
-  const needsPortGroup = !networkUnavailable && noPortGroups;
-  const networkBlocked = networkUnavailable || (needsPortGroup ? t("Værten har ingen portgrupper.", "The host has no port groups.") : "");
   const multipleAdapters = (vm.additionalNetworkAdapters?.length ?? 0) > 0;
   const networkAction = multipleAdapters
     ? hasNetwork ? t("Skift primært netværk", "Change primary network") : t("Tilslut primært netværk", "Attach primary network")
@@ -419,9 +420,11 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       {networkBlocked && <p id={networkLabelID + "-blocked"} className="field-note">{networkBlocked}
         {needsPortGroup && !openPortGroups &&
           (" " + t("Bed en netværksadministrator om at gøre et netværk tilgængeligt.", "Ask a network administrator to make a network available."))}
+        {needsPortGroup && !stopped &&
+          (" " + t("Stop VM’en, før du tilslutter netværket.", "Stop the VM before attaching the network."))}
       </p>}
       {needsPortGroup && openPortGroups ? <button type="button" className="primary" onClick={openPortGroups}>
-        {t("Åbn portgrupper", "Open port groups")}
+        {t("Klargør netværk", "Set up network")}
       </button> : !networkBlocked && <button ref={networkOpener} type="button" className={hasNetwork ? "secondary" : "primary"}
         onClick={open}>{networkAction}</button>}
     </div> : <button type="button" className="secondary" disabled={!csrf || vm.stale || (!stopped && !host.capabilities.vmProtection) || !revision || !vm.cpuCapacity || !vm.totalMemory}

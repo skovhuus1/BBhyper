@@ -102,6 +102,8 @@ func TestHostRestartPersistsHandoffWhenSystemdReplyIsLost(t *testing.T) {
 	}
 	initial := "56e05bb0-394d-48e9-82bb-53901b169d98"
 	after := "6c78c863-e40c-41d9-bc8f-cae39f979220"
+	node := "920aaa92-5746-4eae-a309-f810dea0ba08"
+	writeNodeFixture(t, system, guestRestartNodeID, node+"\n", 0600)
 	receipt := HostRestartReceipt{HostRestartCommand: HostRestartCommand{OperationID: "8a36dc70-2077-45ea-9b82-a4968a87fe16",
 		BootID: initial}, ApprovedAt: time.Now().UTC(), State: "scheduled"}
 	if err := lockGuestStarts(system, receipt.OperationID); err != nil {
@@ -112,6 +114,11 @@ func TestHostRestartPersistsHandoffWhenSystemdReplyIsLost(t *testing.T) {
 		saved, err := readHostRestart(system)
 		if err != nil || saved == nil || saved.State != "requested" || saved.HostRestartCommand != receipt.HostRestartCommand {
 			t.Fatalf("the restart was sent without a durable handoff: %+v, %v", saved, err)
+		}
+		journal, err := readGuestRestart(system)
+		if err != nil || journal.Pending == nil || journal.Pending.OperationID != receipt.OperationID ||
+			journal.Pending.OldBootID != initial || journal.Pending.NodeID != node || journal.Confirmed != nil {
+			t.Fatalf("systemd received the restart before the pending guest evidence was saved: %+v, %v", journal, err)
 		}
 		return lost
 	})
@@ -128,5 +135,62 @@ func TestHostRestartPersistsHandoffWhenSystemdReplyIsLost(t *testing.T) {
 	restarted, err := observeHostRestart(system, after)
 	if err != nil || restarted == nil || restarted.State != "completed" || restarted.NewBootID != after {
 		t.Fatalf("the successor boot could not confirm the requested restart: %+v, %v", restarted, err)
+	}
+	for _, invalid := range [][2]string{{node, initial}, {"0449924d-cbde-4e3d-b152-75dd4745d35d", after}} {
+		if proof, err := confirmGuestRestart(system, invalid[0], invalid[1]); err != nil || proof != nil {
+			t.Fatalf("a different node or the old boot claimed the restart evidence: %+v, %v", proof, err)
+		}
+	}
+	proof, err := confirmGuestRestart(system, node, after)
+	if err != nil || proof == nil || !proof.Valid() || proof.OldBootID != initial || proof.NewBootID != after ||
+		proof.OperationID != receipt.OperationID || proof.Kind != guestRestartDirect {
+		t.Fatalf("the guest restart evidence did not match the confirmed host restart: %+v, %v", proof, err)
+	}
+	if replay, err := confirmGuestRestart(system, node, after); err != nil || replay == nil || *replay != *proof {
+		t.Fatalf("the successor boot lost its recorded evidence: %+v, %v", replay, err)
+	}
+	if third, err := confirmGuestRestart(system, node, "f3a5bb78-5679-4bab-9b41-09caec78996c"); err != nil || third != nil {
+		t.Fatalf("an unrelated later boot reused the restart evidence: %+v, %v", third, err)
+	}
+}
+
+func TestGuestRestartRevokesEvidenceBeforeReleasingGuard(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("guest restart evidence requires Linux root")
+	}
+	system := testNodeRoot(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(system.MkdirAll(path.Dir(guestRestartState), 0700))
+	must(system.Mkdir("run", 0700))
+	node := "920aaa92-5746-4eae-a309-f810dea0ba08"
+	operation := "8a36dc70-2077-45ea-9b82-a4968a87fe16"
+	boot := "56e05bb0-394d-48e9-82bb-53901b169d98"
+	writeNodeFixture(t, system, guestRestartNodeID, node+"\n", 0600)
+	if err := recordGuestRestart(system, operation, boot, guestRestartDirect); err == nil {
+		t.Fatal("guest restart evidence was saved without a startup guard")
+	}
+	must(lockGuestStarts(system, operation))
+	must(recordGuestRestart(system, operation, boot, guestRestartDirect))
+	must(system.Chmod(guestRestartState, 0644))
+	if err := releaseGuestStarts(system, operation); err == nil {
+		t.Fatal("guest starts were released with an untrusted pending journal")
+	}
+	guard, err := readMetadata(system, bootRebootGuard, 65)
+	if err != nil || string(guard) != operation+"\n" {
+		t.Fatalf("the startup guard was lost: %q, %v", guard, err)
+	}
+	must(system.Chmod(guestRestartState, 0600))
+	must(releaseGuestStarts(system, operation))
+	journal, err := readGuestRestart(system)
+	if err != nil || journal.Pending != nil {
+		t.Fatalf("the released guard still had pending guest evidence: %+v, %v", journal, err)
+	}
+	if _, err := system.Lstat(bootRebootGuard); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the safely revoked operation kept its guard: %v", err)
 	}
 }

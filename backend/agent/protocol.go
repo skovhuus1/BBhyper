@@ -172,6 +172,7 @@ type Snapshot struct {
 	UpdateInstall *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
 	UpdateBoot    *update.BootNodeObservation `json:"updateBoot,omitempty"`
 	HostRestart   *update.HostRestartReceipt  `json:"hostRestart,omitempty"`
+	GuestRestart  *update.GuestRestartWitness `json:"guestRestart,omitempty"`
 	HAFailovers   *cluster.HAEventPage        `json:"haFailovers,omitempty"`
 }
 
@@ -224,6 +225,10 @@ func (s Snapshot) Validate() error {
 	}
 	if receipt := s.HostRestart; receipt != nil && (bootID == "" || !receipt.Valid() ||
 		(receipt.State == "completed" && receipt.NewBootID != bootID)) {
+		return ErrProtocol
+	}
+	if witness := s.GuestRestart; witness != nil && (!witness.Valid() || witness.NodeID != s.AgentID ||
+		(bootID != "" && witness.NewBootID != bootID)) {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMCreate || s.Capabilities.VMPower || s.Capabilities.VMEdit || s.Capabilities.VMDiskResize ||

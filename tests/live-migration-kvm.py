@@ -201,6 +201,41 @@ def run(scratch, scenario):
                             "-test.run=^TestNativeQMPMigrationEndpoint$"],
                            env=environment, pass_fds=(descriptor,), timeout=15, check=True)
 
+        def direct_endpoint(side, unit, monitor, bundle, ipv6):
+            environment = dict(os.environ)
+            environment.update(
+                BBHYPER_TEST_MIGRATION_PEER_BUNDLE=str(bundle),
+                BBHYPER_TEST_MIGRATION_IPV6="1" if ipv6 else "0",
+                BBHYPER_TEST_QMP_MIGRATION_UNIT=unit,
+                BBHYPER_TEST_QMP_MIGRATION_MONITOR=str(monitor),
+            )
+            namespace = os.environ[f"BBH_MIG_PEER_{side.upper()}_NAMESPACE"]
+            return subprocess.Popen(["ip", "netns", "exec", namespace, os.environ["BBHYPER_TEST_MIGRATION_MONITOR"],
+                                     "-test.run=^TestNativeLiveMigrationPeerTransport$"], env=environment)
+
+        def connect_direct(target_monitor, target_unit, credentials, *, ipv6=False):
+            receiver = direct_endpoint("target", target_unit, target_monitor, credentials / "server.json", ipv6)
+            try:
+                def offer_ready():
+                    if receiver.poll() is not None:
+                        raise RuntimeError("receiver exited before creating its offer")
+                    return (credentials / "peer-offer.json").exists()
+
+                wait_for("direct TCP receiver offer", offer_ready, 5)
+                sender = direct_endpoint("source", source_unit, source_socket, credentials / "client.json", ipv6)
+                try:
+                    assert sender.wait(timeout=20) == 0
+                    assert receiver.wait(timeout=20) == 0
+                finally:
+                    if sender.poll() is None:
+                        sender.kill()
+                        sender.wait()
+            finally:
+                if receiver.poll() is None:
+                    receiver.kill()
+                    receiver.wait()
+            print(f"BBH_MIGRATION_DIRECT_TCP_PEER_AUTHENTICATED IPv{6 if ipv6 else 4}", flush=True)
+
         def connect(target_monitor, target_unit, target_invocation, fault="", *, replacement=False):
             run_unit_step("TestNativeLiveMigrationTLSCredentials", source_unit, source_invocation, source_socket,
                           "issue-tls", BBHYPER_TEST_MIGRATION_TARGET_INVOCATION=target_invocation,
@@ -210,6 +245,12 @@ def run(scratch, scenario):
                           BBHYPER_TEST_MIGRATION_TLS_REPLACEMENT="1" if replacement else "0")
             print("BBH_MIGRATION_TLS_KEYS_BOUND_TO_HOST_PROCESSES", flush=True)
             credentials = scratch / f"tls-{target_invocation}"
+            if scenario == "commit":
+                connect_direct(target_monitor, target_unit, credentials)
+                return
+            if scenario == "wrong-ca" and replacement:
+                connect_direct(target_monitor, target_unit, credentials, ipv6=True)
+                return
             name = "wrong-target" if fault == "wrong-name" else (credentials / "target-name").read_text()
             client = "other-client" if fault == "wrong-ca" else "client"
             # Both endpoints are connected outside the guests' namespaces.

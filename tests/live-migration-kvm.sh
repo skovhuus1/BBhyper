@@ -12,7 +12,15 @@ tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/bbh-migration.XXXXXXXX")
 source_created=false
 target_created=false
+peer_source_created=false
+peer_target_created=false
 cleanup() {
+    if $peer_source_created; then
+        ip netns del "$BBH_MIG_PEER_SOURCE_NAMESPACE" 2>/dev/null || true
+    fi
+    if $peer_target_created; then
+        ip netns del "$BBH_MIG_PEER_TARGET_NAMESPACE" 2>/dev/null || true
+    fi
     if $source_created; then
         ip netns del "$BBH_MIG_SOURCE_NAMESPACE" 2>/dev/null || true
     fi
@@ -42,10 +50,25 @@ chmod 755 root/init
 suffix=${PWD##*.}
 export BBH_MIG_SOURCE_NAMESPACE="bbhm-${suffix}-source"
 export BBH_MIG_TARGET_NAMESPACE="bbhm-${suffix}-target"
+export BBH_MIG_PEER_SOURCE_NAMESPACE="bbhm-${suffix}-peer-source"
+export BBH_MIG_PEER_TARGET_NAMESPACE="bbhm-${suffix}-peer-target"
 ip netns add "$BBH_MIG_SOURCE_NAMESPACE"
 source_created=true
 ip netns add "$BBH_MIG_TARGET_NAMESPACE"
 target_created=true
+ip netns add "$BBH_MIG_PEER_SOURCE_NAMESPACE"
+peer_source_created=true
+ip netns add "$BBH_MIG_PEER_TARGET_NAMESPACE"
+peer_target_created=true
+ip -n "$BBH_MIG_PEER_SOURCE_NAMESPACE" link add bbh-data type veth peer name bbh-data netns "$BBH_MIG_PEER_TARGET_NAMESPACE"
+ip -n "$BBH_MIG_PEER_SOURCE_NAMESPACE" address add 198.18.47.1/29 dev bbh-data
+ip -n "$BBH_MIG_PEER_SOURCE_NAMESPACE" address add 198.18.47.3/32 dev bbh-data
+ip -n "$BBH_MIG_PEER_SOURCE_NAMESPACE" -6 address add 2001:db8:47::1/64 dev bbh-data nodad
+ip -n "$BBH_MIG_PEER_SOURCE_NAMESPACE" -6 address add 2001:db8:47::3/128 dev bbh-data nodad
+ip -n "$BBH_MIG_PEER_SOURCE_NAMESPACE" link set bbh-data up
+ip -n "$BBH_MIG_PEER_TARGET_NAMESPACE" address add 198.18.47.2/29 dev bbh-data
+ip -n "$BBH_MIG_PEER_TARGET_NAMESPACE" -6 address add 2001:db8:47::2/64 dev bbh-data nodad
+ip -n "$BBH_MIG_PEER_TARGET_NAMESPACE" link set bbh-data up
 scenarios=(discard cancel commit wrong-name wrong-ca)
 for scenario in "${scenarios[@]}"; do
     if ! python3 -I -u "$tests/live-migration-kvm.py" "$PWD/$scenario" "$scenario"; then

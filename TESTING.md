@@ -248,6 +248,16 @@ En baseline-ISO kan afprøves med den aktuelle management-binær via `BBHYPER_TE
 
 ## Test af ZFS-inventar
 
+Den native ISO-prøve installerer en virtualiseringsvært offline. Ved første opstart skal værten kunne oprette et OpenZFS-spejl og et komprimeret datasæt. Efter genstart skal puljen være online med samme GUID og datasæt. De to prøvemarkører er `BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED` og `BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED`. Testen kontrollerer også, at ISO-buildets private DKMS-nøgle er fraværende på den installerede vært. Prøven bruger disponible lokale testfiler og almindelig BIOS- eller UEFI-opstart.
+
+[Prøven på OpenZFS-flettekandidaten](https://github.com/skovhuus1/BBhyper/actions/runs/47679359347) bekræftede begge spejlmarkører, særskilte værts-id'er og en tilbagevenden til drift efter genstart for samtlige fire roller. Begge systemmedlemmer kunne hver for sig starte RAID 1-systemet via både BIOS og UEFI.
+
+`BBHYPER_INSTALLED_ZFS_HOST_IDS_DISTINCT` kræver et stabilt, særskilt OpenZFS-værts-id på de installerede compute-, backup- og quorumværter. Opsamlingen viser id’et både ved første opstart og efter genstart og afviser manglende observationer, ændrede id’er og dubletter. Ved opstart indlæser BBHyper kendte puljer fra ZFS-cachen. Testen kontrollerer, at automatisk import via diskscanning er slået fra.
+
+[ISO-kørsel 47671853731](https://github.com/skovhuus1/BBhyper/actions/runs/47671853731) afsluttede de enkelte rolleprøver med returkode 0. Den samlede prøve fejlede, fordi den filtrerede konsolloggen, før den sammenlignede OpenZFS-id’erne. Rettelsen videresender begge id-observationer og markørerne for spejlets oprettelse og import.
+
+GitHub-jobbet **Signerede Debian-afhængigheder** bygger standardprofilen fra Debians arkiver i en disponibel Debian 13-container. En midlertidig nøgle signerer manifestet. BBHypers installationsværktøj simulerer og installerer pakken i et isoleret netværksnavnerum med det lokale APT-indeks. `BBHYPER_SIGNED_DEBIAN_OPENZFS_PROFILE_OK` kræver det godkendte manifest og de forventede pakkemål. `BBHYPER_SIGNED_DEBIAN_OPENZFS_INSTALLED` kræver bekræftet pakkeinstallation, `zpool` og et OpenZFS-modul, der matcher den installerede kernel. Den native ISO-prøve kontrollerer indlæsning af driveren efter genstart.
+
 - `go test ./storage-engine -run '^TestZFSPoolInventory$'` dækker tomt inventar, puljenavne med mellemrum, usignerede 64-bit GUID’er, manglende værdier fra fejlramte puljer og dublerede identiteter.
 - På en disponibel Linux-testvært med indlæst ZFS-driver og `zpool` køres `BBHYPER_TEST_ZFS=1 go test -v ./storage-engine -run '^TestNativeZFSPoolInventory$'` med de nødvendige systemrettigheder. Prøven opretter et spejl af to midlertidige filer, aflæser puljens GUID og kapacitet og følger sundhedsskiftet, når en komponent tages offline og bringes tilbage. GitHub kører prøven i jobbet `zfs-inventory`.
 - Chrome kontrollerede den dansk- og engelsksprogede lagervisning med isolerede API-data for seks værter. Prøven omfattede værtsfilter, GUID, kapacitet, puljefejl, forældet status og menupunktet for en rolle uden inventaradgang.

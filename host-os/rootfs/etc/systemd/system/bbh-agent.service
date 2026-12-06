@@ -3,7 +3,7 @@ Description=BBHyper local node agent
 ConditionKernelCommandLine=!boot=live
 Requires=bbh-init.service
 Wants=bbh-backup-node.service
-After=bbh-init.service openvswitch-switch.service
+After=bbh-init.service zfs-import.target openvswitch-switch.service
 
 [Service]
 Type=notify

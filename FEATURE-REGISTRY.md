@@ -392,7 +392,7 @@ Automatisk opstarts- og nedlukningsrækkefølge.
 Lokal storage med checksums, komprimering og redundans.
 
 - Implementering — Implemented
-- Test — Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. Den signerede dev.98-udgivelse bestod versionsbundet ISO-installation og opdatering fra dev.97.
+- Test — Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. En offline ISO-installation med OpenZFS oprettede et spejl, genimporterede samme pulje efter genstart og bekræftede særskilte værts-id'er på separat installerede roller.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OpenZFS og kompatibel redundant diskopsætning
 - Rolle — Storage Administrator
@@ -401,6 +401,8 @@ Lokal storage med checksums, komprimering og redundans.
 - Verifikationsbevis — CI 47031894105 afprøvede oprettelse og cacheimport af et OpenZFS-spejl, komprimering og data fra et snapshot. Scrub fandt og reparerede en korrumperet blok og bekræftede de reparerede bytes.
 - Verifikationsbevis — Den versionsbundne ISO-prøve i 47032343590 bestod for commit 1dc1c129d0644dfc57002445a19c6dec9a8bd1fb. Den signerede dev.97 til dev.98-opdatering blev installeret og verificeret på en disponibel Debian-systemrod.
 - Verifikationsbevis — Agentens mTLS-prøve bevarede puljens GUID og kapacitet og afprøvede en gyldig ældre agentbesked uden ZFS-felt.
+- Verifikationsbevis — CI 47671027964 installerede den signerede Debian-standardprofil med BBHypers offlineværktøj. Installationen leverede zpool og et OpenZFS-modul til 6.12.118+deb13-amd64 og bekræftede, at den nye kernel kræver en genstart.
+- Verifikationsbevis — CI 47679359347 installerede og genstartede alle fire værtsroller offline. Alt-i-én-værten oprettede et OpenZFS-spejl med et komprimeret datasæt og genimporterede samme pulje-GUID. Prøven bekræftede forskellige OpenZFS-værts-id'er og RAID 1-opstart med hvert systemmedlem via BIOS og UEFI i QEMU.
 - Verifikationsbevis — Chrome-prøven mod et isoleret API-fixture viste pulje-GUID og kapacitet, bevarede ukendt kapacitet for en fejlramt pulje, skiftede sundhed til ukendt ved forældet værtskontakt og verificerede værtsfilter, dansk og engelsk samt skjult navigation for en rolle uden inventaradgang.
 
 **Acceptkriterier**
@@ -587,6 +589,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — CI 47674987291 verificerede i en Linux-vært med Open vSwitch og KVM, at agenten genkender den oprindelige fælles portgruppe, afviser et andet opgave-id med samme VLAN og navn og bevarer den eksisterende adfærd for lokale portgrupper.
 - Verifikationsbevis — CI 47679309514 verificerede en begrænset Open vSwitch-trunk via et disponibelt veth-par, gæstetrafik på det tilladte VLAN og bekræftet frakobling. Den almindelige forhåndsvisning afviste det virtuelle interface som fysisk port.
 - Verifikationsbevis — Open vSwitch-trinnet i CI 47683578655 aktiverede en oprindeligt slukket, disponibel port. Den tilladte VLAN-trafik kom igennem både efter første aktivering og efter at linket var sænket og aktiveret igen.
+- Verifikationsbevis — ISO-prøven i CI 47684583148 afprøvede en separat virtio-Ethernet-port via HTTPS. Agentgenstart lod den beskyttede port med værts-IP være slukket. Efter fjernelse af adressen gendannede næste agentopstart den godkendte VLAN-trunk.
 - Verifikationsbevis — Chrome med simuleret management-API kontrollerede beskyttede porte, forhåndsvisning af tilslutning og frakobling samt genafsendelse med samme identitet. Prøverne dækkede dansk desktop, engelsk mobil ved 320 px og skrivebeskyttet visning.
 - Verifikationsbevis — Chromium med simuleret management-API forhåndsviste og godkendte en fælles portgruppe på dansk desktop og engelsk mobil. Jobvisningen viste delvis bekræftelse og efter genoptagelse bekræftelse på begge værter.
 - Verifikationsbevis — Chromium på BB i CI 47529502180 tilsluttede en portgruppe fra VM’ens netværksfane på dansk desktop og frakoblede den på engelsk mobil. Værtens simulerede API modtog den valgte generation og VM-revision. Genafsendelse brugte samme opgave-id.

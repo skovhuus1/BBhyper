@@ -7,6 +7,12 @@
 
 - **Gæstenetværk → Fælles portgrupper** forhåndsviser og opretter samme portgruppe på flere værter i en klynge. Opgaven viser status pr. vært og kan genoptages med samme identitet.
 
+## 0.1.0-dev.141
+
+- Installationsmediet medtager OpenZFS-værktøjer og en driver til den leverede Linux-kernel. Offlineprøven opretter et spejl efter installation og kontrollerer automatisk import af samme pulje efter genstart.
+- Nye værter får hver sit OpenZFS-værts-id. Ved opstart importeres puljerne i værtens lokale ZFS-cache.
+- Den signerede Debian-standardprofil kan hente OpenZFS fra Debian og levere driver og værktøjer til eksisterende værter gennem den normale offlineinstallation.
+
 ## 0.1.0-dev.140
 
 - **VM → Netværk** viser **Klargør netværk**, når værten mangler et netværk til VM’en. En netværksadministrator kan klargøre det, mens VM’en kører, og vende direkte tilbage til samme VM.

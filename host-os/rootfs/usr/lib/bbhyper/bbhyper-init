@@ -222,6 +222,10 @@ if [[ ${1:-} != --backup-certificate ]]; then
     install -d -m 0700 "$credentials" "$agent"
     install -d -m 0755 /run/lxc/lock
 
+    if ! /usr/lib/bbhyper/bbhyper-compute prepare-management-gateway-runtime; then
+        echo "BBHyper could not prepare automatic management gateway recovery." >&2
+    fi
+
     if ! refresh_host_boot_menu; then
         echo "BBHyper kept the existing boot configuration because its host menu could not be refreshed." >&2
     fi

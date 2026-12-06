@@ -50,6 +50,11 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbh-ha-failover.timer" \
     "$stage/etc/systemd/system/bbh-managed-join.service" \
     "$stage/etc/systemd/system/bbh-managed-join.timer" \
+    "$stage/etc/systemd/system/bbh-management-gateway.service" \
+    "$stage/etc/systemd/system/bbh-management-gateway.timer" \
+    "$stage/etc/systemd/system/bbh-management-gateway.socket" \
+    "$stage/etc/systemd/system/bbh-management-gateway@.service" \
+    "$stage/usr/lib/bbhyper/bbhyper-management-gateway" \
     "$stage/etc/tmpfiles.d/bbhyper-disk-import.conf"
 rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"
 # The installer, local menu and OpenSSH setup depend on packages delivered by the full ISO.

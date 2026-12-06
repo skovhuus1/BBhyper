@@ -123,8 +123,12 @@ func installRuntimeFile(path string, data []byte, mode os.FileMode) error {
 	if err := runtimeFile(path); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	return writeRuntimeFile(path, data, mode, false)
+}
+
+func writeRuntimeFile(path string, data []byte, mode os.FileMode, replace bool) error {
 	dir := filepath.Dir(path)
-	temp, err := os.CreateTemp(dir, ".bbhyper-vm-transfer-")
+	temp, err := os.CreateTemp(dir, ".bbhyper-runtime-")
 	if err != nil {
 		return err
 	}
@@ -141,6 +145,12 @@ func installRuntimeFile(path string, data []byte, mode os.FileMode) error {
 	}
 	if err := temp.Close(); err != nil {
 		return err
+	}
+	if replace {
+		if err := os.Rename(temp.Name(), path); err != nil {
+			return err
+		}
+		return SyncDefinitions(dir)
 	}
 	if err := os.Link(temp.Name(), path); err != nil {
 		if errors.Is(err, os.ErrExist) {

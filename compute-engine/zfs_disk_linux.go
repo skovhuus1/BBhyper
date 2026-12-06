@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-	"virtualization-platform/cluster-engine"
 	"virtualization-platform/storage-engine"
 )
 
@@ -155,13 +154,8 @@ func openAuthorizedZFSSystemDisk(ctx context.Context, d Definition, request [sha
 		permit.CPU != preparing.CPU || permit.DestinationDisk != preparing.DestinationDisk {
 		return nil, ErrLiveMigrationDestination
 	}
-	node, err := localOwnershipNode()
-	if err != nil {
-		return nil, err
-	}
-	if err := cluster.ConfirmHostLiveMigrationPreparation(ctx, ownershipDirectory, node, input.Handoff); err != nil {
-		return nil, err
-	}
+	// The root startup preflight checks quorum and issues the per-invocation
+	// permit. The broker has only Unix sockets and reads that permit locally.
 	return openReservedMigrationDiskRequest(ctx, DefinitionsDir, d, permit, request)
 }
 

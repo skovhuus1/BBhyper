@@ -17,29 +17,8 @@ var ErrLiveMigrationSourceCancellation = errors.New("the source did not confirm 
 // CancelLiveMigrationSource confirms the outgoing transfer has stopped on the
 // original source, while the source retains its claim and quorum bars cutover.
 func CancelLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest) error {
-	if os.Geteuid() != 0 || !input.Valid() {
-		return ErrLiveMigrationSourceCancellation
-	}
-	node, err := localOwnershipNode()
-	if err != nil {
-		return err
-	}
-	vm := input.Handoff.Previous.VM.ID
-	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
-		d, err := Load(DefinitionsDir, vm)
-		if err != nil {
-			return err
-		}
-		if d.Revision() != input.DefinitionRevision || d.Ownership != input.Handoff.Previous {
-			return ErrLiveMigrationSourceCancellation
-		}
-		if err := EnsureVMStorageMoveIdle(DefinitionsDir, vm); err != nil {
-			return err
-		}
-		if err := cluster.ConfirmHostLiveMigrationSourceCancellation(ctx, ownershipDirectory, node, input.Handoff); err != nil {
-			return err
-		}
-		return cancelLiveMigrationSource(ctx, input, DefinitionsDir, SocketPath(vm), "bbhyper-vm@"+vm+".service")
+	err := withAuthorizedLiveMigrationSource(ctx, input, cluster.ConfirmHostLiveMigrationSourceCancellation, func(socket, unit string) error {
+		return cancelLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit)
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrLiveMigrationSourceCancellation, err)

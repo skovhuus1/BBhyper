@@ -28,3 +28,11 @@ func DiscardLiveMigrationDestination(context.Context, LiveMigrationPreparation) 
 func CancelLiveMigrationSource(context.Context, LiveMigrationVMRequest) error {
 	return errors.New("cancelling live migration at the source requires Linux")
 }
+
+func CheckLiveMigrationSourceReady(context.Context, LiveMigrationVMRequest) error {
+	return errors.New("checking live migration source readiness requires Linux")
+}
+
+func ContinueLiveMigrationSource(context.Context, LiveMigrationVMRequest) error {
+	return errors.New("continuing live migration at cutover requires Linux")
+}

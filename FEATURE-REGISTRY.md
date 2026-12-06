@@ -744,7 +744,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-start i venteposition, quorumbeskyttet skriveejerskab, kildeafslutning, destinationsaktivering og annullering på begge sider er afprøvet. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.
+- Test — QEMU-start i venteposition, kildens parathed og afsluttende overførsel, quorumbeskyttet skriveejerskab, destinationsaktivering og annullering på begge sider er afprøvet. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
@@ -757,6 +757,7 @@ Flyt aktive VM'er mellem kompatible hosts.
 - Verifikationsbevis — På buildbærbaren startede BBHypers QEMU-launcher den modtagende proces i venteposition. Startprøven afviste et bevis fra forkert procesopstart, ændret VM-definition og en ikke-root-ejet fil. Den almindelige ejerskabsbaserede start fungerede fortsat. Quorum reserverede den præcise destinationsopstart og afviste yderligere klargøring efter cutover.
 - Verifikationsbevis — Tre etcd-vælgere godkendte kun oprydning under annullering for den reserverede destinationsopstart. I en separat KVM-prøve stoppede modtageren med det rigtige procesbevis, mens kilden fortsatte med at skrive. Genforsøg efter afbrudt oprydning fjernede journalen, og en eksisterende VM-definition blev bevaret.
 - Verifikationsbevis — KVM-prøven på buildbærbaren afviste annullering fra forkert procesopstart, forkert job og efter overdragelse. Kilden gik fra skrivning 93 til 95 efter annulleringen, og kvitteringen kunne genlæses efter et senere QEMU-stop. Tre etcd-vælgere fastholdt reservationen ved manglende svar fra hver af værterne og frigav den efter begge testbekræftelser.
+- Verifikationsbevis — BBHypers native Go-kommando observerede QEMU-paused tilstand og gennemførte den afsluttende overførsel på buildbærbaren. Prøven afviste forkert migrations-id og forkert procesopstart, genfandt den gennemførte QMP-overførsel ved usikkert svar og genlæste kvitteringen efter processtop. Destinationen fortsatte sekvens 90 med 91, og 64 diskblokke matchede. Tre etcd-vælgere afviste forsegling uden paratheden bekræftet og lod en gemt annullering vinde over det forsinkede svar.
 
 **Acceptkriterier**
 

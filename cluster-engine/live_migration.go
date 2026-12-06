@@ -16,6 +16,7 @@ var (
 	ErrLiveMigrationCancelled  = errors.New("the live migration operation was cancelled")
 	ErrLiveMigrationCutover    = errors.New("the live migration has entered cutover")
 
+	ErrLiveMigrationNotReady                = errors.New("the live migration source has not confirmed readiness for cutover")
 	ErrLiveMigrationCancellationUnconfirmed = errors.New("both hosts must confirm live migration cancellation")
 )
 
@@ -82,9 +83,10 @@ func (s *OwnershipStore) ReserveLiveMigration(ctx context.Context, move Handoff)
 	return ErrOwnershipConflict
 }
 
-// SealLiveMigrationCutover closes cancellation before the source is stopped.
-// If the worker loses quorum or restarts, the same operation can resume.
-func (s *OwnershipStore) SealLiveMigrationCutover(ctx context.Context, move Handoff) error {
+// SealLiveMigrationCutover closes cancellation after the trusted source
+// confirms QEMU is stopped at the switchover barrier. A simultaneous
+// cancellation invalidates this decision through the same revision check.
+func (s *OwnershipStore) SealLiveMigrationCutover(ctx context.Context, move Handoff, ready func(context.Context, Handoff) error) error {
 	state, err := s.readLiveMigration(ctx, move)
 	if err != nil {
 		return err
@@ -102,6 +104,12 @@ func (s *OwnershipStore) SealLiveMigrationCutover(ctx context.Context, move Hand
 	case liveMigrationCutover:
 		return nil
 	case liveMigrationReserved:
+		if ready == nil {
+			return ErrLiveMigrationNotReady
+		}
+		if err := ready(ctx, move); err != nil {
+			return fmt.Errorf("%w: %w", ErrLiveMigrationNotReady, err)
+		}
 		return s.writeLiveMigration(ctx, state, move, liveMigrationCutover)
 	default:
 		return ErrOwnershipConflict

@@ -154,6 +154,10 @@ def run(scratch, scenario):
             run_unit_step("TestNativeLiveMigrationSourceCancellation", source_unit, source_invocation,
                           source_socket, action)
 
+        def cutover_source(action):
+            run_unit_step("TestNativeLiveMigrationSourceCutover", source_unit, source_invocation,
+                          source_socket, action)
+
         def activate_target(action):
             run_unit_step("TestNativeLiveMigrationDestinationActivation", target_unit, target_invocation,
                           target_socket, action)
@@ -163,6 +167,7 @@ def run(scratch, scenario):
         activate_target("before-completion")
         wait_for("source still runs before the cutover", lambda: writes(source_serial)[-1] > before)
         if scenario == "discard":
+            cutover_source("not-ready")
             cancel_source("without-transfer")
             before_discard = writes(source_serial)[-1]
             run_unit_step("TestNativeLiveMigrationDestinationDiscard", target_unit, target_invocation,
@@ -241,8 +246,20 @@ def run(scratch, scenario):
             print("BBH_MIGRATION_SOURCE_CANCELLATION_REPLAY", flush=True)
             return
 
-        source.run("migrate-continue", state="pre-switchover")
-        wait_for("source completed", lambda: migration_state(source).get("status") == "completed")
+        source.close()
+        cutover_source("wrong-invocation")
+        cutover_source("wrong-operation")
+        cutover_source("ready")
+        source = QMP(source_socket)
+        stack.callback(source.close)
+        assert migration_state(source).get("status") == "pre-switchover"
+        source.close()
+        cutover_source("continue")
+        cutover_source("confirm-without-receipt")
+        cutover_source("not-ready")
+        source = QMP(source_socket)
+        stack.callback(source.close)
+        assert migration_state(source).get("status") == "completed"
         wait_for("target completed", lambda: migration_state(target).get("status") == "completed")
         assert source.run("query-status")["status"] == "postmigrate"
         assert not target.run("query-status")["running"]
@@ -255,6 +272,8 @@ def run(scratch, scenario):
         assert source_process.poll() is None
         fence_source("fence")
         assert source_process.wait(timeout=5) == 0
+        cutover_source("replay-after-stop")
+        print("BBH_MIGRATION_SOURCE_CUTOVER_REPLAY", flush=True)
         target.close()
         activate_target("wrong-invocation")
         activate_target("wrong-operation")

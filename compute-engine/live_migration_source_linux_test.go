@@ -193,6 +193,36 @@ func TestNativeLiveMigrationSourceCancellation(t *testing.T) {
 	}
 }
 
+func TestNativeLiveMigrationSourceCutover(t *testing.T) {
+	fixture := readLiveMigrationFixture(t, "source")
+	switch fixture.action {
+	case "not-ready", "ready":
+		err := checkLiveMigrationSourceReady(t.Context(), fixture.input, fixture.socket, fixture.unit)
+		if fixture.action == "ready" && err != nil {
+			t.Fatal(err)
+		}
+		if fixture.action == "not-ready" && !errors.Is(err, cluster.ErrLiveMigrationNotReady) &&
+			!errors.Is(err, ErrLiveMigrationSourceCutover) {
+			t.Fatalf("a guest outside the switchover barrier was ready: %v", err)
+		}
+	case "wrong-invocation", "wrong-operation", "continue", "replay-after-stop", "confirm-without-receipt":
+		journal := fixture.journal
+		if fixture.action == "confirm-without-receipt" {
+			journal = t.TempDir()
+		}
+		err := continueLiveMigrationSource(t.Context(), fixture.input, journal, fixture.socket, fixture.unit)
+		if fixture.action == "wrong-invocation" || fixture.action == "wrong-operation" {
+			if !errors.Is(err, ErrLiveMigrationSourceCutover) {
+				t.Fatalf("a different invocation or operation advanced the switchover: %v", err)
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("unknown source cutover fixture action %q", fixture.action)
+	}
+}
+
 func TestNativeLiveMigrationDestinationActivation(t *testing.T) {
 	fixture := readLiveMigrationFixture(t, "target")
 	adopted := false

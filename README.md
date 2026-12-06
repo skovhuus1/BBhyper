@@ -284,7 +284,7 @@ Et reserveret medlem kan klargøres fra den afsluttede medlemsopgave. Destinatio
 
 Efter bekræftet fencing kan destinationsværten starte en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen. Aktiveringen kontrollerer definitionens revision, lageridentitet og quorumets ejerskab og bekræfter resultatet gennem QEMU. [Start den overtagne VM](INSTALLATION.md#start-den-overtagne-vm)
 
-Ved udvikling af liveflytning kan destinationsværten klargøre en QEMU-proces i venteposition. Quorum reserverer annulleringen, mens kilden bekræfter afsluttet overførsel og destinationen stopper modtageren og rydder op. Reservationen frigives efter begge bekræftelser. Prøverne kører med isolerede KVM-processer. Styring gennem panelet og validering mellem fysiske værter afventer. [KVM-prøve for liveflytning](TESTING.md)
+Ved udvikling af liveflytning kan destinationsværten klargøre en QEMU-proces i venteposition. Kilden bekræfter, at overførslen er klar til de sidste data, før quorum lukker for annullering. Kilden gennemfører derefter overførslen, og destinationen får først ejerskab efter bekræftet stop af kildeprocessen. Ved annullering frigiver quorum reservationen, når kilden har stoppet overførslen og destinationen har ryddet modtageren op. Prøverne kører med isolerede KVM-processer. Styring gennem panelet og validering mellem fysiske værter afventer. [KVM-prøve for liveflytning](TESTING.md)
 
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 

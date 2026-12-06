@@ -42,34 +42,42 @@ func (input LiveMigrationVMRequest) Valid() bool {
 // final migration state. It requires a completed QMP migration and a verified
 // process exit.
 func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest) (cluster.FenceProof, error) {
-	if os.Geteuid() != 0 || !input.Valid() {
-		return cluster.FenceProof{}, ErrLiveMigrationSource
-	}
-	node, err := localOwnershipNode()
-	if err != nil {
-		return cluster.FenceProof{}, err
-	}
-	vm := input.Handoff.Previous.VM.ID
-	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
-		current, err := Load(DefinitionsDir, vm)
-		if err != nil {
-			return err
-		}
-		if current.Revision() != input.DefinitionRevision || current.Ownership != input.Handoff.Previous {
-			return ErrLiveMigrationSource
-		}
-		if err := EnsureVMStorageMoveIdle(DefinitionsDir, vm); err != nil {
-			return err
-		}
-		if err := cluster.ConfirmHostLiveMigrationCutover(ctx, ownershipDirectory, node, input.Handoff); err != nil {
-			return err
-		}
-		return retireLiveMigrationSource(ctx, input, DefinitionsDir, SocketPath(vm), "bbhyper-vm@"+vm+".service")
+	err := withAuthorizedLiveMigrationSource(ctx, input, cluster.ConfirmHostLiveMigrationCutover, func(socket, unit string) error {
+		return retireLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit)
 	})
 	if err != nil {
 		return cluster.FenceProof{}, fmt.Errorf("%w: %w", ErrLiveMigrationSource, err)
 	}
 	return cluster.FenceProof{Handoff: input.Handoff, Evidence: "live-source-retired:" + input.Invocation}, nil
+}
+
+func withAuthorizedLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest,
+	authorize func(context.Context, string, cluster.NodeBoot, cluster.Handoff) error, action func(string, string) error,
+) error {
+	if os.Geteuid() != 0 || !input.Valid() {
+		return cluster.ErrOwnershipConflict
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return err
+	}
+	vm := input.Handoff.Previous.VM.ID
+	return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		current, err := Load(DefinitionsDir, vm)
+		if err != nil {
+			return err
+		}
+		if current.Revision() != input.DefinitionRevision || current.Ownership != input.Handoff.Previous {
+			return cluster.ErrOwnershipConflict
+		}
+		if err := EnsureVMStorageMoveIdle(DefinitionsDir, vm); err != nil {
+			return err
+		}
+		if err := authorize(ctx, ownershipDirectory, node, input.Handoff); err != nil {
+			return err
+		}
+		return action(SocketPath(vm), "bbhyper-vm@"+vm+".service")
+	})
 }
 
 // retireLiveMigrationSource keeps a durable witness before asking QEMU to quit.

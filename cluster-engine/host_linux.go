@@ -83,52 +83,38 @@ func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node Nod
 	return current, nil
 }
 
-// ConfirmHostLiveMigrationCutover gives the source permission to retire its
-// old QEMU process only for this exact sealed operation and source boot.
+// ConfirmHostLiveMigrationCutover permits the source to advance the QEMU
+// switchover and retire the outgoing process for this exact sealed operation.
 func ConfirmHostLiveMigrationCutover(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
-	if !move.LiveMigration || !move.valid() || move.Previous.Owner != node {
-		return ErrOwnershipConflict
-	}
-	state, err := readHostLiveMigration(ctx, directory, move)
-	if err != nil {
-		return err
-	}
-	if state.record.Phase != liveMigrationCutover || !state.pending(move) {
-		return ErrOwnershipConflict
-	}
-	return nil
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Previous.Owner, move, liveMigrationCutover)
+}
+
+// ConfirmHostLiveMigrationSourceReadiness permits a readiness observation at
+// the original source boot while the operation can still be cancelled.
+func ConfirmHostLiveMigrationSourceReadiness(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Previous.Owner, move, liveMigrationReserved)
 }
 
 // ConfirmHostLiveMigrationPreparation permits only the reserved receiving boot
 // to stage an incoming QEMU. This check grants preparation, and the separate
 // committed-ownership check governs activation.
 func ConfirmHostLiveMigrationPreparation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
-	if !move.LiveMigration || !move.valid() || move.Destination != node {
-		return ErrOwnershipConflict
-	}
-	state, err := readHostLiveMigration(ctx, directory, move)
-	if err != nil {
-		return err
-	}
-	if state.record.Phase != liveMigrationReserved || !state.pending(move) {
-		return ErrOwnershipConflict
-	}
-	return nil
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Destination, move, liveMigrationReserved)
 }
 
 // ConfirmHostLiveMigrationCancellation permits the reserved receiving boot to
 // discard its local preparation after quorum has closed the cutover path.
 func ConfirmHostLiveMigrationCancellation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
-	return confirmHostLiveMigrationCancellation(ctx, directory, node, move.Destination, move)
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Destination, move, liveMigrationCancelling)
 }
 
 // ConfirmHostLiveMigrationSourceCancellation permits cancellation at the
 // original running boot once quorum has closed the cutover path.
 func ConfirmHostLiveMigrationSourceCancellation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
-	return confirmHostLiveMigrationCancellation(ctx, directory, node, move.Previous.Owner, move)
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Previous.Owner, move, liveMigrationCancelling)
 }
 
-func confirmHostLiveMigrationCancellation(ctx context.Context, directory string, actual, expected NodeBoot, move Handoff) error {
+func confirmPendingHostLiveMigration(ctx context.Context, directory string, actual, expected NodeBoot, move Handoff, phase liveMigrationPhase) error {
 	if !move.LiveMigration || !move.valid() || actual != expected {
 		return ErrOwnershipConflict
 	}
@@ -136,7 +122,7 @@ func confirmHostLiveMigrationCancellation(ctx context.Context, directory string,
 	if err != nil {
 		return err
 	}
-	if state.record.Phase != liveMigrationCancelling || !state.pending(move) {
+	if state.record.Phase != phase || !state.pending(move) {
 		return ErrOwnershipConflict
 	}
 	return nil

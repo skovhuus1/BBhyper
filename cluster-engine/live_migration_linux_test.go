@@ -43,6 +43,12 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		if err := ConfirmHostLiveMigrationCutover(ctx, authority, source, first); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("the source received permission before cutover: %v", err)
 		}
+		if err := ConfirmHostLiveMigrationSourceReadiness(ctx, authority, source, first); err != nil {
+			t.Fatalf("the reserved source could not check readiness: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationSourceReadiness(ctx, authority, destination, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the receiver could check readiness as the source: %v", err)
+		}
 		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, destination, first); err != nil {
 			t.Fatalf("the exact reserved destination could not prepare QEMU: %v", err)
 		}
@@ -102,7 +108,7 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 			t.Fatalf("the cancelling receiver could open a new invocation: %v", err)
 		}
 	}
-	if err := store.SealLiveMigrationCutover(ctx, first); !errors.Is(err, ErrLiveMigrationCancelling) {
+	if err := store.SealLiveMigrationCutover(ctx, first, nil); !errors.Is(err, ErrLiveMigrationCancelling) {
 		t.Fatalf("cutover proceeded while the destination was being discarded: %v", err)
 	}
 	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipInHandoff) {
@@ -157,8 +163,26 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if err := store.ReserveLiveMigration(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SealLiveMigrationCutover(ctx, other); err != nil {
+	if err := store.SealLiveMigrationCutover(ctx, other, nil); !errors.Is(err, ErrLiveMigrationNotReady) {
+		t.Fatalf("cutover was sealed without source readiness: %v", err)
+	}
+	if err := store.SealLiveMigrationCutover(ctx, other, unconfirmed); !errors.Is(err, lostReply) {
+		t.Fatalf("cutover was sealed after a lost readiness reply: %v", err)
+	}
+	ready := func(_ context.Context, move Handoff) error {
+		if move != other {
+			t.Fatalf("the source received readiness for another operation: %v", move)
+		}
+		if authority == "" {
+			return nil
+		}
+		return ConfirmHostLiveMigrationSourceReadiness(ctx, authority, source, move)
+	}
+	if err := store.SealLiveMigrationCutover(ctx, other, ready); err != nil {
 		t.Fatal(err)
+	}
+	if err := store.SealLiveMigrationCutover(ctx, other, nil); err != nil {
+		t.Fatalf("a sealed operation could not be replayed: %v", err)
 	}
 	if authority != "" {
 		if err := ConfirmHostLiveMigrationCutover(ctx, authority, source, other); err != nil {
@@ -255,28 +279,31 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if err := store.ReserveLiveMigration(ctx, race); err != nil {
 		t.Fatal(err)
 	}
-	start := make(chan struct{})
-	cancelled := make(chan error, 1)
+	startedReadiness := make(chan struct{})
+	finishReadiness := make(chan struct{})
 	sealed := make(chan error, 1)
 	go func() {
-		<-start
-		cancelled <- store.BeginLiveMigrationCancellation(ctx, race)
+		sealed <- store.SealLiveMigrationCutover(ctx, race, func(context.Context, Handoff) error {
+			close(startedReadiness)
+			<-finishReadiness
+			return nil
+		})
 	}()
-	go func() {
-		<-start
-		sealed <- store.SealLiveMigrationCutover(ctx, race)
-	}()
-	close(start)
-	cancelErr, sealErr := <-cancelled, <-sealed
-	if (cancelErr == nil) == (sealErr == nil) {
-		t.Fatalf("one decision must win the race: cancel=%v, seal=%v", cancelErr, sealErr)
+	select {
+	case <-startedReadiness:
+	case err := <-sealed:
+		t.Fatalf("cutover never checked readiness: %v", err)
+	}
+	cancelErr := store.BeginLiveMigrationCancellation(ctx, race)
+	close(finishReadiness)
+	if sealErr := <-sealed; cancelErr != nil || !errors.Is(sealErr, ErrOwnershipConflict) {
+		t.Fatalf("a late readiness reply beat a persisted cancellation: cancel=%v, seal=%v", cancelErr, sealErr)
 	}
 	state, err := store.readLiveMigration(ctx, race)
 	if err != nil || !state.pending(race) {
 		t.Fatalf("the race lost the reserved ownership: %+v, %v", state, err)
 	}
-	if (cancelErr == nil && state.record.Phase != liveMigrationCancelling) ||
-		(sealErr == nil && state.record.Phase != liveMigrationCutover) {
-		t.Fatalf("the persisted phase differs from the winning decision: %+v", state.record)
+	if state.record.Phase != liveMigrationCancelling {
+		t.Fatalf("the late readiness reply changed the cancelling phase: %+v", state.record)
 	}
 }

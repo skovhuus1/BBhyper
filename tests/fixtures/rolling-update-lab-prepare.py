@@ -1,0 +1,128 @@
+"""Import one signed update and prepare it on both installed lab hosts."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import shlex
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryFile
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
+
+
+lab = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-enroll.py")))
+quorum = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-quorum.py")))
+require = lab["require"]
+CHANNEL = "development"
+TRUST = "/etc/bbhyper/update-keys/bbh-rolling-lab.pem"
+MANIFEST = "release-manifest.json"
+FILES = (MANIFEST, "release-manifest.sig", "bbhyper-update-amd64.tar.zst", "lab-trust.pem")
+
+
+def install_node_trust(address, key):
+    script = """set -eu
+test -f /etc/bbhyper/compute-only
+test "$(cat /etc/bbhyper/rolling-lab-role)" = compute
+umask 077
+key=$(mktemp /run/bbh-rolling-trust.XXXXXXXX)
+trap 'rm -f -- "$key"' EXIT
+cat > "$key"
+install -d -m 0755 /etc/bbhyper/update-keys
+install -m 0644 "$key" "$1"
+systemctl restart bbh-agent.service
+"""
+    lab["ssh"](address, shlex.join(["sudo", "-n", "sh", "-c", script, "sh", TRUST]), input=key)
+
+
+def import_package(controller, directory):
+    script = """set -eu
+test ! -e /etc/bbhyper/compute-only
+test "$(cat /etc/bbhyper/rolling-lab-role)" = all-in-one
+umask 077
+incoming=$(mktemp -d /var/tmp/bbh-rolling-incoming.XXXXXXXX)
+trap 'rm -rf -- "$incoming"' EXIT
+tar --no-same-owner --no-same-permissions -xf - -C "$incoming" \
+    release-manifest.json release-manifest.sig bbhyper-update-amd64.tar.zst lab-trust.pem
+install -d -m 0755 /etc/bbhyper/update-keys
+install -m 0644 "$incoming/lab-trust.pem" "$1"
+chown -R bbhyper:bbhyper "$incoming"
+runuser -u bbhyper -- /usr/lib/bbhyper/bbhyper-release stage --directory "$incoming" \
+    --channel development --public-key "$1"
+systemctl restart bbh-manager.service
+"""
+    ssh = lab["ssh_python"](controller, config_file=os.environ["BBHYPER_LAB_SSH_CONFIG"])
+    with TemporaryFile() as transfer:
+        with tarfile.open(fileobj=transfer, mode="w") as archive:
+            for name in FILES:
+                file = directory / name
+                require(file.is_file() and not file.is_symlink(), f"Missing or invalid package file {name}")
+                archive.add(file, arcname=name)
+        transfer.seek(0)
+        result = subprocess.check_output(
+            [*ssh, shlex.join(["sudo", "-n", "sh", "-c", script, "sh", TRUST])],
+            stdin=transfer, text=True, timeout=160,
+        )
+    return json.loads(result)
+
+
+def update_job(api, endpoint, kind, host, body):
+    operation = str(uuid4())
+    job, _ = api.request(endpoint, 202, {**body, "jobId": operation})
+    require(job["id"] == operation and job["kind"] == kind and job["hostId"] == host,
+            f"Unexpected receipt for {kind} on {host}")
+    completed = api.await_job("/api/v1/jobs/" + operation, 180)
+    require(completed["id"] == operation and completed["kind"] == kind and completed["hostId"] == host,
+            f"Unexpected completed job for {kind} on {host}")
+    return completed
+
+
+def prepare(api, host, manifest, installed, version):
+    api.request(f"/api/v1/hosts/{host}/refresh", 204, method="POST")
+    delivered = update_job(api, "/api/v1/updates/distribute", "update.deliver", host, {
+        "hostId": host, "channel": CHANNEL, "manifestId": manifest,
+    })
+    require(delivered["result"]["id"] == manifest and delivered["result"]["manifest"]["version"] == version,
+            f"Wrong signed update delivered to {host}")
+    planned = update_job(api, f"/api/v1/updates/distributions/{delivered['id']}/plan", "update.plan", host, {})
+    preview = planned["result"]
+    require(preview["manifestId"] == manifest and preview["channel"] == CHANNEL
+            and preview["installedVersion"] == installed and preview["version"] == version
+            and not preview.get("reviewConfig"), f"Unexpected update plan for {host}")
+    prepared = update_job(api, f"/api/v1/updates/plans/{planned['id']}/prepare",
+                          "update.prepare", host, {})["result"]
+    require(prepared.get("prepared") is True and prepared["planId"] == preview["planId"]
+            and prepared["manifestId"] == manifest and prepared["channel"] == CHANNEL
+            and prepared["installedVersion"] == installed and prepared["version"] == version
+            and not prepared.get("reviewConfig"),
+            f"Preparation changed the reviewed plan for {host}")
+
+
+def main(directory):
+    payload = (directory / MANIFEST).read_bytes()
+    release = json.loads(payload)
+    manifest = hashlib.sha256(payload).hexdigest()
+    require(release["channel"] == CHANNEL, "Expected a development update")
+    origin = urlsplit(os.environ["BBHYPER_LAB_ORIGIN"])
+    require(origin.hostname == "10.77.34.2", "The update can be imported only into the isolated lab")
+    members = [(os.environ[f"BBHYPER_LAB_{role}"], str(UUID(os.environ[f"BBHYPER_LAB_{role}_HOST"])))
+               for role in ("FIRST", "LAST")]
+    require({address for address, _ in members} == {"10.77.34.3", "10.77.34.4"}, "Unexpected compute hosts")
+    key = (directory / "lab-trust.pem").read_text()
+    for address, _ in members:
+        install_node_trust(address, key)
+    staged = import_package(origin.hostname, directory)
+    require(staged["id"] == manifest and staged["manifest"] == release, "Wrong cached signed update")
+    api = quorum["wait_until"](quorum["management_ready"], "The management API did not restart with update trust")
+    status, _ = api.request("/api/v1/updates")
+    require(status["distributionReady"], "Management did not load the lab's public key")
+    for _, host in members:
+        prepare(api, host, manifest, status["installedVersion"], release["version"])
+    print("BBHYPER_ROLLING_LAB_UPDATE_PREPARED", manifest, flush=True)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

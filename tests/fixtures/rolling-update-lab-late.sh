@@ -30,6 +30,7 @@ install -d -m 0755 /target/etc/bbhyper /target/etc/systemd/network /target/etc/s
     /target/etc/ssh/authorized_keys /target/etc/sudoers.d
 printf '%s\n' "$address" > /target/etc/bbhyper/management-address
 chmod 0644 /target/etc/bbhyper/management-address
+printf '%s\n' "$role" > /target/etc/bbhyper/rolling-lab-role
 cat > /target/etc/systemd/network/80-bbh-lab.network <<NETWORK
 [Match]
 MACAddress=$mac

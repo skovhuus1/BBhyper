@@ -84,6 +84,8 @@ type NativeOperations struct {
 	MoveVMStorage            func(context.Context, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	LiveMigration            *LiveMigrationOperations
 	ProtectVMOwnership       func(context.Context, compute.VMOwnershipRegistration) error
+	InspectPlannedVMRestart  func(context.Context, string, PowerInput) (*cluster.PlannedVMRestart, error)
+	AdoptPlannedVMRestart    func(context.Context, cluster.PlannedVMRestart) error
 	MigrationEndpoints       func(context.Context) ([]compute.LiveMigrationNetworkEndpoint, error)
 	PowerVM                  func(context.Context, string, PowerInput) (VMResult, error)
 	EditVM                   func(context.Context, string, VMEditInput) (VMEditResult, error)
@@ -331,6 +333,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.PowerVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/power", operationHandler(agentID, vmSlot, "invalid_vm_power", operations.PowerVM,
 			func(_ string, input PowerInput) bool { return input.Valid() }))
+	}
+	if operations.InspectPlannedVMRestart != nil && operations.AdoptPlannedVMRestart != nil {
+		registerPlannedVMRestart(mux, agentID, vmSlot, operations.InspectPlannedVMRestart, operations.AdoptPlannedVMRestart)
 	}
 	if operations.EditVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/configuration", operationHandler(agentID, vmSlot, "invalid_vm_edit",

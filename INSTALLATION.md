@@ -801,7 +801,7 @@ Brug et etcd-quorum med aktiv adgangskontrol og en eksisterende [quorumadministr
      < live-migration.csr.pem > live-migration.cert.pem
    ```
 
-3. På quorumets administrationsvært tildeles klientcertifikatet skriveadgang til klyngens ejerskabs- og migrationsposter og læseadgang til værternes heartbeat. Kør kommandoen som root. Gentag den ved opgradering fra en udviklingsversion, hvor rollen allerede er oprettet uden læseadgang til heartbeat.
+3. På quorumets administrationsvært tildeles klientcertifikatet skriveadgang til klyngens ejerskabs- og migrationsposter og læseadgang til værternes heartbeat og klyngens HA-politikker. Kør kommandoen som root. Gentag den ved opgradering fra en version, hvor rollen allerede er oprettet uden denne læseadgang.
 
    ```sh
    bbhyper-compute quorum-node migration-grant --cluster "$CLUSTER_UUID"
@@ -826,6 +826,8 @@ Stop VM’en og fjern eventuelt installationsmedie. Åbn **VM → Flyttemål** m
 API-klienter med `vms.ownership.register` kan hente status og revision med `GET /api/v1/hosts/{id}/vms/{vm}/ownership-registration`. Send et nyt UUID i `id` og den viste `revision` i et `POST` til samme adresse. Ved et mistet svar bruges de samme værdier. En opgave der kræver kontrol, kan genoptages med `POST /api/v1/jobs/{id}/resume-ownership-registration`.
 
 Quorum gemmer opgavens kvittering sammen med den første ejer. Hvis værten genstarter, før opgaven får svar, kan BBHyper genfinde den gemte kvittering ved næste forsøg. Kvitteringen gælder den opstart, som quorum registrerede. **Flyttemål** viser, hvis VM’en kræver en sikker overtagelse efter værtsgenstart. For en ældre registrering uden jobkvittering skal den oprindelige værtsopstart kunne bekræftes, når den samme opgave genoptages.
+
+Efter en godkendt værtsgenstart eller offlineopdatering kan du vælge **Start VM** som normalt. For en stoppet klynge-VM uden en aktiv HA-plan bekræfter BBHyper det lokale genstartsbevis og quorumets heartbeat. Den nye opstart overtager ejerskabet på samme systemdisk, før VM’en starter. Hvis der er en aktiv HA-plan, en uafsluttet overdragelse eller et manglende genstartsbevis, viser opgaven, hvorfor start afventer.
 
 På VM’ens nuværende vært kan en root-administrator bruge den lokale kommando. Det kræver også [den lokale administrative quorumidentitet](#administrér-quorumets-stemmer) på værten.
 

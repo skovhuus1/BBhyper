@@ -16,10 +16,10 @@ type InitialOwnershipRegistration struct {
 	Revision string `json:"revision"`
 }
 
-var registrationRevision = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var ownershipDefinitionRevision = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func (registration InitialOwnershipRegistration) valid() bool {
-	return uuidPattern.MatchString(registration.ID) && registrationRevision.MatchString(registration.Revision)
+	return uuidPattern.MatchString(registration.ID) && ownershipDefinitionRevision.MatchString(registration.Revision)
 }
 
 func (s *OwnershipStore) registrationBoot(ctx context.Context, vm VM, nodeID string) (NodeBoot, clientv3.LeaseID, error) {

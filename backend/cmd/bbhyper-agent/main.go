@@ -146,8 +146,10 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ResetVMBackupTracking: provider.ResetVMBackupTracking,
 		PreviewDiskImport:     provider.PreviewDiskImport, ImportVM: provider.ImportVM,
 		ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
-		MigrationEndpoints: compute.LiveMigrationNetworkEndpoints,
-		ProtectVMOwnership: compute.ProtectVMOwnership,
+		MigrationEndpoints:      compute.LiveMigrationNetworkEndpoints,
+		ProtectVMOwnership:      compute.ProtectVMOwnership,
+		InspectPlannedVMRestart: provider.InspectPlannedVMRestart,
+		AdoptPlannedVMRestart:   provider.AdoptPlannedVMRestart,
 		LiveMigration: &agent.LiveMigrationOperations{
 			InspectSource:          compute.InspectLiveMigrationSource,
 			InspectDestination:     compute.InspectLiveMigrationDestination,

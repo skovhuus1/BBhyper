@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- **Start VM** kan overføre den stoppede VM’s ejerskab til samme værts nye Linux-opstart efter en bekræftet, planlagt genstart. En igangværende overdragelse eller aktiv HA-plan blokerer overførslen.
 - Gem bevis for stoppede gæster ved planlagt værtsgenstart og offlineopdatering. Værtsagenten rapporterer den bekræftede genstart med værts-id, opgave og de to Linux-opstarter.
 - Genfind kvitteringen for en afsluttet VM-registrering, hvis værten genstarter, før opgaven får svar. **Flyttemål** viser, når VM’en stadig er knyttet til en tidligere værtsopstart.
 - Tilføj en acceptprøve for liveflytning på to værter med separate OpenZFS-puljer. Prøven følger det almindelige migrationsjob, måler afbrydelsen og kontrollerer gæstens hukommelse, systemdisk og klyngeejerskab.

@@ -5,6 +5,7 @@ package cluster
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	clientv3 "go.etcd.io/etcd/client/v3"
+	"virtualization-platform/storage-engine"
 )
 
 func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
@@ -103,6 +105,112 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeAuthority()
+	t.Run("planned restart transfers only a drained VM to the confirmed new boot", func(t *testing.T) {
+		old := NodeBoot{NodeID: fixtureID(550), BootID: fixtureID(551)}
+		next := NodeBoot{NodeID: old.NodeID, BootID: fixtureID(552)}
+		vm := VM{ClusterID: scope.ClusterID, ID: fixtureID(553)}
+		previous, err := store.Bootstrap(ctx, vm, old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := PlannedVMRestart{Handoff: Handoff{ID: fixtureID(554), Previous: previous, Destination: next},
+			Revision: strings.Repeat("c", 64)}
+		if _, err := authority.CommitPlannedVMRestart(ctx, plan); !errors.Is(err, ErrLiveMigrationSourceBootUnconfirmed) {
+			t.Fatalf("committed without a new heartbeat: %v", err)
+		}
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, next)
+		pending := Handoff{ID: fixtureID(555), Previous: previous, Destination: destination, LiveMigration: true}
+		setPending := func(move *Handoff) {
+			data, err := json.Marshal(Ownership{Claim: previous, Pending: move})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := adminClient.Put(ctx, vm.key(), string(data)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setPending(&pending)
+		if _, err := authority.CommitPlannedVMRestart(ctx, plan); !errors.Is(err, ErrOwnershipInHandoff) {
+			t.Fatalf("replaced a reserved migration: %v", err)
+		}
+		setPending(nil)
+		policy := HAProtection{VM: vm, OperationID: fixtureID(556), Generation: 1, Plan: &HAPlan{
+			Source: previous, DefinitionRevision: plan.Revision, Volume: storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "2"},
+			DiskBytes: 1 << 30, Destinations: []string{destination.NodeID},
+		}}
+		data, err := json.Marshal(policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policyKey := haProtectionKey(vm)
+		prefix := haProtectionPrefix + scope.ClusterID + "/"
+		if _, err := adminClient.RoleRevokePermission(ctx, scope.Principal(), prefix, clientv3.GetPrefixRangeEnd(prefix)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := authority.CommitPlannedVMRestart(ctx, plan); !errors.Is(err, ErrPlannedVMRestartAccess) {
+			t.Fatalf("the old role could transfer ownership without reading HA protection: %v", err)
+		}
+		if err := GrantLiveMigrationQuorum(ctx, scope, administrator); err != nil {
+			t.Fatalf("could not update the existing quorum role: %v", err)
+		}
+		if _, err := authority.store.kv.Put(ctx, policyKey, string(data)); !errors.Is(err, rpctypes.ErrPermissionDenied) {
+			t.Fatalf("the authority could edit HA protection: %v", err)
+		}
+		if _, err := adminClient.Put(ctx, policyKey, string(data)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := authority.CommitPlannedVMRestart(ctx, plan); !errors.Is(err, ErrPlannedVMRestartHA) {
+			t.Fatalf("bypassed active HA protection: %v", err)
+		}
+		if _, err := adminClient.Delete(ctx, policyKey); err != nil {
+			t.Fatal(err)
+		}
+		changing := &plannedRestartCommitKV{KV: authority.store.kv, before: func() {
+			publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, next)
+		}}
+		changed := &LiveMigrationAuthority{scope: scope, store: newOwnershipStore(changing, writer.ClusterID)}
+		if _, err := changed.CommitPlannedVMRestart(ctx, plan); !errors.Is(err, ErrLiveMigrationSourceBootUnconfirmed) {
+			t.Fatalf("a replaced heartbeat lease authorized the handoff: %v", err)
+		}
+		if err := store.Authorize(ctx, previous); err != nil {
+			t.Fatalf("a denied transfer changed the previous claim: %v", err)
+		}
+		changing.before = func() {
+			if _, err := adminClient.Put(ctx, policyKey, string(data)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := changed.CommitPlannedVMRestart(ctx, plan); err == nil {
+			t.Fatal("a policy change during the transaction did not block the handoff")
+		}
+		if _, err := adminClient.Delete(ctx, policyKey); err != nil {
+			t.Fatal(err)
+		}
+		disconnected := &registrationReplyLostKV{KV: authority.store.kv}
+		interrupted := &LiveMigrationAuthority{scope: scope, store: newOwnershipStore(disconnected, writer.ClusterID)}
+		if _, err := interrupted.CommitPlannedVMRestart(ctx, plan); !errors.Is(err, ErrConsensusUnavailable) || !disconnected.lost {
+			t.Fatalf("the lost quorum write reply was not ambiguous: %v", err)
+		}
+		got, err := authority.CommitPlannedVMRestart(ctx, plan)
+		if err != nil || got != plan.Claim() {
+			t.Fatalf("planned restart did not commit exactly one owner generation: %+v, %v", got, err)
+		}
+		replayed, err := authority.CommitPlannedVMRestart(ctx, plan)
+		if err != nil || replayed != got {
+			t.Fatalf("retry changed the committed owner: %+v, %v", replayed, err)
+		}
+		changedRevision := plan
+		changedRevision.Revision = strings.Repeat("d", 64)
+		if _, err := authority.CommitPlannedVMRestart(ctx, changedRevision); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("a different revision reused the completed plan: %v", err)
+		}
+		if err := store.Authorize(ctx, previous); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the previous boot retained write authority: %v", err)
+		}
+		if err := store.Authorize(ctx, got); err != nil {
+			t.Fatalf("the planned successor could not use ownership: %v", err)
+		}
+	})
 	if _, err := authority.ObserveLiveMigrationHosts(ctx, vm.ID, foreign.ClusterID, nil); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("quorum accepted a host that does not own the VM: %v", err)
 	}
@@ -300,7 +408,7 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writerClient.Close()
-	for _, key := range []string{otherVM.key(), liveMigrationPrefix + foreign.ClusterID + "/test",
+	for _, key := range []string{otherVM.key(), haProtectionKey(otherVM), liveMigrationPrefix + foreign.ClusterID + "/test",
 		hostPresenceKey(foreign.ClusterID, destination.NodeID), "/bbhyper/v1/unrelated/test"} {
 		if _, err := writerClient.Get(ctx, key); !errors.Is(err, rpctypes.ErrPermissionDenied) {
 			t.Fatalf("writer can read outside its scope at %s: %v", key, err)
@@ -338,6 +446,16 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	if err := GrantLiveMigrationQuorum(ctx, scope, administrator); !errors.Is(err, ErrLiveMigrationAuthority) {
 		t.Fatalf("provisioning accepted an existing role with excess privileges: %v", err)
 	}
+}
+
+type plannedRestartCommitKV struct {
+	clientv3.KV
+	before func()
+}
+
+func (kv *plannedRestartCommitKV) Txn(ctx context.Context) clientv3.Txn {
+	kv.before()
+	return kv.KV.Txn(ctx)
 }
 
 type migrationSnapshotKV struct {

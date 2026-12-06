@@ -32,6 +32,14 @@ func ProtectVMOwnership(context.Context, VMOwnershipRegistration) error {
 	return ErrVMOwnership
 }
 
+func InspectPlannedVMRestart(context.Context, string, PlannedRestartWitness) (*cluster.PlannedVMRestart, error) {
+	return nil, ErrVMOwnership
+}
+
+func AdoptPlannedVMRestart(context.Context, cluster.PlannedVMRestart, PlannedRestartWitness) error {
+	return ErrVMOwnership
+}
+
 func ConfigureLocalQuorumNode(context.Context, cluster.QuorumNodeBundle) error {
 	return ErrVMOwnership
 }

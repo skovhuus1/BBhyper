@@ -40,6 +40,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class ManagementError(RuntimeError):
+    def __init__(self, status, message):
+        self.status = status
+        super().__init__(message)
+
+
 class Management:
     def __init__(self, origin, ca_file, user, password):
         parsed = urllib.parse.urlsplit(origin)
@@ -78,30 +84,42 @@ class Management:
         except urllib.error.HTTPError as error:
             payload = error.read(4096)
             code = json.loads(payload).get("code") if error.headers.get_content_type() == "application/json" else None
-            raise RuntimeError(f"{request.method} {path}: HTTP {error.code} ({code or error.reason})") from None
+            raise ManagementError(error.code, f"{request.method} {path}: HTTP {error.code} ({code or error.reason})") from None
         with response:
             require(response.status == status, f"{request.method} {path}: unexpected HTTP {response.status}")
             return (json.load(response) if status != 204 else None), response.headers
 
     def queue(self, path, body, kind, host):
+        operation = body.get("id") or body["operationId"]
         try:
             job, headers = self.request(path, 202, body)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             if isinstance(getattr(error, "reason", None), ssl.SSLError):
                 raise
             job, headers = self.request(path, 202, body)
-        location = f"/api/v1/jobs/{body['id']}"
-        require(headers.get("Location") == location and job["id"] == body["id"]
+        location = f"/api/v1/jobs/{operation}"
+        require(headers.get("Location") == location and job["id"] == operation
                 and job["kind"] == kind and job["hostId"] == host, "Incorrect job receipt")
         return location
 
-    def await_job(self, location, timeout, observe=None):
+    def await_job(self, location, timeout, observe=None, *, during_restart=False):
         deadline = time.monotonic() + timeout
         previous = None
         while time.monotonic() < deadline:
             if observe:
                 observe()
-            job, _ = self.request(location)
+            try:
+                job, _ = self.request(location)
+            except ManagementError as error:
+                if not during_restart or error.status not in (502, 503, 504):
+                    raise
+                time.sleep(1)
+                continue
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                if not during_restart or isinstance(getattr(error, "reason", error), ssl.SSLError):
+                    raise
+                time.sleep(1)
+                continue
             state = (job["status"], job.get("phase"), job.get("errorCode"))
             if state != previous:
                 print(f"{job['kind']} {location.rsplit('/', 1)[-1]}: " + " / ".join(part for part in state if part), flush=True)
@@ -130,7 +148,7 @@ class Host:
         command = shlex.join(["python3", "-u", "-c", HOST_HELPER, arguments])
         return [*self.ssh, f'set -- {command}; if [ "$(id -u)" -eq 0 ]; then exec "$@"; else exec sudo -n "$@"; fi']
 
-    def call(self, action, **options):
+    def call(self, action, *, expected_identity=None, **options):
         try:
             output = subprocess.check_output(
                 self.invocation(action, **options), stdin=subprocess.DEVNULL, text=True, timeout=55,
@@ -138,8 +156,9 @@ class Host:
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             raise RuntimeError(f"SSH {action} failed on host {self.id}: {type(error).__name__}") from None
         result = json.loads(output)
-        if self.identity:
-            require(result["identity"] == self.identity, f"Host {self.id} rebooted or changed identity")
+        expected = expected_identity or self.identity
+        if expected:
+            require(result["identity"] == expected, f"Host {self.id} rebooted or changed identity")
         return result
 
 
@@ -231,6 +250,26 @@ def confirm_registration(api, source, timeout):
     return claim
 
 
+def restart_source(api, source, previous, seeded, timeout):
+    operation = str(uuid.uuid4())
+    old_boot = source.identity["bootId"]
+    request = {"operationId": operation, "bootId": old_boot, "confirmed": True}
+    print(f"Source restart job: {operation}", flush=True)
+    location = api.queue(f"/api/v1/hosts/{source.id}/restart", request, "host.restart", source.id)
+    result = api.await_job(location, timeout, during_restart=True)["result"]
+    current = result.get("newBootId", "")
+    require(result["state"] == "completed" and result["operationId"] == operation and result["bootId"] == old_boot
+            and str(uuid.UUID(current)) == current and current != old_boot,
+            "Management did not confirm a distinct source boot")
+    expected = {"nodeId": source.identity["nodeId"], "bootId": current}
+    still_stopped = source.call("disk", expected_identity=expected)
+    require(still_stopped["unit"]["MainPID"] == "0" and still_stopped["ownership"] == previous
+            and still_stopped["volume"] == seeded["volume"] and still_stopped["stamp"] == seeded["stamp"],
+            "The host changed VM ownership or disk contents before Start VM")
+    source.identity = expected
+    return operation
+
+
 def verify_migration(job, operation, claim, target):
     result = job["result"]
     phases = [event["detail"] for event in job["events"] if event["status"] == "live_migration_phase"]
@@ -264,12 +303,20 @@ def run(args, api, source, target, stamp, boot_sector, operation):
     require(seeded["stamp"] == stamp and seeded["write"] == 0, "The original disk was not seeded correctly")
     api.refresh(source)
     claim = confirm_registration(api, source, args.timeout)
+    restart_operation = None
+    if args.verify_source_restart:
+        restart_operation = restart_source(api, source, claim, seeded, args.timeout)
     api.refresh(source)
     power = {"id": str(uuid.uuid4()), "action": "start"}
     api.await_job(api.queue(source.path + "/power", power, "vm.power", source.id), args.timeout)
-    start = source.call("disk")["unit"]
+    started = source.call("disk")
+    start = started["unit"]
     require(start["ActiveState"] == "active" and int(start["MainPID"]) > 0 and start["ControlGroup"]
             and re.fullmatch(r"[a-f0-9]{32}", start["InvocationID"]), "Source systemd invocation not found")
+    if restart_operation:
+        claim = {"vm": claim["vm"], "owner": source.identity, "generation": claim["generation"] + 1}
+        require(started["ownership"] == claim and started["volume"] == seeded["volume"]
+                and started["stamp"] == stamp, "Start VM did not acquire the new boot on the original system disk")
 
     with contextlib.ExitStack() as stack:
         sender = Workload(stack, source, "source", args.timeout + 180)
@@ -314,6 +361,7 @@ def run(args, api, source, target, stamp, boot_sector, operation):
     require(not observed.get("sourceIssue"), f"Management did not observe the destination as the running owner: {observed}")
     print(json.dumps({"vmId": source.vm, "migrationId": operation, "sourceDisk": old_disk["volume"],
                       "destinationDisk": new_disk["volume"], "ownership": result["ownership"],
+                      "sourceRestartId": restart_operation,
                       "observedWriteInterruptionMs": observed_interruption_ms, "result": "passed"}), flush=True)
 
 
@@ -324,6 +372,8 @@ def main():
     parser.add_argument("--username", required=True, help="BBHyper admin username")
     parser.add_argument("--password-file", type=Path, help="read the login password from a private file")
     parser.add_argument("--timeout", type=int, default=600, help="maximum seconds for each BBHyper job")
+    parser.add_argument("--verify-source-restart", action="store_true",
+                        help="restart the disposable source and verify ordinary Start VM before migration")
     for role in ("source", "destination"):
         parser.add_argument(f"--{role}-host", required=True, type=uuid.UUID, help="management host ID")
         parser.add_argument(f"--{role}-ssh", required=True, help="root or passwordless sudo on the disposable host")

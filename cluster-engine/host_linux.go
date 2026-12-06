@@ -51,6 +51,22 @@ func ReadCompletedHostHandoff(ctx context.Context, directory string, vm VM, node
 	return current.Fenced.Handoff, current.Claim, nil
 }
 
+// ConfirmHostPlannedVMRestart authorizes adoption of only the reviewed local
+// definition on the exact new Linux boot in the durable handoff.
+func ConfirmHostPlannedVMRestart(ctx context.Context, directory string, node NodeBoot, plan PlannedVMRestart) error {
+	if !plan.Valid() || plan.Handoff.Destination != node {
+		return ErrOwnershipConflict
+	}
+	current, err := ReadHostHandoffState(ctx, directory, plan.Handoff.Previous.VM, node, plan.Handoff.ID)
+	if err != nil {
+		return err
+	}
+	if !plan.matches(current) {
+		return ErrOwnershipConflict
+	}
+	return nil
+}
+
 // ReadHostHandoffState includes activation state. Only the boot that received
 // the transfer can use the completed handoff.
 func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node NodeBoot, id string) (Ownership, error) {

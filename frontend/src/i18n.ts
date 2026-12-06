@@ -213,6 +213,9 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_ownership_conflict": return t("VM’en har allerede et andet ejerskab i klyngen.", "The VM already has different ownership in the cluster.");
     case "vm_ownership_boot_unconfirmed": return t("Klyngen kunne ikke bekræfte værtens aktuelle opstart.", "The cluster could not confirm the host’s current boot.");
     case "vm_ownership_previous_boot": return t("VM’en tilhører en tidligere opstart. Klyngen skal bekræfte en sikker overtagelse, før VM’en kan starte.", "The VM belongs to a previous host boot. The cluster must confirm a safe takeover before the VM can start.");
+    case "vm_restart_ha_protected": return t("VM’en har en aktiv HA-plan. Brug klyngens HA-overtagelse til at bevare beskyttelsen.", "The VM has an active HA plan. Use cluster HA takeover to preserve its protection.");
+    case "vm_restart_quorum_permissions": return t("Management skal have adgang til at kontrollere VM’ens HA-plan i quorum.", "Management needs quorum access to check the VM’s HA plan.");
+    case "vm_restart_ownership_unconfirmed": return t("Klyngen afventer bekræftelse af VM’ens ejerskab efter genstart.", "The cluster is waiting to confirm VM ownership after the restart.");
     case "vm_ownership_unsupported": return t("Værten eller VM-konfigurationen understøtter endnu ikke klyngeregistrering.", "The host or VM configuration does not support cluster registration yet.");
     case "vm_ownership_registration_unconfirmed": return t("Registreringen kunne ikke bekræftes. Genoptag opgaven.", "Registration could not be confirmed. Resume the job.");
     case "vm_ownership_registration_changed": return t("Registreringsoplysningerne er ændret. Kontrollér igen.", "Registration details have changed. Check again.");

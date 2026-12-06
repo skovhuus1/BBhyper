@@ -288,7 +288,7 @@ func (move Handoff) nextClaim() Claim {
 }
 
 func (proof FenceProof) valid() bool {
-	return proof.Handoff.valid() && strings.TrimSpace(proof.Evidence) != "" && len(proof.Evidence) <= 256
+	return proof.Handoff.valid() && strings.TrimSpace(proof.Evidence) != "" && len(proof.Evidence) <= 256 && proof.validPlannedRestart()
 }
 
 func (entry Ownership) valid(vm VM) bool {

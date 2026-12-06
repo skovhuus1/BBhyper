@@ -676,6 +676,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",
 			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout",
 			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout", "vm_shutdown_protected", "vm_ownership_unconfirmed",
+			"vm_ownership_previous_boot", "vm_restart_ha_protected", "vm_restart_quorum_permissions",
 			"invalid_vm_edit", "invalid_vm_cpu_topology", "invalid_vm_cpu_policy", "vm_edit_conflict", "vm_revision_changed", "vm_edit_active", "vm_start_policy_unavailable",
 			"vm_start_dependency_cycle", "vm_start_dependency_unavailable",
 			"vm_memory_balloon_unavailable", "vm_memory_balloon_range",
@@ -700,6 +701,8 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "zfs_change_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_unavailable", "zfs_pool_create_unconfirmed":
 			return input.Code, true
 		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown":
+			return input.Code, true
+		case "vm_restart_ownership_unconfirmed":
 			return input.Code, true
 		case "vm_import_origin_unavailable":
 			return input.Code, kind == ImportVM

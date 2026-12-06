@@ -281,6 +281,7 @@ func grantLiveMigrationQuorumRole(ctx context.Context, client *clientv3.Client, 
 		ownershipPrefix:     clientv3.PermissionType(clientv3.PermReadWrite),
 		liveMigrationPrefix: clientv3.PermissionType(clientv3.PermReadWrite),
 		hostPresencePrefix:  clientv3.PermissionType(clientv3.PermRead),
+		haProtectionPrefix:  clientv3.PermissionType(clientv3.PermRead),
 	} {
 		key := prefix + scope.ClusterID + "/"
 		missing[key] = permissionRange{clientv3.GetPrefixRangeEnd(key), kind}

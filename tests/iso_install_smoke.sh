@@ -327,6 +327,7 @@ for ((waited=0; waited<810; waited+=2)); do
         grep -F 'BBHYPER_HOST_GUEST_RESTART_EVIDENCE_OK' "$work/installed.log"
         grep -F 'BBHYPER_OFFLINE_UPDATE_GUEST_RESTART_EVIDENCE_OK' "$work/installed.log"
         grep -F 'BBHYPER_OFFLINE_UPDATE_POST_BOOT_HEALTH_OK' "$work/installed.log"
+        grep -F 'BBHYPER_OFFLINE_UPDATE_POST_BOOT_MISSING_INITRAMFS_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_VM_AUTOSTART_REBOOT_OK' "$work/installed.log"
         fi

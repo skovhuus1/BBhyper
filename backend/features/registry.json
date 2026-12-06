@@ -1445,7 +1445,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Distribution, klargøring og signeret installation er afprøvet på én Debian 13-node. Det automatiske klyngejob gemmer godkendt rækkefølge, evakuering, genstart og efterkontrol. Databaseprøven afprøver stop ved fejl og fortsættelse ved bekræftet helbred. En samlet prøve med flere fysiske værter afventer.",
+      "testStatus": "Distribution, klargøring og signeret installation er afprøvet på én Debian 13-node. Det automatiske klyngejob gemmer godkendt rækkefølge, evakuering, genstart og efterkontrol af kernel og bootfiler, tjenester, netværk, lager og klyngemedlemskab. Databaseprøven afprøver stop ved fejl og fortsættelse ved bekræftet helbred. En samlet prøve med flere fysiske værter afventer.",
       "validationEvidence": [
         "PGlite-prøven med simulerede værtsoperationer genoprettede arbejderen for hvert trin. Den kontrollerede, at et mistet pausesvar blev håndteret med samme operation, at evakueringen afsluttedes før opdateringen, og at en fejlet efterkontrol forhindrede næste værts genstart.",
         "Chrome med simuleret management-API afprøvede dansk desktop og engelsk mobil, herunder godkendelse, genforsøg med samme id, tilbagevenden fra Opgaver, visning af en fejlramt tjeneste og en rolle uden startadgang.",

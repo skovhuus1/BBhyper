@@ -7,7 +7,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/fstest"
 )
+
+func TestUpdateHealthRequiresBootFilesForTheRunningKernel(t *testing.T) {
+	const kernel = "6.12.79-amd64"
+	boot := fstest.MapFS{"vmlinuz-" + kernel: {Data: []byte("kernel")},
+		"initrd.img-" + kernel: {Data: []byte("initramfs")}}
+	if !kernelBootFilesReady(boot, kernel) || kernelBootFilesReady(boot, "6.12.80-amd64") {
+		t.Fatal("post-boot health must verify the image and initramfs of the running kernel")
+	}
+	boot["initrd.img-"+kernel].Data = nil
+	if kernelBootFilesReady(boot, kernel) {
+		t.Fatal("an empty initramfs passed the kernel check")
+	}
+}
 
 func TestUpdateHealthRequiresTheEnrolledControllerAndHost(t *testing.T) {
 	const node = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -15,7 +29,7 @@ func TestUpdateHealthRequiresTheEnrolledControllerAndHost(t *testing.T) {
 	calls := 0
 	handler := updateHealthHandler(node, func(_ context.Context, id string) (UpdateHostHealth, error) {
 		calls++
-		return UpdateHostHealth{AgentID: id, BootID: boot, Kernel: "6.12.79-amd64", KernelModules: true,
+		return UpdateHostHealth{AgentID: id, BootID: boot, Kernel: "6.12.79-amd64", KernelBootFiles: true,
 			NetworkLinks: []string{"lan0"}, Services: []UpdateServiceHealth{{Unit: "bbh-agent.service", State: "active"}}}, nil
 	})
 	for _, trial := range []struct {

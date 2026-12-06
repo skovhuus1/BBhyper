@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Vælg og tilslut det første netværk direkte på VM’ens netværksfane. Vælgeren er synlig, så snart en stoppet VM kan tilsluttes.
+
 ## 0.1.0-dev.136
 
 - Tilføj, redigér, frakobl og fjern ekstra netkort under **VM → Netværk** på en stoppet VM. Hvert netkort viser sin portgruppe, MAC, IP og forbindelsesstatus.

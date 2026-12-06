@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- **Evakuér egnede VM’er** sætter klyngeplacering på pause og flytter de godkendte VM’er én ad gangen. Opgaveforløbet viser den aktuelle VM, destinationsværten og eventuelle gæster, der stadig blokerer vedligeholdelse.
+
 - Se aktive gæster og mulige flyttemål i værtens evakueringsplan. Åbn den almindelige destinationskontrol og liveflytning for en VM direkte fra planen.
 
 - Sæt nye klyngeplaceringer på pause fra værtens handlingsmenu. Liveflytning, HA og registrering af nye klyngeejere respekterer pausen, mens udgående flytninger fortsat kan køre.

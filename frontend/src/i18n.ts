@@ -157,6 +157,22 @@ export function errorText(error: unknown, t: Translate) {
     case "host_placement_quorum_role": return t("Klyngens rolle mangler adgang til at ændre placering.", "The quorum role lacks permission to change placement.");
     case "host_placement_unavailable": return t("Klyngequorum er utilgængeligt.", "Cluster quorum is unavailable.");
     case "evacuation_inventory_unavailable": return t("Værtens aktuelle gæster kunne ikke kontrolleres. Hent gæsterne igen.", "The host’s current workloads could not be verified. Refresh the workloads.");
+    case "evacuation_review_changed": return t("Gæsterne eller placeringen er ændret. Hent en ny plan.", "The workloads or placement changed. Reload the preview.");
+    case "evacuation_observation_changed": return t("VM’en har ændret sig eller er flyttet. Hent en ny plan.", "The VM changed or moved. Reload the preview.");
+    case "evacuation_no_destination": return t("Ingen klyngeværter er klar til kontrol.", "No cluster hosts are ready for inspection.");
+    case "evacuation_in_progress": return t("Værten har en igangværende evakuering eller flytning, der kræver kontrol. Åbn Opgaver.", "This host has an active evacuation or a migration that needs review. Open Jobs.");
+    case "evacuation_unavailable": return t("Evakuering er utilgængelig. Kontrollér managementserverens quorumforbindelse.", "Evacuation is unavailable. Check the management server’s quorum connection.");
+    case "evacuation_unconfirmed": return t("Kontrollér evakueringsopgaven og dens flytninger, før du prøver igen.", "Review the evacuation job and its migrations before retrying.");
+    case "evacuation_workloads_remaining": return t("Værten har stadig aktive gæster eller uafklaret gæstestatus.", "The host still has active workloads or unverified workload status.");
+    case "evacuation_guest_jobs_pending": return t("Værten har gæsteopgaver, der stadig afventer, kører eller kræver kontrol.", "The host still has guest jobs that are queued, running or require review.");
+    case "evacuation_migration_failed": return t("En VM-flytning stoppede evakueringen. Åbn flytteopgaven for at se hvorfor.", "A VM migration stopped the evacuation. Open the migration job for details.");
+    case "evacuation_access_revoked": return t("Evakueringen stoppede, fordi adgangen til at flytte VM’er er ændret.", "The evacuation stopped because migration permission changed.");
+    case "evacuation_container_active": return t("Stop containeren før genstart.", "Stop the container before rebooting.");
+    case "evacuation_vm_active": return t("VM’en kører stadig på værten.", "The VM is still running on the host.");
+    case "evacuation_vm_paused": return t("Fortsæt VM’en, før den kan flyttes.", "Resume the VM before moving it.");
+    case "evacuation_vm_state_unconfirmed": return t("Kontrollér VM’ens driftstilstand.", "Check the VM’s power state.");
+    case "evacuation_vm_inventory_unavailable": return t("Værtens VM-status er utilgængelig.", "The host’s VM status is unavailable.");
+    case "evacuation_container_inventory_unavailable": return t("Værtens containerstatus er utilgængelig.", "The host’s container status is unavailable.");
     case "host_restart_unavailable":
     case "host_restart_mtls_required": return t("Genstart fra panelet er utilgængelig for denne vært.", "Restarting from the panel is unavailable for this host.");
     case "update_boot_backup_active": return t("En backupoverførsel er i gang. Når den er færdig, kan du godkende genstart til opdateringen.", "A backup transfer is in progress. Approve the update reboot when it finishes.");

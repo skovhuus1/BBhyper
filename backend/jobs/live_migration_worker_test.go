@@ -327,6 +327,127 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 			t.Fatalf("the same registration did not finish: %s %+v", status, result)
 		}
 	})
+	t.Run("host evacuation waits for each child and verifies the drained host", func(t *testing.T) {
+		two := [2]EvacuationVM{
+			{ID: compute.NewID(), Name: "Alpha", Revision: originalRequest.Preparation.DefinitionRevision, Destinations: []string{destination}},
+			{ID: compute.NewID(), Name: "Beta", Revision: originalRequest.Preparation.DefinitionRevision, Destinations: []string{destination}},
+		}
+		for _, guest := range two {
+			_, err := db.Exec(ctx, `INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
+				VALUES ($1,'vm',$2,$3,now())`, source, guest.ID, agent.Resource{Kind: "vm", ExternalID: guest.ID,
+				Status: "running", ConfigurationRevision: guest.Revision})
+			must(err)
+		}
+		_, err := db.Exec(ctx, `INSERT INTO role_assignments (user_id,role_id,scope_kind,scope_id)
+			VALUES ($1,'cluster-admin','organization',$2)`, actor.ID, org)
+		must(err)
+		var placed cluster.HostPlacement
+		var inspections []string
+		var children []string
+		remaining := []EvacuationBlocker{{Name: "Pinned container", Code: "evacuation_container_active"}}
+		operations := HostEvacuationOperations{
+			Placement: func(_ context.Context, organization, host string, change *cluster.HostPlacementChange) (cluster.HostPlacement, error) {
+				if organization != org || host != source {
+					t.Fatal("mis-scoped placement")
+				}
+				if change != nil {
+					if placed.Revision != change.Revision || !change.Paused {
+						t.Fatal("invalid placement change")
+					}
+					placed = cluster.HostPlacement{Paused: true, Revision: change.ID}
+				}
+				return placed, nil
+			},
+			Inspect: func(_ context.Context, organization, host, vm, target, operation string) (LiveMigrationRequest, string, error) {
+				if !placed.Paused || organization != org || host != source || target != destination {
+					t.Fatal("inspection started before placement pause or outside the plan")
+				}
+				inspections = append(inspections, vm)
+				children = append(children, operation)
+				checked := originalRequest
+				checked.Preparation.Handoff.ID = operation
+				checked.Preparation.Handoff.Previous.VM.ID = vm
+				return checked, "", nil
+			},
+			Remaining: func(_ context.Context, organization, host string) ([]EvacuationBlocker, error) {
+				if organization != org || host != source {
+					t.Fatal("mis-scoped final check")
+				}
+				return remaining, nil
+			},
+		}
+		service := func() *Service {
+			return New(db, nil, nil, nil, nil, nil, nil, nil, NativeWorkerOperations{
+				HostEvacuation: operations, LiveMigration: first.liveMigration,
+			})
+		}
+		input := HostEvacuationRequest{HostEvacuationSubmission: HostEvacuationSubmission{
+			ID: compute.NewID(), PreviewRevision: strings.Repeat("d", 64),
+		}, VMs: two[:]}
+		evacuation, err := service().SubmitHostEvacuation(ctx, actor, source, input)
+		must(err)
+		if duplicate, err := service().ReplayHostEvacuation(ctx, actor, source, input.HostEvacuationSubmission); err != nil || duplicate.ID != evacuation.ID {
+			t.Fatalf("replayed evacuation = %s, %v", duplicate.ID, err)
+		}
+		concurrent := input
+		concurrent.ID = compute.NewID()
+		if _, err := service().SubmitHostEvacuation(ctx, actor, source, concurrent); !errors.Is(err, ErrEvacuationActive) {
+			t.Fatalf("concurrent evacuation was accepted: %v", err)
+		}
+		if err := service().ResumeHostPlacement(ctx, org, source, func(string) error {
+			t.Fatal("placement resumed during evacuation")
+			return nil
+		}); !errors.Is(err, ErrEvacuationActive) {
+			t.Fatalf("resume did not return the active evacuation conflict: %v", err)
+		}
+		tick := func() {
+			t.Helper()
+			_, err := db.Exec(ctx, `UPDATE jobs SET available_at=clock_timestamp() WHERE id=$1`, evacuation.ID)
+			must(err)
+			// Each step starts with a new worker instance and only durable state.
+			worker := service()
+			parent, lease, err := worker.claim(ctx, EvacuateHost)
+			must(err)
+			if parent.ID != evacuation.ID {
+				t.Fatal("claimed the wrong evacuation")
+			}
+			must(worker.execute(ctx, parent, lease))
+		}
+		tick() // pause and persist its revision
+		tick() // queue Alpha and persist the child reference
+		tick() // wait for Alpha
+		if len(children) != 1 || inspections[0] != two[0].ID {
+			t.Fatalf("inspection ran out of order: %v", inspections)
+		}
+		firstChild := children[0]
+		_, err = db.Exec(ctx, "UPDATE jobs SET status='completed' WHERE id=$1", firstChild)
+		must(err)
+		tick() // persist Alpha's completion
+		tick() // queue Beta
+		if len(children) != 2 || inspections[1] != two[1].ID || children[1] == firstChild {
+			t.Fatalf("did not queue exactly one second migration: %v", inspections)
+		}
+		_, err = db.Exec(ctx, "UPDATE jobs SET status='completed' WHERE id=$1", children[1])
+		must(err)
+		_, err = service().SubmitPower(ctx, actor, source, compute.NewID(), PowerRequest{VMID: two[0].ID, Action: compute.PowerStart}, false)
+		must(err)
+		tick()
+		tick() // final check has a pinned container and a pre-existing guest operation
+		finished, err := service().Get(ctx, org, evacuation.ID)
+		must(err)
+		var progress evacuationProgress
+		must(json.Unmarshal(finished.Result, &progress))
+		if finished.Status != "failed" || finished.ErrorCode != "evacuation_workloads_remaining" ||
+			len(progress.Moves) != 2 || len(progress.Blockers) != 2 || progress.Blockers[1].Code != "evacuation_guest_jobs_pending" || !placed.Paused {
+			t.Fatalf("reported an unsafe all-clear: %s %s %+v", finished.Status, finished.ErrorCode, progress)
+		}
+		must(service().ResumeHostPlacement(ctx, org, source, func(node string) error {
+			if node != move.Previous.Owner.NodeID {
+				t.Fatalf("resume resolved an unexpected node %s", node)
+			}
+			return nil
+		}))
+	})
 }
 
 type rejectedLiveMigrationReservation struct {

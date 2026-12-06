@@ -1610,7 +1610,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "En klyngeadministrator kan sætte nye klyngeplaceringer på pause og genoptage dem fra værtens handlingsmenu. Quorum håndhæver pausen ved nye indgående overdragelser og registreringer, mens udgående liveflytning kan fortsætte. Evakueringsplanen viser aktive og bundne gæster samt flyttemål til individuel kontrol. Automatisk evakuering og værtsopdatering som samlet forløb afventer.",
+      "testStatus": "En klyngeadministrator kan sætte nye klyngeplaceringer på pause og genoptage dem fra værtens handlingsmenu. Evakueringsplanen kan starte en persistent opgave, der pauser placering, kontrollerer flyttemål og afventer hver liveflytning før næste VM. Aktive eller uafklarede gæster vises i slutresultatet. Fuld driftsprøve af automatisk evakuering med fysiske eller native værter og efterfølgende værtsopdatering afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Klynge med ledig HA-kapacitet og migrerbare gæster",

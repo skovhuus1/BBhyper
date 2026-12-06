@@ -132,7 +132,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		if err != nil {
 			return err
 		}
-		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
+		if !(job.Kind == EvacuateHost && len(job.Result) != 0) && job.InstallationDeadline == nil && job.Phase != containerOnHost &&
 			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != storageMoveOnHost &&
 			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost &&
 			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != hostRestartWaiting &&
@@ -149,6 +149,9 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 
 func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	result, err := s.perform(ctx, job, lease)
+	if errors.Is(err, errEvacuationScheduled) || errors.Is(err, errEvacuationLeaseLost) {
+		return nil
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -231,7 +234,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL,
 			live_migration_cancel_requested=CASE WHEN kind='vm.host.live_migrate' AND $3='canceled' THEN false ELSE live_migration_cancel_requested END
 			WHERE id=$1 AND lease_token=$2 AND status='running'
-			AND (kind NOT IN ('vm.host.live_migrate','vm.ownership.register') OR lease_until>clock_timestamp())`, job.ID, lease, status, reason, result)
+			AND (kind NOT IN ('vm.host.live_migrate','vm.ownership.register','host.evacuate') OR lease_until>clock_timestamp())`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
 			return err
 		}
@@ -298,6 +301,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == LiveMigrateVM {
 		return s.runLiveMigration(ctx, job, lease)
+	}
+	if job.Kind == EvacuateHost {
+		return s.runHostEvacuation(ctx, job, lease)
 	}
 	if job.Kind == RegisterVMOwner {
 		return s.runVMOwnershipRegistration(ctx, job)
@@ -452,6 +458,9 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 }
 
 func unknownResult(kind string) string {
+	if kind == EvacuateHost {
+		return "evacuation_unconfirmed"
+	}
 	if kind == RegisterVMOwner {
 		return vmOwnershipRegistrationUnconfirmed
 	}
@@ -555,6 +564,9 @@ func unknownResult(kind string) string {
 }
 
 func failure(kind string, err error) (code string, retry bool) {
+	if kind == EvacuateHost {
+		return hostEvacuationFailure(err)
+	}
 	if kind == RegisterVMOwner {
 		return vmOwnershipJobFailure(err)
 	}

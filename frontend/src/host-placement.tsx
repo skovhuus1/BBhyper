@@ -65,12 +65,13 @@ export function HostPlacementDialog({ host, csrf, t, onClose, openJob }: {
       {placement && <small className="muted">{t("Du kan stadig flytte VM’er væk fra værten.", "You can still migrate VMs away from this host.")}</small>}
       {!placement && failure == null && <p role="status">{t("Henter klyngestatus…", "Loading cluster status…")}</p>}
       {failure != null && <p className="error" role="alert">{errorText(failure, t)}</p>}
-      {showEvacuation && <HostEvacuation hostID={host.id} csrf={csrf} t={t}
+      {showEvacuation && placement && <HostEvacuation hostID={host.id} placementRevision={placement.revision} csrf={csrf} t={t}
+        refreshPlacement={() => { setFailure(null); setRefresh(previous => previous + 1); }}
         openJob={openJob && (id => { close(); openJob(id); })} />}
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={close}>{t("Luk", "Close")}</button>
         {placement && <button type="button" className="secondary" aria-expanded={showEvacuation} disabled={busy}
-          onClick={() => setShowEvacuation(previous => !previous)}>{t("Planlæg evakuering", "Plan evacuation")}</button>}
+          onClick={() => setShowEvacuation(previous => !previous)}>{showEvacuation ? t("Skjul planen", "Hide plan") : t("Planlæg evakuering", "Plan evacuation")}</button>}
         {failure != null && !placement ?
           <button type="button" className="primary" onClick={() => { setFailure(null); setRefresh(previous => previous + 1); }}>
             {t("Hent status igen", "Reload status")}

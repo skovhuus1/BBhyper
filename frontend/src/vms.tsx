@@ -12,6 +12,7 @@ import { ScrubProperties } from "./zfs-scrub";
 import { poolLayoutLabel } from "./zfs-pool-create";
 import { nicModelLabel } from "./vm-nic-model";
 import { NestedVirtualizationControl } from "./vm-nested-virtualization";
+import { migrationReason } from "./vm-migration-destinations";
 
 const QuorumProvision = lazy(() => import("./quorum-provision"));
 
@@ -806,6 +807,7 @@ function jobState(job: Job) {
 
 function jobLabel(job: Job, t: Translate) {
   if (job.kind === "host.restart") return t("Genstart vært", "Restart host");
+  if (job.kind === "host.evacuate") return t("Evakuér vært", "Evacuate host");
   if (job.kind === "vm.host.live_migrate") return t("Flyt VM under drift", "Move VM live");
   if (job.kind === "vm.ownership.register") return t("Registrér VM i klyngen", "Register VM in cluster");
   if (job.kind === "cluster.quorum.membership") return quorumMembershipLabel(job.request.kind, t);
@@ -933,7 +935,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   const containerNames = new Map(resources.filter(resource => resource.containerManaged)
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
-    if (job.kind === "host.restart") return byID.get(job.hostId) ?? job.hostId;
+    if (job.kind === "host.restart" || job.kind === "host.evacuate") return byID.get(job.hostId) ?? job.hostId;
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
@@ -1137,6 +1139,42 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
     {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
     {detail && <>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {detail.kind === "host.evacuate" && <>
+          <dl className="properties">
+            <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>
+            <dt>{t("Flyttet", "Moved")}</dt><dd>{detail.result?.moves.filter(move => move.state === "completed").length ?? 0} / {detail.request.vms.length}</dd>
+            <dt>Status</dt><dd>{stateText(jobState(detail), t)}</dd>
+          </dl>
+          {detail.result?.placementRevision && <p className="field-note">
+            {t("Evakueringen sætter nye klyngeplaceringer på pause. Du kan genoptage placering i værtens menu, når opgaven er afsluttet.",
+              "Evacuation pauses new cluster placements. You can resume placement from the host menu after the job ends.")}
+          </p>}
+          <ul className="host-evacuation-list">
+            {detail.request.vms.map(vm => {
+              const move = detail.result?.moves.find(item => item.vmId === vm.id);
+              const childID = move?.jobId;
+              const status = move?.state === "moving" ? t("Flytter", "Moving") :
+                move?.state === "blocked" ? t("Blokeret", "Blocked") :
+                  move ? stateText(move.state, t) : t("Afventer flytning", "Waiting to move");
+              return <li className="host-evacuation-row" key={vm.id}>
+                <div>
+                  <strong>{vm.name}</strong>
+                  <small className="muted">{status}{move?.destinationHostId ? " · " +
+                    (byID.get(move.destinationHostId) ?? move.destinationHostId) : ""}</small>
+                  {move?.code && <small className="muted">{migrationReason(move.code, t)}</small>}
+                </div>
+                {childID && <button className="secondary" type="button" onClick={() => onSelect(childID)}>
+                  {t("Se flytning", "View migration")}
+                </button>}
+              </li>;
+            })}
+          </ul>
+          {!!detail.result?.blockers?.length && <ul className="host-evacuation-list">
+            {detail.result.blockers.map((blocker, index) => <li key={index}>
+              {blocker.name && <strong>{blocker.name} · </strong>}{errorText(new RequestError(409, blocker.code), t)}
+            </li>)}
+          </ul>}
+        </>}
         {detail.kind === "vm.ownership.register" && <>
           <dl className="properties">
             <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>

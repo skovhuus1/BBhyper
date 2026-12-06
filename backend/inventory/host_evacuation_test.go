@@ -73,3 +73,27 @@ func TestEvacuationPreviewDoesNotTreatProbeFailureAsEmptyHost(t *testing.T) {
 		t.Fatalf("an incomplete plan was returned as valid: %+v, %v", preview, err)
 	}
 }
+func TestEvacuationPreviewRevisionBindsTheVMDefinition(t *testing.T) {
+	makePlan := func(definition string) HostEvacuationPreview {
+		t.Helper()
+		preview := HostEvacuationPreview{Workloads: []EvacuationWorkload{{
+			ID: "vm", Name: "Guest", Kind: "vm", Status: "evacuation_candidates", revision: definition,
+			Destinations: []LiveMigrationDestination{
+				{ID: "host-b", Status: "cluster_confirmed"},
+				{ID: "host-paused", Status: "host_placement_paused"},
+				{ID: "host-a", Status: "cluster_confirmed"},
+			},
+		}}}
+		preview.bindPlan()
+		return preview
+	}
+	revision := strings.Repeat("a", 64)
+	first := makePlan(revision)
+	if first.Revision == "" || first.Revision != makePlan(revision).Revision || first.Revision == makePlan(strings.Repeat("b", 64)).Revision {
+		t.Fatal("review revision does not bind the exact VM definition")
+	}
+	if len(first.Plan) != 1 || len(first.Plan[0].Destinations) != 2 || first.Plan[0].Destinations[0] != "host-a" ||
+		first.Plan[0].Destinations[1] != "host-b" {
+		t.Fatalf("plan contains unreviewed destinations: %+v", first.Plan)
+	}
+}

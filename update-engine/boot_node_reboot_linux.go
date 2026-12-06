@@ -164,6 +164,9 @@ func RunApprovedBootNodeReboot(ctx context.Context, operation string) error {
 	if err := recordGuestRestart(system, request.OperationID, request.ScheduledBoot, guestRestartUpdate); err != nil {
 		return errors.Join(err, markRebootFailed(system, *request, err.Error()))
 	}
+	if err := protectGuestRestart(ctx, system, request.OperationID); err != nil {
+		return errors.Join(err, markRebootFailed(system, *request, "quorum did not confirm the planned host restart"))
+	}
 	if err := requestSystemReboot(check); err != nil {
 		return errors.Join(err, markRebootFailed(system, *request, "systemd did not accept the requested host restart"))
 	}

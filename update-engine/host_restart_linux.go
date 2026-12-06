@@ -265,6 +265,10 @@ func handoffHostRestart(ctx context.Context, system *os.Root, receipt HostRestar
 		receipt.State, receipt.Code = "failed", "host_restart_failed"
 		return errors.Join(err, saveHostRestart(system, receipt), releaseGuestStarts(system, receipt.OperationID))
 	}
+	if err := protectGuestRestart(ctx, system, receipt.OperationID); err != nil {
+		receipt.State, receipt.Code = "failed", "host_restart_ha_guard"
+		return errors.Join(err, saveHostRestart(system, receipt), releaseGuestStarts(system, receipt.OperationID))
+	}
 	// Shutdown can stop this service before either the command reply or a
 	// follow-up query reaches it. Keep the durable handoff and startup guard.
 	// A new boot confirms the request. An unchanged, idle boot is reconciled

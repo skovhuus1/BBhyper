@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 	"virtualization-platform/storage-engine"
@@ -75,7 +76,60 @@ func TestNativeHAFencingGate(t *testing.T) {
 	if err := store.reserveHAHandoff(ctx, moves[0]); !errors.Is(err, ErrHAHandoffBlocked) {
 		t.Fatalf("source with an active lease was eligible: %v", err)
 	}
+	restartID := fixtureID(755)
+	lease, err := client.Grant(ctx, 90)
+	check(err)
+	check(store.recordHAReadiness(ctx, HAReadiness{VM: vm, Destination: first, ApprovalID: policy.OperationID,
+		DefinitionRevision: plan.DefinitionRevision}, lease.ID))
+	check(reserveHostRestartGuard(ctx, client, config.ClusterID, vm.ClusterID, source, restartID, 6))
+	bootKey := hostRestartGuardKey(vm.ClusterID, source)
+	firstGuard, err := client.Get(ctx, bootKey)
+	check(err)
+	if !matchesHostRestartGuard(firstGuard.Kvs, restartID) {
+		t.Fatal("a confirmed source did not receive a leased restart reservation")
+	}
+	check(reserveHostRestartGuard(ctx, client, config.ClusterID, vm.ClusterID, source, restartID, 6))
+	again, err := client.Get(ctx, bootKey)
+	check(err)
+	if !matchesHostRestartGuard(again.Kvs, restartID) || firstGuard.Kvs[0].Lease != again.Kvs[0].Lease {
+		t.Fatal("retry extended the planned restart lease")
+	}
+	check(cancelHostRestartGuard(ctx, client.KV, config.ClusterID, vm.ClusterID, source, fixtureID(756)))
 	revoke(sourceLease)
+	if err := store.reserveHAHandoff(ctx, moves[0]); !errors.Is(err, ErrHAHandoffBlocked) || called != 0 {
+		t.Fatalf("the planned outage became eligible for fencing: %v, calls=%d", err, called)
+	}
+	if placement, _, err := store.chooseHAPlacement(ctx, vm, false); err != nil || placement.Destination != nil {
+		t.Fatalf("a destination was selected during the planned outage: %+v, %v", placement, err)
+	}
+	if snapshot, err := store.observeHAOutages(ctx, vm.ClusterID); err != nil || len(snapshot.Outages) != 0 {
+		t.Fatalf("the planned outage reached the automatic worker: %+v, %v", snapshot, err)
+	}
+	abandoned := source
+	abandoned.BootID = fixtureID(757)
+	if err := reserveHostRestartGuard(ctx, client, config.ClusterID, vm.ClusterID, abandoned, fixtureID(758), 6); !errors.Is(err, ErrHostRestartGuard) {
+		t.Fatalf("a boot without its own heartbeat reserved a restart: %v", err)
+	}
+	if waiting, err := store.hasHostRestartGuard(ctx, vm.ClusterID, abandoned, 0); err != nil || waiting {
+		t.Fatalf("another boot inherited the restart lease: %v, %v", waiting, err)
+	}
+	expiry, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	for {
+		waiting, err := store.hasHostRestartGuard(expiry, vm.ClusterID, source, 0)
+		check(err)
+		if !waiting {
+			break
+		}
+		select {
+		case <-expiry.Done():
+			t.Fatal("the planned restart lease did not expire")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if placement, _, err := store.chooseHAPlacement(ctx, vm, false); err != nil || placement.Destination == nil || *placement.Destination != first {
+		t.Fatalf("failover did not become available after the deadline: %+v, %v", placement, err)
+	}
 	unapproved := moves[0]
 	unapproved.HAPlacement, unapproved.HAAutomatic = true, true
 	if err := store.reserveHAHandoff(ctx, unapproved); !errors.Is(err, ErrHAProtectionConflict) {
@@ -135,6 +189,13 @@ func TestNativeHAFencingGate(t *testing.T) {
 	}
 	observePending(winner, winner.Destination, false)
 	check(store.reserveHAHandoff(ctx, winner))
+	active := publish(source)
+	check(reserveHostRestartGuard(ctx, client, config.ClusterID, vm.ClusterID, source, restartID, 10))
+	revoke(active)
+	if _, err := store.Transfer(ctx, winner, fencer); !errors.Is(err, ErrHAHandoffBlocked) || called != 0 {
+		t.Fatalf("a reservation authorized earlier bypassed the restart guard: %v, calls=%d", err, called)
+	}
+	check(cancelHostRestartGuard(ctx, client.KV, config.ClusterID, vm.ClusterID, source, restartID))
 	restartedSource := source
 	restartedSource.BootID = fixtureID(153)
 	restartedSourceLease := publish(restartedSource)

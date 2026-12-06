@@ -1074,7 +1074,7 @@ Testbare failover-planer med opstartsafhængigheder.
 Forebyg split-brain og samtidige writes.
 
 - Implementering — In development
-- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. Første ejer kan registreres fra VM-panelet eller en lokal kommando. Management gemmer den første ejers værtsopstart og jobkvittering sammen i quorum, så et afbrudt svar kan genfindes efter genstart. Start VM kan godkende den nye opstart efter en bekræftet planlagt genstart og bevare en matchende HA-plan. Samlet start og HA-overtagelse efter fysisk genstart, automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
+- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. Første ejer kan registreres fra VM-panelet eller en lokal kommando. Management gemmer den første ejers værtsopstart og jobkvittering sammen i quorum, så et afbrudt svar kan genfindes efter genstart. Ved godkendt planlagt genstart eller offlineopdatering kan en klyngevært reservere en afgrænset HA-ventetid. Start VM kan godkende den nye opstart efter genstart og bevare en matchende HA-plan. Samlet start og HA-overtagelse efter fysisk genstart, automatisk certifikatudstedelse og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator

@@ -1,6 +1,9 @@
 # Versionshistorik
 
-## Under udvikling
+## 0.1.0-dev.138
+
+- Hvis en VM mangler netværk og værten ingen portgrupper har, kan netværksadministratoren åbne den rigtige værts portgrupper direkte og vende tilbage til samme VM.
+- Netværksfanen viser, hvad der blokerer tilslutning, og lader dig følge en ændring på samme fane. Efter en bekræftet ændring opdateres netkortoversigten. **Se opgave** åbner detaljerne ved behov.
 
 ## 0.1.0-dev.137
 

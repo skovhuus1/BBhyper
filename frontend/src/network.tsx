@@ -3,21 +3,23 @@ import { api, RequestError, type Host, type Job, type PortGroupPreview } from ".
 import { errorText, type Translate } from "./i18n";
 import { VXLANConnections } from "./vxlan";
 
-export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
+export function GuestNetworks({ hosts, canManage, csrf, t, onQueued, initialHostID = "", onReturn }: {
   hosts: Host[];
   canManage: boolean;
   csrf?: string;
   t: Translate;
   onQueued: (id: string) => void;
+  initialHostID?: string;
+  onReturn?: () => void;
 }) {
-  const [hostID, setHostID] = useState("");
+  const [hostID, setHostID] = useState(initialHostID);
   const [name, setName] = useState("");
   const [vlan, setVlan] = useState("");
   const [action, setAction] = useState<"rename" | "remove">();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const [preview, setPreview] = useState<{ id: string; hostId: string; plan: PortGroupPreview }>();
-  const host = hosts.find(item => item.id === hostID) ?? hosts[0];
+  const host = hosts.find(item => item.id === hostID) ?? (initialHostID ? undefined : hosts[0]);
   const groups = host?.capabilities.portGroups ?? [];
   const writable = host?.status === "reachable" && host.capabilities.portGroupManagement;
   const canEditExisting = canManage && host?.capabilities.portGroupLifecycle;
@@ -59,8 +61,16 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued }: {
   }
 
   return <>
-    <header className="page-heading"><h1>{t("Gæstenetværk", "Guest networks")}</h1></header>
-    {!hosts.length && <div className="surface"><p className="empty">{t("Ingen værter er tilsluttet.", "No hosts are connected.")}</p></div>}
+    <header className="page-heading">
+      <h1>{t("Gæstenetværk", "Guest networks")}</h1>
+      {onReturn && <button className="secondary" type="button" autoFocus onClick={onReturn}>
+        {t("Tilbage til VM-netværk", "Back to VM network")}
+      </button>}
+    </header>
+    {!host && <div className="surface"><p className="empty">
+      {initialHostID ? t("Den valgte vært er utilgængelig.", "The selected host is unavailable.") :
+        t("Ingen værter er tilsluttet.", "No hosts are connected.")}
+    </p></div>}
     {host && <div className="inventory-layout">
       <section className="surface">
         <header className="section-heading"><h2>{t("Lokale portgrupper", "Local port groups")}</h2></header>

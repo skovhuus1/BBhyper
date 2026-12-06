@@ -24,10 +24,11 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   initiallyOpen?: boolean;
   networkOnly?: boolean;
 }) {
-  const [base, setBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
+  const [editBase, setEditBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
   const networkLabelID = useId();
   const memoryLabelID = useId();
   const networkOpener = useRef<HTMLButtonElement>(null);
+  const networkPicker = useRef<HTMLSelectElement>(null);
   const [protection, setProtection] = useState(vm.protection ?? noProtection);
   const [pickedVlan, setPickedVlan] = useState(vm.networkVlan ?? 0);
   const [manualTopology, setManualTopology] = useState(!!vm.cpuTopology);
@@ -39,13 +40,10 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   const [policies, setPolicies] = useState<VMStoragePolicy[]>();
   const [policyError, setPolicyError] = useState<unknown>(null);
   const [policyReload, setPolicyReload] = useState(0);
-  const groups = base?.groups ?? [];
   const stopped = !vm.stale && vm.status === "stopped";
   const revision = vm.configurationRevision;
-  const obsolete = base !== undefined && revision !== base.revision;
   const poolGUID = vm.systemDiskZfsPoolGuid;
   const pool = host.capabilities.zfs?.pools?.find(candidate => candidate.guid === poolGUID);
-  const editing = base !== undefined;
   const availableDependencies = hostVMs.filter(candidate =>
     candidate.kind === "vm" && candidate.externalId !== vm.externalId && !candidate.stale &&
     !startDependencies.includes(candidate.externalId));
@@ -61,6 +59,11 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   const networkAction = multipleAdapters
     ? hasNetwork ? t("Skift primært netværk", "Change primary network") : t("Tilslut primært netværk", "Attach primary network")
     : hasNetwork ? t("Skift netværk", "Change network") : t("Tilslut netværk", "Attach network");
+  const firstConnection = networkOnly && !hasNetwork;
+  const base = editBase ?? (firstConnection && !networkBlocked ? draft() : undefined);
+  const groups = base?.groups ?? [];
+  const editing = base !== undefined;
+  const obsolete = editing && revision !== base.revision;
   const originalProtection = base?.protection ?? noProtection;
   const protectionChange = host.capabilities.vmProtection &&
     (protection.delete !== originalProtection.delete || protection.shutdown !== originalProtection.shutdown) ? protection : undefined;
@@ -102,13 +105,15 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     setStartDependencies(vm.startPolicy?.dependencies ?? []);
     setDependencyToAdd("");
     setPickedVlan(vm.networkVlan ?? 0);
-    setBase(draft());
+    setEditBase(draft());
   }
 
   function close() {
-    setBase(undefined);
+    setEditBase(undefined);
     setRepeat(undefined);
-    if (networkOnly) requestAnimationFrame(() => networkOpener.current?.focus());
+    setFailure(null);
+    setPickedVlan(vm.networkVlan ?? 0);
+    if (networkOnly) requestAnimationFrame(() => (networkPicker.current ?? networkOpener.current)?.focus());
   }
 
   async function send(request: Submission) {
@@ -118,7 +123,8 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     try {
       const job = await api<VMEditJob>("/hosts/" + host.id + "/vms/" + vm.externalId + "/configuration", "PATCH", request, csrf);
       setRepeat(undefined);
-      setBase(undefined);
+      setEditBase(undefined);
+      setPickedVlan(vm.networkVlan ?? 0);
       onQueued(job.id);
     } catch (error) {
       setFailure(error);
@@ -231,9 +237,13 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     });
   }
 
+  const cancel = <button type="button" className="secondary" disabled={busy} onClick={close}>
+    {networkOnly ? t("Annullér", "Cancel") : t("Luk redigering", "Close editor")}
+  </button>;
+
   return <section className={networkOnly ? "vm-edit-controls vm-network-attachment" : "vm-edit-controls"}
     aria-label={networkOnly ? t("Netværkstilslutning", "Network attachment") : t("VM-konfiguration", "VM configuration")}>
-    {base ? <form className="vm-edit-form" onSubmit={save}>
+    {base ? <form className={firstConnection ? "vm-edit-form vm-network-attachment-inline" : "vm-edit-form"} onSubmit={save}>
       <fieldset className="vm-edit-fields" disabled={busy || Boolean(repeat) || !stopped || (networkOnly && !!networkBlocked)}>
         {!networkOnly && <>
           <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
@@ -315,18 +325,20 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
             </div>}
           </fieldset>}
         </>}
-        <label><span id={networkLabelID}>{networkOnly ? t("Vælg netværk", "Choose network") : t("Portgruppe", "Port group")}</span>
-          <select aria-labelledby={networkLabelID} name="networkVlan" defaultValue={base.networkVlan}
-            autoFocus={networkOnly} onChange={networkOnly ? event => setPickedVlan(Number(event.target.value)) : undefined} required>
-            <option value={0}>{t("Frakoblet", "Disconnected")}</option>
+        <label><span id={networkLabelID}>{networkOnly ? (multipleAdapters ? t("Primært netværk", "Primary network") :
+          t("Netværk", "Network")) : t("Portgruppe", "Port group")}</span>
+          <select ref={networkOnly ? networkPicker : undefined} aria-labelledby={networkLabelID} name="networkVlan"
+            defaultValue={networkOnly ? undefined : base.networkVlan} value={networkOnly ? pickedVlan : undefined}
+            autoFocus={networkOnly && !firstConnection} onChange={networkOnly ? event => {
+              if (!editBase) setEditBase(base);
+              setPickedVlan(Number(event.target.value));
+            } : undefined} required>
+            <option value={0}>{firstConnection ? t("Vælg netværk", "Choose network") : t("Frakoblet", "Disconnected")}</option>
             {base.networkVlan !== 0 && !groups.some(group => group.vlan === base.networkVlan) &&
               <option value={base.networkVlan} disabled>VLAN {base.networkVlan} · {t("Utilgængelig", "Unavailable")}</option>}
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
           </select>
         </label>
-        {networkOnly && <small className="full field-note">{t(
-          "Netværksændringen træder i kraft, næste gang du starter VM’en.",
-          "The network change takes effect the next time you start the VM.")}</small>}
         {!networkOnly && <>
           {(host.capabilities.vmNestedVirtualization || base.nestedVirtualization) && <NestedVirtualizationControl
             status={host.capabilities.vmNestedVirtualization} enabled={base.nestedVirtualization} t={t} />}
@@ -377,7 +389,9 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
         </button>
       </p>}
       {obsolete && !repeat && <p className="error" role="alert">
-        {t("Konfigurationen på værten er ændret. Åbn redigeringen igen.", "The host configuration changed. Open the editor again.")}
+        {firstConnection ? t("VM-konfigurationen er ændret. Annullér og vælg netværket igen.",
+          "The VM configuration changed. Cancel and select the network again.") :
+          t("Konfigurationen på værten er ændret. Åbn redigeringen igen.", "The host configuration changed. Open the editor again.")}
       </p>}
       {!networkOnly && !stopped && !repeat && <p className={host.capabilities.vmProtection ? "field-note" : "error"}>
         {host.capabilities.vmProtection ? t("VM’en skal stoppes for at ændre hardware og portgruppe.", "Stop the VM to change hardware and the port group.") :
@@ -386,18 +400,19 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       {networkOnly && networkBlocked && !repeat && <p className="field-note">{networkBlocked}</p>}
       {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}
       <div className="vm-power-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={close}>
-          {networkOnly ? t("Annullér", "Cancel") : t("Luk redigering", "Close editor")}
-        </button>
+        {!firstConnection && cancel}
         {repeat ? <button type="button" className="primary" disabled={!csrf || busy} onClick={() => void send(repeat)}>
           {t("Prøv samme redigering igen", "Retry the same edit")}
         </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || vm.stale ||
           (networkOnly ? !!networkBlocked || pickedVlan === base.networkVlan : !stopped && !protectionChange)}>
           {networkOnly ? (hasNetwork && pickedVlan === 0 ? t("Frakobl netværk", "Disconnect network") :
-            hasNetwork ? t("Gem netværk", "Save network") : t("Tilslut", "Attach")) :
+            hasNetwork ? t("Gem netværk", "Save network") : networkAction) :
             stopped ? t("Gem VM-konfiguration", "Save VM configuration") : t("Gem driftsbeskyttelse", "Save operation protection")}
         </button>}
+        {firstConnection && (!!pickedVlan || obsolete || repeat) && cancel}
       </div>
+      {networkOnly && (hasNetwork || pickedVlan !== 0) && !networkBlocked && !obsolete && <small className="field-note">{t(
+        "Ændringen træder i kraft ved næste VM-start.", "The change takes effect the next time the VM starts.")}</small>}
     </form> : networkOnly ? <div className="vm-network-attachment-action">
       <button ref={networkOpener} type="button" className={hasNetwork ? "secondary" : "primary"} disabled={!!networkBlocked}
         aria-describedby={networkBlocked ? networkLabelID + "-blocked" : undefined} onClick={open}>{networkAction}</button>

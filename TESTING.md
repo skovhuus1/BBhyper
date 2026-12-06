@@ -560,6 +560,10 @@ Ved succes viser sidste JSON-linje `result: passed`, VM- og opgave-id, de to pul
 
 ### Acceptprøve for klyngeopdatering med en aktiv VM
 
+`sudo bash tests/rolling-update-lab.sh /sti/BBHyper-amd64.iso` installerer management og de to virtualiseringsværter fra samme ISO på en Linux-testmaskine med nested KVM. Værterne har deres egne installationsdiske, SSH-værtsnøgler og opstarts-id’er. Prøven bekræfter et login til management over HTTPS, `/dev/kvm` på begge virtualiseringsværter og to forskellige, spejlede OpenZFS-puljer. QEMU-værterne og deres netværk fjernes ved afslutning.
+
+Tilføj `-- kommando [argumenter ...]` for at bruge de disponible værter i samme netværksrum, mens de kører. Kommandoen kan læse `BBHYPER_LAB_ORIGIN`, `BBHYPER_LAB_CA`, `BBHYPER_LAB_USER`, `BBHYPER_LAB_PASSWORD_FILE` og bruge `ssh -F "$BBHYPER_LAB_SSH_CONFIG" "$BBHYPER_LAB_FIRST"` eller `"$BBHYPER_LAB_LAST"`. Puljernes GUID findes i `BBHYPER_LAB_FIRST_POOL` og `BBHYPER_LAB_LAST_POOL`. Registrering i klyngen, quorum, gæst og signeret opdateringspakke klargøres før selve klyngeopdateringsprøven. GitHub Actions genbruger ISO’en fra `native-iso`, når labfilerne ændres.
+
 Brug to disponible virtualiseringsværter i samme klynge med hver sin redundante OpenZFS-pulje, tilstrækkelig HA-reserve og quorum, der kan overleve genstart af hver vært. Klargør den samme signerede pakke på begge værter, og kontrollér rækkefølgen i **Opdateringer → Klyngeopdatering**. Første vært starter uden aktive gæster. På den sidste vært skal én disponibel Linux-VM køre med en bestået gendannelsesprøve og SSH-adgang. Den skal kunne flyttes til første vært. Første vært skal kunne tage VM’en i brug på en separat pulje uden en tidligere lokal definition for den VM. Prøven verificerer SSH-værtsnøglerne og kræver en administratorkonto samt root eller passwordless sudo til værterne og test-VM'en.
 
 ```sh

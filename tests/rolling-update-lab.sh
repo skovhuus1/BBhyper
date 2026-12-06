@@ -1,0 +1,168 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
+if [[ ${1:-} != --inside ]]; then
+    if [[ $# == 0 || ${1:-} == --help ]]; then
+        printf 'Usage: sudo bash %s BBHyper-amd64.iso [-- command [arg ...]]\n' "$0"
+        exit "$(( $# == 0 ))"
+    fi
+    test "$EUID" = 0
+    image=$(realpath -- "$1")
+    shift
+    test -s "$image"
+    if [[ $# != 0 ]]; then test "$1" = --; shift; test $# -gt 0; fi
+    exec unshare --net --mount --propagation private -- bash "$tests/rolling-update-lab.sh" \
+        --inside "$(readlink /proc/self/ns/net)" "$image" "$@"
+fi
+test "$EUID" = 0
+test "$(readlink /proc/self/ns/net)" != "$2"
+image=$3
+shift 3
+test -c /dev/kvm
+source "$tests/boot-media.sh"
+subnet=10.77.34
+work=$(mktemp -d /var/tmp/bbh-rolling.XXXXXXXX)
+pids=()
+cleanup() {
+    local result=$?
+    if ((result != 0)); then
+        for log in "$work"/*/*.log; do
+            if [[ -f $log ]]; then printf '\n%s\n' "$log"; tail -65 "$log"; fi
+        done
+    fi
+    for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+    for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+    close_media "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mount_media "$image" "$work/media"
+kernel=$(boot_file "$work/media/install/vmlinuz")
+initrd=$(boot_file "$work/media/install/initrd.gz")
+ip link set lo up
+ip link add bbh-lab type bridge
+ip address add "$subnet.1/29" dev bbh-lab
+ip link set bbh-lab up
+
+ssh-keygen -q -t ed25519 -N '' -f "$work/client"
+openssl rand -hex 18 > "$work/password"
+cat > "$work/ssh-config" <<CONFIG
+Host $subnet.2 $subnet.3 $subnet.4
+    User bbhyper-ci
+    IdentityFile $work/client
+    UserKnownHostsFile $work/known-hosts
+    GlobalKnownHostsFile /dev/null
+    StrictHostKeyChecking yes
+    IdentitiesOnly yes
+    BatchMode yes
+    ConnectTimeout 4
+CONFIG
+
+install_vm() {
+    local node=$1 role=$2 dir=$work/$1 address=$subnet.$1 mac=52:54:00:bb:34:0$1
+    mkdir "$dir"
+    qemu-img create -q -f qcow2 "$dir/system.qcow2" 14G
+    ssh-keygen -q -t ed25519 -N '' -f "$dir/bbh-lab-host-key"
+    printf '%s %s\n' "$address" "$(cut -d' ' -f1,2 "$dir/bbh-lab-host-key.pub")" >> "$work/known-hosts"
+    cp -- "$work/client.pub" "$dir/bbh-lab-client.pub"
+    cp -- "$work/password" "$dir/bbh-lab-password"
+    cp -- "$tests/fixtures/rolling-update-lab-late.sh" "$dir/bbh-ci-install-check"
+    sed "s/^d-i netcfg\/get_hostname string .*/d-i netcfg\/get_hostname string bbh-lab-$node/" \
+        "$tests/installer-preseed.cfg" > "$dir/preseed.cfg"
+    printf '%s\n' "$role" > "$dir/bbh-lab-role"
+    printf '%s\n' "$address" > "$dir/bbh-lab-address"
+    printf '%s\n' "$mac" > "$dir/bbh-lab-mac"
+    cp -- "$initrd" "$dir/initrd"
+    (cd -- "$dir" && printf '%s\n' preseed.cfg bbh-ci-install-check bbh-lab-role bbh-lab-address bbh-lab-mac \
+        bbh-lab-host-key bbh-lab-host-key.pub bbh-lab-client.pub bbh-lab-password | cpio --quiet -o -H newc | gzip -n) >> "$dir/initrd"
+}
+
+vm_args() {
+    local node=$1 dir=$work/$1
+    vm=(-machine q35 -accel kvm -cpu host -smp 2 -m 2304 -nic none -display none -monitor none \
+        -drive "file=$dir/system.qcow2,if=none,format=qcow2,id=systemdisk" \
+        -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
+}
+
+install_vm 2 all-in-one
+install_vm 3 compute
+install_vm 4 compute
+for node in 2 3 4; do
+    vm_args "$node"
+    timeout --foreground 780 qemu-system-x86_64 "${vm[@]}" -no-reboot -serial "file:$work/$node/install.log" -cdrom "$image" \
+        -kernel "$kernel" -initrd "$work/$node/initrd" -append 'auto=true priority=critical console=ttyS0,115200' &
+    pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+pids=()
+
+for node in 2 3 4; do
+    tap=bbh-lab$node
+    ip tuntap add dev "$tap" mode tap
+    ip link set "$tap" master bbh-lab up
+    vm_args "$node"
+    if [[ $node != 2 ]]; then
+        for disk in a b; do
+            qemu-img create -q -f qcow2 "$work/$node/pool-$disk.qcow2" 4G
+            vm+=(-drive "file=$work/$node/pool-$disk.qcow2,if=none,format=qcow2,id=pool$disk" \
+                -device "virtio-blk-pci,drive=pool$disk,serial=bbh-lab-pool-$disk")
+        done
+    fi
+    qemu-system-x86_64 "${vm[@]}" -boot c -netdev "tap,id=lab,ifname=$tap,script=no,downscript=no" \
+        -device "virtio-net-pci,netdev=lab,mac=52:54:00:bb:34:0$node" -serial "file:$work/$node/host.log" &
+    pids+=("$!")
+done
+
+for node in 2 3 4; do
+    for ((attempt=0; attempt<75; attempt++)); do
+        if ssh -F "$work/ssh-config" "$subnet.$node" 'systemctl is-active --quiet bbh-agent.service' 2>/dev/null; then break; fi
+        sleep 2
+    done
+    test "$attempt" -lt 75
+    ssh -F "$work/ssh-config" "$subnet.$node" 'cat /proc/sys/kernel/random/boot_id' > "$work/$node/boot-id"
+done
+test "$(sort -u "$work"/*/boot-id | wc -l)" = 3
+
+for node in 3 4; do
+    ssh -F "$work/ssh-config" "$subnet.$node" 'sudo -n bash -s' <<'HOST'
+set -euo pipefail
+test -e /etc/bbhyper/compute-only
+test -c /dev/kvm
+zpool create -o ashift=12 -O mountpoint=none bbhroll mirror \
+    /dev/disk/by-id/virtio-bbh-lab-pool-a /dev/disk/by-id/virtio-bbh-lab-pool-b
+zpool status bbhroll | grep -Eq 'mirror-0[[:space:]]+ONLINE'
+HOST
+    ssh -F "$work/ssh-config" "$subnet.$node" 'sudo -n zpool list -Hp -o guid bbhroll' > "$work/$node/pool-guid"
+done
+test "$(sort -u "$work"/*/pool-guid | wc -l)" = 2
+
+export BBHYPER_LAB_ORIGIN="https://$subnet.2" BBHYPER_LAB_CA="$work/management-ca.pem" BBHYPER_LAB_USER=bbhyper-ci
+export BBHYPER_LAB_PASSWORD_FILE="$work/password" BBHYPER_LAB_SSH_CONFIG="$work/ssh-config"
+export BBHYPER_LAB_FIRST="$subnet.3" BBHYPER_LAB_LAST="$subnet.4"
+BBHYPER_LAB_FIRST_POOL=$(< "$work/3/pool-guid")
+BBHYPER_LAB_LAST_POOL=$(< "$work/4/pool-guid")
+export BBHYPER_LAB_FIRST_POOL BBHYPER_LAB_LAST_POOL
+ssh -F "$work/ssh-config" "$subnet.2" 'sudo -n cat /var/lib/bbhyper/credentials/tls.crt' > "$BBHYPER_LAB_CA"
+curl --silent --show-error --fail --noproxy '*' --cacert "$BBHYPER_LAB_CA" \
+    --max-time 4 --retry 20 --retry-connrefused --retry-delay 2 "$BBHYPER_LAB_ORIGIN/health/ready" >/dev/null
+python3 -B - "$tests" <<'PY'
+import importlib.util
+import os
+from pathlib import Path
+import sys
+
+spec = importlib.util.spec_from_file_location("acceptance", Path(sys.argv[1]) / "live-migration-acceptance.py")
+acceptance = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(acceptance)
+api = acceptance.Management(os.environ["BBHYPER_LAB_ORIGIN"], os.environ["BBHYPER_LAB_CA"],
+                            os.environ["BBHYPER_LAB_USER"], Path(os.environ["BBHYPER_LAB_PASSWORD_FILE"]).read_text().strip())
+inventory, _ = api.request("/api/v1/inventory")
+assert len(inventory["hosts"]) == 1, inventory
+PY
+
+printf '%s\n' BBHYPER_ROLLING_LAB_READY
+if [[ $# != 0 ]]; then "$@"; fi

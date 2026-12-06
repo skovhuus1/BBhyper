@@ -834,7 +834,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Distribution, klargøring og signeret installation er afprøvet på én Debian 13-node. Det automatiske klyngejob gemmer godkendt rækkefølge, evakuering, genstart og efterkontrol af kernel og bootfiler, tjenester, netværk, lager og klyngemedlemskab. Databaseprøven afprøver stop ved fejl og fortsættelse ved bekræftet helbred. Acceptprøven for de samlede værtsgenstarter, gæstens diskskrivninger og stop ved fejl afventer kørsel på to disponerede klyngeværter.
+- Test — Distribution, klargøring og signeret installation er afprøvet på én Debian 13-node. Det automatiske klyngejob gemmer godkendt rækkefølge, evakuering, genstart og efterkontrol af kernel og bootfiler, tjenester, netværk, lager og klyngemedlemskab. Databaseprøven afprøver stop ved fejl og fortsættelse ved bekræftet helbred. Et ISO-baseret lab kan klargøre to disponible virtualiseringsværter med separate OpenZFS-spejle. Acceptprøven for samlede værtsgenstarter, gæstens diskskrivninger og stop ved fejl afventer kørsel.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator

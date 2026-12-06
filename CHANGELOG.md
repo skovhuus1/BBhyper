@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- HA kan registrere, hvilke VM-netkort der bruger fysiske gæsteporte på kildeværten. Destinationsværten kontrollerer portene før godkendelse af placeringen, før fencing og før VM-opstart.
 - Installationsmediet medtager OpenZFS-værktøjer og en driver til den leverede Linux-kernel. Offlineprøven opretter et spejl efter installation og kontrollerer automatisk import af samme pulje efter genstart.
 - Tilføj en klyngeprøve, der følger en reel Linux-gæsts vedvarende diskskrivninger gennem liveflytning, værtsgenstarter og efterkontrol.
 - Klyngeprøven klargør management og to virtualiseringsværter fra det byggede ISO og tilmelder værterne til samme klynge gennem det almindelige registrerings-API.

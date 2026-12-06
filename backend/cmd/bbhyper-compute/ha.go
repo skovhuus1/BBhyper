@@ -13,7 +13,7 @@ import (
 
 func runClusterHA(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protect|unprotect|protection|protections|outages|report-readiness|placement|admission|set-admission|recover|enable-activation|resume-activations|enable-failover|run-failover>")
+		return errors.New("usage: bbhyper-compute cluster-ha <enable-heartbeat|host-presence|protection-source|protect|unprotect|protection|protections|outages|report-readiness|placement|admission|set-admission|recover|enable-activation|resume-activations|enable-failover|run-failover>")
 	}
 	var result any
 	var err error
@@ -22,6 +22,8 @@ func runClusterHA(ctx context.Context, args []string) error {
 		result, err = compute.EnableLocalHostHeartbeat(ctx)
 	case len(args) == 2 && args[0] == "host-presence" && compute.ValidID(args[1]):
 		result, err = cluster.ObserveLocalHostPresence(ctx, args[1])
+	case len(args) == 2 && args[0] == "protection-source":
+		result, err = compute.ObserveLocalHAProtectionSource(ctx, args[1])
 	case len(args) == 3 && args[0] == "protection":
 		result, err = cluster.ReadHostHAProtection(ctx, cluster.VM{ClusterID: args[1], ID: args[2]})
 	case len(args) == 2 && args[0] == "protections":
@@ -85,11 +87,11 @@ func changeHAProtection(ctx context.Context, args []string) (cluster.HAProtectio
 		return cluster.HAProtection{}, cluster.ErrHAProtectionInvalid
 	}
 	if mode == "protect" {
-		var definition compute.Definition
-		if err := decodeQuorumCommand(os.Stdin, &definition, 32<<10); err != nil {
+		var source compute.HAProtectionSource
+		if err := decodeQuorumCommand(os.Stdin, &source, 32<<10); err != nil {
 			return cluster.HAProtection{}, err
 		}
-		plan, err := compute.HAPlanForDefinition(definition, destinations)
+		plan, err := source.Plan(destinations)
 		if err != nil {
 			return cluster.HAProtection{}, err
 		}

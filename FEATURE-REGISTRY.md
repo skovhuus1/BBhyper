@@ -997,7 +997,7 @@ Konsolidering, standby og automatisk opvågning.
 Automatisk sikker genstart ved hostnedbrud.
 
 - Implementering — In development
-- Test — Heartbeat, politik, udfald, parathed og kapacitet indgår i quorumets reservation af en HA-destination. Værtstimeren kan gennemføre en på forhånd godkendt overtagelse uden managementserveren. Destinationsagenten tjekker tilsluttede gæsteagenter efter opstart og journalfører resultatet. Management indlæser journalen efter et udfald. Fysisk BMC-fencing og overtagelse under belastning afventer.
+- Test — Heartbeat, politik, udfald, parathed og kapacitet indgår i quorumets reservation af en HA-destination. Værtstimeren kan gennemføre en på forhånd godkendt overtagelse uden managementserveren. Destinationsagenten tjekker tilsluttede gæsteagenter efter opstart og journalfører resultatet. Management indlæser journalen efter et udfald. Kandidaten registrerer VM’ens fysiske gæsteporte i HA-politikken og kontrollerer dem før fencing og opstart. Native prøver af gæsteportene, fysisk BMC-fencing og overtagelse under belastning afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator

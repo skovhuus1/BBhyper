@@ -39,6 +39,7 @@ func ActivateTransferredVM(ctx context.Context, input FailoverActivation) (Failo
 
 func activateTransferredVM(ctx context.Context, node cluster.NodeBoot, input FailoverActivation) (FailoverActivationResult, error) {
 	var adopted Definition
+	var requiredUplinks uint16
 	id := input.VM.ID
 	err := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
 		current, err := Load(DefinitionsDir, id)
@@ -57,26 +58,36 @@ func activateTransferredVM(ctx context.Context, node cluster.NodeBoot, input Fai
 			return nil
 		}
 		move := ownership.Fenced.Handoff
+		var plan *cluster.HAPlan
+		if move.HAApproval != "" {
+			policy, err := cluster.ReadHostHAProtection(ctx, input.VM)
+			if err != nil {
+				return err
+			}
+			plan = policy.Plan
+			if plan == nil || policy.OperationID != move.HAApproval || plan.Source != move.Previous {
+				return cluster.ErrHAProtectionConflict
+			}
+			if plan.DefinitionRevision != input.PreviousRevision {
+				return ErrFailoverDefinition
+			}
+			requiredUplinks = plan.GuestUplinkSlots
+		}
 		adopted, err = failoverDefinition(current, move, ownership.Claim, input.PreviousRevision)
-		if errors.Is(err, ErrFailoverDefinition) && move.HAApproval != "" {
-			policy, readErr := cluster.ReadHostHAProtection(ctx, input.VM)
-			if readErr != nil {
-				return readErr
+		if errors.Is(err, ErrFailoverDefinition) && plan != nil && plan.Staging != nil {
+			staged, rebaseErr := rebaseHAStagedDefinition(current, *plan)
+			if rebaseErr != nil {
+				return rebaseErr
 			}
-			plan := policy.Plan
-			if plan != nil && plan.Staging != nil && policy.OperationID == move.HAApproval &&
-				plan.Source == move.Previous && plan.DefinitionRevision == input.PreviousRevision {
-				staged, rebaseErr := rebaseHAStagedDefinition(current, *plan)
-				if rebaseErr != nil {
-					return rebaseErr
-				}
-				adopted, err = failoverDefinition(staged, move, ownership.Claim, input.PreviousRevision)
-			}
+			adopted, err = failoverDefinition(staged, move, ownership.Claim, input.PreviousRevision)
 		}
 		if err != nil {
 			return err
 		}
 		if err := verifyFailoverDestination(ctx, adopted); err != nil {
+			return err
+		}
+		if _, err := checkVMGuestUplinks(ctx, adopted, requiredUplinks); err != nil {
 			return err
 		}
 		if current.Ownership == adopted.Ownership {
@@ -116,6 +127,9 @@ func activateTransferredVM(ctx context.Context, node cluster.NodeBoot, input Fai
 			state, err = PowerState(ctx, id)
 			return err
 		}
+		if _, err := checkLiveMigrationGuestNetwork(ctx, current, requiredUplinks); err != nil {
+			return err
+		}
 		state, err = changePower(ctx, id, PowerStart)
 		if err != nil {
 			return err
@@ -135,6 +149,34 @@ func activateTransferredVM(ctx context.Context, node cluster.NodeBoot, input Fai
 		return FailoverActivationResult{}, err
 	}
 	return FailoverActivationResult{HandoffID: input.HandoffID, Ownership: adopted.Ownership, Revision: revision, State: state}, nil
+}
+
+// ObserveLocalHAProtectionSource exports the current owner definition and its
+// managed physical network requirements for an administrator's HA approval.
+func ObserveLocalHAProtectionSource(ctx context.Context, id string) (HAProtectionSource, error) {
+	if os.Geteuid() != 0 || !ValidID(id) {
+		return HAProtectionSource{}, ErrFailoverDefinition
+	}
+	var source HAProtectionSource
+	err := WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
+		vm, err := Load(DefinitionsDir, id)
+		if err != nil {
+			return err
+		}
+		if err := validateFailoverConfiguration(vm); err != nil {
+			return err
+		}
+		if err := CheckVMOwnership(ctx, vm); err != nil {
+			return err
+		}
+		slots, err := checkLiveMigrationGuestNetwork(ctx, vm, 0)
+		if err != nil {
+			return err
+		}
+		source = HAProtectionSource{Definition: vm, GuestUplinkSlots: slots}
+		return nil
+	})
+	return source, err
 }
 
 // RecoverApprovedVM checks the staged definition before the destination
@@ -191,7 +233,7 @@ func ReportLocalHAReadiness(ctx context.Context, vm cluster.VM) (cluster.HAReadi
 		return cluster.HAReadiness{}, cluster.ErrHAProtectionConflict
 	}
 	report := cluster.HAReadiness{VM: vm, Destination: node, ApprovalID: policy.OperationID,
-		DefinitionRevision: policy.Plan.DefinitionRevision}
+		DefinitionRevision: policy.Plan.DefinitionRevision, GuestUplinkSlots: policy.Plan.GuestUplinkSlots}
 	err = WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
 		staged, err := checkHAStaging(ctx, policy, cluster.Handoff{Previous: policy.Plan.Source, Destination: node})
 		if err != nil {
@@ -229,6 +271,9 @@ func checkHAStaging(ctx context.Context, policy cluster.HAProtection, move clust
 		return Definition{}, err
 	}
 	if err := verifyFailoverHostLayout(staged); err != nil {
+		return Definition{}, err
+	}
+	if _, err := checkVMGuestUplinks(ctx, staged, plan.GuestUplinkSlots); err != nil {
 		return Definition{}, err
 	}
 	if staged.GuestAgentEnabled {

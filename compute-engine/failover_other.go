@@ -12,6 +12,10 @@ func ReportLocalHAReadiness(context.Context, cluster.VM) (cluster.HAReadiness, e
 	return cluster.HAReadiness{}, ErrVMOwnership
 }
 
+func ObserveLocalHAProtectionSource(context.Context, string) (HAProtectionSource, error) {
+	return HAProtectionSource{}, ErrVMOwnership
+}
+
 func EnableLocalHAActivation(context.Context) error { return ErrVMOwnership }
 
 func ChangeLocalHAAdmission(context.Context, cluster.HAAdmissionChange) (cluster.HAAdmission, error) {

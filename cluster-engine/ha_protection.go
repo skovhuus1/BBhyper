@@ -38,6 +38,7 @@ type HAPlan struct {
 	Destinations       []string            `json:"destinations"`
 	Automatic          bool                `json:"automatic,omitempty"`
 	Resources          HAResources         `json:"resources,omitzero"`
+	GuestUplinkSlots   uint16              `json:"guestUplinkSlots,omitempty"`
 	Staging            *HAStagingAnchor    `json:"staging,omitempty"`
 }
 
@@ -106,7 +107,8 @@ func (policy HAProtection) matches(other HAProtection) bool {
 		return a == b
 	}
 	return a.Source == b.Source && a.DefinitionRevision == b.DefinitionRevision && a.Volume == b.Volume &&
-		a.DiskBytes == b.DiskBytes && a.Automatic == b.Automatic && a.Resources == b.Resources && slices.Equal(a.Destinations, b.Destinations)
+		a.DiskBytes == b.DiskBytes && a.Automatic == b.Automatic && a.Resources == b.Resources &&
+		a.GuestUplinkSlots == b.GuestUplinkSlots && slices.Equal(a.Destinations, b.Destinations)
 }
 
 func haProtectionKey(vm VM) string { return haProtectionPrefix + vm.ClusterID + "/" + vm.ID }

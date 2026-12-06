@@ -13,16 +13,18 @@ import (
 	"time"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const incomingVMPermit = "migration-incoming.permit"
 
 type liveMigrationPreparationRecord struct {
 	LiveMigrationPreparation
-	CPU               LiveMigrationCPU `json:"cpu,omitzero"`
-	CreatedDefinition bool             `json:"createdDefinition,omitempty"`
-	StopInvocation    string           `json:"stopInvocation,omitempty"`
-	StopGroup         string           `json:"stopGroup,omitempty"`
+	CPU               LiveMigrationCPU    `json:"cpu,omitzero"`
+	DestinationDisk   storage.VMVolumeRef `json:"destinationDisk,omitzero"`
+	CreatedDefinition bool                `json:"createdDefinition,omitempty"`
+	StopInvocation    string              `json:"stopInvocation,omitempty"`
+	StopGroup         string              `json:"stopGroup,omitempty"`
 }
 
 func incomingMigrationIntentName(id string) string { return ".migration-incoming-" + id + ".json" }
@@ -119,10 +121,7 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		if err := cluster.ConfirmHostLiveMigrationPreparation(ctx, ownershipDirectory, node, input.Handoff); err != nil {
 			return err
 		}
-		if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, staged.ID); err != nil {
-			return err
-		}
-		if err := verifyFailoverDestination(ctx, staged); err != nil {
+		if err := verifyLiveMigrationDestinationDisk(ctx, DefinitionsDir, target); err != nil {
 			return err
 		}
 		missingDefinition, err := liveMigrationDefinitionMissing(staged, input)
@@ -134,7 +133,8 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		err = readPrivateJobRecord(DefinitionsDir, name, &saved)
 		newPreparation := errors.Is(err, os.ErrNotExist)
 		if err == nil {
-			if saved.LiveMigrationPreparation != input || saved.CPU != target.CPU || saved.StopInvocation != "" || saved.StopGroup != "" ||
+			if saved.LiveMigrationPreparation != input || saved.CPU != target.CPU || saved.DestinationDisk != target.Disk.Destination ||
+				saved.StopInvocation != "" || saved.StopGroup != "" ||
 				(missingDefinition && !saved.CreatedDefinition) {
 				return ErrLiveMigrationDestination
 			}
@@ -143,6 +143,8 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 			}
 		} else if !newPreparation {
 			return err
+		} else if target.Disk.Destination.Valid() && !missingDefinition {
+			return ErrLiveMigrationDestinationBusy
 		}
 		unit, err := readLiveMigrationUnit(ctx, unitName)
 		if err != nil {
@@ -155,7 +157,8 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 			if err := verifyLiveMigrationCPU(ctx, staged, target.CPU); err != nil {
 				return err
 			}
-			saved = liveMigrationPreparationRecord{LiveMigrationPreparation: input, CPU: target.CPU, CreatedDefinition: missingDefinition}
+			saved = liveMigrationPreparationRecord{LiveMigrationPreparation: input, CPU: target.CPU,
+				DestinationDisk: target.Disk.Destination, CreatedDefinition: missingDefinition}
 			if err := writePrivateJobRecord(DefinitionsDir, name, saved); err != nil {
 				return err
 			}
@@ -178,10 +181,32 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 			return LiveMigrationVMRequest{}, fmt.Errorf("%w: %w", ErrLiveMigrationDestination, err)
 		}
 	}
-	return waitForIncomingMigration(ctx, staged, input, target.CPU, unitName)
+	return waitForIncomingMigration(ctx, target, unitName)
 }
 
-func waitForIncomingMigration(ctx context.Context, d Definition, input LiveMigrationPreparation, cpu LiveMigrationCPU, unitName string) (LiveMigrationVMRequest, error) {
+func verifyLiveMigrationDestinationDisk(ctx context.Context, directory string, target LiveMigrationTarget) error {
+	if !target.Disk.Destination.Valid() {
+		if err := checkNoLiveMigrationDiskReservation(directory, target.Definition.ID); err != nil {
+			return err
+		}
+		return verifyFailoverDestination(ctx, target.Definition)
+	}
+	if err := verifyFailoverHostLayout(target.Definition); err != nil {
+		return err
+	}
+	plan, err := loadReservedMigrationDisk(directory, target.Definition, target.Preparation, target.Disk.Destination)
+	if err != nil {
+		return err
+	}
+	file, err := plan.storage().OpenDevice(ctx, plan.VolumeGUID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrLiveMigrationDiskReservation, err)
+	}
+	return file.Close()
+}
+
+func waitForIncomingMigration(ctx context.Context, target LiveMigrationTarget, unitName string) (LiveMigrationVMRequest, error) {
+	d, input, cpu := target.Definition, target.Preparation, target.CPU
 	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -200,7 +225,8 @@ func waitForIncomingMigration(ctx context.Context, d Definition, input LiveMigra
 			if err != nil {
 				return LiveMigrationVMRequest{}, err
 			}
-			if permit.Handoff != input.Handoff || permit.DefinitionRevision != input.DefinitionRevision || permit.CPU != cpu {
+			if permit.Handoff != input.Handoff || permit.DefinitionRevision != input.DefinitionRevision || permit.CPU != cpu ||
+				permit.DestinationDisk != target.Disk.Destination {
 				return LiveMigrationVMRequest{}, ErrLiveMigrationDestination
 			}
 			state, err := State(startup, SocketPath(d.ID))
@@ -239,11 +265,16 @@ func authorizeIncomingMigration(ctx context.Context, d Definition, directory str
 	if err := cluster.ConfirmHostLiveMigrationPreparation(ctx, ownershipDirectory, node, input.Handoff); err != nil {
 		return err
 	}
+	if preparation.DestinationDisk != (storage.VMVolumeRef{}) {
+		if _, err := loadReservedMigrationDisk(DefinitionsDir, d, input, preparation.DestinationDisk); err != nil {
+			return err
+		}
+	}
 	if err := authorizeVMStartupCapacity(ctx, d, directory); err != nil {
 		return err
 	}
 	permit := LiveMigrationVMRequest{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision,
-		Invocation: os.Getenv("INVOCATION_ID"), CPU: preparation.CPU}
+		Invocation: os.Getenv("INVOCATION_ID"), CPU: preparation.CPU, DestinationDisk: preparation.DestinationDisk}
 	if !permit.Valid() || directory != filepath.Dir(SocketPath(d.ID)) {
 		return ErrLiveMigrationDestination
 	}
@@ -264,7 +295,9 @@ func readIncomingMigrationPermit(d Definition, directory, invocation string) (Li
 	}
 	var permit LiveMigrationVMRequest
 	if json.Unmarshal(file, &permit) != nil || !permit.Valid() || permit.Invocation != invocation ||
-		!(LiveMigrationPreparation{Handoff: permit.Handoff, DefinitionRevision: permit.DefinitionRevision}).matchesDefinition(d) {
+		!(LiveMigrationPreparation{Handoff: permit.Handoff, DefinitionRevision: permit.DefinitionRevision}).matchesDefinition(d) ||
+		(permit.usesReservedDisk() && (!permit.CPU.Valid() || !d.ZFSVolume.Valid() ||
+			permit.DestinationDisk.PoolGUID == d.ZFSVolume.PoolGUID || permit.DestinationDisk.VolumeGUID == d.ZFSVolume.VolumeGUID)) {
 		return LiveMigrationVMRequest{}, ErrLiveMigrationDestination
 	}
 	return permit, nil

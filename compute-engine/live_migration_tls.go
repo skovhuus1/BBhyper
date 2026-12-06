@@ -93,7 +93,7 @@ func (r LiveMigrationTLSRequest) ValidFor(vm LiveMigrationVMRequest, receiving b
 }
 
 func (r LiveMigrationTLSRequest) publicKey() (*ecdsa.PublicKey, error) {
-	if !r.VM.Valid() || len(r.CSR) == 0 || len(r.CSR) > liveMigrationCredentialLimit {
+	if !r.VM.Valid() || (!r.Receiving && r.VM.usesReservedDisk()) || len(r.CSR) == 0 || len(r.CSR) > liveMigrationCredentialLimit {
 		return nil, ErrLiveMigrationTLSIdentity
 	}
 	csr, err := x509.ParseCertificateRequest(r.CSR)
@@ -112,7 +112,7 @@ func (r LiveMigrationTLSRequest) publicKey() (*ecdsa.PublicKey, error) {
 }
 
 func NewLiveMigrationTLSIdentity(vm LiveMigrationVMRequest, receiving bool) (*LiveMigrationTLSIdentity, error) {
-	if !vm.Valid() {
+	if !vm.Valid() || (!receiving && vm.usesReservedDisk()) {
 		return nil, ErrLiveMigrationTLSIdentity
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

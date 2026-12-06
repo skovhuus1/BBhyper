@@ -80,7 +80,8 @@ var (
 		},
 		confirm: func(input compute.LiveMigrationTarget, result compute.LiveMigrationVMRequest) bool {
 			return result.Valid() && result.Handoff == input.Preparation.Handoff &&
-				result.DefinitionRevision == input.Preparation.DefinitionRevision && result.CPU == input.CPU
+				result.DefinitionRevision == input.Preparation.DefinitionRevision && result.CPU == input.CPU &&
+				result.DestinationDisk == input.Disk.Destination
 		},
 	}
 	migrationReserveDisk = migrationStep[compute.LiveMigrationDiskTarget, compute.LiveMigrationDiskReservation]{

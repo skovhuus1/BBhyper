@@ -10,6 +10,7 @@
 - Afbryd en liveflytning fra **Opgaver**, inden overdragelsen begynder. Samme visning viser, om afbrydelsen afventer værterne, kan genoptages eller er afsluttet.
 - Tilføj en QEMU-prøve for krypteret systemdiskoverførsel under udviklingen af liveflytning uden delt lager.
 - Forbered flytning uden delt lager med en destinationsvolumen, der tilhører den enkelte flytning. Genforsøg og afbrydelse bruger den gemte volumenidentitet.
+- Klargør den ventende QEMU-modtager på flytningens særskilte OpenZFS-volumen og kontrollér diskens identitet ved opstart.
 
 ## 0.1.0-dev.137
 

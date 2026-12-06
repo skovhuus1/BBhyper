@@ -43,6 +43,18 @@ func runLiveMigrationSourcePreparation(ctx context.Context, args []string) error
 	return json.NewEncoder(os.Stdout).Encode(source)
 }
 
+func runLiveMigrationDiskReservation(ctx context.Context, args []string) error {
+	var target compute.LiveMigrationDiskTarget
+	if err := readLiveMigrationCommand(args, &target, 1<<20); err != nil {
+		return err
+	}
+	receipt, err := compute.ReserveLiveMigrationDestinationDisk(ctx, target)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(receipt)
+}
+
 func runLiveMigrationPreparation(ctx context.Context, args []string) error {
 	var target compute.LiveMigrationTarget
 	if err := readLiveMigrationCommand(args, &target, 1<<20); err != nil {

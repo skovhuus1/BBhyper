@@ -73,7 +73,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
 	var sourceCalls, destinationCalls atomic.Int32
-	var inspections, diskCalls atomic.Int32
+	var inspections, diskCalls, receiverCalls atomic.Int32
 	acceptSource := func(_ context.Context, input compute.LiveMigrationVMRequest) error {
 		if input != source {
 			t.Error("source received another operation")
@@ -109,6 +109,16 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			return sourceReceipt, nil
 		},
 		PrepareDestination: func(_ context.Context, input compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error) {
+			if input.Disk != (compute.LiveMigrationDiskReservation{}) {
+				if input.Preparation != diskPrep || input.Definition != diskVM || input.CPU != cpu || input.Disk != diskReceipt {
+					return compute.LiveMigrationVMRequest{}, cluster.ErrOwnershipConflict
+				}
+				receiver := destination
+				receiver.DefinitionRevision = diskPrep.DefinitionRevision
+				receiver.DestinationDisk = diskReceipt.Destination
+				receiverCalls.Add(1)
+				return receiver, nil
+			}
 			if input.Preparation != prepare || input.Definition.Revision() != d.Revision() || input.CPU != cpu {
 				t.Error("destination received another definition")
 			}
@@ -289,6 +299,17 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	if receipt, err := destClient.ReserveLiveMigrationDestinationDisk(ctx, move.Destination.NodeID, diskTarget); err != nil || receipt != diskReceipt {
 		t.Fatalf("unexpected destination disk receipt: %+v, %v", receipt, err)
+	}
+	receiver := diskTarget.Target
+	receiver.Disk = diskReceipt
+	if prepared, err := destClient.PrepareLiveMigrationDestination(ctx, move.Destination.NodeID, receiver); err != nil ||
+		prepared.DestinationDisk != diskReceipt.Destination || prepared.DefinitionRevision != diskPrep.DefinitionRevision {
+		t.Fatalf("the destination did not bind the armed receiver to the reserved disk: %+v, %v", prepared, err)
+	}
+	receiver.Disk.Destination.PoolGUID = diskReceipt.Source.PoolGUID
+	if _, err := destClient.PrepareLiveMigrationDestination(ctx, move.Destination.NodeID, receiver); !errors.Is(err, ErrProtocol) ||
+		receiverCalls.Load() != 1 {
+		t.Fatalf("an invalid target disk reached the receiver: %v, %d", err, receiverCalls.Load())
 	}
 	outOfSpace := diskTarget
 	outOfSpace.PoolGUID = "5"

@@ -480,6 +480,11 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	if err := AuthorizeNodeClaim(ctx, ownership, source, previous); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the source claim regained write access: %v", err)
 	}
+	if checkAdapters {
+		t.Run("reserved live migration disk", func(t *testing.T) {
+			testNativeLiveMigrationDiskReceiver(t, ctx, store, configuration, compute, definitions, pool, guid, claim, revision())
+		})
+	}
 	if ha {
 		state, err := store.Observe(ctx, vm)
 		if err != nil || !state.HAStartConfirmed || state.Fenced == nil {

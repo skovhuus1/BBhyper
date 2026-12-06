@@ -117,6 +117,22 @@ func (plan liveMigrationDiskRecord) storage() storage.IncomingVMVolume {
 	}
 }
 
+func loadReservedMigrationDisk(directory string, vm Definition, preparation LiveMigrationPreparation, ref storage.VMVolumeRef) (liveMigrationDiskRecord, error) {
+	var plan liveMigrationDiskRecord
+	if !ref.Valid() || !preparation.matchesDefinition(vm) || ref.PoolGUID == vm.ZFSVolume.PoolGUID ||
+		ref.VolumeGUID == vm.ZFSVolume.VolumeGUID || !trustedLiveMigrationJournal(directory) {
+		return plan, ErrLiveMigrationDiskReservation
+	}
+	if err := readPrivateJobRecord(directory, liveMigrationDiskRecordName(vm.ID), &plan); err != nil {
+		return liveMigrationDiskRecord{}, fmt.Errorf("%w: %w", ErrLiveMigrationDiskReservation, err)
+	}
+	if plan.Preparation != preparation || plan.Source != vm.ZFSVolume || plan.PoolGUID != ref.PoolGUID ||
+		plan.VolumeGUID != ref.VolumeGUID || plan.SizeBytes != vm.SystemDiskBytes() || !plan.Constraints.Valid() {
+		return liveMigrationDiskRecord{}, ErrLiveMigrationDiskReservation
+	}
+	return plan, nil
+}
+
 func checkNoLiveMigrationDiskReservation(directory, vm string) error {
 	_, err := os.Lstat(filepath.Join(directory, liveMigrationDiskRecordName(vm)))
 	switch {

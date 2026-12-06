@@ -53,7 +53,7 @@ func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest)
 func withAuthorizedLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest,
 	authorize func(context.Context, string, cluster.NodeBoot, cluster.Handoff) error, action func(string, string) error,
 ) error {
-	if !input.Valid() {
+	if !input.Valid() || input.usesReservedDisk() {
 		return cluster.ErrOwnershipConflict
 	}
 	preparation := LiveMigrationPreparation{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision}

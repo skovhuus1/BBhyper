@@ -28,7 +28,7 @@ type liveMigrationDestinationRecord struct {
 // source fencing. It resumes the same receiving QEMU instead of starting another
 // process with the new owner's claim.
 func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVMRequest) (LiveMigrationActivation, error) {
-	if os.Geteuid() != 0 || !input.Valid() {
+	if os.Geteuid() != 0 || !input.Valid() || input.usesReservedDisk() {
 		return LiveMigrationActivation{}, ErrLiveMigrationDestination
 	}
 	node, err := localOwnershipNode()
@@ -39,6 +39,9 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 	vm := move.Previous.VM.ID
 	var result LiveMigrationActivation
 	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, vm); err != nil {
+			return err
+		}
 		claim, err := cluster.ReadHostLiveMigrationDestination(ctx, ownershipDirectory, node, move)
 		if err != nil {
 			return err

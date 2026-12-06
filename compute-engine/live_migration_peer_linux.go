@@ -52,6 +52,9 @@ func authorizeLiveMigrationPeer(ctx context.Context, plan LiveMigrationPeerPlan)
 		return ErrLiveMigrationPeer
 	}
 	input := plan.Stream
+	if input.Local.usesReservedDisk() || input.Peer.usesReservedDisk() {
+		return cluster.ErrLiveMigrationNotReady
+	}
 	if plan.Network.Valid() {
 		endpoint := plan.Network.Source
 		if input.Receiving {

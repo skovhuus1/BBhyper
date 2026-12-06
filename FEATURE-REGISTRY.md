@@ -1674,11 +1674,12 @@ Diskkryptering og central nøglestyring.
 Krypteret overførsel af VM-data.
 
 - Implementering — In development
-- Test — QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Værtsagenten kan reservere en særskilt OpenZFS-volumen, der kan genfindes og ryddes op for den præcise flytning. Disktransporten skal kobles til den reserverede volumen gennem klyngejobbet og afprøves mellem fysiske værter.
+- Test — QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Værtsagenten kan reservere en særskilt OpenZFS-volumen og klargøre den ventende modtager med den præcise volumen. Disktransporten skal kobles til den reserverede volumen gennem klyngejobbet og afprøves mellem fysiske værter.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
+- Verifikationsbevis — GitHub-kørsel 47617184755 genfandt samme OpenZFS-GUID efter mistet kvittering, afviste sletning af en udskiftet målvolumen og bevarede en ordinær VM-disk under annulleringen.
 - Verifikationsbevis — GitHub-kørsel 47616231927 overførte en skrivende gæst og kopierede systemdisken til en særskilt måldisk over TLS. Destinationsgæsten kvitterede for den næste skrivning 387 ms efter observeret kildepause og efter bekræftet afslutning af kildeprocessen.
 - Verifikationsbevis — GitHub-kørsel 47615529519 spejlede en 32 MiB-systemdisk over NBD med TLS mellem to QEMU-processer. Forkert destinationsnavn og en klient med certifikat fra en anden CA blev afvist. Efter det sidste gæstesvar matchede hele diskens SHA-256 på begge sider. Kilden skrev videre til sin egen disk efter afsluttet spejling.
 - Verifikationsbevis — Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager.

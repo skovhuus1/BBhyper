@@ -20,7 +20,8 @@ type LiveMigrationDiskTarget struct {
 func (input LiveMigrationDiskTarget) Valid() bool {
 	source := input.Target.Definition
 	required := source.StoragePolicy.Constraints
-	return input.Target.Valid() && input.Target.CPU.Valid() && input.Target.Definition.ZFSVolume.Valid() &&
+	return input.Target.Valid() && input.Target.Disk == (LiveMigrationDiskReservation{}) &&
+		input.Target.CPU.Valid() && source.ZFSVolume.Valid() &&
 		input.Target.Definition.SystemDiskBytes() != 0 && storage.ValidZFSGUID(input.PoolGUID) &&
 		input.PoolGUID != source.ZFSVolume.PoolGUID && input.Constraints.Valid() &&
 		input.Constraints.VdevFailures >= required.VdevFailures &&
@@ -36,8 +37,11 @@ type LiveMigrationDiskReservation struct {
 }
 
 func (receipt LiveMigrationDiskReservation) ValidFor(input LiveMigrationDiskTarget) bool {
-	return input.Valid() && receipt.Preparation == input.Target.Preparation &&
-		receipt.Source == input.Target.Definition.ZFSVolume && receipt.Destination.Valid() &&
-		receipt.Destination.PoolGUID == input.PoolGUID && receipt.Destination.VolumeGUID != receipt.Source.VolumeGUID &&
-		receipt.SizeBytes == input.Target.Definition.SystemDiskBytes()
+	return input.Valid() && receipt.Destination.PoolGUID == input.PoolGUID && receipt.matchesTarget(input.Target)
+}
+
+func (receipt LiveMigrationDiskReservation) matchesTarget(target LiveMigrationTarget) bool {
+	return receipt.Preparation == target.Preparation && receipt.Source == target.Definition.ZFSVolume &&
+		receipt.Source.Valid() && receipt.Destination.Valid() && receipt.Destination.PoolGUID != receipt.Source.PoolGUID &&
+		receipt.Destination.VolumeGUID != receipt.Source.VolumeGUID && receipt.SizeBytes == target.Definition.SystemDiskBytes()
 }

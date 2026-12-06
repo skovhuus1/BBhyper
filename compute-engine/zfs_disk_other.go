@@ -19,7 +19,7 @@ func growStoppedZFSSystemDisk(context.Context, Definition, uint64) error {
 	return storage.ErrZFSUnavailable
 }
 
-func openZFSSystemDisk(_ context.Context, d Definition) (*os.File, error) {
+func openZFSSystemDisk(_ context.Context, d Definition, _ *LiveMigrationVMRequest) (*os.File, error) {
 	if d.ZFSVolume.Valid() {
 		return nil, storage.ErrZFSUnavailable
 	}

@@ -83,6 +83,28 @@ func TestNativeLiveMigrationDiskReservation(t *testing.T) {
 	if err := checkNoLiveMigrationDiskReservation(definitions, id); !errors.Is(err, ErrLiveMigrationDestinationBusy) {
 		t.Fatalf("ordinary shared-disk preparation was not blocked: %v", err)
 	}
+	permit := LiveMigrationVMRequest{Handoff: move, DefinitionRevision: prepare.DefinitionRevision,
+		Invocation: strings.Repeat("b", 32), CPU: input.Target.CPU, DestinationDisk: receipt.Destination}
+	request := zfsDiskRequest(vm, &permit)
+	wrongInvocation := permit
+	wrongInvocation.Invocation = strings.Repeat("c", 32)
+	if _, err := openReservedMigrationDiskRequest(ctx, definitions, vm, wrongInvocation, request); !errors.Is(err, ErrLiveMigrationDiskReservation) {
+		t.Fatalf("a different invocation used the broker request: %v", err)
+	}
+	if _, err := openReservedMigrationDiskRequest(ctx, definitions, vm, permit, zfsDiskRequest(vm, nil)); !errors.Is(err, ErrLiveMigrationDiskReservation) {
+		t.Fatalf("the ordinary disk request opened the reserved volume: %v", err)
+	}
+	pinned, err := openReservedMigrationDiskRequest(ctx, definitions, vm, permit, request)
+	if err != nil {
+		t.Fatalf("the reserved zvol descriptor was not available: %v", err)
+	}
+	if pinned.Name() != name {
+		_ = pinned.Close()
+		t.Fatalf("the broker opened %q instead of %q", pinned.Name(), name)
+	}
+	if err := pinned.Close(); err != nil {
+		t.Fatal(err)
+	}
 	journal := liveMigrationDiskRecordName(id)
 	var record liveMigrationDiskRecord
 	if err := readPrivateJobRecord(definitions, journal, &record); err != nil || record.VolumeGUID != receipt.Destination.VolumeGUID {

@@ -201,7 +201,7 @@ func launchVM(ctx context.Context, d Definition, state, runtime, media, accelera
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	native, err := openZFSSystemDisk(ctx, d)
+	native, err := openZFSSystemDisk(ctx, d, incoming)
 	if err != nil {
 		return err
 	}
@@ -238,11 +238,15 @@ func launchVM(ctx context.Context, d Definition, state, runtime, media, accelera
 		}
 	}
 	socket := filepath.Join(runtime, "qmp.sock")
+	launchDefinition := d
 	var cpu LiveMigrationCPU
 	if incoming != nil {
 		cpu = incoming.CPU
+		if incoming.usesReservedDisk() {
+			launchDefinition.ZFSVolume = incoming.DestinationDisk
+		}
 	}
-	args, err := qemuArgumentsForCPU(d, disk, socket, iso, acceleration, cpu)
+	args, err := qemuArgumentsForCPU(launchDefinition, disk, socket, iso, acceleration, cpu)
 	if err != nil {
 		return err
 	}

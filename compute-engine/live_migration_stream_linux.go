@@ -19,6 +19,9 @@ func StartLiveMigrationStream(ctx context.Context, input LiveMigrationStream, st
 	if !input.Valid() {
 		return cluster.ErrOwnershipConflict
 	}
+	if input.Local.usesReservedDisk() || input.Peer.usesReservedDisk() {
+		return cluster.ErrLiveMigrationNotReady
+	}
 	return withAuthorizedLiveMigrationTLSEndpoint(ctx, input.Local, input.Receiving, func(socket, unit string, sourcePID int32) error {
 		return startLiveMigrationStream(ctx, input, stream, liveMigrationRuntimeDirectory, liveMigrationKeyDirectory, socket, unit, sourcePID)
 	})

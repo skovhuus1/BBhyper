@@ -155,7 +155,12 @@ if [[ -f $menu_probe/version ]]; then
     install -m 0600 "$menu_probe/session" "$cookiejar"
     rm -f -- "$menu_probe/session"
     operation=$(< "$menu_probe/operation")
-    request -b "$cookiejar" "$origin/api/v1/updates/boot-jobs/$operation/health" > "$temp/update-health"
+    test "$(/usr/lib/bbhyper/bbhyper-agent --version)" = "$expected"
+    for ((waited=0; waited<20; waited++)); do
+        request -b "$cookiejar" "$origin/api/v1/updates/boot-jobs/$operation/health" > "$temp/update-health"
+        if ! grep -Fq '"state":"waiting"' "$temp/update-health"; then break; fi
+        sleep 1
+    done
     python3 - "$temp/update-health" "$operation" "$expected" "$(< /proc/sys/kernel/random/boot_id)" "$(< /proc/sys/kernel/osrelease)" <<'PY'
 import json
 import sys
@@ -163,7 +168,7 @@ import sys
 path, operation, version, boot, kernel = sys.argv[1:]
 with open(path) as source:
     report = json.load(source)
-assert report["operationId"] == operation and report["bootId"] == boot, report
+assert report.get("operationId") == operation and report.get("bootId") == boot, report
 assert report["version"] == version and report["kernel"] == kernel, report
 checks = {check["id"]: check.get("code") for check in report["checks"]}
 for check in ("reboot", "kernel", "services"):

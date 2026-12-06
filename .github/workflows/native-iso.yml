@@ -51,7 +51,6 @@ jobs:
           path: .bbhyper-build/update-baseline
           persist-credentials: false
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
-        if: inputs.version != '' && inputs.channel == 'development'
         with:
           go-version: '1.27.4'
           cache: false
@@ -146,7 +145,7 @@ jobs:
           curl --fail --location --silent --show-error --retry 3 --output "$minio" \
             https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
           printf '%s  %s\n' 7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f "$minio" | sha256sum --check
-          sudo bash tests/native-iso-installed-checks.sh .bbhyper-build/image/BBHyper-amd64.iso \
+          sudo env BBHYPER_TEST_BOOT_AGENT_GO="$(command -v go)" bash tests/native-iso-installed-checks.sh .bbhyper-build/image/BBHyper-amd64.iso \
             .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
             .bbhyper-build/console-guest-debian.iso "$minio"
       - name: Start RAID 1 fra hvert systemmedlem

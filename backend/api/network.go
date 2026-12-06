@@ -22,7 +22,7 @@ func (s *Server) previewPortGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hostID := r.PathValue("id")
-	if !agent.ValidID(hostID) || !agent.ValidID(input.ID) || !input.PortGroupChange.Valid() {
+	if !agent.ValidID(hostID) || !agent.ValidID(input.ID) || !input.PortGroupChange.Valid() || input.Shared {
 		s.portGroupError(w, jobs.ErrInvalid)
 		return
 	}

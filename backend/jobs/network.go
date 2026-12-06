@@ -58,7 +58,7 @@ func (s *Service) validPortGroupPreview(actor auth.User, hostID, id string, prev
 
 func (s *Service) SubmitPortGroup(ctx context.Context, actor auth.User, hostID, id string, preview PortGroupPreview) (Job, error) {
 	plan := preview.PortGroupPlan
-	if !agent.ValidID(hostID) || !agent.ValidID(id) || !plan.Valid() {
+	if !agent.ValidID(hostID) || !agent.ValidID(id) || !plan.Valid() || plan.Shared {
 		return Job{}, ErrInvalid
 	}
 	var job Job

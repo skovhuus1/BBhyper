@@ -26,8 +26,9 @@ func TestNativeGuestNetwork(t *testing.T) {
 	provider := Linux{AgentID: compute.NewID(), Version: "ci"}
 	for _, group := range []network.PortGroup{{VLAN: 203, Name: "Test A"}, {VLAN: 204, Name: "Test B"}} {
 		id := compute.NewID()
-		plan, err := provider.PlanPortGroup(ctx, id, PortGroupChange{PortGroup: group})
-		if err != nil || plan.PortGroup != group || plan.Switch != network.Switch {
+		shared := group.VLAN == 204
+		plan, err := provider.PlanPortGroup(ctx, id, PortGroupChange{PortGroup: group, Shared: shared})
+		if err != nil || plan.PortGroup != group || plan.Switch != network.Switch || plan.Shared != shared {
 			t.Fatalf("preview local port group: %v, %v", plan, err)
 		}
 		if _, err := network.Group(network.GroupsDir, group.VLAN); !errors.Is(err, os.ErrNotExist) {
@@ -38,15 +39,24 @@ func TestNativeGuestNetwork(t *testing.T) {
 				t.Fatalf("apply and retry local port group: %v, %v", applied, err)
 			}
 		}
+		_, err = provider.ApplyPortGroup(ctx, compute.NewID(), plan)
+		if shared && err != (VMError{"port_group_exists"}) || !shared && err != nil {
+			t.Fatalf("unexpected replay of VLAN %d from a different operation: %v", group.VLAN, err)
+		}
+		if readNativeGroup(t, group.VLAN).Generation != network.GroupRevision(id) {
+			t.Fatalf("another operation changed the identity of VLAN %d", group.VLAN)
+		}
 		plan.Name = "A conflicting name"
 		if _, err := provider.ApplyPortGroup(ctx, compute.NewID(), plan); err != (VMError{"port_group_exists"}) {
 			t.Fatalf("the agent overwrote a conflicting port group: %v", err)
 		}
 	}
 	inventory, err := provider.Inventory(ctx)
-	if err != nil || len(inventory.Capabilities.PortGroups) != 3 || !inventory.Capabilities.PortGroupLifecycle || inventory.Validate() != nil {
+	if err != nil || len(inventory.Capabilities.PortGroups) != 3 || !inventory.Capabilities.PortGroupLifecycle ||
+		!inventory.Capabilities.SharedPortGroups || inventory.Validate() != nil {
 		t.Fatalf("the agent did not advertise the local guest networks: %v, %v", inventory.Capabilities.PortGroups, err)
 	}
+	t.Log("BBHYPER_SHARED_PORT_GROUP_IDENTITY_OK")
 	if _, err := provider.CreateVM(ctx, compute.NewID(), VMRequest{
 		Name: "Missing VLAN", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, NetworkVLAN: 205,
 	}); err != (VMError{"vm_network_missing"}) {

@@ -51,6 +51,7 @@ type Capabilities struct {
 	PortGroups            []network.PortGroup `json:"portGroups,omitempty"`
 	PortGroupManagement   bool                `json:"portGroupManagement,omitempty"`
 	PortGroupLifecycle    bool                `json:"portGroupLifecycle,omitempty"`
+	SharedPortGroups      bool                `json:"sharedPortGroups,omitempty"`
 	VXLANManagement       bool                `json:"vxlanManagement,omitempty"`
 	VXLANMonitoring       bool                `json:"vxlanMonitoring,omitempty"`
 	ISOMedia              []string            `json:"isoMedia,omitempty"`
@@ -314,6 +315,7 @@ func (s Snapshot) Validate() error {
 	if (s.Capabilities.VXLANMonitoring && !s.Capabilities.VXLANManagement) ||
 		(s.Capabilities.VXLANManagement && !s.Capabilities.PortGroupLifecycle) ||
 		(s.Capabilities.PortGroupLifecycle && !s.Capabilities.PortGroupManagement) ||
+		(s.Capabilities.SharedPortGroups && !s.Capabilities.PortGroupLifecycle) ||
 		(s.Capabilities.PortGroupManagement && len(s.Capabilities.PortGroups) == 0) || len(s.Capabilities.PortGroups) > network.MaxVLAN ||
 		(len(s.Capabilities.PortGroups) > 0 && !s.Capabilities.VMCreate) {
 		return ErrProtocol

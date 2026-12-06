@@ -15,6 +15,23 @@ type LiveMigrationDiskFinalization struct {
 	Signature   []byte                 `json:"signature"`
 }
 
+// LiveMigrationDiskFence carries the exact peer plan and the receiving
+// invocation's confirmation before the source may retire.
+type LiveMigrationDiskFence struct {
+	Plan  LiveMigrationPeerPlan         `json:"plan"`
+	Proof LiveMigrationDiskFinalization `json:"proof"`
+}
+
+func (input LiveMigrationDiskFence) Valid() bool {
+	return !input.Plan.Stream.Receiving && input.Plan.ValidDiskTransport() &&
+		input.Proof.Destination == input.Plan.Stream.Peer &&
+		input.Proof.Binding == input.Plan.Binding() && input.Proof.hasSignature()
+}
+
+func (proof LiveMigrationDiskFinalization) hasSignature() bool {
+	return len(proof.Signature) > 0 && len(proof.Signature) <= 80
+}
+
 func (proof LiveMigrationDiskFinalization) digest() [sha256.Size]byte {
 	proof.Signature = nil
 	body, _ := json.Marshal(proof)
@@ -22,7 +39,7 @@ func (proof LiveMigrationDiskFinalization) digest() [sha256.Size]byte {
 }
 
 func (proof LiveMigrationDiskFinalization) ValidFor(plan LiveMigrationPeerPlan) bool {
-	if !plan.ValidDiskTransport() || proof.Binding != plan.Binding() || len(proof.Signature) == 0 || len(proof.Signature) > 80 {
+	if !plan.ValidDiskTransport() || proof.Binding != plan.Binding() || !proof.hasSignature() {
 		return false
 	}
 	destination, certificate := plan.Stream.Peer, plan.Stream.PeerCertificate

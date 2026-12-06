@@ -159,6 +159,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			CheckSourceReady:     compute.CheckLiveMigrationSourceReady,
 			ContinueSource:       compute.ContinueLiveMigrationSource,
 			FenceSource:          compute.FenceLiveMigrationSource,
+			FenceDiskSource:      compute.FenceLiveMigrationSourceWithDisk,
 			CancelSource:         compute.CancelLiveMigrationSource,
 			CancelPreparedSource: compute.CancelPreparedLiveMigrationSource,
 			DiscardDestination:   compute.DiscardLiveMigrationDestination,

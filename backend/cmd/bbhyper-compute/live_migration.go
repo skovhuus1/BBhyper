@@ -147,6 +147,18 @@ func runLiveMigrationFenceSource(ctx context.Context, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(proof)
 }
 
+func runLiveMigrationFenceDiskSource(ctx context.Context, args []string) error {
+	var input compute.LiveMigrationDiskFence
+	if err := readLiveMigrationCommand(args, &input, 32<<10); err != nil {
+		return err
+	}
+	proof, err := compute.FenceLiveMigrationSourceWithDisk(ctx, input)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(proof)
+}
+
 func runLiveMigrationActivation(ctx context.Context, args []string) error {
 	input, err := readLiveMigrationVMRequest(args)
 	if err != nil {

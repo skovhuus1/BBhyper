@@ -14,6 +14,10 @@ func FenceLiveMigrationSource(context.Context, LiveMigrationVMRequest) (cluster.
 	return cluster.FenceProof{}, errors.New("live migration source fencing requires Linux")
 }
 
+func FenceLiveMigrationSourceWithDisk(context.Context, LiveMigrationDiskFence) (cluster.FenceProof, error) {
+	return cluster.FenceProof{}, errors.New("live migration disk fencing requires Linux")
+}
+
 func ActivateLiveMigrationDestination(context.Context, LiveMigrationVMRequest) (LiveMigrationActivation, error) {
 	return LiveMigrationActivation{}, errors.New("live migration destination activation requires Linux")
 }

@@ -2883,8 +2883,9 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Kilden gemmer bekræftelsen af de sidste diskskrivninger før de sidste hukommelsesdata. Modtageren lukker diskforbindelsen, synkroniserer OpenZFS-disken og gemmer en signeret kvittering. Sammenkobling med ejerskiftet, det samlede klyngejob og prøver mellem fysiske værter afventer.",
+      "testStatus": "QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Kildeagenten kræver modtagerens signerede diskbekræftelse før kildestop. Destinationsagenten gemmer det overtagne OpenZFS-volumen i VM-konfigurationen efter quorumets ejerskifte. Det samlede klyngejob og prøver mellem fysiske værter afventer.",
       "validationEvidence": [
+        "GitHub-kørsel 47622674052 genoptog destinationsbekræftelsen efter et mistet synkroniseringssvar og bekræftede, at et åbent OpenZFS-volumen kunne genåbnes med samme GUID og indhold efter navneskift.",
         "GitHub-kørsel 47621719844 bekræftede, at et mistet svar efter sidste diskskrivning kunne genfindes, at diskene matchede, og at modtageren ventede på, at kildeprocessen blev stoppet.",
         "GitHub-kørsel 47620809353 bekræftede genforsøg efter en delvis eller fuldført start af kildens spejling. Ved annullering kunne gæsten skrive videre på sin egen disk.",
         "GitHub-kørsel 47619982664 genfandt destinationens NBD-port efter mistet kvittering og afviste et ændret tilbud og genåbning af en lukket port. Den samme kørsel bestod systemd-prøven på den reserverede OpenZFS-disk.",

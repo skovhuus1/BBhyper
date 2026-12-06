@@ -28,7 +28,7 @@ type liveMigrationDestinationRecord struct {
 // source fencing. It resumes the same receiving QEMU instead of starting another
 // process with the new owner's claim.
 func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVMRequest) (LiveMigrationActivation, error) {
-	if os.Geteuid() != 0 || !input.Valid() || input.usesReservedDisk() {
+	if os.Geteuid() != 0 || !input.Valid() {
 		return LiveMigrationActivation{}, ErrLiveMigrationDestination
 	}
 	node, err := localOwnershipNode()
@@ -39,8 +39,10 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 	vm := move.Previous.VM.ID
 	var result LiveMigrationActivation
 	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
-		if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, vm); err != nil {
-			return err
+		if !input.usesReservedDisk() {
+			if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, vm); err != nil {
+				return err
+			}
 		}
 		claim, err := cluster.ReadHostLiveMigrationDestination(ctx, ownershipDirectory, node, move)
 		if err != nil {
@@ -50,16 +52,26 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 		if err != nil {
 			return err
 		}
-		adopted, err := failoverDefinition(current, move, claim, input.DefinitionRevision)
-		if err != nil {
-			return err
+		var diskAdoption liveMigrationDiskAdoption
+		var adopted Definition
+		original := current
+		original.Ownership = move.Previous
+		if input.usesReservedDisk() {
+			diskAdoption, err = planLiveMigrationDiskAdoption(DefinitionsDir, current, input, claim)
+			if err != nil {
+				return err
+			}
+			original, adopted = diskAdoption.Source, diskAdoption.Target
+		} else {
+			adopted, err = failoverDefinition(current, move, claim, input.DefinitionRevision)
+			if err != nil {
+				return err
+			}
 		}
 		if err := verifyFailoverHostLayout(adopted); err != nil {
 			return err
 		}
 		adopt := func(monitor *qmp) error {
-			original := current
-			original.Ownership = move.Previous
 			permit, err := readIncomingMigrationPermit(original, filepath.Dir(SocketPath(vm)), input.Invocation)
 			if err != nil {
 				return err
@@ -70,6 +82,16 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 			disk := systemDiskLocation{volume: adopted.ZFSVolume.VolumeGUID}
 			if _, _, err := managedSystemDisk(monitor, disk); err != nil {
 				return err
+			}
+			if input.usesReservedDisk() {
+				receiverDisk, err := diskAdoption.Record.Reservation.receiverDisk(monitor)
+				if err != nil {
+					return err
+				}
+				if exported, err := receiverDisk.exported(monitor); err != nil || exported {
+					return errors.Join(ErrLiveMigrationDestination, err)
+				}
+				return diskAdoption.commit(ctx, DefinitionsDir, current)
 			}
 			if current.Ownership == adopted.Ownership {
 				return SyncDefinitions(DefinitionsDir)
@@ -87,6 +109,11 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 		}
 		if err := clearLiveMigrationTransport(move, true); err != nil {
 			return err
+		}
+		if input.usesReservedDisk() {
+			if err := diskAdoption.removeReservation(DefinitionsDir); err != nil {
+				return err
+			}
 		}
 		result = LiveMigrationActivation{HandoffID: move.ID, Invocation: input.Invocation, Ownership: claim, Revision: adopted.Revision()}
 		return nil

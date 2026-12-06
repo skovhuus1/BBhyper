@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,6 +173,67 @@ func TestNativeLiveMigrationDiskReservation(t *testing.T) {
 	t.Run("adopt-open-volume", func(t *testing.T) {
 		testNativeAdoptIncomingVolume(t, ctx, pool, poolGUID)
 	})
+	t.Run("fence-after-disk-confirmation", func(t *testing.T) {
+		testDiskFenceAuthorization(t, receipt, input.Target.CPU)
+	})
+}
+
+func testDiskFenceAuthorization(t *testing.T, receipt LiveMigrationDiskReservation, cpu LiveMigrationCPU) {
+	t.Helper()
+	journal := t.TempDir()
+	source := LiveMigrationVMRequest{Handoff: receipt.Preparation.Handoff, DefinitionRevision: receipt.Preparation.DefinitionRevision,
+		Invocation: strings.Repeat("a", 32)}
+	destination := source
+	destination.Invocation, destination.CPU, destination.DestinationDisk = strings.Repeat("b", 32), cpu, receipt.Destination
+	signer, receiver := newMigrationTLSFixture(t, source, destination)
+	senderCert, receiverCert, err := SignLiveMigrationTLS(signer.Request(), receiver.Request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceIP, targetIP := netip.MustParseAddr("192.0.2.31"), netip.MustParseAddr("192.0.2.32")
+	plan := LiveMigrationPeerPlan{Source: sourceIP, Destination: targetIP,
+		Network: LiveMigrationNetwork{
+			Source:      LiveMigrationNetworkEndpoint{Address: sourceIP, Interface: "migrate0", MTU: 1500},
+			Destination: LiveMigrationNetworkEndpoint{Address: targetIP, Interface: "migrate0", MTU: 1500},
+		},
+		Stream: LiveMigrationStream{Local: source, Peer: destination, TLS: senderCert, PeerCertificate: receiverCert.Certificate},
+	}
+	proof, err := receiver.signDiskFinalization(LiveMigrationDiskFinalization{Destination: destination, Binding: plan.Binding()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fence := LiveMigrationDiskFence{Plan: plan, Proof: proof}
+	sourceName := liveMigrationDiskSourceName(source.Handoff.ID)
+	mirror := liveMigrationDiskSourceRecord{Source: source, Confirmed: true,
+		Offer: LiveMigrationDiskOffer{Address: netip.AddrPortFrom(targetIP, 12000), Binding: plan.Binding()}}
+	if err := writePrivateJobRecord(journal, sourceName, mirror); err != nil {
+		t.Fatal(err)
+	}
+	if err := authorizeLiveMigrationDiskFence(journal, fence); !errors.Is(err, cluster.ErrLiveMigrationNotReady) {
+		t.Fatalf("the source could retire before it recorded the disk seal: %v", err)
+	}
+	mirror.SealState = liveMigrationDiskSealed
+	if err := savePrivateJobRecord(journal, sourceName, mirror, true); err != nil {
+		t.Fatal(err)
+	}
+	forged := fence
+	forged.Proof.Signature = bytes.Clone(proof.Signature)
+	forged.Proof.Signature[len(proof.Signature)-1] ^= 0x80
+	if err := authorizeLiveMigrationDiskFence(journal, forged); !errors.Is(err, cluster.ErrLiveMigrationNotReady) {
+		t.Fatalf("the source accepted a forged disk confirmation: %v", err)
+	}
+	if err := authorizeLiveMigrationDiskFence(journal, fence); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeLiveMigrationSourceMirrorRecord(journal, source.Handoff.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := authorizeLiveMigrationDiskFence(journal, fence); err != nil {
+		t.Fatalf("a lost retirement response could not be replayed after mirror cleanup: %v", err)
+	}
+	if err := authorizeLiveMigrationDiskFence(journal, forged); !errors.Is(err, cluster.ErrOwnershipConflict) {
+		t.Fatalf("retirement replay accepted a different confirmation: %v", err)
+	}
 }
 
 func testNativeAdoptIncomingVolume(t *testing.T, ctx context.Context, pool, poolGUID string) {
@@ -211,17 +273,15 @@ func testNativeAdoptIncomingVolume(t *testing.T, ctx context.Context, pool, pool
 	if _, err := disk.Adopt(ctx, ordinary.Ref.VolumeGUID); !errors.Is(err, storage.ErrVMVolumeChanged) {
 		t.Fatalf("adoption accepted another GUID: %v", err)
 	}
-	adopted, err := disk.Adopt(ctx, reserved.Ref.VolumeGUID)
-	if err != nil || adopted.Ref != reserved.Ref || adopted.Dataset != pool+"/bbhyper-vm-"+disk.VMID {
-		t.Fatalf("did not adopt the pinned zvol: %+v, %v", adopted, err)
-	}
-	if replay, err := disk.Adopt(ctx, reserved.Ref.VolumeGUID); err != nil || replay.Ref != adopted.Ref || replay.Dataset != adopted.Dataset {
-		t.Fatalf("adoption did not recover its result: %+v, %v", replay, err)
-	}
+	adopted := testNativeAdoptMigrationDefinition(t, ctx, disk, reserved.Ref)
 	if err := disk.Discard(ctx, reserved.Ref.VolumeGUID); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := storage.OpenVMVolumeDevice(ctx, disk.VMID, adopted.Ref, size)
+	volume, err := storage.ReadVMVolume(ctx, adopted.ID, adopted.ZFSVolume)
+	if err != nil || volume.Dataset != pool+"/bbhyper-vm-"+disk.VMID {
+		t.Fatalf("the definition does not use the normal VM dataset: %+v, %v", volume, err)
+	}
+	reopened, err := storage.OpenVMVolumeDevice(ctx, disk.VMID, adopted.ZFSVolume, size)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,4 +298,72 @@ func testNativeAdoptIncomingVolume(t *testing.T, ctx context.Context, pool, pool
 		!bytes.Equal(actual[len(sample):], later) {
 		t.Fatalf("the VM could not reopen the same disk data: %v", err)
 	}
+}
+
+func testNativeAdoptMigrationDefinition(t *testing.T, ctx context.Context, disk storage.IncomingVMVolume, reserved storage.VMVolumeRef) Definition {
+	t.Helper()
+	journal := t.TempDir()
+	vm := cluster.VM{ClusterID: NewID(), ID: disk.VMID}
+	previous := cluster.Claim{VM: vm, Owner: cluster.NodeBoot{NodeID: NewID(), BootID: NewID()}, Generation: 1}
+	claim := cluster.Claim{VM: vm, Owner: cluster.NodeBoot{NodeID: NewID(), BootID: NewID()}, Generation: 2}
+	move := cluster.Handoff{ID: disk.Operation, Previous: previous, Destination: claim.Owner, LiveMigration: true}
+	source := Definition{Version: ClusterVersion, ID: disk.VMID, Name: "Disposable migration guest", VCPUs: 1, MemoryMiB: 192, DiskGiB: 1,
+		ZFSVolume: storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "2"}, Ownership: previous}
+	source.StorageMove = StorageMoveReceipt{OperationID: NewID(), PreviousRevision: strings.Repeat("d", 64),
+		Source: storage.VMVolumeRef{PoolGUID: "5", VolumeGUID: "6"}, Destination: source.ZFSVolume,
+		CheckpointGUID: "7", SourceReleased: true}
+	if err := Save(journal, source); err != nil {
+		t.Fatal(err)
+	}
+	preparation := LiveMigrationPreparation{Handoff: move, DefinitionRevision: source.Revision()}
+	request := LiveMigrationVMRequest{Handoff: move, DefinitionRevision: preparation.DefinitionRevision,
+		Invocation: strings.Repeat("c", 32), DestinationDisk: reserved}
+	reservation := liveMigrationDiskRecord{Preparation: preparation, Source: source.ZFSVolume,
+		PoolGUID: reserved.PoolGUID, SizeBytes: disk.SizeBytes, Constraints: disk.Constraints, VolumeGUID: reserved.VolumeGUID}
+	if err := writePrivateJobRecord(journal, liveMigrationDiskRecordName(disk.VMID), reservation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := planLiveMigrationDiskAdoption(journal, source, request, claim); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the destination could adopt a disk without local finalization: %v", err)
+	}
+	receiver, err := NewLiveMigrationTLSIdentity(request, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := receiver.signDiskFinalization(LiveMigrationDiskFinalization{Destination: request, Binding: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateJobRecord(journal, liveMigrationDiskFinalizationName(move.ID), proof); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := planLiveMigrationDiskAdoption(journal, source, request, previous); !errors.Is(err, ErrLiveMigrationDestination) {
+		t.Fatalf("the original owner could activate the receiving dataset: %v", err)
+	}
+	adoption, err := planLiveMigrationDiskAdoption(journal, source, request, claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Lose the rename response before the definition update.
+	if err := writePrivateJobRecord(journal, liveMigrationDiskAdoptionName(move.ID), adoption.Record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := disk.Adopt(ctx, reserved.VolumeGUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := adoption.commit(ctx, journal, source); err != nil {
+		t.Fatal(err)
+	}
+	current, err := Load(journal, source.ID)
+	if err != nil || current.Ownership != claim || current.ZFSVolume != reserved || current.StorageMove != (StorageMoveReceipt{}) {
+		t.Fatalf("the activated definition has the wrong ownership or volume: %+v, %v", current, err)
+	}
+	if err := adoption.removeReservation(journal); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := planLiveMigrationDiskAdoption(journal, current, request, claim)
+	if err != nil || replay.Source.Revision() != preparation.DefinitionRevision || replay.Target.Revision() != current.Revision() {
+		t.Fatalf("the adoption record did not reconstruct the exact definitions: %+v, %v", replay, err)
+	}
+	return current
 }

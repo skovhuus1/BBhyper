@@ -28,6 +28,7 @@ type LiveMigrationOperations struct {
 	CheckSourceReady     func(context.Context, compute.LiveMigrationVMRequest) error
 	ContinueSource       func(context.Context, compute.LiveMigrationVMRequest) error
 	FenceSource          func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
+	FenceDiskSource      func(context.Context, compute.LiveMigrationDiskFence) (cluster.FenceProof, error)
 	CancelSource         func(context.Context, compute.LiveMigrationVMRequest) error
 	CancelPreparedSource func(context.Context, compute.LiveMigrationPreparation) error
 	DiscardDestination   func(context.Context, compute.LiveMigrationPreparation) error
@@ -133,6 +134,16 @@ var (
 		path: "fence-source", identify: migrationInvocation,
 		confirm: func(input compute.LiveMigrationVMRequest, result cluster.FenceProof) bool {
 			return result.Handoff == input.Handoff && result.Evidence == "live-source-retired:"+input.Invocation
+		},
+	}
+	migrationFenceDisk = migrationStep[compute.LiveMigrationDiskFence, cluster.FenceProof]{
+		path: "fence-disk-source",
+		identify: func(input compute.LiveMigrationDiskFence) (cluster.Handoff, bool) {
+			return input.Plan.Stream.Local.Handoff, input.Valid()
+		},
+		confirm: func(input compute.LiveMigrationDiskFence, result cluster.FenceProof) bool {
+			vm := input.Plan.Stream.Local
+			return result.Handoff == vm.Handoff && result.Evidence == "live-source-retired:"+vm.Invocation
 		},
 	}
 	migrationCancel = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
@@ -269,6 +280,16 @@ func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) 
 			}
 			return result, err
 		})
+	if ops.FenceDiskSource != nil {
+		migrationFenceDisk.register(mux, agentID, slots, 32<<10,
+			func(ctx context.Context, input compute.LiveMigrationDiskFence) (cluster.FenceProof, error) {
+				result, err := ops.FenceDiskSource(ctx, input)
+				if err == nil && migrationFenceDisk.confirm(input, result) {
+					ops.Peers.retire(input.Plan.Stream.Local.Handoff, false)
+				}
+				return result, err
+			})
+	}
 	migrationCancel.register(mux, agentID, slots, commandLimit,
 		acknowledgeMigration(func(ctx context.Context, input compute.LiveMigrationVMRequest) error {
 			if err := ops.CancelSource(ctx, input); err != nil {
@@ -370,6 +391,10 @@ func (c *Client) ContinueLiveMigrationSource(ctx context.Context, agentID string
 
 func (c *Client) FenceLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) (cluster.FenceProof, error) {
 	return migrationFence.send(ctx, c, agentID, input)
+}
+
+func (c *Client) FenceLiveMigrationSourceWithDisk(ctx context.Context, agentID string, input compute.LiveMigrationDiskFence) (cluster.FenceProof, error) {
+	return migrationFenceDisk.send(ctx, c, agentID, input)
 }
 
 func (c *Client) CancelLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) error {

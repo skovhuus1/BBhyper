@@ -73,7 +73,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
 	var sourceCalls, destinationCalls atomic.Int32
-	var inspections, diskCalls, receiverCalls, diskOfferCalls, diskConnectCalls, diskFinalizeCalls atomic.Int32
+	var inspections, diskCalls, receiverCalls, diskOfferCalls, diskConnectCalls, diskFinalizeCalls, diskFenceCalls atomic.Int32
 	acceptSource := func(_ context.Context, input compute.LiveMigrationVMRequest) error {
 		if input != source {
 			t.Error("source received another operation")
@@ -170,6 +170,11 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		ContinueSource:   acceptSource,
 		FenceSource: func(ctx context.Context, input compute.LiveMigrationVMRequest) (cluster.FenceProof, error) {
 			return proof, acceptSource(ctx, input)
+		},
+		FenceDiskSource: func(_ context.Context, input compute.LiveMigrationDiskFence) (cluster.FenceProof, error) {
+			diskFenceCalls.Add(1)
+			return cluster.FenceProof{Handoff: input.Plan.Stream.Local.Handoff,
+				Evidence: "live-source-retired:" + input.Plan.Stream.Local.Invocation}, nil
 		},
 		CancelSource: acceptSource,
 		CancelPreparedSource: func(_ context.Context, input compute.LiveMigrationPreparation) error {
@@ -394,6 +399,26 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	if _, err := destClient.FinalizeLiveMigrationDisk(ctx, move.Destination.NodeID, diskPlan); err == nil || diskFinalizeCalls.Load() != 1 {
 		t.Fatalf("the receiver accepted an unsigned disk confirmation: %v, %d", err, diskFinalizeCalls.Load())
+	}
+	diskFence := compute.LiveMigrationDiskFence{Plan: outgoingDiskPlan, Proof: compute.LiveMigrationDiskFinalization{
+		Destination: diskDestination, Binding: diskOffer.Binding,
+	}}
+	if _, err := sourceClient.FenceLiveMigrationSourceWithDisk(ctx, move.Previous.Owner.NodeID, diskFence); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("a missing disk signature reached the source: %v", err)
+	}
+	diskFence.Proof.Signature = []byte{4} // The native compute test verifies real signatures.
+	var forbiddenFence cluster.FenceProof
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, liveMigrationPath+move.ID+"/fence-disk-source",
+		diskFence, &forbiddenFence); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" || diskFenceCalls.Load() != 0 {
+		t.Fatalf("the destination could retire the source: %v, %d", err, diskFenceCalls.Load())
+	}
+	diskOperation := move
+	diskOperation.ID = compute.NewID()
+	diskFence.Plan.Stream.Local.Handoff, diskFence.Plan.Stream.Peer.Handoff = diskOperation, diskOperation
+	diskFence.Proof.Destination, diskFence.Proof.Binding = diskFence.Plan.Stream.Peer, diskFence.Plan.Binding()
+	if result, err := sourceClient.FenceLiveMigrationSourceWithDisk(ctx, move.Previous.Owner.NodeID, diskFence); err != nil ||
+		result.Handoff != diskOperation || result.Evidence != proof.Evidence || diskFenceCalls.Load() != 1 {
+		t.Fatalf("the source did not return its retirement evidence: %+v, %v", result, err)
 	}
 	if _, err := anonymous.InspectLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err == nil {
 		t.Fatal("an unauthenticated caller inspected the source definition")

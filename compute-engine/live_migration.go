@@ -79,28 +79,44 @@ func (input LiveMigrationPreparation) matchesDefinition(d Definition) bool {
 
 // LiveMigrationSource describes the running source observed by the owning host.
 type LiveMigrationSource struct {
-	Request    LiveMigrationVMRequest `json:"request"`
-	Definition Definition             `json:"definition"`
-	CPU        LiveMigrationCPU       `json:"cpu,omitzero"`
+	Request          LiveMigrationVMRequest `json:"request"`
+	Definition       Definition             `json:"definition"`
+	CPU              LiveMigrationCPU       `json:"cpu,omitzero"`
+	GuestUplinkSlots uint16                 `json:"guestUplinkSlots,omitempty"`
 }
 
 func (source LiveMigrationSource) ValidFor(input LiveMigrationPreparation) bool {
 	return source.Request.Valid() && source.Request.Handoff == input.Handoff &&
 		source.Request.DefinitionRevision == input.DefinitionRevision && !source.Request.usesReservedDisk() &&
-		source.CPU.validOrLegacy() && source.Definition.Validate() == nil && input.matchesDefinition(source.Definition)
+		source.CPU.validOrLegacy() && source.Definition.Validate() == nil && input.matchesDefinition(source.Definition) &&
+		source.Definition.validGuestUplinkSlots(source.GuestUplinkSlots)
 }
 
 // LiveMigrationTarget is the exact definition staged on the receiving host.
 type LiveMigrationTarget struct {
-	Preparation LiveMigrationPreparation     `json:"preparation"`
-	Definition  Definition                   `json:"definition"`
-	CPU         LiveMigrationCPU             `json:"cpu,omitzero"`
-	Disk        LiveMigrationDiskReservation `json:"disk,omitzero"`
+	Preparation      LiveMigrationPreparation     `json:"preparation"`
+	Definition       Definition                   `json:"definition"`
+	CPU              LiveMigrationCPU             `json:"cpu,omitzero"`
+	Disk             LiveMigrationDiskReservation `json:"disk,omitzero"`
+	GuestUplinkSlots uint16                       `json:"guestUplinkSlots,omitempty"`
 }
 
 func (target LiveMigrationTarget) Valid() bool {
 	return target.CPU.validOrLegacy() && target.Definition.Validate() == nil && target.Preparation.matchesDefinition(target.Definition) &&
+		target.Definition.validGuestUplinkSlots(target.GuestUplinkSlots) &&
 		(target.Disk == (LiveMigrationDiskReservation{}) || (target.CPU.Valid() && target.Disk.matchesTarget(target)))
+}
+
+func (vm Definition) validGuestUplinkSlots(slots uint16) bool {
+	if slots == 0 {
+		return true
+	}
+	for _, adapter := range vm.NetworkAdapters() {
+		if adapter.VLAN > 1 {
+			slots &^= uint16(1) << adapter.Slot
+		}
+	}
+	return slots == 0
 }
 
 // LiveMigrationActivation records a confirmed destination activation. The

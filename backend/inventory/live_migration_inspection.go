@@ -90,7 +90,8 @@ func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, s
 	if err != nil {
 		return liveMigrationInspectionStatus(err, "source_inspection_unavailable")
 	}
-	target := compute.LiveMigrationTarget{Preparation: input, Definition: report.Definition, CPU: report.CPU}
+	request.GuestUplinkSlots = report.GuestUplinkSlots
+	target := compute.LiveMigrationTarget{Preparation: input, Definition: report.Definition, CPU: report.CPU, GuestUplinkSlots: report.GuestUplinkSlots}
 	if err := to.InspectLiveMigrationDestination(ctx, destinationID, target); err != nil {
 		status := liveMigrationInspectionStatus(err, "destination_inspection_unavailable")
 		if status != "inspection_disk_unavailable" || !report.CPU.Valid() || !report.Definition.ZFSVolume.Valid() {
@@ -143,6 +144,7 @@ func liveMigrationInspectionStatus(err error, fallback string) string {
 	switch failure.Code {
 	case "vm_zfs_pool_unavailable", "vm_storage_policy_mismatch", "vm_storage_policy_changed", "vm_disk_capacity",
 		"inspection_disk_unavailable", "inspection_guest_network_unavailable", "inspection_unsupported_vm",
+		"live_migration_guest_source_uplink_unavailable", "live_migration_guest_destination_uplink_unavailable",
 		"inspection_definition_conflict", "inspection_destination_busy", "live_migration_cpu_unsupported",
 		"live_migration_cpu_mismatch", "live_migration_cpu_unavailable", "live_migration_network_address",
 		"live_migration_network_vlan", "live_migration_network_mtu", "live_migration_network_unreachable":

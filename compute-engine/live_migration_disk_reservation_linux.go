@@ -46,6 +46,9 @@ func ReserveLiveMigrationDestinationDisk(ctx context.Context, input LiveMigratio
 		if err := checkUnreservedMigrationDestination(ctx, DefinitionsDir, vm.ID); err != nil {
 			return err
 		}
+		if _, err := checkLiveMigrationGuestNetwork(ctx, vm, input.Target.GuestUplinkSlots); err != nil {
+			return err
+		}
 		if err := verifyFailoverHostLayout(vm); err != nil {
 			return err
 		}

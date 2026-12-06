@@ -1275,7 +1275,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "VXLAN-status, rute-MTU, transportlink og pakketal verificeret i KVM. Migration og watchdog for management afventer.",
+      "testStatus": "VXLAN-status, rute-MTU, transportlink og pakketal verificeret i KVM. Migrationskontrollen omfatter BBHyper-styrede fysiske gæsteporte på kilde og destination. Validering på installerede værter og watchdog for management afventer.",
       "validationEvidence": [
         "CI 46561695221 viste aktive tunnelporte, pakketal og MTU-fejl på virkelige Open vSwitch-endepunkter før og efter rollback.",
         "CI 46562070926 registrerede tab og genoprettelse af transportlinket mellem to Linux-netværksmiljøer.",

@@ -272,6 +272,9 @@ export function errorText(error: unknown, t: Translate) {
     case "live_migration_cpu_unavailable": return t("VM’ens CPU-profil kunne ikke bekræftes.", "The VM’s CPU profile could not be confirmed.");
     case "live_migration_network_address": return t("Migrationsadressen mangler på en af værternes valgte netforbindelser.", "The migration address is missing from one host’s selected interface.");
     case "live_migration_network_vlan": return t("Migrationsnettets VLAN på en af værterne matcher ikke konfigurationen.", "The migration VLAN on one host differs from its configuration.");
+    case "live_migration_guest_source_uplink_unavailable": return t("Gæstenettets fysiske forbindelse på kildeværten kunne ikke bekræftes. Kontrollér gæsteporten under Netværk.", "The physical guest network connection on the source host could not be verified. Check the guest uplink under Network.");
+    case "live_migration_guest_destination_uplink_unavailable": return t("Destinationsværten mangler en fungerende fysisk forbindelse til VM’ens gæstenet. Kontrollér gæsteporten under Netværk.", "The destination host has no working physical connection to the VM’s guest network. Check the guest uplink under Network.");
+    case "inspection_guest_network_unavailable": return t("En af VM’ens portgrupper mangler eller er ændret.", "One of the VM’s port groups is missing or has changed.");
     case "live_migration_network_mtu": return t("Migrationsnettets MTU på en af værterne matcher ikke konfigurationen.", "The migration MTU on one host differs from its configuration.");
     case "live_migration_network_unreachable": return t("Værterne fik ikke forbindelse over migrationsnettet.", "The hosts could not connect over the migration network.");
     case "live_migration_network_not_configured": return t("Værterne mangler et konfigureret migrationsnet.", "The hosts need a configured migration network.");

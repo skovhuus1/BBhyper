@@ -26,7 +26,6 @@ const reasons: Record<string, [string, string]> = {
   source_inspection_unavailable: ["Kildeværten kunne ikke kontrollere den kørende VM.", "The source host could not inspect the running VM."],
   destination_inspection_unavailable: ["Destinationsværten kunne ikke udføre kontrollen.", "The destination host could not complete the check."],
   inspection_disk_unavailable: ["Den oprindelige OpenZFS-systemdisk kunne ikke verificeres.", "The original OpenZFS system disk could not be verified."],
-  inspection_guest_network_unavailable: ["En af VM’ens portgrupper mangler eller er ændret.", "One of the VM’s port groups is missing or has changed."],
   inspection_unsupported_vm: ["Installationsmediet eller firmwareindstillingerne forhindrer liveflytning.", "The installation media or firmware settings prevent live migration."],
   inspection_definition_conflict: ["Destinationsværten har en anden konfiguration for samme VM.", "The destination host has a different configuration for this VM."],
   inspection_destination_busy: ["Destinationsværten har allerede lokal tilstand for denne VM.", "The destination host already has local state for this VM."],

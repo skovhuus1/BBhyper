@@ -79,6 +79,40 @@ func TestLiveMigrationFlowMovesSeparateDisk(t *testing.T) {
 	}
 }
 
+func TestLiveMigrationFlowRejectsLostGuestUplink(t *testing.T) {
+	fixture := newLiveMigrationFlowFixtureWithDisk(t, true)
+	fixture.source.Definition.NetworkVLAN = 204
+	fixture.source.Definition.NetworkGeneration = strings.Repeat("a", 64)
+	revision := fixture.source.Definition.Revision()
+	fixture.source.Request.DefinitionRevision = revision
+	fixture.destination.DefinitionRevision = revision
+	fixture.request.Preparation.DefinitionRevision = revision
+	fixture.request.GuestUplinkSlots = 1
+	fixture.phase = liveMigrationReserved
+	flow := LiveMigrationFlow{Quorum: fixture, Source: fixture, Destination: fixture}
+	reserved := LiveMigrationCheckpoint{Phase: liveMigrationReserved}
+	checkpoint, err := flow.advance(t.Context(), fixture.request, reserved)
+	var failure agent.VMError
+	if !errors.As(err, &failure) || failure.Code != "live_migration_guest_source_uplink_unavailable" ||
+		checkpoint.Phase != liveMigrationReserved || fixture.diskAllocations != 0 {
+		t.Fatalf("migration advanced after the approved guest uplink disappeared: %s, %v", checkpoint.Phase, err)
+	}
+
+	fixture.source.GuestUplinkSlots = 1
+	checkpoint, err = flow.advance(t.Context(), fixture.request, reserved)
+	if err != nil || !checkpoint.ValidFor(fixture.request) || checkpoint.Source.GuestUplinkSlots != 1 {
+		t.Fatalf("managed guest network was not included in the source checkpoint: %s, %v", checkpoint.Phase, err)
+	}
+	checkpoint, err = flow.advance(t.Context(), fixture.request, checkpoint)
+	if err != nil || checkpoint.Phase != liveMigrationDiskReserved {
+		t.Fatalf("disk reservation did not receive the validated guest uplink: %s, %v", checkpoint.Phase, err)
+	}
+	checkpoint, err = flow.advance(t.Context(), fixture.request, checkpoint)
+	if err != nil || checkpoint.Phase != liveMigrationDestinationPrepared {
+		t.Fatalf("receiving VM did not receive the validated guest uplink: %s, %v", checkpoint.Phase, err)
+	}
+}
+
 func TestLiveMigrationFlowResumesDurablePhases(t *testing.T) {
 	fixture := newLiveMigrationFlowFixture(t)
 	flow := LiveMigrationFlow{Quorum: fixture, Source: fixture, Destination: fixture}
@@ -370,7 +404,7 @@ func (fixture *liveMigrationFlowFixture) PrepareLiveMigrationDestination(_ conte
 ) (compute.LiveMigrationVMRequest, error) {
 	if fixture.phase != liveMigrationReserved || input.Preparation != fixture.request.Preparation ||
 		input.Definition != fixture.source.Definition || input.CPU != fixture.source.CPU || host != input.Preparation.Handoff.Destination.NodeID ||
-		input.Disk != fixture.diskReservation {
+		input.Disk != fixture.diskReservation || input.GuestUplinkSlots != fixture.source.GuestUplinkSlots {
 		return compute.LiveMigrationVMRequest{}, cluster.ErrOwnershipConflict
 	}
 	return fixture.destination, nil
@@ -380,6 +414,7 @@ func (fixture *liveMigrationFlowFixture) ReserveLiveMigrationDestinationDisk(_ c
 	input compute.LiveMigrationDiskTarget,
 ) (compute.LiveMigrationDiskReservation, error) {
 	if fixture.phase != liveMigrationReserved || input != fixture.request.diskTarget(fixture.source) ||
+		input.Target.GuestUplinkSlots != fixture.source.GuestUplinkSlots ||
 		host != input.Target.Preparation.Handoff.Destination.NodeID {
 		return compute.LiveMigrationDiskReservation{}, cluster.ErrOwnershipConflict
 	}

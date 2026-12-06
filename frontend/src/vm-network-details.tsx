@@ -98,7 +98,8 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
     return () => { request.abort(); clearTimeout(timer); };
   }, [jobID, canTrackJob, onSettled]);
 
-  const jobMessage = status?.status === "completed" ? t("Netværksændringen er gemt.", "The network change was saved.") :
+  const jobMessage = !canTrackJob ? t("Ændringen er sendt. Opgavestatus kræver læseadgang.", "Change submitted. Task status requires read access.") :
+    status?.status === "completed" ? t("Netværksændringen er gemt.", "The network change was saved.") :
     status?.status === "recovery_required" ? t("Netværksændringen kræver kontrol.", "The network change needs review.") :
     status?.status === "failed" ? t("Netværksændringen kunne ikke gemmes.", "The network change could not be saved.") :
     status?.status === "canceled" ? t("Netværksændringen er annulleret.", "The network change was canceled.") :

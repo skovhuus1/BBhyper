@@ -3,6 +3,7 @@
 ## Kommende
 
 - **Opret VM** viser netværksvalget blandt de grundlæggende felter. Hvis værten mangler portgrupper, viser feltet, at VM’en oprettes uden netværk, og hvor du kan tilslutte det bagefter.
+- **VM → Netværk** viser næste trin, når værten mangler portgrupper. En netværksadministrator kan klargøre netværket, mens VM’en kører, og stoppe den, når den skal tilsluttes. Brugere uden opgavelæseadgang får en kvittering for afsendelsen.
 
 ## 0.1.0-dev.138
 

@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Kommende
+
+- **Opret VM** viser netværksvalget blandt de grundlæggende felter. Hvis værten mangler portgrupper, viser feltet, at VM’en oprettes uden netværk, og hvor du kan tilslutte det bagefter.
+
 ## 0.1.0-dev.138
 
 - Hvis en VM mangler netværk og værten ingen portgrupper har, kan netværksadministratoren åbne den rigtige værts portgrupper direkte og vende tilbage til samme VM.

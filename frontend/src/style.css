@@ -499,6 +499,7 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-heading-actions { justify-content: flex-end; align-items: center; }
 .vm-form-actions { padding: .8rem; }
 .vm-fields { border: 0; margin: 0; min-width: 0; }
+.vm-fields > label { align-content: start; }
 .vm-fields select { width: 100%; }
 .iso-browser { display: grid; gap: .75rem; min-width: 0; border: 1px solid var(--line); padding: .8rem; border-radius: .4rem; }
 .iso-browser-head, .iso-browser-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }

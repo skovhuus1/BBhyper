@@ -3,6 +3,7 @@
 ## Kommende
 
 - Installationsmediet medtager OpenZFS-værktøjer og en driver til den leverede Linux-kernel. Offlineprøven opretter et spejl efter installation og kontrollerer automatisk import af samme pulje efter genstart.
+- Den signerede Debian-standardprofil kan hente OpenZFS fra Debian og levere driver og værktøjer til eksisterende værter gennem den normale offlineinstallation.
 - **VM → Netværk** viser næste trin, når værten mangler netværk. Netværksadministratoren kan klargøre netværket, mens VM’en kører. Ved tilslutning viser fanen, om ændringen er gemt, og netkortoversigten forklarer, hvornår gæstens IP-adresser kan vises.
 
 ## 0.1.0-dev.139

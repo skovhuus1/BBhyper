@@ -163,6 +163,20 @@ func (authority *LiveMigrationAuthority) SealLiveMigrationCutover(ctx context.Co
 	return authority.store.SealLiveMigrationCutover(ctx, move, ready)
 }
 
+func (authority *LiveMigrationAuthority) BeginLiveMigrationCancellation(ctx context.Context, move Handoff) error {
+	if !authority.scopes(move) {
+		return ErrOwnershipConflict
+	}
+	return authority.store.BeginLiveMigrationCancellation(ctx, move)
+}
+
+func (authority *LiveMigrationAuthority) CancelLiveMigration(ctx context.Context, move Handoff, cancelSource, discardDestination func(context.Context, Handoff) error) error {
+	if !authority.scopes(move) {
+		return ErrOwnershipConflict
+	}
+	return authority.store.CancelLiveMigration(ctx, move, cancelSource, discardDestination)
+}
+
 func (authority *LiveMigrationAuthority) CommitLiveMigration(ctx context.Context, move Handoff, fencer Fencer) (Claim, error) {
 	if !authority.scopes(move) {
 		return Claim{}, ErrOwnershipConflict

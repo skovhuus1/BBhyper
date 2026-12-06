@@ -84,6 +84,7 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 	must(err)
 	var sessions int
 	var quorum liveMigrationQuorum = fixture
+	var providerFailure error
 	worker := func() *Service {
 		return New(db, nil, nil, nil, nil, nil, nil, nil, NativeWorkerOperations{
 			LiveMigration: func(_ context.Context, organization, from, to string, request LiveMigrationRequest) (LiveMigrationFlow, func(), error) {
@@ -91,6 +92,9 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 					t.Fatal("worker resolved a different organization, host or request")
 				}
 				sessions++
+				if providerFailure != nil {
+					return LiveMigrationFlow{}, nil, providerFailure
+				}
 				return LiveMigrationFlow{Quorum: quorum, Source: fixture, Destination: fixture}, nil, nil
 			},
 		})
@@ -100,6 +104,55 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 		t.Fatalf("accepted a destination from another organization: %v", err)
 	}
 	originalRequest := fixture.request
+	fixture.request.Preparation.Handoff.ID = compute.NewID()
+	queued, err := first.SubmitLiveMigration(ctx, actor, source, destination, fixture.request)
+	must(err)
+	must(first.CancelLiveMigration(ctx, actor, queued.ID))
+	must(first.CancelLiveMigration(ctx, actor, queued.ID))
+	if detail, err := first.Get(ctx, org, queued.ID); err != nil || detail.Status != "canceled" || sessions != 0 {
+		t.Fatalf("cancelling an unclaimed job started a migration: %s, %v", detail.Status, err)
+	}
+	fixture.request.Preparation.Handoff.ID = compute.NewID()
+	unconfirmed, err := first.SubmitLiveMigration(ctx, actor, source, destination, fixture.request)
+	must(err)
+	claimed, lease, err := first.claim(ctx, LiveMigrateVM)
+	must(err)
+	if claimed.ID != unconfirmed.ID {
+		t.Fatalf("claimed the wrong cancellation test job: %s", claimed.ID)
+	}
+	// Quorum reserved the move but the original worker lost the response.
+	fixture.phase = liveMigrationReserved
+	fixture.discardError = errors.New("lost destination acknowledgement")
+	must(first.CancelLiveMigration(ctx, actor, unconfirmed.ID))
+	providerFailure = cluster.ErrConsensusUnavailable
+	must(first.execute(ctx, claimed, lease))
+	if detail, err := first.Get(ctx, org, unconfirmed.ID); err != nil || detail.Status != "recovery_required" ||
+		detail.ErrorCode != liveMigrationCancelUnconfirmed || fixture.phase != liveMigrationReserved {
+		t.Fatalf("quorum outage did not preserve the pending cancellation: %s, %s, %v", detail.Status, fixture.phase, err)
+	}
+	must(first.ResumeLiveMigration(ctx, actor, unconfirmed.ID))
+	providerFailure = nil
+	claimed, lease, err = first.claim(ctx, LiveMigrateVM)
+	must(err)
+	must(first.execute(ctx, claimed, lease))
+	if detail, err := first.Get(ctx, org, unconfirmed.ID); err != nil || detail.Status != "recovery_required" ||
+		detail.ErrorCode != liveMigrationCancelUnconfirmed || fixture.phase != "cancelling" || fixture.confirmedSourceCancel != 1 || fixture.confirmedTargetDiscard != 1 {
+		t.Fatalf("an unconfirmed destination released the reservation: %s, %s, %v", detail.Status, fixture.phase, err)
+	}
+	if _, err := first.SubmitPower(ctx, actor, source, compute.NewID(), PowerRequest{VMID: move.Previous.VM.ID, Action: compute.PowerShutdown}, false); !errors.Is(err, ErrPowerBusy) {
+		t.Fatalf("an unconfirmed cancellation allowed a competing VM operation: %v", err)
+	}
+	must(first.ResumeLiveMigration(ctx, actor, unconfirmed.ID))
+	fixture.discardError = nil
+	claimed, lease, err = first.claim(ctx, LiveMigrateVM)
+	must(err)
+	must(first.execute(ctx, claimed, lease))
+	if detail, err := first.Get(ctx, org, unconfirmed.ID); err != nil || detail.Status != "canceled" ||
+		fixture.phase != "cancelled" || fixture.confirmedSourceCancel != 2 || fixture.confirmedTargetDiscard != 2 || fixture.fenced || fixture.activations != 0 {
+		t.Fatalf("resume did not finish the original cancellation: %s, %s, %v", detail.Status, fixture.phase, err)
+	}
+	fixture.phase = ""
+	fixture.request = originalRequest
 	for _, rejection := range []struct {
 		err  error
 		code string
@@ -192,6 +245,10 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 		t.Fatalf("another VM operation bypassed the recovery reservation: %v", err)
 	}
 	must(third.ResumeLiveMigration(ctx, actor, job.ID))
+	// The application checkpoint has not yet recorded cutover, but quorum
+	// committed it before the user requested cancellation.
+	fixture.phase = liveMigrationCutover
+	must(third.CancelLiveMigration(ctx, actor, job.ID))
 	fixture.readyError = nil
 	fixture.ready = true
 	fourth := worker()
@@ -202,6 +259,14 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 		fixture.connections != 1 || fixture.fences != 1 || fixture.activations != 1 || sessions-sessionsBeforeMigration != 3 {
 		t.Fatalf("migration did not resume and finish once: %s, %s, connections=%d, fences=%d, activations=%d, workers=%d",
 			state, stored.Phase, fixture.connections, fixture.fences, fixture.activations, sessions)
+	}
+	var rejectedCount int
+	must(db.QueryRow(ctx, `SELECT count(*) FROM job_events WHERE job_id=$1 AND status='cancel_rejected' AND detail=$2`, job.ID, liveMigrationCancelCutover).Scan(&rejectedCount))
+	if rejectedCount != 1 || fixture.confirmedSourceCancel != 2 || fixture.confirmedTargetDiscard != 2 {
+		t.Fatal("late cancellation touched a host or did not record the rejection")
+	}
+	if err := fourth.CancelLiveMigration(ctx, actor, job.ID); !errors.Is(err, ErrLiveMigrationCancelCutover) {
+		t.Fatalf("accepted another cancellation after cutover: %v", err)
 	}
 	serialized, err := json.Marshal(stored)
 	must(err)

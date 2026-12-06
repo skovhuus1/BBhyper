@@ -130,6 +130,7 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 				get(host, vm, foreign, http.StatusForbidden)
 				post(handler, movePath, input, true, http.StatusForbidden)
 				post(handler, "/api/v1/jobs/"+input.ID+"/resume-live-migration", nil, true, http.StatusForbidden)
+				post(handler, "/api/v1/jobs/"+input.ID+"/cancel-live-migration", nil, true, http.StatusForbidden)
 				return
 			}
 			get(host, "invalid", "", http.StatusBadRequest)
@@ -246,6 +247,20 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 			post(handler, resumePath, nil, true, http.StatusNoContent)
 			if status := id(t, `SELECT status FROM jobs WHERE id=$1`, input.ID); status != "queued" {
 				t.Fatalf("resuming the job did not requeue it: %s", status)
+			}
+			cancelPath := "/api/v1/jobs/" + input.ID + "/cancel-live-migration"
+			post(handler, cancelPath, nil, false, http.StatusForbidden)
+			receipt := post(handler, cancelPath, nil, true, http.StatusAccepted)
+			var cancellation struct {
+				ID string `json:"id"`
+			}
+			must(t, json.Unmarshal(receipt.Body.Bytes(), &cancellation))
+			if cancellation.ID != input.ID || receipt.Header().Get("Location") != "/api/v1/jobs/"+input.ID {
+				t.Fatalf("cancellation response did not identify the job: %s", receipt.Body)
+			}
+			post(handler, cancelPath, nil, true, http.StatusAccepted)
+			if status := id(t, `SELECT status FROM jobs WHERE id=$1`, input.ID); status != "canceled" {
+				t.Fatalf("unclaimed cancellation did not stop the job: %s", status)
 			}
 		})
 	}

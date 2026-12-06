@@ -145,38 +145,67 @@ func (pending liveMigrationPending) Error() string { return pending.code }
 
 func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (compute.LiveMigrationActivation, error) {
 	var empty compute.LiveMigrationActivation
+	work, cancel := context.WithTimeout(ctx, 48*time.Second)
+	defer cancel()
+	initialCheck := s.checkLiveMigrationCancellation(work, job, lease)
+	if initialCheck != nil && !errors.Is(initialCheck, errLiveMigrationCancelRequested) {
+		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
+	}
+	unconfirmed := liveMigrationResultUnconfirmed
+	if initialCheck != nil {
+		unconfirmed = liveMigrationCancelUnconfirmed
+	}
 	var input queuedLiveMigration
 	if err := json.Unmarshal(job.Request, &input); err != nil || !input.Valid() || input.Preparation.Handoff.ID != job.ID ||
 		input.VMID != input.Preparation.Handoff.Previous.VM.ID || !agent.ValidID(input.DestinationHostID) || input.DestinationHostID == job.HostID {
-		return empty, agent.VMError{Code: "invalid_live_migration"}
+		if initialCheck == nil {
+			unconfirmed = "invalid_live_migration"
+		}
+		return empty, agent.VMError{Code: unconfirmed}
 	}
 	if s.liveMigration == nil {
-		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
+		return empty, agent.VMError{Code: unconfirmed}
 	}
-	work, cancel := context.WithTimeout(ctx, 48*time.Second)
-	defer cancel()
 	checkpoint, err := s.loadLiveMigrationCheckpoint(work, job, lease)
 	if err != nil || !checkpoint.ValidFor(input.LiveMigrationRequest) {
-		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
+		return empty, agent.VMError{Code: unconfirmed}
 	}
 	if checkpoint.Phase == LiveMigrationCompleted {
 		return checkpoint.Activation, nil
 	}
 	flow, cleanup, err := s.liveMigration(work, job.OrganizationID, job.HostID, input.DestinationHostID, input.LiveMigrationRequest)
 	if err != nil {
-		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
+		return empty, agent.VMError{Code: unconfirmed}
 	}
 	if cleanup != nil {
 		defer cleanup()
 	}
 	previous := checkpoint.Phase
-	result, err := flow.Run(work, input.LiveMigrationRequest, checkpoint, func(ctx context.Context, next LiveMigrationCheckpoint) error {
+	flow.beforePhase = func(ctx context.Context, _ string) error {
+		return s.checkLiveMigrationCancellation(ctx, job, lease)
+	}
+	save := func(ctx context.Context, next LiveMigrationCheckpoint) error {
 		if err := s.saveLiveMigrationCheckpoint(ctx, job, lease, previous, next); err != nil {
 			return err
 		}
 		previous = next.Phase
 		return nil
-	})
+	}
+	result, err := flow.Run(work, input.LiveMigrationRequest, checkpoint, save)
+	if errors.Is(err, errLiveMigrationCancelRequested) {
+		cancelErr := flow.cancel(work, input.LiveMigrationRequest)
+		switch {
+		case cancelErr == nil:
+			return empty, errLiveMigrationCanceled
+		case errors.Is(cancelErr, cluster.ErrLiveMigrationCutover):
+			if err := s.rejectLiveMigrationCancellation(work, job, lease); err != nil {
+				return empty, agent.VMError{Code: liveMigrationCancelUnconfirmed}
+			}
+			result, err = flow.Run(work, input.LiveMigrationRequest, result, save)
+		default:
+			return empty, agent.VMError{Code: liveMigrationCancelUnconfirmed}
+		}
+	}
 	if err != nil {
 		var hardware agent.VMError
 		if errors.As(err, &hardware) && liveMigrationCompatibilityFailure(hardware.Code) {

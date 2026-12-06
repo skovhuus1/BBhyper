@@ -75,6 +75,20 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if err := store.ReserveLiveMigration(ctx, other); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("competing operation reservation: %v", err)
 	}
+	neverReserved := first
+	neverReserved.ID = fixtureID(33)
+	if err := store.BeginLiveMigrationCancellation(ctx, neverReserved); err != nil {
+		t.Fatalf("could not block a late reserve operation: %v", err)
+	}
+	if err := store.CancelLiveMigration(ctx, neverReserved, nil, nil); err != nil {
+		t.Fatalf("canceling an unreserved operation required unrelated host cleanup: %v", err)
+	}
+	if err := store.ReserveLiveMigration(ctx, neverReserved); !errors.Is(err, ErrLiveMigrationCancelled) {
+		t.Fatalf("late reservation ignored the cancellation record: %v", err)
+	}
+	if err := store.ReserveLiveMigration(ctx, first); err != nil {
+		t.Fatalf("cancellation touched a different pending migration: %v", err)
+	}
 	if err := store.ReserveLiveMigration(ctx, rebooted); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("reservation reused on a different destination boot: %v", err)
 	}

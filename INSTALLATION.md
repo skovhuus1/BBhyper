@@ -825,7 +825,11 @@ API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}
 
 Efter en godkendt kontrol vælger du **Flyt hertil** og bekræfter med **Flyt VM**. Når opgaven er accepteret, åbner panelet opgavens forløb, hvis rollen har adgang til **Opgaver**. Ved **Kræver kontrol** kan en administrator bruge **Genoptag flytning** til at fortsætte fra det gemte trin.
 
+Inden overdragelsen kan du vælge **Afbryd flytning** fra samme opgave og bekræfte. Panelet viser, når afbrydelsen er anmodet og bekræftet. Hvis værterne endnu mangler at bekræfte oprydningen, vises **Genoptag afbrydelsen**. VM’en bliver på kildeværten ved en bekræftet afbrydelse. Er overdragelsen begyndt, fortsætter flytningen, og opgaven viser afslaget.
+
 API-klienter sender `id` som et nyt UUID, `sourceHostId`, `destinationHostId` og `reviewRevision` fra den godkendte kontrol til `POST /api/v1/vms/{vm}/migrate`. Bevar alle fire felter og samme VM-id ved et afbrudt svar. Serveren returnerer `202 Accepted` og opgavens adresse i `Location`. Hvis planen er ændret, skal klienten kontrollere destinationen igen. `POST /api/v1/jobs/{id}/resume-live-migration` genoptager en opgave, der kræver kontrol.
+
+`POST /api/v1/jobs/{id}/cancel-live-migration` bruger samme opgave-id. `202 Accepted` bekræfter anmodningen. Læs opgaven for at se resultatet. Et gentaget kald bevarer anmodningen, og en påbegyndt overdragelse kan give `409 Conflict`.
 
 ### Konfigurér det dedikerede migrationsnet
 

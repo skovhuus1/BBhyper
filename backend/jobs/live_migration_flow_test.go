@@ -119,25 +119,28 @@ func TestLiveMigrationFlowReconcilesAReplacementAgent(t *testing.T) {
 }
 
 type liveMigrationFlowFixture struct {
-	t           *testing.T
-	request     LiveMigrationRequest
-	source      compute.LiveMigrationSource
-	destination compute.LiveMigrationVMRequest
-	claim       cluster.Claim
-	sender      compute.LiveMigrationTLSRequest
-	receiver    compute.LiveMigrationTLSRequest
-	admission   string
-	phase       string
-	ready       bool
-	readyError  error
-	continued   bool
-	fenced      bool
-	forgetPeer  bool
-	offers      int
-	connections int
-	fences      int
-	activations int
-	activation  compute.LiveMigrationActivation
+	t                      *testing.T
+	request                LiveMigrationRequest
+	source                 compute.LiveMigrationSource
+	destination            compute.LiveMigrationVMRequest
+	claim                  cluster.Claim
+	sender                 compute.LiveMigrationTLSRequest
+	receiver               compute.LiveMigrationTLSRequest
+	admission              string
+	phase                  string
+	ready                  bool
+	readyError             error
+	continued              bool
+	fenced                 bool
+	forgetPeer             bool
+	offers                 int
+	connections            int
+	fences                 int
+	activations            int
+	activation             compute.LiveMigrationActivation
+	confirmedSourceCancel  int
+	confirmedTargetDiscard int
+	discardError           error
 }
 
 func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
@@ -179,6 +182,60 @@ func (fixture *liveMigrationFlowFixture) ReserveLiveMigration(_ context.Context,
 	}
 	fixture.phase = liveMigrationReserved
 	return nil
+}
+
+func (fixture *liveMigrationFlowFixture) BeginLiveMigrationCancellation(_ context.Context, move cluster.Handoff) error {
+	if move != fixture.request.Preparation.Handoff {
+		return cluster.ErrOwnershipConflict
+	}
+	switch fixture.phase {
+	case "":
+		fixture.phase = "cancelled"
+	case liveMigrationReserved:
+		fixture.phase = "cancelling"
+	case "cancelling", "cancelled":
+	case liveMigrationCutover, liveMigrationOwnershipCommitted:
+		return cluster.ErrLiveMigrationCutover
+	default:
+		return cluster.ErrOwnershipConflict
+	}
+	return nil
+}
+
+func (fixture *liveMigrationFlowFixture) CancelLiveMigration(ctx context.Context, move cluster.Handoff, cancelSource, discardDestination func(context.Context, cluster.Handoff) error) error {
+	if move != fixture.request.Preparation.Handoff {
+		return cluster.ErrOwnershipConflict
+	}
+	if fixture.phase == "cancelled" {
+		return nil
+	}
+	if fixture.phase != "cancelling" {
+		return cluster.ErrOwnershipConflict
+	}
+	if err := cancelSource(ctx, move); err != nil {
+		return err
+	}
+	if err := discardDestination(ctx, move); err != nil {
+		return err
+	}
+	fixture.phase = "cancelled"
+	return nil
+}
+
+func (fixture *liveMigrationFlowFixture) CancelPreparedLiveMigrationSource(_ context.Context, host string, input compute.LiveMigrationPreparation) error {
+	if fixture.phase != "cancelling" || input != fixture.request.Preparation || host != input.Handoff.Previous.Owner.NodeID {
+		return cluster.ErrOwnershipConflict
+	}
+	fixture.confirmedSourceCancel++
+	return nil
+}
+
+func (fixture *liveMigrationFlowFixture) DiscardLiveMigrationDestination(_ context.Context, host string, input compute.LiveMigrationPreparation) error {
+	if fixture.phase != "cancelling" || fixture.confirmedSourceCancel == 0 || input != fixture.request.Preparation || host != input.Handoff.Destination.NodeID {
+		return cluster.ErrOwnershipConflict
+	}
+	fixture.confirmedTargetDiscard++
+	return fixture.discardError
 }
 
 func (fixture *liveMigrationFlowFixture) SealLiveMigrationCutover(ctx context.Context, move cluster.Handoff,

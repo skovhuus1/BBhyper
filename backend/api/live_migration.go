@@ -106,6 +106,36 @@ func (s *Server) resumeLiveMigration(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) cancelLiveMigration(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.migrate.live")
+	if !ok {
+		return
+	}
+	if s.jobs == nil {
+		writeError(w, http.StatusServiceUnavailable, "live_migration_unavailable", "The migration job worker is unavailable.")
+		return
+	}
+	id := r.PathValue("id")
+	switch err := s.jobs.CancelLiveMigration(r.Context(), user, id); {
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "job_not_found", "The migration job was not found.")
+	case errors.Is(err, jobs.ErrLiveMigrationUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "live_migration_unavailable", "The migration job worker is unavailable.")
+	case errors.Is(err, jobs.ErrLiveMigrationCancelCutover):
+		writeError(w, http.StatusConflict, "live_migration_cancel_cutover", "Cutover has already started.")
+	case errors.Is(err, jobs.ErrLiveMigrationCannotCancel):
+		writeError(w, http.StatusConflict, "live_migration_cancel_unavailable", "The migration job is no longer active.")
+	case err != nil:
+		s.internalError(w, "cancel live migration", err)
+	default:
+		w.Header().Set("Location", "/api/v1/jobs/"+id)
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusAccepted, struct {
+			ID string `json:"id"`
+		}{ID: id})
+	}
+}
+
 func (s *Server) getLiveMigrationDestinations(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, "vms.migrate.live")
 	if !ok {

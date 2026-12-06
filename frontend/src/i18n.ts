@@ -205,6 +205,9 @@ export function errorText(error: unknown, t: Translate) {
     case "live_migration_unavailable": return t("Liveflytning er utilgængelig lige nu.", "Live migration is currently unavailable.");
     case "live_migration_review_changed": return t("VM’en eller værterne er ændret. Kontrollér flyttemålet igen.", "The VM or hosts changed. Check the destination again.");
     case "live_migration_resume_unavailable": return t("Flytningen kan ikke genoptages fra sin aktuelle status.", "The migration cannot be resumed from its current status.");
+    case "live_migration_cancel_cutover": return t("Overdragelsen er begyndt. Følg flytningen i opgaven.", "Cutover has started. Follow the migration in its job.");
+    case "live_migration_cancel_unavailable": return t("Flytteopgaven er afsluttet.", "The migration job has ended.");
+    case "live_migration_cancel_unconfirmed": return t("Afbrydelsen afventer bekræftelse fra værterne. Genoptag afbrydelsen for at kontrollere igen.", "Cancellation needs confirmation from both hosts. Resume cancellation to check again.");
     case "live_migration_destination_not_found": return t("VM’en eller destinationsværten blev ikke fundet.", "The VM or destination host was not found.");
     case "live_migration_cpu_unsupported": return t("VM’ens CPU-indstillinger understøtter ikke liveflytning.", "The VM’s CPU settings do not support live migration.");
     case "live_migration_cpu_mismatch": return t("Værten kan ikke matche VM’ens CPU, maskintype eller ur.", "The host cannot match the VM’s CPU, machine type or clock.");

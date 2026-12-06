@@ -62,6 +62,10 @@ func CancelLiveMigrationSource(context.Context, LiveMigrationVMRequest) error {
 	return errors.New("cancelling live migration at the source requires Linux")
 }
 
+func CancelPreparedLiveMigrationSource(context.Context, LiveMigrationPreparation) error {
+	return errors.New("live migration cancellation requires Linux")
+}
+
 func CheckLiveMigrationSourceReady(context.Context, LiveMigrationVMRequest) error {
 	return errors.New("checking live migration source readiness requires Linux")
 }

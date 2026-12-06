@@ -750,13 +750,14 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, bekræfte en revalideret plan, oprette et job og åbne opgaveforløbet. En samlet prøve mellem forskellige fysiske værter afventer.
+- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, starte flytningen og åbne opgaveforløbet. Opgaven kan afbrydes inden overdragelsen og genoptage en uafklaret afbrydelse. En samlet prøve mellem forskellige fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/42)
 - Verifikationsbevis — GitHub-kørsel 47611971130 bestod API-prøven med PostgreSQL. Den afviste forkert rolle, manglende CSRF, en anden organisation og en forældet bekræftelse. Den accepterede den godkendte plan og returnerede samme job efter et ændret inventar. Genoptagelse satte det samme job i kø igen.
 - Verifikationsbevis — Chromium med simuleret management-API bestod VM-menu, destinationsbekræftelse med tastatur, nyt tjek, genafsendelse med samme opgave-id og åbning af samme opgaveforløb på dansk og engelsk ved 320–1440 px.
+- Verifikationsbevis — Chrome med simuleret management-API fulgte afbrydelsen i Opgaver på dansk og engelsk ved 320–1440 px. Bekræftelsen bevarede tastaturfokus ved Tilbage. Panelet viste ventetid, genoptog den samme afbrydelse og fjernede handlingen efter afslutning eller afslag ved overdragelse.
 - Verifikationsbevis — Den native prøve på buildbærbaren fortsatte den samme gæstes skriveforløb fra sekvens 94 til 95 over TLS. Kildens QEMU-proces var afsluttet før destinationens første skrivning. Prøven målte 159 ms fra observeret pause og kontrollerede 64 blokke på den delte prøvedisk.
 - Verifikationsbevis — Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke.
 - Verifikationsbevis — Tre etcd-vælgere på buildbærbaren accepterede kun én af to samtidige beslutninger om annullering og overdragelse. En afbrudt forbindelse efter testfencing gav ingen ny skriver, før samme overdragelse var bekræftet af quorum. Prøven afviste et bevis fra et forkert kilde-boot og genbrug af et annulleret opgave-id.

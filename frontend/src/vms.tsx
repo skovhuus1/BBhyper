@@ -993,6 +993,10 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
   const [failure, setFailure] = useState<unknown>(null);
   const [resumeFailure, setResumeFailure] = useState<unknown>(null);
   const [resuming, setResuming] = useState(false);
+  const [confirmMigrationCancel, setConfirmMigrationCancel] = useState(false);
+  const [migrationCancelSubmitted, setMigrationCancelSubmitted] = useState(false);
+  const migrationCancelButton = useRef<HTMLButtonElement>(null);
+  const moveMigrationCancelFocus = useRef(false);
   const [poolClose, setPoolClose] = useState<{ id: string; name: string }>();
   const [quorumApproval, setQuorumApproval] = useState("");
   useEffect(() => {
@@ -1014,9 +1018,26 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
     void read();
     return () => { request.abort(); clearTimeout(next); };
   }, [id]);
+  useEffect(() => {
+    if (!moveMigrationCancelFocus.current) return;
+    moveMigrationCancelFocus.current = false;
+    migrationCancelButton.current?.focus();
+  }, [confirmMigrationCancel]);
 
   const cancelEvent = detail?.events.filter(entry => entry.status === "cancel_requested" || entry.status === "cancel_rejected").at(-1);
   const storageCancelRequested = cancelEvent?.status === "cancel_requested";
+  const migrationActive = detail?.kind === "vm.host.live_migrate" && ["queued", "running", "retrying", "recovery_required"].includes(detail.status);
+  const migrationCancelPending = migrationActive && (cancelEvent ? cancelEvent.status === "cancel_requested" : migrationCancelSubmitted);
+  const migrationCutover = detail?.kind === "vm.host.live_migrate" && (cancelEvent?.status === "cancel_rejected" ||
+    (resumeFailure instanceof RequestError && resumeFailure.code === "live_migration_cancel_cutover") ||
+    detail.events.some(entry => entry.status === "live_migration_phase" &&
+      ["cutover", "continued", "ownership-committed", "completed"].includes(entry.detail ?? "")));
+  const canCancelMigration = migrationActive && !migrationCancelPending && !migrationCutover;
+  const confirmingMigrationCancel = canCancelMigration && confirmMigrationCancel;
+  function showMigrationCancelConfirmation(show: boolean) {
+    moveMigrationCancelFocus.current = true;
+    setConfirmMigrationCancel(show);
+  }
   async function resume() {
     const membership = detail?.kind === "cluster.quorum.membership";
     if (membership && quorumApproval !== id) return;
@@ -1065,6 +1086,23 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
       setResuming(false);
     }
   }
+  async function cancelLiveMigration() {
+    if (resuming || !csrf || !canCancelMigration) return;
+    const path = "/jobs/" + id;
+    setResuming(true);
+    setResumeFailure(null);
+    try {
+      await api(path + "/cancel-live-migration", "POST", undefined, csrf);
+      setMigrationCancelSubmitted(true);
+      setConfirmMigrationCancel(false);
+      const current = await api<JobDetail>(path);
+      setDetail(previous => previous?.id === current.id ? current : previous);
+    } catch (error) {
+      setResumeFailure(error);
+    } finally {
+      setResuming(false);
+    }
+  }
   async function closePoolRecovery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (resuming || !csrf || detail?.kind !== "storage.zfs.pool.create" ||
@@ -1094,10 +1132,27 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
             <dt>{t("Kildevært", "Source host")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd>
             <dt>{t("Destinationsvært", "Destination host")}</dt>
             <dd>{byID.get(detail.request.destinationHostId) ?? detail.request.destinationHostId}</dd>
+            <dt>Status</dt><dd><span className="status" data-state={detail.status}><i aria-hidden="true" />
+              {stateText(jobState(detail), t)}</span></dd>
           </dl>
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
-          {canMigrateVM && csrf && detail.status === "recovery_required" && <button className="secondary" type="button"
-            disabled={resuming} onClick={() => void resume()}>{t("Genoptag flytning", "Resume migration")}</button>}
+          {migrationCancelPending && detail.status !== "recovery_required" && <p className="migration-cancel-status" role="status">
+            {t("Afbrydelse anmodet. Afventer værterne.", "Cancellation requested. Waiting for the hosts.")}
+          </p>}
+          {canMigrateVM && csrf && (canCancelMigration || detail.status === "recovery_required") && <div className="vm-form-actions">
+            {detail.status === "recovery_required" && !confirmingMigrationCancel && <button className="secondary" type="button"
+              disabled={resuming} onClick={() => void resume()}>{migrationCancelPending ?
+                t("Genoptag afbrydelsen", "Resume cancellation") : t("Genoptag flytning", "Resume migration")}</button>}
+            {canCancelMigration && (confirmingMigrationCancel ? <>
+              <p className="migration-cancel-note">{t("Ved afbrydelse bliver VM’en på kildeværten.",
+                "Cancellation keeps the VM on the source host.")}</p>
+              <button className="secondary" type="button" ref={migrationCancelButton} disabled={resuming}
+                onClick={() => showMigrationCancelConfirmation(false)}>{t("Tilbage", "Back")}</button>
+              <button className="secondary" type="button" disabled={resuming}
+                onClick={() => void cancelLiveMigration()}>{t("Bekræft afbrydelse", "Confirm cancellation")}</button>
+            </> : <button className="secondary" type="button" ref={migrationCancelButton} disabled={resuming}
+              onClick={() => showMigrationCancelConfirmation(true)}>{t("Afbryd flytning", "Cancel migration")}</button>)}
+          </div>}
         </>}
         {detail.kind === "cluster.quorum.membership" && <>
           <dl className="properties">
@@ -1514,8 +1569,9 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         <ol className="job-events">{detail.events.map((item, index) => {
           const phase = detail.kind === "vm.host.live_migrate" && item.status === "live_migration_phase" &&
             liveMigrationPhases[item.detail ?? ""];
+          const migrationRejected = detail.kind === "vm.host.live_migrate" && item.status === "cancel_rejected";
           return <li key={index}>
-            <strong>{phase ? t(...phase) : stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
+            <strong>{phase ? t(...phase) : migrationRejected ? t("Overdragelsen var begyndt", "Cutover had started") : stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
             {item.detail && !phase && <small>{errorText(new RequestError(0,item.detail),t)}</small>}
             {detail.kind === "host.restart" && item.status === "failed" && item.detail === "host_restart_update_pending" &&
               index === detail.events.length - 1 && openHostUpdate &&

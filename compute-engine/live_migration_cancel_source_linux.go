@@ -29,7 +29,47 @@ func CancelLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest
 	return nil
 }
 
+// CancelPreparedLiveMigrationSource uses the root-owned preparation even if
+// the controller lost the response before recording the source invocation.
+func CancelPreparedLiveMigrationSource(ctx context.Context, input LiveMigrationPreparation) error {
+	err := withAuthorizedLiveMigrationDefinition(ctx, input, cluster.ConfirmHostLiveMigrationSourceCancellation,
+		func(_ Definition, socket, unit string) error {
+			if err := cancelPreparedLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit); err != nil {
+				return err
+			}
+			return clearLiveMigrationTransport(input.Handoff, false)
+		})
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrLiveMigrationSourceCancellation, err)
+	}
+	return nil
+}
+
+func cancelPreparedLiveMigrationSource(ctx context.Context, input LiveMigrationPreparation, journal, socket, unitName string) error {
+	if !input.Valid() || !trustedLiveMigrationJournal(journal) {
+		return ErrLiveMigrationSourceCancellation
+	}
+	var prepared liveMigrationSourceRecord
+	if err := readPrivateJobRecord(journal, liveMigrationSourcePreparationName(input.Handoff), &prepared); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			// TLS and migration startup require this record. The definition
+			// lock and cancelling quorum state prevent a later preparation.
+			return SyncDefinitions(journal)
+		}
+		return err
+	}
+	if prepared.Request.Handoff != input.Handoff || prepared.Request.DefinitionRevision != input.DefinitionRevision ||
+		prepared.PID <= 1 || !validLiveMigrationUnitGroup(prepared.Group, unitName) {
+		return ErrLiveMigrationSourceCancellation
+	}
+	return cancelLiveMigrationSourceInvocation(ctx, prepared.Request, journal, socket, unitName, prepared.PID)
+}
+
 func cancelLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest, journal, socket, unitName string) error {
+	return cancelLiveMigrationSourceInvocation(ctx, input, journal, socket, unitName, 0)
+}
+
+func cancelLiveMigrationSourceInvocation(ctx context.Context, input LiveMigrationVMRequest, journal, socket, unitName string, expectedPID int32) error {
 	if !input.Valid() || !trustedLiveMigrationJournal(journal) {
 		return ErrLiveMigrationSourceCancellation
 	}
@@ -54,8 +94,12 @@ func cancelLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest
 	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	err = withMonitor(probe, socket, func(monitor *qmp) error {
-		if _, err := liveMigrationMonitorPID(monitor, unit.group); err != nil {
+		pid, err := liveMigrationMonitorPID(monitor, unit.group)
+		if err != nil {
 			return err
+		}
+		if expectedPID != 0 && pid != expectedPID {
+			return ErrLiveMigrationSourceCancellation
 		}
 		return confirmQEMUOutgoingCancellation(probe, monitor, input.Handoff.ID)
 	})

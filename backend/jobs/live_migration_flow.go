@@ -144,6 +144,8 @@ type liveMigrationQuorum interface {
 	ReserveLiveMigration(context.Context, cluster.Handoff) error
 	SealLiveMigrationCutover(context.Context, cluster.Handoff, func(context.Context, cluster.Handoff) error) error
 	CommitLiveMigration(context.Context, cluster.Handoff, cluster.Fencer) (cluster.Claim, error)
+	BeginLiveMigrationCancellation(context.Context, cluster.Handoff) error
+	CancelLiveMigration(context.Context, cluster.Handoff, func(context.Context, cluster.Handoff) error, func(context.Context, cluster.Handoff) error) error
 }
 
 type liveMigrationSourceHost interface {
@@ -154,6 +156,7 @@ type liveMigrationSourceHost interface {
 	CheckLiveMigrationSourceReady(context.Context, string, compute.LiveMigrationVMRequest) error
 	ContinueLiveMigrationSource(context.Context, string, compute.LiveMigrationVMRequest) error
 	FenceLiveMigrationSource(context.Context, string, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
+	CancelPreparedLiveMigrationSource(context.Context, string, compute.LiveMigrationPreparation) error
 }
 
 type liveMigrationDestinationHost interface {
@@ -161,6 +164,7 @@ type liveMigrationDestinationHost interface {
 	PrepareLiveMigrationTLS(context.Context, string, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
 	OfferLiveMigrationPeer(context.Context, string, compute.LiveMigrationPeerPlan) (compute.LiveMigrationPeerOffer, error)
 	ActivateLiveMigrationDestination(context.Context, string, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
+	DiscardLiveMigrationDestination(context.Context, string, compute.LiveMigrationPreparation) error
 }
 
 type liveMigrationFenceFunc func(context.Context, cluster.Handoff) (cluster.FenceProof, error)
@@ -176,6 +180,7 @@ type LiveMigrationFlow struct {
 	Quorum      liveMigrationQuorum
 	Source      liveMigrationSourceHost
 	Destination liveMigrationDestinationHost
+	beforePhase func(context.Context, string) error
 }
 
 // Run advances one confirmed phase at a time and calls save before continuing.
@@ -191,6 +196,11 @@ func (flow LiveMigrationFlow) Run(ctx context.Context, request LiveMigrationRequ
 		if err := ctx.Err(); err != nil {
 			return checkpoint, err
 		}
+		if flow.beforePhase != nil {
+			if err := flow.beforePhase(ctx, checkpoint.Phase); err != nil {
+				return checkpoint, err
+			}
+		}
 		next, err := flow.advance(ctx, request, checkpoint)
 		if err != nil {
 			return checkpoint, err
@@ -204,6 +214,29 @@ func (flow LiveMigrationFlow) Run(ctx context.Context, request LiveMigrationRequ
 		checkpoint = next
 	}
 	return checkpoint, nil
+}
+
+// cancel lets quorum arbitrate with cutover before either host can be changed.
+// Both host methods recover from a lost preparation or cancellation response.
+func (flow LiveMigrationFlow) cancel(ctx context.Context, request LiveMigrationRequest) error {
+	if flow.Quorum == nil || flow.Source == nil || flow.Destination == nil || !request.Valid() {
+		return ErrInvalid
+	}
+	input := request.Preparation
+	if err := flow.Quorum.BeginLiveMigrationCancellation(ctx, input.Handoff); err != nil {
+		return err
+	}
+	return flow.Quorum.CancelLiveMigration(ctx, input.Handoff, func(ctx context.Context, move cluster.Handoff) error {
+		if move != input.Handoff {
+			return cluster.ErrOwnershipConflict
+		}
+		return flow.Source.CancelPreparedLiveMigrationSource(ctx, move.Previous.Owner.NodeID, input)
+	}, func(ctx context.Context, move cluster.Handoff) error {
+		if move != input.Handoff {
+			return cluster.ErrOwnershipConflict
+		}
+		return flow.Destination.DiscardLiveMigrationDestination(ctx, move.Destination.NodeID, input)
+	})
 }
 
 func (flow LiveMigrationFlow) advance(ctx context.Context, request LiveMigrationRequest, checkpoint LiveMigrationCheckpoint) (LiveMigrationCheckpoint, error) {

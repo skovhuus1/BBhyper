@@ -15,18 +15,19 @@ const liveMigrationPath = "/v1/vm-live-migrations/"
 // LiveMigrationOperations binds the controller endpoints to the compute
 // engine's typed operations. Each operation still checks quorum locally.
 type LiveMigrationOperations struct {
-	InspectSource       func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
-	InspectDestination  func(context.Context, compute.LiveMigrationTarget) error
-	PrepareSource       func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
-	PrepareDestination  func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
-	PrepareTLS          func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
-	CheckSourceReady    func(context.Context, compute.LiveMigrationVMRequest) error
-	ContinueSource      func(context.Context, compute.LiveMigrationVMRequest) error
-	FenceSource         func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
-	CancelSource        func(context.Context, compute.LiveMigrationVMRequest) error
-	DiscardDestination  func(context.Context, compute.LiveMigrationPreparation) error
-	ActivateDestination func(context.Context, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
-	Peers               *LiveMigrationPeerOperations
+	InspectSource        func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
+	InspectDestination   func(context.Context, compute.LiveMigrationTarget) error
+	PrepareSource        func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
+	PrepareDestination   func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
+	PrepareTLS           func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
+	CheckSourceReady     func(context.Context, compute.LiveMigrationVMRequest) error
+	ContinueSource       func(context.Context, compute.LiveMigrationVMRequest) error
+	FenceSource          func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
+	CancelSource         func(context.Context, compute.LiveMigrationVMRequest) error
+	CancelPreparedSource func(context.Context, compute.LiveMigrationPreparation) error
+	DiscardDestination   func(context.Context, compute.LiveMigrationPreparation) error
+	ActivateDestination  func(context.Context, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
+	Peers                *LiveMigrationPeerOperations
 }
 
 func (ops *LiveMigrationOperations) complete() bool {
@@ -94,6 +95,13 @@ var (
 	}
 	migrationCancel = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
 		path: "cancel-source", identify: migrationInvocation, confirm: sameMigrationRequest[compute.LiveMigrationVMRequest],
+	}
+	migrationCancelPrepared = migrationStep[compute.LiveMigrationPreparation, compute.LiveMigrationPreparation]{
+		path: "cancel-prepared-source",
+		identify: func(input compute.LiveMigrationPreparation) (cluster.Handoff, bool) {
+			return input.Handoff, input.Valid()
+		},
+		confirm: sameMigrationRequest[compute.LiveMigrationPreparation],
 	}
 	migrationDiscard = migrationStep[compute.LiveMigrationPreparation, compute.LiveMigrationPreparation]{
 		path: "discard", destination: true,
@@ -209,6 +217,16 @@ func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) 
 			ops.Peers.retire(input.Handoff, false)
 			return nil
 		}))
+	if ops.CancelPreparedSource != nil {
+		migrationCancelPrepared.register(mux, agentID, slots, commandLimit,
+			acknowledgeMigration(func(ctx context.Context, input compute.LiveMigrationPreparation) error {
+				if err := ops.CancelPreparedSource(ctx, input); err != nil {
+					return err
+				}
+				ops.Peers.retire(input.Handoff, false)
+				return nil
+			}))
+	}
 	migrationDiscard.register(mux, agentID, slots, commandLimit,
 		acknowledgeMigration(func(ctx context.Context, input compute.LiveMigrationPreparation) error {
 			if err := ops.DiscardDestination(ctx, input); err != nil {
@@ -280,6 +298,11 @@ func (c *Client) FenceLiveMigrationSource(ctx context.Context, agentID string, i
 
 func (c *Client) CancelLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) error {
 	_, err := migrationCancel.send(ctx, c, agentID, input)
+	return err
+}
+
+func (c *Client) CancelPreparedLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationPreparation) error {
+	_, err := migrationCancelPrepared.send(ctx, c, agentID, input)
 	return err
 }
 

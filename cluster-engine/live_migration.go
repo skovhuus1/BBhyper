@@ -147,6 +147,13 @@ func (s *OwnershipStore) BeginLiveMigrationCancellation(ctx context.Context, mov
 		if state.pending(move) {
 			return s.writeLiveMigration(ctx, state, move, liveMigrationCancelling)
 		}
+	case "":
+		// A reserve request may still be in flight even though the controller
+		// never received its response. A terminal record excludes that write
+		// without altering another operation's claim or pending handoff.
+		if pending := state.ownership.Pending; pending == nil || pending.ID != move.ID {
+			return s.writeLiveMigration(ctx, state, move, liveMigrationCancelled)
+		}
 	}
 	return ErrOwnershipConflict
 }

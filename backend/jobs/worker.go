@@ -183,7 +183,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		return s.deferZFSScrub(record, job, lease, pendingScrub.status)
 	}
 	status, reason := "completed", ""
-	if errors.Is(err, errStorageMoveCanceled) {
+	if errors.Is(err, errStorageMoveCanceled) || errors.Is(err, errLiveMigrationCanceled) {
 		status = "canceled"
 		result = nil
 	} else if err != nil {
@@ -202,7 +202,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
 			(job.Kind == FilesystemSnapshotRestore && reason == filesystemRestoreUnconfirmed) ||
 			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") ||
-			(job.Kind == LiveMigrateVM && (reason == liveMigrationResultUnconfirmed || liveMigrationCompatibilityFailure(reason))) {
+			(job.Kind == LiveMigrateVM && (reason == liveMigrationResultUnconfirmed || reason == liveMigrationCancelUnconfirmed || liveMigrationCompatibilityFailure(reason))) {
 			status = "recovery_required"
 		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
@@ -214,6 +214,11 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		}
 	}
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
+		if job.Kind == LiveMigrateVM && (status == "failed" || status == "recovery_required") && reason != liveMigrationCancelUnconfirmed {
+			if queued, err := requeueLiveMigrationCancellation(record, tx, job, lease); err != nil || queued {
+				return err
+			}
+		}
 		// An uncertain quorum RPC leaves a 45-second Raft lock. Recover
 		// after that window so the next attempt can inspect durable state.
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,
@@ -223,7 +228,8 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			attempts=CASE WHEN kind IN ('iso.download','iso.delete','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
 				WHEN kind IN ('vm.power','vm.edit','vm.delete','vm.disk.resize','vm.disk.limits') AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
 				ELSE attempts END,
-			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL
+			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL,
+			live_migration_cancel_requested=CASE WHEN kind='vm.host.live_migrate' AND $3='canceled' THEN false ELSE live_migration_cancel_requested END
 			WHERE id=$1 AND lease_token=$2 AND status='running'
 			AND (kind <> 'vm.host.live_migrate' OR lease_until>clock_timestamp())`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
@@ -589,7 +595,7 @@ func failure(kind string, err error) (code string, retry bool) {
 				return input.Code, false
 			}
 			switch input.Code {
-			case "invalid_live_migration", liveMigrationResultUnconfirmed, liveMigrationSourceBootMissing, liveMigrationTargetBootMissing:
+			case "invalid_live_migration", liveMigrationResultUnconfirmed, liveMigrationCancelUnconfirmed, liveMigrationSourceBootMissing, liveMigrationTargetBootMissing:
 				return input.Code, false
 			}
 		}

@@ -127,6 +127,12 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			return proof, acceptSource(ctx, input)
 		},
 		CancelSource: acceptSource,
+		CancelPreparedSource: func(_ context.Context, input compute.LiveMigrationPreparation) error {
+			if input != prepare {
+				return cluster.ErrOwnershipConflict
+			}
+			return nil
+		},
 		DiscardDestination: func(_ context.Context, input compute.LiveMigrationPreparation) error {
 			if input != prepare {
 				t.Error("destination discarded another operation")
@@ -329,6 +335,9 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	if err := sourceClient.CancelLiveMigrationSource(ctx, move.Previous.Owner.NodeID, source); err != nil {
 		t.Fatal(err)
+	}
+	if err := sourceClient.CancelPreparedLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err != nil {
+		t.Fatalf("source could not use its own recorded preparation for cancellation: %v", err)
 	}
 	if err := destClient.DiscardLiveMigrationDestination(ctx, move.Destination.NodeID, prepare); err != nil {
 		t.Fatal(err)

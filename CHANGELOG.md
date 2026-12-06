@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Sæt nye klyngeplaceringer på pause fra værtens handlingsmenu. Liveflytning, HA og registrering af nye klyngeejere respekterer pausen, mens udgående flytninger fortsat kan køre.
+
 - Ved en planlagt genstart af en HA-vært reserverer quorum op til tre minutter til den godkendte Linux-opstart. Udløber reservationsperioden, kan almindelig HA-overtagelse fortsætte.
 
 - **Start VM** kan overføre den stoppede VM’s ejerskab til samme værts nye Linux-opstart efter en bekræftet, planlagt genstart. Quorum bevarer en HA-plan, der matcher VM’ens godkendte konfiguration. En igangværende overdragelse blokerer opstarten.

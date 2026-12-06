@@ -107,6 +107,13 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 	if err != nil {
 		return err
 	}
+	if current.Pending == nil || replacement {
+		placement, err := s.allowHostPlacement(ctx, move.Previous.VM.ClusterID, move.Destination.NodeID)
+		if err != nil {
+			return err
+		}
+		checks = append(checks, placement)
+	}
 	if move.HAPlacement && (current.Pending == nil || replacement) {
 		placement, placementChecks, err := s.chooseHAPlacement(ctx, move.Previous.VM, move.HAAutomatic)
 		if err != nil {

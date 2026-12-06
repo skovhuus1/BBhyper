@@ -554,6 +554,57 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	if _, err := observerClient.Put(ctx, vm.key(), "invalid"); !errors.Is(err, rpctypes.ErrPermissionDenied) {
 		t.Fatalf("observer can modify ownership: %v", err)
 	}
+	t.Run("placement pause stops new arrivals and allows evacuation", func(t *testing.T) {
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		leaving := NodeBoot{NodeID: fixtureID(760), BootID: fixtureID(761)}
+		target := NodeBoot{NodeID: fixtureID(762), BootID: fixtureID(763)}
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, leaving)
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, target)
+		active := VM{ClusterID: scope.ClusterID, ID: fixtureID(764)}
+		claim, err := store.Bootstrap(ctx, active, leaving)
+		check(err)
+		move := Handoff{ID: fixtureID(765), Previous: claim, Destination: target, LiveMigration: true}
+
+		_, err = authority.ChangeHostPlacement(ctx, leaving.NodeID, HostPlacementChange{ID: fixtureID(766), Paused: true})
+		check(err)
+		pause := HostPlacementChange{ID: fixtureID(767), Paused: true}
+		current, err := authority.ChangeHostPlacement(ctx, target.NodeID, pause)
+		check(err)
+		replayed, err := authority.ChangeHostPlacement(ctx, target.NodeID, pause)
+		check(err)
+		if !current.Paused || current.Revision != pause.ID || replayed != current {
+			t.Fatalf("the pause could not be replayed: %+v, %+v", current, replayed)
+		}
+		observation, err := authority.ObserveLiveMigrationHosts(ctx, active.ID, leaving.NodeID, []string{target.NodeID})
+		check(err)
+		if observation.Source != claim || len(observation.Destinations) != 0 || !observation.PausedDestinations[target.NodeID] {
+			t.Fatalf("the paused host appeared as a new target or blocked outbound review: %+v", observation)
+		}
+		if err := authority.ReserveLiveMigration(ctx, move); !errors.Is(err, ErrHostPlacementPaused) {
+			t.Fatalf("a new arrival bypassed the pause: %v", err)
+		}
+		registration := InitialOwnershipRegistration{ID: fixtureID(768), Revision: strings.Repeat("a", 64)}
+		if _, err := authority.RegisterInitialVMOwner(ctx, fixtureID(769), target.NodeID, registration, func(Claim) error {
+			t.Fatal("a paused host received a new clustered VM definition")
+			return nil
+		}); !errors.Is(err, ErrHostPlacementPaused) {
+			t.Fatalf("new ownership bypassed the pause: %v", err)
+		}
+		_, err = authority.ChangeHostPlacement(ctx, target.NodeID, HostPlacementChange{ID: fixtureID(770), Revision: current.Revision})
+		check(err)
+		if _, err := authority.ChangeHostPlacement(ctx, target.NodeID, pause); !errors.Is(err, ErrHostPlacementChanged) {
+			t.Fatalf("an old request overwrote a newer setting: %v", err)
+		}
+		check(authority.ReserveLiveMigration(ctx, move))
+		_, err = authority.ChangeHostPlacement(ctx, target.NodeID, HostPlacementChange{ID: fixtureID(771), Revision: fixtureID(770), Paused: true})
+		check(err)
+		check(authority.ReserveLiveMigration(ctx, move))
+	})
 	if _, err := adminClient.RoleGrantPermission(ctx, scope.Principal(), otherVM.key(), "", clientv3.PermissionType(clientv3.PermRead)); err != nil {
 		t.Fatal(err)
 	}

@@ -22,6 +22,7 @@ import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
 import { HostSSHAccess } from "./host-ssh-access";
 import { HostRestartAction } from "./host-restart";
+import { HostPlacementDialog } from "./host-placement";
 import { Dashboard } from "./dashboard";
 
 const SerialConsole = lazy(() => import("./console"));
@@ -170,6 +171,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [query, setQuery] = useState("");
   const [selectedID, setSelectedID] = useState("");
   const [consoleHost, setConsoleHost] = useState<Pick<Host, "id" | "name">>();
+  const [placementHost, setPlacementHost] = useState<Pick<Host, "id" | "name">>();
   const [updateFocus, setUpdateFocus] = useState<{ hostId: string }>();
   const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView; power?: PowerRequest }>();
   const [networkJob, setNetworkJob] = useState<{ vmID: string; id: string }>();
@@ -609,6 +611,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         run: () => { closeResourceMenu(); chooseScope(hostScope, roots.get(host.id)?.id); } },
       ...(openHostConsole && host.capabilities.hostConsole ? [{ id: "console", label: t("Åbn værtskonsol", "Open host console"),
         icon: "remote", run: () => openHostConsole(host) }] : []),
+      ...(canMigrateVM && host.capabilities.vmCreate ? [{ id: "placement", label: t("Klyngeplacering", "Cluster placement"),
+        icon: "cluster", run: () => { closeResourceMenu(true); setPlacementHost(host); } }] : []),
       ...(supportCSRF && !supportDownload ? [{ id: "support", label: supportLabel, icon: "list",
         run: () => { closeResourceMenu(true); void downloadDiagnostics(host); } }] : []),
       page("hosts", t("Værtstilslutning", "Host connections"), "link"),
@@ -848,6 +852,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       </main>
     </div>
     {(!vmWindow || jobID) && contextMenu}
+    {placementHost && <HostPlacementDialog key={placementHost.id} host={placementHost} csrf={csrf}
+      t={t} onClose={() => setPlacementHost(undefined)} />}
     {consoleHost && canOpenHostConsole && <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
       <SerialConsole key={consoleHost.id} host={consoleHost} t={t} onClose={() => setConsoleHost(undefined)} />
     </Suspense>}

@@ -112,6 +112,30 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 				migrationSettings(http.MethodGet, host, http.StatusForbidden)
 			}
 			migrationSettings(http.MethodPut, host, http.StatusForbidden)
+			placement := func(method, hostID string, csrf bool, expected int) {
+				t.Helper()
+				payload, err := json.Marshal(cluster.HostPlacementChange{ID: compute.NewID(), Paused: true})
+				must(t, err)
+				request := httptest.NewRequest(method, "/api/v1/hosts/"+hostID+"/placement", bytes.NewReader(payload))
+				request.Header.Set("Content-Type", "application/json")
+				request.AddCookie(&http.Cookie{Name: server.cookieName(), Value: token})
+				if csrf {
+					request.Header.Set("X-CSRF-Token", authentication.CSRFToken(token))
+				}
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, request)
+				if response.Code != expected {
+					t.Fatalf("host placement %s status = %d, want %d: %s", method, response.Code, expected, response.Body)
+				}
+			}
+			placement(http.MethodPut, host, false, http.StatusForbidden)
+			if role == "super-admin" || role == "cluster-admin" {
+				placement(http.MethodGet, host, false, http.StatusServiceUnavailable)
+				placement(http.MethodPut, foreign, true, http.StatusNotFound)
+			} else {
+				placement(http.MethodGet, host, false, http.StatusForbidden)
+				placement(http.MethodPut, host, true, http.StatusForbidden)
+			}
 			post := func(destination http.Handler, path string, input any, withCSRF bool, status int) *httptest.ResponseRecorder {
 				t.Helper()
 				payload, err := json.Marshal(input)

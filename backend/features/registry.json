@@ -1609,8 +1609,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "En klyngeadministrator kan sætte nye klyngeplaceringer på pause og genoptage dem fra værtens handlingsmenu. Quorum håndhæver pausen ved nye indgående overdragelser og registreringer, mens udgående liveflytning kan fortsætte. Automatisk evakuering og værtsopdatering som samlet forløb afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Klynge med ledig HA-kapacitet og migrerbare gæster",

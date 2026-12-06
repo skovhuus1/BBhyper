@@ -286,6 +286,8 @@ func grantLiveMigrationQuorumRole(ctx context.Context, client *clientv3.Client, 
 		key := prefix + scope.ClusterID + "/"
 		missing[key] = permissionRange{clientv3.GetPrefixRangeEnd(key), kind}
 	}
+	placement := hostPlacementPrefix(scope.ClusterID)
+	missing[placement] = permissionRange{clientv3.GetPrefixRangeEnd(placement), clientv3.PermissionType(clientv3.PermReadWrite)}
 	if role != nil {
 		for _, permission := range role.Perm {
 			key := string(permission.Key)

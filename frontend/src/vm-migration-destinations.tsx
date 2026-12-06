@@ -16,6 +16,7 @@ const reasons: Record<string, [string, string]> = {
   host_unreachable: ["Værten kan ikke kontaktes", "Host unreachable"],
   compute_unavailable: ["KVM eller QEMU er utilgængelig", "KVM or QEMU unavailable"],
   host_boot_unconfirmed: ["Afventer bekræftelse fra klyngen", "Waiting for cluster confirmation"],
+  host_placement_paused: ["Værten tager ikke imod nye klynge-VM’er.", "The host is not accepting new cluster VMs."],
   cluster_confirmed: ["Klar til kontrol", "Ready to check"],
   storage_network_confirmed: ["Systemdisken og VM’ens portgrupper er bekræftet.", "The system disk and the VM’s port groups are confirmed."],
   cpu_storage_network_confirmed: ["CPU, systemdisk og netværk er bekræftet.", "CPU, system disk and network are confirmed."],

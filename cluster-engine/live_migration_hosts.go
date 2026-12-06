@@ -9,8 +9,9 @@ import (
 )
 
 type LiveMigrationHosts struct {
-	Source       Claim
-	Destinations map[string]NodeBoot
+	Source             Claim
+	Destinations       map[string]NodeBoot
+	PausedDestinations map[string]bool
 }
 
 // ObserveLiveMigrationHosts reads the source owner and the requested host
@@ -51,26 +52,33 @@ func (authority *LiveMigrationAuthority) ObserveLiveMigrationHosts(ctx context.C
 	if active != current.Claim.Owner {
 		return LiveMigrationHosts{}, ErrLiveMigrationSourceBootUnconfirmed
 	}
-	view := LiveMigrationHosts{Source: current.Claim, Destinations: make(map[string]NodeBoot)}
+	view := LiveMigrationHosts{Source: current.Claim, Destinations: make(map[string]NodeBoot), PausedDestinations: make(map[string]bool)}
 	// Keep each transaction below etcd's operation limit. Subsequent
 	// batches use the revision of the authoritative source observation.
-	for batch := range slices.Chunk(destinations, 64) {
-		keys := make([]string, len(batch))
-		operations := make([]clientv3.Op, len(batch))
-		for i, destination := range batch {
-			keys[i] = hostPresenceKey(vm.ClusterID, destination)
-			operations[i] = clientv3.OpGet(keys[i], clientv3.WithRev(result.Header.Revision))
+	for batch := range slices.Chunk(destinations, 32) {
+		operations := make([]clientv3.Op, 0, len(batch)*2)
+		at := clientv3.WithRev(result.Header.Revision)
+		for _, destination := range batch {
+			operations = append(operations, clientv3.OpGet(hostPresenceKey(vm.ClusterID, destination), at),
+				clientv3.OpGet(hostPlacementKey(vm.ClusterID, destination), at))
 		}
 		observed, err := store.readLiveMigrationHostRanges(probe, operations...)
 		if err != nil {
 			return LiveMigrationHosts{}, err
 		}
 		for i, destination := range batch {
-			boot, lease, err := decodeHostPresence(observed.Responses[i].GetResponseRange().Kvs, keys[i], destination)
+			boot, lease, err := decodeHostPresence(observed.Responses[2*i].GetResponseRange().Kvs,
+				hostPresenceKey(vm.ClusterID, destination), destination)
 			if err != nil {
 				return LiveMigrationHosts{}, err
 			}
-			if lease != clientv3.NoLease {
+			placement, err := decodeHostPlacement(hostPlacementKey(vm.ClusterID, destination), observed.Responses[2*i+1].GetResponseRange().Kvs)
+			if err != nil {
+				return LiveMigrationHosts{}, err
+			}
+			if placement.Paused {
+				view.PausedDestinations[destination] = true
+			} else if lease != clientv3.NoLease {
 				view.Destinations[destination] = boot
 			}
 		}

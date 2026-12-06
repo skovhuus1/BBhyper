@@ -6,6 +6,7 @@
 - Klyngeprøven klargør management og to virtualiseringsværter fra det byggede ISO og tilmelder værterne til samme klynge gennem det almindelige registrerings-API.
 - Det isolerede klyngelab klargør tre quorumstemmer, værternes heartbeat og managements afgrænsede adgang. Prøven stopper én quorumtjeneste og kontrollerer, at de to andre kan bekræfte en ny skrivning.
 - Klyngelabbet kræver, at BBHypers diskinventar bekræfter SMART på systemdisken og begge OpenZFS-spejldiske på hver virtualiseringsvært.
+- Klyngeprøvens Linux-gæst kan klargøres som én disk med eget netværk og midlertidige SSH-nøgler. Den særskilte KVM-prøve kræver vedvarende diskskrivninger efter opstart.
 
 - **Start klyngeopdatering** lader en administrator godkende opdateringsrækkefølgen og genstarterne. BBHyper gemmer forløbet, flytter egnede gæster og fortsætter først, når den aktuelle vært har bestået efterkontrollen. Panelet viser resultatet pr. vært.
 

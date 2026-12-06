@@ -537,6 +537,35 @@ export interface VMStorageMoveJob extends JobBase {
   result?: { operationId: string; source: { poolGuid: string; volumeGuid: string };
     destination: { poolGuid: string; volumeGuid: string }; sourceReleased?: boolean };
 }
+export interface VMLiveMigrationJob extends JobBase {
+  kind: "vm.host.live_migrate";
+  request: { vmId: string; destinationHostId: string };
+  phase?: "vm_live_migration_on_host";
+}
+export interface HostEvacuationJob extends JobBase {
+  kind: "host.evacuate";
+  request: { vms: { id: string; name: string }[] };
+  result?: {
+    placementRevision: string;
+    moves: { vmId: string; jobId?: string; destinationHostId?: string; state: string; code?: string }[];
+    blockers?: { name?: string; code: string }[];
+  };
+}
+export interface VMOwnershipRegistrationJob extends JobBase {
+  kind: "vm.ownership.register";
+  request: { vmId: string; revision: string };
+}
+export interface LiveMigrationDestinationView {
+  sourceIssue?: string;
+  destinations: LiveMigrationDestination[];
+}
+export interface LiveMigrationDestination {
+  id: string;
+  name: string;
+  status: string;
+  reviewRevision?: string;
+  diskPool?: string;
+}
 export interface DiskLimits {
   readBytesPerSecond: number;
   writeBytesPerSecond: number;
@@ -832,8 +861,20 @@ export interface BootNodeUpdate {
 
 export interface BootUpdateJob extends JobBase {
   kind: "update.boot";
-  request: { action: "schedule" | "cancel" | "reboot"; planId: string; revision: string; sourceJobId?: string; replaceConfig?: boolean };
+  request: { action: "schedule" | "cancel" | "reboot"; planId: string; revision: string; sourceJobId?: string; replaceConfig?: boolean; rollingUpdateId?: string };
   result?: BootNodeUpdate;
+}
+
+export type RollingUpdateCheck = { id: string; code?: string; affected?: string[] };
+
+export interface RollingUpdateJob extends JobBase {
+  kind: "update.cluster";
+  request: {
+    plan: { clusterId: string; cluster: string; hosts: { id: string; name: string; targetVersion: string }[] };
+  };
+  result?: { hosts: {
+    id: string; phase: string; evacuationJobId?: string; scheduleJobId?: string; rebootJobId?: string; checks?: RollingUpdateCheck[];
+  }[] };
 }
 
 export interface HostBootUpdate {
@@ -869,6 +910,7 @@ export interface UpdateState {
   installations?: NodeUpdateInstallation[];
   bootHosts?: HostBootUpdate[];
   bootJobs?: BootUpdateJob[];
+  rollingJobs?: RollingUpdateJob[];
 }
 
 export interface NodeHostKey {
@@ -1145,7 +1187,7 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | SharedPortGroupJob | GuestUplinkJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMLiveMigrationJob | VMOwnershipRegistrationJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | SharedPortGroupJob | GuestUplinkJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | RollingUpdateJob | HostRestartJob | HostEvacuationJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface Feature {

@@ -74,6 +74,14 @@ IFS=. read -r major minor patch <<< "${installed_version%%[-+]*}"
 next_version="$major.$minor.$((patch + 1))"
 if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
+if [[ -z $node_role ]]; then
+    go_tool=${BBHYPER_TEST_BOOT_AGENT_GO:-go}
+    (
+        cd -- "$tests/.."
+        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 "$go_tool" build -trimpath -ldflags "-X main.version=$next_version" \
+            -o "$work/update-fixture/usr/lib/bbhyper/bbhyper-agent" ./backend/cmd/bbhyper-agent
+    )
+fi
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
 if [[ -n $node_role ]]; then overlay+=(bbh-ci-role); fi
@@ -328,6 +336,10 @@ for ((waited=0; waited<810; waited+=2)); do
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_GUEST_GUARD_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log"
+        grep -F 'BBHYPER_HOST_GUEST_RESTART_EVIDENCE_OK' "$work/installed.log"
+        grep -F 'BBHYPER_OFFLINE_UPDATE_GUEST_RESTART_EVIDENCE_OK' "$work/installed.log"
+        grep -F 'BBHYPER_OFFLINE_UPDATE_POST_BOOT_HEALTH_OK' "$work/installed.log"
+        grep -F 'BBHYPER_OFFLINE_UPDATE_POST_BOOT_MISSING_INITRAMFS_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_VM_AUTOSTART_REBOOT_OK' "$work/installed.log"
         fi

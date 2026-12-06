@@ -63,14 +63,18 @@ func validPointNetworkAdapters(adapters []PointNetworkAdapter) bool {
 }
 
 type CatalogQuery struct {
-	RepositoryID string `json:"repositoryId,omitempty"`
-	PointID      string `json:"pointId,omitempty"`
-	VMID         string `json:"vmId,omitempty"`
-	Offset       int    `json:"offset,omitempty"`
-	Limit        int    `json:"limit,omitempty"`
+	RepositoryID           string `json:"repositoryId,omitempty"`
+	PointID                string `json:"pointId,omitempty"`
+	VMID                   string `json:"vmId,omitempty"`
+	ExpectedManifestSHA256 string `json:"expectedManifestSha256,omitempty"`
+	Offset                 int    `json:"offset,omitempty"`
+	Limit                  int    `json:"limit,omitempty"`
 }
 
 func (q CatalogQuery) Valid() bool {
+	if q.ExpectedManifestSHA256 != "" && (q.PointID == "" || !digestPattern.MatchString(q.ExpectedManifestSHA256)) {
+		return false
+	}
 	if q.RepositoryID == "" {
 		return q.PointID == "" && q.VMID == "" && q.Offset == 0 && q.Limit == 0
 	}

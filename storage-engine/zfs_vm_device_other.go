@@ -15,6 +15,10 @@ func OpenVMVolumeForRead(context.Context, string, VMVolumeRef, uint64) (*os.File
 	return nil, ErrZFSUnavailable
 }
 
+func (IncomingVMVolume) OpenDevice(context.Context, string) (*os.File, error) {
+	return nil, ErrZFSUnavailable
+}
+
 func CheckVMVolumeDevice(*os.File, uint64) error { return ErrZFSUnavailable }
 
 func CheckVMVolumeReadHandle(*os.File, uint64) error { return ErrZFSUnavailable }

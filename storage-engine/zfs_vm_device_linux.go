@@ -31,7 +31,28 @@ func OpenVMVolumeForRead(ctx context.Context, vmID string, ref VMVolumeRef, byte
 }
 
 func openVMVolumeDevice(ctx context.Context, vmID string, ref VMVolumeRef, bytes uint64, writable bool) (*os.File, error) {
-	volume, err := ReadVMVolume(ctx, vmID, ref)
+	return openVerifiedVMVolumeDevice(ctx, bytes, writable, func() (VMVolume, error) {
+		return ReadVMVolume(ctx, vmID, ref)
+	})
+}
+
+// OpenDevice pins the operation's staged zvol at the expected GUID. Ordinary
+// VM storage lookup can only open the VM's canonical dataset.
+func (disk IncomingVMVolume) OpenDevice(ctx context.Context, volumeGUID string) (*os.File, error) {
+	if !ValidZFSGUID(volumeGUID) {
+		return nil, ErrVMVolumeChanged
+	}
+	target, err := disk.target(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return openVerifiedVMVolumeDevice(ctx, disk.SizeBytes, true, func() (VMVolume, error) {
+		return disk.read(ctx, target, volumeGUID)
+	})
+}
+
+func openVerifiedVMVolumeDevice(ctx context.Context, bytes uint64, writable bool, read func() (VMVolume, error)) (*os.File, error) {
+	volume, err := read()
 	if err != nil {
 		return nil, err
 	}
@@ -81,8 +102,8 @@ func openVMVolumeDevice(ctx context.Context, vmID string, ref VMVolumeRef, bytes
 		file.Close()
 		return nil, err
 	}
-	current, err := ReadVMVolume(ctx, vmID, ref)
-	if err != nil || current.Dataset != volume.Dataset || current.SizeBytes != bytes || (writable && current.ReadOnly) {
+	current, err := read()
+	if err != nil || current.Ref != volume.Ref || current.Dataset != volume.Dataset || current.SizeBytes != bytes || (writable && current.ReadOnly) {
 		file.Close()
 		return nil, ErrVMVolumeChanged
 	}

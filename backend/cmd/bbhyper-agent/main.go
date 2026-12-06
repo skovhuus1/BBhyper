@@ -141,6 +141,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		SnapshotCatalog:    provider.FilesystemSnapshotCatalog,
 		HostRestart:        hostRestart,
 		ManagementGateway:  agent.ControlManagementGateway,
+		UpdateHealth:       provider.UpdateHealth,
 		HostConsole:        hostConsole,
 		QuorumObservation:  cluster.ObserveLocalQuorum,
 		QuorumMembership:   cluster.ChangeHostMembership,
@@ -154,6 +155,31 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ResetVMBackupTracking: provider.ResetVMBackupTracking,
 		PreviewDiskImport:     provider.PreviewDiskImport, ImportVM: provider.ImportVM,
 		ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
+		MigrationEndpoints:      compute.LiveMigrationNetworkEndpoints,
+		ProtectVMOwnership:      compute.ProtectVMOwnership,
+		InspectPlannedVMRestart: provider.InspectPlannedVMRestart,
+		AdoptPlannedVMRestart:   provider.AdoptPlannedVMRestart,
+		LiveMigration: &agent.LiveMigrationOperations{
+			InspectSource:          compute.InspectLiveMigrationSource,
+			InspectDestination:     compute.InspectLiveMigrationDestination,
+			InspectDiskDestination: compute.InspectLiveMigrationDiskDestination,
+			PrepareSource:          compute.PrepareLiveMigrationSource,
+			PrepareDestination:     compute.PrepareLiveMigrationDestination,
+			ReserveDisk:            compute.ReserveLiveMigrationDestinationDisk,
+			OfferDisk:              compute.OfferLiveMigrationDisk,
+			ConnectDisk:            compute.ConnectLiveMigrationDisk,
+			FinalizeDisk:           compute.FinalizeLiveMigrationDisk,
+			PrepareTLS:             compute.PrepareLiveMigrationTLS,
+			CheckSourceReady:       compute.CheckLiveMigrationSourceReady,
+			ContinueSource:         compute.ContinueLiveMigrationSource,
+			FenceSource:            compute.FenceLiveMigrationSource,
+			FenceDiskSource:        compute.FenceLiveMigrationSourceWithDisk,
+			CancelSource:           compute.CancelLiveMigrationSource,
+			CancelPreparedSource:   compute.CancelPreparedLiveMigrationSource,
+			DiscardDestination:     compute.DiscardLiveMigrationDestination,
+			ActivateDestination:    compute.ActivateLiveMigrationDestination,
+			Peers:                  agent.NewLiveMigrationPeerOperations(ctx),
+		},
 		ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
 		ReadZFSDatasets:       provider.ReadZFSDatasets,
 		ChangeMultipathPath:   provider.ChangeMultipathPath,
@@ -171,6 +197,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			nodeOperations := agent.NativeOperations{
 				HostRestart:       operations.HostRestart,
 				ManagementGateway: operations.ManagementGateway,
+				UpdateHealth:      operations.UpdateHealth,
+				QuorumObservation: operations.QuorumObservation,
 				HostConsole:       operations.HostConsole,
 				SSHAccess:         operations.SSHAccess,
 				UpdateReceiver:    operations.UpdateReceiver,
@@ -179,7 +207,6 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			case hostos.RoleBackup:
 				nodeOperations.NativeBackupNode = operations.NativeBackupNode
 			case hostos.RoleQuorum:
-				nodeOperations.QuorumObservation = operations.QuorumObservation
 				nodeOperations.QuorumMembership = operations.QuorumMembership
 				nodeOperations.QuorumProvision = operations.QuorumProvision
 				nodeOperations.QuorumCertificates = operations.QuorumCertificates

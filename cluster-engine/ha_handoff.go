@@ -107,6 +107,13 @@ func (s *OwnershipStore) reserveHAHandoff(ctx context.Context, move Handoff) err
 	if err != nil {
 		return err
 	}
+	if current.Pending == nil || replacement {
+		placement, err := s.allowHostPlacement(ctx, move.Previous.VM.ClusterID, move.Destination.NodeID)
+		if err != nil {
+			return err
+		}
+		checks = append(checks, placement)
+	}
 	if move.HAPlacement && (current.Pending == nil || replacement) {
 		placement, placementChecks, err := s.chooseHAPlacement(ctx, move.Previous.VM, move.HAAutomatic)
 		if err != nil {
@@ -161,7 +168,7 @@ func (s *OwnershipStore) haHandoffConditions(ctx context.Context, move Handoff) 
 func (s *OwnershipStore) haHandoffAuthorization(ctx context.Context, move Handoff) ([]clientv3.Cmp, error) {
 	vm := move.Previous.VM
 	key := haProtectionKey(vm)
-	policy, revision, err := s.readHAProtection(ctx, vm, key)
+	policy, revision, err := s.readEffectiveHAProtection(ctx, vm)
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +194,7 @@ func (s *OwnershipStore) haHandoffAuthorization(ctx context.Context, move Handof
 	return []clientv3.Cmp{
 		clientv3.Compare(clientv3.ModRevision(key), "=", revision),
 		clientv3.Compare(clientv3.Version(source), "=", 0),
+		noHostRestartGuard(vm.ClusterID, move.Previous.Owner),
 		clientv3.Compare(clientv3.LeaseValue(destination), "=", int64(lease)),
 		clientv3.Compare(clientv3.Value(destination), "=", string(value)),
 	}, nil

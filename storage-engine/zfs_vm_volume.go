@@ -213,8 +213,7 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 		if err := target.checkPool(ctx); err != nil {
 			return VMVolume{}, err
 		}
-		_, createErr := runZFSQuery(ctx, 30*time.Second, target.tool, "create", "-b", strconv.Itoa(vmVolumeBlockSize),
-			"-o", "volmode=dev", "-o", vmVolumeOwner+"="+vmID, "-V", strconv.FormatUint(bytes, 10), target.name)
+		createErr := target.create(ctx, bytes)
 		created = createErr == nil
 		volume, err = target.read(ctx, "")
 		if errors.Is(err, ErrVMVolumeNotFound) && createErr != nil {
@@ -247,6 +246,16 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 		}
 	}
 	return volume, nil
+}
+
+func (target vmVolumeTarget) create(ctx context.Context, bytes uint64, properties ...string) error {
+	args := []string{"create", "-b", strconv.Itoa(vmVolumeBlockSize), "-o", "volmode=dev", "-o", vmVolumeOwner + "=" + target.vmID}
+	for _, property := range properties {
+		args = append(args, "-o", property)
+	}
+	args = append(args, "-V", strconv.FormatUint(bytes, 10), target.name)
+	_, err := runZFSQuery(ctx, 30*time.Second, target.tool, args...)
+	return err
 }
 
 var ErrVMStoragePolicyMismatch = errors.New("the ZFS pool does not meet the VM storage policy")
@@ -326,9 +335,13 @@ func DestroyVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) error {
 	if err != nil {
 		return err
 	}
+	return target.destroy(ctx, ref.VolumeGUID)
+}
+
+func (target vmVolumeTarget) destroy(ctx context.Context, volumeGUID string) error {
 	const attempts = 11
 	for attempt := 1; ; attempt++ {
-		volume, err := target.read(ctx, ref.VolumeGUID)
+		volume, err := target.read(ctx, volumeGUID)
 		if errors.Is(err, ErrVMVolumeNotFound) {
 			return nil
 		}
@@ -339,7 +352,7 @@ func DestroyVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) error {
 			return ErrZFSChangeBlocked
 		}
 		_, destroyErr := runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.name)
-		_, confirmationErr := target.read(ctx, ref.VolumeGUID)
+		_, confirmationErr := target.read(ctx, volumeGUID)
 		if errors.Is(confirmationErr, ErrVMVolumeNotFound) {
 			return nil
 		}

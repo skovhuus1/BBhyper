@@ -49,10 +49,14 @@ func systemdDiskFD(name string) (*os.File, error) {
 	return os.NewFile(3, name), nil
 }
 
-func zfsDiskRequest(d Definition) [sha256.Size]byte {
+func zfsDiskRequest(d Definition, incoming *LiveMigrationVMRequest) [sha256.Size]byte {
 	request := d.ID + "/" + d.ZFSVolume.PoolGUID + "/" + d.ZFSVolume.VolumeGUID + "/" + strconv.FormatUint(d.SystemDiskBytes(), 10)
 	if d.Clustered() {
 		request += "/" + d.Revision()
+	}
+	if incoming != nil && incoming.usesReservedDisk() {
+		request += "/incoming/" + incoming.Handoff.ID + "/" + incoming.Invocation + "/" +
+			incoming.DestinationDisk.PoolGUID + "/" + incoming.DestinationDisk.VolumeGUID
 	}
 	return sha256.Sum256([]byte(request))
 }
@@ -106,10 +110,7 @@ func ServeZFSSystemDisk(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if !d.ZFSVolume.Valid() || request != zfsDiskRequest(d) {
-			return errors.New("the requested system disk does not match the VM definition")
-		}
-		device, err := storage.OpenVMVolumeDevice(ctx, d.ID, d.ZFSVolume, d.SystemDiskBytes())
+		device, err := openAuthorizedZFSSystemDisk(ctx, d, request)
 		if err != nil {
 			return err
 		}
@@ -119,6 +120,55 @@ func ServeZFSSystemDisk(ctx context.Context) error {
 		}
 		return sendZFSSystemDisk(conn, device)
 	})
+}
+
+func openAuthorizedZFSSystemDisk(ctx context.Context, d Definition, request [sha256.Size]byte) (*os.File, error) {
+	var preparing liveMigrationPreparationRecord
+	err := readPrivateJobRecord(DefinitionsDir, incomingMigrationIntentName(d.ID), &preparing)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if preparing.DestinationDisk == (storage.VMVolumeRef{}) {
+		if !d.ZFSVolume.Valid() || request != zfsDiskRequest(d, nil) {
+			return nil, errors.New("the requested system disk does not match the VM definition")
+		}
+		return storage.OpenVMVolumeDevice(ctx, d.ID, d.ZFSVolume, d.SystemDiskBytes())
+	}
+	if preparing.StopInvocation != "" || preparing.StopGroup != "" {
+		return nil, ErrLiveMigrationDiscard
+	}
+	unitName := "bbhyper-vm@" + d.ID + ".service"
+	unit, err := readLiveMigrationUnit(ctx, unitName)
+	if err != nil {
+		return nil, err
+	}
+	if (unit.state != "activating" && unit.state != "active") || !validLiveMigrationUnitGroup(unit.group, unitName) {
+		return nil, ErrLiveMigrationDestination
+	}
+	permit, err := readIncomingMigrationPermit(d, path.Dir(SocketPath(d.ID)), unit.invocation)
+	if err != nil {
+		return nil, err
+	}
+	input := preparing.LiveMigrationPreparation
+	if permit.Handoff != input.Handoff || permit.DefinitionRevision != input.DefinitionRevision ||
+		permit.CPU != preparing.CPU || permit.DestinationDisk != preparing.DestinationDisk {
+		return nil, ErrLiveMigrationDestination
+	}
+	// The root startup preflight checks quorum and issues the per-invocation
+	// permit. The broker has only Unix sockets and reads that permit locally.
+	return openReservedMigrationDiskRequest(ctx, DefinitionsDir, d, permit, request)
+}
+
+func openReservedMigrationDiskRequest(ctx context.Context, directory string, d Definition, permit LiveMigrationVMRequest, request [sha256.Size]byte) (*os.File, error) {
+	if !permit.Valid() || !permit.usesReservedDisk() || request != zfsDiskRequest(d, &permit) {
+		return nil, ErrLiveMigrationDiskReservation
+	}
+	preparation := LiveMigrationPreparation{Handoff: permit.Handoff, DefinitionRevision: permit.DefinitionRevision}
+	plan, err := loadReservedMigrationDisk(directory, d, preparation, permit.DestinationDisk)
+	if err != nil {
+		return nil, err
+	}
+	return plan.storage().OpenDevice(ctx, plan.VolumeGUID)
 }
 
 // udev may briefly take a shared lock while processing a newly created zvol.
@@ -253,7 +303,7 @@ func receiveZFSSystemDisk(conn *net.UnixConn) (*os.File, error) {
 	return os.NewFile(uintptr(descriptors[0]), zfsDiskSocket), nil
 }
 
-func openZFSSystemDisk(ctx context.Context, d Definition) (*os.File, error) {
+func openZFSSystemDisk(ctx context.Context, d Definition, incoming *LiveMigrationVMRequest) (*os.File, error) {
 	socket, err := systemdDiskFD(zfsDiskSocket)
 	if !d.ZFSVolume.Valid() {
 		if socket != nil {
@@ -283,7 +333,7 @@ func openZFSSystemDisk(ctx context.Context, d Definition) (*os.File, error) {
 	if err := conn.SetDeadline(deadline); err != nil {
 		return nil, err
 	}
-	request := zfsDiskRequest(d)
+	request := zfsDiskRequest(d, incoming)
 	if _, err := conn.Write(request[:]); err != nil {
 		return nil, err
 	}

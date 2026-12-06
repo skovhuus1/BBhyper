@@ -3,13 +3,15 @@ import { api, RequestError, type Host, type Job, type PortGroupPreview } from ".
 import { GuestUplinks } from "./guest-uplinks";
 import { errorText, type Translate } from "./i18n";
 import { ManagementGateway } from "./management-gateway";
+import { MigrationNetwork } from "./migration-network";
 import { SharedPortGroups } from "./shared-port-groups";
 import { VXLANConnections } from "./vxlan";
 
-export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQueued, initialHostID = "", onReturn }: {
+export function GuestNetworks({ hosts, canManage, canManageGateway, canManageMigration, csrf, t, onQueued, initialHostID = "", onReturn }: {
   hosts: Host[];
   canManage: boolean;
   canManageGateway?: boolean;
+  canManageMigration?: boolean;
   csrf?: string;
   t: Translate;
   onQueued: (id: string) => void;
@@ -145,6 +147,7 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
     {canManage && !onReturn && <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />}
     {host && !onReturn && <GuestUplinks key={host.id} host={host} csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />}
     {host && canManageGateway && !onReturn && <ManagementGateway key={host.id} host={host} csrf={csrf} t={t} />}
+    {host && canManageMigration && !onReturn && <MigrationNetwork key={host.id} hostId={host.id} hostName={host.name} csrf={csrf} t={t} />}
     {!onReturn && <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />}
   </>;
 }

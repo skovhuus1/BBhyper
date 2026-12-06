@@ -51,6 +51,22 @@ func ReadCompletedHostHandoff(ctx context.Context, directory string, vm VM, node
 	return current.Fenced.Handoff, current.Claim, nil
 }
 
+// ConfirmHostPlannedVMRestart authorizes adoption of only the reviewed local
+// definition on the exact new Linux boot in the durable handoff.
+func ConfirmHostPlannedVMRestart(ctx context.Context, directory string, node NodeBoot, plan PlannedVMRestart) error {
+	if !plan.Valid() || plan.Handoff.Destination != node {
+		return ErrOwnershipConflict
+	}
+	current, err := ReadHostHandoffState(ctx, directory, plan.Handoff.Previous.VM, node, plan.Handoff.ID)
+	if err != nil {
+		return err
+	}
+	if !plan.matches(current) {
+		return ErrOwnershipConflict
+	}
+	return nil
+}
+
 // ReadHostHandoffState includes activation state. Only the boot that received
 // the transfer can use the completed handoff.
 func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node NodeBoot, id string) (Ownership, error) {
@@ -77,10 +93,114 @@ func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node Nod
 		return Ownership{}, ErrFencingUnconfirmed
 	}
 	move := current.Fenced.Handoff
-	if move.ID != id || move.Destination != node || !current.completed(move) {
+	if move.LiveMigration || move.ID != id || move.Destination != node || !current.completed(move) {
 		return Ownership{}, ErrOwnershipConflict
 	}
 	return current, nil
+}
+
+// ConfirmHostLiveMigrationCutover permits the source to advance the QEMU
+// switchover and retire the outgoing process for this exact sealed operation.
+func ConfirmHostLiveMigrationCutover(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Previous.Owner, move, liveMigrationCutover)
+}
+
+// ConfirmHostLiveMigrationDestinationCutover allows the reserved receiver to
+// finalize its disk while quorum still records the original owner.
+func ConfirmHostLiveMigrationDestinationCutover(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Destination, move, liveMigrationCutover)
+}
+
+// ConfirmHostLiveMigrationSourceReadiness permits a readiness observation at
+// the original source boot while the operation can still be cancelled.
+func ConfirmHostLiveMigrationSourceReadiness(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Previous.Owner, move, liveMigrationReserved)
+}
+
+// ConfirmHostLiveMigrationPreparation permits only the reserved receiving boot
+// to stage an incoming QEMU. This check grants preparation, and the separate
+// committed-ownership check governs activation.
+func ConfirmHostLiveMigrationPreparation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Destination, move, liveMigrationReserved)
+}
+
+// ConfirmHostLiveMigrationInspection binds an inspection to the current
+// owner and the exact local boot before the VM is reserved.
+func ConfirmHostLiveMigrationInspection(ctx context.Context, directory string, node NodeBoot, move Handoff, receiving bool) error {
+	expected := move.Previous.Owner
+	if receiving {
+		expected = move.Destination
+	}
+	if !move.ValidForLiveMigration() || node != expected {
+		return ErrOwnershipConflict
+	}
+	state, err := readHostLiveMigration(ctx, directory, move)
+	if err != nil {
+		return err
+	}
+	if state.ownership.Claim != move.Previous || state.record.Phase != "" {
+		return ErrOwnershipConflict
+	}
+	if state.ownership.Pending != nil {
+		return ErrOwnershipInHandoff
+	}
+	return nil
+}
+
+// ConfirmHostLiveMigrationCancellation permits the reserved receiving boot to
+// discard its local preparation after quorum has closed the cutover path.
+func ConfirmHostLiveMigrationCancellation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Destination, move, liveMigrationCancelling)
+}
+
+// ConfirmHostLiveMigrationSourceCancellation permits cancellation at the
+// original running boot once quorum has closed the cutover path.
+func ConfirmHostLiveMigrationSourceCancellation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmPendingHostLiveMigration(ctx, directory, node, move.Previous.Owner, move, liveMigrationCancelling)
+}
+
+func confirmPendingHostLiveMigration(ctx context.Context, directory string, actual, expected NodeBoot, move Handoff, phase liveMigrationPhase) error {
+	if !move.LiveMigration || !move.valid() || actual != expected {
+		return ErrOwnershipConflict
+	}
+	state, err := readHostLiveMigration(ctx, directory, move)
+	if err != nil {
+		return err
+	}
+	if state.record.Phase != phase || !state.pending(move) {
+		return ErrOwnershipConflict
+	}
+	return nil
+}
+
+// ReadHostLiveMigrationDestination confirms ownership and the source exit for
+// the exact destination boot before the already staged QEMU can be resumed.
+func ReadHostLiveMigrationDestination(ctx context.Context, directory string, node NodeBoot, move Handoff) (Claim, error) {
+	if !move.LiveMigration || !move.valid() || move.Destination != node {
+		return Claim{}, ErrOwnershipConflict
+	}
+	state, err := readHostLiveMigration(ctx, directory, move)
+	if err != nil {
+		return Claim{}, err
+	}
+	if state.record.Phase != liveMigrationCommitted || !state.ownership.completed(move) ||
+		!liveMigrationSourceEvidence.MatchString(state.ownership.Fenced.Evidence) {
+		return Claim{}, ErrOwnershipConflict
+	}
+	return state.ownership.Claim, nil
+}
+
+func readHostLiveMigration(ctx context.Context, directory string, move Handoff) (liveMigrationState, error) {
+	config, err := readHostOwnership(directory, move.Previous.VM.ClusterID)
+	if err != nil {
+		return liveMigrationState{}, err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return liveMigrationState{}, err
+	}
+	defer closeStore()
+	return store.readLiveMigration(ctx, move)
 }
 
 // ConfirmHostHAStart commits the observed start for this exact fenced claim.

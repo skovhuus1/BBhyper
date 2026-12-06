@@ -16,11 +16,13 @@ import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
 import { VMStorageMove } from "./vm-storage-move";
+import { VMMigrationDestinations } from "./vm-migration-destinations";
 import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
 import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
 import { HostSSHAccess } from "./host-ssh-access";
 import { HostRestartAction } from "./host-restart";
+import { HostPlacementDialog } from "./host-placement";
 import { Dashboard } from "./dashboard";
 
 const SerialConsole = lazy(() => import("./console"));
@@ -41,7 +43,7 @@ type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: st
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
-type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "history";
+type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "history" | "migration";
 type PowerRequest = { id: string; action: VMPowerAction };
 type ResourceMenuItem = { id: string; label: string; icon: string; run: () => void };
 
@@ -138,6 +140,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canResizeVMDisk = user.permissions.includes("vms.disk.resize");
   const canMoveVMStorage = user.permissions.includes("vms.storage.move");
   const canMoveLiveVMStorage = user.permissions.includes("vms.storage.live_move");
+  const canMigrateVM = user.permissions.includes("vms.migrate.live");
+  const canRegisterVMOwner = user.permissions.includes("vms.ownership.register");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
   const canManageZFS = user.permissions.includes("storage.zfs.manage");
   const canManageMultipath = user.permissions.includes("storage.multipath.manage");
@@ -167,6 +171,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [query, setQuery] = useState("");
   const [selectedID, setSelectedID] = useState("");
   const [consoleHost, setConsoleHost] = useState<Pick<Host, "id" | "name">>();
+  const [placementHost, setPlacementHost] = useState<{ host: Pick<Host, "id" | "name">; trigger?: HTMLElement }>();
   const [updateFocus, setUpdateFocus] = useState<{ hostId: string }>();
   const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView; power?: PowerRequest }>();
   const [networkSetup, setNetworkSetup] = useState<{ vmID: string; hostID: string; previousView: View }>();
@@ -494,6 +499,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
+    if (mode === "migration" && canMigrateVM && selected?.kind === "vm") {
+      const preparing = canRegisterVMOwner && ["stopped", "failed"].includes(statusOf(selected));
+      return <VMWorkspacePanel title={preparing ? t("Klyngeejerskab", "Cluster ownership") : t("Destinationsværter", "Destination hosts")}>
+        <VMMigrationDestinations key={selected.hostId + "/" + selected.externalId}
+          host={selected.hostId} vm={selected.externalId} t={t} csrf={csrf} canRegister={canRegisterVMOwner} openJob={canReadJobs ? showJob : undefined} />
+      </VMWorkspacePanel>;
+    }
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
     const hostVMs = (selectedHost && guestsByHost.get(selectedHost.id) || []).filter(resource => resource.kind === "vm");
     const diskMove = storageMoveMode(selected, selectedHost);
@@ -580,6 +592,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     if (canEditVM && host?.capabilities.vmEdit) {
       items.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
     }
+    if (canMigrateVM) items.push(item("migration", t("Flyt VM", "Move VM"), "host"));
     const diskMove = storageMoveMode(vm, host);
     if (diskMove) {
       items.push(item("storage", diskMove === "live" ? t("Flyt systemdisk under drift", "Move system disk live") :
@@ -620,6 +633,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         run: () => { closeResourceMenu(); chooseScope(hostScope, roots.get(host.id)?.id); } },
       ...(openHostConsole && host.capabilities.hostConsole ? [{ id: "console", label: t("Åbn værtskonsol", "Open host console"),
         icon: "remote", run: () => openHostConsole(host) }] : []),
+      ...(canMigrateVM && (host.capabilities.vmCreate || host.capabilities.installationRole === "compute" ||
+        host.capabilities.installationRole === "all-in-one") ? [{ id: "placement", label: t("Klyngeplacering", "Cluster placement"),
+        icon: "cluster", run: () => { setPlacementHost({ host, trigger: resourceMenu?.trigger }); closeResourceMenu(); } }] : []),
       ...(supportCSRF && !supportDownload ? [{ id: "support", label: supportLabel, icon: "list",
         run: () => { closeResourceMenu(true); void downloadDiagnostics(host); } }] : []),
       page("hosts", t("Værtstilslutning", "Host connections"), "link"),
@@ -804,6 +820,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
           </Suspense> :
           view === "network" && canRead ? <GuestNetworks key={networkSetup?.vmID} hosts={hosts} canManage={canManagePortGroups} canManageGateway={canManage}
+            canManageMigration={user.permissions.includes("network.migration.manage")}
             initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
@@ -836,7 +853,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               }} openJob={showJob} />
           </Suspense> :
           view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
-            <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} focus={updateFocus} />
+            <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined}
+              focus={updateFocus} canStartRollout={canMigrateVM} />
           </Suspense> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
         </Activity>}
@@ -847,6 +865,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
             canManagePortGroups={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
+            canMigrateVM={canMigrateVM}
+            canRegisterVMOwner={canRegisterVMOwner}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}
             canManageSnapshots={user.permissions.includes("backups.create")} canRestoreSnapshots={user.permissions.includes("backups.restore")} csrf={csrf}
@@ -857,13 +877,16 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       </main>
     </div>
     {(!vmWindow || jobID) && contextMenu}
+    {placementHost && <HostPlacementDialog key={placementHost.host.id} host={placementHost.host} csrf={csrf}
+      openJob={canReadJobs ? showJob : undefined}
+      t={t} onClose={() => { placementHost.trigger?.focus(); setPlacementHost(undefined); }} />}
     {consoleHost && canOpenHostConsole && <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
       <SerialConsole key={consoleHost.id} host={consoleHost} t={t} onClose={() => setConsoleHost(undefined)} />
     </Suspense>}
     {vmWindow && !jobID && <VMWindow key={vmWindow.id} title={windowVM?.name ?? t("Virtuel maskine", "Virtual machine")}
       t={t} onClose={() => { setResourceMenu(undefined); setVMWindow(undefined); }}
       view={vmWindow.view} status={windowVM && statusOf(windowVM)}
-      showConsole={canOpenConsole} showStats={canReadMetrics}
+      showConsole={canOpenConsole} showStats={canReadMetrics} showMigration={canMigrateVM}
       selectView={view => openVM(vmWindow.id, view)}
       onMenu={windowVM ? (event, anchored) => openVMMenu(event, windowVM, anchored) : undefined}>
       {windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power, true) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
@@ -912,10 +935,10 @@ function ResourceContextMenu({ name, x, y, close, choices }: {
   </div>;
 }
 
-function VMWindow({ title, children, t, onClose, onMenu, view, status, showConsole, showStats, selectView }: {
+function VMWindow({ title, children, t, onClose, onMenu, view, status, showConsole, showStats, showMigration, selectView }: {
   title: string; children: ReactNode; t: Translate; onClose: () => void;
   onMenu?: (event: MouseEvent, anchored?: boolean) => void;
-  view: VMView; status?: string; showConsole: boolean; showStats: boolean; selectView: (view: VMView) => void;
+  view: VMView; status?: string; showConsole: boolean; showStats: boolean; showMigration: boolean; selectView: (view: VMView) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pressedBackdrop = useRef(false);
@@ -930,6 +953,7 @@ function VMWindow({ title, children, t, onClose, onMenu, view, status, showConso
     { view: "network", label: t("Netværk", "Network"), icon: "link" },
     { view: "storage", label: t("Lager", "Storage"), icon: "storage" },
   );
+  if (showMigration) tabs.push({ view: "migration", label: t("Flyttemål", "Destinations"), icon: "host" });
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();

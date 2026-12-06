@@ -114,6 +114,9 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.UpdateBoot = &observation
 		}
 	}
+	if l.HostRestart || l.BootReboot {
+		result.GuestRestart, _ = update.ObserveGuestRestart(l.AgentID)
+	}
 	if guestRuntime {
 		result.Capabilities.VMBackupCopy = compute.VMBackupCopyReady()
 		result.Capabilities.VMBackupOffsiteVerify = compute.VMBackupOffsiteVerificationReady()

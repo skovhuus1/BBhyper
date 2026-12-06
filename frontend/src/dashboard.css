@@ -186,6 +186,25 @@
 .vm-workspace-panel > .section-heading { padding-inline: var(--vm-panel-pad); }
 .vm-workspace-panel-body { display: grid; align-content: start; gap: 1.15rem; flex: 1; min-width: 0; padding: var(--vm-panel-pad); }
 .vm-workspace-panel-body > .properties { padding-inline: 0; border-block: 0; grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr); }
+.vm-migration-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; }
+.vm-migration-toolbar p { margin: 0; }
+.vm-migration-toolbar > button { margin-inline-start: auto; }
+.vm-migration-hosts { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: .55rem; min-width: 0; container-type: inline-size; }
+.vm-migration-host { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr) auto; align-items: center; gap: .55rem 1rem; padding: .8rem 1rem; }
+.vm-migration-host + .vm-migration-host { border-top: 1px solid var(--line); }
+.vm-migration-host > strong, .vm-migration-result { min-width: 0; overflow-wrap: anywhere; }
+.vm-migration-result { display: grid; justify-items: start; gap: .25rem; }
+.vm-migration-host .status { white-space: normal; }
+.vm-migration-host .status i { flex: none; }
+.vm-migration-host button[aria-disabled="true"] { opacity: .6; cursor: default; }
+.vm-migration-host > button[data-confirming="true"] { visibility: hidden; }
+.vm-migration-confirm { grid-column: 1 / -1; display: grid; justify-items: start; gap: .55rem; padding: .8rem 0 0; border-top: 1px solid var(--line); }
+.vm-migration-confirm p { margin: 0; overflow-wrap: anywhere; }
+.vm-migration-confirm-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+@container (max-width: 34rem) {
+  .vm-migration-host { grid-template-columns: minmax(0, 1fr) auto; }
+  .vm-migration-result { grid-column: 1 / -1; grid-row: 2; }
+}
 .vm-settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .vm-settings-section { min-width: 0; border: 1px solid var(--line); border-radius: .55rem; overflow: hidden; }
 .vm-settings-section > header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding-right: .9rem; }

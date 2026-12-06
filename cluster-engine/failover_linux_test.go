@@ -4,6 +4,7 @@ package cluster
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -35,11 +36,13 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, "manual") })
 	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, "approved") })
 	t.Run("automatic HA recovery", func(t *testing.T) { testNativeVMFailover(t, "automatic") })
+	t.Run("automatic HA recovery after planned restart", func(t *testing.T) { testNativeVMFailover(t, "planned-restart") })
 }
 
 func testNativeVMFailover(t *testing.T, mode string) {
 	ha := mode != "manual"
-	automatic := mode == "automatic"
+	plannedRestart := mode == "planned-restart"
+	automatic := mode == "automatic" || plannedRestart
 	checkAdapters := mode == "approved" && os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1"
 	etcd, compute := os.Getenv("BBHYPER_TEST_ETCD_BINARY"), os.Getenv("BBHYPER_TEST_CLUSTER_COMPUTE")
 	if os.Geteuid() != 0 || !filepath.IsAbs(etcd) || !filepath.IsAbs(compute) {
@@ -156,12 +159,63 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		machine["networkGeneration"] = network.GroupRevision("builtin:1")
 		machine["additionalNetworkAdapters"] = []network.VMPort{{Slot: 1, VLAN: additionalVLAN, Generation: destinationGroup.Generation}}
 	}
-	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
+	staged := quorumFixtureJSON(t, machine)
+	writeQuorumFixture(t, definition, staged)
 	revision := func() string {
 		t.Helper()
 		return strings.TrimSpace(string(run(compute, "definition-revision", vm.ID)))
 	}
 	before := revision()
+	var restart PlannedVMRestart
+	if plannedRestart {
+		restart = PlannedVMRestart{Handoff: Handoff{ID: fixtureID(84), Previous: previous,
+			Destination: NodeBoot{NodeID: source.NodeID, BootID: fixtureID(85)}}, Revision: before}
+		// Obtain the source's new digest through the real definition codec.
+		// The destination must recover from the original staged file.
+		machine["ownership"] = restart.Claim()
+		writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
+		restart.NextRevision = revision()
+		writeQuorumFixture(t, definition, staged)
+	}
+	if checkAdapters {
+		move := Handoff{ID: fixtureID(1121), Previous: previous, Destination: destination, LiveMigration: true}
+		spec := quorumFixtureJSON(t, map[string]any{
+			"preparation": map[string]any{"handoff": move, "definitionRevision": before},
+			"definition":  machine,
+		})
+		inspect := func(want string) {
+			t.Helper()
+			command := exec.CommandContext(ctx, compute, "vm-live-migration-inspect-destination")
+			command.Stdin = bytes.NewReader(spec)
+			out, err := command.CombinedOutput()
+			if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(string(out), want))) {
+				t.Fatalf("inspection expected %q: %v\n%s", want, err, out)
+			}
+			if err := store.Authorize(ctx, previous); err != nil || revision() != before {
+				t.Fatalf("inspection altered the owner or definition: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(definitions, ".migration-incoming-"+vm.ID+".json")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("inspection created an incoming VM record: %v", err)
+			}
+			if pid := strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", unit))); pid != "0" {
+				t.Fatalf("inspection started a VM with PID %s", pid)
+			}
+		}
+		inspect("")
+		run("zfs", "set", "readonly=on", volume.Dataset)
+		inspect("original verified writable OpenZFS volume")
+		run("zfs", "set", "readonly=off", volume.Dataset)
+		groupContent, err := os.ReadFile(groupFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(groupFile); err != nil {
+			t.Fatal(err)
+		}
+		inspect("destination port group")
+		writeQuorumFixture(t, groupFile, groupContent)
+		inspect("")
+	}
 	handoff := Handoff{ID: fixtureID(76), Previous: previous, Destination: destination}
 	args := []string{"vm-ownership-activate", "--vm", vm.ID, "--cluster", vm.ClusterID, "--handoff", handoff.ID, "--previous-revision"}
 	reject := func(want string, rev string) {
@@ -177,6 +231,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	reject(ErrFencingUnconfirmed.Error(), before)
 	activateArgs := append(args, before)
 	var claim Claim
+	lastSource := previous
 	if ha {
 		handoff.HAApproval = fixtureID(77)
 		client, err := newQuorumClient(configuration)
@@ -196,24 +251,13 @@ func testNativeVMFailover(t *testing.T, mode string) {
 				return nil
 			})
 		if automatic {
-			installNativeHATimerFixture(t, haFailoverTimer, haFailoverService)
-			run(compute, "cluster-ha", "enable-failover")
-			run("systemctl", "is-active", "--quiet", haFailoverTimer)
 			if _, err := client.Revoke(ctx, sourceLease); err != nil {
 				t.Fatal(err)
 			}
 			if out := strings.TrimSpace(string(run(compute, "cluster-ha", "run-failover"))); out != "[]" || posts.Load() != 0 {
 				t.Fatalf("the automatic worker used a policy without consent: %q, posts=%d", out, posts.Load())
 			}
-			renewed, err := client.Grant(ctx, 90)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = client.Put(ctx, hostPresenceKey(vm.ClusterID, source.NodeID),
-				string(quorumFixtureJSON(t, source)), clientv3.WithLease(renewed.ID))
-			if err != nil {
-				t.Fatal(err)
-			}
+			activeSource := publishTestLiveMigrationPresence(t, ctx, client, vm.ClusterID, source)
 			handoff.HAApproval = fixtureID(82)
 			resources := HAResources{VCPUs: 1, MemoryMiB: 128}
 			_, err = store.changeHAProtection(ctx, HAProtectionChange{
@@ -231,15 +275,39 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if plannedRestart {
+				var oldReady HAReadiness
+				if err := json.Unmarshal(run(compute, "cluster-ha", "report-readiness", vm.ClusterID, vm.ID), &oldReady); err != nil ||
+					oldReady.DefinitionRevision != before || oldReady.Destination != destination {
+					t.Fatalf("the original staging could not report readiness: %+v, %v", oldReady, err)
+				}
+				activeSource = publishTestLiveMigrationPresence(t, ctx, client, vm.ClusterID, restart.Handoff.Destination)
+				controller := LiveMigrationAuthority{scope: LiveMigrationQuorumScope{ClusterID: vm.ClusterID}, store: store}
+				lastSource, err = controller.CommitPlannedVMRestart(ctx, restart)
+				if err != nil || lastSource != restart.Claim() || revision() != before {
+					t.Fatalf("planned restart did not preserve the staged definition: %+v, %v", lastSource, err)
+				}
+			}
 			if out := strings.TrimSpace(string(run(compute, "cluster-ha", "run-failover"))); out != "[]" || posts.Load() != 0 {
 				t.Fatalf("a live source reached automated failover: %q, posts=%d", out, posts.Load())
 			}
-			if _, err := client.Revoke(ctx, renewed.ID); err != nil {
+			if _, err := client.Revoke(ctx, activeSource); err != nil {
 				t.Fatal(err)
 			}
+			if plannedRestart {
+				var placement HAPlacement
+				if err := json.Unmarshal(run(compute, "cluster-ha", "placement", vm.ClusterID, vm.ID), &placement); err != nil ||
+					placement.Destination != nil || posts.Load() != 0 {
+					t.Fatalf("the previous boot's readiness selected a destination: %+v, %v", placement, err)
+				}
+			}
+			installNativeHATimerFixture(t, haFailoverTimer, haFailoverService)
+			run(compute, "cluster-ha", "enable-failover")
+			run("systemctl", "is-active", "--quiet", haFailoverTimer)
 			current := waitForNativeHAStart(t, ctx, store, vm, haFailoverService)
 			if current.Fenced == nil || current.Fenced.Handoff.HAApproval != handoff.HAApproval ||
-				current.Fenced.Handoff.Destination != destination || !current.Fenced.Handoff.HAAutomatic || posts.Load() != 1 {
+				current.Fenced.Handoff.Previous != lastSource || current.Fenced.Handoff.Destination != destination ||
+				current.Claim.Generation != lastSource.Generation+1 || !current.Fenced.Handoff.HAAutomatic || posts.Load() != 1 {
 				t.Fatalf("automatic failover did not transfer to the approved writer: %+v, posts=%d", current, posts.Load())
 			}
 			claim = current.Claim
@@ -419,26 +487,33 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		}
 		t.Log("BBHYPER_HA_MULTIPLE_ADAPTERS_OK")
 	}
-	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vm.ID+"/serial.sock")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer serial.Close()
-	if err := serial.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	reader := bufio.NewReader(io.LimitReader(serial, 8192))
-	for {
-		frame, err := reader.ReadString('!')
-		if err != nil {
-			t.Fatalf("the original disk did not boot: %v", err)
-		}
-		if frame == "BBH!" {
-			break
-		}
-	}
+	awaitNativeFailoverGuest(t, ctx, vm.ID)
 	if err := AuthorizeNodeClaim(ctx, ownership, source, previous); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the source claim regained write access: %v", err)
+	}
+	if plannedRestart {
+		if err := AuthorizeNodeClaim(ctx, ownership, lastSource.Owner, lastSource); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the restarted source claim regained write access: %v", err)
+		}
+		var adopted struct {
+			Ownership Claim               `json:"ownership"`
+			ZFSVolume storage.VMVolumeRef `json:"zfsVolume"`
+		}
+		contents, err := os.ReadFile(definition)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(contents, &adopted); err != nil || adopted.Ownership != claim || adopted.ZFSVolume != volume.Ref {
+			t.Fatalf("the running guest did not adopt the original volume and final writer: %+v, %v", adopted, err)
+		}
+	}
+	if checkAdapters {
+		t.Run("reserved live migration disk", func(t *testing.T) {
+			testNativeLiveMigrationDiskReceiver(t, ctx, store, configuration, compute, definitions, pool, guid, claim, revision())
+		})
+		t.Run("register first VM owner", func(t *testing.T) {
+			testNativeVMOwnershipRegistration(t, ctx, store, configuration, compute, definitions, guid, vm.ClusterID, destination, bootSector)
+		})
 	}
 	if ha {
 		state, err := store.Observe(ctx, vm)
@@ -461,6 +536,9 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		}
 		if actual := string(run("systemctl", "show", "-p", "MainPID", "--value", unit)); actual != "0\n" {
 			t.Fatalf("retry restarted a deliberately stopped HA guest: %s", actual)
+		}
+		if plannedRestart {
+			t.Log("BBHYPER_HA_PLANNED_RESTART_FAILOVER_GUEST_OK")
 		}
 	}
 }
@@ -506,6 +584,38 @@ func waitForNativeHAStart(t *testing.T, ctx context.Context, store *OwnershipSto
 			t.Fatalf("the host worker did not confirm the VM start: %s", journal)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func awaitNativeFailoverGuest(t *testing.T, ctx context.Context, vmID string) {
+	t.Helper()
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var dialer net.Dialer
+	for {
+		serial, err := dialer.DialContext(wait, "unix", "/run/bbhyper-guest-"+vmID+"/serial.sock")
+		if err == nil {
+			defer serial.Close()
+			deadline, _ := wait.Deadline()
+			if err := serial.SetDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+			reader := bufio.NewReader(io.LimitReader(serial, 8192))
+			for {
+				frame, err := reader.ReadString('!')
+				if err != nil {
+					t.Fatalf("the original disk did not boot: %v", err)
+				}
+				if frame == "BBH!" {
+					return
+				}
+			}
+		}
+		select {
+		case <-wait.Done():
+			t.Fatalf("the VM serial console did not open: %v", err)
+		case <-time.After(25 * time.Millisecond):
+		}
 	}
 }
 

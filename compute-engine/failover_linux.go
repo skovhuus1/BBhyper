@@ -56,7 +56,23 @@ func activateTransferredVM(ctx context.Context, node cluster.NodeBoot, input Fai
 			adopted = current
 			return nil
 		}
-		adopted, err = failoverDefinition(current, ownership.Fenced.Handoff, ownership.Claim, input.PreviousRevision)
+		move := ownership.Fenced.Handoff
+		adopted, err = failoverDefinition(current, move, ownership.Claim, input.PreviousRevision)
+		if errors.Is(err, ErrFailoverDefinition) && move.HAApproval != "" {
+			policy, readErr := cluster.ReadHostHAProtection(ctx, input.VM)
+			if readErr != nil {
+				return readErr
+			}
+			plan := policy.Plan
+			if plan != nil && plan.Staging != nil && policy.OperationID == move.HAApproval &&
+				plan.Source == move.Previous && plan.DefinitionRevision == input.PreviousRevision {
+				staged, rebaseErr := rebaseHAStagedDefinition(current, *plan)
+				if rebaseErr != nil {
+					return rebaseErr
+				}
+				adopted, err = failoverDefinition(staged, move, ownership.Claim, input.PreviousRevision)
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -136,7 +152,8 @@ func RecoverApprovedVM(ctx context.Context, input HAFailoverRecovery) (FailoverA
 		return FailoverActivationResult{}, err
 	}
 	plan := policy.Plan
-	if policy.OperationID != input.ApprovalID || plan == nil || (input.automatic && !plan.Automatic) || !slices.Contains(plan.Destinations, node.NodeID) {
+	if policy.OperationID != input.ApprovalID || plan == nil || (input.automatic && !plan.Automatic) ||
+		(input.expectedRevision != "" && plan.DefinitionRevision != input.expectedRevision) || !slices.Contains(plan.Destinations, node.NodeID) {
 		return FailoverActivationResult{}, cluster.ErrHAProtectionConflict
 	}
 	move := cluster.Handoff{ID: input.HandoffID, Previous: plan.Source, Destination: node,
@@ -197,6 +214,10 @@ func ReportLocalHAReadiness(ctx context.Context, vm cluster.VM) (cluster.HAReadi
 func checkHAStaging(ctx context.Context, policy cluster.HAProtection, move cluster.Handoff) (Definition, error) {
 	plan, vm := policy.Plan, policy.VM
 	staged, err := Load(DefinitionsDir, vm.ID)
+	if err != nil {
+		return Definition{}, err
+	}
+	staged, err = rebaseHAStagedDefinition(staged, *plan)
 	if err != nil {
 		return Definition{}, err
 	}
@@ -321,5 +342,8 @@ func verifyFailoverHostLayout(vm Definition) error {
 	if err != nil || state.Disk {
 		return errors.Join(ErrVMStateLayout, err)
 	}
-	return vm.CheckNetworkGroups(network.GroupsDir)
+	if err := vm.CheckNetworkGroups(network.GroupsDir); err != nil {
+		return fmt.Errorf("%w: %w", ErrFailoverNetwork, err)
+	}
+	return nil
 }

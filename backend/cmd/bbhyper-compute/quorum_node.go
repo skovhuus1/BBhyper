@@ -17,7 +17,11 @@ import (
 
 func runQuorumNodeCommand(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute quorum-node <configure|provision|request-certificates|sign-certificates|import-runtime> [options]")
+		return errors.New("usage: bbhyper-compute quorum-node <configure|provision|request-certificates|sign-certificates|import-runtime|migration-request|migration-sign|migration-grant> [options]")
+	}
+	switch args[0] {
+	case "migration-request", "migration-sign", "migration-grant":
+		return runMigrationQuorumCommand(ctx, args)
 	}
 	if args[0] == "sign-certificates" {
 		return signQuorumCertificateRequests(args[1:])

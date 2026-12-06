@@ -65,7 +65,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   };
   const unavailable = t("Utilgængelig", "Unavailable");
   const editBlocked = !reachable ? t("Værten skal kunne kontaktes", "The host must be reachable") :
-    !vm.configurationRevision ? t("VM-konfigurationen er utilgængelig", "The VM configuration is unavailable") :
+      !vm.configurationRevision ? t("VM-konfigurationen er utilgængelig", "The VM configuration is unavailable") :
       t("VM’en skal være stoppet", "The VM must be stopped");
   const canEditAdditional = Boolean(editCSRF && host?.capabilities.vmMultipleNetworkAdapters);
   const canChooseGroup = host?.capabilities.portGroups?.some(group => group.generation);

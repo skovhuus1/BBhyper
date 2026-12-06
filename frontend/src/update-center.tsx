@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type HostBootUpdate, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { bootActionName, stateText } from "./vms";
+import { RollingUpdatePreflight } from "./rolling-update-preflight";
+import { BootUpdateHealth } from "./boot-update-health";
 
 const channels: Record<UpdateChannel, [string, string]> = {
   stable: ["Stabil", "Stable"],
@@ -71,13 +73,14 @@ function BootObservation({ job, observation, locale, t }: {
   </>;
 }
 
-export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus }: {
+export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus, canStartRollout }: {
   csrf?: string;
   hosts: Host[];
   language: Language;
   t: Translate;
   openJob?: (id: string) => void;
   focus?: { hostId: string };
+  canStartRollout: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<UpdateState | null>(null);
   const [channel, setChannel] = useState<UpdateChannel>("stable");
@@ -94,6 +97,8 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
   const planRequests = useRef(new Map<string, string>());
   const [approval, setApproval] = useState<{ jobId: string; revision: string; config: boolean } | null>(null);
   const [restartApproval, setRestartApproval] = useState<{ hostId: string; revision: string } | null>(null);
+  const [healthJob, setHealthJob] = useState<{ id: string; host: string }>();
+  const healthOpener = useRef<HTMLButtonElement>(null);
   const focusedRow = useRef<HTMLTableRowElement>(null);
   const hasFocusedHost = !!focus && !!snapshot?.bootHosts?.some(host => host.hostId === focus.hostId && host.boot.update);
 
@@ -249,6 +254,10 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
           {release === null && <p className="muted" role="status">{t("Der er ingen nyere godkendt udgivelse i denne kanal.", "There is no newer approved release in this channel.")}</p>}
         </div>
       </section>
+      <RollingUpdatePreflight hosts={hosts} state={snapshot} t={t} csrf={csrf} canStart={canStartRollout} openJob={openJob}
+        onQueued={job => setSnapshot(current => current && {
+          ...current, rollingJobs: [job, ...(current.rollingJobs ?? []).filter(item => item.id !== job.id)],
+        })} />
       {release && <section className="surface">
         <header className="section-heading"><h2>{t("Tilgængelig version", "Available version")} {release.manifest.version}</h2></header>
         <div className="update-panel">
@@ -438,15 +447,25 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
               <BootObservation job={job} observation={bootHosts.get(job.hostId)} locale={locale} t={t} />,
               <div className="update-controls">
                 {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
-                {isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
+                {job.request.action === "reboot" && !["failed", "canceled"].includes(job.status) && <button type="button" className="secondary"
+                  onClick={event => {
+                    healthOpener.current = event.currentTarget;
+                    setHealthJob({ id: job.id, host: hostNames.get(job.hostId) ?? job.hostId });
+                  }}>
+                  {t("Efterkontrol", "Post-update health")}</button>}
+                {!job.request.rollingUpdateId && isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
                   {t("Annullér opgave", "Cancel job")}</button>}
-                {["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active", "update_boot_backup_active"].includes(job.errorCode ?? "") &&
+                {!job.request.rollingUpdateId && ["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active", "update_boot_backup_active"].includes(job.errorCode ?? "") &&
                   <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/retry")}>
                     {t("Prøv igen", "Retry")}</button>}
               </div>,
             ] };
           })} />
       </section>}
+      {healthJob && <BootUpdateHealth key={healthJob.id} operationId={healthJob.id} host={healthJob.host} t={t} onClose={() => {
+        setHealthJob(undefined);
+        requestAnimationFrame(() => healthOpener.current?.focus());
+      }} />}
       {!!snapshot?.installations?.length && <section className="surface">
         <header className="section-heading"><h2 id="update-installed-heading">{t("Bekræftede nodeopdateringer", "Confirmed node updates")}</h2></header>
         <UpdateTable labelledBy="update-installed-heading"

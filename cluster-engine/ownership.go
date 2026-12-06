@@ -44,12 +44,13 @@ type Claim struct {
 }
 
 type Handoff struct {
-	ID          string   `json:"id"`
-	Previous    Claim    `json:"previous"`
-	Destination NodeBoot `json:"destination"`
-	HAApproval  string   `json:"haApproval,omitempty"`
-	HAPlacement bool     `json:"haPlacement,omitempty"`
-	HAAutomatic bool     `json:"haAutomatic,omitempty"`
+	ID            string   `json:"id"`
+	Previous      Claim    `json:"previous"`
+	Destination   NodeBoot `json:"destination"`
+	HAApproval    string   `json:"haApproval,omitempty"`
+	HAPlacement   bool     `json:"haPlacement,omitempty"`
+	HAAutomatic   bool     `json:"haAutomatic,omitempty"`
+	LiveMigration bool     `json:"liveMigration,omitempty"`
 }
 
 // FenceProof belongs to one handoff, including the previous owner's Linux boot.
@@ -60,10 +61,12 @@ type FenceProof struct {
 }
 
 type Ownership struct {
-	Claim            Claim       `json:"claim"`
-	Pending          *Handoff    `json:"pending,omitempty"`
-	Fenced           *FenceProof `json:"fenced,omitempty"`
-	HAStartConfirmed bool        `json:"haStartConfirmed,omitempty"`
+	Claim            Claim                         `json:"claim"`
+	Pending          *Handoff                      `json:"pending,omitempty"`
+	Fenced           *FenceProof                   `json:"fenced,omitempty"`
+	HAStartConfirmed bool                          `json:"haStartConfirmed,omitempty"`
+	Registration     *InitialOwnershipRegistration `json:"registration,omitempty"`
+	HARestart        *haRestartBinding             `json:"haRestart,omitempty"`
 }
 
 type Fencer interface {
@@ -133,7 +136,7 @@ func (s *OwnershipStore) Authorize(ctx context.Context, claim Claim) error {
 // owner until the previous writer is proven isolated. An interrupted or
 // unsuccessful attempt is recovered using the same handoff ID.
 func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer Fencer) (Claim, error) {
-	if !handoff.valid() || fencer == nil {
+	if !handoff.valid() || handoff.LiveMigration || fencer == nil {
 		return Claim{}, ErrOwnershipConflict
 	}
 	current, revision, err := s.read(ctx, handoff.Previous.VM)
@@ -151,8 +154,12 @@ func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer F
 		if handoff.HAApproval != "" {
 			return Claim{}, ErrHAHandoffBlocked
 		}
+		placement, err := s.allowHostPlacement(ctx, handoff.Previous.VM.ClusterID, handoff.Destination.NodeID)
+		if err != nil {
+			return Claim{}, err
+		}
 		current.Pending = &handoff
-		_, err := s.write(ctx, current, revision)
+		_, err = s.write(ctx, current, revision, placement)
 		if err != nil {
 			return Claim{}, err
 		}
@@ -187,7 +194,11 @@ func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer F
 			return Claim{}, err
 		}
 	}
-	committed, err := s.write(ctx, Ownership{Claim: claim, Fenced: &proof}, revision, checks...)
+	next := Ownership{Claim: claim, Fenced: &proof}
+	if binding := current.HARestart; binding != nil && moveUsesHARestart(handoff, binding) {
+		next.HARestart = binding
+	}
+	committed, err := s.write(ctx, next, revision, checks...)
 	if err != nil {
 		return Claim{}, err
 	}
@@ -277,6 +288,7 @@ func (move Handoff) valid() bool {
 	return uuidPattern.MatchString(move.ID) && move.Previous.Valid() && move.Previous.Generation < math.MaxUint64 &&
 		move.Destination.valid() && move.Destination != move.Previous.Owner && (!move.HAAutomatic || move.HAPlacement) &&
 		(!move.HAPlacement || move.HAApproval != "") &&
+		(!move.LiveMigration || (move.HAApproval == "" && move.Destination.NodeID != move.Previous.Owner.NodeID)) &&
 		(move.HAApproval == "" || (uuidPattern.MatchString(move.HAApproval) && move.Destination.NodeID != move.Previous.Owner.NodeID))
 }
 
@@ -285,7 +297,7 @@ func (move Handoff) nextClaim() Claim {
 }
 
 func (proof FenceProof) valid() bool {
-	return proof.Handoff.valid() && strings.TrimSpace(proof.Evidence) != "" && len(proof.Evidence) <= 256
+	return proof.Handoff.valid() && strings.TrimSpace(proof.Evidence) != "" && len(proof.Evidence) <= 256 && proof.validPlannedRestart()
 }
 
 func (entry Ownership) valid(vm VM) bool {
@@ -296,6 +308,12 @@ func (entry Ownership) valid(vm VM) bool {
 		return false
 	}
 	if entry.HAStartConfirmed && (entry.Fenced == nil || entry.Fenced.Handoff.HAApproval == "") {
+		return false
+	}
+	if entry.Registration != nil && (entry.Claim.Generation != 1 || entry.Fenced != nil || !entry.Registration.valid()) {
+		return false
+	}
+	if entry.HARestart != nil && !entry.HARestart.valid(entry) {
 		return false
 	}
 	return entry.Pending == nil || (entry.Pending.valid() && entry.Pending.Previous == entry.Claim &&

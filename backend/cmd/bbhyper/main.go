@@ -94,15 +94,30 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity, settings.MetricsRetention)
+	var liveMigration jobs.LiveMigrationFlowProvider
+	var registerVMOwner jobs.VMOwnershipRegistrationWorker
+	if settings.MigrationQuorum != nil {
+		liveMigration = inventoryService.ConfigureLiveMigration(settings.MigrationQuorum.Scope, settings.MigrationQuorum.Connection, settings.MigrationQuorum.Network)
+		registerVMOwner = inventoryService.RegisterVMOwner
+	}
 	notificationService := notifications.New(db, vault, privateRelay)
 	updateService := updatecenter.Load()
 	bmcInstaller := bmcinstall.New(db, vault, updateService, inventoryService)
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM, ResizeVMDisk: inventoryService.ResizeVMDisk,
-			ImportVM:           inventoryService.ImportVM,
-			ExportVM:           inventoryService.ExportVM,
-			MoveVMStorage:      inventoryService.MoveVMStorage,
+			ImportVM:      inventoryService.ImportVM,
+			ExportVM:      inventoryService.ExportVM,
+			MoveVMStorage: inventoryService.MoveVMStorage,
+			LiveMigration: liveMigration,
+			HostEvacuation: jobs.HostEvacuationOperations{
+				Placement: inventoryService.HostPlacement,
+				Inspect:   inventoryService.InspectEvacuationDestination,
+				Remaining: inventoryService.RemainingEvacuationWorkloads,
+			},
+			RollingUpdate: jobs.RollingUpdateOperations{Inspect: inventoryService.InspectRollingUpdateHost,
+				Health: inventoryService.ObserveRollingUpdateHealth},
+			RegisterVMOwner:    registerVMOwner,
 			VerifyBackup:       inventoryService.VerifyBackup,
 			RetainBackups:      inventoryService.RunBackupRetention,
 			CreateBackup:       inventoryService.CreateBackup,
@@ -148,10 +163,13 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		jobService.Run(pollContext, logger,
 			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.MoveVMStorage, jobs.DeleteVM, jobs.ChangeContainer,
 			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
-			jobs.BootUpdate, jobs.RestartHost, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup,
+			jobs.BootUpdate, jobs.RollingUpdate, jobs.RestartHost, jobs.EvacuateHost, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup,
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.CreateSharedPortGroup, jobs.ChangeGuestUplink,
 			jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath)
 	})
+	if liveMigration != nil {
+		workers.Go(func() { jobService.Run(pollContext, logger, jobs.LiveMigrateVM, jobs.RegisterVMOwner) })
+	}
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.RunStorageBalancing(pollContext, logger) })
 	workers.Go(func() { jobService.RunBackupCheckSchedules(pollContext, logger, inventoryService.BackupCatalog) })

@@ -38,6 +38,21 @@ type HAPlan struct {
 	Destinations       []string            `json:"destinations"`
 	Automatic          bool                `json:"automatic,omitempty"`
 	Resources          HAResources         `json:"resources,omitzero"`
+	Staging            *HAStagingAnchor    `json:"staging,omitempty"`
+}
+
+// HAStagingAnchor identifies the original definition held by the approved
+// destinations when an effective quorum plan follows the same source node
+// through planned Linux restarts.
+type HAStagingAnchor struct {
+	Source   Claim  `json:"source"`
+	Revision string `json:"revision"`
+}
+
+func (anchor HAStagingAnchor) ValidFor(next Claim) bool {
+	return anchor.Source.Valid() && next.Valid() && anchor.Source.VM == next.VM &&
+		anchor.Source.Owner.NodeID == next.Owner.NodeID && anchor.Source.Owner.BootID != next.Owner.BootID &&
+		anchor.Source.Generation < next.Generation && haDefinitionRevision.MatchString(anchor.Revision)
 }
 
 type HAProtection struct {
@@ -60,7 +75,7 @@ func (request HAProtectionChange) Valid() bool {
 }
 
 func (plan HAPlan) valid(vm VM) bool {
-	if !plan.Source.Valid() || plan.Source.VM != vm || plan.Source.Generation == math.MaxUint64 ||
+	if plan.Staging != nil || !plan.Source.Valid() || plan.Source.VM != vm || plan.Source.Generation == math.MaxUint64 ||
 		(plan.Resources != (HAResources{}) && !plan.Resources.valid()) ||
 		!haDefinitionRevision.MatchString(plan.DefinitionRevision) || !plan.Volume.Valid() ||
 		plan.DiskBytes == 0 || plan.DiskBytes > math.MaxInt64 || plan.DiskBytes%512 != 0 ||

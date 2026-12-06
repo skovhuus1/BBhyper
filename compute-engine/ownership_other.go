@@ -24,6 +24,22 @@ func InstallVMOwnershipEnrollment(context.Context, cluster.OwnershipEnrollment) 
 	return ErrVMOwnership
 }
 
+func RegisterVMOwnership(context.Context, string, string, string) (cluster.Claim, error) {
+	return cluster.Claim{}, ErrVMOwnership
+}
+
+func ProtectVMOwnership(context.Context, VMOwnershipRegistration) error {
+	return ErrVMOwnership
+}
+
+func InspectPlannedVMRestart(context.Context, string, PlannedRestartWitness) (*cluster.PlannedVMRestart, error) {
+	return nil, ErrVMOwnership
+}
+
+func AdoptPlannedVMRestart(context.Context, cluster.PlannedVMRestart, PlannedRestartWitness) error {
+	return ErrVMOwnership
+}
+
 func ConfigureLocalQuorumNode(context.Context, cluster.QuorumNodeBundle) error {
 	return ErrVMOwnership
 }
@@ -49,4 +65,8 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, _ string) error {
 
 func checkVMOwnershipPermit(d Definition, _ string) error {
 	return CheckVMOwnership(context.Background(), d)
+}
+
+func incomingMigrationLaunch(d Definition, directory string) (*LiveMigrationVMRequest, error) {
+	return nil, checkVMOwnershipPermit(d, directory)
 }

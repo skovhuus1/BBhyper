@@ -24,6 +24,7 @@ type Settings struct {
 	InstallerAccount string
 	AgentIdentity    *tls.Certificate
 	LocalAgent       *LocalAgent
+	MigrationQuorum  *MigrationQuorum
 	MetricsRetention time.Duration
 }
 
@@ -72,6 +73,13 @@ func Load() (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	migrationQuorum, err := migrationQuorumSettings()
+	if err != nil {
+		return Settings{}, err
+	}
+	if migrationQuorum != nil && identity == nil {
+		return Settings{}, errors.New("live migration quorum requires the management agent TLS identity")
+	}
 	retention, err := metricsRetention(os.Getenv("BBHYPER_METRICS_RETENTION_DAYS"))
 	if err != nil {
 		return Settings{}, err
@@ -79,7 +87,7 @@ func Load() (Settings, error) {
 	return Settings{
 		Bind: bind, PublicOrigin: origin, SecureCookies: secure, PostgresDSN: dsn,
 		RedisURL: redisURL, MasterKey: masterKey, BootstrapToken: bootstrapToken, AgentIdentity: identity, LocalAgent: localAgent,
-		InstallerAccount: installerAccount, MetricsRetention: retention,
+		InstallerAccount: installerAccount, MetricsRetention: retention, MigrationQuorum: migrationQuorum,
 	}, nil
 }
 

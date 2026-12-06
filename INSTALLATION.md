@@ -301,6 +301,20 @@ Vælg en vært, og klik **Åbn værtskonsol** i værtens oversigt eller handling
 
 Management verificerer sessionsrettighed og værtens identitet. Agenten bruger en privat systemd-socket til at starte terminalen på værten. BBHyper logger bruger, vært og tidspunkt ved åbning og lukning. Forbindelsen lukkes ved logout, udløb eller tilbagekaldt adgang. Terminalen bruger agentforbindelsen og fungerer uafhængigt af værtens SSH-indstilling.
 
+### Kontrollér en klynge før opdatering
+
+Vælg **Opdateringer → Klyngeopdatering**, og vælg klyngen og den signerede pakke. Forhåndskontrollen læser værternes aktuelle opstart, projicerer quorum uden hver vært og kontrollerer diskstatus, OpenZFS-redundans, konfigureret HA-reserve, afprøvede gendannelsespunkter og gæsternes flyttemål i klyngen. Værter uden bekræftede resultater vises med den relevante årsag. Ved bestået kontrol foreslås værter uden quorumstemme først og quorumlederen sidst.
+
+### Start en klyngeopdatering
+
+Klargør den samme signerede pakke på klyngens værter. Kør **Kontrollér opdateringsklarhed**, og gennemgå den foreslåede rækkefølge. Markér godkendelsen af gæsteflytning og genstarter, og vælg **Start klyngeopdatering**. Det kræver rettigheder til opdatering og liveflytning.
+
+Følg værterne under **Klyngeopdatering** eller **Se opgave**. BBHyper kontrollerer den aktuelle vært igen, sætter nye klyngeplaceringer på pause, flytter egnede gæster, reserverer opstart og godkender genstart. Når installationskvittering, ny opstart og helbred er bekræftet, genoptages placering, og næste vært kan behandles. Genstart af management bevarer opgavens trin og opgave-id’er.
+
+En blokeret flytning, ændret plan eller fejlet efterkontrol stopper opgaven ved den aktuelle vært. Gennemgå opgavens årsag og værtens vedligeholdelsesstatus, før nye placeringer genoptages. Eksisterende enkeltværtsopgaver kan stadig bruges til en særskilt godkendt ændring. Det automatiske forløb afventer en samlet fysisk klyngeprøve.
+
+Vælg **Efterkontrol** på genstartsopgaven under **Opdateringer → Opstartopgaver**. BBHyper sammenligner installationskvitteringen og den nye opstart med det godkendte job. Efterkontrollen læser den kørende kernel, systemtjenester, aktive netkort, tidligere observerede lagerpuljer og klyngemedlemskab. Opstartsopgaver fra før ændringen kan mangle den gemte værtsstatus fra før genstart.
+
 ### Genstart en vært
 
 Vælg **Værtstilslutning → Genstart vært** ved den ønskede vært, og bekræft værtsnavnet. Handlingen kræver adgang til værtsadministration. Værten kontrollerer igangværende gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter under godkendelsen. Når en opdatering allerede har reserveret næste opstart, håndteres den under **Opdateringer**.
@@ -797,6 +811,104 @@ bbhyper-compute cluster-membership remove --cluster "$CLUSTER_UUID" \
 
 Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medlemmer. Ved et afbrudt svar kan listen vise en ventende ændring. Genoptag den samme kommando med samme operations-id og mål. Klyngen gemmer en kvittering for den accepterede ændring.
 
+## Klargør quorumadgang til liveflytning i testmiljøet
+
+Brug et etcd-quorum med aktiv adgangskontrol og en eksisterende [quorumadministrator](#administrér-quorumets-stemmer). Klargør et særskilt klientcertifikat til management. Brug BBHypers klynge-UUID i de tre kommandoer.
+
+1. På managementværten oprettes nøglen og den offentlige anmodning. Brug private placeringer, og vælg en ny filsti til nøglen.
+
+   ```sh
+   umask 077
+   bbhyper-compute quorum-node migration-request --cluster "$CLUSTER_UUID" \
+     --key /root/live-migration.key.pem > /root/live-migration.csr.pem
+   ```
+
+2. På den betroede signeringsmaskine underskrives den offentlige anmodning med quorumets klient-CA. Returnér certifikatkæden til managementværten. Signeringsnøglen bliver på signeringsmaskinen.
+
+   ```sh
+   bbhyper-compute quorum-node migration-sign --cluster "$CLUSTER_UUID" \
+     --ca /sti/til/quorum-client-ca.pem --ca-key /sti/til/quorum-client-ca-key.pem \
+     < live-migration.csr.pem > live-migration.cert.pem
+   ```
+
+3. På quorumets administrationsvært tildeles klientcertifikatet skriveadgang til klyngens ejerskabs- og migrationsposter og læseadgang til værternes heartbeat og klyngens HA-politikker. Kør kommandoen som root. Gentag den ved opgradering fra en version, hvor rollen allerede er oprettet uden denne læseadgang.
+
+   ```sh
+   bbhyper-compute quorum-node migration-grant --cluster "$CLUSTER_UUID"
+   ```
+
+Gem et root-ejet JSON-dokument med rettighed `0600` i `/etc/bbhyper/credentials/live-migration-quorum.json`. Brug felterne `clusterId` (BBHyper-klyngens UUID), `etcdClusterId` (quorum-id som decimalt heltal) og `endpoints` (en liste med quorumets HTTPS-klientadresser). Felterne `ca`, `certificate` og `key` indeholder henholdsvis den betroede CA til etcd-serverne, den signerede klientkæde og managementværtens private nøgle i PEM-format. Klientkæden og nøglen stammer fra trin 1 og 2. Management skal desuden have sin sædvanlige mTLS-agentidentitet for at kunne kontakte værterne.
+
+Indlæs filen via en systemd-drop-in til `bbh-manager.service`, og genstart managementservicen. Klargør et nyt klientcertifikat, før det eksisterende udløber.
+
+```ini
+[Service]
+LoadCredential=live-migration-quorum:/etc/bbhyper/credentials/live-migration-quorum.json
+Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
+```
+
+Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag.
+
+### Registrér en VM’s første klyngeejer
+
+Stop VM’en og fjern eventuelt installationsmedie. Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Vælg **Registrér i klyngen**, bekræft, og følg registreringen i **Opgaver**. VM’en skal have en administreret, skrivbar OpenZFS-systemdisk. Værten skal være tilmeldt quorum, have publiceret sit aktuelle heartbeat og kunne læse VM-ejerskab og heartbeat i quorum. Panelet bruger managements afgrænsede quorumidentitet til at registrere ejeren.
+
+API-klienter med `vms.ownership.register` kan hente status og revision med `GET /api/v1/hosts/{id}/vms/{vm}/ownership-registration`. Send et nyt UUID i `id` og den viste `revision` i et `POST` til samme adresse. Ved et mistet svar bruges de samme værdier. En opgave der kræver kontrol, kan genoptages med `POST /api/v1/jobs/{id}/resume-ownership-registration`.
+
+Quorum gemmer opgavens kvittering sammen med den første ejer. Hvis værten genstarter, før opgaven får svar, kan BBHyper genfinde den gemte kvittering ved næste forsøg. Kvitteringen gælder den opstart, som quorum registrerede. **Flyttemål** viser, hvis VM’en kræver en sikker overtagelse efter værtsgenstart. For en ældre registrering uden jobkvittering skal den oprindelige værtsopstart kunne bekræftes, når den samme opgave genoptages.
+
+Efter en godkendt værtsgenstart eller offlineopdatering kan du vælge **Start VM** som normalt. For en stoppet klynge-VM uden en aktiv HA-plan bekræfter BBHyper det lokale genstartsbevis og quorumets heartbeat. Den nye opstart overtager ejerskabet på samme systemdisk, før VM’en starter. Hvis der er en aktiv HA-plan, en uafsluttet overdragelse eller et manglende genstartsbevis, viser opgaven, hvorfor start afventer.
+
+På VM’ens nuværende vært kan en root-administrator bruge den lokale kommando. Det kræver også [den lokale administrative quorumidentitet](#administrér-quorumets-stemmer) på værten.
+
+```sh
+revision=$(bbhyper-compute definition-revision "$VM_UUID")
+bbhyper-compute vm-ownership-register --cluster "$CLUSTER_UUID" --vm "$VM_UUID" --revision "$revision"
+```
+
+Gem revisionen, til registreringen er bekræftet. BBHyper gemmer først en VM-definition, der kræver den udpegede ejerskabsgeneration. Quorum registrerer kun den første ejer, hvis værtens heartbeat stadig tilhører den samme opstart. Ved afbrudt svar gentages kommandoen med samme revision. Hvis værten genstartede, før quorum registrerede ejeren, kan samme kommando afslutte registreringen for værtens nye opstart. VM’en afventer bekræftelsen, før den kan starte.
+
+Start VM’en via panelet, og brug **Flyttemål**, når den kører. Ved et eksisterende ejerskab skal det normale overdragelsesforløb bruges.
+
+Åbn **Klyngeplacering** fra værtens handlingsmenu, og sæt nye klyngeplaceringer på pause, inden værten tømmes. Quorum gemmer pausen gennem genstart. Nye indgående liveflytninger, HA-reservationer og registreringer af klyngeejere afvises på værten. Du kan fortsat flytte dens VM’er væk. Brug **Genoptag placering**, når værten igen må modtage VM’er. Opdatér den eksisterende managementrolle med `quorum-node migration-grant` for at give den adgang til at gemme placeringen. Værter, der reserverer en klyngeoverdragelse, skal kunne læse klyngens `/bbhyper/v1/liveness/CLUSTER-UUID/`-område.
+
+Vælg **Planlæg evakuering** for at læse de aktuelle gæster fra værtsagenten. Listen viser stoppede gæster særskilt og forklarer, når en container kører, en VM er sat på pause, eller et flyttemål mangler. **Kontrollér flyttemål** åbner den samme kontrol og godkendelse som under **VM → Flyttemål**. Hent gæsterne igen efter en afsluttet flytning.
+
+Vælg **Evakuér egnede VM’er** for at godkende hele listen. BBHyper pauser nye klyngeplaceringer, kontrollerer hvert flyttemål og afventer resultatet af én VM-flytning før den næste. En uegnet VM beholder sin status og årsag i **Opgaver**. En fejlet flytteopgave stopper køen. Når listen er gennemgået, kontrollerer BBHyper aktive VM’er og containere igen. Placeringen er fortsat på pause, indtil administratoren vælger **Genoptag placering**. Genstart og opdatering foretages særskilt.
+
+Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, deres virtualiseringsstatus og deres bekræftede opstart i quorum. Vælg **Kontrollér** ud for en bekræftet vært. Kilden læser CPU-profilen og revisionen fra VM’en. Destinationen afprøver CPU-profilen og kontrollerer den oprindelige skrivbare OpenZFS-enhed, portgrupperne og den lokale VM-tilstand. Hvis begge værter har et konfigureret migrationsnet, kontrollerer agenterne også forbindelsen.
+
+API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. Tilføj destinationsværtens id som sidste segment for at kontrollere den ene vært. `cluster_confirmed` angiver en bekræftet værtsopstart. `migration_checks_confirmed` angiver bekræftet CPU, systemdisk, portgrupper og migrationsforbindelse. Kaldet kan åbne en kortvarig testforbindelse uden at reservere eller flytte VM’en.
+
+Efter en godkendt kontrol vælger du **Flyt hertil** og bekræfter med **Flyt VM**. Når opgaven er accepteret, åbner panelet opgavens forløb, hvis rollen har adgang til **Opgaver**. Ved **Kræver kontrol** kan en administrator bruge **Genoptag flytning** til at fortsætte fra det gemte trin.
+
+Inden overdragelsen kan du vælge **Afbryd flytning** fra samme opgave og bekræfte. Panelet viser, når afbrydelsen er anmodet og bekræftet. Hvis værterne endnu mangler at bekræfte oprydningen, vises **Genoptag afbrydelsen**. VM’en bliver på kildeværten ved en bekræftet afbrydelse. Er overdragelsen begyndt, fortsætter flytningen, og opgaven viser afslaget.
+
+API-klienter sender `id` som et nyt UUID, `sourceHostId`, `destinationHostId` og `reviewRevision` fra den godkendte kontrol til `POST /api/v1/vms/{vm}/migrate`. Bevar alle fire felter og samme VM-id ved et afbrudt svar. Serveren returnerer `202 Accepted` og opgavens adresse i `Location`. Hvis planen er ændret, skal klienten kontrollere destinationen igen. `POST /api/v1/jobs/{id}/resume-live-migration` genoptager en opgave, der kræver kontrol.
+
+`POST /api/v1/jobs/{id}/cancel-live-migration` bruger samme opgave-id. `202 Accepted` bekræfter anmodningen. Læs opgaven for at se resultatet. Et gentaget kald bevarer anmodningen, og en påbegyndt overdragelse kan give `409 Conflict`.
+
+### Konfigurér det dedikerede migrationsnet
+
+Tildel en adresse til hver værts migrationsinterface. Log ind som Network Administrator, Cluster Administrator eller Super Administrator, åbn **Netværk**, og vælg værten. Under **Migrationsnet** vælger du en aktiv forbindelse og gemmer. Panelet viser IP, VLAN og MTU fra værten. Gentag for destinationsværten. En Cluster Administrator eller Super Administrator kan derefter kontrollere forbindelsen under **VM → Flyttemål**.
+
+Begge værter skal have samme VLAN, samme MTU og samme adressefamilie. Tillad TCP mellem migrationsadresserne, så destinationen kan åbne kortvarige modtagere på dynamiske porte. Ændringer i panelet bruges ved næste destinationskontrol. Et flyttejob, der allerede er godkendt, bruger de oplysninger, der er gemt i jobbet.
+
+API-klienter med `network.migration.manage` kan hente værtens indstilling, revision og aktive forbindelser med `GET /api/v1/hosts/{id}/network/migration`. Gem med `PUT` på samme adresse og send `revision` samt et valgt `endpoint`. Send `clear: true` i stedet for `endpoint` for at fjerne værtens valg. Hent indstillingen igen efter et svar om ændret revision eller forbindelse.
+
+Eksisterende managementopsætninger kan angive et udgangspunkt i `migrationNetwork` i filen med migreringsadgang. Brug den registrerede agents UUID som nøgle. Panelets valg gælder for værten, også når administratoren vælger **Intet migrationsnet**.
+
+```json
+{
+  "migrationNetwork": {
+    "26020a2e-bccd-4a05-8e61-023b79554f15": {"address": "192.0.2.10", "interface": "eth1.72", "vlan": 72, "mtu": 1450},
+    "02465c40-10c7-4ae3-96b5-fb481ae28060": {"address": "192.0.2.20", "interface": "enp4s0.72", "vlan": 72, "mtu": 1450}
+  }
+}
+```
+
+I filen angiver VLAN `0` et interface uden en lokal Linux-VLAN-enhed. Et tagget migrationsnet bruger et Linux-interface af typen 802.1Q med det angivne VLAN.
+
 ## Klargør et reserveret medlem fra panelet
 
 Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke. Vælg en dedikeret quorumvært som destination, hvis den kun skal levere en stemme til klyngen. Tildel medlemmet stemmeret i **Klyngequorum**, når klargøringsopgaven har bekræftet det og medlemmet har indhentet lederen.
@@ -891,7 +1003,7 @@ Kommandoen bekræfter den afsluttede overdragelse i quorum, gemmer den nye ejers
 
 ## Registrér værters heartbeat i quorum
 
-Tilslut hver vært til quorum med dens eget klientcertifikat. Bevar værtens eksisterende læseadgang til VM-ejerskab og tildel en separat heartbeat-rolle. Rollen kan læse gruppens heartbeat-nøgler og opdatere nøglen med værtens eget node-id. Kør nedenstående med administrationsidentiteten på den etablerede etcd-klynge. [Rollebaseret adgang i etcd](https://etcd.io/docs/v3.6/op-guide/authentication/rbac/)
+Tilslut hver vært til quorum med dens eget klientcertifikat. Bevar værtens eksisterende læseadgang til VM-ejerskab og tildel en separat heartbeat-rolle. Rollen kan læse gruppens heartbeat-nøgler og opdatere værtens eget heartbeat og egne genstartsreservationer. Kør nedenstående med administrationsidentiteten på den etablerede etcd-klynge. [Rollebaseret adgang i etcd](https://etcd.io/docs/v3.6/op-guide/authentication/rbac/)
 
 ```sh
 prefix="/bbhyper/v1/liveness/$CLUSTER_UUID/"
@@ -899,6 +1011,7 @@ role="bbhyper-heartbeat-$NODE_UUID"
 etcdctl role add "$role"
 etcdctl role grant-permission "$role" --prefix=true read "$prefix"
 etcdctl role grant-permission "$role" readwrite "$prefix$NODE_UUID"
+etcdctl role grant-permission "$role" --prefix=true readwrite "$prefix$NODE_UUID/restart/"
 etcdctl user grant-role "$NODE_UUID" "$role"
 ```
 
@@ -910,6 +1023,8 @@ bbhyper-compute cluster-ha host-presence "$NODE_UUID"
 ```
 
 Den uprivilegerede systemd-tjeneste registrerer værtens aktuelle Linux-boot-id. En lease i etcd udløber, når heartbeat mangler. En aflæsning med `present: false` betyder, at quorum har bekræftet fraværet af en gyldig lease. Når adgangskontrollen eller quorum ikke kan bekræftes, returnerer kommandoen en fejl. Værtsstatus er et signal til HA. Fencing og VM-ejerskab kræver særskilte beviser.
+
+Ved genstart eller offlineopdatering reserverer en vært med aktiveret heartbeat tre minutter umiddelbart efter bekræftet stop af gæster. Quorum knytter reservationen til værtens aktuelle Linux-opstart. Hvis fristen udløber uden genregistrering, anvender HA igen den almindelige kontrol af fencing og ejerskab. Tildel også adgangen til `restart/` på eksisterende heartbeat-roller, før værterne bruger det nye genstartsforløb.
 
 Genstart `bbh-ha-heartbeat.service` efter rotation af værtens certifikat, så systemd indlæser de nye legitimationsoplysninger.
 

@@ -34,6 +34,8 @@ loop:
     jz loop
     movw $0x3f8, %dx
     inb %dx, %al
+    cmpb $0xfe, %al
+    je read_memory
     xorb %ah, %ah
     # The BIOS writes the supplied value to LBA 8 using this sector buffer.
     movw %ax, 0x8000
@@ -42,7 +44,23 @@ loop:
     movb $0x43, %ah
     int $0x13
     jc failed
+    movw $0x8200, packet+4
+    movb disk, %dl
+    movw $packet, %si
+    movb $0x42, %ah
+    int $0x13
+    movw $0x8000, packet+4
+    jc failed
+    movw 0x8000, %ax
+    cmpw %ax, 0x8200
+    jne failed
     movb 0x8000, %bl
+    movb %bl, last_write
+    call emit
+    jmp loop
+read_memory:
+    # Report the last successful write from RAM, without touching the disk.
+    movb last_write, %bl
     call emit
     jmp loop
 failed:
@@ -59,6 +77,8 @@ emit:
     outb %al, %dx
     ret
 disk:
+    .byte 0
+last_write:
     .byte 0
 .balign 4
 packet:

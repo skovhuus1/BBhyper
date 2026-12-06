@@ -3,9 +3,57 @@ package update
 import (
 	"errors"
 	"os"
+	"path"
 	"strings"
 	"testing"
 )
+
+func TestGuestRestartUpdateWitnessRequiresNormalBootAfterInstall(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("guest restart evidence requires Linux root")
+	}
+	system := testNodeRoot(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(system.MkdirAll(path.Dir(bootUpdateRequest), 0700))
+	must(system.MkdirAll("run/systemd/generator.early", 0755))
+	node := "920aaa92-5746-4eae-a309-f810dea0ba08"
+	offline := "a101a42a-0979-4c54-a622-b388ffb2041a"
+	normal := "a2f6dbe2-fb3f-4bbf-a013-57b5f6014690"
+	request := BootNodeUpdate{PlanID: strings.Repeat("a", 64), Channel: "stable", Version: "1.1.0", State: "rebooting",
+		ScheduledBoot: "56e05bb0-394d-48e9-82bb-53901b169d98", OperationID: "8a36dc70-2077-45ea-9b82-a4968a87fe16"}
+	writeNodeFixture(t, system, guestRestartNodeID, node+"\n", 0600)
+	must(saveBootUpdate(system, request))
+	must(createBootUpdateTrigger(system))
+	must(lockGuestStarts(system, request.OperationID))
+	must(recordGuestRestart(system, request.OperationID, request.ScheduledBoot, guestRestartUpdate))
+	expectPending := func(boot string) {
+		t.Helper()
+		if proof, err := confirmGuestRestart(system, node, boot); err != nil || proof != nil {
+			t.Fatalf("an incomplete update published guest evidence: %+v, %v", proof, err)
+		}
+	}
+	expectPending(offline)
+	request.State = "installed"
+	must(saveBootUpdate(system, request))
+	expectPending(offline)
+	must(removeBootUpdateTrigger(system))
+	target := "run/systemd/generator.early/default.target"
+	must(system.Symlink("/usr/lib/systemd/system/system-update.target", target))
+	expectPending(offline)
+	must(system.Remove(target))
+	must(system.Symlink("/usr/lib/systemd/system/multi-user.target", target))
+	proof, err := confirmGuestRestart(system, node, normal)
+	if err != nil || proof == nil || !proof.Valid() || proof.Kind != guestRestartUpdate ||
+		proof.OldBootID != request.ScheduledBoot || proof.NewBootID != normal || proof.OperationID != request.OperationID {
+		t.Fatalf("the normal boot could not confirm the updated host's evidence: %+v, %v", proof, err)
+	}
+	expectPending(offline)
+}
 
 func TestBootUpdateReplayCannotRearmAfterCancellation(t *testing.T) {
 	if os.Geteuid() != 0 {

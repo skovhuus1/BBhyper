@@ -12,85 +12,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  rolling-restore-smoke:
+  rolling-guest-smoke:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Gendan Linux-gæsten med ${{ matrix.adapters }} netkort
+    name: Prøv begge netkort på den samme Linux-gæst
     runs-on: ubuntu-24.04
     timeout-minutes: 14
-    strategy:
-      fail-fast: false
-      matrix:
-        adapters: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: bd6225b7c7256c15b8842842790461f641217a5a
+          ref: e8f7d9dc860a48f448fe445c9c1ce11e0fb8be4c
           persist-credentials: false
-      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
-        with:
-          go-version: '1.27.4'
-          cache: false
-      - name: Klargør Linux og byg det præcise værtsprogram
+      - name: Klargør Linux og KVM
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = bd6225b7c7256c15b8842842790461f641217a5a
+          test "$(git rev-parse HEAD)" = e8f7d9dc860a48f448fe445c9c1ce11e0fb8be4c
           test -c /dev/kvm
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends bubblewrap guestfs-tools qemu-system-x86 qemu-utils
-          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bbh-compute" ./backend/cmd/bbhyper-compute
-      - name: Bekræft netværksidentitet, opstart og oprydning fra den gendannede disk
-        env:
-          EXPECTED_ADAPTERS: ${{ matrix.adapters }}
-        run: |
-          sudo bash -s -- "$RUNNER_TEMP/bbh-compute" "$EXPECTED_ADAPTERS" <<'PROOF'
-          set -euo pipefail
-          umask 077
-          compute=$1 adapters=$2
-          work=$(mktemp -d /var/tmp/bbh-restore-smoke.XXXXXXXX)
-          trap 'rm -rf -- "$work"' EXIT
-          vm=$(< /proc/sys/kernel/random/uuid)
-          ssh-keygen -q -t ed25519 -N '' -f "$work/client"
-          python3 -B tests/build-rolling-guest.py "$work/disk" "$vm" "$work/client.pub"
-          install -d -m 0755 /etc/bbhyper/vms
-          "$compute" import-vm --id "$vm" --name 'Klyngelabbets testgæst' --vcpus 1 --ram 768 \
-            --disk-bus virtio --format qcow2 --source "$work/disk/guest.qcow2" > "$work/import.json"
-          python3 -B - "/etc/bbhyper/vms/$vm.json" "$adapters" <<'PY'
-          import json, sys
-          from pathlib import Path
-          definition = Path(sys.argv[1])
-          vm = json.loads(definition.read_text())
-          vm.update(networkVlan=204, networkGeneration="a" * 64, guestAgentEnabled=True)
-          if sys.argv[2] == "2":
-              vm.update(version=5, additionalNetworkAdapters=[
-                  {"slot": 1, "vlan": 205, "generation": "b" * 64, "model": "virtio-net-pci"},
-              ])
-          definition.write_text(json.dumps(vm) + "\n")
-          PY
-          install -d -m 0700 "$work/repository"
-          "$compute" backup init --repository "$work/repository"
-          "$compute" backup create --repository "$work/repository" --vm-id "$vm" > "$work/point.json"
-          python3 -B - "$compute" "$work" "$vm" <<'PY'
-          import json, runpy, subprocess, sys
-          from pathlib import Path
-          compute, work, vm = sys.argv[1:]
-          work = Path(work)
-          point = json.loads((work / "point.json").read_text())
-          lab = runpy.run_path("tests/fixtures/rolling-update-lab-backup.py")
-          command = [compute, "backup", "restore-test", "--repository", str(work / "repository"),
-                     "--id", point["manifest"]["id"], "--expect-manifest", point["sha256"],
-                     "--timeout", "150s", "--check-program", "/bin/sh"]
-          guest = lab["guest_fixture"]
-          for value in ["-ec", lab["RESTORE_PROBE"], "bbh-restore-probe", guest["RESTORE_IP"],
-                        guest["guest_mac"](vm), guest["guest_mac"](vm, 1)]:
-              command += ["--check-arg=" + value]
-          tested = subprocess.run(command, capture_output=True, text=True)
-          print(tested.stdout + tested.stderr)
-          tested.check_returncode()
-          report = json.loads(tested.stdout)
-          assert report["testVmId"] != vm
-          assert all(report[field] for field in ("integrityVerified", "bootVerified", "guestAgentVerified",
-                                                 "restoreTested", "cleanupCompleted"))
-          assert report["applicationHealthStatus"] == "passed"
-          print("BBHYPER_ROLLING_LAB_ISOLATED_RESTORE_OK", flush=True)
-          PY
-          PROOF
+          sudo apt-get install -y --no-install-recommends guestfs-tools qemu-system-x86 qemu-utils
+      - name: Bekræft netværk og diskskrivninger over begge forbindelser
+        run: sudo bash tests/rolling-guest-smoke.sh

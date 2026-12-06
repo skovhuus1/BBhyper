@@ -834,7 +834,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Evakuering og klyngeudrulning afventer.
+- Test — Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. Forhåndskontrollen kan vise quorumprojektion, disk- og lagerstatus, HA-reserve, gendannelsesprøver, signeret versionsplan og gæsternes flyttemål pr. vært. Automatisk opdatering, efterkontrol og fortsættelse til næste vært afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator

@@ -299,6 +299,12 @@ Vælg en vært, og klik **Åbn værtskonsol** i værtens oversigt eller handling
 
 Management verificerer sessionsrettighed og værtens identitet. Agenten bruger en privat systemd-socket til at starte terminalen på værten. BBHyper logger bruger, vært og tidspunkt ved åbning og lukning. Forbindelsen lukkes ved logout, udløb eller tilbagekaldt adgang. Terminalen bruger agentforbindelsen og fungerer uafhængigt af værtens SSH-indstilling.
 
+### Kontrollér en klynge før opdatering
+
+Vælg **Opdateringer → Klyngeopdatering**, og vælg klyngen og den signerede pakke. Forhåndskontrollen læser værternes aktuelle opstart, projicerer quorum uden hver vært og kontrollerer diskstatus, OpenZFS-redundans, konfigureret HA-reserve, afprøvede gendannelsespunkter og gæsternes flyttemål i klyngen. Værter uden bekræftede resultater vises med den relevante årsag. Ved bestået kontrol foreslås værter uden quorumstemme først og quorumlederen sidst.
+
+Forhåndskontrollen læser aktuel status. Selve opdateringen kan fortsat styres via den eksisterende godkendelse pr. vært.
+
 ### Genstart en vært
 
 Vælg **Værtstilslutning → Genstart vært** ved den ønskede vært, og bekræft værtsnavnet. Handlingen kræver adgang til værtsadministration. Værten kontrollerer igangværende gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter under godkendelsen. Når en opdatering allerede har reserveret næste opstart, håndteres den under **Opdateringer**.

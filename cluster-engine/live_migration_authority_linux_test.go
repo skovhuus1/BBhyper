@@ -464,6 +464,11 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 		hostView.Destinations[destination.NodeID] != destination {
 		t.Fatalf("wrong host observations across batches: %+v, %v", hostView, err)
 	}
+	maintenance, err := authority.ObserveMaintenanceReserve(ctx, []string{source.NodeID, replacement.NodeID, foreignNode.NodeID})
+	if err != nil || maintenance.Plan != nil || maintenance.Report != nil || len(maintenance.Hosts) != 2 ||
+		maintenance.Hosts[source.NodeID].Boot != source || maintenance.Hosts[replacement.NodeID].Boot != replacement {
+		t.Fatalf("maintenance observation omitted live boots or included a foreign host: %+v, %v", maintenance, err)
+	}
 	if err := authority.ReserveLiveMigration(ctx, operation); !errors.Is(err, ErrLiveMigrationTargetBootUnconfirmed) {
 		t.Fatalf("a new migration accepted a different destination boot: %v", err)
 	}

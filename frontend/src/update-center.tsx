@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type HostBootUpdate, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { bootActionName, stateText } from "./vms";
+import { RollingUpdatePreflight } from "./rolling-update-preflight";
 
 const channels: Record<UpdateChannel, [string, string]> = {
   stable: ["Stabil", "Stable"],
@@ -249,6 +250,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
           {release === null && <p className="muted" role="status">{t("Der er ingen nyere godkendt udgivelse i denne kanal.", "There is no newer approved release in this channel.")}</p>}
         </div>
       </section>
+      <RollingUpdatePreflight hosts={hosts} state={snapshot} t={t} />
       {release && <section className="surface">
         <header className="section-heading"><h2>{t("Tilgængelig version", "Available version")} {release.manifest.version}</h2></header>
         <div className="update-panel">

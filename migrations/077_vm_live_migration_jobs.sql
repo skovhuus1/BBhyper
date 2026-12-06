@@ -11,7 +11,7 @@ ALTER TABLE jobs ADD CONSTRAINT jobs_phase_check CHECK (phase IN
      'vm_import_transfer','backup_verify_on_host','backup_create_on_host','backup_restore_on_host',
      'backup_check_on_host','backup_copy_on_host','zfs_scrub_on_host','vm_storage_move_on_host',
      'vm_storage_move_paused','host_restart_waiting','quorum_membership_recovery','filesystem_snapshot_on_host',
-     'filesystem_restore_on_host','vm_live_migration_on_host'));
+     'filesystem_restore_on_host','backup_retention_on_host','vm_live_migration_on_host'));
 
 DROP INDEX jobs_active_vm_change;
 CREATE UNIQUE INDEX jobs_active_vm_change ON jobs (host_id,

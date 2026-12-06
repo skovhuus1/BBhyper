@@ -65,7 +65,8 @@ fi
 install -m 0755 "$tests/installed-boot-update.sh" "$work/overlay/bbh-ci-boot-update"
 install -m 0600 "$tests/installer-preseed.cfg" "$work/overlay/preseed.cfg"
 update_files=(etc/bbhyper/version usr/share/bbhyper/web/index.html usr/lib/bbhyper/bbhyper
-    usr/lib/bbhyper/bbhyper-agent usr/lib/bbhyper/bbhyper-compute usr/lib/bbhyper/bbhyper-release)
+    usr/lib/bbhyper/bbhyper-agent usr/lib/bbhyper/bbhyper-compute usr/lib/bbhyper/bbhyper-release
+    usr/lib/bbhyper/bbhyper-init)
 unsquashfs -no-progress -dest "$work/update-fixture" "$work/media/live/filesystem.squashfs" "${update_files[@]}" >/dev/null
 installed_version=$(< "$work/update-fixture/etc/bbhyper/version")
 installed_version=${installed_version#BBHyper }

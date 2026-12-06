@@ -89,7 +89,19 @@ func (s *OwnershipStore) ReserveLiveMigration(ctx context.Context, move Handoff)
 				return err
 			}
 			state.ownership.Pending = &move
-			return s.writeLiveMigration(ctx, state, move, liveMigrationReserved, hosts...)
+			err = s.writeLiveMigration(ctx, state, move, liveMigrationReserved, hosts...)
+			if !errors.Is(err, ErrOwnershipConflict) {
+				return err
+			}
+			latest, readErr := s.readLiveMigration(ctx, move)
+			if readErr != nil {
+				return errors.Join(err, readErr)
+			}
+			if latest.record.Phase == liveMigrationReserved && latest.pending(move) {
+				return nil
+			}
+			_, placementErr := s.allowHostPlacement(ctx, move.Previous.VM.ClusterID, move.Destination.NodeID)
+			return errors.Join(err, placementErr)
 		}
 	}
 	return ErrOwnershipConflict
@@ -294,13 +306,15 @@ func (s *OwnershipStore) compareLiveMigrationHosts(ctx context.Context, move Han
 		{move.Previous.Owner, ErrLiveMigrationSourceBootUnconfirmed},
 		{move.Destination, ErrLiveMigrationTargetBootUnconfirmed},
 	}
-	operations := make([]clientv3.Op, 0, len(hosts))
+	operations := make([]clientv3.Op, 0, len(hosts)+1)
 	keys := make([]string, 0, len(hosts))
 	for _, host := range hosts {
 		key := hostPresenceKey(move.Previous.VM.ClusterID, host.boot.NodeID)
 		keys = append(keys, key)
 		operations = append(operations, clientv3.OpGet(key))
 	}
+	placementKey := hostPlacementKey(move.Previous.VM.ClusterID, move.Destination.NodeID)
+	operations = append(operations, clientv3.OpGet(placementKey))
 	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
 	defer cancel()
 	result, err := s.readLiveMigrationHostRanges(probe, operations...)
@@ -320,5 +334,13 @@ func (s *OwnershipStore) compareLiveMigrationHosts(ctx context.Context, move Han
 		}
 		checks = append(checks, clientv3.Compare(clientv3.ModRevision(keys[i]), "=", revision))
 	}
-	return checks, nil
+	placement := result.Responses[len(hosts)].GetResponseRange().Kvs
+	state, err := decodeHostPlacement(placementKey, placement)
+	if err != nil {
+		return nil, err
+	}
+	if state.Paused {
+		return nil, ErrHostPlacementPaused
+	}
+	return append(checks, clientv3.Compare(clientv3.ModRevision(placementKey), "=", recordRevision(placement))), nil
 }

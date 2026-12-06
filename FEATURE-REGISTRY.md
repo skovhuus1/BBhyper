@@ -942,8 +942,8 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 Automatisk evakuering af egnede VM'er.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — En klyngeadministrator kan sætte nye klyngeplaceringer på pause og genoptage dem fra værtens handlingsmenu. Quorum håndhæver pausen ved nye indgående overdragelser og registreringer, mens udgående liveflytning kan fortsætte. Automatisk evakuering og værtsopdatering som samlet forløb afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Klynge med ledig HA-kapacitet og migrerbare gæster
 - Rolle — Cluster Administrator

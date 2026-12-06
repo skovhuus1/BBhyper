@@ -151,6 +151,11 @@ export function errorText(error: unknown, t: Translate) {
     case "host_restart_unconfirmed": return t("BBHyper afventer en bekræftet ny opstart fra værten.", "BBHyper is waiting for the host to confirm a new boot.");
     case "host_restart_failed": return t("Værten kunne ikke gennemføre genstarten.", "The host could not complete the restart.");
     case "host_restart_ha_guard": return t("Klyngen kunne ikke reservere tid til genstarten. Kontrollér quorum og værtens heartbeat-rettigheder.", "The cluster could not reserve time for the restart. Check quorum and the host's heartbeat permissions.");
+    case "host_placement_paused": return t("Klyngeplacering er sat på pause på destinationsværten.", "Cluster placement is paused on the destination host.");
+    case "host_placement_changed": return t("Placeringen er ændret. Hent status igen.", "The placement setting changed. Reload its status.");
+    case "host_placement_unconfirmed": return t("Klyngen skal bekræfte værtens opstart, før placering kan sættes på pause.", "The cluster must confirm the host's current boot before pausing placement.");
+    case "host_placement_quorum_role": return t("Klyngens rolle mangler adgang til at ændre placering.", "The quorum role lacks permission to change placement.");
+    case "host_placement_unavailable": return t("Klyngequorum er utilgængeligt.", "Cluster quorum is unavailable.");
     case "host_restart_unavailable":
     case "host_restart_mtls_required": return t("Genstart fra panelet er utilgængelig for denne vært.", "Restarting from the panel is unavailable for this host.");
     case "update_boot_backup_active": return t("En backupoverførsel er i gang. Når den er færdig, kan du godkende genstart til opdateringen.", "A backup transfer is in progress. Approve the update reboot when it finishes.");

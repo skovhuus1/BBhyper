@@ -82,6 +82,13 @@ func (s *Service) vmOwnershipRegistrationReadiness(ctx context.Context, sourceID
 		}
 		return "registered", ""
 	}
+	placement, err := authority.HostPlacement(probe, sourceID)
+	if err != nil {
+		return "quorum_unavailable", ""
+	}
+	if placement.Paused {
+		return "host_placement_paused", ""
+	}
 	return "ready", vm.ConfigurationRevision
 }
 

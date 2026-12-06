@@ -135,7 +135,8 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 	operations := []clientv3.Op{clientv3.OpGet(vm.key()), clientv3.OpGet(sourceKey)}
 	for _, destination := range plan.Destinations {
 		report := HAReadiness{VM: vm, Destination: NodeBoot{NodeID: destination}}
-		operations = append(operations, clientv3.OpGet(hostPresenceKey(vm.ClusterID, destination)), clientv3.OpGet(report.key()))
+		operations = append(operations, clientv3.OpGet(hostPresenceKey(vm.ClusterID, destination)),
+			clientv3.OpGet(report.key()), clientv3.OpGet(hostPlacementKey(vm.ClusterID, destination)))
 	}
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -177,11 +178,12 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 		return placement, nil, err
 	}
 	checks := []clientv3.Cmp{approval, clientv3.Compare(clientv3.ModRevision(vm.key()), "=", ownerRevision),
-		clientv3.Compare(clientv3.Version(sourceKey), "=", 0), noHostRestartGuard(vm.ClusterID, plan.Source.Owner)}
+		clientv3.Compare(clientv3.Version(sourceKey), "=", 0), noHostRestartGuard(vm.ClusterID, plan.Source.Owner),
+		clientv3.Compare(clientv3.ModRevision(hostPlacementPrefix(vm.ClusterID)), "<", state.Header.Revision+1).WithPrefix()}
 	if pending := current.Pending; pending != nil {
 		holder := pending.Destination.NodeID
 		index := slices.Index(plan.Destinations, holder)
-		if !automatic || !pending.HAAutomatic || pending.HAApproval != policy.OperationID || index < 0 || len(records[2+index*2]) != 0 {
+		if !automatic || !pending.HAAutomatic || pending.HAApproval != policy.OperationID || index < 0 || len(records[2+index*3]) != 0 {
 			return placement, nil, nil
 		}
 		checks = append(checks, clientv3.Compare(clientv3.Version(hostPresenceKey(vm.ClusterID, holder)), "=", 0))
@@ -192,8 +194,13 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 	}
 	checks = append(checks, capacityChecks...)
 	for i, id := range plan.Destinations {
-		presence, reports := records[2+i*2], records[3+i*2]
+		presence, reports, placementRecords := records[2+i*3], records[3+i*3], records[4+i*3]
 		presenceKey := hostPresenceKey(vm.ClusterID, id)
+		placementKey := hostPlacementKey(vm.ClusterID, id)
+		hostPlacement, err := decodeHostPlacement(placementKey, placementRecords)
+		if err != nil {
+			return HAPlacement{}, nil, err
+		}
 		ready := HAReadiness{VM: vm, Destination: NodeBoot{NodeID: id},
 			ApprovalID: policy.OperationID, DefinitionRevision: plan.DefinitionRevision}
 		readyKey := ready.key()
@@ -205,7 +212,7 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 			clientv3.Compare(clientv3.ModRevision(presenceKey), "=", recordRevision(presence)),
 			clientv3.Compare(clientv3.ModRevision(readyKey), "=", recordRevision(reports)))
 		ready.Destination = boot
-		if lease != clientv3.NoLease && matchesReadiness(reports, ready) {
+		if !hostPlacement.Paused && lease != clientv3.NoLease && matchesReadiness(reports, ready) {
 			fits, err := capacity.fits(ctx, policy.OperationID, id)
 			if err != nil {
 				return HAPlacement{}, nil, err

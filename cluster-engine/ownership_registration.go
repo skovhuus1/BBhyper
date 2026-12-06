@@ -69,6 +69,14 @@ func (s *OwnershipStore) registerInitialOwner(ctx context.Context, claim Claim, 
 		}
 		return nil
 	}
+	var checks []clientv3.Cmp
+	if revision == 0 {
+		placement, err := s.allowHostPlacement(ctx, claim.VM.ClusterID, claim.Owner.NodeID)
+		if err != nil {
+			return err
+		}
+		checks = append(checks, placement)
+	}
 	if err := protect(); err != nil || (revision != 0 && registration == nil) {
 		return err
 	}
@@ -76,15 +84,21 @@ func (s *OwnershipStore) registerInitialOwner(ctx context.Context, claim Claim, 
 	// the local configuration has been protected.
 	key := hostPresenceKey(claim.VM.ClusterID, claim.Owner.NodeID)
 	heartbeat, _ := json.Marshal(boot)
-	committed, err := s.write(ctx, Ownership{Claim: claim, Registration: registration}, revision,
+	checks = append(checks,
 		clientv3.Compare(clientv3.LeaseValue(key), "=", int64(lease)),
 		clientv3.Compare(clientv3.Value(key), "=", string(heartbeat)))
+	committed, err := s.write(ctx, Ownership{Claim: claim, Registration: registration}, revision, checks...)
 	if err != nil || committed {
 		return err
 	}
 	current, revision, err = s.readInitialOwner(ctx, claim)
 	if err != nil {
 		return err
+	}
+	if revision == 0 {
+		if _, err := s.allowHostPlacement(ctx, claim.VM.ClusterID, claim.Owner.NodeID); err != nil {
+			return err
+		}
 	}
 	if revision == 0 || (registration != nil && current.Registration == nil) {
 		return ErrLiveMigrationSourceBootUnconfirmed

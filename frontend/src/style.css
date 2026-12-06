@@ -376,6 +376,9 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .console-zoom output { min-width: 3.25rem; text-align: center; font-variant-numeric: tabular-nums; }
 .metrics-dialog { width: min(69rem, calc(100vw - 1.5rem)); max-width: none; max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; color: var(--ink); }
 .metrics-dialog::backdrop { background: rgb(7 13 22 / 65%); }
+.host-placement-dialog { width: min(27rem, calc(100vw - 1.5rem)); }
+.host-placement-body { padding: .9rem 1rem 1rem; display: grid; gap: .75rem; }
+.host-placement-body p { margin: 0; }
 .metrics-history-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; padding: 1rem; border-bottom: 1px solid var(--line); }
 .metrics-history-heading h2 { font-size: 1.04rem; }
 .metrics-history-heading p { margin-top: .25rem; color: var(--muted); font-size: .79rem; }

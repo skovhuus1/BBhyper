@@ -154,8 +154,12 @@ func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer F
 		if handoff.HAApproval != "" {
 			return Claim{}, ErrHAHandoffBlocked
 		}
+		placement, err := s.allowHostPlacement(ctx, handoff.Previous.VM.ClusterID, handoff.Destination.NodeID)
+		if err != nil {
+			return Claim{}, err
+		}
 		current.Pending = &handoff
-		_, err := s.write(ctx, current, revision)
+		_, err = s.write(ctx, current, revision, placement)
 		if err != nil {
 			return Claim{}, err
 		}

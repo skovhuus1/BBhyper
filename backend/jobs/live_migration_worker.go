@@ -215,6 +215,8 @@ func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (
 		}
 		if result.Phase == "" {
 			switch {
+			case errors.Is(err, cluster.ErrHostPlacementPaused):
+				return empty, agent.VMError{Code: "host_placement_paused"}
 			case errors.Is(err, cluster.ErrLiveMigrationSourceBootUnconfirmed):
 				return empty, agent.VMError{Code: liveMigrationSourceBootMissing}
 			case errors.Is(err, cluster.ErrLiveMigrationTargetBootUnconfirmed):

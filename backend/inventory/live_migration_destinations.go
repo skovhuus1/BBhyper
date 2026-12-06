@@ -134,10 +134,12 @@ func (s *Service) observeLiveMigrationDestinations(ctx context.Context, organiza
 		observed.source = hosts.Source
 		observed.boots = make(map[string]cluster.NodeBoot, len(hosts.Destinations))
 		for i, identity := range pending {
+			candidate := &view.Destinations[pendingRows[i]]
 			if boot, confirmed := hosts.Destinations[identity]; confirmed {
-				candidate := &view.Destinations[pendingRows[i]]
 				candidate.Status = "cluster_confirmed"
 				observed.boots[candidate.ID] = boot
+			} else if hosts.PausedDestinations[identity] {
+				candidate.Status = "host_placement_paused"
 			}
 		}
 	}

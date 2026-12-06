@@ -70,7 +70,7 @@ func SignLiveMigrationQuorumRequest(scope LiveMigrationQuorumScope, csr, ca, key
 }
 
 // LiveMigrationAuthority exposes the live handoff operations for a single
-// cluster. It cannot be used to bootstrap a VM or administer etcd members.
+// cluster. It has no access to etcd membership administration.
 type LiveMigrationAuthority struct {
 	scope LiveMigrationQuorumScope
 	store *OwnershipStore
@@ -147,6 +147,39 @@ func openPinnedLiveMigrationClient(ctx context.Context, config OwnershipConnecti
 
 func (authority *LiveMigrationAuthority) scopes(move Handoff) bool {
 	return move.ValidForLiveMigration() && move.Previous.VM.ClusterID == authority.scope.ClusterID
+}
+
+// VMOwner reads the committed or pending ownership of an enrolled VM.
+func (authority *LiveMigrationAuthority) VMOwner(ctx context.Context, vmID string) (Ownership, error) {
+	return authority.store.Observe(ctx, VM{ClusterID: authority.scope.ClusterID, ID: vmID})
+}
+
+func (authority *LiveMigrationAuthority) VMRegistrationBoot(ctx context.Context, vmID, nodeID string) (NodeBoot, error) {
+	vm := VM{ClusterID: authority.scope.ClusterID, ID: vmID}
+	if !vm.valid() || !uuidPattern.MatchString(nodeID) {
+		return NodeBoot{}, ErrOwnershipConflict
+	}
+	boot, _, err := authority.store.registrationBoot(ctx, vm, nodeID)
+	return boot, err
+}
+
+// RegisterInitialVMOwner commits ownership only after the selected enrolled
+// host has confirmed its protected VM definition through the controller.
+func (authority *LiveMigrationAuthority) RegisterInitialVMOwner(ctx context.Context, vmID, nodeID string,
+	protect func(Claim) error,
+) (Claim, error) {
+	if protect == nil {
+		return Claim{}, ErrOwnershipConflict
+	}
+	boot, err := authority.VMRegistrationBoot(ctx, vmID, nodeID)
+	if err != nil {
+		return Claim{}, err
+	}
+	claim := Claim{VM: VM{ClusterID: authority.scope.ClusterID, ID: vmID}, Owner: boot, Generation: 1}
+	if err := authority.store.registerInitialOwner(ctx, claim, func() error { return protect(claim) }); err != nil {
+		return Claim{}, err
+	}
+	return claim, nil
 }
 
 func (authority *LiveMigrationAuthority) ReserveLiveMigration(ctx context.Context, move Handoff) error {

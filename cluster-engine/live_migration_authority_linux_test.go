@@ -126,6 +126,37 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	replacement := destination
 	replacement.BootID = fixtureID(28)
 	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, destination)
+	unregistered := VM{ClusterID: scope.ClusterID, ID: fixtureID(515)}
+	confirm := func(received Claim) error {
+		if received != (Claim{VM: unregistered, Owner: source, Generation: 1}) {
+			t.Fatalf("the host received a different initial claim: %+v", received)
+		}
+		return nil
+	}
+	lost := errors.New("host protection reply lost")
+	if _, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, func(received Claim) error {
+		_ = confirm(received)
+		return lost
+	}); !errors.Is(err, lost) {
+		t.Fatalf("lost host reply did not stop registration: %v", err)
+	}
+	if _, err := authority.VMOwner(ctx, unregistered.ID); !errors.Is(err, ErrOwnershipMissing) {
+		t.Fatalf("quorum published an owner before confirmation: %v", err)
+	}
+	first, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, confirm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, source.NodeID, confirm)
+	if err != nil || replayed != first {
+		t.Fatalf("a repeated registration changed the owner: %+v, %v", replayed, err)
+	}
+	if _, err := authority.RegisterInitialVMOwner(ctx, unregistered.ID, destination.NodeID, func(Claim) error {
+		t.Fatal("management tried to displace an existing owner")
+		return nil
+	}); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("registration could change the current owner: %v", err)
+	}
 	foreignNode := NodeBoot{NodeID: fixtureID(506), BootID: fixtureID(507)}
 	publishTestLiveMigrationPresence(t, ctx, adminClient, foreign.ClusterID, foreignNode)
 	var candidates []string

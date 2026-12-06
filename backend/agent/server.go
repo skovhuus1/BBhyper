@@ -83,6 +83,7 @@ type NativeOperations struct {
 	OpenVMExport             func(string) (*os.File, compute.VMExportArtifact, error)
 	MoveVMStorage            func(context.Context, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	LiveMigration            *LiveMigrationOperations
+	ProtectVMOwnership       func(context.Context, compute.VMOwnershipRegistration) error
 	MigrationEndpoints       func(context.Context) ([]compute.LiveMigrationNetworkEndpoint, error)
 	PowerVM                  func(context.Context, string, PowerInput) (VMResult, error)
 	EditVM                   func(context.Context, string, VMEditInput) (VMEditResult, error)
@@ -290,6 +291,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.LiveMigration.complete() {
 		operations.LiveMigration.register(mux, agentID)
+	}
+	if operations.ProtectVMOwnership != nil {
+		registerVMOwnershipProtection(mux, agentID, operations.ProtectVMOwnership)
 	}
 	if operations.MigrationEndpoints != nil {
 		registerMigrationNetworkEndpoints(mux, agentID, slots, operations.MigrationEndpoints)

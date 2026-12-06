@@ -28,6 +28,10 @@ func RegisterVMOwnership(context.Context, string, string, string) (cluster.Claim
 	return cluster.Claim{}, ErrVMOwnership
 }
 
+func ProtectVMOwnership(context.Context, VMOwnershipRegistration) error {
+	return ErrVMOwnership
+}
+
 func ConfigureLocalQuorumNode(context.Context, cluster.QuorumNodeBundle) error {
 	return ErrVMOwnership
 }

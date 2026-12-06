@@ -48,6 +48,10 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 	must(t, err)
 	server := &Server{db: db, auth: authentication, log: log, inventory: inventory.New(db, nil, nil, time.Minute)}
 	server.jobs = jobs.New(db, nil, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
+		RegisterVMOwner: func(context.Context, string, string, jobs.VMOwnershipRegistrationRequest) (cluster.Claim, error) {
+			t.Error("an HTTP submission registered a VM inline")
+			return cluster.Claim{}, jobs.ErrLiveMigrationUnavailable
+		},
 		LiveMigration: func(context.Context, string, string, string, jobs.LiveMigrationRequest) (jobs.LiveMigrationFlow, func(), error) {
 			t.Error("an HTTP submission executed the worker inline")
 			return jobs.LiveMigrationFlow{}, nil, jobs.ErrLiveMigrationUnavailable
@@ -66,7 +70,7 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 		dc := id(t, "INSERT INTO datacenters (organization_id,name) VALUES ($1,'Lab') RETURNING id::text", org)
 		host := id(t, `INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,
 			capabilities,status,last_attempt,last_contact)
-			VALUES ($1,$2,$3,'Source','https://source.example.test','source','test','test','{}','reachable',now(),now()) RETURNING id::text`,
+			VALUES ($1,$2,$3,'Source','https://source.example.test','source','test','test','{"vmPower":true}','reachable',now(),now()) RETURNING id::text`,
 			org, dc, compute.NewID())
 		vm := compute.NewID()
 		_, err := db.Exec(ctx, `INSERT INTO host_resources (host_id,kind,external_id,observed_state,observed_at)
@@ -127,6 +131,15 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 			}
 			movePath := "/api/v1/vms/" + vm + "/migrate"
 			input := jobs.LiveMigrationSubmission{ID: compute.NewID(), SourceHostID: host, DestinationHostID: foreign, ReviewRevision: strings.Repeat("d", 64)}
+			ownershipPath := "/api/v1/hosts/" + host + "/vms/" + vm + "/ownership-registration"
+			registration := map[string]string{"id": compute.NewID(), "revision": strings.Repeat("a", 64)}
+			post(handler, ownershipPath, registration, false, http.StatusForbidden)
+			if role != "super-admin" && role != "cluster-admin" {
+				post(handler, ownershipPath, registration, true, http.StatusForbidden)
+			} else {
+				post(handler, "/api/v1/hosts/"+foreign+"/vms/"+foreignVM+"/ownership-registration", registration, true, http.StatusNotFound)
+				post(handler, ownershipPath, registration, true, http.StatusConflict)
+			}
 			get := func(host, vm, target string, status int) *httptest.ResponseRecorder {
 				t.Helper()
 				path := "/api/v1/hosts/" + host + "/vms/" + vm + "/live-migration-destinations"
@@ -165,6 +178,29 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 			}
 			if role != "cluster-admin" {
 				return
+			}
+			stoppedVM := compute.NewID()
+			_, err = db.Exec(ctx, `INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
+				VALUES ($1,'vm',$2,$3,now())`, host, stoppedVM, agent.Resource{Kind: "vm", ExternalID: stoppedVM, Status: "stopped",
+				ConfigurationRevision: registration["revision"], SystemDiskZFSPoolGUID: "1"})
+			must(t, err)
+			ownershipPath = "/api/v1/hosts/" + host + "/vms/" + stoppedVM + "/ownership-registration"
+			firstRegistration := post(handler, ownershipPath, registration, true, http.StatusAccepted)
+			replayRegistration := post(handler, ownershipPath, registration, true, http.StatusAccepted)
+			wantJob := "/api/v1/jobs/" + registration["id"]
+			if firstRegistration.Header().Get("Location") != wantJob || replayRegistration.Header().Get("Location") != wantJob {
+				t.Fatal("the same registration did not return the same job")
+			}
+			post(handler, ownershipPath, map[string]string{"id": compute.NewID(), "revision": registration["revision"]}, true, http.StatusConflict)
+			post(handler, wantJob+"/resume-ownership-registration", nil, true, http.StatusConflict)
+			readRegistration := httptest.NewRequest(http.MethodGet, ownershipPath, nil)
+			readRegistration.AddCookie(&http.Cookie{Name: server.cookieName(), Value: token})
+			registrationView := httptest.NewRecorder()
+			handler.ServeHTTP(registrationView, readRegistration)
+			var pending inventory.VMOwnershipRegistrationView
+			if err := json.Unmarshal(registrationView.Body.Bytes(), &pending); err != nil || registrationView.Code != http.StatusOK ||
+				pending.Status != "pending" || pending.JobID != registration["id"] {
+				t.Fatalf("the queued registration was not available after reload: %s (%v)", registrationView.Body, err)
 			}
 			want := []inventory.LiveMigrationDestination{
 				{Name: "Disconnected", Status: "host_unreachable"},

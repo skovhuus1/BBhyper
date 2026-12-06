@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Registrér en stoppet OpenZFS-VM i klyngen fra **VM → Flyttemål**. Registreringen kan følges og genoptages i **Opgaver**.
 - Registrér første klyngeejer for en stoppet VM på OpenZFS med `bbhyper-compute vm-ownership-register`. BBHyper bekræfter værtens aktuelle opstart i quorum og kontrollerer ejerskab ved næste VM-opstart.
 - Vælg migrationsnet pr. vært under **Netværk → Migrationsnet**. Panelet henter værtens aktive forbindelser og viser adresse, VLAN og MTU. Indstillingen bruges ved næste kontrol af et flyttemål.
 - Følg netværksændringen direkte i VM’ens netværksfane og åbn opgaven ved behov.

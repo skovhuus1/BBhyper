@@ -807,6 +807,7 @@ function jobState(job: Job) {
 function jobLabel(job: Job, t: Translate) {
   if (job.kind === "host.restart") return t("Genstart vært", "Restart host");
   if (job.kind === "vm.host.live_migrate") return t("Flyt VM under drift", "Move VM live");
+  if (job.kind === "vm.ownership.register") return t("Registrér VM i klyngen", "Register VM in cluster");
   if (job.kind === "cluster.quorum.membership") return quorumMembershipLabel(job.request.kind, t);
   if (job.kind === "cluster.quorum.provision") return t("Klargør quorum-medlem", "Provision quorum member");
   if (job.kind === "network.vxlan.change") return job.request.remove ? t("Fjern VXLAN", "Remove VXLAN") : t("Forbind portgrupper", "Connect port groups");
@@ -881,6 +882,7 @@ type JobDetailsProps = {
   canMoveVMStorage: boolean;
   canMoveLiveVMStorage: boolean;
   canMigrateVM: boolean;
+  canRegisterVMOwner: boolean;
   canSetVMDiskLimits: boolean;
   canManageZFS: boolean;
   canManageMultipath: boolean;
@@ -953,7 +955,8 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "vm.host.live_migrate")
       return vmNames.get(job.request.destinationHostId + "/" + job.request.vmId) ??
         vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
-    if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export" || job.kind === "vm.storage.move")
+    if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export" ||
+        job.kind === "vm.storage.move" || job.kind === "vm.ownership.register")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
@@ -989,7 +992,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canMigrateVM, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
+function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canMigrateVM, canRegisterVMOwner, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
@@ -1058,6 +1061,7 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
         detail?.kind === "vm.host.live_migrate" ? "/jobs/" + id + "/resume-live-migration" :
+        detail?.kind === "vm.ownership.register" ? "/jobs/" + id + "/resume-ownership-registration" :
         detail?.kind === "vm.storage.move" ? "/jobs/" + id + (detail.request.live ? "/resume-vm-live-storage-move" : "/resume-vm-storage-move") :
         detail?.kind === "storage.zfs.dataset.change" ? "/jobs/" + id + "/resume-zfs-change" :
         detail?.kind === "storage.zfs.scrub" ? "/jobs/" + id + "/resume-zfs-scrub" :
@@ -1133,6 +1137,19 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
     {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
     {detail && <>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {detail.kind === "vm.ownership.register" && <>
+          <dl className="properties">
+            <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>
+            <dt>{t("Vært", "Host")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd>
+            <dt>Status</dt><dd>{stateText(jobState(detail), t)}</dd>
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
+          {canRegisterVMOwner && csrf && detail.status === "recovery_required" && <div className="vm-form-actions">
+            <button type="button" className="secondary" disabled={resuming} onClick={() => void resume()}>
+              {t("Genoptag registrering", "Resume registration")}
+            </button>
+          </div>}
+        </>}
         {detail.kind === "vm.host.live_migrate" && <>
           <dl className="properties">
             <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>

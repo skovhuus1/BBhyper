@@ -821,7 +821,11 @@ Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal 
 
 ### Registrér en VM’s første klyngeejer
 
-Kør på VM’ens nuværende vært som root. Værten skal være tilmeldt quorum, have publiceret sit aktuelle heartbeat og have [den lokale administrative quorumidentitet](#administrér-quorumets-stemmer). Værtens almindelige quorumidentitet skal kunne læse ejerskabet for VM’ens UUID. Stop VM’en og fjern eventuelt installationsmedie. Brug en VM med en administreret, skrivbar OpenZFS-systemdisk.
+Stop VM’en og fjern eventuelt installationsmedie. Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Vælg **Registrér i klyngen**, bekræft, og følg registreringen i **Opgaver**. VM’en skal have en administreret, skrivbar OpenZFS-systemdisk. Værten skal være tilmeldt quorum, have publiceret sit aktuelle heartbeat og kunne læse VM-ejerskab og heartbeat i quorum. Panelet bruger managements afgrænsede quorumidentitet til at registrere ejeren.
+
+API-klienter med `vms.ownership.register` kan hente status og revision med `GET /api/v1/hosts/{id}/vms/{vm}/ownership-registration`. Send et nyt UUID i `id` og den viste `revision` i et `POST` til samme adresse. Ved et mistet svar bruges de samme værdier. En opgave der kræver kontrol, kan genoptages med `POST /api/v1/jobs/{id}/resume-ownership-registration`.
+
+På VM’ens nuværende vært kan en root-administrator bruge den lokale kommando. Det kræver også [den lokale administrative quorumidentitet](#administrér-quorumets-stemmer) på værten.
 
 ```sh
 revision=$(bbhyper-compute definition-revision "$VM_UUID")

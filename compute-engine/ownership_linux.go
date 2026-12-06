@@ -82,7 +82,40 @@ func RegisterVMOwnership(ctx context.Context, vmID, clusterID, revision string) 
 		return cluster.Claim{}, err
 	}
 	claim := cluster.Claim{VM: cluster.VM{ClusterID: clusterID, ID: vmID}, Owner: node, Generation: 1}
-	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+	err = applyVMOwnershipProtection(ctx, VMOwnershipRegistration{Claim: claim, Revision: revision}, func(protect func() error) error {
+		return cluster.RegisterHostVMOwnership(ctx, claim, protect)
+	})
+	if err != nil {
+		return cluster.Claim{}, err
+	}
+	return claim, nil
+}
+
+// ProtectVMOwnership prepares the local definition with the host's read-only
+// quorum identity. The authenticated management controller publishes ownership.
+func ProtectVMOwnership(ctx context.Context, request VMOwnershipRegistration) error {
+	if os.Geteuid() != 0 || !request.Valid() {
+		return ErrVMOwnership
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return err
+	}
+	if node != request.Claim.Owner {
+		return cluster.ErrLiveMigrationSourceBootUnconfirmed
+	}
+	return applyVMOwnershipProtection(ctx, request, func(protect func() error) error {
+		if err := cluster.ConfirmHostVMOwnershipRegistration(ctx, request.Claim); err != nil {
+			return err
+		}
+		return protect()
+	})
+}
+
+func applyVMOwnershipProtection(ctx context.Context, request VMOwnershipRegistration, authorize func(func() error) error) error {
+	claim, revision := request.Claim, request.Revision
+	vmID := claim.VM.ID
+	return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
 		current, err := Load(DefinitionsDir, vmID)
 		if err != nil {
 			return err
@@ -90,7 +123,7 @@ func RegisterVMOwnership(ctx context.Context, vmID, clusterID, revision string) 
 		// If power was lost after the definition was protected, the old
 		// candidate boot can be replaced only while quorum has no owner.
 		if current.Clustered() && (current.Ownership.VM != claim.VM ||
-			current.Ownership.Owner.NodeID != node.NodeID || current.Ownership.Generation != 1) {
+			current.Ownership.Owner.NodeID != claim.Owner.NodeID || current.Ownership.Generation != 1) {
 			return ErrVMOwnership
 		}
 		original := current
@@ -118,17 +151,13 @@ func RegisterVMOwnership(ctx context.Context, vmID, clusterID, revision string) 
 		if err := verifyFailoverDestination(ctx, protected); err != nil {
 			return err
 		}
-		return cluster.RegisterHostVMOwnership(ctx, claim, func() error {
+		return authorize(func() error {
 			if current.Ownership == claim {
 				return SyncDefinitions(DefinitionsDir)
 			}
 			return CommitEdit(DefinitionsDir, protected)
 		})
 	})
-	if err != nil {
-		return cluster.Claim{}, err
-	}
-	return claim, nil
 }
 
 func ConfigureLocalQuorumNode(ctx context.Context, bundle cluster.QuorumNodeBundle) error {

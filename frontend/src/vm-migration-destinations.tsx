@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type LiveMigrationDestination, type LiveMigrationDestinationView, type VMLiveMigrationJob } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { VMOwnershipRegistration } from "./vm-ownership-registration";
 
 const reasons: Record<string, [string, string]> = {
   source_unreachable: ["Kildeværtens VM-status er utilgængelig.", "The source host’s VM status is unavailable."],
@@ -37,8 +38,8 @@ type Move = { id: string; target: string; reviewRevision: string } & (
   { state: "confirm" | "submitting" | "queued" } | { state: "failed"; error: unknown }
 );
 
-export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
-  host: string; vm: string; t: Translate; csrf?: string; openJob?: (id: string) => void;
+export function VMMigrationDestinations({ host, vm, t, csrf, canRegister, openJob }: {
+  host: string; vm: string; t: Translate; csrf?: string; canRegister?: boolean; openJob?: (id: string) => void;
 }) {
   const [revision, setRevision] = useState(0);
   const [report, setReport] = useState<LiveMigrationDestinationView>();
@@ -121,6 +122,7 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
   }
 
   const loading = !report && failure === null;
+  const showRegistration = canRegister && (report?.sourceIssue === "vm_not_running" || report?.sourceIssue === "vm_ownership_unregistered");
   return <>
     <div className="vm-migration-toolbar">
       {report && !report.sourceIssue && report.destinations.length > 0 && <p className="field-note">
@@ -130,7 +132,8 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
     </div>
     {loading && <p role="status" className="muted">{t("Henter værterne i klyngen…", "Loading the cluster hosts…")}</p>}
     {failure !== null && <p role="alert" className="error">{errorText(failure, t)}</p>}
-    {report?.sourceIssue && <p role="status">{reason(report.sourceIssue)}</p>}
+    {showRegistration ? <VMOwnershipRegistration key={revision} host={host} vm={vm} t={t} csrf={csrf} openJob={openJob} /> :
+      report?.sourceIssue && <p role="status">{reason(report.sourceIssue)}</p>}
     {report && !report.sourceIssue && (report.destinations.length ? <ul className="vm-migration-hosts">
       {report.destinations.map(host => {
         const inspection = inspections.get(host.id);

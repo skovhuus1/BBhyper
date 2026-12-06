@@ -4,11 +4,8 @@ package cluster
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
-
-	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
 // RegisterHostVMOwnership records the first owner using the local administrative
@@ -42,52 +39,28 @@ func RegisterHostVMOwnership(ctx context.Context, claim Claim, protect func() er
 	return newOwnershipStore(client, config.ClusterID).registerInitialOwner(ctx, claim, protect)
 }
 
-func (s *OwnershipStore) registerInitialOwner(ctx context.Context, claim Claim, protect func() error) error {
-	key := hostPresenceKey(claim.VM.ClusterID, claim.Owner.NodeID)
-	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
-	defer cancel()
-	boot, lease, err := readHostPresence(probe, s.kv, s.clusterID, key, claim.Owner.NodeID)
-	if err != nil {
-		return err
-	}
-	if boot != claim.Owner || lease == clientv3.NoLease {
-		return ErrLiveMigrationSourceBootUnconfirmed
-	}
-	current, err := s.Observe(ctx, claim.VM)
-	switch {
-	case err == nil:
-		if !initialOwnerMatches(current, claim) {
-			return ErrOwnershipConflict
-		}
-		return protect()
-	case !errors.Is(err, ErrOwnershipMissing):
-		return err
-	}
-	if err := protect(); err != nil {
-		return err
-	}
-	// A replaced or expired heartbeat must not authorize the old boot after
-	// the local configuration has been protected.
-	heartbeat, _ := json.Marshal(boot)
-	created, err := s.write(ctx, Ownership{Claim: claim}, 0,
-		clientv3.Compare(clientv3.LeaseValue(key), "=", int64(lease)),
-		clientv3.Compare(clientv3.Value(key), "=", string(heartbeat)))
-	if err != nil || created {
-		return err
-	}
-	current, err = s.Observe(ctx, claim.VM)
-	if errors.Is(err, ErrOwnershipMissing) {
-		return ErrLiveMigrationSourceBootUnconfirmed
-	}
-	if err != nil {
-		return err
-	}
-	if !initialOwnerMatches(current, claim) {
+// ConfirmHostVMOwnershipRegistration uses the host's read identity. Only
+// the management controller can publish the resulting first owner.
+func ConfirmHostVMOwnershipRegistration(ctx context.Context, claim Claim) error {
+	if os.Geteuid() != 0 || !claim.Valid() || claim.Generation != 1 {
 		return ErrOwnershipConflict
 	}
-	return nil
-}
-
-func initialOwnerMatches(current Ownership, claim Claim) bool {
-	return current.Claim == claim && current.Pending == nil && current.Fenced == nil
+	config, err := readHostOwnership(hostQuorumObserverDir, claim.VM.ClusterID)
+	if err != nil {
+		return err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	boot, _, err := store.registrationBoot(ctx, claim.VM, claim.Owner.NodeID)
+	if err != nil {
+		return err
+	}
+	if boot != claim.Owner {
+		return ErrLiveMigrationSourceBootUnconfirmed
+	}
+	_, err = store.checkInitialOwner(ctx, claim)
+	return err
 }

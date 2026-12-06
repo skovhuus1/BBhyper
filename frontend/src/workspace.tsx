@@ -140,6 +140,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canMoveVMStorage = user.permissions.includes("vms.storage.move");
   const canMoveLiveVMStorage = user.permissions.includes("vms.storage.live_move");
   const canMigrateVM = user.permissions.includes("vms.migrate.live");
+  const canRegisterVMOwner = user.permissions.includes("vms.ownership.register");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
   const canManageZFS = user.permissions.includes("storage.zfs.manage");
   const canManageMultipath = user.permissions.includes("storage.multipath.manage");
@@ -482,7 +483,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     if (mode === "migration" && canMigrateVM && selected?.kind === "vm") {
       return <VMWorkspacePanel title={t("Destinationsværter", "Destination hosts")}>
         <VMMigrationDestinations key={selected.hostId + "/" + selected.externalId}
-          host={selected.hostId} vm={selected.externalId} t={t} csrf={csrf} openJob={canReadJobs ? showJob : undefined} />
+          host={selected.hostId} vm={selected.externalId} t={t} csrf={csrf} canRegister={canRegisterVMOwner} openJob={canReadJobs ? showJob : undefined} />
       </VMWorkspacePanel>;
     }
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
@@ -835,6 +836,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canMigrateVM={canMigrateVM}
+            canRegisterVMOwner={canRegisterVMOwner}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}
             canManageSnapshots={user.permissions.includes("backups.create")} canRestoreSnapshots={user.permissions.includes("backups.restore")} csrf={csrf}

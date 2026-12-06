@@ -231,7 +231,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL,
 			live_migration_cancel_requested=CASE WHEN kind='vm.host.live_migrate' AND $3='canceled' THEN false ELSE live_migration_cancel_requested END
 			WHERE id=$1 AND lease_token=$2 AND status='running'
-			AND (kind <> 'vm.host.live_migrate' OR lease_until>clock_timestamp())`, job.ID, lease, status, reason, result)
+			AND (kind NOT IN ('vm.host.live_migrate','vm.ownership.register') OR lease_until>clock_timestamp())`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
 			return err
 		}
@@ -298,6 +298,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == LiveMigrateVM {
 		return s.runLiveMigration(ctx, job, lease)
+	}
+	if job.Kind == RegisterVMOwner {
+		return s.runVMOwnershipRegistration(ctx, job)
 	}
 	if job.Kind == VerifyBackup {
 		return s.runBackupVerification(ctx, job)
@@ -449,6 +452,9 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 }
 
 func unknownResult(kind string) string {
+	if kind == RegisterVMOwner {
+		return vmOwnershipRegistrationUnconfirmed
+	}
 	if kind == LiveMigrateVM {
 		return liveMigrationResultUnconfirmed
 	}
@@ -549,6 +555,9 @@ func unknownResult(kind string) string {
 }
 
 func failure(kind string, err error) (code string, retry bool) {
+	if kind == RegisterVMOwner {
+		return vmOwnershipJobFailure(err)
+	}
 	if kind == ProvisionQuorumMember {
 		return quorumProvisionFailure(err)
 	}

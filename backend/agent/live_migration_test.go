@@ -202,9 +202,22 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			return activated, nil
 		},
 	}
+	registration := compute.VMOwnershipRegistration{Claim: move.Previous, Revision: prepare.DefinitionRevision}
+	registration.Claim.Generation = 1
+	var protects atomic.Int32
 	node := func(id string, native *LiveMigrationOperations) http.Handler {
 		t.Helper()
-		handler, err := Handler(token, id, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{LiveMigration: native})
+		operations := NativeOperations{LiveMigration: native}
+		if native != nil {
+			operations.ProtectVMOwnership = func(_ context.Context, input compute.VMOwnershipRegistration) error {
+				if input != registration {
+					t.Error("the agent received a different registration")
+				}
+				protects.Add(1)
+				return nil
+			}
+		}
+		handler, err := Handler(token, id, nil, nil, nil, nil, nil, nil, nil, nil, operations)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,6 +287,18 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(withoutToken.Close)
+	if err := anonymous.ProtectVMOwnership(ctx, move.Previous.Owner.NodeID, registration); err == nil {
+		t.Fatal("VM ownership protection accepted a token without mTLS")
+	}
+	var rejectedRegistration VMError
+	var registrationReply compute.VMOwnershipRegistration
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, ownershipRegistrationPath+registration.Claim.VM.ID,
+		registration, &registrationReply); !errors.As(err, &rejectedRegistration) || rejectedRegistration.Code != "invalid_vm_ownership_registration" {
+		t.Fatalf("the destination could protect a claim for a different node: %v", err)
+	}
+	if err := sourceClient.ProtectVMOwnership(ctx, move.Previous.Owner.NodeID, registration); err != nil || protects.Load() != 1 {
+		t.Fatalf("the source did not return the exact protected claim: %v, %d", err, protects.Load())
+	}
 	var unauthorized *HTTPError
 	if err := withoutToken.DiscardLiveMigrationDestination(ctx, move.Destination.NodeID, prepare); !errors.As(err, &unauthorized) ||
 		unauthorized.Status != http.StatusUnauthorized {

@@ -28,6 +28,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   canImport: boolean;
 }) {
   const memoryLabelID = useId();
+  const networkLabelID = useId();
   const [hostID, setHostID] = useState(exportSource?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
   const [iso, setISO] = useState("");
@@ -80,6 +81,11 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...uploaded]));
   const portGroups = host?.capabilities.portGroups ?? [];
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
+  const staleNetwork = networkVlan !== 0 && !networkChoice;
+  const networkHelp = !host ? t("Vælg først en vært.", "Choose a host first.") :
+    staleNetwork ? t("Netværket er ændret. Vælg igen.", "The network has changed. Choose again.") :
+      !portGroups.length ? t("Værten har ingen portgrupper. Du kan tilslutte et netværk senere under VM → Netværk.",
+        "This host has no port groups. You can connect a network later under VM → Network.") : undefined;
   const importAdapters = diskSource?.suggested?.additionalNetworkAdapters ?? [];
   const importAdaptersUnsupported = importing && Boolean(importAdapters.length || diskSource?.suggested?.primaryNicModel) &&
     !host?.capabilities.vmMultipleNetworkAdapters;
@@ -254,7 +260,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
       setError(new RequestError(409, verificationError));
       return;
     }
-    if (!pending.current && ((networkVlan !== 0 && !networkChoice) || staleImportNetwork)) {
+    if (!pending.current && (staleNetwork || staleImportNetwork)) {
       setError(new RequestError(409, "port_group_plan_changed"));
       return;
     }
@@ -426,6 +432,20 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
             </optgroup>}
           </select>
         </label>}
+        <label><span id={networkLabelID}>{t("Netværk", "Network")}</span>
+          <select name="network-vlan" value={staleNetwork ? "stale" : networkVlan}
+            aria-labelledby={networkLabelID} aria-describedby={networkHelp ? networkLabelID + "-help" : undefined}
+            disabled={!host || (!portGroups.length && !staleNetwork)} onChange={event => {
+              const vlan = Number(event.target.value);
+              setNetworkVlan(vlan);
+              setNetworkGeneration(portGroups.find(group => group.vlan === vlan)?.generation);
+            }}>
+            <option value={0}>{t("Uden netværk", "No network")}</option>
+            {portGroups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
+            {staleNetwork && <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
+          </select>
+          {networkHelp && <small className="field-note" id={networkLabelID + "-help"}>{networkHelp}</small>}
+        </label>
         {!importing && <label>{zfsPoolGuid || storagePolicyId ? t("OpenZFS-volumen (GiB)", "OpenZFS volume (GiB)") :
           t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
         {importing && <>
@@ -502,18 +522,6 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
           "Ubuntu Autoinstall bruger BIOS. Med den valgte firmware kan du installere Ubuntu fra ISO’en.",
           "Ubuntu Autoinstall uses BIOS. With the selected firmware, you can install Ubuntu from the ISO.",
         )}</p>}
-        {(portGroups.length > 0 || networkVlan !== 0) && <label>{t("Lokalt gæstenetværk", "Local guest network")}
-          <select name="network-vlan" value={networkVlan !== 0 && !networkChoice ? "stale" : networkVlan} onChange={event => {
-            const vlan = Number(event.target.value);
-            setNetworkVlan(vlan);
-            setNetworkGeneration(portGroups.find(group => group.vlan === vlan)?.generation);
-          }}>
-            <option value={0}>{t("Frakoblet", "Disconnected")}</option>
-            {portGroups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
-            {networkVlan !== 0 && !networkChoice &&
-              <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
-          </select>
-        </label>}
         {importAdapters.length > 0 && <fieldset className="full restore-network-fields" disabled={importAdaptersUnsupported}>
           <legend>{t("Ekstra netkort fra eksporten", "Additional adapters from the export")}</legend>
           {importAdapters.map(adapter => {

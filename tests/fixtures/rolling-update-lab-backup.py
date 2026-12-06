@@ -1,0 +1,69 @@
+"""Verify an isolated restore of the rolling lab's guest before it starts."""
+
+import re
+import runpy
+import shlex
+from pathlib import Path
+from uuid import UUID, uuid4
+
+
+lab = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-enroll.py")))
+require = lab["require"]
+
+
+def register_repository(address, repository):
+    script = """set -eu
+test "$(cat /etc/bbhyper/rolling-lab-role)" = compute
+directory=/var/lib/bbhyper/bbh-rolling-backups
+install -d -m 0700 "$directory"
+compute=/usr/lib/bbhyper/bbhyper-compute
+"$compute" backup init --repository "$directory"
+"$compute" backup register --repository "$directory" --id "$1" --name 'Rolling update lab'
+"""
+    lab["ssh"](address, shlex.join(["sudo", "-n", "sh", "-c", script, "sh", repository]))
+
+
+def complete_backup_job(api, endpoint, kind, host, operation, body):
+    job, _ = api.request(endpoint, 202, {**body, "id": operation})
+    require(job["id"] == operation and job["kind"] == kind and job["hostId"] == host,
+            f"The {kind} receipt does not identify the expected host and operation")
+    return api.await_job("/api/v1/jobs/" + operation, 300)["result"]
+
+
+def verify_guest_backup(api, source, address):
+    repository, point, check = (str(uuid4()) for _ in range(3))
+    register_repository(address, repository)
+    api.refresh(source)
+    root = f"/api/v1/hosts/{source.id}"
+    sources, _ = api.request(root + "/backup-source-vms")
+    available = [entry for entry in sources if entry["id"] == source.vm]
+    require(len(available) == 1 and re.fullmatch(r"[a-f0-9]{64}", available[0]["revision"]),
+            "The lab VM is missing from the stopped backup sources")
+    location = f"{root}/backup-repositories/{repository}"
+    created = complete_backup_job(api, location + "/creations", "backup.create", source.id, point,
+                                  {"vmId": source.vm, "revision": available[0]["revision"]})
+    digest = created["manifestSha256"]
+    require(created["repositoryId"] == repository and created["pointId"] == point
+            and created["vmId"] == source.vm and re.fullmatch(r"[a-f0-9]{64}", digest)
+            and created["virtualBytes"] > 0 and created["storedBytes"] > 0,
+            "The backup did not produce the expected recoverable guest disk")
+    point_url = f"{location}/points/{point}"
+    report = complete_backup_job(api, point_url + "/checks", "backup.check", source.id, check, {
+        "manifestSha256": digest, "timeoutSeconds": 150,
+        "application": "/usr/bin/grep", "arguments": ["-Fx", "ID=debian", "/etc/os-release"],
+    })
+    test_vm = str(UUID(report["testVmId"]))
+    require(report["id"] == check and report["recoveryPointId"] == point and report["manifestSha256"] == digest
+            and test_vm not in (source.vm, check) and not report.get("errorCode"),
+            "The isolated restore result does not identify the recovery point")
+    checks = ("backupCompleted", "integrityVerified", "bootVerified", "guestAgentVerified",
+              "restoreTested", "cleanupCompleted")
+    require(all(report.get(field) is True for field in checks) and report["applicationHealthStatus"] == "passed",
+            "The restored test VM did not boot, report Debian through its guest agent and clean up")
+    catalog, _ = api.request(point_url + "/test-results")
+    require(len(catalog["points"]) == 1 and catalog["points"][0]["id"] == point
+            and catalog["points"][0]["manifestSha256"] == digest
+            and any(result["id"] == check and all(result.get(field) is True for field in checks)
+                    and not result["failed"] for result in catalog["reports"]),
+            "The backup catalog did not publish the matching restore check")
+    print("BBHYPER_ROLLING_LAB_BACKUP_RESTORED", source.vm, point, check, flush=True)

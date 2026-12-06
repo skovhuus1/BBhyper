@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 
 lab = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-enroll.py")))
+backup = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-backup.py")))
 acceptance = lab["acceptance"]
 Host = acceptance["Host"]
 GuestWitness = acceptance["GuestWitness"]
@@ -53,14 +54,15 @@ def prepare_network(api, host, address):
     api.refresh(host)
 
 
-def create_linux_guest(api, source, image):
+def create_linux_guest(api, source, address, image):
     info = json.loads(subprocess.check_output(
         ["qemu-img", "info", "--output=json", "-f", "qcow2", image], text=True, timeout=10,
     ))
     disk_gib, tail = divmod(info["virtual-size"], 1 << 30)
     require(not tail and 1 <= disk_gib <= 4 and not info.get("backing-filename"), "Unexpected Linux fixture size or backing image")
     request = {"id": source.vm, "name": f"bbh-rolling-test-{source.vm}", "vcpus": 1, "memoryMiB": 768,
-               "diskGiB": disk_gib, "zfsPoolGuid": source.pool, "networkVlan": VLAN, "start": False}
+               "diskGiB": disk_gib, "zfsPoolGuid": source.pool, "networkVlan": VLAN,
+               "guestAgentEnabled": True, "start": False}
     api.await_job(api.queue(source.path.rsplit("/", 1)[0], request, "vm.create", source.id), 80)
     with image.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -73,6 +75,7 @@ def create_linux_guest(api, source, image):
             and seeded["sha256"] == digest, "The Linux disk was not written and verified on the intended source")
     api.refresh(source)
     acceptance["confirm_registration"](api, source, 80)
+    backup["verify_guest_backup"](api, source, address)
     power = {"id": str(uuid4()), "action": "start"}
     api.await_job(api.queue(source.path + "/power", power, "vm.power", source.id), 80)
 
@@ -116,7 +119,7 @@ def main(image):
     destination_pool = acceptance["confirm_hosts"](api, source, target)
     for host, address in zip(hosts, addresses, strict=True):
         prepare_network(api, host, address)
-    create_linux_guest(api, source, image)
+    create_linux_guest(api, source, addresses[0], image)
     confirm_guest(api, source, target, destination_pool, config)
 
 

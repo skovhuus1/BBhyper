@@ -854,6 +854,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     </div>
     {(!vmWindow || jobID) && contextMenu}
     {placementHost && <HostPlacementDialog key={placementHost.host.id} host={placementHost.host} csrf={csrf}
+      openJob={canReadJobs ? showJob : undefined}
       t={t} onClose={() => { placementHost.trigger?.focus(); setPlacementHost(undefined); }} />}
     {consoleHost && canOpenHostConsole && <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
       <SerialConsole key={consoleHost.id} host={consoleHost} t={t} onClose={() => setConsoleHost(undefined)} />

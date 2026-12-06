@@ -39,6 +39,10 @@ type Move = { id: string; target: string; reviewRevision: string } & (
   { state: "confirm" | "submitting" | "queued" } | { state: "failed"; error: unknown }
 );
 
+export function migrationReason(status: string, t: Translate) {
+  return reasons[status] ? t(...reasons[status]) : errorText(new RequestError(409, status), t);
+}
+
 export function VMMigrationDestinations({ host, vm, t, csrf, canRegister, openJob }: {
   host: string; vm: string; t: Translate; csrf?: string; canRegister?: boolean; openJob?: (id: string) => void;
 }) {
@@ -85,7 +89,7 @@ export function VMMigrationDestinations({ host, vm, t, csrf, canRegister, openJo
     setRevision(value => value + 1);
   }
 
-  const reason = (status: string) => reasons[status] ? t(...reasons[status]) : errorText(new RequestError(409, status), t);
+  const reason = (status: string) => migrationReason(status, t);
   const submissionError = (error: unknown) => error instanceof RequestError && reasons[error.code] ? reason(error.code) : errorText(error, t);
   const submitting = move?.state === "submitting";
   const queued = move?.state === "queued";

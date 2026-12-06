@@ -202,6 +202,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations", s.getLiveMigrationDestinations)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/placement", s.hostPlacement)
 	mux.HandleFunc("PUT /api/v1/hosts/{id}/placement", s.hostPlacement)
+	mux.HandleFunc("GET /api/v1/hosts/{id}/evacuation", s.hostEvacuation)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations/{target}", s.inspectLiveMigrationDestination)
 	mux.HandleFunc("POST /api/v1/vms/{vm}/migrate", s.submitLiveMigration)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-live-migration", s.resumeLiveMigration)

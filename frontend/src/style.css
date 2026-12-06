@@ -379,6 +379,13 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .host-placement-dialog { width: min(27rem, calc(100vw - 1.5rem)); }
 .host-placement-body { padding: .9rem 1rem 1rem; display: grid; gap: .75rem; }
 .host-placement-body p { margin: 0; }
+.host-placement-dialog:has(.host-evacuation) { width: min(52rem, calc(100vw - 1.5rem)); }
+.host-evacuation { display: grid; gap: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.host-evacuation h3, .host-evacuation h4, .host-evacuation-list { margin: 0; }
+.host-evacuation-list { padding: 0; list-style: none; }
+.host-evacuation-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.host-evacuation-list > li { padding: .6rem 0; border-top: 1px solid var(--line); }
+.host-evacuation-row small { display: block; margin-top: .2rem; }
 .metrics-history-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; padding: 1rem; border-bottom: 1px solid var(--line); }
 .metrics-history-heading h2 { font-size: 1.04rem; }
 .metrics-history-heading p { margin-top: .25rem; color: var(--muted); font-size: .79rem; }

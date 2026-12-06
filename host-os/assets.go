@@ -41,3 +41,8 @@ var HAFailoverTimer []byte
 //
 //go:embed rootfs/etc/systemd/system/bbh-managed-join.service rootfs/etc/systemd/system/bbh-managed-join.timer
 var ManagedJoinUnits embed.FS
+
+// ManagementGateway ships the local recovery runtime inside the signed compute binary.
+//
+//go:embed rootfs/usr/lib/bbhyper/bbhyper-management-gateway rootfs/etc/systemd/system/bbh-management-gateway.service rootfs/etc/systemd/system/bbh-management-gateway.timer
+var ManagementGateway embed.FS

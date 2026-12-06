@@ -1,8 +1,9 @@
-"""Verify live migration with a writing guest on two enrolled disposable BBHyper hosts."""
+"""Verify live migration and host evacuation on two enrolled disposable BBHyper hosts."""
 
 import argparse
 import base64
 import contextlib
+from datetime import datetime
 from getpass import getpass
 import http.cookiejar
 import json
@@ -294,25 +295,75 @@ def verify_writes(source_events, destination_events, submitted):
     return latest, round((destination_acks[0][2] - source_acks[-1][2]) * 1000)
 
 
-def run(args, api, source, target, stamp, boot_sector, operation):
-    target_pool_name = confirm_hosts(api, source, target)
+def create_guest(api, source, stamp, boot_sector, timeout):
     create = {"id": source.vm, "name": f"bbh-migration-test-{source.vm}", "vcpus": 1, "memoryMiB": 256,
               "diskGiB": 1, "zfsPoolGuid": source.pool, "start": False}
-    api.await_job(api.queue(source.path.rsplit("/", 1)[0], create, "vm.create", source.id), args.timeout)
+    api.await_job(api.queue(source.path.rsplit("/", 1)[0], create, "vm.create", source.id), timeout)
     seeded = source.call("seed", stamp=stamp, bootSector=boot_sector)
     require(seeded["stamp"] == stamp and seeded["write"] == 0, "The original disk was not seeded correctly")
     api.refresh(source)
-    claim = confirm_registration(api, source, args.timeout)
-    restart_operation = None
-    if args.verify_source_restart:
-        restart_operation = restart_source(api, source, claim, seeded, args.timeout)
+    return seeded, confirm_registration(api, source, timeout)
+
+
+def start_guest(api, source, timeout):
     api.refresh(source)
     power = {"id": str(uuid.uuid4()), "action": "start"}
-    api.await_job(api.queue(source.path + "/power", power, "vm.power", source.id), args.timeout)
+    api.await_job(api.queue(source.path + "/power", power, "vm.power", source.id), timeout)
     started = source.call("disk")
     start = started["unit"]
     require(start["ActiveState"] == "active" and int(start["MainPID"]) > 0 and start["ControlGroup"]
             and re.fullmatch(r"[a-f0-9]{32}", start["InvocationID"]), "Source systemd invocation not found")
+    return started
+
+
+def wait_for_writes(senders):
+    deadline = time.monotonic() + 30
+    while any(sum(event[0] == "ack" for event in sender.events) < 8 for sender in senders):
+        require(time.monotonic() < deadline, "A guest did not begin writing on the source")
+        for sender in senders:
+            sender.watch()
+        time.sleep(0.05)
+
+
+def require_separate_pool(api, source, target, target_pool_name):
+    candidate, _ = api.request(source.path + "/live-migration-destinations/" + target.id)
+    require(candidate["id"] == target.id and candidate["status"] == "migration_checks_confirmed"
+            and candidate.get("diskPool") == target_pool_name
+            and re.fullmatch(r"[a-f0-9]{64}", candidate.get("reviewRevision", "")),
+            f"Destination inspection did not confirm the requested separate pool: {candidate}")
+    return candidate["reviewRevision"]
+
+
+def guest_move_evidence(api, source, target, seeded, started, job, claim, writes):
+    operation = job["id"]
+    result = verify_migration(job, operation, claim, target)
+    possible_source_writes, observed_interruption_ms = writes
+    fence = source.call("fence", group=started["unit"]["ControlGroup"])
+    require(fence["empty"] and fence["unit"]["MainPID"] == "0"
+            and fence["unit"]["ActiveState"] in ("inactive", "failed"), "The original source cgroup is still populated")
+    old_disk, new_disk = source.call("disk"), target.call("disk")
+    require(old_disk["volume"] == seeded["volume"] and new_disk["volume"]["poolGuid"] == target.pool
+            and new_disk["volume"]["volumeGuid"] != old_disk["volume"]["volumeGuid"],
+            "Shared or unexpected storage was used")
+    require(old_disk["stamp"] == new_disk["stamp"] == seeded["stamp"] and old_disk["write"] in possible_source_writes
+            and new_disk["write"] == DESTINATION_WRITES[-1], "OpenZFS disk content does not match the observed guest writes")
+    require(new_disk["unit"]["ActiveState"] == "active" and new_disk["unit"]["InvocationID"] == result["invocation"]
+            and new_disk["ownership"] == result["ownership"], "The activated destination binding changed")
+    api.refresh(target)
+    observed, _ = api.request(target.path + "/live-migration-destinations")
+    require(not observed.get("sourceIssue"), f"Management did not observe the destination as the running owner: {observed}")
+    return {"vmId": source.vm, "migrationId": operation, "sourceDisk": old_disk["volume"],
+            "destinationDisk": new_disk["volume"], "ownership": result["ownership"],
+            "observedWriteInterruptionMs": observed_interruption_ms}
+
+
+def run(args, api, source, target, stamp, boot_sector, operation):
+    target_pool_name = confirm_hosts(api, source, target)
+    seeded, claim = create_guest(api, source, stamp, boot_sector, args.timeout)
+    restart_operation = None
+    if args.verify_source_restart:
+        restart_operation = restart_source(api, source, claim, seeded, args.timeout)
+    started = start_guest(api, source, args.timeout)
     if restart_operation:
         claim = {"vm": claim["vm"], "owner": source.identity, "generation": claim["generation"] + 1}
         require(started["ownership"] == claim and started["volume"] == seeded["volume"]
@@ -320,21 +371,12 @@ def run(args, api, source, target, stamp, boot_sector, operation):
 
     with contextlib.ExitStack() as stack:
         sender = Workload(stack, source, "source", args.timeout + 180)
-        deadline = time.monotonic() + 30
-        while sum(event[0] == "ack" for event in sender.events) < 8:
-            require(time.monotonic() < deadline, "Guest did not begin writing on the source")
-            sender.watch()
-            time.sleep(0.05)
-
+        wait_for_writes([sender])
         api.refresh(source)
-        candidate, _ = api.request(source.path + "/live-migration-destinations/" + target.id)
-        require(candidate["id"] == target.id and candidate["status"] == "migration_checks_confirmed"
-                and candidate.get("diskPool") == target_pool_name
-                and re.fullmatch(r"[a-f0-9]{64}", candidate.get("reviewRevision", "")),
-                f"Destination inspection did not confirm the requested separate pool: {candidate}")
+        revision = require_separate_pool(api, source, target, target_pool_name)
         receiver = Workload(stack, target, "destination", args.timeout + 90)
         move = {"id": operation, "sourceHostId": source.id, "destinationHostId": target.id,
-                "reviewRevision": candidate["reviewRevision"]}
+                "reviewRevision": revision}
         submitted = time.monotonic()
         location = api.queue(f"/api/v1/vms/{source.vm}/migrate", move, "vm.host.live_migrate", source.id)
 
@@ -342,27 +384,116 @@ def run(args, api, source, target, stamp, boot_sector, operation):
             sender.watch()
             receiver.watch()
 
-        result = verify_migration(api.await_job(location, args.timeout, watch), operation, claim, target)
-        possible_source_writes, observed_interruption_ms = verify_writes(sender.wait(), receiver.wait(), submitted)
+        job = api.await_job(location, args.timeout, watch)
+        require(job["id"] == operation, "Management returned a different migration job")
+        writes = verify_writes(sender.wait(), receiver.wait(), submitted)
 
-    fence = source.call("fence", group=start["ControlGroup"])
-    require(fence["empty"] and fence["unit"]["MainPID"] == "0"
-            and fence["unit"]["ActiveState"] in ("inactive", "failed"), "The original source cgroup is still populated")
-    old_disk, new_disk = source.call("disk"), target.call("disk")
-    require(old_disk["volume"] == seeded["volume"] and new_disk["volume"]["poolGuid"] == target.pool
-            and new_disk["volume"]["volumeGuid"] != old_disk["volume"]["volumeGuid"],
-            "Shared or unexpected storage was used")
-    require(old_disk["stamp"] == new_disk["stamp"] == stamp and old_disk["write"] in possible_source_writes
-            and new_disk["write"] == DESTINATION_WRITES[-1], "OpenZFS disk content does not match the observed guest writes")
-    require(new_disk["unit"]["ActiveState"] == "active" and new_disk["unit"]["InvocationID"] == result["invocation"]
-            and new_disk["ownership"] == result["ownership"], "The activated destination binding changed")
-    api.refresh(target)
-    observed, _ = api.request(target.path + "/live-migration-destinations")
-    require(not observed.get("sourceIssue"), f"Management did not observe the destination as the running owner: {observed}")
-    print(json.dumps({"vmId": source.vm, "migrationId": operation, "sourceDisk": old_disk["volume"],
-                      "destinationDisk": new_disk["volume"], "ownership": result["ownership"],
-                      "sourceRestartId": restart_operation,
-                      "observedWriteInterruptionMs": observed_interruption_ms, "result": "passed"}), flush=True)
+    evidence = guest_move_evidence(api, source, target, seeded, started, job, claim, writes)
+    print(json.dumps({**evidence, "sourceRestartId": restart_operation, "result": "passed"}), flush=True)
+
+
+def reviewed_evacuations(preview, guest_ids, destination):
+    workloads = preview["workloads"]
+    require(not preview.get("unverified") and len(workloads) == len(guest_ids)
+            and {workload["id"] for workload in workloads} == set(guest_ids), "Unexpected active or unknown workloads on the source")
+    require(re.fullmatch(r"[a-f0-9]{64}", preview["revision"]), "Evacuation preview has no review revision")
+    for workload in workloads:
+        candidates = [host["id"] for host in workload.get("destinations", []) if host["status"] == "cluster_confirmed"]
+        require(workload["kind"] == "vm" and workload["status"] == "evacuation_candidates" and candidates == [destination],
+                f"The reviewed VM has an unexpected migration destination: {workload}")
+    return [workload["id"] for workload in workloads]
+
+
+def evacuation_children(api, parent, operation, order, source, target):
+    result = parent["result"]
+    moves = result["moves"]
+    require(parent["id"] == operation and parent["kind"] == "host.evacuate" and parent["hostId"] == source
+            and not result.get("blockers") and result["placementRevision"] == operation
+            and [move["vmId"] for move in moves] == order
+            and [vm["id"] for vm in parent["request"]["vms"]] == order,
+            "The completed evacuation did not match the reviewed VMs and placement pause")
+    children = {}
+    previous_finish = None
+    child_ids = set()
+    for move in moves:
+        operation_id = str(uuid.UUID(move["jobId"]))
+        require(operation_id == move["jobId"] and operation_id not in child_ids and move["state"] == "completed"
+                and move["destinationHostId"] == target, f"Unexpected evacuation move: {move}")
+        job, _ = api.request(f"/api/v1/jobs/{operation_id}")
+        require(job["id"] == operation_id and job["kind"] == "vm.host.live_migrate" and job["hostId"] == source
+                and job["status"] == "completed" and job["request"]["vmId"] == move["vmId"],
+                "The evacuation contains an invalid child migration")
+        queued_at = datetime.fromisoformat(job["createdAt"].replace("Z", "+00:00"))
+        finished_at = datetime.fromisoformat(job["finishedAt"].replace("Z", "+00:00"))
+        require(queued_at.tzinfo is not None and finished_at.tzinfo is not None and queued_at <= finished_at
+                and (previous_finish is None or previous_finish <= queued_at),
+                "A later migration was queued before the previous migration finished")
+        child_ids.add(operation_id)
+        children[move["vmId"]] = job
+        previous_finish = finished_at
+    return children
+
+
+def run_evacuation(args, api, guest_hosts, boot_sector, operation):
+    first_source, first_target = guest_hosts[0]
+    target_pool_name = confirm_hosts(api, first_source, first_target)
+    root = f"/api/v1/hosts/{first_source.id}"
+    placement, _ = api.request(root + "/placement")
+    before, _ = api.request(root + "/evacuation")
+    require(not placement["paused"] and not before["workloads"] and not before.get("unverified"),
+            "Use a source with placement enabled, verified inventory and zero active guests")
+
+    seeded_guests = {}
+    for source, target in guest_hosts:
+        source.identity = first_source.identity
+        target.identity = first_target.identity
+        if source is not first_source:
+            source.call("preflight")
+            target.call("preflight")
+        seeded, claim = create_guest(api, source, secrets.token_hex(32), boot_sector, args.timeout)
+        started = start_guest(api, source, args.timeout)
+        seeded_guests[source.vm] = (seeded, claim, started)
+
+    budget = len(guest_hosts) * args.timeout
+    with contextlib.ExitStack() as stack:
+        senders = {source.vm: Workload(stack, source, "source", budget + 180) for source, _ in guest_hosts}
+        wait_for_writes(list(senders.values()))
+        api.refresh(first_source)
+        for source, target in guest_hosts:
+            require_separate_pool(api, source, target, target_pool_name)
+        preview, _ = api.request(root + "/evacuation")
+        order = reviewed_evacuations(preview, seeded_guests, first_target.id)
+        receivers = {target.vm: Workload(stack, target, "destination", budget + 90) for _, target in guest_hosts}
+        submitted = time.monotonic()
+        location = api.queue(root + "/evacuation", {"id": operation, "previewRevision": preview["revision"],
+                                                     "placementRevision": placement["revision"]},
+                             "host.evacuate", first_source.id)
+
+        def watch():
+            for worker in (*senders.values(), *receivers.values()):
+                worker.watch()
+
+        parent = api.await_job(location, budget, watch)
+        children = evacuation_children(api, parent, operation, order, first_source.id, first_target.id)
+        writes = {vm: verify_writes(senders[vm].wait(), receivers[vm].wait(), submitted) for vm in order}
+
+    evidence = {}
+    for source, target in guest_hosts:
+        seeded, claim, started = seeded_guests[source.vm]
+        evidence[source.vm] = guest_move_evidence(api, source, target, seeded, started, children[source.vm], claim, writes[source.vm])
+
+    drained, _ = api.request(root + "/evacuation")
+    paused, _ = api.request(root + "/placement")
+    require(not drained["workloads"] and not drained.get("unverified")
+            and paused == {"paused": True, "revision": operation},
+            "The source did not remain empty with cluster placements paused")
+    resume_id = str(uuid.uuid4())
+    resumed, _ = api.request(root + "/placement", body={"id": resume_id, "revision": operation, "paused": False}, method="PUT")
+    confirmed, _ = api.request(root + "/placement")
+    require(resumed == confirmed == {"paused": False, "revision": resume_id}, "Cluster placement did not resume")
+    print(json.dumps({"evacuationId": operation, "sourceHostId": first_source.id, "destinationHostId": first_target.id,
+                      "placementResumeId": resume_id, "migrations": [evidence[vm] for vm in order],
+                      "result": "passed"}), flush=True)
 
 
 def main():
@@ -372,8 +503,11 @@ def main():
     parser.add_argument("--username", required=True, help="BBHyper admin username")
     parser.add_argument("--password-file", type=Path, help="read the login password from a private file")
     parser.add_argument("--timeout", type=int, default=600, help="maximum seconds for each BBHyper job")
-    parser.add_argument("--verify-source-restart", action="store_true",
-                        help="restart the disposable source and verify ordinary Start VM before migration")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify-source-restart", action="store_true",
+                      help="restart the disposable source and verify ordinary Start VM before migration")
+    mode.add_argument("--evacuate", action="store_true",
+                      help="evacuate two writing guests one at a time through the management API")
     for role in ("source", "destination"):
         parser.add_argument(f"--{role}-host", required=True, type=uuid.UUID, help="management host ID")
         parser.add_argument(f"--{role}-ssh", required=True, help="root or passwordless sudo on the disposable host")
@@ -389,11 +523,20 @@ def main():
     password = args.password_file.read_text(encoding="utf-8").rstrip("\r\n") if args.password_file else getpass("BBHyper password: ")
     api = Management(args.origin, args.ca_file, args.username, password)
     del password
-    vm, operation = str(uuid.uuid4()), str(uuid.uuid4())
-    print(f"Test VM: {vm}\nMigration job: {operation}", flush=True)
-    source = Host(args.source_ssh, str(args.source_host), vm, args.source_pool)
-    target = Host(args.destination_ssh, str(args.destination_host), vm, args.destination_pool)
-    run(args, api, source, target, secrets.token_hex(32), boot_sector, operation)
+    operation = str(uuid.uuid4())
+    guest_hosts = []
+    for _ in range(2 if args.evacuate else 1):
+        vm = str(uuid.uuid4())
+        guest_hosts.append((Host(args.source_ssh, str(args.source_host), vm, args.source_pool),
+                            Host(args.destination_ssh, str(args.destination_host), vm, args.destination_pool)))
+        print(f"Test VM: {vm}", flush=True)
+    if args.evacuate:
+        print(f"Evacuation job: {operation}", flush=True)
+        run_evacuation(args, api, guest_hosts, boot_sector, operation)
+    else:
+        print(f"Migration job: {operation}", flush=True)
+        source, target = guest_hosts[0]
+        run(args, api, source, target, secrets.token_hex(32), boot_sector, operation)
 
 
 if __name__ == "__main__":

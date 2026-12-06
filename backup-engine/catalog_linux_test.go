@@ -127,9 +127,18 @@ func TestNativeManagedBackupCatalog(t *testing.T) {
 	if remaining := read(filter); len(remaining.Points) != 1 || remaining.Points[0].ID != pointID || remaining.NextOffset != nil {
 		t.Fatalf("VM-filtered catalog included unrelated or unreadable points: %+v", remaining)
 	}
-	if reports := read(CatalogQuery{RepositoryID: descriptor.ID, PointID: pointID, Limit: 1}); len(reports.Reports) != 1 ||
+	reportQuery := CatalogQuery{RepositoryID: descriptor.ID, PointID: pointID, Limit: 1}
+	if reports := read(reportQuery); len(reports.Reports) != 1 ||
 		!reports.Reports[0].RestoreTested || !reports.Reports[0].Failed {
 		t.Fatalf("unexpected recovery report: %+v", reports)
+	}
+	reportQuery.ExpectedManifestSHA256 = point.SHA256
+	if reports := read(reportQuery); len(reports.Points) != 0 || len(reports.Reports) != 1 || reports.Reports[0].ID != report.ID {
+		t.Fatalf("expected the report bound to the selected manifest: %+v", reports)
+	}
+	reportQuery.ExpectedManifestSHA256 = strings.Repeat("0", 64)
+	if _, err := readManagedCatalog(t.Context(), registry, reportQuery); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("the catalog accepted a different manifest: %v", err)
 	}
 	if err := os.Rename(path, path+"-disconnected"); err != nil {
 		t.Fatal(err)

@@ -388,8 +388,9 @@ func rollingBackupVerified(ctx context.Context, client *agent.Client, node, vm s
 			continue
 		}
 		point := current.Points[0]
-		exact, err := client.BackupCatalog(ctx, node, backup.CatalogQuery{RepositoryID: repo.ID, PointID: point.ID, Limit: 1})
-		if err != nil || len(exact.Points) != 1 || exact.Points[0].ManifestSHA256 != point.ManifestSHA256 {
+		exact, err := client.BackupCatalog(ctx, node, backup.CatalogQuery{RepositoryID: repo.ID, PointID: point.ID,
+			ExpectedManifestSHA256: point.ManifestSHA256, Limit: 1})
+		if err != nil {
 			continue
 		}
 		for _, report := range exact.Reports {

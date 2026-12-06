@@ -111,6 +111,8 @@ jobs:
           bash tests/build-rolling-lab-update.sh .bbhyper-build/appliance "$fixture/package" "$BBHYPER_VERSION"
           sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso --guest -- \
             python3 -B tests/fixtures/rolling-update-lab-prepare.py "$fixture/package" --apply
+          sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso --guest -- \
+            python3 -B tests/fixtures/rolling-update-lab-prepare.py "$fixture/package" --expect-kernel-failure
       - name: Afprøv guidet optisk opstart gennem Redfish i BIOS og UEFI
         run: |
           set -euo pipefail

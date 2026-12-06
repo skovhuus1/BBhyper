@@ -11,6 +11,7 @@
 - Klyngelabbet kan bygge sin egen signerede opdateringspakke og afprøve distribution, forhåndsvisning og klargøring på begge ISO-værter.
 - Klyngelabbet klargør managementnettet ved opstart og journalfører forbindelsesstatus pr. vært. Linux-gæstens backup skal bestå en isoleret gendannelsesprøve, før den oprindelige gæst startes.
 - Klyngeprøven kræver en bekræftet N+1-reserve og afprøver et afvist VM-startforsøg, før den opdaterer de to installerede værter gennem BBHypers normale opdateringsjob.
+- En separat klyngeprøve kontrollerer, at en fejlet kernelkontrol efter første værts genstart stopper opdateringen, mens gæsten fortsætter på sin oprindelige vært.
 
 - **Start klyngeopdatering** lader en administrator godkende opdateringsrækkefølgen og genstarterne. BBHyper gemmer forløbet, flytter egnede gæster og fortsætter først, når den aktuelle vært har bestået efterkontrollen. Panelet viser resultatet pr. vært.
 

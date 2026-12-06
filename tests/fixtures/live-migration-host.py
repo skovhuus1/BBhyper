@@ -1,6 +1,7 @@
 """Root-side helper for a disposable two-host live migration test."""
 
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -66,16 +68,51 @@ def pool_name(guid):
     return names[0]
 
 
-def managed_disk(vm, pool, guid, definition):
+def managed_disk(vm, pool, guid, definition, capacity=1 << 30):
     expected = definition["zfsVolume"]
     dataset = f"{pool}/bbhyper-vm-{vm}"
     properties = dict(line.split("\t") for line in command(
         "zfs", "get", "-Hp", "-o", "property,value",
         "guid,type,volsize,org.bbhyper:vm-disk", dataset).splitlines())
     require(expected["poolGuid"] == guid and expected["volumeGuid"] == properties["guid"]
-            and properties["type"] == "volume" and properties["volsize"] == str(1 << 30)
+            and properties["type"] == "volume" and properties["volsize"] == str(capacity)
             and properties["org.bbhyper:vm-disk"] == vm, "Unexpected test volume identity")
     return Path("/dev/zvol") / dataset
+
+
+def seed_linux_disk(vm, options, pool, status, definition_path):
+    definition = json.loads(definition_path.read_bytes())
+    disk_gib = options["diskGiB"]
+    expected_size = options["imageBytes"]
+    require(1 <= disk_gib <= 4 and 0 < expected_size <= 1 << 30
+            and re.fullmatch(r"[a-f0-9]{64}", options["sha256"]), "Invalid Linux disk fixture bounds")
+    require(definition["id"] == vm and definition["name"] == f"bbh-rolling-test-{vm}"
+            and definition["diskGiB"] == disk_gib and status["ActiveState"] == "inactive"
+            and status["MainPID"] == "0", "Only the stopped disposable Linux VM can receive a fixture disk")
+    capacity = disk_gib << 30
+    disk = managed_disk(vm, pool, options["pool"], definition, capacity)
+    require(stat.S_ISBLK(disk.stat().st_mode), "Expected an OpenZFS block device")
+    with tempfile.NamedTemporaryFile(prefix="bbh-rolling-guest-", suffix=".qcow2", dir="/var/tmp") as image:
+        digest = hashlib.sha256()
+        remaining = expected_size
+        while remaining:
+            data = sys.stdin.buffer.read(min(remaining, 1 << 20))
+            require(bool(data), "The test disk transfer ended before the expected size")
+            image.write(data)
+            digest.update(data)
+            remaining -= len(data)
+        require(not sys.stdin.buffer.read(1) and digest.hexdigest() == options["sha256"],
+                "The test disk transfer size or digest did not match")
+        image.flush()
+        details = json.loads(command("qemu-img", "info", "--output=json", "-f", "qcow2", image.name))
+        require(details["virtual-size"] == capacity and not details.get("backing-filename"),
+                "Expected a self-contained QCOW2 disk matching the reserved volume")
+        require(unit_status(vm)["ActiveState"] == "inactive", "The test VM started during disk preparation")
+        subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", "-n", "-S", "0", image.name, str(disk)],
+                       check=True, timeout=100)
+        subprocess.run(["qemu-img", "compare", "-f", "qcow2", "-F", "raw", image.name, str(disk)],
+                       check=True, timeout=100, stdout=subprocess.DEVNULL)
+    return {"volume": definition["zfsVolume"], "sha256": digest.hexdigest()}
 
 
 def with_disk(vm, options, pool, status, definition_path):
@@ -211,6 +248,8 @@ def main(options):
         result = {"poolName": pool, "identity": identity}
     elif options["action"] == "fence":
         result = {"unit": status, "empty": cgroup_empty(vm, options["group"])}
+    elif options["action"] == "seed-linux":
+        result = seed_linux_disk(vm, options, pool, status, path)
     else:
         result = with_disk(vm, options, pool, status, path)
     print(json.dumps({**result, "identity": identity}))

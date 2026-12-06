@@ -5,14 +5,28 @@ umask 077
 tests=$(cd -- "$(dirname -- "$0")" && pwd -P)
 if [[ ${1:-} != --inside ]]; then
     if [[ $# == 0 || ${1:-} == --help ]]; then
-        printf 'Usage: sudo bash %s BBHyper-amd64.iso [-- command [arg ...]]\n' "$0"
+        printf 'Usage: sudo bash %s BBHyper-amd64.iso [--guest] [-- command [arg ...]]\n' "$0"
         exit "$(( $# == 0 ))"
     fi
     test "$EUID" = 0
     image=$(realpath -- "$1")
     shift
     test -s "$image"
+    unset BBHYPER_LAB_GUEST_DIR BBHYPER_LAB_GUEST_ID
+    with_guest=no
+    if [[ ${1:-} == --guest ]]; then with_guest=yes; shift; fi
     if [[ $# != 0 ]]; then test "$1" = --; shift; test $# -gt 0; fi
+    if [[ $with_guest == yes ]]; then
+        BBHYPER_LAB_GUEST_DIR=$(mktemp -d /var/tmp/bbh-rolling-disk.XXXXXXXX)
+        trap 'rm -rf -- "$BBHYPER_LAB_GUEST_DIR"' EXIT
+        BBHYPER_LAB_GUEST_ID=$(< /proc/sys/kernel/random/uuid)
+        export BBHYPER_LAB_GUEST_DIR BBHYPER_LAB_GUEST_ID
+        ssh-keygen -q -t ed25519 -N '' -f "$BBHYPER_LAB_GUEST_DIR/client"
+        python3 -B "$tests/build-rolling-guest.py" "$BBHYPER_LAB_GUEST_DIR/disk" "$BBHYPER_LAB_GUEST_ID" "$BBHYPER_LAB_GUEST_DIR/client.pub"
+        unshare --net --mount --propagation private -- bash "$tests/rolling-update-lab.sh" \
+            --inside "$(readlink /proc/self/ns/net)" "$image" "$@"
+        exit
+    fi
     exec unshare --net --mount --propagation private -- bash "$tests/rolling-update-lab.sh" \
         --inside "$(readlink /proc/self/ns/net)" "$image" "$@"
 fi
@@ -48,6 +62,13 @@ ip link set lo up
 ip link add bbh-lab type bridge
 ip address add "$subnet.1/29" dev bbh-lab
 ip link set bbh-lab up
+if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
+    ip link add bbh-guest type bridge
+    ip link set bbh-guest up
+    ip link add link bbh-guest name bbh-guest.204 type vlan id 204
+    ip addr add 10.77.35.1/29 dev bbh-guest.204
+    ip link set bbh-guest.204 up
+fi
 
 ssh-keygen -q -t ed25519 -N '' -f "$work/client"
 openssl rand -hex 18 > "$work/password"
@@ -62,6 +83,19 @@ Host $subnet.2 $subnet.3 $subnet.4
     BatchMode yes
     ConnectTimeout 4
 CONFIG
+if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
+    cat >> "$work/ssh-config" <<GUEST
+Host 10.77.35.2
+    User bbh-guest
+    IdentityFile $BBHYPER_LAB_GUEST_DIR/client
+    UserKnownHostsFile $BBHYPER_LAB_GUEST_DIR/disk/known_hosts
+    GlobalKnownHostsFile /dev/null
+    StrictHostKeyChecking yes
+    IdentitiesOnly yes
+    BatchMode yes
+    ConnectTimeout 2
+GUEST
+fi
 
 install_vm() {
     local node=$1 role=$2 dir=$work/$1 address=$subnet.$1 mac=52:54:00:bb:34:0$1
@@ -131,11 +165,18 @@ for node in 2 3 4; do
     if [[ $node != 2 ]]; then
         port=1
         for disk in a b; do
-            qemu-img create -q -f qcow2 "$work/$node/pool-$disk.qcow2" 4G
+            qemu-img create -q -f qcow2 "$work/$node/pool-$disk.qcow2" 8G
             vm+=(-drive "file=$work/$node/pool-$disk.qcow2,if=none,format=qcow2,id=pool$disk" \
                 -device "ide-hd,bus=ide.$port,drive=pool$disk,serial=bbh-lab-pool-$disk")
             port=$((port + 1))
         done
+        if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
+            guest_tap=bbh-guest$node
+            ip tuntap add dev "$guest_tap" mode tap
+            ip link set "$guest_tap" master bbh-guest up
+            vm+=(-netdev "tap,id=guest,ifname=$guest_tap,script=no,downscript=no" \
+                -device "virtio-net-pci,netdev=guest,mac=52:54:00:bb:35:0$node")
+        fi
     fi
     qemu-system-x86_64 "${vm[@]}" -boot c -netdev "tap,id=lab,ifname=$tap,script=no,downscript=no" \
         -device "virtio-net-pci,netdev=lab,mac=52:54:00:bb:34:0$node" -serial "file:$work/$node/host.log" &
@@ -164,7 +205,7 @@ second=$(awk '$2 == "bbh-lab-pool-b" {print $1}' <<< "$disks")
 test -b "$first"
 test -b "$second"
 test "$first" != "$second"
-zpool create -o ashift=12 -O mountpoint=none bbhroll mirror "$first" "$second"
+zpool create -o ashift=12 -O mountpoint=none -O compression=lz4 bbhroll mirror "$first" "$second"
 zpool status bbhroll | grep -Eq 'mirror-0[[:space:]]+ONLINE'
 HOST
     ssh -F "$work/ssh-config" "$subnet.$node" 'sudo -n zpool list -Hp -o guid bbhroll' > "$work/$node/pool-guid"
@@ -184,6 +225,10 @@ registration=$(python3 -B "$tests/fixtures/rolling-update-lab-enroll.py")
 read -r BBHYPER_LAB_CLUSTER_ID BBHYPER_LAB_FIRST_HOST BBHYPER_LAB_LAST_HOST <<< "$registration"
 export BBHYPER_LAB_CLUSTER_ID BBHYPER_LAB_FIRST_HOST BBHYPER_LAB_LAST_HOST
 python3 -B "$tests/fixtures/rolling-update-lab-quorum.py"
+if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
+    export BBHYPER_LAB_GUEST_SSH=10.77.35.2
+    python3 -B "$tests/fixtures/rolling-update-lab-guest.py" "$BBHYPER_LAB_GUEST_DIR/disk/guest.qcow2"
+fi
 
 printf '%s\n' BBHYPER_ROLLING_LAB_READY
 if [[ $# != 0 ]]; then "$@"; fi

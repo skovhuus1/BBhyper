@@ -101,12 +101,12 @@ jobs:
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
       - name: Start det byggede system uden netværk
         run: sudo bash tests/iso_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso "$BBHYPER_VERSION"
-      - name: Afprøv isolerede værter og quorum til klyngeopdatering
+      - name: Afprøv isolerede værter, quorum og Linux-gæst til klyngeopdatering
         if: github.event_name == 'pull_request'
         run: |
-          if git diff --quiet HEAD^1 HEAD -- tests/rolling-update-lab.sh tests/fixtures/rolling-update-lab-*.sh tests/fixtures/rolling-update-lab-*.py; then exit 0; fi
-          sudo apt-get install -y --no-install-recommends etcd-client
-          sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso
+          if git diff --quiet HEAD^1 HEAD -- tests/rolling-update-lab.sh tests/fixtures/rolling-update-lab-*.sh tests/fixtures/rolling-update-lab-*.py tests/fixtures/live-migration-host.py; then exit 0; fi
+          sudo apt-get install -y --no-install-recommends etcd-client guestfs-tools
+          sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso --guest
       - name: Afprøv guidet optisk opstart gennem Redfish i BIOS og UEFI
         run: |
           set -euo pipefail

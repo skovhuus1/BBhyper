@@ -219,6 +219,10 @@ export function errorText(error: unknown, t: Translate) {
     case "live_migration_network_mtu": return t("Migrationsnettets MTU på en af værterne matcher ikke konfigurationen.", "The migration MTU on one host differs from its configuration.");
     case "live_migration_network_unreachable": return t("Værterne fik ikke forbindelse over migrationsnettet.", "The hosts could not connect over the migration network.");
     case "live_migration_network_not_configured": return t("Værterne mangler et konfigureret migrationsnet.", "The hosts need a configured migration network.");
+    case "invalid_migration_network": return t("Vælg en forbindelse fra listen, eller fjern migrationsnettet.", "Select an interface from the list or clear the migration network.");
+    case "migration_network_changed": return t("Migrationsnettet er ændret. Opdatér forbindelserne før du gemmer.", "The migration network changed. Refresh the interfaces before saving.");
+    case "migration_endpoint_changed": return t("Forbindelsen er ændret på værten. Opdatér listen, og vælg igen.", "The interface changed on the host. Refresh the list and choose again.");
+    case "migration_endpoints_unavailable": return t("Værten kunne ikke bekræfte forbindelsen. Prøv igen, når værten kan kontaktes.", "The host could not confirm the interface. Try again when the host is reachable.");
     case "vm_zfs_pool_unavailable": return t("Den valgte OpenZFS-pulje kan ikke oprette VM-diske. Opdatér lagerinventaret, og vælg en tilgængelig pulje.", "The selected OpenZFS pool cannot create VM disks. Refresh storage inventory and choose an available pool.");
     case "vm_storage_policy_mismatch": return t("Ingen valgt pulje opfylder lagerpolitikkens krav til placering, redundans og diskmedie.", "No selected pool meets the storage policy requirements for placement, redundancy and disk media.");
     case "vm_storage_policy_missing": return t("Den valgte lagerpolitik er utilgængelig. Vælg en aktiv politik.", "The selected storage policy is unavailable. Choose an active policy.");

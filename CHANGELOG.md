@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Vælg migrationsnet pr. vært under **Netværk → Migrationsnet**. Panelet henter værtens aktive forbindelser og viser adresse, VLAN og MTU. Indstillingen bruges ved næste kontrol af et flyttemål.
+
 - Følg netværksændringen direkte i VM’ens netværksfane og åbn opgaven ved behov.
 - Sammenlign systemdisk og netværk for flere flyttemål. Hvert resultat vises ved den vært, der blev kontrolleret.
 - Kontrollér også VM’ens CPU-profil, maskintype og ur under **Flyttemål**. BBHyper verificerer profilen igen ved klargøring af modtageren.

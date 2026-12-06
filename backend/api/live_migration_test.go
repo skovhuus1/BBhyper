@@ -77,7 +77,7 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 	}
 	org, host, vm := fixture("Migration destination API")
 	_, foreign, foreignVM := fixture("Foreign migration destination API")
-	for _, role := range []string{"super-admin", "cluster-admin", "storage-admin", "read-only"} {
+	for _, role := range []string{"super-admin", "cluster-admin", "network-admin", "storage-admin", "read-only"} {
 		t.Run(role, func(t *testing.T) {
 			account := id(t, "INSERT INTO users (organization_id,email,password_hash) VALUES ($1,$2,'test') RETURNING id::text",
 				org, compute.NewID()+"@example.test")
@@ -91,6 +91,23 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 			_, err = db.Exec(ctx, "INSERT INTO sessions (token_digest,user_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')", digest[:], account)
 			must(t, err)
 			token := base64.RawURLEncoding.EncodeToString(raw)
+			migrationSettings := func(method, hostID string, expected int) {
+				t.Helper()
+				request := httptest.NewRequest(method, "/api/v1/hosts/"+hostID+"/network/migration", nil)
+				request.AddCookie(&http.Cookie{Name: server.cookieName(), Value: token})
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, request)
+				if response.Code != expected {
+					t.Fatalf("migration settings %s status = %d, want %d: %s", method, response.Code, expected, response.Body)
+				}
+			}
+			if role == "super-admin" || role == "cluster-admin" || role == "network-admin" {
+				migrationSettings(http.MethodGet, host, http.StatusOK)
+				migrationSettings(http.MethodGet, foreign, http.StatusNotFound)
+			} else {
+				migrationSettings(http.MethodGet, host, http.StatusForbidden)
+			}
+			migrationSettings(http.MethodPut, host, http.StatusForbidden)
 			post := func(destination http.Handler, path string, input any, withCSRF bool, status int) *httptest.ResponseRecorder {
 				t.Helper()
 				payload, err := json.Marshal(input)

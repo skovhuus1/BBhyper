@@ -833,7 +833,13 @@ API-klienter sender `id` som et nyt UUID, `sourceHostId`, `destinationHostId` og
 
 ### Konfigurér det dedikerede migrationsnet
 
-Tildel en adresse til hver værts migrationsinterface. Tilføj objektet `migrationNetwork` til JSON-filen med managementservicens migreringsadgang. Brug agentens registrerede UUID som nøgle. Værdierne indeholder migrationsadressen, Linux-interfacet, VLAN-id og MTU. Erstat eksempelværdierne med de registrerede værters værdier i testmiljøet.
+Tildel en adresse til hver værts migrationsinterface. Log ind som Network Administrator, Cluster Administrator eller Super Administrator, åbn **Netværk**, og vælg værten. Under **Migrationsnet** vælger du en aktiv forbindelse og gemmer. Panelet viser IP, VLAN og MTU fra værten. Gentag for destinationsværten. En Cluster Administrator eller Super Administrator kan derefter kontrollere forbindelsen under **VM → Flyttemål**.
+
+Begge værter skal have samme VLAN, samme MTU og samme adressefamilie. Tillad TCP mellem migrationsadresserne, så destinationen kan åbne kortvarige modtagere på dynamiske porte. Ændringer i panelet bruges ved næste destinationskontrol. Et flyttejob, der allerede er godkendt, bruger de oplysninger, der er gemt i jobbet.
+
+API-klienter med `network.migration.manage` kan hente værtens indstilling, revision og aktive forbindelser med `GET /api/v1/hosts/{id}/network/migration`. Gem med `PUT` på samme adresse og send `revision` samt et valgt `endpoint`. Send `clear: true` i stedet for `endpoint` for at fjerne værtens valg. Hent indstillingen igen efter et svar om ændret revision eller forbindelse.
+
+Eksisterende managementopsætninger kan angive et udgangspunkt i `migrationNetwork` i filen med migreringsadgang. Brug den registrerede agents UUID som nøgle. Panelets valg gælder for værten, også når administratoren vælger **Intet migrationsnet**.
 
 ```json
 {
@@ -844,7 +850,7 @@ Tildel en adresse til hver værts migrationsinterface. Tilføj objektet `migrati
 }
 ```
 
-VLAN `0` angiver et interface uden en lokal Linux-VLAN-enhed. Et tagget migrationsnet bruger et Linux-interface af typen 802.1Q med det angivne VLAN. Begge værter skal have samme VLAN, samme MTU og samme adressefamilie. Tillad TCP mellem deres migrationsadresser, så destinationen kan åbne kortvarige modtagere på dynamiske porte. Genstart managementservicen efter ændring af konfigurationen, og prøv forbindelsen under **VM → Flyttemål**.
+I filen angiver VLAN `0` et interface uden en lokal Linux-VLAN-enhed. Et tagget migrationsnet bruger et Linux-interface af typen 802.1Q med det angivne VLAN.
 
 ## Klargør et reserveret medlem fra panelet
 

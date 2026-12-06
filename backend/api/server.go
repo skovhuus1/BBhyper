@@ -244,6 +244,8 @@ func (s *Server) Handler() http.Handler {
 			s.vmConsole(w, r, kind)
 		})
 	}
+	mux.HandleFunc("GET /api/v1/hosts/{id}/network/migration", s.hostMigrationNetwork)
+	mux.HandleFunc("PUT /api/v1/hosts/{id}/network/migration", s.hostMigrationNetwork)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups/preview", s.previewPortGroup)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups", s.submitPortGroup)
 	mux.HandleFunc("POST /api/v1/network/vxlan/preview", s.previewVXLAN)

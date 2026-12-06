@@ -50,7 +50,14 @@ func (s *Service) inspectLiveMigrationDestination(ctx context.Context, organizat
 
 	request.Preparation = compute.LiveMigrationPreparation{DefinitionRevision: observed.definitionRevision,
 		Handoff: cluster.Handoff{ID: operation, Previous: observed.source, Destination: boot, LiveMigration: true}}
-	request.Network = s.liveMigrationQuorum.networkFor(request.Preparation.Handoff)
+	request.Network, err = s.liveMigrationNetwork(probe, organization, source, destination, request.Preparation.Handoff)
+	if errors.Is(err, cluster.ErrOwnershipConflict) {
+		candidate.Status = "inspection_ownership_changed"
+		return candidate, request, nil
+	}
+	if err != nil {
+		return LiveMigrationDestination{}, request, err
+	}
 	request.SourceAddress, request.DestinationAddress = request.Network.Source.Address, request.Network.Destination.Address
 	candidate.Status = s.inspectLiveMigrationHosts(probe, organization, source, &candidate, &request)
 	if candidate.Status == migrationChecksConfirmed {

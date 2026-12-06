@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,8 +39,17 @@ func TestNativeLiveMigrationNetwork(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
+	onDestination := os.Getenv("BBHYPER_TEST_MIGRATION_NETWORK_ROLE") == "destination"
+	local, remote := source, destination
+	if onDestination {
+		local, remote = destination, source
+	}
+	options, err := LiveMigrationNetworkEndpoints(ctx)
+	if err != nil || !slices.Contains(options, local) || slices.Contains(options, remote) {
+		t.Fatalf("endpoint discovery should report only the local addresses: %+v, %v", options, err)
+	}
 	const receipt = "migration-network-offer.json"
-	if os.Getenv("BBHYPER_TEST_MIGRATION_NETWORK_ROLE") == "destination" {
+	if onDestination {
 		probe, err := listenLiveMigrationNetwork(ctx, check)
 		if err != nil {
 			t.Fatal(err)

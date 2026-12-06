@@ -55,7 +55,3 @@ func (s *Service) ConfigureLiveMigration(scope cluster.LiveMigrationQuorumScope,
 		}, nil
 	}
 }
-
-func (config *liveMigrationQuorumConfig) networkFor(move cluster.Handoff) compute.LiveMigrationNetwork {
-	return compute.LiveMigrationNetwork{Source: config.network[move.Previous.Owner.NodeID], Destination: config.network[move.Destination.NodeID]}
-}

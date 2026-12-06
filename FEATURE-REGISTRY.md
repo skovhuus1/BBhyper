@@ -651,7 +651,7 @@ Active-backup og LACP.
 Separate management-, storage-, migrations- og backupnetværk.
 
 - Implementering — In development
-- Test — Migrationsnettet kan konfigureres pr. værtsagent. Panelet kontrollerer lokal adresse, VLAN og MTU og prøver en autentificeret forbindelse bundet til de valgte interfaces. Samlet administration af management-, lager- og backupnet samt en fysisk klyngeprøve afventer.
+- Test — Panelet kan læse aktive forbindelser fra hver værtsagent og gemme værtens migrationsnet. Destinationskontrollen bekræfter lokal adresse, VLAN og MTU og prøver en autentificeret forbindelse bundet til de valgte interfaces. Samlet administration af management-, lager- og backupnet samt en fysisk klyngeprøve afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adskilte interfaces, VLAN eller VRF med dokumenteret routing
 - Rolle — Network Administrator

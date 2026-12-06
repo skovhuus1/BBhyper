@@ -306,7 +306,7 @@ BBHyper kopierer systemdisken over gensidig TLS og begynder hukommelsesoverførs
 
 Ved liveflytning af standardmodellen `qemu64` læser BBHyper CPU-identitet, CPUID-funktioner, versioneret Q35-maskintype og TSC-frekvens fra den kørende KVM-VM. Destinationen prøvestarter samme profil i en pauset QEMU uden gæstekode, diske eller netkort. Den egentlige modtager bruger den samme maskintype og frekvens og kontrolleres igen, før den melder klar. VM’er med nested virtualisering eller softwareemulering får et særskilt afslag. [QEMU’s CPU-modeldokumentation](https://www.qemu.org/docs/master/system/qemu-cpu-models.html)
 
-Forbindelsesprøven bruger migrationsadressen og det Linux-interface, der er konfigureret for hver af de to værter. Værterne kontrollerer lokalt VLAN og MTU og gennemfører derefter en kort autentificeret TCP-forbindelse. Kontrollen journalfører ingen flytning. Den egentlige migrationsforbindelse bruger de samme interfaceoplysninger fra jobbet og kontrollerer dem igen. [Konfigurér det dedikerede migrationsnet](INSTALLATION.md#konfigurér-det-dedikerede-migrationsnet)
+Vælg de to værters forbindelser under **Netværk → Migrationsnet**. Panelet henter hver værts eksisterende adresser, VLAN og MTU. Under **Flyttemål** kontrollerer værterne valget med en kort autentificeret TCP-forbindelse. Flyttejobbet gemmer de kontrollerede interfaceoplysninger og bekræfter dem igen før overførslen. [Konfigurér det dedikerede migrationsnet](INSTALLATION.md#konfigurér-det-dedikerede-migrationsnet)
 
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 

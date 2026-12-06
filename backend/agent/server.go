@@ -83,6 +83,7 @@ type NativeOperations struct {
 	OpenVMExport             func(string) (*os.File, compute.VMExportArtifact, error)
 	MoveVMStorage            func(context.Context, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	LiveMigration            *LiveMigrationOperations
+	MigrationEndpoints       func(context.Context) ([]compute.LiveMigrationNetworkEndpoint, error)
 	PowerVM                  func(context.Context, string, PowerInput) (VMResult, error)
 	EditVM                   func(context.Context, string, VMEditInput) (VMEditResult, error)
 	VMGuestAgent             func(context.Context, string, struct{}) (compute.GuestAgentReport, error)
@@ -289,6 +290,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.LiveMigration.complete() {
 		operations.LiveMigration.register(mux, agentID)
+	}
+	if operations.MigrationEndpoints != nil {
+		registerMigrationNetworkEndpoints(mux, agentID, slots, operations.MigrationEndpoints)
 	}
 	if operations.BrowseISO != nil {
 		mux.HandleFunc("PUT /v1/iso-library/{id}", operationHandler(agentID, make(chan struct{}, 2), "iso_library_invalid",

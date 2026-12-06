@@ -154,7 +154,7 @@ export function VMMigrationDestinations({ host, vm, t, csrf, openJob }: {
               {t(`Systemdisken kopieres til ${diskPool}.`, `The system disk will be copied to ${diskPool}.`)}
             </small>}
             {success && !busy && status !== "migration_checks_confirmed" && <small className="muted">{cpuConfirmed ?
-              t("Der mangler et konfigureret migrationsnet mellem værterne.", "A migration network must be configured between the hosts.") :
+              t("Vælg en forbindelse for begge værter under Netværk → Migrationsnet.", "Select an interface for each host under Networks → Migration network.") :
               t("CPU og migrationsforbindelse afventer kontrol.", "CPU and the migration connection still need to be checked.")}</small>}
           </div>
           {host.status === "cluster_confirmed" && (checksPassed && reviewRevision && csrf && !(selected && mustRecheck) ?

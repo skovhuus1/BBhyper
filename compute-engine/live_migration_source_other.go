@@ -16,3 +16,7 @@ func FenceLiveMigrationSource(context.Context, LiveMigrationVMRequest) (cluster.
 func ActivateLiveMigrationDestination(context.Context, LiveMigrationVMRequest) (LiveMigrationActivation, error) {
 	return LiveMigrationActivation{}, errors.New("live migration destination activation requires Linux")
 }
+
+func PrepareLiveMigrationDestination(context.Context, LiveMigrationTarget) (LiveMigrationVMRequest, error) {
+	return LiveMigrationVMRequest{}, errors.New("live migration preparation requires Linux")
+}

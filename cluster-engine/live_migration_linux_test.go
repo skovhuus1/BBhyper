@@ -43,6 +43,12 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		if err := ConfirmHostLiveMigrationCutover(ctx, authority, source, first); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("the source received permission before cutover: %v", err)
 		}
+		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, destination, first); err != nil {
+			t.Fatalf("the exact reserved destination could not prepare QEMU: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, rebooted.Destination, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the reservation could be inherited by a new destination boot: %v", err)
+		}
 	}
 	if err := store.ReserveLiveMigration(ctx, other); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("competing operation reservation: %v", err)
@@ -104,6 +110,9 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		}
 		if _, err := ReadHostLiveMigrationDestination(ctx, authority, destination, other); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("the destination could resume before the source was fenced: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, destination, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("another receiving QEMU could be started after cutover: %v", err)
 		}
 	}
 	if err := store.BeginLiveMigrationCancellation(ctx, other); !errors.Is(err, ErrLiveMigrationCutover) {

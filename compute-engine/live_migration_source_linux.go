@@ -34,11 +34,7 @@ type liveMigrationUnit struct {
 }
 
 func (input LiveMigrationVMRequest) Valid() bool {
-	move := input.Handoff
-	return move.LiveMigration && ValidID(move.ID) && move.Previous.Valid() &&
-		ValidID(move.Destination.NodeID) && ValidID(move.Destination.BootID) &&
-		move.Destination.NodeID != move.Previous.Owner.NodeID && !move.HAPlacement && !move.HAAutomatic &&
-		move.HAApproval == "" && ValidMediaDigest(input.DefinitionRevision) &&
+	return (LiveMigrationPreparation{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision}).valid() &&
 		systemdInvocationID.MatchString(input.Invocation) && input.Invocation != "00000000000000000000000000000000"
 }
 

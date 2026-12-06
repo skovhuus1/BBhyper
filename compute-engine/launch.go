@@ -157,7 +157,8 @@ func Run(ctx context.Context, d Definition) error {
 	if state != "/var/lib/bbhyper-guest-"+d.ID || runtime != "/run/bbhyper-guest-"+d.ID {
 		return errors.New("run the VM through its BBHyper systemd service")
 	}
-	if err := checkVMOwnershipPermit(d, runtime); err != nil {
+	incoming, err := incomingMigrationLaunch(d, runtime)
+	if err != nil {
 		return err
 	}
 	if err := d.checkNestedVirtualization(); err != nil {
@@ -186,10 +187,17 @@ func Run(ctx context.Context, d Definition) error {
 		device.Close()
 		acceleration = "kvm"
 	}
-	return launch(ctx, d, state, runtime, MediaDir, acceleration)
+	return launchVM(ctx, d, state, runtime, MediaDir, acceleration, incoming)
 }
 
 func launch(ctx context.Context, d Definition, state, runtime, media, acceleration string) error {
+	return launchVM(ctx, d, state, runtime, media, acceleration, false)
+}
+
+func launchVM(ctx context.Context, d Definition, state, runtime, media, acceleration string, incoming bool) error {
+	if incoming && acceleration != "kvm" {
+		return errors.New("incoming live migration requires KVM")
+	}
 	if err := d.Validate(); err != nil {
 		return err
 	}
@@ -237,6 +245,9 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if native != nil {
 		files = append(files, native)
 	}
+	if incoming {
+		return runIncomingQEMU(ctx, args, files...)
+	}
 	systemDisk := systemDiskLocation{file: disk, volume: d.ZFSVolume.VolumeGUID}
 	if d.GuestFirmware.TPM2 {
 		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {
@@ -258,6 +269,11 @@ func runQEMU(ctx context.Context, args []string, files ...*os.File) error {
 		return err
 	}
 	return command.Wait()
+}
+
+// Incoming guests wait for migration and the explicit destination activation.
+func runIncomingQEMU(ctx context.Context, args []string, files ...*os.File) error {
+	return runQEMU(ctx, append(args, "-incoming", "defer", "-S"), files...)
 }
 
 func qemuCommand(ctx context.Context, args []string) *exec.Cmd {

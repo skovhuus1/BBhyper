@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"virtualization-platform/cluster-engine"
 )
@@ -54,6 +55,15 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 			return err
 		}
 		adopt := func(monitor *qmp) error {
+			original := current
+			original.Ownership = move.Previous
+			permit, err := readIncomingMigrationPermit(original, filepath.Dir(SocketPath(vm)), input.Invocation)
+			if err != nil {
+				return err
+			}
+			if permit != input {
+				return ErrLiveMigrationDestination
+			}
 			disk := systemDiskLocation{volume: adopted.ZFSVolume.VolumeGUID}
 			if _, _, err := managedSystemDisk(monitor, disk); err != nil {
 				return err
@@ -65,6 +75,9 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 		}
 		if err := resumeLiveMigrationDestination(ctx, input, DefinitionsDir, SocketPath(vm),
 			"bbhyper-vm@"+vm+".service", adopt); err != nil {
+			return err
+		}
+		if err := finishIncomingMigration(input); err != nil {
 			return err
 		}
 		result = LiveMigrationActivation{HandoffID: move.ID, Ownership: claim, Revision: adopted.Revision()}

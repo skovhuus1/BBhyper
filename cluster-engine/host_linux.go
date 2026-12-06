@@ -99,6 +99,23 @@ func ConfirmHostLiveMigrationCutover(ctx context.Context, directory string, node
 	return nil
 }
 
+// ConfirmHostLiveMigrationPreparation permits only the reserved receiving boot
+// to stage an incoming QEMU. This check grants preparation, and the separate
+// committed-ownership check governs activation.
+func ConfirmHostLiveMigrationPreparation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	if !move.LiveMigration || !move.valid() || move.Destination != node {
+		return ErrOwnershipConflict
+	}
+	state, err := readHostLiveMigration(ctx, directory, move)
+	if err != nil {
+		return err
+	}
+	if state.record.Phase != liveMigrationReserved || !state.pending(move) {
+		return ErrOwnershipConflict
+	}
+	return nil
+}
+
 // ReadHostLiveMigrationDestination confirms ownership and the source exit for
 // the exact destination boot before the already staged QEMU can be resumed.
 func ReadHostLiveMigrationDestination(ctx context.Context, directory string, node NodeBoot, move Handoff) (Claim, error) {

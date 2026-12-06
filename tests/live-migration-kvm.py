@@ -95,7 +95,8 @@ def run(scratch, scenario):
                 "-device", "virtio-blk-pci,drive=guest-disk,id=virtio-disk",
             ]
             if role == "target":
-                command.extend(("-incoming", "defer", "-S"))
+                command = ["/usr/bin/env", "BBHYPER_TEST_MIGRATION_QEMU_ARGUMENTS=" + json.dumps(command[1:]),
+                           os.environ["BBHYPER_TEST_MIGRATION_MONITOR"], "-test.run=^TestNativeQMPIncomingLaunch$"]
             namespace = os.environ[f"BBH_MIG_{role.upper()}_NAMESPACE"]
             command = ["ip", "netns", "exec", namespace, *command]
             suffix = "-retry" if label == "retry-target" else ""

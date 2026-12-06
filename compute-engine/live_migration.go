@@ -10,6 +10,19 @@ type LiveMigrationVMRequest struct {
 	Invocation         string          `json:"invocation"`
 }
 
+// LiveMigrationPreparation identifies the staged destination before systemd
+// has created its invocation.
+type LiveMigrationPreparation struct {
+	Handoff            cluster.Handoff `json:"handoff"`
+	DefinitionRevision string          `json:"definitionRevision"`
+}
+
+// LiveMigrationTarget is the exact definition staged on the receiving host.
+type LiveMigrationTarget struct {
+	Preparation LiveMigrationPreparation `json:"preparation"`
+	Definition  Definition               `json:"definition"`
+}
+
 // LiveMigrationActivation records a confirmed destination activation. The
 // receipt belongs to the job and remains available after a later shutdown.
 type LiveMigrationActivation struct {

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the local BBHyper management gateway rollback deadline
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnCalendar=*-*-* *:*:00/5
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

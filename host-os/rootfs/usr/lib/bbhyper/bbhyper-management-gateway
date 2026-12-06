@@ -1,0 +1,278 @@
+#!/usr/bin/python3
+"""Change an installed host's static IPv4 gateway with a local rollback deadline."""
+
+import argparse
+import fcntl
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+
+ROOT = Path("/var/lib/bbhyper/management-gateway")
+INTERFACES = Path("/etc/network/interfaces")
+TIMER = "bbh-management-gateway.timer"
+DEADLINE = 90
+DEVICE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}")
+TOP_LEVEL = re.compile(r"\s*(?:iface|auto|allow-[\w-]+|mapping|rename|source|source-directory)\s+")
+GATEWAY = re.compile(r"([ \t]*gateway[ \t]+)(\S+)([ \t]*(?:\r?\n)?)")
+
+
+def command(*args):
+    return subprocess.check_output(args, text=True, timeout=8, env={"PATH": "/usr/sbin:/usr/bin", "LANG": "C"})
+
+
+def safe_config(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or info.st_nlink != 1:
+            raise ValueError("The installed network configuration must be a root-owned regular file.")
+        data = stream.read(131073)
+        if len(data) > 131072:
+            raise ValueError("The installed network configuration exceeds the supported size.")
+    return data, info
+
+
+def atomically_write(path, data, mode=0o600, owner=None):
+    descriptor, temporary = tempfile.mkstemp(prefix=".bbhyper-gateway-", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            if owner is not None:
+                os.fchown(stream.fileno(), *owner)
+            os.fchmod(stream.fileno(), mode)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def boottime():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def boot_id():
+    return str(uuid.UUID(Path("/proc/sys/kernel/random/boot_id").read_text().strip()))
+
+
+def read_route(allow_missing=False):
+    entries = json.loads(command("/usr/sbin/ip", "-j", "-d", "-4", "route", "show", "table", "main", "default"))
+    if not entries and allow_missing:
+        return None
+    if len(entries) != 1:
+        raise ValueError("A single IPv4 default route is required.")
+    route = entries[0]
+    fields = {"type", "dst", "gateway", "dev", "table", "protocol", "scope", "prefsrc", "metric", "flags"}
+    if (set(route).difference(fields) or route.get("flags") or
+            route.get("type", "unicast") != "unicast" or route.get("scope", "global") != "global" or
+            route.get("protocol", "boot") not in {"boot", "static"} or not DEVICE.fullmatch(route.get("dev", ""))):
+        raise ValueError("The existing route is controlled by an unsupported network configuration.")
+    return {"device": route["dev"], "gateway": str(ipaddress.IPv4Address(route["gateway"])),
+            "metric": route.get("metric", 0), "protocol": route.get("protocol", "boot"), "source": route.get("prefsrc", "")}
+
+
+def interface_identity(device):
+    records = json.loads(command("/usr/sbin/ip", "-j", "-4", "address", "show", "dev", device, "scope", "global"))
+    if len(records) != 1 or len(records[0].get("addr_info", [])) != 1 or "UP" not in records[0]["flags"]:
+        raise ValueError("The management interface must have one active IPv4 address.")
+    address = records[0]["addr_info"][0]
+    if address.get("dynamic"):
+        raise ValueError("Management gateway changes require a static management address.")
+    mac = Path("/sys/class/net", device, "address").read_text().strip()
+    if not re.fullmatch(r"(?:[a-f0-9]{2}:){5}[a-f0-9]{2}", mac) or mac == "00:00:00:00:00:00":
+        raise ValueError("The management interface has no stable Ethernet identity.")
+    assigned = ipaddress.IPv4Interface(f'{address["local"]}/{address["prefixlen"]}')
+    override = Path("/etc/bbhyper/management-address")
+    binding = Path("/etc/bbhyper-agent/managed/binding.json")
+    if binding.is_file() and json.loads(binding.read_bytes())["Address"] != str(assigned.ip):
+        raise ValueError("The default route does not use this host's registered management address.")
+    if override.is_file():
+        configured = override.read_text().strip()
+        if configured and configured != str(assigned.ip):
+            raise ValueError("The default route does not use this host's configured management address.")
+    return {"mac": mac, "address": str(assigned)}
+
+
+def replace_config_gateway(data, device, before, after):
+    lines = data.decode("utf-8").splitlines(keepends=True)
+    matches = [(index, line.split()) for index, line in enumerate(lines) if line.split()[:3] == ["iface", device, "inet"]]
+    if len(matches) != 1 or matches[0][1] != ["iface", device, "inet", "static"]:
+        raise ValueError("The static management interface must be defined once in /etc/network/interfaces.")
+    begin = matches[0][0] + 1
+    end = next((index for index in range(begin, len(lines)) if TOP_LEVEL.match(lines[index])), len(lines))
+    gateways = [(index, GATEWAY.fullmatch(lines[index])) for index in range(begin, end) if lines[index].split()[:1] == ["gateway"]]
+    if len(gateways) != 1 or gateways[0][1] is None or gateways[0][1][2] != before:
+        raise ValueError("The configured gateway does not match the live management route.")
+    index, match = gateways[0]
+    lines[index] = match[1] + after + match[3]
+    return "".join(lines).encode("utf-8")
+
+
+def preview(gateway):
+    command("/usr/bin/systemctl", "is-active", "--quiet", "networking.service")
+    before = read_route()
+    identity = interface_identity(before["device"])
+    subnet = ipaddress.IPv4Interface(identity["address"])
+    gateway = ipaddress.IPv4Address(gateway)
+    reserved = {subnet.ip, ipaddress.IPv4Address(before["gateway"])}
+    if subnet.network.prefixlen < 31:
+        reserved.update((subnet.network.network_address, subnet.network.broadcast_address))
+    if gateway not in subnet.network or gateway in reserved:
+        raise ValueError("Choose a different gateway on the current management subnet.")
+    after = {**before, "gateway": str(gateway)}
+    data, _ = safe_config(INTERFACES)
+    candidate = replace_config_gateway(data, before["device"], before["gateway"], after["gateway"])
+    plan = {"before": before, "after": after, "interface": identity, "configuration": digest(data),
+            "candidate": digest(candidate), "boot": boot_id()}
+    return {**plan, "revision": digest(json.dumps(plan, sort_keys=True).encode("utf-8"))}
+
+
+def write_route(route):
+    args = ["/usr/sbin/ip", "-4", "route", "replace", "default", "via", route["gateway"],
+            "dev", route["device"], "proto", route["protocol"]]
+    if route["metric"]:
+        args += ["metric", str(route["metric"])]
+    if route["source"]:
+        args += ["src", route["source"]]
+    command(*args)
+    if read_route() != route:
+        raise ValueError("The host did not report the expected gateway after the change.")
+
+
+def save(state):
+    atomically_write(ROOT / "transaction.json", json.dumps(state, sort_keys=True).encode("utf-8"))
+    pending = ROOT / "pending"
+    if state["status"] == "pending":
+        atomically_write(pending, b"")
+    else:
+        pending.unlink(missing_ok=True)
+    return state
+
+
+def rollback(state):
+    data, _ = safe_config(INTERFACES)
+    if digest(data) == state["candidate"]:
+        # Confirmation persisted the ifupdown configuration before a lost reply.
+        return save({**state, "status": "confirmed"})
+    if digest(data) != state["configuration"]:
+        return save({**state, "status": "needs_review", "reason": "configuration_changed"})
+    if state["boot"] == boot_id():
+        if interface_identity(state["before"]["device"]) != state["interface"]:
+            return save({**state, "status": "needs_review", "reason": "interface_changed"})
+        current = read_route(allow_missing=True)
+        if current == state["after"] or current is None:
+            write_route(state["before"])
+        elif current != state["before"]:
+            return save({**state, "status": "needs_review", "reason": "route_changed"})
+    return save({**state, "status": "rolled_back"})
+
+
+def reconcile(state):
+    if state["status"] == "pending" and (state["boot"] != boot_id() or boottime() >= state["deadline"]):
+        return rollback(state)
+    return state
+
+
+def manage(args):
+    ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for shared in (ROOT.parent, ROOT):
+        info = shared.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError("The management gateway journal must be protected by root.")
+    descriptor = os.open(ROOT / "transaction.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            state = json.loads(safe_config(ROOT / "transaction.json")[0])
+        except FileNotFoundError:
+            state = {"status": "idle"}
+        state = reconcile(state)
+        if args.action in {"status", "watchdog"}:
+            return state
+        if args.action == "preview":
+            return preview(args.gateway)
+        if args.action == "apply":
+            if state.get("revision") == args.revision and state["after"]["gateway"] == args.gateway:
+                return state
+            if state["status"] == "pending":
+                raise ValueError("A management gateway change is already awaiting confirmation.")
+            if state["status"] == "needs_review":
+                raise ValueError("Resolve the previous gateway change at the local console before retrying.")
+            command("/usr/bin/systemctl", "is-active", "--quiet", TIMER)
+            plan = preview(args.gateway)
+            if plan["revision"] != args.revision:
+                raise ValueError("The management interface or configuration changed. Preview the change again.")
+            state = save({**plan, "id": str(uuid.uuid4()), "status": "pending", "deadline": boottime() + DEADLINE})
+            try:
+                write_route(plan["after"])
+            except (OSError, ValueError, subprocess.SubprocessError):
+                rollback(state)
+                raise
+            return state
+        if state.get("id") != args.id:
+            raise ValueError("The selected operation does not match the management gateway transaction.")
+        if args.action == "confirm" and state["status"] == "confirmed":
+            return state
+        if args.action == "rollback" and state["status"] in {"pending", "needs_review", "rolled_back"}:
+            return rollback(state)
+        if state["status"] != "pending":
+            raise ValueError("This gateway transaction is no longer awaiting confirmation.")
+        data, info = safe_config(INTERFACES)
+        device = state["before"]["device"]
+        if (digest(data) != state["configuration"] or read_route() != state["after"] or
+                interface_identity(device) != state["interface"]):
+            raise ValueError("The staged gateway or management interface has changed.")
+        candidate = replace_config_gateway(data, device, state["before"]["gateway"], state["after"]["gateway"])
+        if boottime() >= state["deadline"]:
+            rollback(state)
+            raise ValueError("The confirmation window expired and the gateway was rolled back.")
+        atomically_write(INTERFACES, candidate, stat.S_IMODE(info.st_mode), (info.st_uid, info.st_gid))
+        return save({**state, "status": "confirmed"})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("status")
+    actions.add_parser("watchdog")
+    actions.add_parser("preview").add_argument("gateway")
+    apply = actions.add_parser("apply")
+    apply.add_argument("gateway")
+    apply.add_argument("--revision", required=True)
+    actions.add_parser("confirm").add_argument("id")
+    actions.add_parser("rollback").add_argument("id")
+    try:
+        if os.geteuid() != 0:
+            raise ValueError("Run management gateway commands as root.")
+        os.umask(0o077)
+        result = manage(parser.parse_args())
+        if result["status"] == "pending":
+            result = {**result, "secondsRemaining": max(0, int(result["deadline"] - boottime()))}
+        print(json.dumps(result, sort_keys=True))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

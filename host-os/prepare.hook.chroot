@@ -37,6 +37,7 @@ rm -f -- /var/lib/dkms/mok.key /var/lib/dkms/mok.pub
 
 systemctl enable bbh-console.service bbh-local-console.service bbh-refresh-management.timer bbh-agent.service bbh-web.service
 systemctl enable bbh-managed-join.timer
+systemctl enable bbh-management-gateway.timer
 systemctl enable openvswitch-switch.service
 systemctl enable zfs.target zfs-import-cache.service
 systemctl disable zfs-import-scan.service

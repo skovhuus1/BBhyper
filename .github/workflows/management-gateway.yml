@@ -1,0 +1,28 @@
+name: Tilbagerulning af management-gateway
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/management-gateway.yml'
+      - 'host-os/rootfs/etc/systemd/system/bbh-management-gateway.*'
+      - 'host-os/rootfs/usr/lib/bbhyper/bbhyper-management-gateway'
+      - 'tests/*management-gateway*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  management-gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Kontrollér lokal recovery-timer
+        run: |
+          systemd-analyze calendar '*-*-* *:*:00/5'
+          systemd-analyze verify host-os/rootfs/etc/systemd/system/bbh-management-gateway.{service,timer}
+      - name: Afbryd managementnet og verificér tilbagerulning
+        run: sudo bash tests/native-management-gateway.sh

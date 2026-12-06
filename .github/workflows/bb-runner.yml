@@ -12,6 +12,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  openzfs-kernel-bb:
+    if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
+    name: OpenZFS-driver på BB
+    runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Byg Debian-driveren og kontrollér kernel-ABI
+        shell: powershell
+        run: |
+          $windowsPath = $env:GITHUB_WORKSPACE.Replace('\', '/')
+          $source = (wsl.exe --distribution Debian --user root --exec wslpath -a $windowsPath).Trim()
+          if ($LASTEXITCODE -or !$source) { throw 'WSL kunne ikke finde prøvefilerne.' }
+          wsl.exe --distribution Debian --user root --exec bash "$source/tests/bb-openzfs-kernel-package.sh"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
   vm-network-browser-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
     name: VM-netværksfane på BB

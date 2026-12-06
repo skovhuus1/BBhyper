@@ -844,6 +844,10 @@ fi
 test "$(( $(< "/sys/class/net/$uplink_iface/flags") & 1 ))" = 1
 ip link set dev "$uplink_iface" down
 test "$(( $(< "/sys/class/net/$uplink_iface/flags") & 1 ))" = 0
+ip address add 192.0.2.10/32 dev "$uplink_iface"
+systemctl restart bbh-agent.service
+test "$(( $(< "/sys/class/net/$uplink_iface/flags") & 1 ))" = 0
+ip address del 192.0.2.10/32 dev "$uplink_iface"
 systemctl restart bbh-agent.service
 test "$(( $(< "/sys/class/net/$uplink_iface/flags") & 1 ))" = 1
 network_request "$uplink_url" > "$temp/uplink-active"

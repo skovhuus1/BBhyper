@@ -75,6 +75,12 @@ jobs:
           sudo env BBHYPER_TEST_VM_EXPORT=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMExport$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
+      - name: Afprøv Linux-gæstens vedvarende diskskrivninger
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- tests/build-rolling-guest.py tests/rolling-guest-smoke.sh tests/fixtures/rolling-update-guest.py; then exit 0; fi
+          sudo apt-get install -y --no-install-recommends guestfs-tools
+          sudo bash tests/rolling-guest-smoke.sh
       - name: Byg det samlede offline-image
         run: |
           mkdir -p .bbhyper-build/image

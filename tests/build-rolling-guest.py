@@ -1,0 +1,88 @@
+"""Prepare a single, self-contained Linux disk for the rolling-update guest."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+from uuid import UUID
+
+
+VERSION = "20261001-2618"
+IMAGE = f"debian-13-genericcloud-amd64-{VERSION}.qcow2"
+URL = f"https://cloud.debian.org/images/cloud/trixie/{VERSION}/{IMAGE}"
+SHA512 = ("f46f0671a6e5bdec5291ab8972bae2f10e5408c2f64a74078f11efc2f06a436a9"
+          "d0313ed50e0472542eeabf780e9f7c792ac0a314c6c20507fcd9fd81b468c3d")
+GUEST_IP = "10.77.35.2"
+GUEST_USER = "bbh-guest"
+SEED = "/var/lib/cloud/seed/nocloud"
+
+
+def guest_mac(vm_id):
+    digest = hashlib.sha256(f"bbhyper-mac:{vm_id}".encode()).digest()
+    return (b"\x02" + digest[:5]).hex(":")
+
+
+def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
+    seed = temp / "nocloud"
+    seed.mkdir(mode=0o700)
+    mac = guest_mac(vm_id)
+    public_key = host_key.with_suffix(".pub").read_text().strip()
+    (seed / "meta-data").write_text(json.dumps({"instance-id": str(vm_id), "local-hostname": "bbh-rolling-guest"}))
+    (seed / "network-config").write_text(json.dumps({
+        "version": 2, "ethernets": {"bbhguest": {
+            "match": {"macaddress": mac}, "dhcp4": False, "dhcp6": False, "accept-ra": False,
+            "link-local": [], "addresses": [GUEST_IP + "/29"],
+        }},
+    }))
+    user_data = seed / "user-data"
+    user_data.write_text("#cloud-config\n" + json.dumps({
+        "disable_root": True, "ssh_pwauth": False, "ssh_deletekeys": True,
+        "ssh_keys": {"ed25519_private": host_key.read_text(), "ed25519_public": public_key},
+        "users": [{"name": GUEST_USER, "shell": "/bin/bash", "lock_passwd": True,
+                   "sudo": "ALL=(ALL) NOPASSWD:ALL", "ssh_authorized_keys": [authorized_key]}],
+    }) + "\n")
+    user_data.chmod(0o600)
+    (prepared / "known_hosts").write_text(f"{GUEST_IP} {public_key}\n")
+    (prepared / "mac").write_text(mac + "\n")
+    (temp / "95-bbh-guest.cfg").write_text("datasource_list: [NoCloud]\n")
+    return seed
+
+
+def build(output, vm_id, client_public_key):
+    if output.exists():
+        raise FileExistsError(output)
+    authorized_key = client_public_key.read_text().strip()
+    if "\n" in authorized_key or not authorized_key.startswith("ssh-ed25519 "):
+        raise ValueError("Provide one Ed25519 SSH client public key")
+    with TemporaryDirectory(prefix="bbh-guest-", dir=output.parent) as directory:
+        temp = Path(directory)
+        prepared = temp / "disk"
+        prepared.mkdir(mode=0o700)
+        disk = prepared / "guest.qcow2"
+        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
+                        "--proto-redir", "=https", "--max-time", "180", "--output", str(disk), URL], check=True)
+        with disk.open("rb") as source:
+            if hashlib.file_digest(source, "sha512").hexdigest() != SHA512:
+                raise ValueError("Debian guest image SHA-512 does not match the pinned digest")
+        host_key = temp / "host-key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(host_key)], check=True)
+        seed = configure_seed(temp, prepared, vm_id, authorized_key, host_key)
+        subprocess.run(["virt-customize", "--format", "qcow2", "-a", str(disk), "--no-network",
+                        "--mkdir", "/var/lib/cloud/seed", "--copy-in", f"{seed}:/var/lib/cloud/seed",
+                        "--chmod", f"0700:{SEED}", "--chmod", f"0600:{SEED}/user-data",
+                        "--upload", f"{temp / '95-bbh-guest.cfg'}:/etc/cloud/cloud.cfg.d/95-bbh-guest.cfg"],
+                       env={**os.environ, "LIBGUESTFS_BACKEND": "direct"}, check=True)
+        prepared.rename(output)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("vm_id", type=UUID)
+    parser.add_argument("client_public_key", type=Path)
+    args = parser.parse_args()
+    build(args.output, args.vm_id, args.client_public_key)

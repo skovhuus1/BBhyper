@@ -394,7 +394,7 @@ Automatisk opstarts- og nedlukningsrækkefølge.
 Lokal storage med checksums, komprimering og redundans.
 
 - Implementering — Implemented
-- Test — Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. Den signerede dev.98-udgivelse bestod versionsbundet ISO-installation og opdatering fra dev.97.
+- Test — Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. Den signerede dev.98-udgivelse bestod versionsbundet ISO-installation og opdatering fra dev.97. ISO med OpenZFS-driver og værktøjer afventer installations- og genstartsprøve.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OpenZFS og kompatibel redundant diskopsætning
 - Rolle — Storage Administrator
@@ -850,8 +850,11 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — Simulerede management- og SSH-svar afprøvede klyngelabbets pakkeimport og kæde fra distribution til klargøring. Prøven afviste forkert vært, ændret plan og konfiguration, der krævede godkendelse. Overførslen omfattede kun arkivet, manifestet, signaturen og den offentlige nøgle.
 - Verifikationsbevis — ISO-kørsel 47662345389 afsluttede installationen for alle tre værter og stoppede ved den første SSH-kontrol. Den næste prøve klargør det disponerede managementnet eksplicit ved opstart og logger SSH-svaret pr. vært.
 - Verifikationsbevis — ISO-kørsel 47665308109 bekræftede det statiske managementnet på alle tre installerede værter og nåede systemd-kaldet over SSH. Det lokale systembusopslag fejlede for den almindelige testbruger. Labbets kontrol bruger nu sin eksisterende sudo-adgang til at spørge systemd.
+- Verifikationsbevis — ISO-kørsel 47669852699 bekræftede tre installerede værter, begge OpenZFS-spejle og HTTPS-forbindelsen til management. Første login blev afvist, fordi prøven endnu ikke havde aktiveret administratoren med det normale førstegangsflow.
+- Verifikationsbevis — ISO-kørsel 47673061955 bekræftede igen tre værter og begge OpenZFS-spejle. Læsning af den private markør for managementrollen blev afvist før førstegangsopsætning. Kontrollen bruger nu labbets eksisterende sudo-adgang.
 - Verifikationsbevis — Et simuleret management-API afprøvede labbets stop ved en forkert backupkvittering, en gendannet VM uden bekræftet opstart og en ufuldstændig katalograpport.
 - Verifikationsbevis — Simulerede management- og SSH-svar afprøvede N+1-planen, afvisning ved manglende plads i det almindelige VM-budget og opstart efter genoprettelse af budgettet. Lokal etcd 3.6.16 med tre autentificerede medlemmer bekræftede lederoverførsel til det valgte medlem.
+- Verifikationsbevis — Simulerede management- og SSH-svar afprøvede valget mellem almindelig klyngeopdatering og en kernelkontrolfejl. Prøven afviste forkert destinationsvært og kontrollerede rækkefølgen fejlklargøring, opdatering og kontrol af den bevarede initramfs-fil. ISO-prøven af begge forløb afventer.
 - Verifikationsbevis — Tre lokale etcd 3.6.16-processer på Windows brugte labbets mTLS-certifikater og heartbeat-roller. etcd afviste skrivning i en anden værts heartbeat og bekræftede en ny skrivning og læsning med to af tre kørende stemmer. Gæsternes SSH- og systemd-kald var afgrænset til prøveadaptere.
 - Verifikationsbevis — En disponibel Debian 13-VM importerede opdateringspakken fra 0.1.0-dev.81 offline med en midlertidig signeringsnøgle. Prøven verificerede genbrug og afviste ændrede pakkebytes og en ældre version.
 - Verifikationsbevis — På Debian 13 valgte GitHub-klienten en signeret udgivelse fra flere HTTPS-sider og gemte pakken i den lokale cache. Prøven verificerede kanalvalg, tokenafgrænsning, genbrug og oprydning efter afbrudt hentning.

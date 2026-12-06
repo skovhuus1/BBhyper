@@ -49,7 +49,7 @@ class ManagementError(RuntimeError):
 
 
 class Management:
-    def __init__(self, origin, ca_file, user, password):
+    def __init__(self, origin, ca_file, user, password, *, setup_installer_account=False):
         parsed = urllib.parse.urlsplit(origin)
         require(parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password
                 and parsed.path in ("", "/") and not parsed.query and not parsed.fragment,
@@ -62,7 +62,14 @@ class Management:
             urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca_file)),
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
         )
-        self.request("/api/v1/login", 204, {"username": user, "password": password})
+        credentials = {"username": user, "password": password}
+        if setup_installer_account:
+            session, _ = self.request("/api/v1/session")
+            require(session.get("setupRequired") is True and session.get("installerAccount") is True and session.get("user") is None,
+                    "Expected a fresh appliance with credentials from its installer")
+            self.request("/api/v1/setup", 204, credentials)
+        else:
+            self.request("/api/v1/login", 204, credentials)
         session, _ = self.request("/api/v1/session")
         self.csrf = session["csrfToken"]
 
@@ -85,10 +92,15 @@ class Management:
             response = self.opener.open(request, timeout=60)
         except urllib.error.HTTPError as error:
             payload = error.read(4096)
-            code = json.loads(payload).get("code") if error.headers.get_content_type() == "application/json" else None
-            raise ManagementError(error.code, f"{request.method} {path}: HTTP {error.code} ({code or error.reason})") from None
+            code = None
+            if error.headers.get_content_type() == "application/json":
+                with contextlib.suppress(ValueError):
+                    details = json.loads(payload)
+                    if isinstance(details, dict) and isinstance(details.get("code"), str):
+                        code = details["code"]
+            raise ManagementError(error.code, f"{request.get_method()} {path}: HTTP {error.code} ({code or error.reason})") from None
         with response:
-            require(response.status == status, f"{request.method} {path}: unexpected HTTP {response.status}")
+            require(response.status == status, f"{request.get_method()} {path}: unexpected HTTP {response.status}")
             return (json.load(response) if status != 204 else None), response.headers
 
     def queue(self, path, body, kind, host):

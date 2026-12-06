@@ -1,4 +1,4 @@
-"""Import one signed update and prepare it on both installed lab hosts."""
+"""Prepare a signed update and optionally exercise a two-host rollout."""
 
 import argparse
 import hashlib
@@ -22,6 +22,7 @@ CHANNEL = "development"
 TRUST = "/etc/bbhyper/update-keys/bbh-rolling-lab.pem"
 MANIFEST = "release-manifest.json"
 FILES = (MANIFEST, "release-manifest.sig", "bbhyper-update-amd64.tar.zst", "lab-trust.pem")
+KERNEL_ERROR = "update_health_kernel_unconfirmed"
 
 
 def install_node_trust(address, key):
@@ -102,21 +103,60 @@ def prepare(api, host, manifest, installed, version):
             f"Preparation changed the reviewed plan for {host}")
 
 
-def run_rollout(api, members, manifest):
+def arm_kernel_fault(address):
+    require(address == "10.77.34.4", "The kernel fault must run on the disposable destination")
+    script = r"""set -eu
+test -f /etc/bbhyper/compute-only
+test "$(cat /etc/bbhyper/rolling-lab-role)" = compute
+test -s /etc/bbhyper/quorum/member.json
+kernel=$(uname -r)
+case "$kernel" in ''|*[!a-zA-Z0-9._+-]*) exit 1 ;; esac
+initramfs=/boot/initrd.img-$kernel
+test -s "$initramfs"
+dropin=/etc/systemd/system/bbh-agent.service.d/90-bbh-rolling-lab-kernel.conf
+test ! -e "$dropin"
+install -d -m 0755 "$(dirname "$dropin")"
+printf '[Service]\nInaccessiblePaths=%s\n' "$initramfs" > "$dropin"
+printf '%s\n' "$initramfs"
+"""
+    # Leave the running agent and the boot files intact. Systemd reads this
+    # drop-in when the destination starts its agent on the next boot.
+    return lab["ssh"](address, shlex.join(["sudo", "-n", "sh", "-c", script]))
+
+
+def verify_kernel_fault(address, initramfs):
+    script = """set -eu
+test -s "$1"
+test "$1" = "/boot/initrd.img-$(uname -r)"
+pid=$(systemctl show --property=MainPID --value bbh-agent.service)
+test "$pid" -gt 1
+test -e "/proc/$pid/root/boot/vmlinuz-$(uname -r)"
+test ! -s "/proc/$pid/root$1"
+"""
+    lab["ssh"](address, shlex.join(["sudo", "-n", "sh", "-c", script, "sh", initramfs]))
+
+
+def run_rollout(api, members, manifest, expect_kernel_failure):
     acceptance = lab["acceptance"]
     cluster = str(UUID(os.environ["BBHYPER_LAB_CLUSTER_ID"]))
     vm = str(UUID(os.environ["BBHYPER_LAB_GUEST_ID"]))
     config = Path(os.environ["BBHYPER_LAB_SSH_CONFIG"])
     hosts = [acceptance["Host"](address, host, vm, os.environ[f"BBHYPER_LAB_{role}_POOL"], config)
              for (address, host), role in zip(members, ("FIRST", "LAST"), strict=True)]
+    destination = members[-1][0]
+    scoped_initramfs = arm_kernel_fault(destination) if expect_kernel_failure else None
     args = SimpleNamespace(cluster=cluster, manifest=manifest, channel=CHANNEL, ssh_config=config,
                            guest_ssh=os.environ["BBHYPER_LAB_GUEST_SSH"], guest_max_gap=30,
-                           timeout=360, expect_health_error=None)
+                           timeout=360, expect_health_error=KERNEL_ERROR if expect_kernel_failure else None)
     acceptance["run_rolling"](args, api, *hosts, str(uuid4()))
-    print("BBHYPER_ROLLING_LAB_UPDATE_APPLIED", manifest, flush=True)
+    if expect_kernel_failure:
+        verify_kernel_fault(destination, scoped_initramfs)
+        print("BBHYPER_ROLLING_LAB_UPDATE_STOPPED", manifest, KERNEL_ERROR, flush=True)
+    else:
+        print("BBHYPER_ROLLING_LAB_UPDATE_APPLIED", manifest, flush=True)
 
 
-def main(directory, apply):
+def main(directory, apply, expect_kernel_failure):
     payload = (directory / MANIFEST).read_bytes()
     release = json.loads(payload)
     manifest = hashlib.sha256(payload).hexdigest()
@@ -137,13 +177,16 @@ def main(directory, apply):
     for _, host in members:
         prepare(api, host, manifest, status["installedVersion"], release["version"])
     print("BBHYPER_ROLLING_LAB_UPDATE_PREPARED", manifest, flush=True)
-    if apply:
-        run_rollout(api, members, manifest)
+    if apply or expect_kernel_failure:
+        run_rollout(api, members, manifest, expect_kernel_failure)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--apply", action="store_true", help="Run the authorized two-host lab update")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="Run the authorized two-host lab update")
+    mode.add_argument("--expect-kernel-failure", action="store_true",
+                      help="Run the update and verify that a controlled kernel check failure stops it")
     args = parser.parse_args()
-    main(args.directory, args.apply)
+    main(args.directory, args.apply, args.expect_kernel_failure)

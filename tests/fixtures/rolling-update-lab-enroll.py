@@ -100,13 +100,20 @@ def wait_for_smart_inventory(api, host_ids):
     raise RuntimeError(f"Management did not report all three expected healthy SMART devices on each host: {observed}")
 
 
-def management():
-    return Management(os.environ["BBHYPER_LAB_ORIGIN"], os.environ["BBHYPER_LAB_CA"], os.environ["BBHYPER_LAB_USER"],
-                      Path(os.environ["BBHYPER_LAB_PASSWORD_FILE"]).read_text().strip())
+def management(*, setup_installer_account=False):
+    origin = os.environ["BBHYPER_LAB_ORIGIN"]
+    if setup_installer_account:
+        controller = urlsplit(origin).hostname
+        require(controller == "10.77.34.2", "Initial account setup is limited to the disposable controller")
+        require(ssh(controller, "sudo -n cat /etc/bbhyper/rolling-lab-role") == "all-in-one",
+                "Expected the disposable management installation")
+    return Management(origin, os.environ["BBHYPER_LAB_CA"], os.environ["BBHYPER_LAB_USER"],
+                      Path(os.environ["BBHYPER_LAB_PASSWORD_FILE"]).read_text().strip(),
+                      setup_installer_account=setup_installer_account)
 
 
 def main():
-    api = management()
+    api = management(setup_installer_account=True)
     inventory, _ = api.request("/api/v1/inventory")
     require(len(inventory["hosts"]) == 1, "The isolated management must start with just its local host")
     controller = inventory["hosts"][0]

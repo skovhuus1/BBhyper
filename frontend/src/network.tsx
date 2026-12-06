@@ -3,6 +3,8 @@ import { api, RequestError, type Host, type Job, type PortGroupPreview } from ".
 import { errorText, type Translate } from "./i18n";
 import { VXLANConnections } from "./vxlan";
 import { MigrationNetwork } from "./migration-network";
+import { GuestUplinks } from "./guest-uplinks";
+import { SharedPortGroups } from "./shared-port-groups";
 
 export function GuestNetworks({ hosts, canManage, canManageMigration, csrf, t, onQueued }: {
   hosts: Host[];
@@ -131,6 +133,8 @@ export function GuestNetworks({ hosts, canManage, canManageMigration, csrf, t, o
       </form>}
     </div>}
     {host && canManageMigration && <MigrationNetwork key={host.id} hostId={host.id} hostName={host.name} csrf={csrf} t={t} />}
+    {canManage && <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />}
+    {host && <GuestUplinks key={host.id} host={host} csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />}
     <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
   </>;
 }

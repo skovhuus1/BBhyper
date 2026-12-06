@@ -14,6 +14,7 @@ var (
 	ErrUplinkChanged     = errors.New("the uplink or its port groups changed after preview")
 	ErrUplinkVLANInUse   = errors.New("the VLAN already has an external path on this switch")
 	ErrUplinkUnsupported = errors.New("the host network configuration cannot be verified")
+	ErrUplinkUnconfirmed = errors.New("the uplink rollback could not be verified")
 )
 
 var uplinkName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)

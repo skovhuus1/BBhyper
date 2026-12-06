@@ -13,6 +13,9 @@
 - Klyngelabbet klargør managementnettet ved opstart og journalfører forbindelsesstatus pr. vært. Linux-gæstens backup skal bestå en isoleret gendannelsesprøve, før den oprindelige gæst startes.
 - Klyngeprøven kræver en bekræftet N+1-reserve og afprøver et afvist VM-startforsøg, før den opdaterer de to installerede værter gennem BBHypers normale opdateringsjob.
 - En separat klyngeprøve kontrollerer, at en fejlet kernelkontrol efter første værts genstart stopper opdateringen, mens gæsten fortsætter på sin oprindelige vært.
+- **Gæstenetværk** viser fysiske Ethernet-porte, deres MAC-adresser og linkstatus. En netværksadministrator kan forhåndsvise og godkende de VLAN-portgrupper, der må bruge en dedikeret port.
+
+- **Gæstenetværk → Fælles portgrupper** forhåndsviser og opretter samme portgruppe på flere værter i en klynge. Opgaven viser status pr. vært og kan genoptages med samme identitet.
 
 - **Start klyngeopdatering** lader en administrator godkende opdateringsrækkefølgen og genstarterne. BBHyper gemmer forløbet, flytter egnede gæster og fortsætter først, når den aktuelle vært har bestået efterkontrollen. Panelet viser resultatet pr. vært.
 

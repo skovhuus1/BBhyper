@@ -18,6 +18,7 @@ admission = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-admi
 acceptance = lab["acceptance"]
 Host = acceptance["Host"]
 GuestWitness = acceptance["GuestWitness"]
+ManagementError = acceptance["ManagementError"]
 require = acceptance["require"]
 VLAN = 204
 GUEST_NETWORK = "Rolling guest lab"
@@ -50,50 +51,57 @@ def prepare_migration_network(api, host, address):
 
 
 def prepare_shared_guest_network(api, hosts, addresses):
-    source, target = hosts
     require(tuple(addresses) == ("10.77.34.3", "10.77.34.4"), "Guest network is limited to the two disposable compute hosts")
-    root = f"/api/v1/hosts/{source.id}/network"
-    group = {"id": str(uuid4()), "vlan": VLAN, "name": GUEST_NETWORK}
-    preview, _ = api.request(root + "/port-groups/preview", 200, group)
-    location = api.queue(root + "/port-groups", {**group, "switch": "bbhyper-sw0", "previewToken": preview["previewToken"]},
-                         "network.portgroup.create", source.id)
-    api.await_job(location, 60)
-
-    # Both tagged uplinks join the same isolated L2 segment. Publish its
-    # source definition verbatim on the peer so local VLAN reuse stays guarded.
-    record_path = f"/etc/bbhyper/networks/{VLAN}.json"
-    data = lab["ssh"](addresses[0], f"sudo -n cat {record_path}")
-    record = json.loads(data)
-    generation = hashlib.sha256(f"bbhyper-port-group:{group['id']}".encode()).hexdigest()
-    require(record == {"vlan": VLAN, "name": GUEST_NETWORK, "generation": generation, "revision": generation},
-            "The source did not publish the expected guest network identity")
-    script = """set -eu
-test "$(cat /etc/bbhyper/rolling-lab-role)" = compute
-test "$(cat /etc/bbhyper/management-address)" = 10.77.34.4
-record=$1
-incoming=$(mktemp /etc/bbhyper/networks/.bbh-lab-portgroup.XXXXXXXX)
-trap 'rm -f -- "$incoming"' EXIT
-cat > "$incoming"
-chmod 0644 "$incoming"
-if [ -e "$record" ]; then
-    cmp -s "$incoming" "$record"
-else
-    ln -- "$incoming" "$record"
-fi
-"""
-    lab["ssh"](addresses[1], shlex.join(["sudo", "-n", "sh", "-c", script, "sh", record_path]), input=data + "\n")
-
+    # Both tagged uplinks reach the same isolated L2 segment.
     for host, address in zip(hosts, addresses, strict=True):
         connect_lab_uplink(address)
         api.refresh(host)
+    root = "/api/v1/network/shared-port-groups"
+    host_ids = sorted(host.id for host in hosts)
+    operation = str(uuid4())
+    preview, _ = api.request(root + "/preview", 200, {
+        "id": operation, "hostIds": host_ids, "vlan": VLAN, "name": GUEST_NETWORK,
+    })
+    require(preview["clusterId"] == os.environ["BBHYPER_LAB_CLUSTER_ID"]
+            and preview["vlan"] == VLAN and preview["name"] == GUEST_NETWORK
+            and [entry["hostId"] for entry in preview["hosts"]] == host_ids
+            and all(entry["plan"]["shared"] is True and entry["plan"]["switch"] == "bbhyper-sw0"
+                    for entry in preview["hosts"]), "Management preview did not match the two hosts and their shared port group")
+    request = {"id": operation, "previewToken": preview["previewToken"]}
+    try:
+        api.request(root, 202, request)
+    except ManagementError as error:
+        require(error.status == 400 and "shared_port_group_network_confirmation" in str(error),
+                "Management did not request confirmation of the shared network")
+    else:
+        raise RuntimeError("Management allowed shared port group creation without confirmation")
+    location = api.queue(root, {**request, "sharedNetworkConfirmed": True}, "network.portgroup.create-shared", host_ids[0])
+    require(api.queue(root, {**request, "sharedNetworkConfirmed": True}, "network.portgroup.create-shared", host_ids[0]) == location,
+            "The confirmed port group submission changed identity during retry")
+    result = api.await_job(location, 100)["result"]
+    generation = hashlib.sha256(f"bbhyper-port-group:{operation}".encode()).hexdigest()
+    require(result["generation"] == generation and result["hosts"] == [
+        {"hostId": host_id, "confirmed": True} for host_id in host_ids
+    ], "Management did not confirm the same generation on both hosts")
+    confirm_shared_guest_network(api, hosts, generation)
+    shared_network_proof().write_text(generation + "\n", encoding="ascii")
+    print("BBHYPER_ROLLING_LAB_SHARED_GUEST_NETWORK_READY", VLAN, flush=True)
+    return generation
+
+
+def shared_network_proof():
+    return Path(os.environ["BBHYPER_LAB_GUEST_DIR"]) / "shared-port-group-generation"
+
+
+def confirm_shared_guest_network(api, hosts, generation):
+    for host in hosts:
+        api.refresh(host)
     inventory, _ = api.request("/api/v1/inventory")
-    for host in (source, target):
+    for host in hosts:
         groups = [entry for item in inventory["hosts"] if item["id"] == host.id and item["status"] == "reachable"
                   for entry in item["capabilities"]["portGroups"] if entry["vlan"] == VLAN]
         require(groups == [{"vlan": VLAN, "name": GUEST_NETWORK, "generation": generation}],
                 f"Management did not confirm the shared guest network on {host.id}")
-    print("BBHYPER_ROLLING_LAB_SHARED_GUEST_NETWORK_READY", VLAN, flush=True)
-    return generation
 
 
 def create_linux_guest(api, hosts, addresses, image, generation):

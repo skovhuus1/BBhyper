@@ -205,6 +205,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
 			(job.Kind == FilesystemSnapshotRestore && reason == filesystemRestoreUnconfirmed) ||
 			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") ||
+			(job.Kind == CreateSharedPortGroup && reason == sharedPortGroupConflict) ||
 			(job.Kind == LiveMigrateVM && (reason == liveMigrationResultUnconfirmed || reason == liveMigrationCancelUnconfirmed || liveMigrationCompatibilityFailure(reason))) {
 			status = "recovery_required"
 		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
@@ -225,7 +226,8 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		// An uncertain quorum RPC leaves a 45-second Raft lock. Recover
 		// after that window so the next attempt can inspect durable state.
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,
-			result=CASE WHEN kind='storage.zfs.scrub' AND ($5::jsonb IS NULL OR $5='null'::jsonb) THEN result ELSE $5 END,
+			result=CASE WHEN kind IN ('storage.zfs.scrub','network.portgroup.create-shared')
+				AND ($5::jsonb IS NULL OR $5='null'::jsonb) THEN result ELSE $5 END,
 			available_at=now()+CASE WHEN kind='cluster.quorum.membership' THEN interval '50 seconds'
 				ELSE make_interval(secs => attempts*3) END,
 			attempts=CASE WHEN kind IN ('iso.download','iso.delete','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
@@ -392,6 +394,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if portGroupJob(job.Kind) {
 		return s.changePortGroup(ctx, job)
 	}
+	if job.Kind == CreateSharedPortGroup {
+		return s.createSharedPortGroup(ctx, job)
+	}
 	if job.Kind == ChangeVXLAN {
 		return s.changeVXLAN(ctx, job)
 	}
@@ -533,6 +538,9 @@ func unknownResult(kind string) string {
 	if portGroupJob(kind) {
 		return "network_apply_unconfirmed"
 	}
+	if kind == CreateSharedPortGroup {
+		return sharedPortGroupUnconfirmed
+	}
 	if kind == ChangeVXLAN {
 		return "vxlan_apply_unconfirmed"
 	}
@@ -590,6 +598,13 @@ func failure(kind string, err error) (code string, retry bool) {
 	}
 	if kind == DownloadUpdate {
 		return updateFailure(err)
+	}
+	if kind == CreateSharedPortGroup {
+		var failure agent.VMError
+		if errors.As(err, &failure) && (failure.Code == sharedPortGroupConflict || failure.Code == "invalid_port_group") {
+			return failure.Code, false
+		}
+		return sharedPortGroupUnconfirmed, true
 	}
 	if kind == BootUpdate {
 		code, retry := updateDeliveryFailure(err)

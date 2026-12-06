@@ -94,4 +94,21 @@ for role in "${roles[@]}"; do
         result=1
     fi
 done
+if ((result == 0)); then
+    zfs_ids=()
+    for role in compute backup quorum; do
+        first=$(sed -nE "s/.*BBHYPER_INSTALLED_ZFS_HOST_ID $role ([0-9a-f]{8}) first-boot.*/\1/p" "$logs/$role.log" | sort -u)
+        reboot=$(sed -nE "s/.*BBHYPER_INSTALLED_ZFS_HOST_ID $role ([0-9a-f]{8}) reboot.*/\1/p" "$logs/$role.log" | sort -u)
+        if [[ ! $first =~ ^[0-9a-f]{8}$ || $first == 00000000 || $first != "$reboot" ]]; then
+            printf 'The %s installation did not retain one OpenZFS hostid.\n' "$role" >&2
+            result=1
+        fi
+        zfs_ids+=("$first")
+    done
+    if ((result == 0)) && [[ $(printf '%s\n' "${zfs_ids[@]}" | sort -u | wc -l) -ne ${#zfs_ids[@]} ]]; then
+        printf 'The installed BBHyper hosts share an OpenZFS hostid.\n' >&2
+        result=1
+    fi
+    if ((result == 0)); then echo BBHYPER_INSTALLED_ZFS_HOST_IDS_DISTINCT; fi
+fi
 exit "$result"

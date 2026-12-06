@@ -170,6 +170,11 @@ func recoveryTestPoint(t *testing.T, work, raw string) *backup.Point {
 
 func recoveryTestPointWithAdapters(t *testing.T, work, raw string, adapters VMAdditionalNetworkAdapters) *backup.Point {
 	t.Helper()
+	return recoveryTestPointWithDefinition(t, work, raw, func(vm *Definition) { vm.SetAdditionalNetworkAdapters(adapters) })
+}
+
+func recoveryTestPointWithDefinition(t *testing.T, work, raw string, configure func(*Definition)) *backup.Point {
+	t.Helper()
 	ctx := t.Context()
 	repositoryPath := filepath.Join(work, "repository")
 	if err := os.Mkdir(repositoryPath, 0700); err != nil {
@@ -200,7 +205,7 @@ func recoveryTestPointWithAdapters(t *testing.T, work, raw string, adapters VMAd
 	vm := Definition{Version: Version, ID: NewID(), Name: "Recovery fixture", VCPUs: 1, MemoryMiB: 384,
 		ImportedDisk: ImportedDisk{SourceFormat: "raw", VirtualBytes: disk.VirtualBytes, Request: entry.SHA256}}
 	vm.DiskGiB = vm.ImportedDisk.sizeGiB()
-	vm.SetAdditionalNetworkAdapters(adapters)
+	configure(&vm)
 	definition, err := json.Marshal(vm)
 	if err != nil {
 		t.Fatal(err)

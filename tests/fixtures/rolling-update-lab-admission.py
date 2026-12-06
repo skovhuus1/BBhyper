@@ -46,7 +46,7 @@ def set_admission(controller, cluster, expected, budgets):
 def prove_reserve_and_start(api, hosts, addresses, request):
     controller = urlsplit(os.environ["BBHYPER_LAB_ORIGIN"]).hostname
     require(controller == "10.77.34.2", "The reserve test must use the disposable management server")
-    require(lab["ssh"](controller, "cat /etc/bbhyper/rolling-lab-role") == "all-in-one",
+    require(lab["ssh"](controller, "sudo -n cat /etc/bbhyper/rolling-lab-role") == "all-in-one",
             "Expected the disposable management installation")
     cluster = str(UUID(os.environ["BBHYPER_LAB_CLUSTER_ID"]))
     source = hosts[0]

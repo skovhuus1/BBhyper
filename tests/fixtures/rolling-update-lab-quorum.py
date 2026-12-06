@@ -71,11 +71,35 @@ def wait_until(check, message, seconds=75):
     raise RuntimeError(message)
 
 
+def certificate_clock(address, certificates):
+    not_before = max(ssl.cert_time_to_seconds(run(
+        ["openssl", "x509", "-in", cert, "-noout", "-startdate"],
+    ).partition("=")[2]) for cert in certificates)
+
+    def observed_clock():
+        now = int(ssh(address, "date -u +%s"))
+        return now if now >= not_before else None
+
+    sample = wait_until(
+        observed_clock,
+        f"The guest clock on {address} did not reach the TLS issuance time", seconds=16,
+    )
+    require(abs(time.time() - sample) < 30, f"The isolated guest clock differs by more than 30 seconds on {address}")
+    return sample
+
+
 def start_members(directory, nodes, cluster, peer_ca, client_ca):
     peers = [{"name": node, "url": f"https://{address}:2380"} for address, node in nodes.items()]
     for address, node in nodes.items():
         peer = certificate(directory, node + "-peer", peer_ca, node, "serverAuth,clientAuth", address)
         server = certificate(directory, node + "-server", client_ca, node, "serverAuth", address)
+        clock = certificate_clock(address, (peer_ca[0], client_ca[0], peer[0], server[0]))
+        for ca, identity, purposes in ((peer_ca, peer, ("sslserver", "sslclient")),
+                                       (client_ca, server, ("sslserver",))):
+            for purpose in purposes:
+                run(["openssl", "verify", "-attime", clock, "-purpose", purpose, "-verify_ip", address,
+                     "-CAfile", ca[0], identity[0]])
+        print("BBHYPER_ROLLING_LAB_QUORUM_TLS_READY", address, flush=True)
         bundle = {"clusterId": cluster, "nodeId": node, "state": "new", "bindAddress": address,
                   "peerUrl": f"https://{address}:2380", "clientUrl": f"https://{address}:2379", "initialPeers": peers,
                   "peerTls": tls(peer_ca, peer), "clientTls": tls(client_ca, server)}
@@ -88,6 +112,7 @@ def configure_heartbeats(ctl, directory, client_ca, nodes, placement):
     ownership = "/bbhyper/v1/ownership/"
     for address, node in nodes.items():
         identity = certificate(directory, node + "-observer", client_ca, node, "clientAuth")
+        certificate_clock(address, (client_ca[0], identity[0]))
         ctl("user", "add", node, "--no-password")
         ctl("role", "add", node)
         ctl("user", "grant-role", node, node)
@@ -123,6 +148,7 @@ for name, data in json.load(sys.stdin).items():
 """
     root(controller, "python3", "-c", install_admin, input=json.dumps(admin_bundle))
     root(controller, compute, "quorum-node", "migration-grant", "--cluster", cluster)
+    root(controller, "install", "-d", "-m", "0700", "-o", "root", "-g", "root", "/etc/bbhyper/credentials")
     key = "/etc/bbhyper/credentials/lab-migration.key.pem"
     request = root(controller, compute, "quorum-node", "migration-request", "--cluster", cluster, "--key", key)
     signer = directory / "bbhyper-compute"

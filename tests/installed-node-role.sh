@@ -40,16 +40,41 @@ test -z "$(sed -n '/^Web /p' <<< "$summary")"
 
 boot_id=$(< /proc/sys/kernel/random/boot_id)
 receipt="/var/lib/bbhyper/bbh-ci-$role-boot"
-if [[ $role == backup ]]; then
+test "$(stat -c %s /etc/hostid)" -eq 4
+zfs_host_id=$(hostid)
+[[ $zfs_host_id =~ ^[0-9a-f]{8}$ && $zfs_host_id != 00000000 ]]
+test "$(systemctl show --property=UnitFileState --value zfs-import-scan.service)" = disabled
+if [[ $role == compute ]]; then
+    test -c /dev/zfs
+    test ! -e /var/lib/dkms/mok.key
+    pool=bbhcisystemzfs
+    pool_dir=/var/lib/bbhyper/bbh-ci-openzfs
+    if [[ ! -s $receipt ]]; then
+        install -d -m 0700 "$pool_dir"
+        truncate -s 256M "$pool_dir/first.img" "$pool_dir/second.img"
+        zpool create -o ashift=12 -O mountpoint=none "$pool" mirror "$pool_dir/first.img" "$pool_dir/second.img"
+        zpool get -Hp -o value guid "$pool" > "$pool_dir/guid"
+        zfs create -o compression=lz4 -o mountpoint=none "$pool/write-check"
+        echo BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED
+    else
+        test "$(zpool get -Hp -o value guid "$pool")" = "$(< "$pool_dir/guid")"
+        zpool status "$pool" | grep -Eq 'mirror-0[[:space:]]+ONLINE'
+        test "$(zfs get -H -o value compression "$pool/write-check")" = lz4
+        zpool destroy "$pool"
+        echo BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED
+    fi
+elif [[ $role == backup ]]; then
     /usr/lib/bbhyper/bbh-ci-backup-receiver "$receipt"
 elif [[ $role == quorum ]]; then
     /usr/lib/bbhyper/bbh-ci-quorum-member "$receipt"
 fi
 if [[ ! -s $receipt ]]; then
     echo "$boot_id" > "$receipt"
+    printf 'BBHYPER_INSTALLED_ZFS_HOST_ID %s %s first-boot\n' "$role" "$zfs_host_id"
     echo "BBHYPER_${role^^}_ROLE_FIRST_BOOT_OK"
     systemctl reboot --no-block
 else
     test "$boot_id" != "$(< "$receipt")"
+    printf 'BBHYPER_INSTALLED_ZFS_HOST_ID %s %s reboot\n' "$role" "$zfs_host_id"
     echo "BBHYPER_${role^^}_ROLE_REBOOT_OK"
 fi

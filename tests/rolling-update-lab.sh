@@ -224,6 +224,7 @@ HOST
     ssh -F "$work/ssh-config" "$subnet.$node" 'sudo -n zpool list -Hp -o guid bbhroll' > "$work/$node/pool-guid"
 done
 test "$(sort -u "$work"/*/pool-guid | wc -l)" = 2
+printf '%s\n' BBHYPER_ROLLING_LAB_MIRRORS_READY
 
 export BBHYPER_LAB_ORIGIN="https://$subnet.2" BBHYPER_LAB_CA="$work/management-ca.pem" BBHYPER_LAB_USER=bbhyper-ci
 export BBHYPER_LAB_PASSWORD_FILE="$work/password" BBHYPER_LAB_SSH_CONFIG="$work/ssh-config"

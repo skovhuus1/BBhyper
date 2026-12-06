@@ -305,6 +305,8 @@ En baseline-ISO kan afprøves med den aktuelle management-binær via `BBHYPER_TE
 
 ## Test af ZFS-inventar
 
+Den native ISO-prøve installerer en virtualiseringsvært offline. Ved første opstart skal værten kunne oprette et OpenZFS-spejl og et komprimeret datasæt. Efter genstart skal puljen være online med samme GUID og datasæt. De to prøvemarkører er `BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED` og `BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED`. Testen kontrollerer også, at ISO-buildets private DKMS-nøgle er fraværende på den installerede vært. Prøven bruger disponible lokale testfiler og almindelig BIOS- eller UEFI-opstart.
+
 - `go test ./storage-engine -run '^TestZFSPoolInventory$'` dækker tomt inventar, puljenavne med mellemrum, usignerede 64-bit GUID’er, manglende værdier fra fejlramte puljer og dublerede identiteter.
 - På en disponibel Linux-testvært med indlæst ZFS-driver og `zpool` køres `BBHYPER_TEST_ZFS=1 go test -v ./storage-engine -run '^TestNativeZFSPoolInventory$'` med de nødvendige systemrettigheder. Prøven opretter et spejl af to midlertidige filer, aflæser puljens GUID og kapacitet og følger sundhedsskiftet, når en komponent tages offline og bringes tilbage. GitHub kører prøven i jobbet `zfs-inventory`.
 - Chrome kontrollerede den dansk- og engelsksprogede lagervisning med isolerede API-data for seks værter. Prøven omfattede værtsfilter, GUID, kapacitet, puljefejl, forældet status og menupunktet for en rolle uden inventaradgang.

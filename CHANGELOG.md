@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Installationsmediet medtager OpenZFS-værktøjer og en driver til den leverede Linux-kernel. Offlineprøven opretter et spejl efter installation og kontrollerer automatisk import af samme pulje efter genstart.
 - Tilføj en klyngeprøve, der følger en reel Linux-gæsts vedvarende diskskrivninger gennem liveflytning, værtsgenstarter og efterkontrol.
 - Klyngeprøven klargør management og to virtualiseringsværter fra det byggede ISO og tilmelder værterne til samme klynge gennem det almindelige registrerings-API.
 - Det isolerede klyngelab klargør tre quorumstemmer, værternes heartbeat og managements afgrænsede adgang. Prøven stopper én quorumtjeneste og kontrollerer, at de to andre kan bekræfte en ny skrivning.

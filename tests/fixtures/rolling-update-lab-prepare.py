@@ -149,10 +149,16 @@ def run_rollout(api, members, manifest, expect_kernel_failure):
     args = SimpleNamespace(cluster=cluster, manifest=manifest, channel=CHANNEL, ssh_config=config,
                            guest_ssh=os.environ["BBHYPER_LAB_GUEST_SSH"], guest_max_gap=30,
                            timeout=360, expect_health_error=KERNEL_ERROR if expect_kernel_failure else None)
-    acceptance["run_rolling"](args, api, *hosts, str(uuid4()))
+    with acceptance["GuestWitness"](guest["SECONDARY_IP"], vm, str(uuid4()), args.guest_max_gap, config) as secondary:
+        acceptance["run_rolling"](args, api, *hosts, str(uuid4()))
+        secondary.wait_next()
     network = json.loads(guest["shared_network_proof"]().read_text(encoding="ascii"))
-    guest["confirm_shared_guest_network"](api, hosts, network["generation"])
-    guest["confirm_lab_uplinks"](api, hosts, [address for address, _ in members], network["generation"], network["uplinks"])
+    guest["confirm_shared_guest_network"](api, hosts, network["groups"])
+    guest["confirm_lab_uplinks"](api, hosts, [address for address, _ in members], network["groups"], network["uplinks"])
+    guest["confirm_guest_adapters"](api, hosts[0 if expect_kernel_failure else 1], network["groups"])
+    require(secondary.sequence >= 3, "Too few writes were acknowledged on the secondary VLAN")
+    print("BBHYPER_ROLLING_LAB_SECONDARY_GUEST_WRITES_OK", secondary.boot, secondary.sequence,
+          round(secondary.largest_gap * 1000), flush=True)
     print("BBHYPER_ROLLING_LAB_SHARED_GUEST_NETWORK_PERSISTED", flush=True)
     print("BBHYPER_ROLLING_LAB_MANAGED_UPLINKS_PERSISTED", flush=True)
     if expect_kernel_failure:

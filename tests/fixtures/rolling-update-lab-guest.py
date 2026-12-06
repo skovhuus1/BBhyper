@@ -21,8 +21,10 @@ GuestWitness = acceptance["GuestWitness"]
 ManagementError = acceptance["ManagementError"]
 require = acceptance["require"]
 VLAN = 204
-GUEST_NETWORK = "Rolling guest lab"
-GUEST_IP = "10.77.35.2"
+SECONDARY_VLAN = 205
+NETWORKS = {VLAN: "Rolling guest lab", SECONDARY_VLAN: "Rolling guest lab secondary"}
+GUEST_IP = backup["guest_fixture"]["GUEST_IP"]
+SECONDARY_IP = backup["guest_fixture"]["SECONDARY_IP"]
 LAB_PORTS = {"10.77.34.3": ("52:54:00:bb:34:03", "52:54:00:bb:35:03"),
              "10.77.34.4": ("52:54:00:bb:34:04", "52:54:00:bb:35:04")}
 
@@ -39,29 +41,30 @@ def observe_lab_uplink(api, host, address):
     return guest_ports[0]
 
 
-def connect_lab_uplink(api, host, address, generation):
+def connect_lab_uplink(api, host, address, groups):
     root = f"/api/v1/hosts/{host.id}/network/uplinks"
     port = observe_lab_uplink(api, host, address)
-    require(not port.get("binding") and not port.get("blocked"), f"The dedicated lab interface was unavailable on {address}")
+    require(not port.get("blocked"), f"The dedicated lab interface was unavailable on {address}")
     operation = str(uuid4())
     preview, _ = api.request(root + "/preview", 200, {
-        "id": operation, "interface": port["device"]["interface"], "vlans": [VLAN],
+        "id": operation, "interface": port["device"]["interface"], "vlans": [group["vlan"] for group in groups],
     })
-    require(preview["device"] == port["device"] and not preview.get("before")
-            and preview["after"] == uplink_binding(operation, generation),
+    require(preview["device"] == port["device"] and preview.get("before") == port.get("binding")
+            and preview["after"] == uplink_binding(operation, groups),
             f"Management preview did not match the dedicated port on {address}")
     request = {"id": operation, **preview}
     location = api.queue(root, request, "network.uplink.change", host.id)
     require(api.queue(root, request, "network.uplink.change", host.id) == location,
             f"Replaying the approved uplink changed its operation on {address}")
     job = api.await_job(location, 100)
-    require(job["result"] == {"device": port["device"], "after": uplink_binding(operation, generation)}
+    require(job["result"]["device"] == port["device"] and job["result"].get("before") == port.get("binding")
+            and job["result"]["after"] == uplink_binding(operation, groups)
             and "previewToken" not in job["request"], f"The uplink job returned the wrong receipt on {address}")
     return operation
 
 
-def uplink_binding(operation, generation):
-    return {"operation": operation, "groups": [{"vlan": VLAN, "generation": generation}]}
+def uplink_binding(operation, groups):
+    return {"operation": operation, "groups": groups}
 
 
 def prepare_migration_network(api, host, address):
@@ -72,19 +75,14 @@ def prepare_migration_network(api, host, address):
     api.request(root + "/migration", body={"endpoint": endpoints[0], "revision": migration["revision"]}, method="PUT")
 
 
-def prepare_shared_guest_network(api, hosts, addresses):
-    require(tuple(addresses) == ("10.77.34.3", "10.77.34.4"), "Guest network is limited to the two disposable compute hosts")
-    # The outer harness connects both dedicated ports to the same isolated L2 segment.
-    for host in hosts:
-        api.refresh(host)
+def prepare_shared_port_group(api, host_ids, vlan, name):
     root = "/api/v1/network/shared-port-groups"
-    host_ids = sorted(host.id for host in hosts)
     operation = str(uuid4())
     preview, _ = api.request(root + "/preview", 200, {
-        "id": operation, "hostIds": host_ids, "vlan": VLAN, "name": GUEST_NETWORK,
+        "id": operation, "hostIds": host_ids, "vlan": vlan, "name": name,
     })
     require(preview["clusterId"] == os.environ["BBHYPER_LAB_CLUSTER_ID"]
-            and preview["vlan"] == VLAN and preview["name"] == GUEST_NETWORK
+            and preview["vlan"] == vlan and preview["name"] == name
             and [entry["hostId"] for entry in preview["hosts"]] == host_ids
             and all(entry["plan"]["shared"] is True and entry["plan"]["switch"] == "bbhyper-sw0"
                     for entry in preview["hosts"]), "Management preview did not match the two hosts and their shared port group")
@@ -104,24 +102,38 @@ def prepare_shared_guest_network(api, hosts, addresses):
     require(result["generation"] == generation and result["hosts"] == [
         {"hostId": host_id, "confirmed": True} for host_id in host_ids
     ], "Management did not confirm the same generation on both hosts")
-    confirm_shared_guest_network(api, hosts, generation)
-    operations = {host.id: connect_lab_uplink(api, host, address, generation)
+    return {"vlan": vlan, "generation": generation}
+
+
+def prepare_shared_guest_network(api, hosts, addresses):
+    require(tuple(addresses) == ("10.77.34.3", "10.77.34.4"), "Guest network is limited to the two disposable compute hosts")
+    # The outer harness connects both dedicated ports to the same isolated L2 segment.
+    for host in hosts:
+        api.refresh(host)
+    host_ids = sorted(host.id for host in hosts)
+    groups = [prepare_shared_port_group(api, host_ids, vlan, name) for vlan, name in NETWORKS.items()]
+    confirm_shared_guest_network(api, hosts, groups)
+    operations = {host.id: connect_lab_uplink(api, host, address, groups)
                   for host, address in zip(hosts, addresses, strict=True)}
-    confirm_lab_uplinks(api, hosts, addresses, generation, operations)
-    shared_network_proof().write_text(json.dumps({"generation": generation, "uplinks": operations}) + "\n", encoding="ascii")
-    print("BBHYPER_ROLLING_LAB_SHARED_GUEST_NETWORK_READY", VLAN, flush=True)
-    print("BBHYPER_ROLLING_LAB_MANAGED_UPLINKS_READY", VLAN, flush=True)
-    return generation
+    confirm_lab_uplinks(api, hosts, addresses, groups, operations)
+    save_shared_network_proof(groups, operations)
+    print("BBHYPER_ROLLING_LAB_SHARED_GUEST_NETWORK_READY", VLAN, SECONDARY_VLAN, flush=True)
+    print("BBHYPER_ROLLING_LAB_MANAGED_UPLINKS_READY", VLAN, SECONDARY_VLAN, flush=True)
+    return groups
 
 
 def shared_network_proof():
     return Path(os.environ["BBHYPER_LAB_GUEST_DIR"]) / "shared-guest-network.json"
 
 
-def confirm_lab_uplinks(api, hosts, addresses, generation, operations):
+def save_shared_network_proof(groups, operations):
+    shared_network_proof().write_text(json.dumps({"groups": groups, "uplinks": operations}) + "\n", encoding="ascii")
+
+
+def confirm_lab_uplinks(api, hosts, addresses, groups, operations):
     require(set(operations) == {host.id for host in hosts}, "The test is missing one of its original uplink operations")
     for host, address in zip(hosts, addresses, strict=True):
-        expected = uplink_binding(operations[host.id], generation)
+        expected = uplink_binding(operations[host.id], groups)
         deadline = time.monotonic() + 15
         while True:
             observed = observe_lab_uplink(api, host, address)
@@ -133,18 +145,19 @@ def confirm_lab_uplinks(api, hosts, addresses, generation, operations):
             time.sleep(1)
 
 
-def confirm_shared_guest_network(api, hosts, generation):
+def confirm_shared_guest_network(api, hosts, groups):
     for host in hosts:
         api.refresh(host)
     inventory, _ = api.request("/api/v1/inventory")
     for host in hosts:
-        groups = [entry for item in inventory["hosts"] if item["id"] == host.id and item["status"] == "reachable"
-                  for entry in item["capabilities"]["portGroups"] if entry["vlan"] == VLAN]
-        require(groups == [{"vlan": VLAN, "name": GUEST_NETWORK, "generation": generation}],
+        observed = [entry for item in inventory["hosts"] if item["id"] == host.id and item["status"] == "reachable"
+                    for entry in item["capabilities"]["portGroups"] if entry["vlan"] in NETWORKS]
+        expected = [{**group, "name": NETWORKS[group["vlan"]]} for group in groups]
+        require(sorted(observed, key=lambda group: group["vlan"]) == expected,
                 f"Management did not confirm the shared guest network on {host.id}")
 
 
-def create_linux_guest(api, hosts, addresses, image, generation):
+def create_linux_guest(api, hosts, addresses, image, groups):
     source = hosts[0]
     info = json.loads(subprocess.check_output(
         ["qemu-img", "info", "--output=json", "-f", "qcow2", image], text=True, timeout=10,
@@ -153,7 +166,7 @@ def create_linux_guest(api, hosts, addresses, image, generation):
     require(not tail and 1 <= disk_gib <= 4 and not info.get("backing-filename"), "Unexpected Linux fixture size or backing image")
     request = {"id": source.vm, "name": f"bbh-rolling-test-{source.vm}", "vcpus": 1, "memoryMiB": 768,
                "diskGiB": disk_gib, "zfsPoolGuid": source.pool, "networkVlan": VLAN,
-               "networkGeneration": generation, "guestAgentEnabled": True, "start": False}
+               "networkGeneration": groups[0]["generation"], "guestAgentEnabled": True, "start": False}
     api.await_job(api.queue(source.path.rsplit("/", 1)[0], request, "vm.create", source.id), 80)
     with image.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -166,12 +179,23 @@ def create_linux_guest(api, hosts, addresses, image, generation):
             and seeded["sha256"] == digest, "The Linux disk was not written and verified on the intended source")
     api.refresh(source)
     acceptance["confirm_registration"](api, source, 80)
+    inventory, _ = api.request("/api/v1/inventory")
+    created = next(resource for resource in inventory["resources"]
+                   if resource["hostId"] == source.id and resource["externalId"] == source.vm and resource["kind"] == "vm")
+    operation = str(uuid4())
+    job, _ = api.request(source.path + "/network-adapters", 202, {
+        "id": operation, "revision": created["configurationRevision"],
+        "adapters": [{"slot": 1, **groups[1], "model": "virtio-net-pci"}],
+    }, method="PATCH")
+    require(job["id"] == operation and job["kind"] == "vm.edit" and job["hostId"] == source.id,
+            "The secondary adapter change did not identify this VM and host")
+    api.await_job("/api/v1/jobs/" + operation, 80)
     backup["verify_guest_backup"](api, source, addresses[0])
     admission["prove_reserve_and_start"](api, hosts, addresses, request)
 
 
-def confirm_guest(api, source, target, destination_pool, ssh_config):
-    ssh = acceptance["ssh_python"](GUEST_IP, timeout=2, config_file=ssh_config)
+def wait_guest_ssh(address, ssh_config):
+    ssh = acceptance["ssh_python"](address, timeout=2, config_file=ssh_config)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         try:
@@ -184,11 +208,40 @@ def confirm_guest(api, source, target, destination_pool, ssh_config):
         require("Host key verification failed" not in status.stderr, "The SSH guest host key did not match")
         time.sleep(1)
     else:
-        raise TimeoutError("The SSH guest did not become available on its lab VLAN")
+        raise TimeoutError(f"The SSH guest did not become available at {address}")
+
+
+def confirm_guest_adapters(api, host, groups):
+    inventory, _ = api.request("/api/v1/inventory")
+    matches = [resource for resource in inventory["resources"]
+               if resource["kind"] == "vm" and resource["hostId"] == host.id and resource["externalId"] == host.vm
+               and resource["status"] == "running" and not resource.get("stale")]
+    require(len(matches) == 1, "The running VM is missing from inventory")
+    vm = matches[0]
+    mac = backup["guest_fixture"]["guest_mac"]
+    primary = mac(host.vm)
+    secondary = mac(host.vm, 1)
+    adapters = vm.get("additionalNetworkAdapters", [])
+    require(primary != secondary and vm.get("networkMac") == primary and vm.get("networkLinkUp") is True
+            and vm.get("networkVlan") == groups[0]["vlan"] and vm.get("networkGeneration") == groups[0]["generation"]
+            and len(adapters) == 1 and adapters[0]["slot"] == 1 and adapters[0]["macAddress"] == secondary
+            and adapters[0]["vlan"] == groups[1]["vlan"] and adapters[0]["generation"] == groups[1]["generation"]
+            and adapters[0].get("linkUp") is True, "Inventory did not preserve both active adapter identities and port groups")
+    report, _ = api.request(host.path + "/guest-agent")
+    require(report.get("state") == "responsive" and report.get("adapterMac") == primary
+            and report.get("adapterAddresses") == [GUEST_IP + "/29"]
+            and report.get("additionalAdapters") == [{"slot": 1, "mac": secondary, "addresses": [SECONDARY_IP + "/29"]}],
+            "The guest did not report the expected MAC and IP for each adapter")
+
+
+def confirm_guest(api, source, target, destination_pool, ssh_config, groups):
+    for address in (GUEST_IP, SECONDARY_IP):
+        wait_guest_ssh(address, ssh_config)
     with GuestWitness(GUEST_IP, source.vm, str(uuid4()), 12, ssh_config) as witness:
         witness.wait_next()
         require(witness.sequence >= 2, "The Linux guest did not acknowledge two durable writes")
     acceptance["rolling_inventory"](api, [source, target], source.vm, source.id)
+    confirm_guest_adapters(api, source, groups)
     path = source.path + "/live-migration-destinations/" + target.id
     confirm_blocked_guest_uplink(api, source, target, path)
     candidate, _ = api.request(path)
@@ -216,8 +269,28 @@ def confirm_blocked_guest_uplink(api, source, target, path):
     finally:
         subprocess.run(root(target.ssh, link, name, "up"), stdin=subprocess.DEVNULL, timeout=30, check=True)
     proof = json.loads(shared_network_proof().read_text(encoding="ascii"))
-    confirm_lab_uplinks(api, [source, target], ["10.77.34.3", address], proof["generation"], proof["uplinks"])
+    hosts = [source, target]
+    addresses = ["10.77.34.3", address]
+    groups, operations = proof["groups"], proof["uplinks"]
+    confirm_lab_uplinks(api, hosts, addresses, groups, operations)
     print("BBHYPER_ROLLING_LAB_BLOCKED_UNHEALTHY_GUEST_UPLINK", flush=True)
+
+    operation = connect_lab_uplink(api, target, address, groups[:1])
+    try:
+        port = observe_lab_uplink(api, target, address)
+        require(port["linkUp"] and port.get("binding") == uplink_binding(operation, groups[:1]),
+                "The primary VLAN must remain reachable on the destination uplink")
+        confirm_shared_guest_network(api, hosts, groups)
+        candidate, _ = api.request(path)
+        require(candidate["id"] == target.id and candidate["status"] == "live_migration_guest_destination_uplink_unavailable"
+                and not candidate.get("reviewRevision"), f"The absent secondary VLAN was not blocked: {candidate.get('status')}")
+        acceptance["rolling_inventory"](api, hosts, source.vm, source.id)
+        confirm_guest_adapters(api, source, groups)
+    finally:
+        operations[target.id] = connect_lab_uplink(api, target, address, groups)
+    confirm_lab_uplinks(api, hosts, addresses, groups, operations)
+    save_shared_network_proof(groups, operations)
+    print("BBHYPER_ROLLING_LAB_BLOCKED_MISSING_SECONDARY_VLAN", SECONDARY_VLAN, flush=True)
 
 
 def main(image):
@@ -232,9 +305,9 @@ def main(image):
     destination_pool = acceptance["confirm_hosts"](api, source, target)
     for host, address in zip(hosts, addresses, strict=True):
         prepare_migration_network(api, host, address)
-    generation = prepare_shared_guest_network(api, hosts, addresses)
-    create_linux_guest(api, hosts, addresses, image, generation)
-    confirm_guest(api, source, target, destination_pool, config)
+    groups = prepare_shared_guest_network(api, hosts, addresses)
+    create_linux_guest(api, hosts, addresses, image, groups)
+    confirm_guest(api, source, target, destination_pool, config, groups)
 
 
 if __name__ == "__main__":

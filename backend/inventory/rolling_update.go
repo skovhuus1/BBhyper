@@ -383,13 +383,27 @@ func rollingBackupVerified(ctx context.Context, client *agent.Client, node, vm s
 		if !repo.Available || ctx.Err() != nil {
 			continue
 		}
-		current, err := client.BackupCatalog(ctx, node, backup.CatalogQuery{RepositoryID: repo.ID, VMID: vm, Limit: 1})
+		latest := backup.CatalogQuery{RepositoryID: repo.ID, VMID: vm, Limit: 1}
+		current, err := client.BackupCatalog(ctx, node, latest)
 		if err != nil || len(current.Points) != 1 {
 			continue
 		}
 		point := current.Points[0]
-		exact, err := client.BackupCatalog(ctx, node, backup.CatalogQuery{RepositoryID: repo.ID, PointID: point.ID,
-			ExpectedManifestSHA256: point.ManifestSHA256, Limit: 1})
+		query := backup.CatalogQuery{RepositoryID: repo.ID, PointID: point.ID, ExpectedManifestSHA256: point.ManifestSHA256, Limit: 1}
+		exact, err := client.BackupCatalog(ctx, node, query)
+		if errors.Is(err, agent.VMError{Code: "invalid_backup_catalog"}) {
+			// Older agents bind reports to the manifest they opened, but reject
+			// the expected digest field. Recheck that the same point was current.
+			query.ExpectedManifestSHA256 = ""
+			exact, err = client.BackupCatalog(ctx, node, query)
+			if err == nil {
+				confirmed, confirmErr := client.BackupCatalog(ctx, node, latest)
+				if confirmErr != nil || len(confirmed.Points) != 1 ||
+					confirmed.Points[0].ID != point.ID || confirmed.Points[0].ManifestSHA256 != point.ManifestSHA256 {
+					continue
+				}
+			}
+		}
 		if err != nil {
 			continue
 		}

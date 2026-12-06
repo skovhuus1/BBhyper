@@ -31,6 +31,7 @@ func PreviewUplink(context.Context, string, UplinkChange) (UplinkPlan, error) {
 	return UplinkPlan{}, errLinux
 }
 func ApplyUplink(context.Context, string, UplinkPlan) error { return errLinux }
+func RestoreGuestUplinks(context.Context) error             { return errLinux }
 func ReleasePort(context.Context, string, bool) error       { return errLinux }
 
 func PreviewVXLAN(context.Context, uint16, *VXLAN) (VXLANPreview, error) {

@@ -324,7 +324,7 @@ Hvis VM’en bruger en BBHyper-styret fysisk gæsteport, kontrollerer **Flyttem�
 
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 
-En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diskidentitet og godkendte destinationsværter. Quorum gemmer politikken og dens kvitteringer, så registreringen kan læses ved afbrudt forbindelse til management. [Registrér en VM til HA](INSTALLATION.md#registrér-en-vm-til-ha)
+En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diskidentitet, fysiske gæsteporte og godkendte destinationsværter. Destinationen kontrollerer de krævede netkortforbindelser før fencing og opstart. Quorum gemmer politikken og dens kvitteringer, så registreringen kan læses ved afbrudt forbindelse til management. [Registrér en VM til HA](INSTALLATION.md#registrér-en-vm-til-ha)
 
 En tilsluttet vært kan opdage en manglende heartbeat for HA-beskyttede VM’er ved at læse politik, ejerskab og leases ved samme quorumrevision. Resultatet viser, hvilke godkendte destinationsværter der havde en aktiv heartbeat ved aflæsningen. [Se udfald for HA-beskyttede VM’er](INSTALLATION.md#se-udfald-for-ha-beskyttede-vmer)
 

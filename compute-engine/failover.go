@@ -97,14 +97,23 @@ func validateFailoverConfiguration(vm Definition) error {
 	return nil
 }
 
-func HAPlanForDefinition(vm Definition, destinations []string) (cluster.HAPlan, error) {
+type HAProtectionSource struct {
+	Definition
+	GuestUplinkSlots uint16 `json:"guestUplinkSlots,omitempty"`
+}
+
+func (source HAProtectionSource) Plan(destinations []string) (cluster.HAPlan, error) {
+	vm := source.Definition
 	if err := vm.Validate(); err != nil {
 		return cluster.HAPlan{}, err
 	}
 	if err := validateFailoverConfiguration(vm); err != nil {
 		return cluster.HAPlan{}, err
 	}
+	if !vm.validGuestUplinkSlots(source.GuestUplinkSlots) {
+		return cluster.HAPlan{}, ErrFailoverNetwork
+	}
 	return cluster.HAPlan{Source: vm.Ownership, DefinitionRevision: vm.Revision(), Volume: vm.ZFSVolume,
-		DiskBytes: vm.SystemDiskBytes(), Destinations: destinations,
+		DiskBytes: vm.SystemDiskBytes(), Destinations: destinations, GuestUplinkSlots: source.GuestUplinkSlots,
 		Resources: cluster.HAResources{VCPUs: uint64(vm.VCPUs), MemoryMiB: vm.MemoryMiB}}, nil
 }

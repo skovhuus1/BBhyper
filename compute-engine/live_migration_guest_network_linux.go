@@ -11,6 +11,10 @@ func checkLiveMigrationGuestNetwork(ctx context.Context, vm Definition, required
 	if err := vm.CheckNetworkGroups(network.GroupsDir); err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrFailoverNetwork, err)
 	}
+	return checkVMGuestUplinks(ctx, vm, required)
+}
+
+func checkVMGuestUplinks(ctx context.Context, vm Definition, required uint16) (uint16, error) {
 	var ports []network.VMPort
 	for _, adapter := range vm.NetworkAdapters() {
 		if !adapter.Connected() {

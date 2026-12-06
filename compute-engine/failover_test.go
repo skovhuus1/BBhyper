@@ -1,12 +1,48 @@
 package compute
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
+
+func TestHAProtectionSourceKeepsManagedAdapterSlots(t *testing.T) {
+	vm := clusteredVMFixture()
+	vm.ZFSVolume = storage.VMVolumeRef{PoolGUID: "100", VolumeGUID: "200"}
+	vm.NetworkVLAN, vm.NetworkGeneration = 1, network.GroupRevision("builtin:1")
+	adapters, err := NewVMAdditionalNetworkAdapters([]VMNetworkAdapter{{VMPort: network.VMPort{
+		Slot: 1, VLAN: 205, Generation: network.GroupRevision("ha-secondary"),
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm.SetAdditionalNetworkAdapters(adapters)
+	destinations := []string{NewID()}
+	for _, slots := range []uint16{0, 1 << 1} {
+		body, err := json.Marshal(HAProtectionSource{Definition: vm, GuestUplinkSlots: slots})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var source HAProtectionSource
+		if err := json.Unmarshal(body, &source); err != nil {
+			t.Fatal(err)
+		}
+		plan, err := source.Plan(destinations)
+		if err != nil || plan.DefinitionRevision != vm.Revision() || plan.GuestUplinkSlots != slots || plan.Source != vm.Ownership {
+			t.Fatalf("approval lost the original definition or slot requirements: %+v, %v", plan, err)
+		}
+	}
+	for _, slots := range []uint16{1 << 0, 1 << 2} {
+		source := HAProtectionSource{Definition: vm, GuestUplinkSlots: slots}
+		if _, err := source.Plan(destinations); !errors.Is(err, ErrFailoverNetwork) {
+			t.Fatalf("an unavailable adapter slot was accepted: %#x, %v", slots, err)
+		}
+	}
+}
 
 func TestFailoverAdoptsOnlyTheOriginalDefinition(t *testing.T) {
 	staged := clusteredVMFixture()

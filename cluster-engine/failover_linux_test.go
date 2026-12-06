@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -144,9 +145,13 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		"memoryMiB": 128, "diskGiB": 1, "zfsVolume": volume.Ref, "ownership": previous,
 	}
 	const additionalVLAN = 3425
+	const guestUplink = "bbhhau0"
+	var guestUplinkSlots uint16
+	var attachGuestUplink func()
 	destinationGroup := network.PortGroup{VLAN: additionalVLAN, Name: "Failover fixture", Generation: network.GroupRevision("ha-secondary")}
 	groupFile := filepath.Join(network.GroupsDir, fmt.Sprintf("%d.json", additionalVLAN))
 	if checkAdapters {
+		guestUplinkSlots = 1 << 1
 		if err := os.MkdirAll(network.GroupsDir, 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -158,6 +163,27 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		machine["networkVlan"] = 1
 		machine["networkGeneration"] = network.GroupRevision("builtin:1")
 		machine["additionalNetworkAdapters"] = []network.VMPort{{Slot: 1, VLAN: additionalVLAN, Generation: destinationGroup.Generation}}
+		run("ovs-vsctl", "--may-exist", "add-br", network.Switch, "--", "set", "Bridge", network.Switch,
+			"external_ids:bbhyper-bridge=guest-v1", "fail_mode=standalone")
+		run("ip", "link", "add", guestUplink, "type", "veth", "peer", "name", "bbhhau1")
+		t.Cleanup(func() {
+			_ = exec.Command("ovs-vsctl", "--if-exists", "del-port", network.Switch, guestUplink).Run()
+			_ = exec.Command("ip", "link", "del", guestUplink).Run()
+		})
+		run("ip", "link", "set", "bbhhau1", "up")
+		run("ip", "link", "set", guestUplink, "up")
+		device, err := net.InterfaceByName(guestUplink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attachGuestUplink = func() {
+			vlan := strconv.Itoa(additionalVLAN)
+			run("ovs-vsctl", "--", "add-port", network.Switch, guestUplink, "--", "set", "Port", guestUplink,
+				"vlan_mode=trunk", "trunks=["+vlan+"]", "external_ids:bbhyper-guest-uplink="+fixtureID(1122),
+				"external_ids:bbhyper-uplink-mac="+strconv.Quote(device.HardwareAddr.String()),
+				"external_ids:bbhyper-uplink-groups="+strconv.Quote(vlan+":"+destinationGroup.Generation))
+		}
+		attachGuestUplink()
 	}
 	staged := quorumFixtureJSON(t, machine)
 	writeQuorumFixture(t, definition, staged)
@@ -239,7 +265,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 		defer client.Close()
-		sourceLease, posts := prepareNativeHARecovery(t, ctx, store, client, nodeCert, handoff, before, volume.Ref,
+		sourceLease, posts := prepareNativeHARecovery(t, ctx, store, client, nodeCert, handoff, before, volume.Ref, guestUplinkSlots,
 			func(fence context.Context) error {
 				if automatic {
 					return nil
@@ -346,6 +372,23 @@ func testNativeVMFailover(t *testing.T, mode string) {
 				if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: destinationGroup, Revision: destinationGroup.Generation}, true); err != nil {
 					t.Fatal(err)
 				}
+				checkBlockedUplink := func(command []string) {
+					t.Helper()
+					output, err := exec.CommandContext(ctx, compute, command...).CombinedOutput()
+					if err == nil || !strings.Contains(string(output), network.ErrGuestUplinkUnavailable.Error()) || posts.Load() != 0 || revision() != before {
+						t.Fatalf("an unavailable guest uplink passed readiness or reached fencing: %v\n%s", err, output)
+					}
+					if observed, err := store.Observe(ctx, vm); err != nil || observed.Claim != previous || observed.Pending != nil {
+						t.Fatalf("unavailable guest uplink changed ownership: %+v, %v", observed, err)
+					}
+				}
+				run("ovs-vsctl", "del-port", network.Switch, guestUplink)
+				checkBlockedUplink([]string{"cluster-ha", "report-readiness", vm.ClusterID, vm.ID})
+				checkBlockedUplink(activateArgs)
+				attachGuestUplink()
+				run("ip", "link", "set", guestUplink, "down")
+				checkBlockedUplink(activateArgs)
+				run("ip", "link", "set", guestUplink, "up")
 			}
 			run("zfs", "set", "readonly=on", volume.Dataset)
 			out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
@@ -386,8 +429,14 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if checkAdapters {
+				legacy := HAReadiness{VM: vm, Destination: handoff.Destination, ApprovalID: handoff.HAApproval, DefinitionRevision: before}
+				if err := store.recordHAReadiness(ctx, legacy, lease.ID); !errors.Is(err, ErrHAProtectionConflict) {
+					t.Fatalf("readiness without the required guest uplink was accepted: %v", err)
+				}
+			}
 			if err := store.recordHAReadiness(ctx, HAReadiness{VM: vm, Destination: old.Destination,
-				ApprovalID: old.HAApproval, DefinitionRevision: before}, lease.ID); err != nil {
+				ApprovalID: old.HAApproval, DefinitionRevision: before, GuestUplinkSlots: guestUplinkSlots}, lease.ID); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.reserveHAHandoff(ctx, old); err != nil {
@@ -403,7 +452,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			}
 			var ready HAReadiness
 			if err := json.Unmarshal(run(compute, readinessArgs...), &ready); err != nil ||
-				ready.Destination != handoff.Destination || ready.VM != vm || ready.DefinitionRevision != before {
+				ready.Destination != handoff.Destination || ready.VM != vm || ready.DefinitionRevision != before || ready.GuestUplinkSlots != guestUplinkSlots {
 				t.Fatalf("the current boot could not report validated readiness: %+v, %v", ready, err)
 			}
 			out, err = exec.CommandContext(ctx, compute, activateArgs...).CombinedOutput()
@@ -418,6 +467,16 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			claim = current.Claim
 			reject("does not match the recorded source revision", strings.Repeat("0", 64))
 			run("zfs", "set", "readonly=off", volume.Dataset)
+			if checkAdapters {
+				run("ip", "link", "set", guestUplink, "down")
+				reject(network.ErrGuestUplinkUnavailable.Error(), before)
+				current, err = store.Observe(ctx, vm)
+				if err != nil || current.Claim != claim || current.HAStartConfirmed || posts.Load() != 1 {
+					t.Fatalf("retry lost the fenced claim or started with an unavailable guest uplink: %+v, %v", current, err)
+				}
+				run("ip", "link", "set", guestUplink, "up")
+				t.Log("BBHYPER_HA_SECONDARY_GUEST_UPLINK_GATE_OK")
+			}
 			installNativeHATimerFixture(t, haActivationTimer, haActivationService)
 			run(compute, "cluster-ha", "enable-activation")
 			run("systemctl", "is-active", "--quiet", haActivationTimer)
@@ -620,7 +679,7 @@ func awaitNativeFailoverGuest(t *testing.T, ctx context.Context, vmID string) {
 }
 
 func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *OwnershipStore, admin *clientv3.Client,
-	cert tls.Certificate, move Handoff, revision string, volume storage.VMVolumeRef, duringFence func(context.Context) error,
+	cert tls.Certificate, move Handoff, revision string, volume storage.VMVolumeRef, guestUplinkSlots uint16, duringFence func(context.Context) error,
 ) (clientv3.LeaseID, *atomic.Int64) {
 	t.Helper()
 	check := func(err error) {
@@ -671,7 +730,7 @@ func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *Ownership
 	_, err = store.changeHAProtection(ctx, HAProtectionChange{
 		VM: vm, OperationID: move.HAApproval,
 		Plan: &HAPlan{Source: move.Previous, DefinitionRevision: revision, Volume: volume,
-			DiskBytes: 1 << 30, Destinations: []string{move.Destination.NodeID}},
+			DiskBytes: 1 << 30, Destinations: []string{move.Destination.NodeID}, GuestUplinkSlots: guestUplinkSlots},
 	})
 	check(err)
 

@@ -40,7 +40,7 @@ func TestNativeHAProtection(t *testing.T) {
 	check(err)
 	plan := HAPlan{Source: claim, DefinitionRevision: strings.Repeat("a", 64),
 		Volume: storage.VMVolumeRef{PoolGUID: "100", VolumeGUID: "200"}, DiskBytes: 1 << 30,
-		Destinations: []string{fixtureID(88), fixtureID(89)}}
+		Destinations: []string{fixtureID(88), fixtureID(89)}, GuestUplinkSlots: 1 << 1}
 	request := HAProtectionChange{VM: vm, OperationID: fixtureID(90), Plan: &plan}
 	admin, err := newQuorumClient(config)
 	check(err)
@@ -109,7 +109,7 @@ func TestNativeHAProtection(t *testing.T) {
 	}
 	listed, err := reader.listHAProtection(ctx, clusterID)
 	if err != nil || len(listed) != 1 || !listed[0].matches(first.HAProtection) ||
-		!slices.Equal(listed[0].Plan.Destinations, plan.Destinations) {
+		!slices.Equal(listed[0].Plan.Destinations, plan.Destinations) || listed[0].Plan.GuestUplinkSlots != plan.GuestUplinkSlots {
 		t.Fatalf("the HA plan could not be discovered by a reader: %+v, %v", listed, err)
 	}
 	forged := plan
@@ -118,6 +118,11 @@ func TestNativeHAProtection(t *testing.T) {
 	changedRequest.Plan = &forged
 	if _, err := store.changeHAProtection(ctx, changedRequest); !errors.Is(err, ErrHAProtectionConflict) {
 		t.Fatalf("a reused operation id changed the authorization: %v", err)
+	}
+	forged = plan
+	forged.GuestUplinkSlots = 0
+	if _, err := store.changeHAProtection(ctx, changedRequest); !errors.Is(err, ErrHAProtectionConflict) {
+		t.Fatalf("a reused operation id removed the required guest uplink: %v", err)
 	}
 
 	disable := HAProtectionChange{VM: vm, OperationID: fixtureID(93), ExpectedGeneration: 1}

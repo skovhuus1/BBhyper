@@ -1028,7 +1028,13 @@ Genstart `bbh-ha-heartbeat.service` efter rotation af værtens certifikat, så s
 
 ## Registrér en VM til HA
 
-Gem VM’ens aktuelle, klyngebeskyttede definition fra kildeværten. Den skal beskrive den oprindelige OpenZFS-disk og den aktive ejer. Quorum kontrollerer kildens heartbeat for samme Linux-opstart, når en godkendelse gemmes. Medtag mindst én destinationsvært, og angiv dem i den ønskede rækkefølge.
+Gem VM’ens aktuelle, klyngebeskyttede definition som root på kildeværten. Kommandoen kontrollerer ejerskab i quorum og registrerer, hvilke af VM’ens netkort der bruger en aktiv gæsteport styret af BBHyper.
+
+```sh
+(umask 077 && bbhyper-compute cluster-ha protection-source "$VM_UUID" > /root/trusted-vm-definition.json)
+```
+
+Brug eksporten på administrationsværten. Quorum kontrollerer kildens heartbeat for samme Linux-opstart, når godkendelsen gemmes. Medtag mindst én destinationsvært, og angiv dem i den ønskede rækkefølge. Opdatér de godkendte destinationsværter, før du bruger en ny politik med registrerede gæsteporte.
 
 En læser af politikken skal have etcd-læserettigheder under `/bbhyper/v1/ha-protection/CLUSTER-UUID/`. Selve godkendelsen bruger [administrationsværtens separate quorumidentitet](#administrér-quorumets-stemmer). Kør kommandoerne som root på en tilsluttet vært med den relevante rolle.
 
@@ -1040,7 +1046,7 @@ bbhyper-compute cluster-ha protect --operation "$APPROVAL_UUID" \
 bbhyper-compute cluster-ha protections "$CLUSTER_UUID"
 ```
 
-Generation 0 betyder, at VM’en endnu ikke har en politik. Brug generationen fra `protection`, når listen over destinationsværter eller VM-definitionen ændres. Status viser den godkendte kilde, definitionens revision, diskens identitet og de godkendte destinationer. `protections` viser de aktive godkendelser i klyngen.
+Generation 0 betyder, at VM’en endnu ikke har en politik. Hent en ny eksport og brug generationen fra `protection`, når VM-definitionen eller forbindelserne til gæsteportene ændres. Status viser den godkendte kilde, definitionens revision, diskens identitet og de godkendte destinationer. `protections` viser de aktive godkendelser i klyngen. En eksisterende politik uden kildeobservation kontrollerer portgruppernes identitet og de gæsteporte, som er konfigureret på destinationen. Opret en ny godkendelse fra kildeeksporten for også at kræve en gæsteport, der endnu mangler på destinationen.
 
 Brug et nyt operations-id til at slå beskyttelsen fra. En igangværende ejerskabsoverdragelse skal afklares først.
 
@@ -1081,7 +1087,7 @@ bbhyper-compute cluster-ha report-readiness "$CLUSTER_UUID" "$VM_UUID"
 bbhyper-compute cluster-ha placement "$CLUSTER_UUID" "$VM_UUID"
 ```
 
-Parathedsmeldingen kræver QEMU, plads til VM’ens CPU- og RAM-behov ved kontrollen, en matchende netværkskonfiguration og det forventede skrivbare OpenZFS-volumen. Meldingen er bundet til den aktive politik og værtens aktuelle boot. Den udløber efter højst 30 sekunder. Ved udfald vælger kommandoen den første aktuelle kandidat efter rækkefølgen i politikken. Den returnerer et svar uden en destination, mens kilden stadig har heartbeat, eller hvis der ingen validerede kandidater er.
+Parathedsmeldingen kræver QEMU, plads til VM’ens CPU- og RAM-behov ved kontrollen, matchende portgrupper og fungerende gæsteporte for de netkort, som er registreret i HA-politikken. Det forventede OpenZFS-volumen skal være skrivbart. Meldingen er bundet til den aktive politik og værtens aktuelle boot. Den udløber efter højst 30 sekunder. Ved udfald vælger kommandoen den første aktuelle kandidat efter rækkefølgen i politikken. Den returnerer et svar uden en destination, mens kilden stadig har heartbeat, eller hvis der ingen validerede kandidater er.
 
 ## Overtag en HA-beskyttet VM
 
@@ -1108,7 +1114,7 @@ bbhyper-compute cluster-ha recover --cluster "$CLUSTER_UUID" --vm "$VM_UUID" \
 
 Brug `--require-placement` for at kræve den aktuelle destination fra quorum. Quorum kontrollerer valget ved reservationen og kræver en frisk melding fra den valgte boot, før Redfish må sende en slukkommando. Opdatér meldingen med `report-readiness` ved genforsøg efter udløb. Brug politikkens `operationId` som `--approval` og et vedvarende, særskilt id til `--handoff`. Quorum kontrollerer den aktive politik, fravær af heartbeat fra kilden og en aktiv lease for destinationens aktuelle boot. Hvis en af betingelserne ændres, stopper operationen ved den gældende ejerskabspost. Så længe kildeværten stadig står som diskejer i quorum, kan samme destinationsvært genoptage reservationen med de samme parametre efter en genstart. Quorum kontrollerer den nye boot-lease og kræver en ny bekræftelse fra Redfish. Efter ejerskiftet kan kvitteringen kun bruges fra den boot, der modtog ejerskabet.
 
-Destinationen kontrollerer volumenets identitet, størrelse og skrivebeskyttelse før fencing. Efter bekræftet isolering og ejerskifte forsøger den at åbne det oprindelige OpenZFS-volumen til skrivning. Hvis adgangen ændres under overtagelsen, bliver VM’en stående, og den bekræftede overdragelse bevares til et genforsøg.
+Destinationen kontrollerer gæstenettet og volumenets identitet, størrelse og skrivebeskyttelse før fencing. Efter bekræftet isolering og ejerskifte kontrollerer den igen gæstenettet og forsøger at åbne det oprindelige OpenZFS-volumen til skrivning. Hvis en krævet gæsteport eller diskadgang forsvinder, afventer VM’en opstart, og den bekræftede overdragelse bevares til et genforsøg.
 
 Aktivér automatiske genforsøg på destinationsværten med `bbhyper-compute cluster-ha enable-activation`. Timeren bruger værtens quorumidentitet og læser de aktive politikker, hvor værten er godkendt som destination. Den kan genoptage VM-opstart fra samme boot efter bekræftet ejerskifte. Kør `bbhyper-compute cluster-ha resume-activations` for at gennemføre et tjek med det samme. Når QEMU har meldt VM’en kørende, gemmer quorum startbekræftelsen sammen med HA-hændelsen eller det ventende gæstetjek. Senere genforsøg respekterer en bevidst nedlukning.
 

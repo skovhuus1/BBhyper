@@ -27,6 +27,7 @@ type HAReadiness struct {
 	Destination        NodeBoot `json:"destination"`
 	ApprovalID         string   `json:"approvalId"`
 	DefinitionRevision string   `json:"definitionRevision"`
+	GuestUplinkSlots   uint16   `json:"guestUplinkSlots,omitempty"`
 }
 
 type HAPlacement struct {
@@ -43,7 +44,8 @@ func (ready HAReadiness) matches(policy HAProtection) bool {
 	plan := policy.Plan
 	return ready.VM.valid() && ready.Destination.valid() && plan != nil &&
 		ready.VM == policy.VM && ready.ApprovalID == policy.OperationID &&
-		ready.DefinitionRevision == plan.DefinitionRevision && slices.Contains(plan.Destinations, ready.Destination.NodeID)
+		ready.DefinitionRevision == plan.DefinitionRevision && ready.GuestUplinkSlots == plan.GuestUplinkSlots &&
+		slices.Contains(plan.Destinations, ready.Destination.NodeID)
 }
 
 // recordHAReadiness binds the report to the current source, policy and the
@@ -202,7 +204,7 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 			return HAPlacement{}, nil, err
 		}
 		ready := HAReadiness{VM: vm, Destination: NodeBoot{NodeID: id},
-			ApprovalID: policy.OperationID, DefinitionRevision: plan.DefinitionRevision}
+			ApprovalID: policy.OperationID, DefinitionRevision: plan.DefinitionRevision, GuestUplinkSlots: plan.GuestUplinkSlots}
 		readyKey := ready.key()
 		boot, lease, err := decodeHostPresence(presence, presenceKey, id)
 		if err != nil {
@@ -237,7 +239,7 @@ func (s *OwnershipStore) compareFreshHAReadiness(ctx context.Context, move Hando
 		return nil, ErrHAProtectionConflict
 	}
 	ready := HAReadiness{VM: vm, Destination: move.Destination, ApprovalID: policy.OperationID,
-		DefinitionRevision: policy.Plan.DefinitionRevision}
+		DefinitionRevision: policy.Plan.DefinitionRevision, GuestUplinkSlots: policy.Plan.GuestUplinkSlots}
 	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
 	defer cancel()
 	entry, err := s.kv.Get(probe, ready.key())

@@ -315,6 +315,8 @@ for ((waited=0; waited<810; waited+=2)); do
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"
         grep -F 'BBHYPER_PORT_GROUP_LIFECYCLE_API_OK' "$work/installed.log"
+        grep -F 'BBHYPER_GUEST_UPLINK_RESTORED_ON_AGENT_START' "$work/installed.log"
+        grep -F 'BBHYPER_GUEST_UPLINK_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_VXLAN_AGENT_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"

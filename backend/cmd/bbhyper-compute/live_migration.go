@@ -23,6 +23,14 @@ func runLiveMigrationPreparation(ctx context.Context, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(prepared)
 }
 
+func runLiveMigrationDiscard(ctx context.Context, args []string) error {
+	var input compute.LiveMigrationPreparation
+	if err := readLiveMigrationCommand(args, &input, 16<<10); err != nil {
+		return err
+	}
+	return compute.DiscardLiveMigrationDestination(ctx, input)
+}
+
 func runLiveMigrationFenceSource(ctx context.Context, args []string) error {
 	input, err := readLiveMigrationVMRequest(args)
 	if err != nil {

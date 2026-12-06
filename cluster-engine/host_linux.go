@@ -116,6 +116,22 @@ func ConfirmHostLiveMigrationPreparation(ctx context.Context, directory string, 
 	return nil
 }
 
+// ConfirmHostLiveMigrationCancellation permits the reserved receiving boot to
+// discard its local preparation after quorum has closed the cutover path.
+func ConfirmHostLiveMigrationCancellation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	if !move.LiveMigration || !move.valid() || move.Destination != node {
+		return ErrOwnershipConflict
+	}
+	state, err := readHostLiveMigration(ctx, directory, move)
+	if err != nil {
+		return err
+	}
+	if state.record.Phase != liveMigrationCancelling || !state.pending(move) {
+		return ErrOwnershipConflict
+	}
+	return nil
+}
+
 // ReadHostLiveMigrationDestination confirms ownership and the source exit for
 // the exact destination boot before the already staged QEMU can be resumed.
 func ReadHostLiveMigrationDestination(ctx context.Context, directory string, node NodeBoot, move Handoff) (Claim, error) {

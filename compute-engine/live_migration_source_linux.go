@@ -97,12 +97,12 @@ func retireLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest
 		return err
 	}
 	if record.PID != 0 {
-		stopped, err := liveMigrationUnitEmpty(unit, record)
+		stopped, err := liveMigrationUnitEmpty(unit, record.Request.Invocation, record.Group)
 		if err != nil || stopped {
 			return err
 		}
 		if unit.state == "deactivating" {
-			return awaitLiveMigrationSourceExit(ctx, record, unitName)
+			return awaitLiveMigrationUnitExit(ctx, unitName, record.Request.Invocation, record.Group)
 		}
 	}
 	if unit.state != "active" || unit.invocation != input.Invocation || unit.pid <= 1 ||
@@ -149,7 +149,7 @@ func retireLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest
 		return err
 	}
 	// The monitor can disappear as QEMU exits, including before its reply.
-	return awaitLiveMigrationSourceExit(ctx, record, unitName)
+	return awaitLiveMigrationUnitExit(ctx, unitName, record.Request.Invocation, record.Group)
 }
 
 func trustedLiveMigrationJournal(journal string) bool {
@@ -239,18 +239,21 @@ func validLiveMigrationUnitGroup(group, unitName string) bool {
 	return filepath.IsAbs(group) && filepath.Clean(group) == group && filepath.Base(group) == unitName
 }
 
-func liveMigrationUnitEmpty(unit liveMigrationUnit, record liveMigrationSourceRecord) (bool, error) {
-	if unit.invocation != "" && unit.invocation != record.Request.Invocation &&
+func liveMigrationUnitEmpty(unit liveMigrationUnit, invocation, group string) (bool, error) {
+	if unit.invocation != "" && unit.invocation != invocation &&
 		unit.invocation != "00000000000000000000000000000000" {
 		return false, ErrLiveMigrationSource
 	}
 	if (unit.state != "inactive" && unit.state != "failed") || unit.pid != 0 {
 		return false, nil
 	}
-	if unit.group != "" && unit.group != record.Group {
+	if unit.group != "" && unit.group != group {
 		return false, ErrLiveMigrationSource
 	}
-	events, err := os.ReadFile(filepath.Join("/sys/fs/cgroup", strings.TrimPrefix(record.Group, "/"), "cgroup.events"))
+	if group == "" {
+		return true, nil
+	}
+	events, err := os.ReadFile(filepath.Join("/sys/fs/cgroup", strings.TrimPrefix(group, "/"), "cgroup.events"))
 	if errors.Is(err, os.ErrNotExist) {
 		return true, nil
 	}
@@ -268,7 +271,7 @@ func liveMigrationUnitEmpty(unit liveMigrationUnit, record liveMigrationSourceRe
 	return false, ErrLiveMigrationSource
 }
 
-func awaitLiveMigrationSourceExit(ctx context.Context, record liveMigrationSourceRecord, unitName string) error {
+func awaitLiveMigrationUnitExit(ctx context.Context, unitName, invocation, group string) error {
 	deadline, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(50 * time.Millisecond)
@@ -278,7 +281,7 @@ func awaitLiveMigrationSourceExit(ctx context.Context, record liveMigrationSourc
 		if err != nil {
 			return err
 		}
-		empty, err := liveMigrationUnitEmpty(unit, record)
+		empty, err := liveMigrationUnitEmpty(unit, invocation, group)
 		if err != nil || empty {
 			return err
 		}

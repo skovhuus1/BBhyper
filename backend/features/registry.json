@@ -1295,14 +1295,15 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "QEMU-start i venteposition, quorumbeskyttet skriveejerskab, kildeafslutning og destinationsaktivering er afprøvet. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.",
+      "testStatus": "QEMU-start i venteposition, quorumbeskyttet skriveejerskab, kildeafslutning, destinationsaktivering og destinationsoprydning er afprøvet. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.",
       "validationEvidence": [
         "Den native prøve på buildbærbaren fortsatte den samme gæstes skriveforløb fra sekvens 94 til 95 over TLS. Kildens QEMU-proces var afsluttet før destinationens første skrivning. Prøven målte 159 ms fra observeret pause og kontrollerede 64 blokke på den delte prøvedisk.",
         "Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke.",
         "Tre etcd-vælgere på buildbærbaren accepterede kun én af to samtidige beslutninger om annullering og overdragelse. En afbrudt forbindelse efter testfencing gav ingen ny skriver, før samme overdragelse var bekræftet af quorum. Prøven afviste et bevis fra et forkert kilde-boot og genbrug af et annulleret opgave-id.",
         "På buildbærbaren afviste den native prøve tidlig lukning, forkert systemd-invocation og forkert migrations-id. Ved korrekt job blev kildens QEMU-proces afsluttet og dens cgroup bekræftet tom før destinationens første skrivning. Gentagelse genlæste den private kvittering. En separat trevælgerprøve bekræftede, at quorum gav tilladelse til det forseglede job for det præcise kilde-boot.",
         "På buildbærbaren afviste den native destinationsprøve tidlig aktivering, forkert systemd-invocation og forkert migrations-id. Den modtagende QEMU fortsatte den samme gæsts skrivninger fra sekvens 88 til 89, efter at kildeprocessen var afsluttet. Genafspilning af kvitteringen genstartede hverken en pauset eller en afsluttet modtager. De 64 diskblokke matchede. Den særskilte trevælgerprøve afviste aktivering før kildeafslutning og med et forkert destinations-boot.",
-        "På buildbærbaren startede BBHypers QEMU-launcher den modtagende proces i venteposition. Startprøven afviste et bevis fra forkert procesopstart, ændret VM-definition og en ikke-root-ejet fil. Den almindelige ejerskabsbaserede start fungerede fortsat. Quorum reserverede den præcise destinationsopstart og afviste yderligere klargøring efter cutover."
+        "På buildbærbaren startede BBHypers QEMU-launcher den modtagende proces i venteposition. Startprøven afviste et bevis fra forkert procesopstart, ændret VM-definition og en ikke-root-ejet fil. Den almindelige ejerskabsbaserede start fungerede fortsat. Quorum reserverede den præcise destinationsopstart og afviste yderligere klargøring efter cutover.",
+        "Tre etcd-vælgere godkendte kun oprydning under annullering for den reserverede destinationsopstart. I en separat KVM-prøve stoppede modtageren med det rigtige procesbevis, mens kilden fortsatte med at skrive. Genforsøg efter afbrudt oprydning fjernede journalen, og en eksisterende VM-definition blev bevaret."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine",

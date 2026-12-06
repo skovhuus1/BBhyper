@@ -20,3 +20,7 @@ func ActivateLiveMigrationDestination(context.Context, LiveMigrationVMRequest) (
 func PrepareLiveMigrationDestination(context.Context, LiveMigrationTarget) (LiveMigrationVMRequest, error) {
 	return LiveMigrationVMRequest{}, errors.New("live migration preparation requires Linux")
 }
+
+func DiscardLiveMigrationDestination(context.Context, LiveMigrationPreparation) error {
+	return errors.New("discarding live migration preparation requires Linux")
+}

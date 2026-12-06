@@ -158,6 +158,15 @@ def run(scratch, scenario):
         fence_source("before-completion")
         activate_target("before-completion")
         wait_for("source still runs before the cutover", lambda: writes(source_serial)[-1] > before)
+        if scenario == "discard":
+            before_discard = writes(source_serial)[-1]
+            run_unit_step("TestNativeLiveMigrationDestinationDiscard", target_unit, target_invocation,
+                          target_socket, "discard")
+            target_process.wait(timeout=5)
+            wait_for("source keeps writing after receiver cleanup", lambda: writes(source_serial)[-1] > before_discard)
+            assert not writes(target_serial)
+            print("BBH_MIGRATION_CANCEL_DESTINATION_DISCARDED", flush=True)
+            return
 
         def start_endpoint(side, descriptor, monitor, credential_name, destination=""):
             environment = dict(os.environ)
@@ -270,7 +279,7 @@ def observed_failure(qmp):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("scratch", type=Path)
-    parser.add_argument("scenario", choices=["cancel", "commit", "wrong-name"])
+    parser.add_argument("scenario", choices=["cancel", "commit", "discard", "wrong-name"])
     args = parser.parse_args()
     if os.stat(args.scratch).st_mode & 0o077:
         raise RuntimeError("Private scratch directory required")

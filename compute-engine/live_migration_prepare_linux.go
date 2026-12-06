@@ -17,6 +17,13 @@ import (
 
 const incomingVMPermit = "migration-incoming.permit"
 
+type liveMigrationPreparationRecord struct {
+	LiveMigrationPreparation
+	CreatedDefinition bool   `json:"createdDefinition,omitempty"`
+	StopInvocation    string `json:"stopInvocation,omitempty"`
+	StopGroup         string `json:"stopGroup,omitempty"`
+}
+
 func (input LiveMigrationPreparation) valid() bool {
 	move := input.Handoff
 	return move.LiveMigration && ValidID(move.ID) && move.Previous.Valid() &&
@@ -64,16 +71,19 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 			return err
 		}
 		missingDefinition := errors.Is(err, os.ErrNotExist)
-		var saved LiveMigrationPreparation
+		var saved liveMigrationPreparationRecord
 		name := incomingMigrationIntentName(staged.ID)
 		err = readPrivateJobRecord(DefinitionsDir, name, &saved)
+		newPreparation := errors.Is(err, os.ErrNotExist)
 		if err == nil {
-			if saved != input || missingDefinition {
+			if saved.LiveMigrationPreparation != input || saved.StopInvocation != "" || saved.StopGroup != "" ||
+				(missingDefinition && !saved.CreatedDefinition) {
 				return ErrLiveMigrationDestination
 			}
-			return nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
+			if !missingDefinition {
+				return nil
+			}
+		} else if !newPreparation {
 			return err
 		}
 		unit, err := readLiveMigrationUnit(ctx, unitName)
@@ -83,12 +93,16 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		if unit.pid != 0 || (unit.state != "inactive" && unit.state != "failed") {
 			return ErrLiveMigrationDestination
 		}
-		if missingDefinition {
-			if err := Save(DefinitionsDir, staged); err != nil {
+		if newPreparation {
+			saved = liveMigrationPreparationRecord{LiveMigrationPreparation: input, CreatedDefinition: missingDefinition}
+			if err := writePrivateJobRecord(DefinitionsDir, name, saved); err != nil {
 				return err
 			}
 		}
-		return writePrivateJobRecord(DefinitionsDir, name, input)
+		if missingDefinition {
+			return Save(DefinitionsDir, staged)
+		}
+		return nil
 	})
 	if err != nil {
 		return LiveMigrationVMRequest{}, fmt.Errorf("%w: %w", ErrLiveMigrationDestination, err)
@@ -194,20 +208,20 @@ func incomingMigrationLaunch(d Definition, directory string) (bool, error) {
 	return err == nil, err
 }
 
-func finishIncomingMigration(input LiveMigrationVMRequest) error {
+func removeIncomingMigrationIntent(directory string, input LiveMigrationPreparation) error {
 	name := incomingMigrationIntentName(input.Handoff.Previous.VM.ID)
-	var saved LiveMigrationPreparation
-	if err := readPrivateJobRecord(DefinitionsDir, name, &saved); err != nil {
+	var saved liveMigrationPreparationRecord
+	if err := readPrivateJobRecord(directory, name, &saved); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return SyncDefinitions(DefinitionsDir)
+			return SyncDefinitions(directory)
 		}
 		return err
 	}
-	if saved.Handoff != input.Handoff || saved.DefinitionRevision != input.DefinitionRevision {
+	if saved.LiveMigrationPreparation != input {
 		return ErrLiveMigrationDestination
 	}
-	if err := os.Remove(filepath.Join(DefinitionsDir, name)); err != nil {
+	if err := os.Remove(filepath.Join(directory, name)); err != nil {
 		return err
 	}
-	return SyncDefinitions(DefinitionsDir)
+	return SyncDefinitions(directory)
 }

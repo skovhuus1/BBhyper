@@ -26,7 +26,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 cd -- "$scratch"
 xorriso -osirrox on -indev "$fixture" -extract /boot/vmlinuz vmlinuz -extract /boot/guest.img guest.img >/dev/null 2>&1
-mkdir root cancel commit wrong-name
+mkdir root cancel commit discard wrong-name
 (cd root; gzip -dc ../guest.img | cpio -id --quiet --no-absolute-filenames)
 gcc -Wall -Wextra -Werror -O2 -static -o root/bin/write-workload "$tests/fixtures/guest-migration-io.c"
 cat > root/init <<'INIT'
@@ -64,7 +64,7 @@ ip netns add "$BBH_MIG_SOURCE_NAMESPACE"
 source_created=true
 ip netns add "$BBH_MIG_TARGET_NAMESPACE"
 target_created=true
-scenarios=(wrong-name cancel commit)
+scenarios=(discard cancel commit wrong-name)
 for scenario in "${scenarios[@]}"; do
     if ! python3 -I -u "$tests/live-migration-kvm.py" "$PWD/$scenario" "$scenario"; then
         for output in "$scenario"/*.log "$scenario"/*.serial; do

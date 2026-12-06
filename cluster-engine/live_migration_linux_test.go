@@ -49,6 +49,9 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, rebooted.Destination, first); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("the reservation could be inherited by a new destination boot: %v", err)
 		}
+		if err := ConfirmHostLiveMigrationCancellation(ctx, authority, destination, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the reserved receiver could be discarded before blocking cutover: %v", err)
+		}
 	}
 	if err := store.ReserveLiveMigration(ctx, other); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("competing operation reservation: %v", err)
@@ -73,6 +76,20 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	}
 	if err := store.BeginLiveMigrationCancellation(ctx, first); err != nil {
 		t.Fatal(err)
+	}
+	if authority != "" {
+		if err := ConfirmHostLiveMigrationCancellation(ctx, authority, destination, first); err != nil {
+			t.Fatalf("the exact destination could not discard its reservation: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationCancellation(ctx, authority, rebooted.Destination, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("a new boot could discard the original receiver: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationCancellation(ctx, authority, destination, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("another operation could discard the receiver: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, destination, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the cancelling receiver could open a new invocation: %v", err)
+		}
 	}
 	if err := store.SealLiveMigrationCutover(ctx, first); !errors.Is(err, ErrLiveMigrationCancelling) {
 		t.Fatalf("cutover proceeded while the destination was being discarded: %v", err)
@@ -113,6 +130,9 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		}
 		if err := ConfirmHostLiveMigrationPreparation(ctx, authority, destination, other); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("another receiving QEMU could be started after cutover: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationCancellation(ctx, authority, destination, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the receiver could be discarded after cutover: %v", err)
 		}
 	}
 	if err := store.BeginLiveMigrationCancellation(ctx, other); !errors.Is(err, ErrLiveMigrationCutover) {

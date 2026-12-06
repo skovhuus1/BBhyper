@@ -3,8 +3,10 @@
 package compute
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,6 +19,99 @@ type liveMigrationFixture struct {
 	unit    string
 	journal string
 	socket  string
+}
+
+func TestNativeLiveMigrationDestinationDiscard(t *testing.T) {
+	fixture := readLiveMigrationFixture(t, "target")
+	if fixture.action != "discard" {
+		t.Fatal("invalid discard fixture")
+	}
+	claim := fixture.input.Handoff.Previous
+	d := Definition{Version: ClusterVersion, ID: claim.VM.ID, Name: "Disposable receiver",
+		VCPUs: 2, MemoryMiB: 192, DiskGiB: 1, Ownership: claim}
+	input := LiveMigrationPreparation{Handoff: fixture.input.Handoff, DefinitionRevision: d.Revision()}
+	name := incomingMigrationIntentName(d.ID)
+	runtime := filepath.Dir(SocketPath(d.ID))
+	if err := os.Mkdir(runtime, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Remove(filepath.Join(runtime, incomingVMPermit))
+		_ = os.Remove(runtime)
+	})
+	writePermit := func(permit LiveMigrationVMRequest) {
+		t.Helper()
+		data, err := json.Marshal(permit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeVMRuntimePermit(runtime, incomingVMPermit, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	directory := t.TempDir()
+	record := liveMigrationPreparationRecord{LiveMigrationPreparation: input, CreatedDefinition: true}
+	if err := writePrivateJobRecord(directory, name, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(directory, d); err != nil {
+		t.Fatal(err)
+	}
+	permit := fixture.input
+	permit.DefinitionRevision = d.Revision()
+	wrong := permit
+	wrong.Invocation = strings.Repeat("3", 32)
+	writePermit(wrong)
+	if err := discardIncomingMigration(t.Context(), directory, fixture.unit, input); err == nil {
+		t.Fatal("the receiver was discarded with another invocation's permit")
+	}
+	wrong = permit
+	wrong.Handoff.ID = NewID()
+	writePermit(wrong)
+	if err := discardIncomingMigration(t.Context(), directory, fixture.unit, input); err == nil {
+		t.Fatal("the receiver was discarded with another operation's permit")
+	}
+	if _, err := Load(directory, d.ID); err != nil {
+		t.Fatalf("a refused discard removed the definition: %v", err)
+	}
+	unit, err := readLiveMigrationUnit(t.Context(), fixture.unit)
+	if err != nil || unit.state != "active" || unit.invocation != permit.Invocation {
+		t.Fatalf("a refused discard stopped the receiving invocation: %v, %v", unit, err)
+	}
+	writePermit(permit)
+	if err := discardIncomingMigration(t.Context(), directory, fixture.unit, input); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(directory, d.ID); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("discard retained the temporary definition: %v", err)
+	}
+	if err := discardIncomingMigration(t.Context(), directory, fixture.unit, input); err != nil {
+		t.Fatalf("discard did not replay safely: %v", err)
+	}
+
+	// If stopping QEMU and deleting the definition were durable before the
+	// worker lost its response, the remaining journal can still be removed.
+	record.StopInvocation, record.StopGroup = unit.invocation, unit.group
+	if err := writePrivateJobRecord(directory, name, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := discardIncomingMigration(t.Context(), directory, fixture.unit, input); err != nil {
+		t.Fatalf("could not finish the interrupted discard: %v", err)
+	}
+
+	if err := Save(directory, d); err != nil {
+		t.Fatal(err)
+	}
+	record = liveMigrationPreparationRecord{LiveMigrationPreparation: input}
+	if err := writePrivateJobRecord(directory, name, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := discardIncomingMigration(t.Context(), directory, fixture.unit, input); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := Load(directory, d.ID); err != nil || saved.Revision() != d.Revision() {
+		t.Fatalf("discard changed a pre-existing definition: %v", err)
+	}
 }
 
 func readLiveMigrationFixture(t *testing.T, role string) liveMigrationFixture {

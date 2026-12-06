@@ -77,7 +77,9 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 			"bbhyper-vm@"+vm+".service", adopt); err != nil {
 			return err
 		}
-		if err := finishIncomingMigration(input); err != nil {
+		if err := removeIncomingMigrationIntent(DefinitionsDir, LiveMigrationPreparation{
+			Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision,
+		}); err != nil {
 			return err
 		}
 		result = LiveMigrationActivation{HandoffID: move.ID, Ownership: claim, Revision: adopted.Revision()}

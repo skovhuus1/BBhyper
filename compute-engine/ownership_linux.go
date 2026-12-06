@@ -126,9 +126,12 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 			return err
 		}
 	}
-	var incoming LiveMigrationPreparation
+	var incoming liveMigrationPreparationRecord
 	if err := readPrivateJobRecord(DefinitionsDir, incomingMigrationIntentName(d.ID), &incoming); err == nil {
-		return authorizeIncomingMigration(ctx, d, directory, incoming)
+		if incoming.StopInvocation != "" || incoming.StopGroup != "" {
+			return ErrLiveMigrationDiscard
+		}
+		return authorizeIncomingMigration(ctx, d, directory, incoming.LiveMigrationPreparation)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

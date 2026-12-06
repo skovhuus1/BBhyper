@@ -21,7 +21,7 @@ func CancelLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest
 		if err := cancelLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit); err != nil {
 			return err
 		}
-		return clearLiveMigrationTLSKey(liveMigrationKeyDirectory, input.Handoff, false)
+		return clearLiveMigrationTransport(input.Handoff, false)
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrLiveMigrationSourceCancellation, err)

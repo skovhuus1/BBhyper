@@ -17,7 +17,7 @@ ExecStartPost=-+/usr/bin/systemd-run --quiet --no-block --collect --unit=bbhyper
 Restart=on-failure
 UMask=0077
 RuntimeDirectory=bbhyper-migration
-RuntimeDirectoryMode=0700
+RuntimeDirectoryMode=0711
 RuntimeDirectoryPreserve=restart
 StateDirectory=bbhyper/node-updates bbhyper/update-transactions bbhyper/zfs-scrubs bbhyper/zfs-pool-creates bbhyper/backup-node
 StateDirectoryMode=0700

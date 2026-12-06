@@ -4,12 +4,17 @@ package compute
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 
+	"golang.org/x/sys/unix"
 	"virtualization-platform/cluster-engine"
 )
 
@@ -99,6 +104,17 @@ func TestNativeLiveMigrationTLSCredentials(t *testing.T) {
 	}
 	write("client", sender, client)
 	write("server", receiver, server)
+	for name, input := range map[string]LiveMigrationStream{
+		"client": {Local: sourceVM, Peer: target, TLS: client, PeerCertificate: server.Certificate},
+		"server": {Local: target, Peer: sourceVM, Receiving: true, TLS: server, PeerCertificate: client.Certificate},
+	} {
+		if err := writePrivateJobRecord(credentials, name+".json", input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if os.Getenv("BBHYPER_TEST_MIGRATION_CREDENTIAL_PERMISSIONS") == "1" {
+		checkLiveMigrationCredentialPermissions(t, sender, client)
+	}
 	if os.Getenv("BBHYPER_TEST_MIGRATION_WRONG_AUTHORITY") == "1" {
 		otherClient, _, err := SignLiveMigrationTLS(source, destination)
 		if err != nil {
@@ -108,6 +124,40 @@ func TestNativeLiveMigrationTLSCredentials(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(credentials, "target-name"), []byte(destination.DNSName()), 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func checkLiveMigrationCredentialPermissions(t *testing.T, sender *LiveMigrationTLSIdentity, signed LiveMigrationTLSCertificate) {
+	t.Helper()
+	parent, err := os.MkdirTemp("/run", "bbh-migration-permissions-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(parent) })
+	if err := os.Chmod(parent, 0711); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "peer")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const owner, other uint32 = 65534, 65533
+	if err := installLiveMigrationQEMUCredentials(path, sender, signed, &unix.Ucred{Uid: owner, Gid: owner}); err != nil {
+		t.Fatal(err)
+	}
+	for _, uid := range []uint32{owner, other} {
+		probe := exec.CommandContext(t.Context(), "/usr/bin/test", "-r", filepath.Join(path, "client-key.pem"))
+		probe.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uid, Gid: uid}}
+		err := probe.Run()
+		if uid == owner && err != nil {
+			t.Fatalf("QEMU's unprivileged user could not read its credential: %v", err)
+		}
+		if uid == other {
+			var denied *exec.ExitError
+			if !errors.As(err, &denied) || denied.ExitCode() != 1 {
+				t.Fatalf("another unprivileged user could read the credential: %v", err)
+			}
+		}
 	}
 }
 
@@ -147,13 +197,65 @@ func TestNativeQMPMigrationEndpoint(t *testing.T) {
 		t.Fatal("migration descriptor is unavailable")
 	}
 	defer stream.Close()
+	socket := os.Getenv("BBHYPER_TEST_QMP_MIGRATION_MONITOR")
+	if bundle := os.Getenv("BBHYPER_TEST_QMP_MIGRATION_BUNDLE"); bundle != "" {
+		testNativeLiveMigrationStream(t, stream, socket, bundle)
+		return
+	}
 	endpoint := liveMigrationEndpoint{
 		incoming:        os.Getenv("BBHYPER_TEST_QMP_MIGRATION_ROLE") == "target",
 		operationID:     os.Getenv("BBHYPER_TEST_QMP_MIGRATION_OPERATION"),
 		credentials:     os.Getenv("BBHYPER_TEST_QMP_MIGRATION_CREDS"),
 		destinationName: os.Getenv("BBHYPER_TEST_QMP_MIGRATION_NAME"),
 	}
-	if err := startQEMULiveMigration(t.Context(), os.Getenv("BBHYPER_TEST_QMP_MIGRATION_MONITOR"), stream, endpoint); err != nil {
+	if err := withMonitor(t.Context(), socket, func(monitor *qmp) error {
+		return monitor.startLiveMigration(stream, endpoint)
+	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func testNativeLiveMigrationStream(t *testing.T, stream *os.File, socket, bundle string) {
+	t.Helper()
+	data, err := os.ReadFile(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input LiveMigrationStream
+	if err := json.Unmarshal(data, &input); err != nil || !input.Valid() {
+		t.Fatalf("invalid stream test bundle: %v", err)
+	}
+	journal := filepath.Dir(filepath.Dir(bundle))
+	runtime := filepath.Join(journal, "host-runtime")
+	if err := os.Mkdir(runtime, 0711); err != nil && !errors.Is(err, os.ErrExist) {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(runtime, 0711); err != nil {
+		t.Fatal(err)
+	}
+	var prepared liveMigrationSourceRecord
+	if err := readPrivateJobRecord(journal, liveMigrationSourcePreparationName(input.Local.Handoff), &prepared); err != nil {
+		t.Fatal(err)
+	}
+	unit := os.Getenv("BBHYPER_TEST_QMP_MIGRATION_UNIT")
+	keys := filepath.Join(journal, "host-keys")
+	start := func(request LiveMigrationStream) error {
+		return startLiveMigrationStream(t.Context(), request, stream, runtime, keys, socket, unit, prepared.PID)
+	}
+	wrongPeer := input
+	wrongPeer.Peer.Invocation = strings.Repeat("d", 32)
+	if err := start(wrongPeer); !errors.Is(err, ErrLiveMigrationTLSIdentity) {
+		t.Fatalf("accepted a stream with another peer invocation: %v", err)
+	}
+	wrongLocal := input
+	wrongLocal.Local.Invocation = strings.Repeat("e", 32)
+	if err := start(wrongLocal); !errors.Is(err, cluster.ErrOwnershipConflict) {
+		t.Fatalf("accepted a stream with another local invocation: %v", err)
+	}
+	if err := start(input); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(liveMigrationCredentialPath(runtime, input.Local.Handoff, input.Receiving)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("QEMU's temporary credential directory was retained: %v", err)
 	}
 }

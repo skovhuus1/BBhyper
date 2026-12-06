@@ -34,7 +34,7 @@ func DiscardLiveMigrationDestination(ctx context.Context, input LiveMigrationPre
 		if err := discardIncomingMigration(ctx, DefinitionsDir, "bbhyper-vm@"+vm+".service", input); err != nil {
 			return err
 		}
-		return clearLiveMigrationTLSKey(liveMigrationKeyDirectory, input.Handoff, true)
+		return clearLiveMigrationTransport(input.Handoff, true)
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrLiveMigrationDiscard, err)

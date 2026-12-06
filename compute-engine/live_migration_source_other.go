@@ -5,6 +5,7 @@ package compute
 import (
 	"context"
 	"errors"
+	"os"
 
 	"virtualization-platform/cluster-engine"
 )
@@ -27,6 +28,10 @@ func PrepareLiveMigrationSource(context.Context, LiveMigrationPreparation) (Live
 
 func PrepareLiveMigrationTLS(context.Context, LiveMigrationVMRequest, bool) (LiveMigrationTLSRequest, error) {
 	return LiveMigrationTLSRequest{}, errors.New("live migration TLS preparation requires Linux")
+}
+
+func StartLiveMigrationStream(context.Context, LiveMigrationStream, *os.File) error {
+	return errors.New("live migration streams require Linux")
 }
 
 func DiscardLiveMigrationDestination(context.Context, LiveMigrationPreparation) error {

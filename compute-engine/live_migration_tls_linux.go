@@ -15,7 +15,10 @@ import (
 	"virtualization-platform/cluster-engine"
 )
 
-const liveMigrationKeyDirectory = "/run/bbhyper-migration"
+const (
+	liveMigrationRuntimeDirectory = "/run/bbhyper-migration"
+	liveMigrationKeyDirectory     = liveMigrationRuntimeDirectory + "/keys"
+)
 
 type liveMigrationTLSKeyRecord struct {
 	Request LiveMigrationTLSRequest `json:"request"`
@@ -27,15 +30,34 @@ type liveMigrationTLSKeyRecord struct {
 // invocation. Only the public request is returned to the controller.
 func PrepareLiveMigrationTLS(ctx context.Context, vm LiveMigrationVMRequest, receiving bool) (LiveMigrationTLSRequest, error) {
 	var result LiveMigrationTLSRequest
+	err := withAuthorizedLiveMigrationTLSEndpoint(ctx, vm, receiving, func(socket, unit string, sourcePID int32) error {
+		if err := checkLiveMigrationDirectory(liveMigrationRuntimeDirectory, 0711); err != nil {
+			return err
+		}
+		if err := os.Mkdir(liveMigrationKeyDirectory, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		identity, err := prepareLiveMigrationTLSIdentity(ctx, liveMigrationKeyDirectory, vm, receiving, socket, unit, sourcePID)
+		if err == nil {
+			result = identity.Request()
+		}
+		return err
+	})
+	return result, err
+}
+
+func withAuthorizedLiveMigrationTLSEndpoint(ctx context.Context, vm LiveMigrationVMRequest, receiving bool,
+	action func(string, string, int32) error,
+) error {
 	if !vm.Valid() {
-		return result, cluster.ErrOwnershipConflict
+		return cluster.ErrOwnershipConflict
 	}
 	authorize := cluster.ConfirmHostLiveMigrationSourceReadiness
 	if receiving {
 		authorize = cluster.ConfirmHostLiveMigrationPreparation
 	}
 	preparation := LiveMigrationPreparation{Handoff: vm.Handoff, DefinitionRevision: vm.DefinitionRevision}
-	err := withAuthorizedLiveMigrationDefinition(ctx, preparation, authorize, func(d Definition, socket, unit string) error {
+	return withAuthorizedLiveMigrationDefinition(ctx, preparation, authorize, func(d Definition, socket, unit string) error {
 		var sourcePID int32
 		if receiving {
 			permit, err := readIncomingMigrationPermit(d, filepath.Dir(socket), vm.Invocation)
@@ -55,13 +77,8 @@ func PrepareLiveMigrationTLS(ctx context.Context, vm LiveMigrationVMRequest, rec
 			}
 			sourcePID = prepared.PID
 		}
-		identity, err := prepareLiveMigrationTLSIdentity(ctx, liveMigrationKeyDirectory, vm, receiving, socket, unit, sourcePID)
-		if err == nil {
-			result = identity.Request()
-		}
-		return err
+		return action(socket, unit, sourcePID)
 	})
-	return result, err
 }
 
 func prepareLiveMigrationTLSIdentity(ctx context.Context, directory string, vm LiveMigrationVMRequest, receiving bool,
@@ -70,7 +87,7 @@ func prepareLiveMigrationTLSIdentity(ctx context.Context, directory string, vm L
 	if !vm.Valid() {
 		return nil, cluster.ErrOwnershipConflict
 	}
-	if err := checkLiveMigrationKeyDirectory(directory); err != nil {
+	if err := checkLiveMigrationDirectory(directory, 0700); err != nil {
 		return nil, err
 	}
 	unit, err := readLiveMigrationUnit(ctx, unitName)
@@ -153,12 +170,12 @@ func liveMigrationTLSKeyName(move cluster.Handoff, receiving bool) string {
 	return role + move.Previous.VM.ID + "-" + move.ID + ".json"
 }
 
-func checkLiveMigrationKeyDirectory(directory string) error {
+func checkLiveMigrationDirectory(directory string, mode uint32) error {
 	var info unix.Stat_t
 	if err := unix.Lstat(directory, &info); err != nil {
 		return err
 	}
-	if info.Uid != 0 || info.Mode != unix.S_IFDIR|0700 {
+	if info.Uid != 0 || info.Mode != unix.S_IFDIR|mode {
 		return ErrLiveMigrationTLSIdentity
 	}
 	return nil
@@ -168,7 +185,7 @@ func clearLiveMigrationTLSKey(directory string, move cluster.Handoff, receiving 
 	if !move.ValidForLiveMigration() {
 		return cluster.ErrOwnershipConflict
 	}
-	if err := checkLiveMigrationKeyDirectory(directory); err != nil {
+	if err := checkLiveMigrationDirectory(directory, 0700); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}

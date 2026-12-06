@@ -185,13 +185,15 @@ def run(scratch, scenario):
             print("BBH_MIGRATION_CANCEL_DESTINATION_DISCARDED", flush=True)
             return
 
-        def start_endpoint(side, descriptor, monitor, credentials, destination=""):
+        def start_endpoint(side, descriptor, monitor, credentials, destination="", *, unit="", bundle=""):
             environment = dict(os.environ)
             environment.update(
                 BBHYPER_TEST_QMP_MIGRATION_FD=str(descriptor),
                 BBHYPER_TEST_QMP_MIGRATION_ROLE=side,
                 BBHYPER_TEST_QMP_MIGRATION_OPERATION=operation,
                 BBHYPER_TEST_QMP_MIGRATION_MONITOR=str(monitor),
+                BBHYPER_TEST_QMP_MIGRATION_UNIT=unit,
+                BBHYPER_TEST_QMP_MIGRATION_BUNDLE=str(bundle),
                 BBHYPER_TEST_QMP_MIGRATION_CREDS=str(credentials),
                 BBHYPER_TEST_QMP_MIGRATION_NAME=destination,
             )
@@ -204,6 +206,7 @@ def run(scratch, scenario):
                           "issue-tls", BBHYPER_TEST_MIGRATION_TARGET_INVOCATION=target_invocation,
                           BBHYPER_TEST_MIGRATION_TARGET_UNIT=target_unit, BBHYPER_TEST_MIGRATION_TARGET_MONITOR=str(target_monitor),
                           BBHYPER_TEST_MIGRATION_WRONG_AUTHORITY="1" if fault == "wrong-ca" else "0",
+                          BBHYPER_TEST_MIGRATION_CREDENTIAL_PERMISSIONS="1" if scenario == "commit" else "0",
                           BBHYPER_TEST_MIGRATION_TLS_REPLACEMENT="1" if replacement else "0")
             print("BBH_MIGRATION_TLS_KEYS_BOUND_TO_HOST_PROCESSES", flush=True)
             credentials = scratch / f"tls-{target_invocation}"
@@ -214,8 +217,12 @@ def run(scratch, scenario):
                 with socket.create_connection(listener.getsockname(), timeout=4) as outgoing:
                     incoming, _ = listener.accept()
                     with incoming:
-                        start_endpoint("target", incoming.fileno(), target_monitor, credentials / "server")
-                        start_endpoint("source", outgoing.fileno(), source_socket, credentials / client, name)
+                        start_endpoint("target", incoming.fileno(), target_monitor, credentials / "server",
+                                       unit=target_unit, bundle=credentials / "server.json")
+                        start_endpoint("source", outgoing.fileno(), source_socket, credentials / client, name,
+                                       unit=source_unit, bundle="" if fault else credentials / "client.json")
+            if not fault:
+                print("BBH_MIGRATION_RESERVED_STREAM_ATTACHED", flush=True)
 
         tls_fault = scenario if scenario in ("wrong-name", "wrong-ca") else ""
         connect(target_socket, target_unit, target_invocation, tls_fault)

@@ -38,6 +38,26 @@ type LiveMigrationTLSCertificate struct {
 	Certificate []byte `json:"certificate"`
 }
 
+// LiveMigrationStream identifies both invocations and the certificates for a
+// connection that the host transport has already opened.
+type LiveMigrationStream struct {
+	Local           LiveMigrationVMRequest      `json:"local"`
+	Peer            LiveMigrationVMRequest      `json:"peer"`
+	Receiving       bool                        `json:"receiving"`
+	TLS             LiveMigrationTLSCertificate `json:"tls"`
+	PeerCertificate []byte                      `json:"peerCertificate"`
+}
+
+func (s LiveMigrationStream) Valid() bool {
+	return s.Local.Valid() && s.Peer.Valid() && s.Local.Handoff == s.Peer.Handoff &&
+		s.Local.DefinitionRevision == s.Peer.DefinitionRevision && validMigrationDER(s.TLS.Authority) &&
+		validMigrationDER(s.TLS.Certificate) && validMigrationDER(s.PeerCertificate)
+}
+
+func validMigrationDER(der []byte) bool {
+	return len(der) > 0 && len(der) <= liveMigrationCredentialLimit
+}
+
 type LiveMigrationTLSIdentity struct {
 	request LiveMigrationTLSRequest
 	key     *ecdsa.PrivateKey
@@ -163,30 +183,37 @@ func SignLiveMigrationTLS(source, target LiveMigrationTLSRequest) (LiveMigration
 	return first, second, nil
 }
 
-// writeCredentials populates a new private directory reserved by the caller.
-// QEMU reads these files before the agent discards the directory.
-func (identity *LiveMigrationTLSIdentity) writeCredentials(directory *os.Root, signed LiveMigrationTLSCertificate) error {
-	r := identity.request
-	if len(signed.Authority) == 0 || len(signed.Authority) > liveMigrationCredentialLimit ||
-		len(signed.Certificate) == 0 || len(signed.Certificate) > liveMigrationCredentialLimit {
-		return ErrLiveMigrationTLSIdentity
+func (r LiveMigrationTLSRequest) verifyCertificate(signed LiveMigrationTLSCertificate) (*x509.Certificate, error) {
+	if !validMigrationDER(signed.Authority) || !validMigrationDER(signed.Certificate) {
+		return nil, ErrLiveMigrationTLSIdentity
 	}
 	ca, err := x509.ParseCertificate(signed.Authority)
 	if err != nil || !ca.IsCA || !ca.MaxPathLenZero || ca.Subject.CommonName != migrationTLSAuthorityName(r.VM) ||
 		ca.CheckSignatureFrom(ca) != nil || ca.NotAfter.Sub(ca.NotBefore) > liveMigrationTLSLifetime+liveMigrationTLSClockSkew {
-		return ErrLiveMigrationTLSIdentity
+		return nil, ErrLiveMigrationTLSIdentity
 	}
 	cert, err := x509.ParseCertificate(signed.Certificate)
 	subject := r.subject()
 	if err != nil || cert.IsCA || cert.Subject.CommonName != subject.CommonName || cert.Subject.SerialNumber != subject.SerialNumber ||
 		!slices.Equal(cert.DNSNames, []string{subject.CommonName}) || len(cert.IPAddresses)+len(cert.EmailAddresses)+len(cert.URIs) != 0 ||
 		cert.KeyUsage != x509.KeyUsageDigitalSignature || !slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{r.usage()}) ||
-		!identity.key.PublicKey.Equal(cert.PublicKey) || cert.NotAfter.After(ca.NotAfter) || cert.NotBefore.Before(ca.NotBefore) {
-		return ErrLiveMigrationTLSIdentity
+		cert.NotAfter.After(ca.NotAfter) || cert.NotBefore.Before(ca.NotBefore) {
+		return nil, ErrLiveMigrationTLSIdentity
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, DNSName: subject.CommonName, KeyUsages: []x509.ExtKeyUsage{r.usage()}}); err != nil {
+		return nil, ErrLiveMigrationTLSIdentity
+	}
+	return cert, nil
+}
+
+// writeCredentials populates a new private directory reserved by the caller.
+// QEMU reads these files before the agent discards the directory.
+func (identity *LiveMigrationTLSIdentity) writeCredentials(directory *os.Root, signed LiveMigrationTLSCertificate) error {
+	r := identity.request
+	cert, err := r.verifyCertificate(signed)
+	if err != nil || !identity.key.PublicKey.Equal(cert.PublicKey) {
 		return ErrLiveMigrationTLSIdentity
 	}
 	private, err := x509.MarshalPKCS8PrivateKey(identity.key)

@@ -82,7 +82,7 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 		}); err != nil {
 			return err
 		}
-		if err := clearLiveMigrationTLSKey(liveMigrationKeyDirectory, move, true); err != nil {
+		if err := clearLiveMigrationTransport(move, true); err != nil {
 			return err
 		}
 		result = LiveMigrationActivation{HandoffID: move.ID, Invocation: input.Invocation, Ownership: claim, Revision: adopted.Revision()}

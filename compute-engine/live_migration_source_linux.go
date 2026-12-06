@@ -41,7 +41,7 @@ func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest)
 		if err := retireLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit); err != nil {
 			return err
 		}
-		return clearLiveMigrationTLSKey(liveMigrationKeyDirectory, input.Handoff, false)
+		return clearLiveMigrationTransport(input.Handoff, false)
 	})
 	if err != nil {
 		return cluster.FenceProof{}, fmt.Errorf("%w: %w", ErrLiveMigrationSource, err)
@@ -177,31 +177,39 @@ func trustedLiveMigrationJournal(journal string) bool {
 }
 
 func liveMigrationMonitorPID(monitor *qmp, group string) (int32, error) {
+	peer, err := liveMigrationMonitorPeer(monitor, group)
+	if err != nil {
+		return 0, err
+	}
+	return peer.Pid, nil
+}
+
+func liveMigrationMonitorPeer(monitor *qmp, group string) (*unix.Ucred, error) {
 	conn, ok := monitor.conn.(*net.UnixConn)
 	if !ok {
-		return 0, ErrLiveMigrationSource
+		return nil, ErrLiveMigrationSource
 	}
 	raw, err := conn.SyscallConn()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	var peer *unix.Ucred
 	var sockErr error
 	if err := raw.Control(func(fd uintptr) {
 		peer, sockErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	}); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if sockErr != nil {
-		return 0, sockErr
+		return nil, sockErr
 	}
 	if peer == nil || peer.Pid <= 1 {
-		return 0, ErrLiveMigrationSource
+		return nil, ErrLiveMigrationSource
 	}
 	base := "/proc/" + strconv.Itoa(int(peer.Pid))
 	groupFile, err := os.ReadFile(filepath.Join(base, "cgroup"))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	var sameGroup bool
 	for line := range strings.SplitSeq(string(groupFile), "\n") {
@@ -212,16 +220,16 @@ func liveMigrationMonitorPID(monitor *qmp, group string) (int32, error) {
 	}
 	exe, err := os.Stat(filepath.Join(base, "exe"))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	qemu, err := os.Stat(QEMU)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if !sameGroup || !os.SameFile(exe, qemu) {
-		return 0, ErrLiveMigrationSource
+		return nil, ErrLiveMigrationSource
 	}
-	return peer.Pid, nil
+	return peer, nil
 }
 
 func readLiveMigrationUnit(ctx context.Context, id string) (liveMigrationUnit, error) {

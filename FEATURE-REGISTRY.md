@@ -1661,7 +1661,7 @@ Diskkryptering og central nøglestyring.
 Krypteret overførsel af VM-data.
 
 - Implementering — In development
-- Test — Native QMP-kode har overført gæstens tilstand med jobbundne certifikater og gensidigt verificeret TLS. De lokale nøgler er afprøvet mod native KVM-processer, og værtsagentens offentlige certifikatanmodninger er afprøvet over mTLS. Krypteret diskoverførsel og klyngeintegration afventer.
+- Test — Compute-motoren har overdraget en tilsluttet TCP-forbindelse til de korrekte KVM-processer og overført gæstens tilstand med jobbundne certifikater og gensidigt verificeret TLS. Krypteret diskoverførsel og etablering af forbindelsen fra klyngejobbet afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
@@ -1670,6 +1670,7 @@ Krypteret overførsel af VM-data.
 - Verifikationsbevis — På buildbærbaren afleverede den native Go-kode en tilsluttet TCP-socket til hver isoleret QEMU-proces via Unix QMP. En rettet TLS-identitet kunne genbruge den samme kørende kilde. Sekvens 98 fortsatte med 99, og diskprøvens 64 blokke matchede. Den særskilte prøve af annullering bevarede kildens skrivninger.
 - Verifikationsbevis — Go-prøven afviste ændret migrations-id, værtsrolle, boot, VM-revision og QEMU-opstart samt ændret signatur, forkert privat nøgle og et certifikat med en anden sessions CA. På buildbærbaren brugte de native QEMU-processer BBHypers tidsbegrænsede certifikater. Forkert destinationsnavn og en anden CA blev afvist, og efter begge afslag fortsatte den samme kildegæst.
 - Verifikationsbevis — På buildbærbaren lå de lokale nøgler i private filer. De native KVM-prøver genlæste samme certifikatanmodning for hver QEMU-proces, afviste en anden kilde-PID og afviste en ny destinationsopstart ved forsøg på at genbruge en eksisterende nøgle. Vellykket overdragelse og annullering blev fulgt af gentagelig oprydning. To mTLS-testagenter med disponible compute-operationer afviste forkerte værtsroller eller forkert procesopstart, og controlleren dannede et certifikatpar fra de offentlige anmodninger.
+- Verifikationsbevis — Den native KVM-prøve overdrog en tilsluttet TCP-socket med de lokale nøgler til begge reserverede QEMU-processer. Prøven afviste en anden lokal opstart og andre peeroplysninger. Et uprivilegeret bruger-id fik adgang til sin egen certifikatfil, mens et andet bruger-id blev afvist. De midlertidige QEMU-nøglefiler blev fjernet efter overdragelsen. Skrivninger fortsatte fra 95 til 96, og 64 blokke på den delte prøvedisk matchede.
 
 **Acceptkriterier**
 

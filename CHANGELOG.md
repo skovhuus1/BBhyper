@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Kommende
+
+- **Gæstenetværk → Fælles portgrupper** forhåndsviser og opretter samme portgruppe på flere værter i en klynge. Opgaven viser status pr. vært og kan genoptages med samme identitet.
+
 ## 0.1.0-dev.141
 
 - Installationsmediet medtager OpenZFS-værktøjer og en driver til den leverede Linux-kernel. Offlineprøven opretter et spejl efter installation og kontrollerer automatisk import af samme pulje efter genstart.

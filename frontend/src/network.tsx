@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { SharedPortGroups } from "./shared-port-groups";
 import { VXLANConnections } from "./vxlan";
 
 export function GuestNetworks({ hosts, canManage, csrf, t, onQueued, initialHostID = "", onReturn }: {
@@ -138,6 +139,7 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued, initialHost
         </div>
       </form>}
     </div>}
+    {canManage && !onReturn && <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />}
     <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
   </>;
 }

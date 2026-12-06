@@ -577,7 +577,7 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokale portgrupper verificeret i KVM. VM-netværksfanen åbner portgrupper på VM’ens vært, vender tilbage til samme VM og viser resultatet af netværksopgaven. Central VXLAN-styring verificeret med to testagenter. Automatisk distribution over flere værter afventer.
+- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Fælles oprettelse og opgavestatus pr. vært er implementeret. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -586,6 +586,8 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — CI 46554611424 verificerede forhåndsvisning, gentaget oprettelse og afvisning af en modstridende lokal portgruppedefinition.
 - Verifikationsbevis — CI 46554611352 oprettede en portgruppe over HTTPS på en offline-installeret vært og valgte den i en katalogbaseret KVM-gæst.
 - Verifikationsbevis — CI 46556754130 verificerede omdøbning under drift, beskyttelse af VM-referencer og switchporte samt afvisning af ældre VM-anmodninger ved genbrug af et VLAN.
+- Verifikationsbevis — CI 47674987291 verificerede i en Linux-vært med Open vSwitch og KVM, at agenten genkender den oprindelige fælles portgruppe, afviser et andet opgave-id med samme VLAN og navn og bevarer den eksisterende adfærd for lokale portgrupper.
+- Verifikationsbevis — Chromium med simuleret management-API forhåndsviste og godkendte en fælles portgruppe på dansk desktop og engelsk mobil. Jobvisningen viste delvis bekræftelse og efter genoptagelse bekræftelse på begge værter.
 - Verifikationsbevis — Chromium på BB i CI 47529502180 tilsluttede en portgruppe fra VM’ens netværksfane på dansk desktop og frakoblede den på engelsk mobil. Værtens simulerede API modtog den valgte generation og VM-revision. Genafsendelse brugte samme opgave-id.
 - Verifikationsbevis — Chromium på BB med produktionsbuild fra f1204a6 viste det første netværksvalg direkte i fanen på dansk og engelsk ved 390 og 1440 px. Et tastaturvalg sendte den valgte portgruppegeneration til det simulerede API, mens annullering nulstillede vælgeren uden at sende en ændring.
 - Verifikationsbevis — Chrome med simuleret management-API åbnede portgrupper på den rigtige vært, oprettede en gruppe, vendte tilbage til samme VM og tilsluttede gruppen med korrekt generation og VM-revision. Prøven kørte på dansk og engelsk ved 390 og 1440 px og dækkede tastaturbetjening samt beskeder ved kørsels- og rettighedsblokering.

@@ -20,11 +20,14 @@ func PrepareLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 			if err := validateFailoverConfiguration(d); err != nil {
 				return err
 			}
-			request, err := captureLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit)
+			if d.NestedVirtualization {
+				return ErrLiveMigrationCPUUnsupported
+			}
+			request, cpu, err := captureLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit, d.VCPUs)
 			if err != nil {
 				return err
 			}
-			source = LiveMigrationSource{Request: request, Definition: d}
+			source = LiveMigrationSource{Request: request, Definition: d, CPU: cpu}
 			return nil
 		})
 	return source, err
@@ -41,14 +44,18 @@ func InspectLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 			if err := validateFailoverConfiguration(d); err != nil {
 				return err
 			}
+			if d.NestedVirtualization {
+				return ErrLiveMigrationCPUUnsupported
+			}
 			unit, request, err := readLiveMigrationSourceRuntime(ctx, input, unitName, nil)
 			if err != nil {
 				return err
 			}
-			if _, err := inspectLiveMigrationSourceQMP(ctx, socket, unit, 0); err != nil {
+			_, cpu, err := inspectLiveMigrationSourceQMP(ctx, socket, unit, 0, d.VCPUs)
+			if err != nil {
 				return err
 			}
-			source = LiveMigrationSource{Request: request, Definition: d}
+			source = LiveMigrationSource{Request: request, Definition: d, CPU: cpu}
 			return nil
 		})
 	return source, err
@@ -58,17 +65,18 @@ func liveMigrationSourcePreparationName(move cluster.Handoff) string {
 	return ".live-source-preparation-" + move.Previous.VM.ID + "-" + move.ID + ".json"
 }
 
-func captureLiveMigrationSource(ctx context.Context, input LiveMigrationPreparation, journal, socket, unitName string) (LiveMigrationVMRequest, error) {
+func captureLiveMigrationSource(ctx context.Context, input LiveMigrationPreparation, journal, socket, unitName string, vcpus uint) (LiveMigrationVMRequest, LiveMigrationCPU, error) {
 	var empty LiveMigrationVMRequest
+	var noCPU LiveMigrationCPU
 	if !input.Valid() || !trustedLiveMigrationJournal(journal) {
-		return empty, cluster.ErrOwnershipConflict
+		return empty, noCPU, cluster.ErrOwnershipConflict
 	}
 	name := liveMigrationSourcePreparationName(input.Handoff)
 	var saved liveMigrationSourceRecord
 	err := readPrivateJobRecord(journal, name, &saved)
 	retrying := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return empty, err
+		return empty, noCPU, err
 	}
 	var prior *liveMigrationSourceRecord
 	if retrying {
@@ -76,20 +84,23 @@ func captureLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 	}
 	unit, request, err := readLiveMigrationSourceRuntime(ctx, input, unitName, prior)
 	if err != nil {
-		return empty, err
+		return empty, noCPU, err
 	}
-	peer, err := inspectLiveMigrationSourceQMP(ctx, socket, unit, saved.PID)
+	peer, cpu, err := inspectLiveMigrationSourceQMP(ctx, socket, unit, saved.PID, vcpus)
 	if err != nil {
-		return empty, err
+		return empty, noCPU, err
 	}
 	if retrying {
-		if err := SyncDefinitions(journal); err != nil {
-			return empty, err
+		if saved.CPU != noCPU && saved.CPU != cpu {
+			return empty, noCPU, ErrLiveMigrationCPUMismatch
 		}
-	} else if err := writePrivateJobRecord(journal, name, liveMigrationSourceRecord{Request: request, Group: unit.group, PID: peer}); err != nil {
-		return empty, err
+		if err := SyncDefinitions(journal); err != nil {
+			return empty, noCPU, err
+		}
+	} else if err := writePrivateJobRecord(journal, name, liveMigrationSourceRecord{Request: request, Group: unit.group, PID: peer, CPU: cpu}); err != nil {
+		return empty, noCPU, err
 	}
-	return request, nil
+	return request, cpu, nil
 }
 
 func readLiveMigrationSourceRuntime(ctx context.Context, input LiveMigrationPreparation, unitName string, prior *liveMigrationSourceRecord) (liveMigrationUnit, LiveMigrationVMRequest, error) {
@@ -107,10 +118,11 @@ func readLiveMigrationSourceRuntime(ctx context.Context, input LiveMigrationPrep
 	return unit, request, nil
 }
 
-func inspectLiveMigrationSourceQMP(ctx context.Context, socket string, unit liveMigrationUnit, previousPID int32) (int32, error) {
+func inspectLiveMigrationSourceQMP(ctx context.Context, socket string, unit liveMigrationUnit, previousPID int32, vcpus uint) (int32, LiveMigrationCPU, error) {
 	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var peer int32
+	var cpu LiveMigrationCPU
 	err := withMonitor(probe, socket, func(monitor *qmp) error {
 		pid, err := liveMigrationMonitorPID(monitor, unit.group)
 		if err != nil {
@@ -121,7 +133,8 @@ func inspectLiveMigrationSourceQMP(ctx context.Context, socket string, unit live
 			if previousPID != peer {
 				return cluster.ErrOwnershipConflict
 			}
-			return nil
+			cpu, err = inspectLiveMigrationCPU(monitor, vcpus)
+			return err
 		}
 		var runtime Status
 		if err := monitor.call("query-status", &runtime); err != nil {
@@ -138,10 +151,11 @@ func inspectLiveMigrationSourceQMP(ctx context.Context, socket string, unit live
 		}
 		switch migration.Status {
 		case "", "none", "failed", "cancelled":
-			return nil
+			cpu, err = inspectLiveMigrationCPU(monitor, vcpus)
+			return err
 		default:
 			return cluster.ErrLiveMigrationNotReady
 		}
 	})
-	return peer, err
+	return peer, cpu, err
 }

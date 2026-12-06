@@ -21,6 +21,7 @@ import (
 var ErrLiveMigrationSource = errors.New("the live migration source could not be fenced")
 
 type liveMigrationSourceRecord struct {
+	CPU     LiveMigrationCPU       `json:"cpu,omitzero"`
 	Request LiveMigrationVMRequest `json:"request"`
 	Group   string                 `json:"group"`
 	PID     int32                  `json:"pid"`

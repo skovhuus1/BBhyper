@@ -87,7 +87,7 @@ def run(scratch, scenario):
             log = stack.enter_context((scratch / f"{label}.log").open("w"))
             command = [
                 "qemu-system-x86_64", "-nodefaults", "-machine", "pc-q35-10.0,accel=kvm",
-                "-cpu", "qemu64", "-smp", "2", "-m", "192", "-display", "none", "-no-reboot",
+                "-cpu", "qemu64,vmx=off,svm=off", "-smp", "2", "-m", "192", "-display", "none", "-no-reboot",
                 "-kernel", str(scratch.parent / "vmlinuz"), "-initrd", str(scratch.parent / "workload.img"),
                 "-append", "rdinit=/init console=ttyS0 panic=-1 quiet", "-serial", f"file:{serial}",
                 "-qmp", f"unix:{qmp_socket},server=on,wait=off",

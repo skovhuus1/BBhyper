@@ -77,7 +77,7 @@ var (
 		},
 		confirm: func(input compute.LiveMigrationTarget, result compute.LiveMigrationVMRequest) bool {
 			return result.Valid() && result.Handoff == input.Preparation.Handoff &&
-				result.DefinitionRevision == input.Preparation.DefinitionRevision
+				result.DefinitionRevision == input.Preparation.DefinitionRevision && result.CPU == input.CPU
 		},
 	}
 	migrationReady = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
@@ -150,6 +150,12 @@ func liveMigrationOperationError(err error) error {
 		return VMError{"live_migration_ownership_conflict"}
 	case errors.Is(err, compute.ErrLiveMigrationTransferFailed):
 		return VMError{"live_migration_transfer_failed"}
+	case errors.Is(err, compute.ErrLiveMigrationCPUUnsupported):
+		return VMError{"live_migration_cpu_unsupported"}
+	case errors.Is(err, compute.ErrLiveMigrationCPUMismatch):
+		return VMError{"live_migration_cpu_mismatch"}
+	case errors.Is(err, compute.ErrLiveMigrationCPUUnavailable):
+		return VMError{"live_migration_cpu_unavailable"}
 	case errors.Is(err, cluster.ErrLiveMigrationNotReady):
 		return VMError{"live_migration_not_ready"}
 	default:

@@ -153,6 +153,7 @@ func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
 	sourceVM := compute.LiveMigrationVMRequest{Handoff: move, DefinitionRevision: definition.Revision(), Invocation: strings.Repeat("a", 32)}
 	targetVM := sourceVM
 	targetVM.Invocation = strings.Repeat("b", 32)
+	targetVM.CPU = compute.LiveMigrationCPU{Machine: "pc-q35-10.0", Fingerprint: strings.Repeat("d", 64), TSCFrequency: 2_500_000_000}
 	sender, err := compute.NewLiveMigrationTLSIdentity(sourceVM, false)
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +162,7 @@ func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &liveMigrationFlowFixture{t: t, request: request, source: compute.LiveMigrationSource{Request: sourceVM, Definition: definition},
+	return &liveMigrationFlowFixture{t: t, request: request, source: compute.LiveMigrationSource{Request: sourceVM, Definition: definition, CPU: targetVM.CPU},
 		destination: targetVM, sender: sender.Request(), receiver: receiver.Request(),
 		claim:     cluster.Claim{VM: move.Previous.VM, Owner: move.Destination, Generation: move.Previous.Generation + 1},
 		admission: base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("z", 32)))}
@@ -225,7 +226,7 @@ func (fixture *liveMigrationFlowFixture) PrepareLiveMigrationDestination(_ conte
 	input compute.LiveMigrationTarget,
 ) (compute.LiveMigrationVMRequest, error) {
 	if fixture.phase != liveMigrationReserved || input.Preparation != fixture.request.Preparation ||
-		input.Definition != fixture.source.Definition || host != input.Preparation.Handoff.Destination.NodeID {
+		input.Definition != fixture.source.Definition || input.CPU != fixture.source.CPU || host != input.Preparation.Handoff.Destination.NodeID {
 		return compute.LiveMigrationVMRequest{}, cluster.ErrOwnershipConflict
 	}
 	return fixture.destination, nil

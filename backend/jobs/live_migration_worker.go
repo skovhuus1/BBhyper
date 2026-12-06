@@ -134,6 +134,10 @@ func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (
 		return nil
 	})
 	if err != nil {
+		var hardware agent.VMError
+		if errors.As(err, &hardware) && liveMigrationCPUFailure(hardware.Code) {
+			return empty, hardware
+		}
 		if result.Phase == "" {
 			switch {
 			case errors.Is(err, cluster.ErrLiveMigrationSourceBootUnconfirmed):
@@ -153,6 +157,15 @@ func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (
 		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
 	}
 	return result.Activation, nil
+}
+
+func liveMigrationCPUFailure(code string) bool {
+	switch code {
+	case "live_migration_cpu_unsupported", "live_migration_cpu_mismatch", "live_migration_cpu_unavailable":
+		return true
+	default:
+		return false
+	}
 }
 
 func liveMigrationWaitsForSource(err error) bool {

@@ -53,6 +53,7 @@ func TestNativeIncomingLaunchPermit(t *testing.T) {
 			},
 		},
 		DefinitionRevision: d.Revision(), Invocation: invocation,
+		CPU: LiveMigrationCPU{Machine: "pc-q35-10.0", Fingerprint: strings.Repeat("d", 64), TSCFrequency: 2_500_000_000},
 	}
 	data, err := json.Marshal(request)
 	if err != nil {
@@ -61,29 +62,29 @@ func TestNativeIncomingLaunchPermit(t *testing.T) {
 	if err := writeVMRuntimePermit(directory, incomingVMPermit, data); err != nil {
 		t.Fatal(err)
 	}
-	if incoming, err := incomingMigrationLaunch(d, directory); err != nil || !incoming {
+	if incoming, err := incomingMigrationLaunch(d, directory); err != nil || incoming == nil || *incoming != request {
 		t.Fatalf("the incoming invocation was not authorized: %v, %v", incoming, err)
 	}
 	t.Setenv("INVOCATION_ID", strings.Repeat("b", 32))
-	if incoming, err := incomingMigrationLaunch(d, directory); err == nil || incoming {
+	if incoming, err := incomingMigrationLaunch(d, directory); err == nil || incoming != nil {
 		t.Fatalf("a new invocation reused the previous permit: %v, %v", incoming, err)
 	}
 	t.Setenv("INVOCATION_ID", invocation)
 	changed := d
 	changed.Name = "changed"
-	if incoming, err := incomingMigrationLaunch(changed, directory); err == nil || incoming {
+	if incoming, err := incomingMigrationLaunch(changed, directory); err == nil || incoming != nil {
 		t.Fatalf("a changed VM definition reused the permit: %v, %v", incoming, err)
 	}
 	if err := os.Chown(filepath.Join(directory, incomingVMPermit), 65534, 65534); err != nil {
 		t.Fatal(err)
 	}
-	if incoming, err := incomingMigrationLaunch(d, directory); err == nil || incoming {
+	if incoming, err := incomingMigrationLaunch(d, directory); err == nil || incoming != nil {
 		t.Fatalf("an unprivileged permit was accepted: %v, %v", incoming, err)
 	}
 	if err := os.Remove(filepath.Join(directory, incomingVMPermit)); err != nil {
 		t.Fatal(err)
 	}
-	if incoming, err := incomingMigrationLaunch(d, directory); err == nil || incoming {
+	if incoming, err := incomingMigrationLaunch(d, directory); err == nil || incoming != nil {
 		t.Fatalf("the incoming invocation fell through to an ordinary boot: %v, %v", incoming, err)
 	}
 	owned, err := vmOwnershipPermit(d, directory)
@@ -93,7 +94,7 @@ func TestNativeIncomingLaunchPermit(t *testing.T) {
 	if err := writeVMRuntimePermit(directory, ownershipPermit, owned[:]); err != nil {
 		t.Fatal(err)
 	}
-	if incoming, err := incomingMigrationLaunch(d, directory); err != nil || incoming {
+	if incoming, err := incomingMigrationLaunch(d, directory); err != nil || incoming != nil {
 		t.Fatalf("ordinary authorized boot changed: %v, %v", incoming, err)
 	}
 }

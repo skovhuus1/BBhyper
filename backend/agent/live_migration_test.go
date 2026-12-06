@@ -45,12 +45,14 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	prepare := compute.LiveMigrationPreparation{Handoff: move, DefinitionRevision: d.Revision()}
 	source := compute.LiveMigrationVMRequest{Handoff: move, DefinitionRevision: d.Revision(), Invocation: strings.Repeat("a", 32)}
-	sourceReceipt := compute.LiveMigrationSource{Request: source, Definition: d}
+	cpu := compute.LiveMigrationCPU{Machine: "pc-q35-10.0", Fingerprint: strings.Repeat("d", 64), TSCFrequency: 2_500_000_000}
+	sourceReceipt := compute.LiveMigrationSource{Request: source, Definition: d, CPU: cpu}
 	if body, err := json.Marshal(sourceReceipt); err != nil || len(body) <= 4096 {
 		t.Fatalf("source receipt does not exercise the definition response limit: %d bytes, %v", len(body), err)
 	}
 	destination := source
 	destination.Invocation = strings.Repeat("b", 32)
+	destination.CPU = cpu
 	proof := cluster.FenceProof{Handoff: move, Evidence: "live-source-retired:" + source.Invocation}
 	activated := compute.LiveMigrationActivation{
 		HandoffID: move.ID, Invocation: destination.Invocation, Revision: strings.Repeat("c", 64),
@@ -75,11 +77,14 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			return sourceReceipt, nil
 		},
 		InspectDestination: func(_ context.Context, input compute.LiveMigrationTarget) error {
-			if input.Preparation != prepare || input.Definition.Revision() != d.Revision() {
+			if input.Preparation != prepare || input.Definition.Revision() != d.Revision() || input.CPU != cpu {
 				t.Error("inspection received a different definition")
 			}
-			if inspections.Add(1) == 3 {
+			switch inspections.Add(1) {
+			case 3:
 				return compute.ErrFailoverNetwork
+			case 4:
+				return compute.ErrLiveMigrationCPUMismatch
 			}
 			return nil
 		},
@@ -91,7 +96,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			return sourceReceipt, nil
 		},
 		PrepareDestination: func(_ context.Context, input compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error) {
-			if input.Preparation != prepare || input.Definition.Revision() != d.Revision() {
+			if input.Preparation != prepare || input.Definition.Revision() != d.Revision() || input.CPU != cpu {
 				t.Error("destination received another definition")
 			}
 			destinationCalls.Add(1)
@@ -228,14 +233,17 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if result, err := sourceClient.InspectLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err != nil || result != sourceReceipt {
 		t.Fatalf("source inspection: %+v, %v", result.Request, err)
 	}
-	inspection := compute.LiveMigrationTarget{Preparation: prepare, Definition: d}
+	inspection := compute.LiveMigrationTarget{Preparation: prepare, Definition: d, CPU: cpu}
 	if err := destClient.InspectLiveMigrationDestination(ctx, move.Destination.NodeID, inspection); err != nil {
 		t.Fatalf("destination inspection: %v", err)
 	}
 	if err := destClient.InspectLiveMigrationDestination(ctx, move.Destination.NodeID, inspection); !errors.As(err, &rejected) || rejected.Code != "inspection_guest_network_unavailable" {
 		t.Fatalf("destination did not report an invalid port group: %v", err)
 	}
-	if inspections.Load() != 3 || sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
+	if err := destClient.InspectLiveMigrationDestination(ctx, move.Destination.NodeID, inspection); !errors.As(err, &rejected) || rejected.Code != "live_migration_cpu_mismatch" {
+		t.Fatalf("destination did not report an incompatible CPU: %v", err)
+	}
+	if inspections.Load() != 4 || sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("inspection reached a preparation or power callback")
 	}
 	if result, err := sourceClient.PrepareLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err != nil || result != sourceReceipt {
@@ -248,7 +256,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 
 	got, err := destClient.PrepareLiveMigrationDestination(ctx, move.Destination.NodeID,
-		compute.LiveMigrationTarget{Preparation: prepare, Definition: d})
+		inspection)
 	if err != nil || got != destination {
 		t.Fatalf("prepare destination: %+v, %v", got, err)
 	}

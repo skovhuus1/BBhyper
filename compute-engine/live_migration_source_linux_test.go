@@ -168,7 +168,8 @@ func TestNativeLiveMigrationPrepareSource(t *testing.T) {
 	want.DefinitionRevision = d.Revision()
 	input := LiveMigrationPreparation{Handoff: want.Handoff, DefinitionRevision: want.DefinitionRevision}
 	capture := func(input LiveMigrationPreparation, dir string) (LiveMigrationVMRequest, error) {
-		return captureLiveMigrationSource(t.Context(), input, dir, fixture.socket, fixture.unit)
+		request, _, err := captureLiveMigrationSource(t.Context(), input, dir, fixture.socket, fixture.unit, d.VCPUs)
+		return request, err
 	}
 	if fixture.action == "replay-at-cutover" {
 		if _, err := capture(input, t.TempDir()); !errors.Is(err, cluster.ErrLiveMigrationNotReady) {
@@ -186,8 +187,22 @@ func TestNativeLiveMigrationPrepareSource(t *testing.T) {
 	if err != nil || inspected != want {
 		t.Fatalf("source inspection saw another invocation: %+v, %v", inspected, err)
 	}
-	if _, err := inspectLiveMigrationSourceQMP(t.Context(), fixture.socket, unit, 0); err != nil {
-		t.Fatalf("source inspection could not confirm the running guest: %v", err)
+	_, profile, err := inspectLiveMigrationSourceQMP(t.Context(), fixture.socket, unit, 0, d.VCPUs)
+	if err != nil || !profile.Valid() {
+		t.Fatalf("source inspection could not confirm the running guest CPU: %+v, %v", profile, err)
+	}
+	if err := verifyLiveMigrationCPU(t.Context(), d, profile); err != nil {
+		t.Fatalf("destination probe failed to reproduce the actual source CPU %+v: %v", profile, err)
+	}
+	changedCPU := profile
+	changedCPU.Fingerprint = strings.Repeat("0", 64)
+	if err := verifyLiveMigrationCPU(t.Context(), d, changedCPU); !errors.Is(err, ErrLiveMigrationCPUMismatch) {
+		t.Fatalf("a different guest CPU identity was accepted: %v", err)
+	}
+	changedCPU = profile
+	changedCPU.Machine = "pc-q35-999.0"
+	if err := verifyLiveMigrationCPU(t.Context(), d, changedCPU); !errors.Is(err, ErrLiveMigrationCPUMismatch) {
+		t.Fatalf("an unavailable machine type was accepted: %v", err)
 	}
 	var inspectionRecord liveMigrationSourceRecord
 	if err := readPrivateJobRecord(fixture.journal, liveMigrationSourcePreparationName(want.Handoff), &inspectionRecord); !errors.Is(err, os.ErrNotExist) {
@@ -205,6 +220,9 @@ func TestNativeLiveMigrationPrepareSource(t *testing.T) {
 	var saved liveMigrationSourceRecord
 	if err := readPrivateJobRecord(fixture.journal, name, &saved); err != nil {
 		t.Fatalf("the exact source was not recorded before responding: %v", err)
+	}
+	if saved.CPU != profile {
+		t.Fatalf("the observed source CPU was not recorded: %+v", saved.CPU)
 	}
 	bad := saved
 	bad.PID++

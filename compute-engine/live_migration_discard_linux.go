@@ -116,7 +116,7 @@ func stopIncomingMigration(ctx context.Context, directory, name, unitName string
 	if err != nil {
 		return err
 	}
-	if permit.Handoff != saved.Handoff || permit.DefinitionRevision != saved.DefinitionRevision {
+	if permit.Handoff != saved.Handoff || permit.DefinitionRevision != saved.DefinitionRevision || permit.CPU != saved.CPU {
 		return ErrLiveMigrationDiscard
 	}
 	if !marked {

@@ -55,9 +55,12 @@ func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, s
 		return liveMigrationInspectionStatus(err, "source_inspection_unavailable")
 	}
 	if err := to.InspectLiveMigrationDestination(ctx, destinationID, compute.LiveMigrationTarget{
-		Preparation: input, Definition: report.Definition,
+		Preparation: input, Definition: report.Definition, CPU: report.CPU,
 	}); err != nil {
 		return liveMigrationInspectionStatus(err, "destination_inspection_unavailable")
+	}
+	if report.CPU.Valid() {
+		return "cpu_storage_network_confirmed"
 	}
 	return "storage_network_confirmed"
 }
@@ -69,7 +72,8 @@ func liveMigrationInspectionStatus(err error, fallback string) string {
 	}
 	switch failure.Code {
 	case "inspection_disk_unavailable", "inspection_guest_network_unavailable", "inspection_unsupported_vm",
-		"inspection_definition_conflict", "inspection_destination_busy":
+		"inspection_definition_conflict", "inspection_destination_busy", "live_migration_cpu_unsupported",
+		"live_migration_cpu_mismatch", "live_migration_cpu_unavailable":
 		return failure.Code
 	case "inspection_handoff_pending":
 		return "vm_handoff_pending"

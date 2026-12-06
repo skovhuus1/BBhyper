@@ -74,7 +74,7 @@ func (checkpoint LiveMigrationCheckpoint) ValidFor(request LiveMigrationRequest)
 		return false
 	}
 	if reached(liveMigrationDestinationPrepared) {
-		if !matchesLiveMigrationDestination(request, checkpoint.Destination) {
+		if !matchesLiveMigrationDestination(request, checkpoint.Destination) || checkpoint.Destination.CPU != checkpoint.Source.CPU {
 			return false
 		}
 	} else if checkpoint.Destination != (compute.LiveMigrationVMRequest{}) {
@@ -204,7 +204,7 @@ func (flow LiveMigrationFlow) advance(ctx context.Context, request LiveMigration
 		next.Phase = liveMigrationSourcePrepared
 	case liveMigrationSourcePrepared:
 		next.Destination, err = flow.Destination.PrepareLiveMigrationDestination(ctx, destinationID,
-			compute.LiveMigrationTarget{Preparation: request.Preparation, Definition: checkpoint.Source.Definition})
+			compute.LiveMigrationTarget{Preparation: request.Preparation, Definition: checkpoint.Source.Definition, CPU: checkpoint.Source.CPU})
 		next.Phase = liveMigrationDestinationPrepared
 	case liveMigrationDestinationPrepared:
 		next.Certificates, err = flow.certify(ctx, request, checkpoint)

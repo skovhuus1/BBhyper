@@ -128,7 +128,7 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 		if incoming.StopInvocation != "" || incoming.StopGroup != "" {
 			return ErrLiveMigrationDiscard
 		}
-		return authorizeIncomingMigration(ctx, d, directory, incoming.LiveMigrationPreparation)
+		return authorizeIncomingMigration(ctx, d, directory, incoming)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

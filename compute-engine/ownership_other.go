@@ -51,6 +51,6 @@ func checkVMOwnershipPermit(d Definition, _ string) error {
 	return CheckVMOwnership(context.Background(), d)
 }
 
-func incomingMigrationLaunch(d Definition, directory string) (bool, error) {
-	return false, checkVMOwnershipPermit(d, directory)
+func incomingMigrationLaunch(d Definition, directory string) (*LiveMigrationVMRequest, error) {
+	return nil, checkVMOwnershipPermit(d, directory)
 }

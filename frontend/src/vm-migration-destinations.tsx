@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type LiveMigrationDestination, type LiveMigrationDestinationView } from "./api";
+import { api, RequestError, type LiveMigrationDestination, type LiveMigrationDestinationView } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 const reasons: Record<string, [string, string]> = {
@@ -17,6 +17,7 @@ const reasons: Record<string, [string, string]> = {
   host_boot_unconfirmed: ["Afventer bekræftelse fra klyngen", "Waiting for cluster confirmation"],
   cluster_confirmed: ["Klar til kontrol", "Ready to check"],
   storage_network_confirmed: ["Systemdisken og VM’ens portgrupper er bekræftet.", "The system disk and the VM’s port groups are confirmed."],
+  cpu_storage_network_confirmed: ["CPU, systemdisk og netværk er bekræftet.", "CPU, system disk and network are confirmed."],
   source_inspection_unavailable: ["Kildeværten kunne ikke kontrollere den kørende VM.", "The source host could not inspect the running VM."],
   destination_inspection_unavailable: ["Destinationsværten kunne ikke udføre kontrollen.", "The destination host could not complete the check."],
   inspection_disk_unavailable: ["Den oprindelige OpenZFS-systemdisk kunne ikke verificeres.", "The original OpenZFS system disk could not be verified."],
@@ -68,12 +69,13 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
     setRevision(value => value + 1);
   }
 
-  const reason = (status: string) => t(...(reasons[status] ?? ["Status ukendt", "Unknown status"]));
+  const reason = (status: string) => status.startsWith("live_migration_cpu_") ? errorText(new RequestError(409, status), t) :
+    t(...(reasons[status] ?? ["Status ukendt", "Unknown status"]));
   const loading = !report && failure === null;
   return <>
     <div className="vm-migration-toolbar">
       {report && !report.sourceIssue && report.destinations.length > 0 && <p className="field-note">
-        {t("Vælg en vært for at kontrollere systemdisk og netværk.", "Choose a host to check the system disk and network.")}
+        {t("Vælg en vært for at kontrollere CPU, systemdisk og netværk.", "Choose a host to check the CPU, system disk and network.")}
       </p>}
       <button type="button" className="secondary" disabled={loading} onClick={refresh}>{t("Opdatér status", "Refresh status")}</button>
     </div>
@@ -84,17 +86,20 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
       {report.destinations.map(host => {
         const inspection = inspections.get(host.id);
         const busy = checking === host.id;
-        const success = inspection && "status" in inspection && inspection.status === "storage_network_confirmed";
+        const status = inspection && "status" in inspection ? inspection.status : undefined;
+        const cpuConfirmed = status === "cpu_storage_network_confirmed";
+        const success = cpuConfirmed || status === "storage_network_confirmed";
         const requestFailed = inspection && "error" in inspection;
         return <li key={host.id} className="vm-migration-host">
           <strong>{host.name}</strong>
           <div className="vm-migration-result" role={requestFailed && !busy ? "alert" : "status"}>
             <span className="status" data-state={busy ? "unknown" : success ? "online" : inspection ? "offline" : "unknown"}>
-              <i aria-hidden="true" />{busy ? t("Kontrollerer systemdisk og netværk…", "Checking the system disk and network…") :
+              <i aria-hidden="true" />{busy ? t("Kontrollerer VM’en på de to værter…", "Checking the VM on both hosts…") :
                 inspection ? "error" in inspection ? errorText(inspection.error, t) : reason(inspection.status) : reason(host.status)}
             </span>
-            {success && !busy && <small className="muted">{t("CPU og migrationsforbindelse afventer kontrol.",
-              "CPU and the migration connection still need to be checked.")}</small>}
+            {success && !busy && <small className="muted">{cpuConfirmed ?
+              t("Migrationsforbindelsen afventer kontrol.", "The migration connection still needs to be checked.") :
+              t("CPU og migrationsforbindelse afventer kontrol.", "CPU and the migration connection still need to be checked.")}</small>}
           </div>
           {host.status === "cluster_confirmed" && <button className="secondary" type="button"
             aria-label={t("Kontrollér", "Check") + " " + host.name} aria-disabled={Boolean(checking)}

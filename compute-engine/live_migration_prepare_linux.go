@@ -19,9 +19,10 @@ const incomingVMPermit = "migration-incoming.permit"
 
 type liveMigrationPreparationRecord struct {
 	LiveMigrationPreparation
-	CreatedDefinition bool   `json:"createdDefinition,omitempty"`
-	StopInvocation    string `json:"stopInvocation,omitempty"`
-	StopGroup         string `json:"stopGroup,omitempty"`
+	CPU               LiveMigrationCPU `json:"cpu,omitzero"`
+	CreatedDefinition bool             `json:"createdDefinition,omitempty"`
+	StopInvocation    string           `json:"stopInvocation,omitempty"`
+	StopGroup         string           `json:"stopGroup,omitempty"`
 }
 
 func incomingMigrationIntentName(id string) string { return ".migration-incoming-" + id + ".json" }
@@ -50,7 +51,13 @@ func InspectLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		if err := checkUnreservedMigrationDestination(ctx, DefinitionsDir, staged.ID); err != nil {
 			return err
 		}
-		return verifyFailoverDestination(ctx, staged)
+		if err := verifyFailoverDestination(ctx, staged); err != nil {
+			return err
+		}
+		if target.CPU.Valid() {
+			return verifyLiveMigrationCPU(ctx, staged, target.CPU)
+		}
+		return nil
 	})
 }
 
@@ -94,11 +101,8 @@ func liveMigrationDestinationIdle(unit liveMigrationUnit) bool {
 // and starts its receiving invocation only while quorum reserves this boot.
 func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTarget) (LiveMigrationVMRequest, error) {
 	input, staged := target.Preparation, target.Definition
-	if os.Geteuid() != 0 || !input.matchesDefinition(staged) || !trustedLiveMigrationJournal(DefinitionsDir) {
+	if os.Geteuid() != 0 || !target.Valid() || !trustedLiveMigrationJournal(DefinitionsDir) {
 		return LiveMigrationVMRequest{}, ErrLiveMigrationDestination
-	}
-	if err := staged.Validate(); err != nil {
-		return LiveMigrationVMRequest{}, err
 	}
 	if err := validateFailoverConfiguration(staged); err != nil {
 		return LiveMigrationVMRequest{}, err
@@ -124,7 +128,7 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		err = readPrivateJobRecord(DefinitionsDir, name, &saved)
 		newPreparation := errors.Is(err, os.ErrNotExist)
 		if err == nil {
-			if saved.LiveMigrationPreparation != input || saved.StopInvocation != "" || saved.StopGroup != "" ||
+			if saved.LiveMigrationPreparation != input || saved.CPU != target.CPU || saved.StopInvocation != "" || saved.StopGroup != "" ||
 				(missingDefinition && !saved.CreatedDefinition) {
 				return ErrLiveMigrationDestination
 			}
@@ -142,7 +146,10 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 			return ErrLiveMigrationDestination
 		}
 		if newPreparation {
-			saved = liveMigrationPreparationRecord{LiveMigrationPreparation: input, CreatedDefinition: missingDefinition}
+			if err := verifyLiveMigrationCPU(ctx, staged, target.CPU); err != nil {
+				return err
+			}
+			saved = liveMigrationPreparationRecord{LiveMigrationPreparation: input, CPU: target.CPU, CreatedDefinition: missingDefinition}
 			if err := writePrivateJobRecord(DefinitionsDir, name, saved); err != nil {
 				return err
 			}
@@ -165,10 +172,10 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 			return LiveMigrationVMRequest{}, fmt.Errorf("%w: %w", ErrLiveMigrationDestination, err)
 		}
 	}
-	return waitForIncomingMigration(ctx, staged, input, unitName)
+	return waitForIncomingMigration(ctx, staged, input, target.CPU, unitName)
 }
 
-func waitForIncomingMigration(ctx context.Context, d Definition, input LiveMigrationPreparation, unitName string) (LiveMigrationVMRequest, error) {
+func waitForIncomingMigration(ctx context.Context, d Definition, input LiveMigrationPreparation, cpu LiveMigrationCPU, unitName string) (LiveMigrationVMRequest, error) {
 	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -187,11 +194,19 @@ func waitForIncomingMigration(ctx context.Context, d Definition, input LiveMigra
 			if err != nil {
 				return LiveMigrationVMRequest{}, err
 			}
-			if permit.Handoff != input.Handoff || permit.DefinitionRevision != input.DefinitionRevision {
+			if permit.Handoff != input.Handoff || permit.DefinitionRevision != input.DefinitionRevision || permit.CPU != cpu {
 				return LiveMigrationVMRequest{}, ErrLiveMigrationDestination
 			}
 			state, err := State(startup, SocketPath(d.ID))
 			if err == nil && state.State == "inmigrate" && !state.Running {
+				if cpu.Valid() {
+					if !validLiveMigrationUnitGroup(unit.group, unitName) {
+						return LiveMigrationVMRequest{}, ErrLiveMigrationDestination
+					}
+					if err := matchLiveMigrationCPU(startup, SocketPath(d.ID), unit.group, d.VCPUs, cpu); err != nil {
+						return LiveMigrationVMRequest{}, err
+					}
+				}
 				return permit, nil
 			}
 			if err == nil && state.State != "stopped" {
@@ -206,7 +221,8 @@ func waitForIncomingMigration(ctx context.Context, d Definition, input LiveMigra
 	}
 }
 
-func authorizeIncomingMigration(ctx context.Context, d Definition, directory string, input LiveMigrationPreparation) error {
+func authorizeIncomingMigration(ctx context.Context, d Definition, directory string, preparation liveMigrationPreparationRecord) error {
+	input := preparation.LiveMigrationPreparation
 	node, err := localOwnershipNode()
 	if err != nil {
 		return err
@@ -221,7 +237,7 @@ func authorizeIncomingMigration(ctx context.Context, d Definition, directory str
 		return err
 	}
 	permit := LiveMigrationVMRequest{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision,
-		Invocation: os.Getenv("INVOCATION_ID")}
+		Invocation: os.Getenv("INVOCATION_ID"), CPU: preparation.CPU}
 	if !permit.Valid() || directory != filepath.Dir(SocketPath(d.ID)) {
 		return ErrLiveMigrationDestination
 	}
@@ -248,12 +264,15 @@ func readIncomingMigrationPermit(d Definition, directory, invocation string) (Li
 	return permit, nil
 }
 
-func incomingMigrationLaunch(d Definition, directory string) (bool, error) {
-	_, err := readIncomingMigrationPermit(d, directory, os.Getenv("INVOCATION_ID"))
+func incomingMigrationLaunch(d Definition, directory string) (*LiveMigrationVMRequest, error) {
+	permit, err := readIncomingMigrationPermit(d, directory, os.Getenv("INVOCATION_ID"))
 	if errors.Is(err, os.ErrNotExist) {
-		return false, checkVMOwnershipPermit(d, directory)
+		return nil, checkVMOwnershipPermit(d, directory)
 	}
-	return err == nil, err
+	if err != nil {
+		return nil, err
+	}
+	return &permit, nil
 }
 
 func removeIncomingMigrationIntent(directory string, input LiveMigrationPreparation) error {

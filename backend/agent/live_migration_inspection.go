@@ -20,13 +20,18 @@ var migrationInspectSource = migrationStep[compute.LiveMigrationPreparation, com
 	},
 }
 
-var migrationInspectDestination = migrationStep[compute.LiveMigrationTarget, compute.LiveMigrationPreparation]{
+type migrationInspectionReceipt struct {
+	compute.LiveMigrationPreparation
+	CPU compute.LiveMigrationCPU `json:"cpu,omitzero"`
+}
+
+var migrationInspectDestination = migrationStep[compute.LiveMigrationTarget, migrationInspectionReceipt]{
 	path: "inspect-destination", destination: true,
 	identify: func(input compute.LiveMigrationTarget) (cluster.Handoff, bool) {
 		return input.Preparation.Handoff, input.Valid()
 	},
-	confirm: func(input compute.LiveMigrationTarget, output compute.LiveMigrationPreparation) bool {
-		return output == input.Preparation
+	confirm: func(input compute.LiveMigrationTarget, output migrationInspectionReceipt) bool {
+		return output.LiveMigrationPreparation == input.Preparation && output.CPU == input.CPU
 	},
 }
 
@@ -40,8 +45,9 @@ func (ops LiveMigrationOperations) registerInspections(mux *http.ServeMux, agent
 	}
 	if ops.InspectDestination != nil {
 		migrationInspectDestination.register(mux, agentID, slots, 1<<20,
-			func(ctx context.Context, input compute.LiveMigrationTarget) (compute.LiveMigrationPreparation, error) {
-				return input.Preparation, migrationInspectionError(ops.InspectDestination(ctx, input))
+			func(ctx context.Context, input compute.LiveMigrationTarget) (migrationInspectionReceipt, error) {
+				return migrationInspectionReceipt{LiveMigrationPreparation: input.Preparation, CPU: input.CPU},
+					migrationInspectionError(ops.InspectDestination(ctx, input))
 			})
 	}
 }

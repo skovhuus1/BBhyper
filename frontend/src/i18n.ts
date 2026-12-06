@@ -202,6 +202,9 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_live_migration_waiting_for_source": return t("Afventer klarmelding fra kildeværten.", "Waiting for the source host to report readiness.");
     case "vm_live_migration_continuing": return t("Opgaven fortsætter fra det senest bekræftede trin.", "The job continues from the last confirmed step.");
     case "vm_live_migration_unconfirmed": return t("Seneste trin kunne ikke bekræftes. Flytningen afventer kontrol.", "The last step could not be confirmed. The migration needs review.");
+    case "live_migration_cpu_unsupported": return t("VM’ens CPU-indstillinger understøtter ikke liveflytning.", "The VM’s CPU settings do not support live migration.");
+    case "live_migration_cpu_mismatch": return t("Værten kan ikke matche VM’ens CPU, maskintype eller ur.", "The host cannot match the VM’s CPU, machine type or clock.");
+    case "live_migration_cpu_unavailable": return t("VM’ens CPU-profil kunne ikke bekræftes.", "The VM’s CPU profile could not be confirmed.");
     case "vm_zfs_pool_unavailable": return t("Den valgte OpenZFS-pulje kan ikke oprette VM-diske. Opdatér lagerinventaret, og vælg en tilgængelig pulje.", "The selected OpenZFS pool cannot create VM disks. Refresh storage inventory and choose an available pool.");
     case "vm_storage_policy_mismatch": return t("Ingen valgt pulje opfylder lagerpolitikkens krav til placering, redundans og diskmedie.", "No selected pool meets the storage policy requirements for placement, redundancy and disk media.");
     case "vm_storage_policy_missing": return t("Den valgte lagerpolitik er utilgængelig. Vælg en aktiv politik.", "The selected storage policy is unavailable. Choose an active policy.");

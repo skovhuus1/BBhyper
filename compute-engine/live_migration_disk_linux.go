@@ -126,6 +126,13 @@ func checkMigrationDiskListener(file *os.File) error {
 // startMirror uses a connected migration socket and the reserved receiver's
 // certificate name. The NBD node is used exclusively as a mirror target.
 func (d liveMigrationDisk) startMirror(m *qmp, stream *os.File, credentials, destinationName string) error {
+	if err := d.attachMirrorTarget(m, stream, credentials, destinationName); err != nil {
+		return err
+	}
+	return d.queueMirror(m)
+}
+
+func (d liveMigrationDisk) attachMirrorTarget(m *qmp, stream *os.File, credentials, destinationName string) error {
 	if err := d.verifyAttached(m); err != nil {
 		return err
 	}
@@ -135,12 +142,8 @@ func (d liveMigrationDisk) startMirror(m *qmp, stream *os.File, credentials, des
 	if err := requireConnectedMigrationSocket(stream); err != nil {
 		return err
 	}
-	var status Status
-	if err := m.call("query-status", &status); err != nil {
+	if _, err := m.prepareMigrationStream(false); err != nil {
 		return err
-	}
-	if !status.Running || status.State != "running" {
-		return errLiveMigrationDisk
 	}
 	if err := d.addTLS(m, credentials, "client"); err != nil {
 		return err
@@ -162,6 +165,10 @@ func (d liveMigrationDisk) startMirror(m *qmp, stream *os.File, credentials, des
 	if err := d.verifyMirrorTarget(m); err != nil {
 		return errors.Join(err, d.removeMirrorTarget(m))
 	}
+	return nil
+}
+
+func (d liveMigrationDisk) queueMirror(m *qmp) error {
 	return m.callWith("blockdev-mirror", map[string]any{
 		"device": d.disk.Node, "target": d.targetNode(), "job-id": mirrorJobID(d.operation),
 		"sync": "full", "auto-dismiss": false, "on-source-error": "report", "on-target-error": "report",
@@ -169,16 +176,30 @@ func (d liveMigrationDisk) startMirror(m *qmp, stream *os.File, credentials, des
 }
 
 func (d liveMigrationDisk) verifyMirrorTarget(m *qmp) error {
-	var nodes []blockMedium
-	if err := m.call("query-named-block-nodes", &nodes); err != nil {
+	present, err := d.mirrorTargetPresent(m)
+	if err != nil {
 		return err
 	}
+	if !present {
+		return errLiveMigrationDisk
+	}
+	return nil
+}
+
+func (d liveMigrationDisk) mirrorTargetPresent(m *qmp) (bool, error) {
+	var nodes []blockMedium
+	if err := m.call("query-named-block-nodes", &nodes); err != nil {
+		return false, err
+	}
 	for _, node := range nodes {
-		if node.Name == d.targetNode() && node.Image.Format == "nbd" && node.Image.Size == d.size && !node.ReadOnly {
-			return nil
+		if node.Name == d.targetNode() {
+			if node.Image.Format != "nbd" || node.Image.Size != d.size || node.ReadOnly {
+				return false, errLiveMigrationDisk
+			}
+			return true, nil
 		}
 	}
-	return errLiveMigrationDisk
+	return false, nil
 }
 
 // sealMirror takes a synchronized copy while the source is paused. QEMU's

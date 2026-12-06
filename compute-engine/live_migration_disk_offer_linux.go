@@ -9,8 +9,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"time"
 
+	"golang.org/x/sys/unix"
 	"virtualization-platform/cluster-engine"
 )
 
@@ -37,49 +37,21 @@ func OfferLiveMigrationDisk(ctx context.Context, plan LiveMigrationPeerPlan) (Li
 		if err != nil {
 			return err
 		}
-		unit, err := readLiveMigrationUnit(ctx, unitName)
-		if err != nil {
-			return err
-		}
-		if unit.state != "active" || unit.invocation != input.Local.Invocation || unit.pid <= 1 ||
-			!validLiveMigrationUnitGroup(unit.group, unitName) {
-			return cluster.ErrOwnershipConflict
-		}
-		if err := checkLiveMigrationDirectory(liveMigrationKeyDirectory, 0700); err != nil {
-			return err
-		}
-		remote := LiveMigrationTLSRequest{VM: input.Peer}
-		if _, err := remote.verifyCertificate(LiveMigrationTLSCertificate{Authority: input.TLS.Authority, Certificate: input.PeerCertificate}); err != nil {
-			return err
-		}
-		probe, cancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cancel()
-		return withMonitor(probe, socket, func(monitor *qmp) error {
-			peer, err := liveMigrationMonitorPeer(monitor, unit.group)
-			if err != nil {
+		return withCertifiedMigrationMonitor(ctx, input, socket, unitName, 0,
+			func(probe context.Context, monitor *qmp, peer *unix.Ucred, identity *LiveMigrationTLSIdentity, _ LiveMigrationTLSRequest) error {
+				medium, err := qmpSystemDisk(monitor)
+				if err != nil {
+					return err
+				}
+				disk := liveMigrationDisk{operation: input.Local.Handoff.ID, size: reserved.SizeBytes,
+					disk: mirrorDisk{Node: medium.Name, Set: zfsSystemDiskFDSet, Volume: reserved.VolumeGUID}}
+				offer, err = disk.offerExport(probe, monitor, liveMigrationKeyDirectory, endpoint.Address, endpoint.Interface,
+					plan.Binding(), func(listener *os.File) error {
+						return withLiveMigrationQEMUCredentials(liveMigrationRuntimeDirectory, identity, input.TLS, peer,
+							func(path string) error { return disk.startExport(monitor, listener, path) })
+					})
 				return err
-			}
-			identity, err := loadLiveMigrationTLSIdentity(liveMigrationKeyDirectory, input.Local, true, peer.Pid)
-			if err != nil {
-				return err
-			}
-			signed, err := identity.request.verifyCertificate(input.TLS)
-			if err != nil || !identity.key.PublicKey.Equal(signed.PublicKey) {
-				return ErrLiveMigrationTLSIdentity
-			}
-			medium, err := qmpSystemDisk(monitor)
-			if err != nil {
-				return err
-			}
-			disk := liveMigrationDisk{operation: input.Local.Handoff.ID, size: reserved.SizeBytes,
-				disk: mirrorDisk{Node: medium.Name, Set: zfsSystemDiskFDSet, Volume: reserved.VolumeGUID}}
-			offer, err = disk.offerExport(probe, monitor, liveMigrationKeyDirectory, endpoint.Address, endpoint.Interface,
-				plan.Binding(), func(listener *os.File) error {
-					return withLiveMigrationQEMUCredentials(liveMigrationRuntimeDirectory, identity, input.TLS, peer,
-						func(path string) error { return disk.startExport(monitor, listener, path) })
-				})
-			return err
-		})
+			})
 	})
 	return offer, err
 }

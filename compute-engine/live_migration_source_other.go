@@ -30,6 +30,10 @@ func OfferLiveMigrationDisk(context.Context, LiveMigrationPeerPlan) (LiveMigrati
 	return LiveMigrationDiskOffer{}, errors.New("live migration disk export requires Linux")
 }
 
+func ConnectLiveMigrationDisk(context.Context, LiveMigrationDiskConnection) (LiveMigrationDiskProgress, error) {
+	return LiveMigrationDiskProgress{}, errors.New("live migration disk copy requires Linux")
+}
+
 func PrepareLiveMigrationSource(context.Context, LiveMigrationPreparation) (LiveMigrationSource, error) {
 	return LiveMigrationSource{}, errors.New("live migration source preparation requires Linux")
 }

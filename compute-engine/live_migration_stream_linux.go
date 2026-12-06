@@ -23,7 +23,54 @@ func StartLiveMigrationStream(ctx context.Context, input LiveMigrationStream, st
 		return cluster.ErrLiveMigrationNotReady
 	}
 	return withAuthorizedLiveMigrationTLSEndpoint(ctx, input.Local, input.Receiving, func(socket, unit string, sourcePID int32) error {
+		if !input.Receiving {
+			if err := checkNoLiveMigrationSourceMirror(DefinitionsDir, input.Local.Handoff.ID); err != nil {
+				return err
+			}
+		}
 		return startLiveMigrationStream(ctx, input, stream, liveMigrationRuntimeDirectory, liveMigrationKeyDirectory, socket, unit, sourcePID)
+	})
+}
+
+// withCertifiedMigrationMonitor runs under the definition lock held by the
+// authorized endpoint. The certificate pair and monitor must match that boot.
+func withCertifiedMigrationMonitor(ctx context.Context, input LiveMigrationStream, socket, unitName string, sourcePID int32,
+	action func(context.Context, *qmp, *unix.Ucred, *LiveMigrationTLSIdentity, LiveMigrationTLSRequest) error,
+) error {
+	unit, err := readLiveMigrationUnit(ctx, unitName)
+	if err != nil {
+		return err
+	}
+	if unit.state != "active" || unit.invocation != input.Local.Invocation || unit.pid <= 1 ||
+		!validLiveMigrationUnitGroup(unit.group, unitName) {
+		return cluster.ErrOwnershipConflict
+	}
+	if err := checkLiveMigrationDirectory(liveMigrationKeyDirectory, 0700); err != nil {
+		return err
+	}
+	remote := LiveMigrationTLSRequest{VM: input.Peer, Receiving: !input.Receiving}
+	if _, err := remote.verifyCertificate(LiveMigrationTLSCertificate{Authority: input.TLS.Authority, Certificate: input.PeerCertificate}); err != nil {
+		return err
+	}
+	probe, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	return withMonitor(probe, socket, func(monitor *qmp) error {
+		peer, err := liveMigrationMonitorPeer(monitor, unit.group)
+		if err != nil {
+			return err
+		}
+		if !input.Receiving && sourcePID != peer.Pid {
+			return cluster.ErrOwnershipConflict
+		}
+		identity, err := loadLiveMigrationTLSIdentity(liveMigrationKeyDirectory, input.Local, input.Receiving, peer.Pid)
+		if err != nil {
+			return err
+		}
+		signed, err := identity.request.verifyCertificate(input.TLS)
+		if err != nil || !identity.key.PublicKey.Equal(signed.PublicKey) {
+			return ErrLiveMigrationTLSIdentity
+		}
+		return action(probe, monitor, peer, identity, remote)
 	})
 }
 
@@ -132,6 +179,11 @@ func liveMigrationCredentialPath(directory string, move cluster.Handoff, receivi
 func clearLiveMigrationTransport(move cluster.Handoff, receiving bool) error {
 	if !move.ValidForLiveMigration() {
 		return cluster.ErrOwnershipConflict
+	}
+	if !receiving {
+		if err := removeLiveMigrationSourceMirrorRecord(DefinitionsDir, move.ID); err != nil {
+			return err
+		}
 	}
 	if err := checkLiveMigrationDirectory(liveMigrationRuntimeDirectory, 0711); err != nil {
 		if errors.Is(err, os.ErrNotExist) {

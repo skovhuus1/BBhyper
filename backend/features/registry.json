@@ -2883,8 +2883,9 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Destinationsagenten kan reservere OpenZFS-volumen, klargøre den ventende QEMU og udbyde dens disk over migrationsnettet. Integrering af kildens tilslutning og overdragelse i klyngejobbet samt prøver mellem fysiske værter afventer.",
+      "testStatus": "QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Destinationsagenten klargør den præcise disk, og kildeagenten kan starte, aflæse og afbryde den tilhørende spejling over migrationsnettet. Det samlede klyngejob med overdragelse af disken og prøver mellem fysiske værter afventer.",
       "validationEvidence": [
+        "GitHub-kørsel 47619982664 genfandt destinationens NBD-port efter mistet kvittering og afviste et ændret tilbud og genåbning af en lukket port. Den samme kørsel bestod systemd-prøven på den reserverede OpenZFS-disk.",
         "GitHub-kørsel 47619027185 startede modtageren via systemd med KVM og OpenZFS. QMP viste den reserverede disk ved den ventende proces, quorum beholdt kildeejeren, og annullering fjernede den særskilte VM-definition og volumen.",
         "GitHub-kørsel 47617184755 genfandt samme OpenZFS-GUID efter mistet kvittering, afviste sletning af en udskiftet målvolumen og bevarede en ordinær VM-disk under annulleringen.",
         "GitHub-kørsel 47616231927 overførte en skrivende gæst og kopierede systemdisken til en særskilt måldisk over TLS. Destinationsgæsten kvitterede for den næste skrivning 387 ms efter observeret kildepause og efter bekræftet afslutning af kildeprocessen.",

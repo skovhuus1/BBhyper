@@ -24,11 +24,12 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_QEMU") != "1" {
 		t.Skip("run with BBHYPER_TEST_QEMU=1 on Linux with QEMU and binutils")
 	}
-	t.Run("seal-disk", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, false) })
-	t.Run("move-running-guest", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, true) })
+	t.Run("seal-disk", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, false, false) })
+	t.Run("move-running-guest", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, true, false) })
+	t.Run("cancel-source", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, false, true) })
 }
 
-func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff bool) {
+func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff, abort bool) {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "bbh-disk-tls-")
 	if err != nil {
@@ -161,27 +162,24 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff bool) {
 		t.Fatalf("retry did not return the saved listener: %+v, %v", reply, err)
 	}
 
-	start := func(keyDir, peerName string) error {
-		dialer := net.Dialer{Timeout: 2 * time.Second}
-		connection, err := dialer.DialContext(ctx, "tcp4", reply.Address.String())
-		if err != nil {
-			return err
-		}
-		defer connection.Close()
-		stream, err := connection.(*net.TCPConn).File()
+	start := func(monitor *qmp, keyDir, peerName string, attachOnly bool) error {
+		stream, err := dialLiveMigrationDisk(ctx, reply.Address, bind, "")
 		if err != nil {
 			return err
 		}
 		defer stream.Close()
-		return withMonitor(ctx, from, func(m *qmp) error {
-			return srcDisk.startMirror(m, stream, keyDir, peerName)
-		})
+		if attachOnly {
+			return srcDisk.attachMirrorTarget(monitor, stream, keyDir, peerName)
+		}
+		return srcDisk.startMirror(monitor, stream, keyDir, peerName)
 	}
 	for _, invalid := range []struct{ path, hostname string }{
 		{clientTLS, "different-receiver.migration.bbhyper"},
 		{badClientTLS, dstName},
 	} {
-		err := start(invalid.path, invalid.hostname)
+		err := withMonitor(ctx, from, func(monitor *qmp) error {
+			return start(monitor, invalid.path, invalid.hostname, false)
+		})
 		var rejection qmpRejection
 		if !errors.As(err, &rejection) || rejection.command != "blockdev-add" {
 			t.Fatalf("mirror did not reject invalid peer credentials during the connection: %v", migrationDiskTestError(err))
@@ -190,18 +188,75 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff bool) {
 			t.Fatalf("rejected connection wrote %d to the destination", got)
 		}
 	}
-	if err := start(clientTLS, dstName); err != nil {
+	lostSourceReply := errors.New("source reply lost")
+	err = withMonitor(ctx, from, func(monitor *qmp) error {
+		_, err := srcDisk.connectMirror(monitor, dir, sourceVM, reply, func() error {
+			if err := start(monitor, clientTLS, dstName, !handoff && !abort); err != nil {
+				return err
+			}
+			return lostSourceReply
+		})
+		return err
+	})
+	if !errors.Is(err, lostSourceReply) {
 		t.Fatal(migrationDiskTestError(err))
 	}
-	job := systemDiskMirror{Job: move.ID}
-	if err := observeMirror(ctx, from, func(m *qmp) (bool, error) {
-		current, err := job.currentJob(m)
-		if err != nil || current.Error != "" {
-			return false, fmt.Errorf("mirror status %q: %v", current.Error, err)
+	unexpectedSourceStart := func() error {
+		t.Error("attempted to create another source connection")
+		return errLiveMigrationDisk
+	}
+	changedOffer := reply
+	changedOffer.Binding = strings.Repeat("c", 64)
+	err = withMonitor(ctx, from, func(monitor *qmp) error {
+		_, err := srcDisk.connectMirror(monitor, dir, sourceVM, changedOffer, unexpectedSourceStart)
+		return err
+	})
+	if !errors.Is(err, cluster.ErrOwnershipConflict) {
+		t.Fatalf("source accepted a changed offer: %v", err)
+	}
+	if err := observeMirror(ctx, from, func(monitor *qmp) (bool, error) {
+		progress, err := srcDisk.connectMirror(monitor, dir, sourceVM, reply, unexpectedSourceStart)
+		if err != nil {
+			return false, err
 		}
-		return current.Status == "ready", nil
+		if progress.Source != sourceVM || progress.Offer != reply {
+			t.Errorf("status referred to a different source or offer: %+v", progress)
+		}
+		return progress.State == LiveMigrationDiskSynchronized, nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if abort {
+		guestWrite(guest, 2)
+		err := withMonitor(ctx, from, func(monitor *qmp) error {
+			wrong := sourceVM
+			wrong.Invocation = strings.Repeat("d", 32)
+			if err := cancelLiveMigrationSourceMirror(ctx, monitor, dir, wrong); !errors.Is(err, cluster.ErrOwnershipConflict) {
+				return fmt.Errorf("cancellation accepted a different source invocation: %v", err)
+			}
+			if err := cancelLiveMigrationSourceMirror(ctx, monitor, dir, sourceVM); err != nil {
+				return err
+			}
+			if err := cancelLiveMigrationSourceMirror(ctx, monitor, dir, sourceVM); err != nil {
+				return err
+			}
+			_, err := srcDisk.connectMirror(monitor, dir, sourceVM, reply, unexpectedSourceStart)
+			if !errors.Is(err, ErrLiveMigrationTransferFailed) {
+				return fmt.Errorf("cancelled mirror was available for restart: %v", err)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(migrationDiskTestError(err))
+		}
+		if err := withMonitor(ctx, to, dstDisk.stopExport); err != nil {
+			t.Fatal(migrationDiskTestError(err))
+		}
+		lastTargetValue := readMirrorGuestValue(t, target)
+		guestWrite(guest, 3)
+		verifyMirrorDisk(t, source, 3, seed, 4<<20)
+		verifyMirrorDisk(t, target, lastTargetValue, seed, 4<<20)
+		return
 	}
 	if err := srcDisk.sealMirror(ctx, from); !errors.Is(err, errLiveMigrationDisk) {
 		t.Fatalf("sealed disk while the source was still running: %v", err)

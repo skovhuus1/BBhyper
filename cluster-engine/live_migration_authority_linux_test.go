@@ -219,21 +219,22 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 			}
 		}
 		old := NodeBoot{NodeID: fixtureID(560), BootID: fixtureID(561)}
+		standby := NodeBoot{NodeID: fixtureID(570), BootID: fixtureID(571)}
 		vm := VM{ClusterID: scope.ClusterID, ID: fixtureID(562)}
 		previous, err := store.Bootstrap(ctx, vm, old)
 		check(err)
 		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, old)
-		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, destination)
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, standby)
 		original := HAPlan{Source: previous, DefinitionRevision: strings.Repeat("a", 64),
 			Volume: storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "2"}, DiskBytes: 1 << 30,
-			Destinations: []string{destination.NodeID}, Automatic: true, Resources: HAResources{VCPUs: 2, MemoryMiB: 512}}
+			Destinations: []string{standby.NodeID}, Automatic: true, Resources: HAResources{VCPUs: 2, MemoryMiB: 512}}
 		policy, err := store.changeHAProtection(ctx, HAProtectionChange{
 			VM: vm, OperationID: fixtureID(563), Plan: &original,
 		})
 		check(err)
 		lease, err := adminClient.Grant(ctx, 600)
 		check(err)
-		ready := HAReadiness{VM: vm, Destination: destination, ApprovalID: policy.OperationID, DefinitionRevision: original.DefinitionRevision}
+		ready := HAReadiness{VM: vm, Destination: standby, ApprovalID: policy.OperationID, DefinitionRevision: original.DefinitionRevision}
 		check(store.recordHAReadiness(ctx, ready, lease.ID))
 
 		plan := PlannedVMRestart{Handoff: Handoff{ID: fixtureID(564), Previous: previous,
@@ -297,7 +298,7 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 		}
 		ready.DefinitionRevision = plan.NextRevision
 		check(store.recordHAReadiness(ctx, ready, lease.ID))
-		move := Handoff{ID: fixtureID(569), Previous: claim, Destination: destination, HAApproval: policy.OperationID,
+		move := Handoff{ID: fixtureID(569), Previous: claim, Destination: standby, HAApproval: policy.OperationID,
 			HAPlacement: true, HAAutomatic: true}
 		check(store.reserveHAHandoff(ctx, move))
 		fenced := false
@@ -310,7 +311,7 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 		if !fenced || taken != move.nextClaim() {
 			t.Fatalf("the resumed policy did not fence the latest source boot: %+v", taken)
 		}
-		snapshot, err := store.observeHADestination(ctx, vm.ClusterID, destination.NodeID)
+		snapshot, err := store.observeHADestination(ctx, vm.ClusterID, standby.NodeID)
 		check(err)
 		found := false
 		for _, activation := range snapshot.PendingActivations {

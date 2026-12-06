@@ -1,8 +1,10 @@
 # Versionshistorik
 
-## Kommende
+## 0.1.0-dev.139
 
 - **Opret VM** viser netværksvalget blandt de grundlæggende felter. Hvis værten mangler portgrupper, viser feltet, at VM’en oprettes uden netværk, og hvor du kan tilslutte det bagefter.
+- En eksisterende VM uden netværk kan åbne den rigtige værts portgrupper og vende tilbage til samme VM. Netværksfanen viser, hvad der blokerer tilslutning, og lader dig følge ændringen på samme fane.
+- Installationsprøven for tidslåst S3-backup opdaterer værtsstatus efter agentgenstart og viser fejltrin og API-fejlkode ved et afvist kald.
 
 ## 0.1.0-dev.138
 

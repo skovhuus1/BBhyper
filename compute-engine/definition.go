@@ -55,6 +55,7 @@ type Definition struct {
 	NetworkVLAN               uint16                      `json:"networkVlan,omitempty"`
 	AdditionalNetworkAdapters VMAdditionalNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
 	NetworkGeneration         string                      `json:"networkGeneration,omitempty"`
+	NetworkHotplug            bool                        `json:"networkHotplug,omitempty"`
 	NICModel                  VMNICModel                  `json:"nicModel,omitempty"`
 	GuestPolicy               network.GuestPolicy         `json:"guestPolicy,omitzero"`
 	NetworkEgressKBps         uint32                      `json:"networkEgressKBps,omitempty"`

@@ -415,9 +415,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "QEMU-prøven for VirtIO-netkort er bestået. Administration, vedvarende konfiguration og samlet hotplug-accept afventer.",
+      "validationEvidence": [
+        "Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion",
       "acceptanceCriteria": [

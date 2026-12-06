@@ -244,12 +244,13 @@ CPU- og RAM-reservationer, prioritering og grænser.
 
 Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — QEMU-prøven for VirtIO-netkort er bestået. Administration, vedvarende konfiguration og samlet hotplug-accept afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/13)
+- Verifikationsbevis — Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen.
 
 **Acceptkriterier**
 

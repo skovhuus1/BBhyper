@@ -49,6 +49,11 @@ export function bootHealthReason(code: string, t: Translate) {
   return reason && t(...reason);
 }
 
+export function bootHealthCheckLabel(id: string, t: Translate) {
+  const label = checks[id];
+  return label && t(...label);
+}
+
 export function BootUpdateHealth({ operationId, host, t, onClose }: {
   operationId: string; host: string; t: Translate; onClose: () => void;
 }) {
@@ -86,7 +91,7 @@ export function BootUpdateHealth({ operationId, host, t, onClose }: {
         </dl>}
         <dl className="rolling-update-hosts">
           {report.checks.map(check => <div className="rolling-update-check" key={check.id}>
-            <dt>{checks[check.id] ? t(...checks[check.id]) : check.id}</dt>
+            <dt>{bootHealthCheckLabel(check.id, t) ?? check.id}</dt>
             <dd>{check.code ? reasons[check.code] ? t(...reasons[check.code]) : t("Kontrollen kunne ikke bekræftes.", "The check could not be verified.") :
               t("Bestået", "Passed")}
               {!!check.affected?.length && <small>{check.affected.join(", ")}</small>}

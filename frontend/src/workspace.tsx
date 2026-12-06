@@ -180,7 +180,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string }>(false);
   const vmExportSource = typeof showVM === "object" ? showVM : undefined;
   const [showContainer, setShowContainer] = useState(false);
-  const [jobID, setJobID] = useState("");
+  const [jobNavigation, setJobNavigation] = useState<{ id: string; parent?: string }>();
+  const jobID = jobNavigation?.id ?? "";
   const [runningJobs, setRunningJobs] = useState(0);
   const jobWorkspace = useId();
   const jobTrail = useRef(0);
@@ -198,8 +199,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     function restoreJob(event: PopStateEvent) {
       closingJob.current = false;
       const job = event.state?.bbhyperJob;
-      setJobID(job?.page === performance.timeOrigin && job?.workspace === jobWorkspace &&
-        job?.trail === jobTrail.current && typeof job.id === "string" ? job.id : "");
+      setJobNavigation(job?.page === performance.timeOrigin && job?.workspace === jobWorkspace &&
+        job?.trail === jobTrail.current && typeof job.id === "string" ?
+        { id: job.id, parent: typeof job.parent === "string" ? job.parent : undefined } : undefined);
     }
     window.addEventListener("popstate", restoreJob);
     return () => window.removeEventListener("popstate", restoreJob);
@@ -335,27 +337,34 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   function clearJobNavigation() {
     jobTrail.current++;
     jobReturn.current = null;
-    setJobID("");
+    setJobNavigation(undefined);
   }
 
-  function showJob(id: string) {
+  function showJob(id: string, asChild = false) {
     if (!canReadJobs || id === jobID || closingJob.current) return;
+    if (!asChild && id === jobNavigation?.parent) {
+      closeJob();
+      return;
+    }
+    const next = { id, parent: asChild ? jobID || undefined : jobNavigation?.parent };
     const state = {
       ...window.history.state,
-      bbhyperJob: { page: performance.timeOrigin, workspace: jobWorkspace, trail: jobTrail.current, id },
+      bbhyperJob: { page: performance.timeOrigin, workspace: jobWorkspace, trail: jobTrail.current, ...next },
     };
-    if (jobID) {
+    if (jobID && !asChild) {
       window.history.replaceState(state, "");
     } else {
-      const target = document.activeElement;
-      jobReturn.current = { target: target instanceof HTMLElement ? target : null, scroll: window.scrollY };
+      if (!jobID) {
+        const target = document.activeElement;
+        jobReturn.current = { target: target instanceof HTMLElement ? target : null, scroll: window.scrollY };
+      }
       window.history.pushState(state, "");
     }
     setResourceMenu(undefined);
     setShowForm(false);
     setShowVM(false);
     setShowContainer(false);
-    setJobID(id);
+    setJobNavigation(next);
   }
 
   function closeJob() {
@@ -836,10 +845,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
         </Activity>}
         {showingJobs && canReadJobs && <Jobs hosts={inventory.hosts} resources={inventory.resources} id={jobID} language={language} t={t}
-            onSelect={showJob} onBack={closeJob} backButton={jobBack}
+            onSelect={showJob} onSelectChild={id => showJob(id, true)} onBack={closeJob} backButton={jobBack}
             openHostUpdate={canManageUpdates ? openHostUpdate : undefined}
-            backLabel={view === "jobs" ? t("Tilbage til opgaver", "Back to jobs") :
-              view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
+            backLabel={jobNavigation?.parent ? t("Tilbage til klyngeopdatering", "Back to cluster update") :
+              view === "jobs" ? t("Tilbage til opgaver", "Back to jobs") :
+                view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
             canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canMigrateVM={canMigrateVM}

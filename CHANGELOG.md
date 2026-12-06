@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- En stoppet klyngeopdatering viser den konkrete kontrol og berørte gæster på den relevante vært i både Opdateringscenter og Opgaver. Du kan åbne den seneste underopgave og gå tilbage til klyngeopdateringen.
 - Installationsmediet medtager OpenZFS-værktøjer og en driver til den leverede Linux-kernel. Offlineprøven opretter et spejl efter installation og kontrollerer automatisk import af samme pulje efter genstart.
 - Tilføj en klyngeprøve, der følger en reel Linux-gæsts vedvarende diskskrivninger gennem liveflytning, værtsgenstarter og efterkontrol.
 - Klyngeprøven klargør management og to virtualiseringsværter fra det byggede ISO og tilmelder værterne til samme klynge gennem det almindelige registrerings-API.

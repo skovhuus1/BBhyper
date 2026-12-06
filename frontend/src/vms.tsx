@@ -903,10 +903,11 @@ type JobDetailsProps = {
   onImportExport?: (hostID: string, exportID: string) => void;
 };
 
-export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, ...detailsProps }: JobDetailsProps & {
+export function Jobs({ resources, id, onSelect, onSelectChild, onBack, backButton, backLabel, ...detailsProps }: JobDetailsProps & {
   resources: Resource[];
   id: string;
   onSelect: (id: string) => void;
+  onSelectChild: (id: string) => void;
   onBack: () => void;
   backButton: Ref<HTMLButtonElement>;
   backLabel: string;
@@ -998,17 +999,18 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
         </div>
         {!rows?.length && failure === null && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
       </section>
-      {id && <JobDetails key={id} id={id} title={title} byID={byID} format={format} onSelect={onSelect} {...detailsProps} />}
+      {id && <JobDetails key={id} id={id} title={title} byID={byID} format={format} onSelect={onSelect} onSelectChild={onSelectChild} {...detailsProps} />}
     </div>
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canMigrateVM, canRegisterVMOwner, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
+function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLAN, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canMigrateVM, canRegisterVMOwner, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect, onSelectChild }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
   format: (value: string) => string;
   onSelect: (id: string) => void;
+  onSelectChild: (id: string) => void;
 }) {
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
@@ -1149,7 +1151,7 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
     {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
     {detail && <>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
-        {detail.kind === "update.cluster" && <RollingUpdateProgress job={detail} t={t} />}
+        {detail.kind === "update.cluster" && <RollingUpdateProgress job={detail} t={t} openChildJob={onSelectChild} />}
         {detail.kind === "host.evacuate" && <>
           <dl className="properties">
             <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>

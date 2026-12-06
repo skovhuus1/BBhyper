@@ -227,7 +227,9 @@ sudo env BBHYPER_TEST_NIC_HOTPLUG_KERNEL="$PWD/.bbhyper-build/nic-hotplug/vmlinu
   go test -v ./compute-engine -run '^TestNativeQEMUNetworkHotplugTopology$'
 ~~~
 
-Prøven dækker PCIe-placering og gæstens registrering. Hotplug gennem jobmotoren med OVS-portgruppe, rettigheder og konfiguration efter genstart kræver et selvstændigt acceptforløb.
+Prøven dækker PCIe-placering og gæstens registrering. Browserprøven i tests/vm-network-browser.cjs sender klargøring fra netværksfanen og tilslutning af det første og et ekstra netkort til test-API’et. Den kontrollerer den gemte VM-revision og portgruppens generation.
+
+Workflowet Lokalt KVM-gæstenetværk kører en ekstra prøve med to VLAN og en rigtig gæst. Prøven kræver afslag for det oprindelige PCI-layout, en bekræftet live-tilslutning med samme QEMU-proces, trafik på begge VLAN, samme svar for en gentaget opgave og de samme netkort efter genstart. Liveflytning med den nye hardwarekonfiguration verificeres sammen med det relevante klyngeforløb.
 
 ## Prøv installation og genstart af alle værtsroller
 

@@ -267,6 +267,16 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_vm_edit": return t("Kontrollér VM’ens navn, vCPU, RAM og portgruppe.", "Check the VM name, vCPUs, memory and port group.");
     case "vm_edit_unavailable": return t("Værten kan ikke ændre VM-konfigurationen.", "The host cannot change the VM configuration.");
     case "vm_edit_active": return t("VM’en skal være stoppet, før dens konfiguration kan ændres.", "The VM must be stopped before its configuration can be changed.");
+    case "vm_network_hotplug_unsupported": return t("Stop VM’en, klargør netkort under drift, og start VM’en igen.",
+      "Stop the VM, enable live network attachment, and start the VM again.");
+    case "vm_network_hotplug_conflict": return t("Netkortpladsen bruges allerede. Hent VM-konfigurationen igen.",
+      "The adapter slot is already in use. Refresh the VM configuration.");
+    case "vm_network_hotplug_inactive": return t("VM’en skal køre for at tilslutte et netkort under drift.",
+      "The VM must be running to attach a network adapter live.");
+    case "vm_network_hotplug_boot_order": return t("Vælg en ledig netkortplads efter VM’ens aktuelle netværksopstart.",
+      "Choose an unused adapter slot after the current network boot device.");
+    case "vm_network_hotplug_pending": return t("Netkortet er gemt. Værten har endnu ikke bekræftet tilslutningen under drift.",
+      "The adapter was saved. The host has yet to confirm live attachment.");
     case "invalid_vm_cpu_policy": return t("CPU-loftet må højst være 100 % pr. vCPU. Brug 0 for ubegrænset.", "The CPU cap must be at most 100% per vCPU. Use 0 for unlimited.");
     case "vm_cpu_policy_unavailable": return t("Værten kunne ikke anvende den gemte CPU-politik.", "The host could not enforce the saved CPU policy.");
     case "vm_start_policy_unavailable": return t("Værtens automatiske VM-opstart er ikke tilgængelig.", "Automatic VM startup is unavailable on the host.");

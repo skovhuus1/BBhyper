@@ -16,7 +16,7 @@ async function check(browser, language, width) {
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
-    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, portGroups: [primary, secondary] } };
+    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
   const context = await browser.newContext({ viewport: { width, height: 900 } });
@@ -31,12 +31,20 @@ async function check(browser, language, width) {
       if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
       if (pathname === "/api/v1/jobs") return reply([]);
       if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
-      if (pathname === endpoint + "/configuration" || pathname === endpoint + "/network-adapters") {
+      if (["/configuration", "/network-adapters", "/network-hotplug"].some(path => pathname === endpoint + path)) {
         assert.equal(request.method(), "PATCH");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const change = request.postDataJSON();
         requests.push(change);
-        if (change.adapters) {
+        if ("enabled" in change) {
+          vm.networkHotplug = change.enabled;
+        } else if (change.adapter) {
+          if (change.adapter.slot === 0) {
+            Object.assign(vm, { networkVlan: change.adapter.vlan, networkGeneration: change.adapter.generation });
+          } else {
+            vm.additionalNetworkAdapters.push({ ...change.adapter, macAddress: "52:54:00:d6:03:93" });
+          }
+        } else if (change.adapters) {
           vm.additionalNetworkAdapters = change.adapters.map(adapter => ({ ...adapter, macAddress: "52:54:00:d6:03:93" }));
         } else {
           Object.assign(vm, { networkVlan: change.networkVlan, networkGeneration: change.networkGeneration });
@@ -99,6 +107,29 @@ async function check(browser, language, width) {
     assert.deepEqual(requests[1].adapters.map(({ slot, vlan, generation }) => ({ slot, vlan, generation })),
       [{ slot: 1, vlan: 42, generation: gen("e") }]);
     assert.equal(requests[1].revision, gen("1"));
+
+    await panel.getByRole("button", { name: t("Klargør netkort under drift", "Enable live network attachment") }).click();
+    await panel.getByRole("button", { name: t("Slå netkort under drift fra", "Disable live network attachment") }).waitFor();
+    assert.equal(requests[2].enabled, true);
+    assert.equal(requests[2].revision, gen("2"));
+
+    Object.assign(vm, { status: "running", networkVlan: 0, networkGeneration: undefined, additionalNetworkAdapters: [] });
+    await page.reload();
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
+    const attachLive = panel.getByRole("button", { name: t("Tilslut netkort under drift", "Attach adapter live"), exact: true });
+    for (const [slot, vlan, name, generation] of [
+      [0, 20, "Production", gen("c")], [1, 42, "Services replacement", gen("e")],
+    ]) {
+      await attachLive.press("Enter");
+      const liveEditor = panel.getByRole("form", { name: t("Tilslut netkort under drift", "Attach adapter live") + " · VIF #" + slot });
+      assert.equal(await liveEditor.getByRole("combobox").count(), 1);
+      await liveEditor.getByRole("combobox").selectOption({ label: name + " · VLAN " + vlan });
+      await liveEditor.getByRole("button", { name: t("Tilslut netkort", "Attach adapter"), exact: true }).click();
+      await row(slot).getByText(name, { exact: true }).waitFor();
+      assert.deepEqual(requests[3 + slot].adapter, { slot, vlan, generation });
+      assert.equal(requests[3 + slot].revision, gen(String(3 + slot)));
+    }
     const table = panel.getByRole("group", { name: t("Virtuelle netkort", "Virtual network adapters") });
     assert.equal(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
     assert.deepEqual(errors, []);

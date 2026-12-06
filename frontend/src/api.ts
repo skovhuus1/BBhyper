@@ -190,6 +190,7 @@ export interface Host {
     vmBootOrder?: boolean;
     vmProtection?: boolean;
     vmNetworkRate?: boolean;
+    vmNetworkHotplug?: boolean;
     vmMultipleNetworkAdapters?: boolean;
     vmGuestPolicy?: boolean;
     vmCpuTopology?: boolean;
@@ -254,6 +255,7 @@ export interface Resource {
   ubuntuInstallPhase?: string;
   networkVlan?: number;
   additionalNetworkAdapters?: VMAdditionalNetworkAdapter[];
+  networkHotplug?: boolean;
   networkMac?: string;
   networkSwitch?: string;
   networkMtu?: number;

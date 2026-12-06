@@ -36,7 +36,8 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 		input.GuestPolicy != nil || input.CPUTopology != nil || input.CPUPolicy != nil || input.NICModel != nil || input.StartPolicy != nil
 	memoryChange := input.MemoryTargetMiB != nil || input.MemoryBalloonMinimumMiB != nil
 	additionalAdapters := input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0
-	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange && !additionalAdapters {
+	newNetworkHotplug := input.LiveNetworkAdapter != nil || input.NetworkHotplug != nil && *input.NetworkHotplug
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange && !additionalAdapters && !newNetworkHotplug {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
 	if input.StoragePolicy != nil {
@@ -45,6 +46,16 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	}
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
+			if prior == nil && newNetworkHotplug {
+				var supported bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmNetworkHotplug":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&supported); err != nil {
+					return err
+				}
+				if !supported {
+					return ErrPowerUnavailable
+				}
+			}
 			if prior == nil && additionalAdapters {
 				var supported bool
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmMultipleNetworkAdapters":true}'::jsonb

@@ -21,6 +21,8 @@ type VMEdit struct {
 	NetworkVLAN               uint16                               `json:"networkVlan"`
 	NetworkGeneration         string                               `json:"networkGeneration,omitempty"`
 	AdditionalNetworkAdapters *compute.VMAdditionalNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
+	NetworkHotplug            *bool                                `json:"networkHotplug,omitempty"`
+	LiveNetworkAdapter        *network.VMPort                      `json:"liveNetworkAdapter,omitempty"`
 	NetworkAdapterSlot        uint8                                `json:"networkAdapterSlot,omitempty"`
 	NetworkEgressKBps         *uint32                              `json:"networkEgressKBps,omitempty"`
 	NetworkRateOnly           bool                                 `json:"networkRateOnly,omitempty"`
@@ -63,10 +65,14 @@ func (input VMStoragePolicyEdit) valid() bool {
 }
 
 func (input VMEdit) networkOnly() bool {
-	return input.NetworkRateOnly || input.NetworkPolicyOnly || input.AdditionalNetworkAdapters != nil
+	return input.NetworkRateOnly || input.NetworkPolicyOnly || input.AdditionalNetworkAdapters != nil ||
+		input.NetworkHotplug != nil || input.LiveNetworkAdapter != nil
 }
 
 func (input VMEdit) Valid(id string) bool {
+	if input.NetworkHotplug != nil || input.LiveNetworkAdapter != nil {
+		return input.validNetworkHotplug(id)
+	}
 	if input.MemoryTargetMiB != nil {
 		return ValidID(id) && compute.ValidMediaDigest(input.Revision) && *input.MemoryTargetMiB > 0 &&
 			input == (VMEdit{Revision: input.Revision, MemoryTargetMiB: input.MemoryTargetMiB})
@@ -104,6 +110,9 @@ func (input VMEdit) Valid(id string) bool {
 }
 
 func (input VMEdit) apply(machine compute.Definition) compute.Definition {
+	if input.NetworkHotplug != nil {
+		machine.NetworkHotplug = *input.NetworkHotplug
+	}
 	if input.NetworkEgressKBps != nil && input.NetworkAdapterSlot == 0 {
 		machine.NetworkEgressKBps = *input.NetworkEgressKBps
 	}
@@ -181,6 +190,12 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 		return VMEditResult{}, VMError{"compute_unavailable"}
 	}
 	check := func(ctx context.Context, next compute.Definition) error {
+		if input.NetworkHotplug != nil {
+			if *input.NetworkHotplug && !network.Available(ctx) {
+				return VMError{Code: "vm_network_unavailable"}
+			}
+			return nil
+		}
 		if input.MemoryTargetMiB != nil {
 			err := compute.ApplyVMMemoryTarget(ctx, next)
 			switch {
@@ -306,6 +321,9 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	}
 	if input.MemoryTargetMiB != nil {
 		return editLiveMemoryTarget(ctx, dir, existing, input, stateOf, check)
+	}
+	if input.LiveNetworkAdapter != nil {
+		return editLiveNetworkAdapter(ctx, dir, existing, input, compute.CheckLiveNetworkAdapter, compute.ApplyLiveNetworkAdapter)
 	}
 	next := input.apply(existing)
 	if input.NetworkAdapterSlot != 0 {

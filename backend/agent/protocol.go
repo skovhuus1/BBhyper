@@ -71,6 +71,7 @@ type Capabilities struct {
 	VMBootOrder               bool                               `json:"vmBootOrder,omitempty"`
 	VMProtection              bool                               `json:"vmProtection,omitempty"`
 	VMNetworkRate             bool                               `json:"vmNetworkRate,omitempty"`
+	VMNetworkHotplug          bool                               `json:"vmNetworkHotplug,omitempty"`
 	VMMultipleNetworkAdapters bool                               `json:"vmMultipleNetworkAdapters,omitempty"`
 	VMGuestPolicy             bool                               `json:"vmGuestPolicy,omitempty"`
 	VMCPUTopology             bool                               `json:"vmCpuTopology,omitempty"`
@@ -127,6 +128,7 @@ type Resource struct {
 	UbuntuInstallPhase        string                     `json:"ubuntuInstallPhase,omitempty"`
 	NetworkVLAN               uint16                     `json:"networkVlan,omitempty"`
 	AdditionalNetworkAdapters []VMNetworkAdapterResource `json:"additionalNetworkAdapters,omitempty"`
+	NetworkHotplug            bool                       `json:"networkHotplug,omitempty"`
 	NetworkGeneration         string                     `json:"networkGeneration,omitempty"`
 	NetworkEgressKBps         uint32                     `json:"networkEgressKBps,omitempty"`
 	NetworkMTU                int                        `json:"networkMtu,omitempty"`
@@ -335,7 +337,8 @@ func (s Snapshot) Validate() error {
 	if !nested.Valid() || nested != "" && !s.Capabilities.VMEdit || nested == compute.NestedReady && !s.Capabilities.KVMDevice {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMMemoryBalloon && (!s.Capabilities.VMEdit || !s.Capabilities.VMCreate) {
+	if ((s.Capabilities.VMMemoryBalloon || s.Capabilities.VMNetworkHotplug) && (!s.Capabilities.VMEdit || !s.Capabilities.VMCreate)) ||
+		(s.Capabilities.VMNetworkHotplug && !s.Capabilities.KVMDevice) {
 		return ErrProtocol
 	}
 	seenNICs := make(map[compute.VMNICModel]bool, len(s.Capabilities.VMNICModels))
@@ -448,7 +451,7 @@ func (s Snapshot) Validate() error {
 				r.ISOTemporary || r.ISOCanPin || !r.ExternalISO.Valid()) {
 			return ErrProtocol
 		}
-		if r.NetworkVLAN > network.MaxVLAN || (r.NetworkVLAN != 0 && r.Kind != "vm") {
+		if r.NetworkVLAN > network.MaxVLAN || ((r.NetworkVLAN != 0 || r.NetworkHotplug) && r.Kind != "vm") {
 			return ErrProtocol
 		}
 		var lastSlot uint8

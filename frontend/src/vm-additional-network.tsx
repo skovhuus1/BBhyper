@@ -5,14 +5,16 @@ import { portGroupLabel } from "./vms";
 import { nicModelLabel } from "./vm-nic-model";
 
 type AdapterSelection = Pick<VMAdditionalNetworkAdapter, "slot" | "vlan" | "generation" | "model">;
-type AdapterRequest = { id: string; revision: string; adapters: AdapterSelection[] };
+type AdapterRequest = { id: string; revision: string } & (
+  { adapters: AdapterSelection[] } | { adapter: { slot: number; vlan: number; generation: string } }
+);
 
 function networkChoice(group: { vlan: number; generation?: string }): string {
   return group.vlan ? group.vlan + ":" + (group.generation ?? "") : "";
 }
 
-export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, csrf, t, onQueued, onClose }: {
-  id: string; vm: Resource; host: Host; adapter?: VMAdditionalNetworkAdapter; slot: number;
+export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, live, csrf, t, onQueued, onClose }: {
+  id: string; vm: Resource; host: Host; adapter?: VMAdditionalNetworkAdapter; slot: number; live?: boolean;
   csrf: string; t: Translate; onQueued: (jobID: string) => void; onClose: () => void;
 }) {
   const heading = useId();
@@ -24,7 +26,10 @@ export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, csrf, t, 
   const [retry, setRetry] = useState<AdapterRequest>();
   const groups = host.capabilities.portGroups?.filter(group => group.generation) ?? [];
   const models: VMNICModel[] = host.capabilities.vmNicModels ?? ["virtio-net-pci"];
-  const current = revision && revision === vm.configurationRevision && !vm.stale && vm.status === "stopped" && host.status === "reachable";
+  const compatible = live
+    ? vm.status === "running" && !vm.paused && vm.networkHotplug && host.capabilities.vmNetworkHotplug
+    : vm.status === "stopped";
+  const current = revision && revision === vm.configurationRevision && !vm.stale && compatible && host.status === "reachable";
   const selection = groups.find(group => networkChoice(group) === choice);
   const groupChanged = choice !== "" && !selection;
   const same = adapter && networkChoice(adapter) === choice && (adapter.model ?? "virtio-net-pci") === model;
@@ -35,7 +40,8 @@ export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, csrf, t, 
     setBusy(true);
     setFailure(null);
     try {
-      const job = await api<VMEditJob>(`/hosts/${vm.hostId}/vms/${vm.externalId}/network-adapters`, "PATCH", input, csrf);
+      const path = "adapter" in input ? "network-hotplug" : "network-adapters";
+      const job = await api<VMEditJob>(`/hosts/${vm.hostId}/vms/${vm.externalId}/${path}`, "PATCH", input, csrf);
       onClose();
       onQueued(job.id);
     } catch (error) {
@@ -48,6 +54,11 @@ export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, csrf, t, 
 
   function save(remove: boolean) {
     if (!current || !revision || busy || retry || (!remove && (!validGroup || same))) return;
+    if (live) {
+      if (!selection?.generation) return;
+      void send({ id: crypto.randomUUID(), revision, adapter: { slot, vlan: selection.vlan, generation: selection.generation } });
+      return;
+    }
     const adapters = (vm.additionalNetworkAdapters ?? []).filter(entry => entry.slot !== slot)
       .map<AdapterSelection>(({ slot, vlan, generation, model }) => ({ slot, vlan, generation, model }));
     if (!remove) {
@@ -63,7 +74,8 @@ export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, csrf, t, 
   }
 
   return <form id={id} className="vm-network-policy-form vm-network-adapter-form" aria-labelledby={heading} onSubmit={submit}>
-    <h4 id={heading}>{adapter ? t("Redigér netkort", "Edit adapter") : t("Tilføj netkort", "Add adapter")} · VIF #{slot}</h4>
+    <h4 id={heading}>{live ? t("Tilslut netkort under drift", "Attach adapter live") :
+      adapter ? t("Redigér netkort", "Edit adapter") : t("Tilføj netkort", "Add adapter")} · VIF #{slot}</h4>
     {!current && <p className="error" role="alert">{t("Værtens forbindelse eller VM’ens tilstand er ændret.",
       "The host connection or VM state has changed.")}</p>}
     <label>{t("Vælg netværk", "Select network")}
@@ -76,14 +88,15 @@ export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, csrf, t, 
     {groupChanged && !retry && <p className="field-note" role="status">{t(
       "Den valgte portgruppe er ændret eller fjernet. Vælg et netværk igen.",
       "The selected port group changed or was removed. Select a network again.")}</p>}
-    {models.length > 1 && <label>{t("Netkortmodel", "Adapter model")}
+    {!live && models.length > 1 && <label>{t("Netkortmodel", "Adapter model")}
       <select value={model} onChange={event => setModel(event.currentTarget.value as VMNICModel)} disabled={!current || busy || Boolean(retry)}>
         {models.map(option => <option key={option} value={option}>{nicModelLabel(option)}</option>)}
       </select>
     </label>}
     {failure != null && <p className="error" role="alert">{errorText(failure, t)}</p>}
-    {current && !retry && <p className="field-note">{t(
-      "Ændringen træder i kraft ved næste VM-start.", "The change takes effect the next time the VM starts.")}</p>}
+    {current && !retry && <p className="field-note">{live
+      ? t("BBHyper tilslutter et VirtIO-netkort til den kørende VM.", "BBHyper attaches a VirtIO adapter to the running VM.")
+      : t("Ændringen træder i kraft ved næste VM-start.", "The change takes effect the next time the VM starts.")}</p>}
     <div className="form-actions">
       {retry ?
         <button type="button" className="primary" disabled={busy} onClick={() => void send(retry)}>{t("Prøv igen", "Retry")}</button> :

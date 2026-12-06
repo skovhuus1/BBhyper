@@ -189,6 +189,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.GuestUplinkManagement = result.Capabilities.PortGroupLifecycle && ifquery == nil
 			result.Capabilities.VMNetworkRate = result.Capabilities.VMEdit && result.Capabilities.PortGroupManagement
 			result.Capabilities.VMMultipleNetworkAdapters = result.Capabilities.VMEdit && len(result.Capabilities.PortGroups) > 0
+			result.Capabilities.VMNetworkHotplug = result.Capabilities.VMEdit && result.Capabilities.KVMDevice
 			result.Capabilities.VMGuestPolicy = result.Capabilities.VMNetworkRate && network.GuestPolicyAvailable(ctx)
 			_, module := os.Stat("/sys/module/vxlan")
 			result.Capabilities.VXLANManagement = result.Capabilities.PortGroupLifecycle && module == nil
@@ -332,26 +333,26 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			ISOCanPin:                 machine.ISOCacheID != "",
 			UbuntuInstallPhase:        ubuntuPhase,
 			NetworkVLAN:               machine.NetworkVLAN,
-			AdditionalNetworkAdapters: additional,
-			NICModel:                  machine.NICModel,
-			NetworkGeneration:         machine.NetworkGeneration,
-			NetworkEgressKBps:         machine.NetworkEgressKBps,
-			GuestPolicy:               machine.GuestPolicy,
-			GuestPolicyActive:         policyActive,
-			NetworkMTU:                mtu,
-			NetworkLinkUp:             linkUp,
-			Paused:                    state.State == "paused",
-			ConfigurationRevision:     machine.Revision(),
-			GuestFirmware:             machine.GuestFirmware,
-			GuestAgentEnabled:         machine.GuestAgentEnabled,
-			NestedVirtualization:      machine.NestedVirtualization,
-			BootOrder:                 machine.BootOrder,
-			Protection:                machine.Protection,
-			CPUTopology:               machine.CPUTopology,
-			CPUPolicy:                 machine.CPUPolicy,
-			StartPolicy:               machine.StartPolicy,
-			DiskLimits:                machine.DiskLimits,
-			Metrics:                   metrics,
+			AdditionalNetworkAdapters: additional, NetworkHotplug: machine.NetworkHotplug,
+			NICModel:              machine.NICModel,
+			NetworkGeneration:     machine.NetworkGeneration,
+			NetworkEgressKBps:     machine.NetworkEgressKBps,
+			GuestPolicy:           machine.GuestPolicy,
+			GuestPolicyActive:     policyActive,
+			NetworkMTU:            mtu,
+			NetworkLinkUp:         linkUp,
+			Paused:                state.State == "paused",
+			ConfigurationRevision: machine.Revision(),
+			GuestFirmware:         machine.GuestFirmware,
+			GuestAgentEnabled:     machine.GuestAgentEnabled,
+			NestedVirtualization:  machine.NestedVirtualization,
+			BootOrder:             machine.BootOrder,
+			Protection:            machine.Protection,
+			CPUTopology:           machine.CPUTopology,
+			CPUPolicy:             machine.CPUPolicy,
+			StartPolicy:           machine.StartPolicy,
+			DiskLimits:            machine.DiskLimits,
+			Metrics:               metrics,
 		})
 	}
 	return result

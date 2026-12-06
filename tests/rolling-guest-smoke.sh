@@ -38,6 +38,8 @@ CONFIG
 qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 1 -m 768 -uuid "$vm" -display none -monitor none -nic none \
     -drive "file=$work/disk/guest.qcow2,if=none,format=qcow2,id=systemdisk" \
     -device virtio-blk-pci,drive=systemdisk,bootindex=1 \
+    -device virtio-serial-pci -chardev "socket,path=$work/guest-agent.sock,server=on,wait=off,id=ga" \
+    -device virtserialport,chardev=ga,name=org.qemu.guest_agent.0 \
     -netdev tap,id=guest,ifname=bbhguest,script=no,downscript=no \
     -device "virtio-net-pci,netdev=guest,mac=$(< "$work/disk/mac")" -serial "file:$work/guest.log" &
 pid=$!
@@ -50,7 +52,8 @@ cleanup() {
 trap cleanup EXIT
 
 for ((attempt=0; attempt<40; attempt++)); do
-    if ssh -F "$work/ssh-config" 10.77.35.2 'sudo -n true' >/dev/null 2>&1; then break; fi
+    if ssh -F "$work/ssh-config" 10.77.35.2 'sudo -n systemctl is-active --quiet qemu-guest-agent.service' \
+        >/dev/null 2>&1; then break; fi
     kill -0 "$pid"
     sleep 1
 done

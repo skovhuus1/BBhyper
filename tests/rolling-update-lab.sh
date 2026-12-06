@@ -184,12 +184,24 @@ for node in 2 3 4; do
 done
 
 for node in 2 3 4; do
-    for ((attempt=0; attempt<75; attempt++)); do
-        if ssh -F "$work/ssh-config" "$subnet.$node" 'systemctl is-active --quiet bbh-agent.service' 2>/dev/null; then break; fi
-        sleep 2
+    deadline=$((SECONDS + 125))
+    for (( ; SECONDS < deadline; )); do
+        if ssh -F "$work/ssh-config" "$subnet.$node" \
+            'systemctl is-active bbh-agent.service && cat /proc/sys/kernel/random/boot_id' \
+            > "$work/$node/readiness.log" 2>&1; then
+            tail -1 "$work/$node/readiness.log" > "$work/$node/boot-id"
+            break
+        fi
+        if grep -Fq 'Host key verification failed' "$work/$node/readiness.log"; then break; fi
+        sleep 1
     done
-    test "$attempt" -lt 75
-    ssh -F "$work/ssh-config" "$subnet.$node" 'cat /proc/sys/kernel/random/boot_id' > "$work/$node/boot-id"
+    if [[ ! -s $work/$node/boot-id ]]; then
+        printf 'Lab node %s did not confirm SSH and agent readiness at %s\n' "$node" "$subnet.$node" >&2
+        ip -br -4 addr show >&2
+        ip neigh show dev bbh-lab >&2
+        exit 1
+    fi
+    printf 'BBHYPER_ROLLING_LAB_HOST_READY %s\n' "$node"
 done
 test "$(sort -u "$work"/*/boot-id | wc -l)" = 3
 

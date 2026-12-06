@@ -26,34 +26,57 @@ else
 fi
 unset password
 
-install -d -m 0755 /target/etc/bbhyper /target/etc/systemd/network /target/etc/ssh/sshd_config.d \
+install -d -m 0755 /target/etc/bbhyper /target/etc/systemd/system /target/etc/ssh/sshd_config.d /target/usr/lib/bbhyper \
     /target/etc/ssh/authorized_keys /target/etc/sudoers.d
 printf '%s\n' "$address" > /target/etc/bbhyper/management-address
 chmod 0644 /target/etc/bbhyper/management-address
 printf '%s\n' "$role" > /target/etc/bbhyper/rolling-lab-role
-cat > /target/etc/systemd/network/80-bbh-lab.network <<NETWORK
-[Match]
-MACAddress=$mac
+uplink=
+if [ "$role" = compute ]; then uplink="52:54:00:bb:35:0${address##*.}"; fi
+cat > /target/usr/lib/bbhyper/bbh-rolling-lab-network <<'NETWORK'
+#!/bin/sh
+set -eu
+device() {
+    for attempt in $(seq 1 25); do
+        if path=$(grep -lFx "$1" /sys/class/net/*/address); then
+            path=${path%/address}
+            printf '%s\n' "${path##*/}"
+            return
+        fi
+        sleep 1
+    done
+    printf 'Missing isolated lab interface with MAC %s\n' "$1" >&2
+    return 1
+}
 
-[Network]
-Address=$address/29
-LinkLocalAddressing=no
-IPv6AcceptRA=no
-NETWORK
-if [ "$role" = compute ]; then
-    cat > /target/etc/systemd/network/80-bbh-guest-uplink.network <<NETWORK
-[Match]
-MACAddress=52:54:00:bb:35:0${address##*.}
-
-[Link]
-RequiredForOnline=no
-
-[Network]
-LinkLocalAddressing=no
-IPv6AcceptRA=no
-NETWORK
+interface=$(device "$1")
+ip link set "$interface" up
+ip address replace "$2/29" dev "$interface"
+if [ -n "${3:-}" ] && path=$(grep -lFx "$3" /sys/class/net/*/address); then
+    path=${path%/address}
+    ip link set "${path##*/}" up
 fi
-chroot /target /usr/bin/systemctl enable systemd-networkd.service systemd-networkd-wait-online.service
+printf 'BBHYPER_ROLLING_LAB_NETWORK_READY %s %s\n' "$interface" "$2"
+NETWORK
+chmod 0755 /target/usr/lib/bbhyper/bbh-rolling-lab-network
+cat > /target/etc/systemd/system/bbh-rolling-lab-network.service <<UNIT
+[Unit]
+Description=Configure the disposable BBHyper lab's static interfaces
+After=systemd-udev-trigger.service
+Before=network.target network-online.target ssh.service bbh-init.service
+ConditionPathExists=/etc/bbhyper/rolling-lab-role
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbh-rolling-lab-network $mac $address $uplink
+RemainAfterExit=yes
+TimeoutStartSec=40s
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=network-online.target
+UNIT
 
 install -m 0600 /bbh-lab-host-key /target/etc/ssh/ssh_host_ed25519_key
 install -m 0644 /bbh-lab-host-key.pub /target/etc/ssh/ssh_host_ed25519_key.pub
@@ -66,3 +89,4 @@ KbdInteractiveAuthentication no
 SSH
 printf '%s\n' 'bbhyper-ci ALL=(root) NOPASSWD: ALL' > /target/etc/sudoers.d/bbh-lab
 chmod 0440 /target/etc/sudoers.d/bbh-lab
+chroot /target /usr/bin/systemctl enable bbh-rolling-lab-network.service ssh.service

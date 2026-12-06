@@ -15,6 +15,9 @@ IMAGE = f"debian-13-genericcloud-amd64-{VERSION}.qcow2"
 URL = f"https://cloud.debian.org/images/cloud/trixie/{VERSION}/{IMAGE}"
 SHA512 = ("f46f0671a6e5bdec5291ab8972bae2f10e5408c2f64a74078f11efc2f06a436a9"
           "d0313ed50e0472542eeabf780e9f7c792ac0a314c6c20507fcd9fd81b468c3d")
+GUEST_AGENT_URL = ("https://deb.debian.org/debian/pool/main/q/qemu/"
+                   "qemu-guest-agent_10.0.13+ds-0+deb13u1_amd64.deb")
+GUEST_AGENT_SHA256 = "7d7d6be6a52d6ea21eabdb78f686e4bb886f933171d33f5f3cf3cf2390343abd"
 GUEST_IP = "10.77.35.2"
 GUEST_USER = "bbh-guest"
 SEED = "/var/lib/cloud/seed/nocloud"
@@ -23,6 +26,14 @@ SEED = "/var/lib/cloud/seed/nocloud"
 def guest_mac(vm_id):
     digest = hashlib.sha256(f"bbhyper-mac:{vm_id}".encode()).digest()
     return (b"\x02" + digest[:5]).hex(":")
+
+
+def download_verified(url, path, algorithm, digest):
+    subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
+                    "--proto-redir", "=https", "--max-time", "180", "--output", str(path), url], check=True)
+    with path.open("rb") as source:
+        if hashlib.file_digest(source, algorithm).hexdigest() != digest:
+            raise ValueError(f"{path.name} {algorithm} does not match the pinned digest")
 
 
 def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
@@ -62,18 +73,18 @@ def build(output, vm_id, client_public_key):
         prepared = temp / "disk"
         prepared.mkdir(mode=0o700)
         disk = prepared / "guest.qcow2"
-        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-                        "--proto-redir", "=https", "--max-time", "180", "--output", str(disk), URL], check=True)
-        with disk.open("rb") as source:
-            if hashlib.file_digest(source, "sha512").hexdigest() != SHA512:
-                raise ValueError("Debian guest image SHA-512 does not match the pinned digest")
+        download_verified(URL, disk, "sha512", SHA512)
+        agent = temp / "qemu-guest-agent.deb"
+        download_verified(GUEST_AGENT_URL, agent, "sha256", GUEST_AGENT_SHA256)
         host_key = temp / "host-key"
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(host_key)], check=True)
         seed = configure_seed(temp, prepared, vm_id, authorized_key, host_key)
         subprocess.run(["virt-customize", "--format", "qcow2", "-a", str(disk), "--no-network",
                         "--mkdir", "/var/lib/cloud/seed", "--copy-in", f"{seed}:/var/lib/cloud/seed",
                         "--chmod", f"0700:{SEED}", "--chmod", f"0600:{SEED}/user-data",
-                        "--upload", f"{temp / '95-bbh-guest.cfg'}:/etc/cloud/cloud.cfg.d/95-bbh-guest.cfg"],
+                        "--upload", f"{temp / '95-bbh-guest.cfg'}:/etc/cloud/cloud.cfg.d/95-bbh-guest.cfg",
+                        "--upload", f"{agent}:/tmp/qemu-guest-agent.deb",
+                        "--run-command", "dpkg -i /tmp/qemu-guest-agent.deb && rm -- /tmp/qemu-guest-agent.deb"],
                        env={**os.environ, "LIBGUESTFS_BACKEND": "direct"}, check=True)
         prepared.rename(output)
 

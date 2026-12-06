@@ -9,6 +9,7 @@
 - Klyngeprøvens Linux-gæst kan klargøres som én disk med eget netværk og midlertidige SSH-nøgler. Den særskilte KVM-prøve kræver vedvarende diskskrivninger efter opstart.
 - Det isolerede klyngelab kan oprette og starte Linux-gæsten gennem de normale VM-opgaver, registrere dens ejerskab i quorum og kontrollere flyttemålet fra management.
 - Klyngelabbet kan bygge sin egen signerede opdateringspakke og afprøve distribution, forhåndsvisning og klargøring på begge ISO-værter.
+- Klyngelabbet klargør managementnettet ved opstart og journalfører forbindelsesstatus pr. vært. Linux-gæstens backup skal bestå en isoleret gendannelsesprøve, før den oprindelige gæst startes.
 
 - **Start klyngeopdatering** lader en administrator godkende opdateringsrækkefølgen og genstarterne. BBHyper gemmer forløbet, flytter egnede gæster og fortsætter først, når den aktuelle vært har bestået efterkontrollen. Panelet viser resultatet pr. vært.
 

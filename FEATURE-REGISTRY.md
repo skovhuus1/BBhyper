@@ -296,6 +296,8 @@ CPU-profiler til migration mellem kompatible processorer.
 - Kompatibilitet — Værter med kompatibel CPU-model, microcode og gæstemaskintype
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/16)
+- Verifikationsbevis — GitHub-kørsel 47609792433 bestod TestNativeLiveMigrationCPU på KVM med pc-q35-8.2 og en målt TSC-frekvens på 2596129000 Hz. Destinationen genskabte profilen og afviste en ændret SSSE3-funktion, softwareemulering, værtsgennemgang og en manglende maskintype. Prøven bekræftede modtagerens genererede QEMU-argumenter.
+- Verifikationsbevis — Chromium med simuleret management-API viste verificeret CPU, et konkret CPU-afslag og et ældre disk- og netværkssvar uden CPU-bekræftelse. Dansk og engelsk bestod med tastatur og uden vandret rulning ved 320–1440 px.
 
 **Acceptkriterier**
 

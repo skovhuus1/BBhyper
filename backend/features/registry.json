@@ -500,7 +500,10 @@
       "supportedVersions": [],
       "status": "In development",
       "testStatus": "Liveflytning sammenligner den kørende KVM-gæsts standardprofil med en faktisk QEMU-proces på destinationsværten. Kontrollen omfatter CPU-identitet, CPUID, versioneret Q35-maskintype og TSC-frekvens. Fælles profilstyring og samlet flytning mellem forskellige fysiske processorer afventer.",
-      "validationEvidence": [],
+      "validationEvidence": [
+        "GitHub-kørsel 47609792433 bestod TestNativeLiveMigrationCPU på KVM med pc-q35-8.2 og en målt TSC-frekvens på 2596129000 Hz. Destinationen genskabte profilen og afviste en ændret SSSE3-funktion, softwareemulering, værtsgennemgang og en manglende maskintype. Prøven bekræftede modtagerens genererede QEMU-argumenter.",
+        "Chromium med simuleret management-API viste verificeret CPU, et konkret CPU-afslag og et ældre disk- og netværkssvar uden CPU-bekræftelse. Dansk og engelsk bestod med tastatur og uden vandret rulning ved 320–1440 px."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Værter med kompatibel CPU-model, microcode og gæstemaskintype",
       "acceptanceCriteria": [

@@ -801,7 +801,7 @@ Brug et etcd-quorum med aktiv adgangskontrol og en eksisterende [quorumadministr
      < live-migration.csr.pem > live-migration.cert.pem
    ```
 
-3. På quorumets administrationsvært tildeles klientcertifikatet adgang til klyngens ejerskabs- og migrationsposter. Kør kommandoen som root.
+3. På quorumets administrationsvært tildeles klientcertifikatet skriveadgang til klyngens ejerskabs- og migrationsposter og læseadgang til værternes heartbeat. Kør kommandoen som root. Gentag den ved opgradering fra en udviklingsversion, hvor rollen allerede er oprettet uden læseadgang til heartbeat.
 
    ```sh
    bbhyper-compute quorum-node migration-grant --cluster "$CLUSTER_UUID"
@@ -817,7 +817,7 @@ LoadCredential=live-migration-quorum:/etc/bbhyper/credentials/live-migration-quo
 Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
 ```
 
-Klargøringen aktiverer jobarbejderen for den valgte klynge. Oprettelse af flytteopgaver fra panelet er under udvikling.
+Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag. Oprettelse af flytteopgaver fra panelet er under udvikling.
 
 ## Klargør et reserveret medlem fra panelet
 

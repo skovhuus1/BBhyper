@@ -82,6 +82,14 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	if err := GrantLiveMigrationQuorum(ctx, scope, administrator); err != nil {
 		t.Fatal(err)
 	}
+	presencePrefix := hostPresencePrefix + scope.ClusterID + "/"
+	if _, err := adminClient.RoleRevokePermission(ctx, scope.Principal(), presencePrefix, clientv3.GetPrefixRangeEnd(presencePrefix)); err != nil {
+		t.Fatal(err)
+	}
+	rejectOpen(writer, rpctypes.ErrPermissionDenied)
+	if err := GrantLiveMigrationQuorum(ctx, scope, administrator); err != nil {
+		t.Fatalf("adding heartbeat read access to an existing role failed: %v", err)
+	}
 	if err := GrantLiveMigrationQuorum(ctx, scope, administrator); err != nil {
 		t.Fatalf("grant replay: %v", err)
 	}
@@ -99,9 +107,44 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	if err := authority.ReserveLiveMigration(ctx, otherOperation); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the authority accepted a VM in another cluster: %v", err)
 	}
+	if err := authority.ReserveLiveMigration(ctx, operation); !errors.Is(err, ErrLiveMigrationSourceBootUnconfirmed) {
+		t.Fatalf("a new migration accepted an unconfirmed source boot: %v", err)
+	}
+	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, source)
+	if err := authority.ReserveLiveMigration(ctx, operation); !errors.Is(err, ErrLiveMigrationTargetBootUnconfirmed) {
+		t.Fatalf("a new migration accepted an unconfirmed destination boot: %v", err)
+	}
+	replacement := destination
+	replacement.BootID = fixtureID(28)
+	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, replacement)
+	if err := authority.ReserveLiveMigration(ctx, operation); !errors.Is(err, ErrLiveMigrationTargetBootUnconfirmed) {
+		t.Fatalf("a new migration accepted a different destination boot: %v", err)
+	}
+	destinationLease := publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, destination)
+	state, err := authority.store.readLiveMigration(ctx, operation)
+	if err != nil || state.ownership.Claim != claim || state.ownership.Pending != nil || state.recordRevision != 0 {
+		t.Fatalf("an unconfirmed host changed VM ownership: %+v, %v", state, err)
+	}
+	checks, err := authority.store.compareLiveMigrationHosts(ctx, operation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adminClient.Revoke(ctx, destinationLease); err != nil {
+		t.Fatal(err)
+	}
+	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, destination)
+	state.ownership.Pending = &operation
+	if err := authority.store.writeLiveMigration(ctx, state, operation, liveMigrationReserved, checks...); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("a newer lease reused an old read in the reservation transaction: %v", err)
+	}
 	if err := authority.ReserveLiveMigration(ctx, operation); err != nil {
 		t.Fatal(err)
 	}
+	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, replacement)
+	if err := authority.ReserveLiveMigration(ctx, operation); err != nil {
+		t.Fatalf("a stored reservation could not be retrieved after losing the original destination lease: %v", err)
+	}
+	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, destination)
 	if err := authority.SealLiveMigrationCutover(ctx, operation, func(_ context.Context, handoff Handoff) error {
 		if handoff != operation {
 			t.Fatal("cutover ran for another operation")
@@ -129,13 +172,21 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writerClient.Close()
-	for _, key := range []string{otherVM.key(), liveMigrationPrefix + foreign.ClusterID + "/test", "/bbhyper/v1/unrelated/test"} {
+	for _, key := range []string{otherVM.key(), liveMigrationPrefix + foreign.ClusterID + "/test",
+		hostPresenceKey(foreign.ClusterID, destination.NodeID), "/bbhyper/v1/unrelated/test"} {
 		if _, err := writerClient.Get(ctx, key); !errors.Is(err, rpctypes.ErrPermissionDenied) {
 			t.Fatalf("writer can read outside its scope at %s: %v", key, err)
 		}
 		if _, err := writerClient.Put(ctx, key, "invalid"); !errors.Is(err, rpctypes.ErrPermissionDenied) {
 			t.Fatalf("writer can write outside its scope at %s: %v", key, err)
 		}
+	}
+	presenceKey := hostPresenceKey(scope.ClusterID, source.NodeID)
+	if _, err := writerClient.Get(ctx, presenceKey); err != nil {
+		t.Fatalf("writer cannot observe its own cluster's host heartbeat: %v", err)
+	}
+	if _, err := writerClient.Put(ctx, presenceKey, "invalid"); !errors.Is(err, rpctypes.ErrPermissionDenied) {
+		t.Fatalf("writer can impersonate a host heartbeat: %v", err)
 	}
 	if _, err := writerClient.AuthStatus(ctx); !errors.Is(err, rpctypes.ErrPermissionDenied) {
 		t.Fatalf("writer can use an administrative API: %v", err)

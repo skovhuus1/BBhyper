@@ -298,7 +298,7 @@ Controlleren kan over mTLS klargøre destinationens modtager, bede kilden forbin
 
 Controlleren kan genoptage samme liveflytning fra de gemte trin i PostgreSQL. Den gemmer certifikatparret før netværksstart og bekræfter quorums nye skriveejer, før destinationen fortsætter. Kun jobarbejderen med en aktiv lease kan gemme næste trin. En uafklaret overførsel kan genoptages med samme migrations-id. [Controllerens genoptagelsesprøver](TESTING.md)
 
-Management kan køre liveflytningsjob med sit eget quorumcertifikat. Certifikatet giver adgang til den valgte klynges migrations- og ejerskabsposter. Værtsagenter bruger fortsat deres læseadgang til at bekræfte ejeren. Styring gennem panelet og en samlet prøve mellem fysiske værter afventer. [Klargør controllerens quorumadgang](INSTALLATION.md#klargør-quorumadgang-til-liveflytning-i-testmiljøet)
+Management kan køre liveflytningsjob med sit eget quorumcertifikat. Quorum reserverer en ny flytning, når begge valgte værtsopstarter har en aktiv heartbeat, og kildeværten stadig ejer VM’en. Under **Opgaver** vises kilde, destination og bekræftede trin på dansk og engelsk. Valg af destination fra VM-menuen og en samlet prøve mellem fysiske værter afventer. [Klargør controllerens quorumadgang](INSTALLATION.md#klargør-quorumadgang-til-liveflytning-i-testmiljøet)
 
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 

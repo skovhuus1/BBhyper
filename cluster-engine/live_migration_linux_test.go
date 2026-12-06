@@ -4,10 +4,13 @@ package cluster
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
 	"time"
+
+	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
 func TestNativeLiveMigrationOwnership(t *testing.T) {
@@ -20,6 +23,13 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	vm := VM{ClusterID: fixtureID(1), ID: fixtureID(22)}
 	source := NodeBoot{NodeID: fixtureID(23), BootID: fixtureID(24)}
 	destination := NodeBoot{NodeID: fixtureID(25), BootID: fixtureID(26)}
+	admin, err := newQuorumClient(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	publishTestLiveMigrationPresence(t, ctx, admin, vm.ClusterID, source)
+	publishTestLiveMigrationPresence(t, ctx, admin, vm.ClusterID, destination)
 	claim, err := store.Bootstrap(ctx, vm, source)
 	if err != nil {
 		t.Fatal(err)
@@ -306,4 +316,20 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if state.record.Phase != liveMigrationCancelling {
 		t.Fatalf("the late readiness reply changed the cancelling phase: %+v", state.record)
 	}
+}
+
+func publishTestLiveMigrationPresence(t *testing.T, ctx context.Context, client *clientv3.Client, clusterID string, node NodeBoot) clientv3.LeaseID {
+	t.Helper()
+	lease, err := client.Grant(ctx, 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Put(ctx, hostPresenceKey(clusterID, node.NodeID), string(data), clientv3.WithLease(lease.ID)); err != nil {
+		t.Fatal(err)
+	}
+	return lease.ID
 }

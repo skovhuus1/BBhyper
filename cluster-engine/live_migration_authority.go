@@ -96,6 +96,13 @@ func OpenLiveMigrationAuthority(ctx context.Context, scope LiveMigrationQuorumSc
 			}
 			return ErrLiveMigrationAuthority
 		}
+		presence, err := client.Get(probe, hostPresencePrefix+scope.ClusterID+"/", clientv3.WithPrefix(), clientv3.WithCountOnly())
+		if err != nil {
+			return err
+		}
+		if presence.Header == nil || presence.Header.ClusterId != config.ClusterID {
+			return ErrConsensusIdentity
+		}
 		return nil
 	})
 	if err != nil {
@@ -163,8 +170,8 @@ func (authority *LiveMigrationAuthority) CommitLiveMigration(ctx context.Context
 	return authority.store.CommitLiveMigration(ctx, move, fencer)
 }
 
-// GrantLiveMigrationQuorum configures a passwordless identity restricted to
-// the ownership and live migration records of the requested cluster.
+// GrantLiveMigrationQuorum configures a passwordless identity scoped to one
+// cluster. Only ownership and live migration records are writable.
 func GrantLiveMigrationQuorum(ctx context.Context, scope LiveMigrationQuorumScope, administrator OwnershipConnection) error {
 	if !scope.Valid() {
 		return ErrLiveMigrationAuthority
@@ -208,23 +215,31 @@ func grantLiveMigrationQuorumRole(ctx context.Context, client *clientv3.Client, 
 	} else if err != nil {
 		return err
 	}
-	missing := map[string]string{}
-	for _, prefix := range []string{ownershipPrefix, liveMigrationPrefix} {
+	type permissionRange struct {
+		end  string
+		kind clientv3.PermissionType
+	}
+	missing := map[string]permissionRange{}
+	for prefix, kind := range map[string]clientv3.PermissionType{
+		ownershipPrefix:     clientv3.PermissionType(clientv3.PermReadWrite),
+		liveMigrationPrefix: clientv3.PermissionType(clientv3.PermReadWrite),
+		hostPresencePrefix:  clientv3.PermissionType(clientv3.PermRead),
+	} {
 		key := prefix + scope.ClusterID + "/"
-		missing[key] = clientv3.GetPrefixRangeEnd(key)
+		missing[key] = permissionRange{clientv3.GetPrefixRangeEnd(key), kind}
 	}
 	if role != nil {
 		for _, permission := range role.Perm {
 			key := string(permission.Key)
-			end, expected := missing[key]
-			if !expected || string(permission.RangeEnd) != end || int32(permission.PermType) != int32(clientv3.PermReadWrite) {
+			required, expected := missing[key]
+			if !expected || string(permission.RangeEnd) != required.end || clientv3.PermissionType(permission.PermType) != required.kind {
 				return ErrLiveMigrationAuthority
 			}
 			delete(missing, key)
 		}
 	}
-	for key, end := range missing {
-		if _, err := client.RoleGrantPermission(ctx, name, key, end, clientv3.PermissionType(clientv3.PermReadWrite)); err != nil {
+	for key, required := range missing {
+		if _, err := client.RoleGrantPermission(ctx, name, key, required.end, required.kind); err != nil {
 			return err
 		}
 	}

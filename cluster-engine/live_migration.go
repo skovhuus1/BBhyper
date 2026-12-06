@@ -18,6 +18,8 @@ var (
 
 	ErrLiveMigrationNotReady                = errors.New("the live migration source has not confirmed readiness for cutover")
 	ErrLiveMigrationCancellationUnconfirmed = errors.New("both hosts must confirm live migration cancellation")
+	ErrLiveMigrationSourceBootUnconfirmed   = errors.New("quorum could not confirm the selected source boot")
+	ErrLiveMigrationTargetBootUnconfirmed   = errors.New("quorum could not confirm the selected destination boot")
 )
 
 const liveMigrationPrefix = "/bbhyper/v1/live-migrations/"
@@ -82,8 +84,12 @@ func (s *OwnershipStore) ReserveLiveMigration(ctx context.Context, move Handoff)
 	case "":
 		if state.ownership.Claim == move.Previous && state.ownership.Pending == nil &&
 			(state.ownership.Fenced == nil || state.ownership.Fenced.Handoff.ID != move.ID) {
+			hosts, err := s.compareLiveMigrationHosts(ctx, move)
+			if err != nil {
+				return err
+			}
 			state.ownership.Pending = &move
-			return s.writeLiveMigration(ctx, state, move, liveMigrationReserved)
+			return s.writeLiveMigration(ctx, state, move, liveMigrationReserved, hosts...)
 		}
 	}
 	return ErrOwnershipConflict
@@ -250,15 +256,17 @@ func (s *OwnershipStore) readLiveMigration(ctx context.Context, move Handoff) (l
 	return state, nil
 }
 
-func (s *OwnershipStore) writeLiveMigration(ctx context.Context, state liveMigrationState, move Handoff, phase liveMigrationPhase) error {
+func (s *OwnershipStore) writeLiveMigration(ctx context.Context, state liveMigrationState, move Handoff, phase liveMigrationPhase,
+	conditions ...clientv3.Cmp,
+) error {
 	record, err := json.Marshal(liveMigrationRecord{Handoff: move, Phase: phase})
 	if err != nil {
 		return err
 	}
 	key := move.liveMigrationKey()
+	conditions = append(conditions, clientv3.Compare(clientv3.ModRevision(key), "=", state.recordRevision))
 	written, err := s.writeOwnership(ctx, state.ownership, state.ownershipRevision,
-		[]clientv3.Op{clientv3.OpPut(key, string(record))},
-		clientv3.Compare(clientv3.ModRevision(key), "=", state.recordRevision))
+		[]clientv3.Op{clientv3.OpPut(key, string(record))}, conditions...)
 	if err != nil {
 		return err
 	}
@@ -266,4 +274,50 @@ func (s *OwnershipStore) writeLiveMigration(ctx context.Context, state liveMigra
 		return ErrOwnershipConflict
 	}
 	return nil
+}
+
+// compareLiveMigrationHosts ties the new reservation to both observed leases.
+// The write compares their revisions alongside the VM's current ownership,
+// so deleting or replacing either heartbeat invalidates the reservation.
+func (s *OwnershipStore) compareLiveMigrationHosts(ctx context.Context, move Handoff) ([]clientv3.Cmp, error) {
+	hosts := []struct {
+		boot NodeBoot
+		err  error
+	}{
+		{move.Previous.Owner, ErrLiveMigrationSourceBootUnconfirmed},
+		{move.Destination, ErrLiveMigrationTargetBootUnconfirmed},
+	}
+	operations := make([]clientv3.Op, 0, len(hosts))
+	keys := make([]string, 0, len(hosts))
+	for _, host := range hosts {
+		key := hostPresenceKey(move.Previous.VM.ClusterID, host.boot.NodeID)
+		keys = append(keys, key)
+		operations = append(operations, clientv3.OpGet(key))
+	}
+	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
+	defer cancel()
+	result, err := s.kv.Txn(probe).Then(operations...).Commit()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+	}
+	if result.Header == nil || result.Header.ClusterId != s.clusterID || len(result.Responses) != len(hosts) {
+		return nil, ErrConsensusIdentity
+	}
+	checks := make([]clientv3.Cmp, 0, len(hosts))
+	for i, host := range hosts {
+		response := result.Responses[i].GetResponseRange()
+		if response == nil {
+			return nil, ErrConsensusIdentity
+		}
+		observed, lease, err := decodeHostPresence(response.Kvs, keys[i], host.boot.NodeID)
+		if err != nil {
+			return nil, err
+		}
+		revision := recordRevision(response.Kvs)
+		if lease == clientv3.NoLease || observed != host.boot || revision <= 0 {
+			return nil, host.err
+		}
+		checks = append(checks, clientv3.Compare(clientv3.ModRevision(keys[i]), "=", revision))
+	}
+	return checks, nil
 }

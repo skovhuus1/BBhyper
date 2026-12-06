@@ -737,6 +737,9 @@ const states: Record<string, [string, string]> = {
   vm_export_on_host: ["Eksporteres på værten", "Exporting on host"],
   vm_storage_move_on_host: ["Kopierer og kontrollerer systemdisk", "Copying and verifying the system disk"],
   vm_storage_move_paused: ["Flytning sat på pause", "Move paused"],
+  vm_live_migration_on_host: ["Flytter VM", "Moving VM"],
+  vm_live_migration_waiting_for_source: ["Afventer kildeværten", "Waiting for the source host"],
+  vm_live_migration_continuing: ["Fortsætter flytningen", "Continuing migration"],
   backup_verify_on_host: ["Kontrolleres på værten", "Verifying on host"],
   backup_retention_on_host: ["Behandles på værten", "Processing on host"],
   backup_create_on_host: ["Sikkerhedskopieres på værten", "Creating backup on host"],
@@ -750,6 +753,18 @@ const states: Record<string, [string, string]> = {
   removed: ["Slettet", "Deleted"],
 };
 
+const liveMigrationPhases: Record<string, [string, string]> = {
+  reserved: ["Flytning reserveret", "Migration reserved"],
+  "source-prepared": ["Kilden er klar", "Source ready"],
+  "destination-prepared": ["Destinationen er klar", "Destination ready"],
+  certified: ["Certifikaterne er klar", "Certificates ready"],
+  "transfer-queued": ["Overfører VM-tilstand", "Transferring VM state"],
+  cutover: ["Skifter til destinationsværten", "Switching to the destination host"],
+  continued: ["Overførslen er afsluttet", "Transfer finished"],
+  "ownership-committed": ["Destinationen har overtaget ejerskabet", "Destination owns the VM"],
+  completed: ["VM’en er i drift på destinationen", "VM running on the destination"],
+};
+
 export function stateText(state: string, t: Translate) {
   return states[state] ? t(...states[state]) : state;
 }
@@ -761,6 +776,11 @@ function jobState(job: Job) {
   if (job.kind === "vm.storage.move") {
     if (job.status === "recovery_required") return "vm_storage_move_paused";
     if (job.phase === "vm_storage_move_on_host" && (job.status === "queued" || job.status === "running")) return job.phase;
+  }
+  if (job.kind === "vm.host.live_migrate") {
+    if (job.status === "retrying" && (job.errorCode === "vm_live_migration_waiting_for_source" ||
+      job.errorCode === "vm_live_migration_continuing")) return job.errorCode;
+    if (job.status === "running" && job.phase) return job.phase;
   }
   if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {
     return job.result?.state === "paused" ? "paused" : job.phase;
@@ -779,6 +799,7 @@ function jobState(job: Job) {
 
 function jobLabel(job: Job, t: Translate) {
   if (job.kind === "host.restart") return t("Genstart vært", "Restart host");
+  if (job.kind === "vm.host.live_migrate") return t("Flyt VM under drift", "Move VM live");
   if (job.kind === "cluster.quorum.membership") return quorumMembershipLabel(job.request.kind, t);
   if (job.kind === "cluster.quorum.provision") return t("Klargør quorum-medlem", "Provision quorum member");
   if (job.kind === "network.vxlan.change") return job.request.remove ? t("Fjern VXLAN", "Remove VXLAN") : t("Forbind portgrupper", "Connect port groups");
@@ -921,6 +942,9 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
       job.request.poolGuid;
     if (job.kind === "vm.edit")
       return job.request.name || (vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId);
+    if (job.kind === "vm.host.live_migrate")
+      return vmNames.get(job.request.destinationHostId + "/" + job.request.vmId) ??
+        vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export" || job.kind === "vm.storage.move")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
@@ -1062,6 +1086,12 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
     {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
     {detail && <>
         <header className="section-heading"><h2>{title(detail)}</h2></header>
+        {detail.kind === "vm.host.live_migrate" && <dl className="properties">
+          <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
+          <dt>{t("Kildevært", "Source host")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd>
+          <dt>{t("Destinationsvært", "Destination host")}</dt>
+          <dd>{byID.get(detail.request.destinationHostId) ?? detail.request.destinationHostId}</dd>
+        </dl>}
         {detail.kind === "cluster.quorum.membership" && <>
           <dl className="properties">
             <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail, t)}</dd>
@@ -1474,15 +1504,19 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManageVXLA
           <dt>{detail.status === "completed" ? t("Frakoblet ISO", "Ejected ISO") : t("Installationsmedie", "Installation media")}</dt>
           <dd className="digest">{detail.request.media.external?.path ?? detail.request.media.name}</dd>
         </dl>}
-        <ol className="job-events">{detail.events.map((item, index) => <li key={index}>
-          <strong>{stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
-          {item.detail && <small>{errorText(new RequestError(0,item.detail),t)}</small>}
-          {detail.kind === "host.restart" && item.status === "failed" && item.detail === "host_restart_update_pending" &&
-            index === detail.events.length - 1 && openHostUpdate &&
-            <button type="button" className="secondary" onClick={() => openHostUpdate(detail.hostId)}>
-              {t("Åbn opdateringen", "Open the update")}
-            </button>}
-        </li>)}</ol>
+        <ol className="job-events">{detail.events.map((item, index) => {
+          const phase = detail.kind === "vm.host.live_migrate" && item.status === "live_migration_phase" &&
+            liveMigrationPhases[item.detail ?? ""];
+          return <li key={index}>
+            <strong>{phase ? t(...phase) : stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
+            {item.detail && !phase && <small>{errorText(new RequestError(0,item.detail),t)}</small>}
+            {detail.kind === "host.restart" && item.status === "failed" && item.detail === "host_restart_update_pending" &&
+              index === detail.events.length - 1 && openHostUpdate &&
+              <button type="button" className="secondary" onClick={() => openHostUpdate(detail.hostId)}>
+                {t("Åbn opdateringen", "Open the update")}
+              </button>}
+          </li>;
+        })}</ol>
     </>}
   </aside>;
 }

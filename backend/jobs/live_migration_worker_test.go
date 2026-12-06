@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
 )
@@ -82,6 +83,7 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 		VALUES ($1,'vm',$2,$3,now())`, source, move.Previous.VM.ID, vm)
 	must(err)
 	var sessions int
+	var quorum liveMigrationQuorum = fixture
 	worker := func() *Service {
 		return New(db, nil, nil, nil, nil, nil, nil, nil, NativeWorkerOperations{
 			LiveMigration: func(_ context.Context, organization, from, to string, request LiveMigrationRequest) (LiveMigrationFlow, func(), error) {
@@ -89,7 +91,7 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 					t.Fatal("worker resolved a different organization, host or request")
 				}
 				sessions++
-				return LiveMigrationFlow{Quorum: fixture, Source: fixture, Destination: fixture}, nil, nil
+				return LiveMigrationFlow{Quorum: quorum, Source: fixture, Destination: fixture}, nil, nil
 			},
 		})
 	}
@@ -97,6 +99,35 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 	if _, err := first.SubmitLiveMigration(ctx, actor, source, foreign, fixture.request); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("accepted a destination from another organization: %v", err)
 	}
+	originalRequest := fixture.request
+	for _, rejection := range []struct {
+		err  error
+		code string
+	}{
+		{cluster.ErrLiveMigrationSourceBootUnconfirmed, liveMigrationSourceBootMissing},
+		{cluster.ErrLiveMigrationTargetBootUnconfirmed, liveMigrationTargetBootMissing},
+	} {
+		fixture.request.Preparation.Handoff.ID = compute.NewID()
+		quorum = rejectedLiveMigrationReservation{fixture, rejection.err}
+		rejected, err := first.SubmitLiveMigration(ctx, actor, source, destination, fixture.request)
+		must(err)
+		claimed, lease, err := first.claim(ctx, LiveMigrateVM)
+		must(err)
+		if claimed.ID != rejected.ID {
+			t.Fatalf("claimed another job before checking heartbeat: %s", claimed.ID)
+		}
+		must(first.execute(ctx, claimed, lease))
+		var status, code string
+		var checkpointMissing bool
+		must(db.QueryRow(ctx, `SELECT status,error_code,live_migration_checkpoint IS NULL FROM jobs WHERE id=$1`, rejected.ID).
+			Scan(&status, &code, &checkpointMissing))
+		if status != "failed" || code != rejection.code || !checkpointMissing {
+			t.Fatalf("failed preflight left a live reservation: %s, %s, checkpoint missing=%t", status, code, checkpointMissing)
+		}
+	}
+	fixture.request = originalRequest
+	quorum = fixture
+	sessionsBeforeMigration := sessions
 	job, err := first.SubmitLiveMigration(ctx, actor, source, destination, fixture.request)
 	must(err)
 	if replay, err := first.SubmitLiveMigration(ctx, actor, source, destination, fixture.request); err != nil || replay.ID != job.ID {
@@ -168,7 +199,7 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 	must(fourth.execute(ctx, resumed, lastLease))
 	read()
 	if state != "completed" || stored.Phase != LiveMigrationCompleted || stored.DestinationClaim != fixture.claim ||
-		fixture.connections != 1 || fixture.fences != 1 || fixture.activations != 1 || sessions != 3 {
+		fixture.connections != 1 || fixture.fences != 1 || fixture.activations != 1 || sessions-sessionsBeforeMigration != 3 {
 		t.Fatalf("migration did not resume and finish once: %s, %s, connections=%d, fences=%d, activations=%d, workers=%d",
 			state, stored.Phase, fixture.connections, fixture.fences, fixture.activations, sessions)
 	}
@@ -177,6 +208,15 @@ func TestLiveMigrationFlowPostgreSQLWorkerResumesLease(t *testing.T) {
 	if strings.Contains(string(serialized), fixture.admission) {
 		t.Fatal("PostgreSQL stored the direct peer admission secret")
 	}
+}
+
+type rejectedLiveMigrationReservation struct {
+	liveMigrationQuorum
+	err error
+}
+
+func (failure rejectedLiveMigrationReservation) ReserveLiveMigration(context.Context, cluster.Handoff) error {
+	return failure.err
 }
 
 func TestLiveMigrationFlowDoesNotPollTerminalTransferFailure(t *testing.T) {

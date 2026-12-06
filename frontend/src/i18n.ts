@@ -197,6 +197,11 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_storage_move_verification": return t("Kontrollen af kopien fejlede. VM’en bruger stadig sin oprindelige disk.", "The copy failed verification. The VM still uses its original disk.");
     case "vm_storage_move_failed": return t("Værten kunne ikke gennemføre diskflytningen.", "The host could not complete the disk move.");
     case "vm_storage_move_resume_unavailable": return t("Diskflytningen afventer ikke genoptagelse.", "The disk move is not awaiting recovery.");
+    case "vm_live_migration_source_boot_unconfirmed": return t("Kildeværtens aktuelle opstart kunne ikke bekræftes.", "The source host’s current boot could not be confirmed.");
+    case "vm_live_migration_destination_boot_unconfirmed": return t("Destinationsværtens aktuelle opstart kunne ikke bekræftes.", "The destination host’s current boot could not be confirmed.");
+    case "vm_live_migration_waiting_for_source": return t("Afventer klarmelding fra kildeværten.", "Waiting for the source host to report readiness.");
+    case "vm_live_migration_continuing": return t("Opgaven fortsætter fra det senest bekræftede trin.", "The job continues from the last confirmed step.");
+    case "vm_live_migration_unconfirmed": return t("Seneste trin kunne ikke bekræftes. Flytningen afventer kontrol.", "The last step could not be confirmed. The migration needs review.");
     case "vm_zfs_pool_unavailable": return t("Den valgte OpenZFS-pulje kan ikke oprette VM-diske. Opdatér lagerinventaret, og vælg en tilgængelig pulje.", "The selected OpenZFS pool cannot create VM disks. Refresh storage inventory and choose an available pool.");
     case "vm_storage_policy_mismatch": return t("Ingen valgt pulje opfylder lagerpolitikkens krav til placering, redundans og diskmedie.", "No selected pool meets the storage policy requirements for placement, redundancy and disk media.");
     case "vm_storage_policy_missing": return t("Den valgte lagerpolitik er utilgængelig. Vælg en aktiv politik.", "The selected storage policy is unavailable. Choose an active policy.");

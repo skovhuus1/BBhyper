@@ -20,6 +20,8 @@ const (
 	liveMigrationResultUnconfirmed = "vm_live_migration_unconfirmed"
 	liveMigrationAwaitingSource    = "vm_live_migration_waiting_for_source"
 	liveMigrationContinuing        = "vm_live_migration_continuing"
+	liveMigrationSourceBootMissing = "vm_live_migration_source_boot_unconfirmed"
+	liveMigrationTargetBootMissing = "vm_live_migration_destination_boot_unconfirmed"
 )
 
 var (
@@ -132,6 +134,14 @@ func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (
 		return nil
 	})
 	if err != nil {
+		if result.Phase == "" {
+			switch {
+			case errors.Is(err, cluster.ErrLiveMigrationSourceBootUnconfirmed):
+				return empty, agent.VMError{Code: liveMigrationSourceBootMissing}
+			case errors.Is(err, cluster.ErrLiveMigrationTargetBootUnconfirmed):
+				return empty, agent.VMError{Code: liveMigrationTargetBootMissing}
+			}
+		}
 		if result.Phase == liveMigrationTransferQueued && liveMigrationWaitsForSource(err) {
 			return empty, liveMigrationPending{code: liveMigrationAwaitingSource}
 		}

@@ -586,7 +586,7 @@ func failure(kind string, err error) (code string, retry bool) {
 	if errors.As(err, &input) {
 		if kind == LiveMigrateVM {
 			switch input.Code {
-			case "invalid_live_migration", liveMigrationResultUnconfirmed:
+			case "invalid_live_migration", liveMigrationResultUnconfirmed, liveMigrationSourceBootMissing, liveMigrationTargetBootMissing:
 				return input.Code, false
 			}
 		}

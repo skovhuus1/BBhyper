@@ -459,24 +459,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		}
 		t.Log("BBHYPER_HA_MULTIPLE_ADAPTERS_OK")
 	}
-	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vm.ID+"/serial.sock")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer serial.Close()
-	if err := serial.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	reader := bufio.NewReader(io.LimitReader(serial, 8192))
-	for {
-		frame, err := reader.ReadString('!')
-		if err != nil {
-			t.Fatalf("the original disk did not boot: %v", err)
-		}
-		if frame == "BBH!" {
-			break
-		}
-	}
+	awaitNativeFailoverGuest(t, ctx, vm.ID)
 	if err := AuthorizeNodeClaim(ctx, ownership, source, previous); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the source claim regained write access: %v", err)
 	}
@@ -554,6 +537,38 @@ func waitForNativeHAStart(t *testing.T, ctx context.Context, store *OwnershipSto
 			t.Fatalf("the host worker did not confirm the VM start: %s", journal)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func awaitNativeFailoverGuest(t *testing.T, ctx context.Context, vmID string) {
+	t.Helper()
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var dialer net.Dialer
+	for {
+		serial, err := dialer.DialContext(wait, "unix", "/run/bbhyper-guest-"+vmID+"/serial.sock")
+		if err == nil {
+			defer serial.Close()
+			deadline, _ := wait.Deadline()
+			if err := serial.SetDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+			reader := bufio.NewReader(io.LimitReader(serial, 8192))
+			for {
+				frame, err := reader.ReadString('!')
+				if err != nil {
+					t.Fatalf("the original disk did not boot: %v", err)
+				}
+				if frame == "BBH!" {
+					return
+				}
+			}
+		}
+		select {
+		case <-wait.Done():
+			t.Fatalf("the VM serial console did not open: %v", err)
+		case <-time.After(25 * time.Millisecond):
+		}
 	}
 }
 

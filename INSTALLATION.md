@@ -828,7 +828,7 @@ revision=$(bbhyper-compute definition-revision "$VM_UUID")
 bbhyper-compute vm-ownership-register --cluster "$CLUSTER_UUID" --vm "$VM_UUID" --revision "$revision"
 ```
 
-Gem revisionen, til registreringen er bekræftet. BBHyper gemmer først en VM-definition, der kræver den udpegede ejerskabsgeneration. Quorum registrerer kun den første ejer, hvis værtens heartbeat stadig tilhører den samme opstart. Ved afbrudt svar gentages kommandoen med samme revision. Hvis definitionen blev gemt, men quorum endnu mangler, afviser BBHyper en VM-opstart, til registreringen er bekræftet.
+Gem revisionen, til registreringen er bekræftet. BBHyper gemmer først en VM-definition, der kræver den udpegede ejerskabsgeneration. Quorum registrerer kun den første ejer, hvis værtens heartbeat stadig tilhører den samme opstart. Ved afbrudt svar gentages kommandoen med samme revision. Hvis værten genstartede, før quorum registrerede ejeren, kan samme kommando afslutte registreringen for værtens nye opstart. VM’en afventer bekræftelsen, før den kan starte.
 
 Start VM’en via panelet, og brug **Flyttemål**, når den kører. Ved et eksisterende ejerskab skal det normale overdragelsesforløb bruges.
 

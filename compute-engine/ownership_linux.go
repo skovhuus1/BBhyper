@@ -87,11 +87,17 @@ func RegisterVMOwnership(ctx context.Context, vmID, clusterID, revision string) 
 		if err != nil {
 			return err
 		}
-		if current.Clustered() && current.Ownership != claim {
+		// If power was lost after the definition was protected, the old
+		// candidate boot can be replaced only while quorum has no owner.
+		if current.Clustered() && (current.Ownership.VM != claim.VM ||
+			current.Ownership.Owner.NodeID != node.NodeID || current.Ownership.Generation != 1) {
 			return ErrVMOwnership
 		}
 		original := current
 		original.Ownership = cluster.Claim{}
+		if original.Version == ClusterVersion {
+			original.Version = ZFSVolumeVersion
+		}
 		if original.Revision() != revision && current.Revision() != revision {
 			return ErrFailoverDefinition
 		}
@@ -103,6 +109,9 @@ func RegisterVMOwnership(ctx context.Context, vmID, clusterID, revision string) 
 		}
 		protected := current
 		protected.Ownership = claim
+		if protected.Version == ZFSVolumeVersion {
+			protected.Version = ClusterVersion
+		}
 		if err := validateFailoverConfiguration(protected); err != nil {
 			return err
 		}

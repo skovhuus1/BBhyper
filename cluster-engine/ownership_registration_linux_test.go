@@ -68,7 +68,7 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 		_ = exec.Command("systemctl", "stop", unit).Run()
 		_ = os.Remove(definition)
 	})
-	machine := map[string]any{"version": 3, "id": vm.ID, "name": "First cluster owner fixture",
+	machine := map[string]any{"version": 2, "id": vm.ID, "name": "First cluster owner fixture",
 		"vcpus": 1, "memoryMiB": 128, "diskGiB": 1, "zfsVolume": volume.Ref}
 	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
 	command := func(name string, args ...string) ([]byte, error) {
@@ -76,7 +76,9 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 		return exec.CommandContext(ctx, name, args...).CombinedOutput()
 	}
 	output, err := command(compute, "definition-revision", vm.ID)
-	must(err)
+	if err != nil {
+		t.Fatalf("read the standalone ZFS definition revision: %v\n%s", err, output)
+	}
 	revision := strings.TrimSpace(string(output))
 	register := func(revision string) ([]byte, error) {
 		t.Helper()
@@ -88,6 +90,14 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 	if _, err := store.Observe(ctx, vm); !errors.Is(err, ErrOwnershipMissing) {
 		t.Fatalf("failed registration left an owner: %v", err)
 	}
+	// Simulate a reboot after the local definition was protected but before
+	// quorum recorded the first owner.
+	previousBoot := claim
+	previousBoot.Owner.BootID = fixtureID(1153)
+	machine["version"] = 3
+	machine["ownership"] = previousBoot
+	must(os.Remove(definition))
+	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
 	registered, err := register(revision)
 	if err != nil {
 		t.Fatalf("register VM ownership: %v\n%s", err, registered)
@@ -103,6 +113,7 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 	if out, err := command("systemctl", "start", unit); err != nil {
 		t.Fatalf("the registered VM could not start through systemd: %v\n%s", err, out)
 	}
+	awaitNativeFailoverGuest(t, ctx, vm.ID)
 	if out, err := register(revision); err == nil {
 		t.Fatalf("registration accepted a running VM: %s", out)
 	}
@@ -132,7 +143,7 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 		t.Fatalf("the first owner was published before the definition was protected: %v", err)
 	}
 	rotated := node
-	rotated.BootID = fixtureID(1153)
+	rotated.BootID = fixtureID(1154)
 	err = store.registerInitialOwner(ctx, other, func() error {
 		_, err := admin.Put(ctx, key, string(quorumFixtureJSON(t, rotated)), lease)
 		return err
@@ -143,4 +154,14 @@ func testNativeVMOwnershipRegistration(t *testing.T, ctx context.Context, store 
 	if _, err := store.Observe(ctx, other.VM); !errors.Is(err, ErrOwnershipMissing) {
 		t.Fatalf("the changed heartbeat published an owner: %v", err)
 	}
+	restore()
+	existing, err := store.Bootstrap(ctx, other.VM, previousBoot.Owner)
+	must(err)
+	if err := store.registerInitialOwner(ctx, other, func() error {
+		t.Fatal("registration tried to replace an established owner")
+		return nil
+	}); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("an existing owner was accepted as a first registration: %v", err)
+	}
+	must(store.Authorize(ctx, existing))
 }

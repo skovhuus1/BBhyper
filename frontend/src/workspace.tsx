@@ -481,7 +481,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
     if (mode === "migration" && canMigrateVM && selected?.kind === "vm") {
-      return <VMWorkspacePanel title={t("Destinationsværter", "Destination hosts")}>
+      const preparing = canRegisterVMOwner && ["stopped", "failed"].includes(statusOf(selected));
+      return <VMWorkspacePanel title={preparing ? t("Klyngeejerskab", "Cluster ownership") : t("Destinationsværter", "Destination hosts")}>
         <VMMigrationDestinations key={selected.hostId + "/" + selected.externalId}
           host={selected.hostId} vm={selected.externalId} t={t} csrf={csrf} canRegister={canRegisterVMOwner} openJob={canReadJobs ? showJob : undefined} />
       </VMWorkspacePanel>;

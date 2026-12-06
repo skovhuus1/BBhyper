@@ -9,6 +9,7 @@
 - Start liveflytning fra **Flyt VM** efter kontrol og bekræftelse af destinationen. Følg opgaven og genoptag den fra opgaveforløbet, hvis den kræver kontrol.
 - Afbryd en liveflytning fra **Opgaver**, inden overdragelsen begynder. Samme visning viser, om afbrydelsen afventer værterne, kan genoptages eller er afsluttet.
 - Tilføj en QEMU-prøve for krypteret systemdiskoverførsel under udviklingen af liveflytning uden delt lager.
+- Forbered flytning uden delt lager med en destinationsvolumen, der tilhører den enkelte flytning. Genforsøg og afbrydelse bruger den gemte volumenidentitet.
 
 ## 0.1.0-dev.137
 

@@ -45,6 +45,9 @@ func InspectLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		if err := cluster.ConfirmHostLiveMigrationInspection(ctx, ownershipDirectory, node, input.Handoff, true); err != nil {
 			return err
 		}
+		if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, staged.ID); err != nil {
+			return err
+		}
 		if _, err := liveMigrationDefinitionMissing(staged, input); err != nil {
 			return err
 		}
@@ -114,6 +117,9 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 	unitName := "bbhyper-vm@" + staged.ID + ".service"
 	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
 		if err := cluster.ConfirmHostLiveMigrationPreparation(ctx, ownershipDirectory, node, input.Handoff); err != nil {
+			return err
+		}
+		if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, staged.ID); err != nil {
 			return err
 		}
 		if err := verifyFailoverDestination(ctx, staged); err != nil {

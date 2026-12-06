@@ -22,6 +22,10 @@ func PrepareLiveMigrationDestination(context.Context, LiveMigrationTarget) (Live
 	return LiveMigrationVMRequest{}, errors.New("live migration preparation requires Linux")
 }
 
+func ReserveLiveMigrationDestinationDisk(context.Context, LiveMigrationDiskTarget) (LiveMigrationDiskReservation, error) {
+	return LiveMigrationDiskReservation{}, errors.New("live migration disk reservation requires Linux")
+}
+
 func PrepareLiveMigrationSource(context.Context, LiveMigrationPreparation) (LiveMigrationSource, error) {
 	return LiveMigrationSource{}, errors.New("live migration source preparation requires Linux")
 }

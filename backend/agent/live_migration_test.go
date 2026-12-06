@@ -17,6 +17,7 @@ import (
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
@@ -47,6 +48,17 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	prepare := compute.LiveMigrationPreparation{Handoff: move, DefinitionRevision: d.Revision()}
 	source := compute.LiveMigrationVMRequest{Handoff: move, DefinitionRevision: d.Revision(), Invocation: strings.Repeat("a", 32)}
 	cpu := compute.LiveMigrationCPU{Machine: "pc-q35-10.0", Fingerprint: strings.Repeat("d", 64), TSCFrequency: 2_500_000_000}
+	diskVM := d
+	diskVM.ZFSVolume = storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "2"}
+	diskPrep := compute.LiveMigrationPreparation{Handoff: move, DefinitionRevision: diskVM.Revision()}
+	diskTarget := compute.LiveMigrationDiskTarget{
+		Target:   compute.LiveMigrationTarget{Preparation: diskPrep, Definition: diskVM, CPU: cpu},
+		PoolGUID: "3", Constraints: storage.VMStorageConstraints{Media: storage.VMStorageAny},
+	}
+	diskReceipt := compute.LiveMigrationDiskReservation{
+		Preparation: diskPrep, Source: diskVM.ZFSVolume, Destination: storage.VMVolumeRef{PoolGUID: "3", VolumeGUID: "4"},
+		SizeBytes: diskVM.SystemDiskBytes(),
+	}
 	sourceReceipt := compute.LiveMigrationSource{Request: source, Definition: d, CPU: cpu}
 	if body, err := json.Marshal(sourceReceipt); err != nil || len(body) <= 4096 {
 		t.Fatalf("source receipt does not exercise the definition response limit: %d bytes, %v", len(body), err)
@@ -61,7 +73,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
 	var sourceCalls, destinationCalls atomic.Int32
-	var inspections atomic.Int32
+	var inspections, diskCalls atomic.Int32
 	acceptSource := func(_ context.Context, input compute.LiveMigrationVMRequest) error {
 		if input != source {
 			t.Error("source received another operation")
@@ -102,6 +114,13 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			}
 			destinationCalls.Add(1)
 			return destination, nil
+		},
+		ReserveDisk: func(_ context.Context, input compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error) {
+			diskCalls.Add(1)
+			if input != diskTarget {
+				return compute.LiveMigrationDiskReservation{}, storage.ErrVMVolumeCapacity
+			}
+			return diskReceipt, nil
 		},
 		PrepareTLS: func(_ context.Context, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {
 			if receiving {
@@ -250,6 +269,32 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	if sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("an unauthorised or mismatched request reached the compute engine")
+	}
+	diskPath := liveMigrationPath + move.ID + "/reserve-disk"
+	var unexpectedDisk compute.LiveMigrationDiskReservation
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, diskPath, diskTarget, &unexpectedDisk); !errors.As(err, &rejected) ||
+		rejected.Code != "invalid_live_migration" {
+		t.Fatalf("the source could reserve the destination disk: %v", err)
+	}
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, liveMigrationPath+compute.NewID()+"/reserve-disk", diskTarget, &unexpectedDisk); !errors.As(err, &rejected) ||
+		rejected.Code != "invalid_live_migration" {
+		t.Fatalf("the destination could reserve another job's disk: %v", err)
+	}
+	if _, err := withoutToken.ReserveLiveMigrationDestinationDisk(ctx, move.Destination.NodeID, diskTarget); !errors.As(err, &unauthorized) ||
+		unauthorized.Status != http.StatusUnauthorized {
+		t.Fatalf("a requester without the token could reserve the destination disk: %v", err)
+	}
+	if diskCalls.Load() != 0 {
+		t.Fatal("an unauthorised disk reservation reached compute")
+	}
+	if receipt, err := destClient.ReserveLiveMigrationDestinationDisk(ctx, move.Destination.NodeID, diskTarget); err != nil || receipt != diskReceipt {
+		t.Fatalf("unexpected destination disk receipt: %+v, %v", receipt, err)
+	}
+	outOfSpace := diskTarget
+	outOfSpace.PoolGUID = "5"
+	if _, err := destClient.ReserveLiveMigrationDestinationDisk(ctx, move.Destination.NodeID, outOfSpace); !errors.As(err, &rejected) ||
+		rejected.Code != "vm_disk_capacity" {
+		t.Fatalf("the destination did not report insufficient capacity: %v", err)
 	}
 	if _, err := anonymous.InspectLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err == nil {
 		t.Fatal("an unauthenticated caller inspected the source definition")

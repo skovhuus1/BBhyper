@@ -2883,8 +2883,9 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Compute-motoren har overført gæstens tilstand med gensidigt verificeret TLS over IPv4 og IPv6. Værtsagentens styring af forbindelsen over mTLS er afprøvet. En særskilt QEMU-prøve dækker NBD-disktransport og begge værters certifikater. Disktransporten skal stadig kobles til klyngejobbet og afprøves mellem fysiske værter.",
+      "testStatus": "QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Værtsagenten kan reservere en særskilt OpenZFS-volumen, der kan genfindes og ryddes op for den præcise flytning. Disktransporten skal kobles til den reserverede volumen gennem klyngejobbet og afprøves mellem fysiske værter.",
       "validationEvidence": [
+        "GitHub-kørsel 47616231927 overførte en skrivende gæst og kopierede systemdisken til en særskilt måldisk over TLS. Destinationsgæsten kvitterede for den næste skrivning 387 ms efter observeret kildepause og efter bekræftet afslutning af kildeprocessen.",
         "GitHub-kørsel 47615529519 spejlede en 32 MiB-systemdisk over NBD med TLS mellem to QEMU-processer. Forkert destinationsnavn og en klient med certifikat fra en anden CA blev afvist. Efter det sidste gæstesvar matchede hele diskens SHA-256 på begge sider. Kilden skrev videre til sin egen disk efter afsluttet spejling.",
         "Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager.",
         "På buildbærbaren afleverede den native Go-kode en tilsluttet TCP-socket til hver isoleret QEMU-proces via Unix QMP. En rettet TLS-identitet kunne genbruge den samme kørende kilde. Sekvens 98 fortsatte med 99, og diskprøvens 64 blokke matchede. Den særskilte prøve af annullering bevarede kildens skrivninger.",

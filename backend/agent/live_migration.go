@@ -8,6 +8,7 @@ import (
 
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const liveMigrationPath = "/v1/vm-live-migrations/"
@@ -19,6 +20,7 @@ type LiveMigrationOperations struct {
 	InspectDestination   func(context.Context, compute.LiveMigrationTarget) error
 	PrepareSource        func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
 	PrepareDestination   func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
+	ReserveDisk          func(context.Context, compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error)
 	PrepareTLS           func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
 	CheckSourceReady     func(context.Context, compute.LiveMigrationVMRequest) error
 	ContinueSource       func(context.Context, compute.LiveMigrationVMRequest) error
@@ -79,6 +81,15 @@ var (
 		confirm: func(input compute.LiveMigrationTarget, result compute.LiveMigrationVMRequest) bool {
 			return result.Valid() && result.Handoff == input.Preparation.Handoff &&
 				result.DefinitionRevision == input.Preparation.DefinitionRevision && result.CPU == input.CPU
+		},
+	}
+	migrationReserveDisk = migrationStep[compute.LiveMigrationDiskTarget, compute.LiveMigrationDiskReservation]{
+		path: "reserve-disk", destination: true,
+		identify: func(input compute.LiveMigrationDiskTarget) (cluster.Handoff, bool) {
+			return input.Target.Preparation.Handoff, input.Valid()
+		},
+		confirm: func(input compute.LiveMigrationDiskTarget, result compute.LiveMigrationDiskReservation) bool {
+			return result.ValidFor(input)
 		},
 	}
 	migrationReady = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
@@ -158,6 +169,12 @@ func liveMigrationOperationError(err error) error {
 		return VMError{"live_migration_ownership_conflict"}
 	case errors.Is(err, compute.ErrLiveMigrationTransferFailed):
 		return VMError{"live_migration_transfer_failed"}
+	case errors.Is(err, storage.ErrVMVolumeCapacity):
+		return VMError{"vm_disk_capacity"}
+	case errors.Is(err, storage.ErrVMStoragePolicyMismatch):
+		return VMError{"vm_storage_policy_mismatch"}
+	case errors.Is(err, compute.ErrLiveMigrationDiskReservation):
+		return VMError{"live_migration_disk_unavailable"}
 	case errors.Is(err, compute.ErrLiveMigrationCPUUnsupported):
 		return VMError{"live_migration_cpu_unsupported"}
 	case errors.Is(err, compute.ErrLiveMigrationCPUMismatch):
@@ -191,6 +208,9 @@ func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) 
 	ops.registerInspections(mux, agentID, slots)
 	migrationPrepareSource.register(mux, agentID, slots, commandLimit, ops.PrepareSource)
 	migrationPrepare.register(mux, agentID, slots, 1<<20, ops.PrepareDestination)
+	if ops.ReserveDisk != nil {
+		migrationReserveDisk.register(mux, agentID, slots, 1<<20, ops.ReserveDisk)
+	}
 	migrationSourceTLS.register(mux, agentID, slots, commandLimit,
 		func(ctx context.Context, input compute.LiveMigrationVMRequest) (compute.LiveMigrationTLSRequest, error) {
 			return ops.PrepareTLS(ctx, input, false)
@@ -273,6 +293,10 @@ func (c *Client) PrepareLiveMigrationSource(ctx context.Context, agentID string,
 
 func (c *Client) PrepareLiveMigrationDestination(ctx context.Context, agentID string, input compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error) {
 	return migrationPrepare.send(ctx, c, agentID, input)
+}
+
+func (c *Client) ReserveLiveMigrationDestinationDisk(ctx context.Context, agentID string, input compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error) {
+	return migrationReserveDisk.send(ctx, c, agentID, input)
 }
 
 func (c *Client) PrepareLiveMigrationTLS(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {

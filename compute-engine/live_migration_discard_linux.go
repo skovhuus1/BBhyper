@@ -34,6 +34,9 @@ func DiscardLiveMigrationDestination(ctx context.Context, input LiveMigrationPre
 		if err := discardIncomingMigration(ctx, DefinitionsDir, "bbhyper-vm@"+vm+".service", input); err != nil {
 			return err
 		}
+		if err := discardLiveMigrationDiskReservation(ctx, DefinitionsDir, input); err != nil {
+			return err
+		}
 		return clearLiveMigrationTransport(input.Handoff, true)
 	})
 	if err != nil {

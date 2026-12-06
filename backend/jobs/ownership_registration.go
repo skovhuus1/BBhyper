@@ -100,6 +100,9 @@ func vmOwnershipJobFailure(err error) (string, bool) {
 	if errors.Is(err, cluster.ErrOwnershipConflict) {
 		return "vm_ownership_conflict", false
 	}
+	if errors.Is(err, cluster.ErrHostPlacementPaused) {
+		return "host_placement_paused", false
+	}
 	if errors.Is(err, cluster.ErrLiveMigrationSourceBootUnconfirmed) {
 		return "vm_ownership_boot_unconfirmed", true
 	}

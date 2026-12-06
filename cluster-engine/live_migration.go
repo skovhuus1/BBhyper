@@ -89,7 +89,19 @@ func (s *OwnershipStore) ReserveLiveMigration(ctx context.Context, move Handoff)
 				return err
 			}
 			state.ownership.Pending = &move
-			return s.writeLiveMigration(ctx, state, move, liveMigrationReserved, hosts...)
+			err = s.writeLiveMigration(ctx, state, move, liveMigrationReserved, hosts...)
+			if !errors.Is(err, ErrOwnershipConflict) {
+				return err
+			}
+			latest, readErr := s.readLiveMigration(ctx, move)
+			if readErr != nil {
+				return errors.Join(err, readErr)
+			}
+			if latest.record.Phase == liveMigrationReserved && latest.pending(move) {
+				return nil
+			}
+			_, placementErr := s.allowHostPlacement(ctx, move.Previous.VM.ClusterID, move.Destination.NodeID)
+			return errors.Join(err, placementErr)
 		}
 	}
 	return ErrOwnershipConflict

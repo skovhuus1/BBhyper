@@ -46,8 +46,13 @@ export function HostPlacementDialog({ host, csrf, t, onClose }: {
     }
   }
 
+  function close() {
+    dialog.current?.close();
+    onClose();
+  }
+
   return <dialog ref={dialog} className="metrics-dialog surface host-placement-dialog" aria-labelledby="host-placement-title"
-    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
     <header className="section-heading">
       <h2 id="host-placement-title">{t("Klyngeplacering", "Cluster placement")} · {host.name}</h2>
     </header>
@@ -59,7 +64,7 @@ export function HostPlacementDialog({ host, csrf, t, onClose }: {
       {!placement && failure == null && <p role="status">{t("Henter klyngestatus…", "Loading cluster status…")}</p>}
       {failure != null && <p className="error" role="alert">{errorText(failure, t)}</p>}
       <div className="form-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={onClose}>{t("Luk", "Close")}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={close}>{t("Luk", "Close")}</button>
         {failure != null && !placement ?
           <button type="button" className="primary" onClick={() => { setFailure(null); setRefresh(previous => previous + 1); }}>
             {t("Hent status igen", "Reload status")}

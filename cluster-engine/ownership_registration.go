@@ -95,6 +95,11 @@ func (s *OwnershipStore) registerInitialOwner(ctx context.Context, claim Claim, 
 	if err != nil {
 		return err
 	}
+	if revision == 0 {
+		if _, err := s.allowHostPlacement(ctx, claim.VM.ClusterID, claim.Owner.NodeID); err != nil {
+			return err
+		}
+	}
 	if revision == 0 || (registration != nil && current.Registration == nil) {
 		return ErrLiveMigrationSourceBootUnconfirmed
 	}

@@ -662,7 +662,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_backup_copy", "backup_copy_unavailable", "backup_copy_unknown":
 			return input.Code, false
-		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
+		case "invalid_vm", "host_not_found", "host_identity", "host_placement_paused", "compute_unavailable",
 			"vm_firmware_unavailable", "vm_storage_policy_mismatch", "vm_zfs_pool_unavailable", "vm_zfs_volume_changed",
 			"vm_capacity", "vm_disk_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
 			"vm_ha_reserve", "vm_ha_admission_unavailable", "vm_guest_policy_unavailable", "vm_cpu_policy_unavailable", "vm_nic_model_unavailable",

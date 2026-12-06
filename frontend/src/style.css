@@ -209,7 +209,10 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .rolling-update-progress-header p { margin: .25rem 0 0; }
 .rolling-update-host-progress { padding-block: .65rem; }
 .rolling-update-problems { margin: .4rem 0 0; padding-inline-start: 1.2rem; }
-.rolling-update-problems small { display: block; }
+.rolling-update-problems li { overflow-wrap: anywhere; }
+.rolling-update-problems li + li { margin-block-start: .45rem; }
+.rolling-update-problems li > * { display: block; }
+.rolling-update-child { margin-block-start: .55rem; }
 .rolling-update-approval { display: grid; justify-items: start; gap: .6rem; padding-block-start: .65rem; }
 .detail > .rolling-update-progress { padding-inline: var(--section-padding, 1rem); }
 .boot-update-health { width: min(41rem, calc(100vw - 1.5rem)); }

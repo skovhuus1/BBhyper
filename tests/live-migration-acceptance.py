@@ -133,10 +133,11 @@ class Management:
         raise TimeoutError(f"Job did not finish in time: {location}")
 
 
-def ssh_python(target, timeout=8):
+def ssh_python(target, timeout=8, config_file=None):
     require(re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.:-]*", target),
             "Provide an SSH host, alias or user@host")
-    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+    config = ["-F", str(config_file)] if config_file is not None else []
+    return ["ssh", *config, "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
             "-o", f"ConnectTimeout={timeout}", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", target]
 
 
@@ -146,8 +147,8 @@ def remote_python(ssh, program, *args):
 
 
 class Host:
-    def __init__(self, target, host_id, vm, pool):
-        self.ssh = ssh_python(target)
+    def __init__(self, target, host_id, vm, pool, config_file=None):
+        self.ssh = ssh_python(target, config_file=config_file)
         self.id = host_id
         self.vm = vm
         self.pool = pool
@@ -506,8 +507,8 @@ def run_evacuation(args, api, guest_hosts, boot_sector, operation):
 
 
 class GuestWitness:
-    def __init__(self, ssh, vm, operation, max_gap):
-        self.ssh = ssh_python(ssh, timeout=4)
+    def __init__(self, ssh, vm, operation, max_gap, config_file=None):
+        self.ssh = ssh_python(ssh, timeout=4, config_file=config_file)
         self.vm = vm
         self.operation = operation
         self.max_gap = max_gap
@@ -647,7 +648,7 @@ def run_rolling(args, api, source, target, operation):
         before[host.id] = baseline
     require(all(source.identity[key] != target.identity[key] for key in ("nodeId", "bootId")), "Hosts are not separate running systems")
     rolling_inventory(api, ordered, vm, source.id)
-    with GuestWitness(args.guest_ssh, vm, operation, args.guest_max_gap) as witness:
+    with GuestWitness(args.guest_ssh, vm, operation, args.guest_max_gap, args.ssh_config) as witness:
         evidence = rolling_evidence(args, api, source, target, before, operation, witness)
     print(json.dumps({**evidence, "result": "passed", "rollingUpdateId": operation, "manifestId": args.manifest,
                       "vmId": vm, "guestBootId": witness.boot, "guestWriteAcknowledgements": witness.sequence,
@@ -731,6 +732,7 @@ def main():
     parser.add_argument("--ca-file", required=True, help="trusted management CA or self-signed certificate")
     parser.add_argument("--username", required=True, help="BBHyper admin username")
     parser.add_argument("--password-file", type=Path, help="read the login password from a private file")
+    parser.add_argument("--ssh-config", type=Path, help="OpenSSH configuration for the three test connections")
     parser.add_argument("--timeout", type=int, default=600, help="maximum seconds for each BBHyper job")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify-source-restart", action="store_true",
@@ -755,6 +757,7 @@ def main():
     parser.add_argument("--disposable-hosts", required=True, action="store_true",
                         help="confirm both hosts are dedicated to testing and keep the new VM and job as evidence")
     args = parser.parse_args()
+    require(args.ssh_config is None or args.ssh_config.is_file(), "The SSH configuration must be a readable file")
     require(args.source_host != args.destination_host and args.source_pool != args.destination_pool and args.timeout >= 30,
             "Use distinct hosts and pool GUIDs with a timeout of at least 30 seconds")
     for guid in (args.source_pool, args.destination_pool):
@@ -773,16 +776,16 @@ def main():
     operation = str(uuid.uuid4())
     if args.rolling_update:
         vm = str(args.guest_id)
-        source = Host(args.source_ssh, str(args.source_host), vm, args.source_pool)
-        target = Host(args.destination_ssh, str(args.destination_host), vm, args.destination_pool)
+        source = Host(args.source_ssh, str(args.source_host), vm, args.source_pool, args.ssh_config)
+        target = Host(args.destination_ssh, str(args.destination_host), vm, args.destination_pool, args.ssh_config)
         print(f"Rolling update job: {operation}, test VM: {vm}", flush=True)
         run_rolling(args, api, source, target, operation)
         return
     guest_hosts = []
     for _ in range(2 if args.evacuate else 1):
         vm = str(uuid.uuid4())
-        guest_hosts.append((Host(args.source_ssh, str(args.source_host), vm, args.source_pool),
-                            Host(args.destination_ssh, str(args.destination_host), vm, args.destination_pool)))
+        guest_hosts.append((Host(args.source_ssh, str(args.source_host), vm, args.source_pool, args.ssh_config),
+                            Host(args.destination_ssh, str(args.destination_host), vm, args.destination_pool, args.ssh_config)))
         print(f"Test VM: {vm}", flush=True)
     if args.evacuate:
         print(f"Evacuation job: {operation}", flush=True)

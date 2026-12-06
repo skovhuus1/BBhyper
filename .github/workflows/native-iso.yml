@@ -152,7 +152,7 @@ jobs:
       - name: Klargør isolerede værter til klyngeopdatering
         if: github.event_name == 'pull_request'
         run: |
-          if git diff --quiet HEAD^1 HEAD -- tests/rolling-update-lab.sh tests/fixtures/rolling-update-lab-late.sh; then exit 0; fi
+          if git diff --quiet HEAD^1 HEAD -- tests/rolling-update-lab.sh tests/fixtures/rolling-update-lab-*.sh tests/fixtures/rolling-update-lab-*.py; then exit 0; fi
           sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso
       - name: Start RAID 1 fra hvert systemmedlem
         run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both

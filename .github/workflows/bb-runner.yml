@@ -34,7 +34,9 @@ jobs:
           docker version --format '{{.Server.Version}}'
           work=$(mktemp -d /var/tmp/bbh-gamer-rolling.XXXXXXXX)
           echo "Gamer-PC build workspace: $work"
-          revision=2389323186ebf542462895061efe07ca944920ee
+          revision=cd7cc84aa5b0508909a1098a8bc6affc06b415e7
+          prior_revision=2389323186ebf542462895061efe07ca944920ee
+          prior_work=/var/tmp/bbh-gamer-rolling.vpd4fgq8
           git init -q "$work/source"
           cd "$work/source"
           git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$revision"
@@ -43,19 +45,34 @@ jobs:
           go test ./backend/inventory ./backend/jobs -run 'Test(BootUpdateHealth|RollingUpdate)'
           bash tests/rolling-guest-smoke.sh
           export BBHYPER_VERSION=0.1.0-dev.9001
-          docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts \
-            --output "type=local,dest=$work/appliance" .
-          mkdir "$work/image"
-          docker build -f iso-builder/Dockerfile -t bbh-gamer-iso-builder .
-          docker run --rm --privileged --env BBHYPER_VERSION \
-            --mount "type=bind,src=$PWD,dst=/src,readonly" \
-            --mount "type=bind,src=$work/appliance,dst=/appliance,readonly" \
-            --mount "type=bind,src=$work/image,dst=/output" bbh-gamer-iso-builder
-          (cd "$work/image" && sha256sum --check SHA256SUMS)
-          bash tests/build-rolling-lab-update.sh "$work/appliance" "$work/package" "$BBHYPER_VERSION"
-          bash tests/rolling-update-lab.sh "$work/image/BBHyper-amd64.iso" --guest -- \
+          # The earlier run built the same product. Reuse the image only after
+          # checking the stored source, release checksums and test-only Git diff.
+          image_work=$work
+          if test -s "$prior_work/image/BBHyper-amd64.iso" &&
+            test -x "$prior_work/appliance/bbhyper-agent" &&
+            test "$(git -C "$prior_work/source" rev-parse HEAD)" = "$prior_revision" &&
+            (cd "$prior_work/image" && sha256sum --strict --check SHA256SUMS); then
+            git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$prior_revision"
+            if git diff --quiet "$prior_revision" "$revision" -- . ':!tests' ':!**/*_test.go'; then
+              image_work=$prior_work
+              echo "BBHYPER_GAMER_REUSED_PRODUCT_BUILD $prior_revision (test source $revision)"
+            fi
+          fi
+          if test "$image_work" = "$work"; then
+            docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts \
+              --output "type=local,dest=$work/appliance" .
+            mkdir "$work/image"
+            docker build -f iso-builder/Dockerfile -t bbh-gamer-iso-builder .
+            docker run --rm --privileged --env BBHYPER_VERSION \
+              --mount "type=bind,src=$PWD,dst=/src,readonly" \
+              --mount "type=bind,src=$work/appliance,dst=/appliance,readonly" \
+              --mount "type=bind,src=$work/image,dst=/output" bbh-gamer-iso-builder
+            (cd "$work/image" && sha256sum --check SHA256SUMS)
+          fi
+          bash tests/build-rolling-lab-update.sh "$image_work/appliance" "$work/package" "$BBHYPER_VERSION"
+          bash tests/rolling-update-lab.sh "$image_work/image/BBHyper-amd64.iso" --guest -- \
             python3 -B tests/fixtures/rolling-update-lab-prepare.py "$work/package" --apply
-          bash tests/rolling-update-lab.sh "$work/image/BBHyper-amd64.iso" --guest -- \
+          bash tests/rolling-update-lab.sh "$image_work/image/BBHyper-amd64.iso" --guest -- \
             python3 -B tests/fixtures/rolling-update-lab-prepare.py "$work/package" --expect-kernel-failure
           echo BBHYPER_GAMER_ROLLING_LAB_COMPLETED
           '@

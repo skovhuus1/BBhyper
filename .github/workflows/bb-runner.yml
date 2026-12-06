@@ -45,6 +45,7 @@ jobs:
           vm=$(< /proc/sys/kernel/random/uuid)
           ssh-keygen -q -t ed25519 -N '' -f "$work/client"
           python3 -B tests/build-rolling-guest.py "$work/disk" "$vm" "$work/client.pub"
+          install -d -m 0755 /etc/bbhyper/vms
           "$compute" import-vm --id "$vm" --name 'Klyngelabbets testgæst' --vcpus 1 --ram 768 \
             --disk-bus virtio --format qcow2 --source "$work/disk/guest.qcow2" > "$work/import.json"
           install -d -m 0700 "$work/repository"

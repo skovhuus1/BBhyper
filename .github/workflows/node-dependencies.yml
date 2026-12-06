@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p .bbhyper-build
           CGO_ENABLED=0 go build -trimpath -o .bbhyper-build/bbhyper-release ./backend/cmd/bbhyper-release
-      - name: Verificér signering og lokal APT-løsning på Debian 13
+      - name: Verificér og installér den signerede profil på Debian 13
         run: |
           docker run --rm -i --cap-add SYS_ADMIN --security-opt seccomp=unconfined \
             --mount "type=bind,src=$PWD,dst=/src,readonly" debian:trixie-slim bash -euo pipefail <<'DEBIAN'
@@ -65,4 +65,31 @@ jobs:
           assert receipt["manifestId"] == sys.argv[2] and receipt["simulated"] and required <= set(receipt["packages"])
           PY
           echo BBHYPER_SIGNED_DEBIAN_OPENZFS_PROFILE_OK
+
+          # Debian's disposable Docker image comes with its own service policy.
+          # BBHyper installs a temporary guard before the real package transaction.
+          policy=/usr/sbin/policy-rc.d
+          if [[ -f $policy ]]; then mv -- "$policy" "$work/container-policy"; fi
+          "$release" install-dependencies --directory "$work/dependencies" \
+            --expect-manifest "${manifest%% *}" --public-key "$work/trust.pem" > "$work/installed.json"
+          test ! -e "$policy"
+          if [[ -f $work/container-policy ]]; then mv -- "$work/container-policy" "$policy"; fi
+
+          kernel=$(python3 - "$work/installed.json" "${manifest%% *}" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as file:
+              receipt = json.load(file)
+          assert receipt["manifestId"] == sys.argv[2] and not receipt["simulated"]
+          assert receipt["kernel"]["rebootRequired"]
+          print(receipt["kernel"]["installed"])
+          PY
+          )
+          command -v zpool
+          module=$(modinfo -k "$kernel" --filename zfs)
+          test -s "$module"
+          case "$(modinfo -k "$kernel" --field vermagic zfs)" in
+            "$kernel "*) ;;
+            *) printf 'OpenZFS does not match %s\n' "$kernel" >&2; exit 1 ;;
+          esac
+          printf 'BBHYPER_SIGNED_DEBIAN_OPENZFS_INSTALLED %s\n' "$kernel"
           DEBIAN

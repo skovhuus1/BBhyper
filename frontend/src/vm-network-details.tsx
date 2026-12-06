@@ -22,6 +22,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   const additional = vm.additionalNetworkAdapters ?? [];
   const hasAdapters = connected || additional.length > 0;
   const [adapterSlot, setAdapterSlot] = useState<number>();
+  const adapterFormID = useId();
   const adapterOpener = useRef<HTMLButtonElement>(null);
   const selectedAdapter = additional.find(adapter => adapter.slot === adapterSlot);
   const nextSlot = Array.from({ length: maxAdditionalSlot }, (_, index) => index + 1)
@@ -67,6 +68,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
     !vm.configurationRevision ? t("VM-konfigurationen er utilgængelig", "The VM configuration is unavailable") :
       t("VM’en skal være stoppet", "The VM must be stopped");
   const canEditAdditional = Boolean(editCSRF && host?.capabilities.vmMultipleNetworkAdapters);
+  const canChooseGroup = host?.capabilities.portGroups?.some(group => group.generation);
   const [jobStatus, setJobStatus] = useState<{ id: string; status: string; errorCode?: string }>();
   const status = jobStatus?.id === jobID ? jobStatus : undefined;
   const canTrackJob = Boolean(openJob);
@@ -164,13 +166,21 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
               !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
                 t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
           </p>}
-          {canEditAdditional && hasAdapters && nextSlot && <button className="secondary" type="button" disabled={!rateMutable || adapterSlot !== undefined}
-            title={!rateMutable ? editBlocked : undefined} onClick={event => {
+          {canEditAdditional && hasAdapters && nextSlot && canChooseGroup && rateMutable && <button
+            className={connected ? "primary" : "secondary"} type="button" aria-expanded={adapterSlot === nextSlot}
+            aria-controls={adapterSlot === nextSlot ? adapterFormID : undefined} aria-disabled={adapterSlot !== undefined}
+            onClick={event => {
+              if (adapterSlot !== undefined) return;
               adapterOpener.current = event.currentTarget;
               setAdapterSlot(nextSlot);
             }}>{t("Tilføj netkort", "Add adapter")}</button>}
+          {canEditAdditional && connected && rateMutable && !canChooseGroup && <p className="field-note">
+            {t("Værten har ingen portgrupper til nye netkort.", "There are no port groups on this host for new adapters.")}
+          </p>}
         </div>
       </div>
+      {adapterSlot !== undefined && host && editCSRF && <VMAdditionalNetworkForm key={adapterSlot} id={adapterFormID} vm={vm} host={host}
+        adapter={selectedAdapter} slot={adapterSlot} csrf={editCSRF} t={t} onQueued={onQueued} onClose={closeAdapterForm} />}
       {hasAdapters && <table role="table" aria-labelledby={editorID + "-adapters"}>
         <thead role="rowgroup"><tr role="row">{Object.values(labels).map(label =>
           <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
@@ -179,6 +189,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
           <NetworkCell label={labels.network}>
             <strong>{networkName ?? network}</strong>
             {networkName && <small>VLAN {vm.networkVlan}</small>}
+            {!networkName && reachable && !!vm.networkGeneration && <small>{t("Portgruppe utilgængelig", "Port group unavailable")}</small>}
           </NetworkCell>
           <NetworkCell label={labels.mac}><span className="mono">{vm.networkMac ?? "—"}</span></NetworkCell>
           <NetworkCell label={labels.addresses}>
@@ -196,6 +207,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
             <NetworkCell label={labels.network}>
               {group && <strong>{group.name}</strong>}
               <span>{adapter.vlan ? "VLAN " + adapter.vlan : "—"}</span>
+              {!group && reachable && !!adapter.vlan && <small>{t("Portgruppe utilgængelig", "Port group unavailable")}</small>}
               {reachable && adapter.mtu !== undefined && <small>MTU {adapter.mtu}</small>}
             </NetworkCell>
             <NetworkCell label={labels.mac}><span className="mono">{adapter.macAddress}</span></NetworkCell>
@@ -205,9 +217,12 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
             </NetworkCell>
             <NetworkCell label={labels.status}>
               {adapter.vlan ? adapterStatus(adapter.linkUp) : <span className="status">{t("Frakoblet", "Disconnected")}</span>}
-              {canEditAdditional && <button className="secondary vm-network-edit" type="button" disabled={!rateMutable || adapterSlot !== undefined}
+              {canEditAdditional && <button className="secondary vm-network-edit" type="button" disabled={!rateMutable}
+                aria-disabled={adapterSlot !== undefined}
+                aria-expanded={adapterSlot === adapter.slot} aria-controls={adapterSlot === adapter.slot ? adapterFormID : undefined}
                 aria-label={t("Redigér netkort", "Edit adapter") + " VIF #" + adapter.slot}
                 title={!rateMutable ? editBlocked : undefined} onClick={event => {
+                  if (adapterSlot !== undefined) return;
                   adapterOpener.current = event.currentTarget;
                   setAdapterSlot(adapter.slot);
                 }}>{t("Redigér netkort", "Edit adapter")}</button>}
@@ -216,8 +231,6 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
         })}
         </tbody>
       </table>}
-      {adapterSlot !== undefined && host && editCSRF && <VMAdditionalNetworkForm key={adapterSlot} vm={vm} host={host}
-        adapter={selectedAdapter} slot={adapterSlot} csrf={editCSRF} t={t} onQueued={onQueued} onClose={closeAdapterForm} />}
       {hasAdapters && <details className="vm-network-advanced">
         <summary>{t("Avancerede netværksindstillinger", "Advanced network settings")}</summary>
         <div className="vm-network-advanced-content">

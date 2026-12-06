@@ -1,0 +1,121 @@
+const assert = require("node:assert/strict");
+const { readFile } = require("node:fs/promises");
+const { extname, resolve } = require("node:path");
+const { chromium } = require("playwright-core");
+
+const origin = "http://127.0.0.1:18087";
+const dist = resolve(process.argv[2] ?? "frontend/dist");
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const gen = character => character.repeat(64);
+
+async function check(browser, language, width) {
+  const t = (da, en) => language === "da" ? da : en;
+  const vm = { id: "guest", externalId: "vm", hostId: "host", kind: "vm", name: "Network VM", status: "stopped",
+    configurationRevision: gen("a"), cpuCapacity: 2, totalMemory: 2147483648, networkVlan: 20,
+    networkGeneration: gen("b"), networkMac: "52:54:00:d6:03:92" };
+  const primary = { vlan: 20, generation: gen("c"), name: "Production" };
+  const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
+  const host = { id: vm.hostId, name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
+    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, portGroups: [primary, secondary] } };
+  const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
+  const requests = [];
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  try {
+    await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
+    await context.route(origin + "/**", async route => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
+      const reply = (json, status = 200) => route.fulfill({ json, status });
+      if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
+        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "tasks.read"] } });
+      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
+      if (pathname === "/api/v1/jobs") return reply([]);
+      if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
+      if (pathname === endpoint + "/configuration" || pathname === endpoint + "/network-adapters") {
+        assert.equal(request.method(), "PATCH");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const change = request.postDataJSON();
+        requests.push(change);
+        if (change.adapters) {
+          vm.additionalNetworkAdapters = change.adapters.map(adapter => ({ ...adapter, macAddress: "52:54:00:d6:03:93" }));
+        } else {
+          Object.assign(vm, { networkVlan: change.networkVlan, networkGeneration: change.networkGeneration });
+        }
+        vm.configurationRevision = gen(String(requests.length));
+        return reply({ id: change.id }, 202);
+      }
+      if (pathname.startsWith("/api/v1/jobs/")) return reply({ id: pathname.split("/").at(-1), status: "completed" });
+      if (pathname.startsWith("/api/")) return reply({});
+      const file = pathname === "/" ? "index.html" : pathname.slice(1);
+      try { return await route.fulfill({ body: await readFile(resolve(dist, file)), contentType: types[extname(file)] }); }
+      catch { return route.fulfill({ status: 404 }); }
+    });
+
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(origin);
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: vm.name });
+    await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
+    const panel = dialog.getByRole("tabpanel");
+    const row = slot => panel.getByRole("row").filter({ hasText: "VIF #" + slot });
+    await row(0).getByText(t("Portgruppe utilgængelig", "Port group unavailable"), { exact: true }).waitFor();
+    assert.equal(await row(0).getByText(primary.name, { exact: true }).count(), 0);
+
+    await panel.getByRole("button", { name: t("Skift netværk", "Change network"), exact: true }).press("Enter");
+    const network = panel.getByRole("combobox", { name: t("Netværk", "Network"), exact: true });
+    const saveNetwork = panel.getByRole("button", { name: t("Gem netværk", "Save network"), exact: true });
+    assert.equal(await saveNetwork.isDisabled(), true);
+    await network.selectOption({ label: "Production · VLAN 20" });
+    await saveNetwork.click();
+    await row(0).getByText(primary.name, { exact: true }).waitFor();
+    assert.equal(requests[0].networkVlan, 20);
+    assert.equal(requests[0].networkGeneration, gen("c"));
+    assert.equal(requests[0].revision, gen("a"));
+
+    const add = panel.getByRole("button", { name: t("Tilføj netkort", "Add adapter"), exact: true });
+    await add.press("Enter");
+    const editor = panel.getByRole("form", { name: t("Tilføj netkort", "Add adapter") + " · VIF #1" });
+    const select = editor.getByRole("combobox", { name: t("Vælg netværk", "Select network") });
+    await select.waitFor();
+    assert.equal(await select.evaluate(element => element === document.activeElement), true);
+    assert.equal(await editor.evaluate(element => element.nextElementSibling?.tagName), "TABLE");
+    await editor.getByRole("button", { name: t("Annullér", "Cancel") }).press("Enter");
+    await page.waitForFunction(label => document.activeElement?.textContent === label, t("Tilføj netkort", "Add adapter"));
+    await add.press("Enter");
+    await select.selectOption({ label: "Services · VLAN 42" });
+
+    secondary.generation = gen("e");
+    secondary.name = "Services replacement";
+    await editor.getByText(t("Den valgte portgruppe er ændret eller fjernet. Vælg et netværk igen.",
+      "The selected port group changed or was removed. Select a network again.")).waitFor({ timeout: 22_000 });
+    const saveAdapter = editor.getByRole("button", { name: t("Tilslut netkort", "Attach adapter") });
+    assert.equal(await saveAdapter.isDisabled(), true);
+    assert.equal(requests.length, 1);
+    await select.selectOption({ label: "Services replacement · VLAN 42" });
+    await saveAdapter.click();
+    await row(1).getByText("52:54:00:d6:03:93", { exact: true }).waitFor();
+    assert.deepEqual(requests[1].adapters.map(({ slot, vlan, generation }) => ({ slot, vlan, generation })),
+      [{ slot: 1, vlan: 42, generation: gen("e") }]);
+    assert.equal(requests[1].revision, gen("1"));
+    const table = panel.getByRole("group", { name: t("Virtuelle netkort", "Virtual network adapters") });
+    assert.equal(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+    assert.deepEqual(errors, []);
+    console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
+  } finally {
+    await context.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
+  try {
+    await Promise.all([check(browser, "da", 1440), check(browser, "en", 390)]);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

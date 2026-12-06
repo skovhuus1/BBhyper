@@ -29,3 +29,13 @@ case "$role" in
         exit 1
         ;;
 esac
+
+if [ -x /target/usr/sbin/zgenhostid ]; then
+    if [ ! -e /target/etc/hostid ]; then
+        in-target /usr/sbin/zgenhostid
+    fi
+    if [ ! -f /target/etc/hostid ] || [ "$(stat -c %s /target/etc/hostid)" -ne 4 ]; then
+        printf 'The installed host is missing a valid OpenZFS hostid.\n' >&2
+        exit 1
+    fi
+fi

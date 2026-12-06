@@ -131,9 +131,13 @@ wizard_usernames=usr/share/bbhyper-installer/reserved-usernames
     fi
 )
 xorriso -osirrox on -indev "${images[0]}" -extract /live/filesystem.squashfs "$work/final-rootfs.squashfs"
-unsquashfs -cat "$work/final-rootfs.squashfs" usr/bin/zpool >/dev/null
+unsquashfs -cat "$work/final-rootfs.squashfs" usr/sbin/zpool usr/sbin/zgenhostid >/dev/null
 if unsquashfs -cat "$work/final-rootfs.squashfs" var/lib/dkms/mok.key >/dev/null 2>&1; then
     printf 'The ISO root filesystem must not contain a private DKMS key.\n' >&2
+    exit 1
+fi
+if unsquashfs -cat "$work/final-rootfs.squashfs" etc/hostid >/dev/null 2>&1; then
+    printf 'The ISO root filesystem must not contain a shared OpenZFS hostid.\n' >&2
     exit 1
 fi
 root_listing=$(LC_ALL=C unsquashfs -lln -max-depth 2 "$work/final-rootfs.squashfs")

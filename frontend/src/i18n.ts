@@ -156,6 +156,7 @@ export function errorText(error: unknown, t: Translate) {
     case "host_placement_unconfirmed": return t("Klyngen skal bekræfte værtens opstart, før placering kan sættes på pause.", "The cluster must confirm the host's current boot before pausing placement.");
     case "host_placement_quorum_role": return t("Klyngens rolle mangler adgang til at ændre placering.", "The quorum role lacks permission to change placement.");
     case "host_placement_unavailable": return t("Klyngequorum er utilgængeligt.", "Cluster quorum is unavailable.");
+    case "evacuation_inventory_unavailable": return t("Værtens aktuelle gæster kunne ikke kontrolleres. Hent gæsterne igen.", "The host’s current workloads could not be verified. Refresh the workloads.");
     case "host_restart_unavailable":
     case "host_restart_mtls_required": return t("Genstart fra panelet er utilgængelig for denne vært.", "Restarting from the panel is unavailable for this host.");
     case "update_boot_backup_active": return t("En backupoverførsel er i gang. Når den er færdig, kan du godkende genstart til opdateringen.", "A backup transfer is in progress. Approve the update reboot when it finishes.");

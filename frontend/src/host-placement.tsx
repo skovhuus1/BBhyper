@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { api, RequestError, type Host } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { HostEvacuation } from "./host-evacuation";
 
 type Placement = { paused: boolean; revision: string };
 type Change = Placement & { id: string };
 
-export function HostPlacementDialog({ host, csrf, t, onClose }: {
-  host: Pick<Host, "id" | "name">; csrf?: string; t: Translate; onClose: () => void;
+export function HostPlacementDialog({ host, csrf, t, onClose, openJob }: {
+  host: Pick<Host, "id" | "name">; csrf?: string; t: Translate; onClose: () => void; openJob?: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [placement, setPlacement] = useState<Placement>();
@@ -14,6 +15,7 @@ export function HostPlacementDialog({ host, csrf, t, onClose }: {
   const [failure, setFailure] = useState<unknown>(null);
   const [retry, setRetry] = useState<Change>();
   const [refresh, setRefresh] = useState(0);
+  const [showEvacuation, setShowEvacuation] = useState(false);
   const path = "/hosts/" + encodeURIComponent(host.id) + "/placement";
 
   useEffect(() => {
@@ -63,8 +65,12 @@ export function HostPlacementDialog({ host, csrf, t, onClose }: {
       {placement && <small className="muted">{t("Du kan stadig flytte VM’er væk fra værten.", "You can still migrate VMs away from this host.")}</small>}
       {!placement && failure == null && <p role="status">{t("Henter klyngestatus…", "Loading cluster status…")}</p>}
       {failure != null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+      {showEvacuation && <HostEvacuation hostID={host.id} csrf={csrf} t={t}
+        openJob={openJob && (id => { close(); openJob(id); })} />}
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={close}>{t("Luk", "Close")}</button>
+        {placement && <button type="button" className="secondary" aria-expanded={showEvacuation} disabled={busy}
+          onClick={() => setShowEvacuation(previous => !previous)}>{t("Planlæg evakuering", "Plan evacuation")}</button>}
         {failure != null && !placement ?
           <button type="button" className="primary" onClick={() => { setFailure(null); setRefresh(previous => previous + 1); }}>
             {t("Hent status igen", "Reload status")}

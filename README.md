@@ -294,6 +294,8 @@ Compute-motoren kan overdrage en tilsluttet TCP-forbindelse til den reserverede 
 
 Ved direkte overførsel lytter destinationen på den valgte IPv4- eller IPv6-adresse og godkender én forbindelse fra den reserverede kildeadresse. Kilden og destinationen beviser, at de begge har den kortlivede adgangshemmelighed for samme flytning, før QEMU tager over med gensidig TLS. Aktivering fra administrationspanelet afventer. [Prøve af direkte TCP-forbindelse](TESTING.md#qemu-overdragelse-af-en-skrivende-gæst)
 
+Controlleren kan over mTLS klargøre destinationens modtager, bede kilden forbinde og se forbindelsens status på hver vært. Værtsagenten fortsætter samme forsøg, hvis et HTTP-svar går tabt, og genbruger den aktive modtager og kildeforbindelse. Efter en agentgenstart kan controlleren mangle agentens seneste forbindelsesstatus og skal afstemme med QEMU og quorum. [Prøver for værtsagent og KVM](TESTING.md)
+
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 
 En klyngeadministrator kan registrere en VM til HA med dens aktuelle ejer, diskidentitet og godkendte destinationsværter. Quorum gemmer politikken og dens kvitteringer, så registreringen kan læses ved afbrudt forbindelse til management. [Registrér en VM til HA](INSTALLATION.md#registrér-en-vm-til-ha)

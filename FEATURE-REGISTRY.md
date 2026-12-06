@@ -1661,7 +1661,7 @@ Diskkryptering og central nøglestyring.
 Krypteret overførsel af VM-data.
 
 - Implementering — In development
-- Test — Compute-motoren har etableret direkte forbindelser over IPv4 og IPv6 i isolerede netværk og overført gæstens tilstand med jobbundne certifikater og gensidigt verificeret TLS. Krypteret diskoverførsel og styring af forbindelsen fra klyngejobbet afventer.
+- Test — Compute-motoren har etableret direkte IPv4- og IPv6-forbindelser i isolerede netværk og overført gæstens tilstand med gensidigt verificeret TLS. Værtsagentens styring af forbindelsen over mTLS er afprøvet. Krypteret diskoverførsel og det samlede klyngejob afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
@@ -1672,6 +1672,7 @@ Krypteret overførsel af VM-data.
 - Verifikationsbevis — På buildbærbaren lå de lokale nøgler i private filer. De native KVM-prøver genlæste samme certifikatanmodning for hver QEMU-proces, afviste en anden kilde-PID og afviste en ny destinationsopstart ved forsøg på at genbruge en eksisterende nøgle. Vellykket overdragelse og annullering blev fulgt af gentagelig oprydning. To mTLS-testagenter med disponible compute-operationer afviste forkerte værtsroller eller forkert procesopstart, og controlleren dannede et certifikatpar fra de offentlige anmodninger.
 - Verifikationsbevis — Den native KVM-prøve overdrog en tilsluttet TCP-socket med de lokale nøgler til begge reserverede QEMU-processer. Prøven afviste en anden lokal opstart og andre peeroplysninger. Et uprivilegeret bruger-id fik adgang til sin egen certifikatfil, mens et andet bruger-id blev afvist. De midlertidige QEMU-nøglefiler blev fjernet efter overdragelsen. Skrivninger fortsatte fra 95 til 96, og 64 blokke på den delte prøvedisk matchede.
 - Verifikationsbevis — På buildbærbaren etablerede Go-processerne direkte IPv4- og IPv6-forbindelser i to adskilte netværksnavnerum. En anden kildeadresse blev lukket før godkendelse, og en forkert adgangshemmelighed blev afvist. Efter korrekte svar fra begge ender overtog QEMU-forbindelserne med gensidig TLS. IPv4 fortsatte fra skrivning 92 til 93, og IPv6 fra 100 til 101. Begge prøver verificerede 64 blokke på deres delte disk.
+- Verifikationsbevis — To mTLS-testagenter på buildbærbaren afprøvede styring af den direkte forbindelse med disponible compute-operationer. Da controlleren annullerede sin HTTP-forespørgsel, genfandt den samme modtagertilbud uden ny lytter. Genforsøg på kilden åbnede kun én forbindelse. Agenterne afviste en anden plan og et andet tilbud, genoptog opsætning efter en tidlig quorumfejl og lukkede en ventende modtager, der forblev lukket ved genforsøg.
 
 **Acceptkriterier**
 

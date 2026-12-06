@@ -50,6 +50,11 @@ func (plan LiveMigrationPeerPlan) peerBinding() [sha256.Size]byte {
 	return sha256.Sum256(encoded)
 }
 
+func (plan LiveMigrationPeerPlan) Binding() string {
+	binding := plan.peerBinding()
+	return hex.EncodeToString(binding[:])
+}
+
 // LiveMigrationPeerOffer is returned to the controller over its authenticated
 // channel. Its random admission secret is never sent on the peer connection.
 type LiveMigrationPeerOffer struct {
@@ -64,11 +69,10 @@ func (offer LiveMigrationPeerOffer) ValidFor(plan LiveMigrationPeerPlan) bool {
 		offer.ExpiresAt.IsZero() || len(offer.Admission) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
 		return false
 	}
-	binding := plan.peerBinding()
 	secret, err := base64.RawURLEncoding.Strict().DecodeString(offer.Admission)
 	validSecret := err == nil && len(secret) == sha256.Size
 	clear(secret)
-	return offer.Binding == hex.EncodeToString(binding[:]) && validSecret
+	return offer.Binding == plan.Binding() && validSecret
 }
 
 // LiveMigrationReceiver owns the temporary listener for one reserved VM. It
@@ -92,10 +96,9 @@ func newLiveMigrationReceiver(plan LiveMigrationPeerPlan) (*LiveMigrationReceive
 	if err != nil {
 		return nil, err
 	}
-	binding := plan.peerBinding()
 	offer := LiveMigrationPeerOffer{
 		Address:   netip.AddrPortFrom(plan.Destination, uint16(listener.Addr().(*net.TCPAddr).Port)),
-		Binding:   hex.EncodeToString(binding[:]),
+		Binding:   plan.Binding(),
 		Admission: base64.RawURLEncoding.EncodeToString(secret[:]), ExpiresAt: time.Now().UTC().Add(liveMigrationOfferLifetime),
 	}
 	return &LiveMigrationReceiver{plan: plan, offer: offer, listener: listener}, nil

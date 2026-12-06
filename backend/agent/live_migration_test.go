@@ -124,14 +124,18 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		}
 		return handler
 	}
-	sourceHandler := node(move.Previous.Owner.NodeID, ops)
+	peers := newMigrationPeerTestFixture(t)
+	sourceOperations, destinationOperations := *ops, *ops
+	sourceOperations.Peers = peers.source
+	destinationOperations.Peers = peers.destination
+	sourceHandler := node(move.Previous.Owner.NodeID, &sourceOperations)
 	sourceServer, sourceTrust, sourceCert := startTestAgent(t, sourceHandler)
 	sourceClient, err := NewClient(sourceServer.URL, token, sourceTrust, sourceCert)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(sourceClient.Close)
-	destServer, destTrust, destCert := startTestAgentTLS(t, node(move.Destination.NodeID, ops), true)
+	destServer, destTrust, destCert := startTestAgentTLS(t, node(move.Destination.NodeID, &destinationOperations), true)
 	destClient, err := NewClient(destServer.URL, token, destTrust, destCert)
 	if err != nil {
 		t.Fatal(err)
@@ -219,9 +223,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if err != nil || !targetTLS.ValidFor(destination, true) {
 		t.Fatalf("destination TLS: %v", err)
 	}
-	if _, _, err := compute.SignLiveMigrationTLS(sourceTLS, targetTLS); err != nil {
-		t.Fatalf("public requests did not form an authorized pair: %v", err)
-	}
+	sourcePlan, destinationPlan := testLiveMigrationPeerAPI(t, peers, sourceClient, destClient, anonymous, sourceTLS, targetTLS)
 	if err := sourceClient.CheckLiveMigrationSourceReady(ctx, move.Previous.Owner.NodeID, source); err != nil {
 		t.Fatal(err)
 	}
@@ -231,9 +233,11 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if result, err := sourceClient.FenceLiveMigrationSource(ctx, move.Previous.Owner.NodeID, source); err != nil || result != proof {
 		t.Fatalf("retire source: %+v, %v", result, err)
 	}
+	assertMigrationPeerState(t, sourceClient, move.Previous.Owner.NodeID, sourcePlan, LiveMigrationPeerClosed)
 	if result, err := destClient.ActivateLiveMigrationDestination(ctx, move.Destination.NodeID, destination); err != nil || result != activated {
 		t.Fatalf("activate destination: %+v, %v", result, err)
 	}
+	assertMigrationPeerState(t, destClient, move.Destination.NodeID, destinationPlan, LiveMigrationPeerClosed)
 	if _, err := destClient.ActivateLiveMigrationDestination(ctx, move.Destination.NodeID, source); err == nil {
 		t.Fatal("accepted a receipt for a different invocation")
 	}

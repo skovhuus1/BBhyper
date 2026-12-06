@@ -37,28 +37,14 @@ func (monitor *qmp) startLiveMigration(stream *os.File, endpoint liveMigrationEn
 	if err := requireConnectedMigrationSocket(stream); err != nil {
 		return err
 	}
-	var machine Status
-	var migration struct {
-		Status string `json:"status"`
-	}
-	if err := monitor.call("query-status", &machine); err != nil {
+	replace, err := monitor.prepareMigrationStream(endpoint.incoming)
+	if err != nil {
 		return err
 	}
-	if err := monitor.call("query-migrate", &migration); err != nil {
-		return err
-	}
-	if (endpoint.incoming && (machine.Running || machine.State != "inmigrate")) ||
-		(!endpoint.incoming && (!machine.Running || machine.State != "running")) {
-		return errMigrationMonitorState
-	}
-	switch migration.Status {
-	case "", "none":
-	case "failed", "cancelled":
+	if replace {
 		if err := clearQEMULiveMigrationTLS(monitor); err != nil {
 			return err
 		}
-	default:
-		return errMigrationMonitorState
 	}
 
 	capabilities := []map[string]any{
@@ -97,6 +83,31 @@ func (monitor *qmp) startLiveMigration(stream *os.File, endpoint liveMigrationEn
 	// If the reply is lost, the caller must reconcile query-migrate before
 	// closing the endpoint or attempting a different operation.
 	return monitor.callWith(command, map[string]string{"uri": "fd:" + liveMigrationFD}, nil)
+}
+
+func (monitor *qmp) prepareMigrationStream(receiving bool) (bool, error) {
+	var machine Status
+	var migration struct {
+		Status string `json:"status"`
+	}
+	if err := monitor.call("query-status", &machine); err != nil {
+		return false, err
+	}
+	if (receiving && (machine.Running || machine.State != "inmigrate")) ||
+		(!receiving && (!machine.Running || machine.State != "running")) {
+		return false, errMigrationMonitorState
+	}
+	if err := monitor.call("query-migrate", &migration); err != nil {
+		return false, err
+	}
+	switch migration.Status {
+	case "", "none":
+		return false, nil
+	case "failed", "cancelled":
+		return true, nil
+	default:
+		return false, errMigrationMonitorState
+	}
 }
 
 // clearQEMULiveMigrationTLS is used only after QEMU confirms a terminal outcome.

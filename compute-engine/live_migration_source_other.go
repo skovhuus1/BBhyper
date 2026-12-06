@@ -34,6 +34,18 @@ func StartLiveMigrationStream(context.Context, LiveMigrationStream, *os.File) er
 	return errors.New("live migration streams require Linux")
 }
 
+func ListenLiveMigrationPeer(context.Context, LiveMigrationPeerPlan) (*LiveMigrationReceiver, error) {
+	return nil, errors.New("live migration peers require Linux")
+}
+
+func (receiver *LiveMigrationReceiver) Attach(context.Context) error {
+	return errors.New("live migration peers require Linux")
+}
+
+func ConnectLiveMigrationPeer(context.Context, LiveMigrationPeerPlan, LiveMigrationPeerOffer) error {
+	return errors.New("live migration peers require Linux")
+}
+
 func DiscardLiveMigrationDestination(context.Context, LiveMigrationPreparation) error {
 	return errors.New("discarding live migration preparation requires Linux")
 }

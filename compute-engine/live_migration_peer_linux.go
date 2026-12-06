@@ -2,7 +2,13 @@
 
 package compute
 
-import "context"
+import (
+	"context"
+	"errors"
+	"time"
+
+	"virtualization-platform/cluster-engine"
+)
 
 // ListenLiveMigrationPeer opens the receiver only after the local authority
 // confirms the reserved receiving invocation. The controller distributes the
@@ -45,6 +51,45 @@ func authorizeLiveMigrationPeer(ctx context.Context, plan LiveMigrationPeerPlan)
 	if !plan.Valid() {
 		return ErrLiveMigrationPeer
 	}
-	return withAuthorizedLiveMigrationTLSEndpoint(ctx, plan.Stream.Local, plan.Stream.Receiving,
-		func(string, string, int32) error { return nil })
+	input := plan.Stream
+	return withAuthorizedLiveMigrationTLSEndpoint(ctx, input.Local, input.Receiving, func(socket, unitName string, sourcePID int32) error {
+		unit, err := readLiveMigrationUnit(ctx, unitName)
+		if err != nil {
+			return err
+		}
+		if unit.state != "active" || unit.invocation != input.Local.Invocation || unit.pid <= 1 || !validLiveMigrationUnitGroup(unit.group, unitName) {
+			return cluster.ErrOwnershipConflict
+		}
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		return withMonitor(probe, socket, func(monitor *qmp) error {
+			pid, err := liveMigrationMonitorPID(monitor, unit.group)
+			if err != nil {
+				return err
+			}
+			if !input.Receiving && pid != sourcePID {
+				return cluster.ErrOwnershipConflict
+			}
+			if err := checkLiveMigrationDirectory(liveMigrationKeyDirectory, 0700); err != nil {
+				return err
+			}
+			identity, err := loadLiveMigrationTLSIdentity(liveMigrationKeyDirectory, input.Local, input.Receiving, pid)
+			if err != nil {
+				return err
+			}
+			own, err := identity.request.verifyCertificate(input.TLS)
+			if err != nil || !identity.key.PublicKey.Equal(own.PublicKey) {
+				return ErrLiveMigrationTLSIdentity
+			}
+			remote := LiveMigrationTLSRequest{VM: input.Peer, Receiving: !input.Receiving}
+			if _, err := remote.verifyCertificate(LiveMigrationTLSCertificate{Authority: input.TLS.Authority, Certificate: input.PeerCertificate}); err != nil {
+				return err
+			}
+			_, err = monitor.prepareMigrationStream(input.Receiving)
+			if errors.Is(err, errMigrationMonitorState) {
+				return cluster.ErrLiveMigrationNotReady
+			}
+			return err
+		})
+	})
 }

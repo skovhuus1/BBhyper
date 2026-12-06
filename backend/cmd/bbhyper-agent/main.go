@@ -156,6 +156,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			CancelSource:        compute.CancelLiveMigrationSource,
 			DiscardDestination:  compute.DiscardLiveMigrationDestination,
 			ActivateDestination: compute.ActivateLiveMigrationDestination,
+			Peers:               agent.NewLiveMigrationPeerOperations(ctx),
 		},
 		ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
 		ReadZFSDatasets:       provider.ReadZFSDatasets,

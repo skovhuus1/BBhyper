@@ -24,6 +24,7 @@ type LiveMigrationOperations struct {
 	CancelSource        func(context.Context, compute.LiveMigrationVMRequest) error
 	DiscardDestination  func(context.Context, compute.LiveMigrationPreparation) error
 	ActivateDestination func(context.Context, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
+	Peers               *LiveMigrationPeerOperations
 }
 
 func (ops *LiveMigrationOperations) complete() bool {
@@ -173,10 +174,41 @@ func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) 
 		})
 	migrationReady.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.CheckSourceReady))
 	migrationContinue.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.ContinueSource))
-	migrationFence.register(mux, agentID, slots, commandLimit, ops.FenceSource)
-	migrationCancel.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.CancelSource))
-	migrationDiscard.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.DiscardDestination))
-	migrationActivate.register(mux, agentID, slots, commandLimit, ops.ActivateDestination)
+	migrationFence.register(mux, agentID, slots, commandLimit,
+		func(ctx context.Context, input compute.LiveMigrationVMRequest) (cluster.FenceProof, error) {
+			result, err := ops.FenceSource(ctx, input)
+			if err == nil && result.Handoff == input.Handoff && result.Evidence == "live-source-retired:"+input.Invocation {
+				ops.Peers.retire(input.Handoff, false)
+			}
+			return result, err
+		})
+	migrationCancel.register(mux, agentID, slots, commandLimit,
+		acknowledgeMigration(func(ctx context.Context, input compute.LiveMigrationVMRequest) error {
+			if err := ops.CancelSource(ctx, input); err != nil {
+				return err
+			}
+			ops.Peers.retire(input.Handoff, false)
+			return nil
+		}))
+	migrationDiscard.register(mux, agentID, slots, commandLimit,
+		acknowledgeMigration(func(ctx context.Context, input compute.LiveMigrationPreparation) error {
+			if err := ops.DiscardDestination(ctx, input); err != nil {
+				return err
+			}
+			ops.Peers.retire(input.Handoff, true)
+			return nil
+		}))
+	migrationActivate.register(mux, agentID, slots, commandLimit,
+		func(ctx context.Context, input compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error) {
+			result, err := ops.ActivateDestination(ctx, input)
+			if err == nil && result.ValidFor(input) {
+				ops.Peers.retire(input.Handoff, true)
+			}
+			return result, err
+		})
+	if ops.Peers != nil {
+		ops.Peers.register(mux, agentID)
+	}
 }
 
 func (step migrationStep[T, R]) send(ctx context.Context, c *Client, agentID string, input T) (R, error) {

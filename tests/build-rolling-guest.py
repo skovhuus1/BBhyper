@@ -62,18 +62,47 @@ def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
     (prepared / "known_hosts").write_text(f"{GUEST_IP} {public_key}\n{SECONDARY_IP} {public_key}\n")
     (prepared / "mac").write_text(mac + "\n")
     (temp / "95-bbh-guest.cfg").write_text("datasource_list: [NoCloud]\nnetwork:\n  config: disabled\n")
-    # networkd takes the first matching profile. A restore gets a new MAC.
+    # Keep the original VLANs on their known MACs. The restore profiles run after these.
     source = temp / "08-bbh-source.network"
     secondary = temp / "08-bbh-secondary.network"
-    restore = temp / "09-bbh-restore.network"
+    unused = temp / "10-bbh-unused.network"
+    restore = temp / "bbh-test-restore-network.py"
+    service = temp / "bbh-test-restore-network.service"
     network = "[Network]\nAddress={}\nLinkLocalAddressing=no\nIPv6AcceptRA=no\n"
     source.write_text(f"[Match]\nType=ether\nMACAddress={mac}\n\n" + network.format(GUEST_IP + "/29"))
     secondary.write_text(f"[Match]\nType=ether\nMACAddress={guest_mac(vm_id, 1)}\n\n" + network.format(SECONDARY_IP + "/29"))
-    restore.write_text("[Match]\nType=ether\n\n" + network.format(RESTORE_IP))
+    unused.write_text("[Match]\nType=ether\n\n[Link]\nUnmanaged=yes\n")
+    restore.write_text(f"""from hashlib import sha256
+from pathlib import Path
+from uuid import UUID
+
+# The isolated restore gives its test adapter a MAC derived from its QEMU UUID.
+vm_id = UUID(Path('/sys/class/dmi/id/product_uuid').read_text().strip())
+digest = sha256(f'bbhyper-mac:{{vm_id}}'.encode()).digest()
+mac = (bytes([2]) + digest[:5]).hex(':')
+profiles = Path('/run/systemd/network')
+profiles.mkdir(parents=True, exist_ok=True)
+profile = profiles / '09-bbh-restore.network'
+profile.write_text(f'[Match]\\nType=ether\\nMACAddress={{mac}}\\n\\n' + {network.format(RESTORE_IP)!r})
+profile.chmod(0o644)
+""")
+    service.write_text("""[Unit]
+Description=Prepare the BBHyper guest restore test network
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-networkd.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/bbh-test-restore-network.py
+
+[Install]
+WantedBy=systemd-networkd.service
+""")
     # virt-customize preserves the source mode, and networkd runs as a service user.
-    source.chmod(0o644)
-    secondary.chmod(0o644)
-    restore.chmod(0o644)
+    for path in (source, secondary, unused, restore, service):
+        path.chmod(0o644)
     return seed
 
 
@@ -101,8 +130,11 @@ def build(output, vm_id, client_public_key):
                         "--mkdir", "/etc/systemd/network",
                         "--upload", f"{temp / '08-bbh-source.network'}:/etc/systemd/network/",
                         "--upload", f"{temp / '08-bbh-secondary.network'}:/etc/systemd/network/",
-                        "--upload", f"{temp / '09-bbh-restore.network'}:/etc/systemd/network/",
-                        "--run-command", "systemctl enable systemd-networkd.service",
+                        "--upload", f"{temp / '10-bbh-unused.network'}:/etc/systemd/network/",
+                        "--mkdir", "/usr/local/lib",
+                        "--upload", f"{temp / 'bbh-test-restore-network.py'}:/usr/local/lib/",
+                        "--upload", f"{temp / 'bbh-test-restore-network.service'}:/etc/systemd/system/",
+                        "--run-command", "systemctl enable systemd-networkd.service bbh-test-restore-network.service",
                         "--upload", f"{agent}:/tmp/qemu-guest-agent.deb",
                         "--run-command", "dpkg -i /tmp/qemu-guest-agent.deb && rm -- /tmp/qemu-guest-agent.deb"],
                        env={**os.environ, "LIBGUESTFS_BACKEND": "direct"}, check=True)

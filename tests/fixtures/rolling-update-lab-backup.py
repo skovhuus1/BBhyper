@@ -20,6 +20,18 @@ until test "$(/usr/sbin/ip -o -4 addr show scope global | awk '{print $4}')" = "
     test "$attempt" -le 15 || exit 11
     sleep 1
 done
+device=$(/usr/sbin/ip -o -4 addr show scope global | awk -v address="$1" '$4 == address {print $2}')
+expected_mac=$(/usr/bin/python3 - <<'PY'
+from hashlib import sha256
+from pathlib import Path
+from uuid import UUID
+
+vm_id = UUID(Path('/sys/class/dmi/id/product_uuid').read_text().strip())
+digest = sha256(f'bbhyper-mac:{vm_id}'.encode()).digest()
+print((bytes([2]) + digest[:5]).hex(':'))
+PY
+)
+test "$(cat "/sys/class/net/$device/address")" = "$expected_mac" || exit 14
 test -z "$(/usr/sbin/ip -4 route show default)" || exit 12
 shift
 for ethernet in /sys/class/net/*/address; do

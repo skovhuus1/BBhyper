@@ -781,6 +781,44 @@ bbhyper-compute cluster-membership remove --cluster "$CLUSTER_UUID" \
 
 Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medlemmer. Ved et afbrudt svar kan listen vise en ventende ændring. Genoptag den samme kommando med samme operations-id og mål. Klyngen gemmer en kvittering for den accepterede ændring.
 
+## Klargør quorumadgang til liveflytning i testmiljøet
+
+Brug et etcd-quorum med aktiv adgangskontrol og en eksisterende [quorumadministrator](#administrér-quorumets-stemmer). Klargør et særskilt klientcertifikat til management. Brug BBHypers klynge-UUID i de tre kommandoer.
+
+1. På managementværten oprettes nøglen og den offentlige anmodning. Brug private placeringer, og vælg en ny filsti til nøglen.
+
+   ```sh
+   umask 077
+   bbhyper-compute quorum-node migration-request --cluster "$CLUSTER_UUID" \
+     --key /root/live-migration.key.pem > /root/live-migration.csr.pem
+   ```
+
+2. På den betroede signeringsmaskine underskrives den offentlige anmodning med quorumets klient-CA. Returnér certifikatkæden til managementværten. Signeringsnøglen bliver på signeringsmaskinen.
+
+   ```sh
+   bbhyper-compute quorum-node migration-sign --cluster "$CLUSTER_UUID" \
+     --ca /sti/til/quorum-client-ca.pem --ca-key /sti/til/quorum-client-ca-key.pem \
+     < live-migration.csr.pem > live-migration.cert.pem
+   ```
+
+3. På quorumets administrationsvært tildeles klientcertifikatet adgang til klyngens ejerskabs- og migrationsposter. Kør kommandoen som root.
+
+   ```sh
+   bbhyper-compute quorum-node migration-grant --cluster "$CLUSTER_UUID"
+   ```
+
+Gem et root-ejet JSON-dokument med rettighed `0600` i `/etc/bbhyper/credentials/live-migration-quorum.json`. Brug felterne `clusterId` (BBHyper-klyngens UUID), `etcdClusterId` (quorum-id som decimalt heltal) og `endpoints` (en liste med quorumets HTTPS-klientadresser). Felterne `ca`, `certificate` og `key` indeholder henholdsvis den betroede CA til etcd-serverne, den signerede klientkæde og managementværtens private nøgle i PEM-format. Klientkæden og nøglen stammer fra trin 1 og 2. Management skal desuden have sin sædvanlige mTLS-agentidentitet for at kunne kontakte værterne.
+
+Indlæs filen via en systemd-drop-in til `bbh-manager.service`, og genstart managementservicen. Klargør et nyt klientcertifikat, før det eksisterende udløber.
+
+```ini
+[Service]
+LoadCredential=live-migration-quorum:/etc/bbhyper/credentials/live-migration-quorum.json
+Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
+```
+
+Klargøringen aktiverer jobarbejderen for den valgte klynge. Oprettelse af flytteopgaver fra panelet er under udvikling.
+
 ## Klargør et reserveret medlem fra panelet
 
 Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke. Vælg en dedikeret quorumvært som destination, hvis den kun skal levere en stemme til klyngen. Tildel medlemmet stemmeret i **Klyngequorum**, når klargøringsopgaven har bekræftet det og medlemmet har indhentet lederen.

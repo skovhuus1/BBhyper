@@ -744,7 +744,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-trinnene er afprøvet med KVM, og quorums skriveejerskab samt værtsagentens mTLS er afprøvet særskilt. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. Driftsmiljøets quorumadgang, panelhandlingen og flytning mellem fysiske værter afventer.
+- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. Panelhandlingen og en samlet prøve mellem fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
@@ -762,10 +762,11 @@ Flyt aktive VM'er mellem kompatible hosts.
 - Verifikationsbevis — Den native KVM-prøve registrerede kilde-VM’ens aktive systemd-opstart og QEMU-PID, afviste en ændret revision og en anden PID og genlæste samme opstart, mens QEMU var pauset ved skiftet. En ny klargøring uden gemt kilde blev afvist under overførslen. Den særskilte prøve med tre etcd-vælgere bestod.
 - Verifikationsbevis — På buildbærbaren genoptog controllerprøverne samme liveflytning fra de gemte JSON-trin efter afbrud ved forbindelsesstart, cutover, ejerskifte og aktivering. Kontrollerede værts- og quorumsvar viste, at forbindelsen åbnede én gang, kilden blev stoppet én gang, og destinationen først aktiverede efter gemt ejerskifte. Da agentens forbindelsesstatus gik tabt, måtte kilden bekræfte parathed, før controlleren fortsatte. De gemte trin indeholdt ikke adgangshemmeligheden.
 - Verifikationsbevis — En disponibel PostgreSQL 17 på buildbærbaren bevarede jobtrinnet ved overtagelse mellem arbejdere. Prøven afviste den udløbne lease, et spring i jobtrinnene, en destination fra en anden organisation og samtidige VM-ændringer under recovery. Kontrollerede værts- og quorumsvar lod det samme job fortsætte fra gemt tilstand med én forbindelse og én aktivering.
+- Verifikationsbevis — Tre etcd 3.6.16-vælgere på buildbærbaren accepterede reservation, godkendt skift og ejerskifte fra controllerens afgrænsede certifikat. Prøven brugte et testbevis for stoppet kilde. etcd afviste andre klynger og administrationskald, og værtsagentens observatørrolle beholdt læseadgang.
 
 **Acceptkriterier**
 
-- Flyt en aktiv VM under læse-/skrivebelastning. Mål afbrydelsen, bekræft integritet og kontrollér, at kun destinationsværten fortsætter med skriveadgang.
+- Åbn Flyt VM fra VM’ens handlingsmenu. Vælg en destination med tastatur eller mus på dansk og engelsk, på desktop og mobil. Vis årsagen ved en blokeret destination og følg status og den eventuelle annullering i Opgaver. Flyt en aktiv VM under læse-/skrivebelastning. Mål afbrydelsen, bekræft integritet og kontrollér, at kun destinationsværten fortsætter med skriveadgang.
 
 ## 042 · Live storage migration
 

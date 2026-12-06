@@ -296,7 +296,9 @@ Ved direkte overførsel lytter destinationen på den valgte IPv4- eller IPv6-adr
 
 Controlleren kan over mTLS klargøre destinationens modtager, bede kilden forbinde og se forbindelsens status på hver vært. Værtsagenten fortsætter samme forsøg, hvis et HTTP-svar går tabt, og genbruger den aktive modtager og kildeforbindelse. Efter en agentgenstart kan controlleren mangle agentens seneste forbindelsesstatus og skal afstemme med QEMU og quorum. [Prøver for værtsagent og KVM](TESTING.md)
 
-Controllersekvensen for liveflytning kan nu genoptage samme reservation fra et trin i PostgreSQL-jobkøen. Den gemmer certifikatparret før netværksstart og bekræfter quorums nye skriveejer, før destinationen fortsætter. En jobarbejder med udløbet lease kan ikke ændre de gemte trin. Uafklarede overførsler kan sættes til genoptagelse med samme migrations-id. Tilkobling af driftsmiljøets quorumadgang og brugerhandlingerne afventer. [Controllerens genoptagelsesprøver](TESTING.md)
+Controlleren kan genoptage samme liveflytning fra de gemte trin i PostgreSQL. Den gemmer certifikatparret før netværksstart og bekræfter quorums nye skriveejer, før destinationen fortsætter. Kun jobarbejderen med en aktiv lease kan gemme næste trin. En uafklaret overførsel kan genoptages med samme migrations-id. [Controllerens genoptagelsesprøver](TESTING.md)
+
+Management kan køre liveflytningsjob med sit eget quorumcertifikat. Certifikatet giver adgang til den valgte klynges migrations- og ejerskabsposter. Værtsagenter bruger fortsat deres læseadgang til at bekræfte ejeren. Styring gennem panelet og en samlet prøve mellem fysiske værter afventer. [Klargør controllerens quorumadgang](INSTALLATION.md#klargør-quorumadgang-til-liveflytning-i-testmiljøet)
 
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 

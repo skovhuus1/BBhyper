@@ -12,6 +12,17 @@ import (
 const hostQuorumAdminDir = "/etc/bbhyper/quorum-admin"
 const hostQuorumObserverDir = "/etc/bbhyper/ownership"
 
+func GrantHostLiveMigrationQuorum(ctx context.Context, scope LiveMigrationQuorumScope) error {
+	if os.Geteuid() != 0 || !scope.Valid() {
+		return ErrLiveMigrationAuthority
+	}
+	config, err := readHostOwnership(hostQuorumAdminDir, scope.ClusterID)
+	if err != nil {
+		return err
+	}
+	return GrantLiveMigrationQuorum(ctx, scope, config)
+}
+
 func OpenHostMembership(ctx context.Context, clusterID string) (*MembershipController, func() error, error) {
 	if os.Geteuid() != 0 {
 		return nil, nil, errors.New("quorum membership administration requires root")

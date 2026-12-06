@@ -12,40 +12,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  runner-disk:
+  vm-network-browser:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Identificér BBHyper-buildcache på BB
-    runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
-    timeout-minutes: 5
+    name: Afprøv management-gateway fra webpanelet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
-      - name: Læs diskplads og kendte runner-mapper
-        shell: powershell
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 79ac7a11feebef343408f2ca89aea8d3ee133bbd
+          persist-credentials: false
+      - name: Byg webpanelet og afprøv dansk desktop og engelsk mobil
         run: |
-          $ErrorActionPreference = 'Stop'
-          Get-PSDrive -PSProvider FileSystem | Select-Object Name, Used, Free | Format-Table
-          $runnerRoot = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($env:GITHUB_WORKSPACE))
-          $checkout = $env:GITHUB_WORKSPACE
-          $scan = @(
-              (Join-Path $checkout '.bbhyper-build'),
-              (Join-Path $checkout 'frontend/node_modules'),
-              (Join-Path $checkout 'frontend/dist'),
-              (Join-Path $checkout '.git'),
-              (Join-Path $runnerRoot '_actions/actions'),
-              (Join-Path $runnerRoot '_temp/_github_workflow'),
-              (Join-Path $runnerRoot '_temp')
-          )
-          foreach ($dir in $scan) {
-              if (Test-Path -LiteralPath $dir -PathType Container) {
-                  $top = Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue
-                  $sum = ($top | Where-Object { !$_.PSIsContainer } | Measure-Object -Property Length -Sum).Sum
-                  [pscustomobject]@{ Folder = $dir; Files = $top.Count; ImmediateBytes = [long]$sum }
-                  $top | Where-Object { !$_.PSIsContainer -and $_.Length -gt 67108864 } |
-                      Select-Object Name, Length, LastWriteTimeUtc
-              }
-          }
-          $runnerDiagnostics = Join-Path ([IO.Path]::GetDirectoryName($runnerRoot)) '_diag'
-          if (Test-Path -LiteralPath $runnerDiagnostics -PathType Container) {
-              $logs = Get-ChildItem -LiteralPath $runnerDiagnostics -File -Filter '*.log' -ErrorAction SilentlyContinue
-              $bytes = ($logs | Measure-Object -Property Length -Sum).Sum
-              Write-Host "Runner-diagnostik $($logs.Count) filer, $bytes byte"
-          }
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 79ac7a11feebef343408f2ca89aea8d3ee133bbd
+          npm ci --no-audit --no-fund --prefix frontend
+          npm run build --prefix frontend
+          fixture=$(mktemp -d)
+          trap 'rm -rf -- "$fixture"' EXIT
+          npm install --no-package-lock --no-audit --no-fund --prefix "$fixture" playwright-core@1.65.2
+          NODE_PATH="$fixture/node_modules" BBHYPER_CHROME="$(command -v google-chrome)" node tests/management-gateway-browser.cjs

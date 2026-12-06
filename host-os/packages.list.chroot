@@ -9,6 +9,7 @@ iproute2
 iputils-ping
 kbd
 libgl1-mesa-dri
+linux-headers-amd64
 lxc
 multipath-tools
 nginx
@@ -40,3 +41,5 @@ xserver-xorg-core
 xserver-xorg-input-libinput
 xserver-xorg-video-fbdev
 xserver-xorg-video-vesa
+zfs-dkms
+zfsutils-linux

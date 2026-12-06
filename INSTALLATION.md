@@ -190,7 +190,7 @@ Management sender sit eget verifikationsværktøj og de betroede offentlige sign
 
 ### Byg og installér Debians offlinepakker
 
-På en isoleret Debian 13 amd64-buildvært kan du hente og signere nodeprofilen fra repositoryet. Uden en alternativ pakkeliste bruger byggeren `host-os/packages.list.chroot` plus `linux-image-amd64`. APT henter pakkerne og deres afhængigheder fra Debians signerede arkiver. [APT-manual](https://manpages.debian.org/trixie/apt/apt-get.8.en.html)
+På en isoleret Debian 13 amd64-buildvært kan du hente og signere nodeprofilen fra repositoryet. Uden en alternativ pakkeliste bruger byggeren `host-os/packages.list.chroot` plus `linux-image-amd64`. Standardprofilen medtager OpenZFS-værktøjer, DKMS og kernel-headers. APT henter pakkerne og deres afhængigheder fra Debians signerede arkiver for `main` og `contrib`. [APT-manual](https://manpages.debian.org/trixie/apt/apt-get.8.en.html) · [OpenZFS-pakkerne i Debian](https://packages.debian.org/trixie/zfs-dkms)
 
 ```bash
 sudo bash packaging/build-node-dependencies.sh \
@@ -219,6 +219,8 @@ sudo /sti/til/bbhyper-release install-dependencies \
 ```
 
 Kør samme kommando uden `--simulate` for at installere pakkesættet. Værktøjet verificerer Ed25519-signaturen, APT-indekset og hver `.deb` før brug. APT får kun adgang til den verificerede lokale pakkekilde. En midlertidig Debian-servicepolitik spærrer automatisk opstart under pakkekonfiguration. Ved et nyt forsøg med samme manifest forsøger værktøjet at færdigkonfigurere en afbrudt `dpkg`-transaktion før APT fortsætter. [Debians servicepolitik](https://manpages.debian.org/trixie/init-system-helpers/invoke-rc.d.8.en.html)
+
+På en eksisterende BBHyper-vært kan du bruge den signerede standardprofil til at installere OpenZFS. Hvis kvitteringen viser et kernelskift, skal værten startes med den installerede kernel, før du kontrollerer ZFS under **Infrastruktur → Lager**. Se [ZFS-inventar](TESTING.md#test-af-zfs-inventar).
 
 ### Aktivér og registrér noden
 

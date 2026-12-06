@@ -1231,7 +1231,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 Automatisk gendannelse og opstartstest.
 
 - Implementering — Implemented
-- Test — Planlægning, isoleret opstart, gæsteagent, applikationskontrol og oprydning er verificeret. Rapporten viser hvert trin separat.
+- Test — Planlægning, isoleret opstart, gæsteagent, applikationskontrol og oprydning er verificeret. Rapporten viser hvert trin separat. Den udvidede regressionsprøve dækker backup med en allerede aktiveret QEMU Guest Agent.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
 - Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
 - Rolle — Backup Administrator

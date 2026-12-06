@@ -2113,7 +2113,7 @@
         "0.1.0-dev.119"
       ],
       "status": "Implemented",
-      "testStatus": "Planlægning, isoleret opstart, gæsteagent, applikationskontrol og oprydning er verificeret. Rapporten viser hvert trin separat.",
+      "testStatus": "Planlægning, isoleret opstart, gæsteagent, applikationskontrol og oprydning er verificeret. Rapporten viser hvert trin separat. Den udvidede regressionsprøve dækker backup med en allerede aktiveret QEMU Guest Agent.",
       "validationEvidence": [
         "GitHub Actions 46891222618 afprøvede commit ad62c6e på Debian 13 med KVM og en BIOS-gæst med QEMU Guest Agent. Testgæsten havde ny MAC og kunne ikke nå en lyttende tjeneste på værten. En applikationsfejl bevarede den selvstændige status for bestået VM-gendannelse.",
         "Samme kørsel afviste en beskadiget backup og afprøvede en intakt disk, hvor opstart og gæsteagent aldrig blev bekræftet. Arbejdsområdet blev tømt, og test-results læste gemte rapporter via den byggede CLI.",

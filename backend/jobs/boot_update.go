@@ -17,7 +17,8 @@ const BootUpdate = "update.boot"
 
 type BootUpdateRequest struct {
 	update.BootNodeCommand
-	SourceJobID string `json:"sourceJobId,omitempty"`
+	SourceJobID     string `json:"sourceJobId,omitempty"`
+	RollingUpdateID string `json:"rollingUpdateId,omitempty"`
 }
 
 func (s *Service) BootUpdates(ctx context.Context, organizationID string) ([]Job, error) {
@@ -78,12 +79,15 @@ func (s *Service) changeHostBootUpdate(ctx context.Context, actor auth.User, hos
 }
 
 func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id string, request BootUpdateRequest) (Job, error) {
-	if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
+	if _, err := lockEvacuationHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
 		return Job{}, err
 	}
 	job, added, err := enqueue(ctx, tx, actor, hostID, id, BootUpdate, request)
 	if err != nil || !added {
 		return job, err
+	}
+	if err := guardRollingUpdate(ctx, tx, actor.OrganizationID, hostID, request.RollingUpdateID); err != nil {
+		return Job{}, err
 	}
 	var current update.BootNodeObservation
 	var capabilities agent.Capabilities
@@ -127,6 +131,9 @@ func (s *Service) runBootUpdate(ctx context.Context, job Job, lease string) (any
 	var request BootUpdateRequest
 	if json.Unmarshal(job.Request, &request) != nil || !request.Valid() || request.OperationID != job.ID {
 		return nil, ErrInvalid
+	}
+	if err := verifyRollingChild(ctx, s.db, job, request.RollingUpdateID); err != nil {
+		return nil, err
 	}
 	if job.Attempts > 1 {
 		if receipt, ok := s.observedBootResult(ctx, job, request.BootNodeCommand); ok {

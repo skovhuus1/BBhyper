@@ -204,6 +204,14 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .rolling-update-check { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: .5rem; }
 .rolling-update-check dd { margin: 0; overflow-wrap: anywhere; }
 .rolling-update-check small { display: block; opacity: .8; }
+.rolling-update-progress { display: grid; gap: .55rem; padding: .8rem 0; min-width: 0; }
+.rolling-update-progress-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; overflow-wrap: anywhere; }
+.rolling-update-progress-header p { margin: .25rem 0 0; }
+.rolling-update-host-progress { padding-block: .65rem; }
+.rolling-update-problems { margin: .4rem 0 0; padding-inline-start: 1.2rem; }
+.rolling-update-problems small { display: block; }
+.rolling-update-approval { display: grid; justify-items: start; gap: .6rem; padding-block-start: .65rem; }
+.detail > .rolling-update-progress { padding-inline: var(--section-padding, 1rem); }
 .boot-update-health { width: min(41rem, calc(100vw - 1.5rem)); }
 .boot-update-health .rolling-update-check { padding: .3rem 0; overflow-wrap: anywhere; }
 @media (max-width: 550px) {

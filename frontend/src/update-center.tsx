@@ -73,13 +73,14 @@ function BootObservation({ job, observation, locale, t }: {
   </>;
 }
 
-export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus }: {
+export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus, canStartRollout }: {
   csrf?: string;
   hosts: Host[];
   language: Language;
   t: Translate;
   openJob?: (id: string) => void;
   focus?: { hostId: string };
+  canStartRollout: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<UpdateState | null>(null);
   const [channel, setChannel] = useState<UpdateChannel>("stable");
@@ -253,7 +254,10 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
           {release === null && <p className="muted" role="status">{t("Der er ingen nyere godkendt udgivelse i denne kanal.", "There is no newer approved release in this channel.")}</p>}
         </div>
       </section>
-      <RollingUpdatePreflight hosts={hosts} state={snapshot} t={t} />
+      <RollingUpdatePreflight hosts={hosts} state={snapshot} t={t} csrf={csrf} canStart={canStartRollout} openJob={openJob}
+        onQueued={job => setSnapshot(current => current && {
+          ...current, rollingJobs: [job, ...(current.rollingJobs ?? []).filter(item => item.id !== job.id)],
+        })} />
       {release && <section className="surface">
         <header className="section-heading"><h2>{t("Tilgængelig version", "Available version")} {release.manifest.version}</h2></header>
         <div className="update-panel">
@@ -449,9 +453,9 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
                     setHealthJob({ id: job.id, host: hostNames.get(job.hostId) ?? job.hostId });
                   }}>
                   {t("Efterkontrol", "Post-update health")}</button>}
-                {isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
+                {!job.request.rollingUpdateId && isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
                   {t("Annullér opgave", "Cancel job")}</button>}
-                {["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active", "update_boot_backup_active"].includes(job.errorCode ?? "") &&
+                {!job.request.rollingUpdateId && ["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active", "update_boot_backup_active"].includes(job.errorCode ?? "") &&
                   <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/retry")}>
                     {t("Prøv igen", "Retry")}</button>}
               </div>,

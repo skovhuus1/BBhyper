@@ -50,6 +50,8 @@ func (s *Server) hostPlacement(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "host_not_found", "The host was not found.")
 	case errors.Is(err, jobs.ErrEvacuationActive):
 		writeError(w, http.StatusConflict, "evacuation_in_progress", "Wait for the current evacuation before resuming placement.")
+	case errors.Is(err, jobs.ErrRollingUpdateActive):
+		writeError(w, http.StatusConflict, "rolling_update_conflict", "The cluster update is controlling host placement.")
 	case errors.Is(err, rpctypes.ErrPermissionDenied):
 		writeError(w, http.StatusConflict, "host_placement_quorum_role", "The quorum role must permit host placement changes.")
 	case errors.Is(err, cluster.ErrHostPlacementChanged):

@@ -154,6 +154,12 @@ func (s *Service) changeUpdateJob(ctx context.Context, actor auth.User, id, acti
 		if err != nil {
 			return err
 		}
+		if kind == BootUpdate {
+			var request BootUpdateRequest
+			if json.Unmarshal(job.Request, &request) != nil || request.RollingUpdateID != "" {
+				return ErrConflict
+			}
+		}
 		var state string
 		switch {
 		case action == "cancel" && job.Status == "canceled":

@@ -42,6 +42,9 @@ func (s *Service) SubmitHostRestart(ctx context.Context, actor auth.User, hostID
 			}
 			return err
 		}
+		if err := guardRollingUpdate(ctx, tx, actor.OrganizationID, hostID, ""); err != nil {
+			return err
+		}
 		if !reachable || currentBoot != request.BootID {
 			return agent.VMError{Code: "host_restart_changed"}
 		}

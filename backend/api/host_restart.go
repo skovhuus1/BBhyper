@@ -34,6 +34,8 @@ func (s *Server) submitHostRestart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "host_not_found", "The BBHyper host was not found.")
 	case errors.Is(err, jobs.ErrConflict):
 		writeError(w, http.StatusConflict, "host_restart_pending", "The restart operation identifier is already in use.")
+	case errors.Is(err, jobs.ErrRollingUpdateActive):
+		writeError(w, http.StatusConflict, "rolling_update_conflict", "The cluster update is controlling this host.")
 	case errors.As(err, &failure):
 		writeError(w, http.StatusConflict, failure.Code, "The host is not ready for the requested restart.")
 	case err != nil:

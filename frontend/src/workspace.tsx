@@ -830,7 +830,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               }} openJob={showJob} />
           </Suspense> :
           view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
-            <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} focus={updateFocus} />
+            <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined}
+              focus={updateFocus} canStartRollout={canMigrateVM} />
           </Suspense> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
         </Activity>}

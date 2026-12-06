@@ -159,6 +159,20 @@ export function errorText(error: unknown, t: Translate) {
     case "evacuation_inventory_unavailable": return t("Værtens aktuelle gæster kunne ikke kontrolleres. Hent gæsterne igen.", "The host’s current workloads could not be verified. Refresh the workloads.");
     case "invalid_rolling_update_preflight": return t("Vælg en klynge og en opdateringspakke.", "Select a cluster and an update package.");
     case "rolling_update_cluster_not_found": return t("Klyngen findes ikke længere i inventaret.", "The cluster is no longer in inventory.");
+    case "invalid_rolling_update": return t("Godkend værternes rækkefølge og genstarter.", "Approve the host order and reboots.");
+    case "rolling_update_conflict": return t("En opdatering, evakuering eller genstart er allerede i gang.", "An update, evacuation or reboot is already in progress.");
+    case "rolling_update_unavailable": return t("Klyngeopdatering er ikke tilgængelig på denne installation.", "Cluster updates are unavailable on this installation.");
+    case "rolling_update_access_revoked": return t("Opgaven kræver adgang til både opdatering og liveflytning.", "This task requires both update and live migration permissions.");
+    case "rolling_update_plan_changed": return t("Klyngeplanen er ændret. Kør forhåndskontrollen igen.", "The cluster plan has changed. Run preflight again.");
+    case "rolling_update_placement_changed": return t("Værtens vedligeholdelsesstatus er ændret.", "The host maintenance state has changed.");
+    case "rolling_update_preflight_blocked": return t("Værtens kontrol kræver handling.", "A host check needs attention.");
+    case "rolling_update_workloads_active": return t("Aktive eller ventende gæster blokerer genstart.", "Active or pending workloads block the reboot.");
+    case "rolling_update_child_failed": return t("En opgave for den aktuelle vært kræver handling.", "A task for the current host needs attention.");
+    case "rolling_update_child_unconfirmed":
+    case "rolling_update_unconfirmed": return t("Den aktuelle opgave kunne ikke bekræftes.", "The current task could not be verified.");
+    case "rolling_update_health_failed": return t("Efterkontrollen kræver handling.", "The post-update checks need attention.");
+    case "rolling_update_health_timeout": return t("Værten blev ikke bekræftet klar inden for 20 minutter.", "The host was not confirmed ready within 20 minutes.");
+    case "rolling_update_stopped": return t("Den overordnede klyngeopdatering er stoppet.", "The parent cluster update has stopped.");
     case "evacuation_review_changed": return t("Gæsterne eller placeringen er ændret. Hent en ny plan.", "The workloads or placement changed. Reload the preview.");
     case "evacuation_observation_changed": return t("VM’en har ændret sig eller er flyttet. Hent en ny plan.", "The VM changed or moved. Reload the preview.");
     case "evacuation_no_destination": return t("Ingen klyngeværter er klar til kontrol.", "No cluster hosts are ready for inspection.");

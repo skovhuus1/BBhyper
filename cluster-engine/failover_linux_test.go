@@ -179,7 +179,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		attachGuestUplink = func() {
 			vlan := strconv.Itoa(additionalVLAN)
 			run("ovs-vsctl", "--", "add-port", network.Switch, guestUplink, "--", "set", "Port", guestUplink,
-				"vlan_mode=trunk", "trunks=["+vlan+"]", "external_ids:bbhyper-guest-uplink="+fixtureID(1122),
+				"vlan_mode=trunk", "tag=[]", "trunks="+vlan, "external_ids:bbhyper-guest-uplink="+fixtureID(1122),
 				"external_ids:bbhyper-uplink-mac="+strconv.Quote(device.HardwareAddr.String()),
 				"external_ids:bbhyper-uplink-groups="+strconv.Quote(vlan+":"+destinationGroup.Generation))
 		}
@@ -215,6 +215,10 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			command.Stdin = bytes.NewReader(spec)
 			out, err := command.CombinedOutput()
 			if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(string(out), want))) {
+				t.Logf("fixture interface: %s", run("ip", "-brief", "link", "show", "dev", guestUplink))
+				t.Logf("fixture switch: %s", run("ovs-vsctl", "port-to-br", guestUplink))
+				t.Logf("fixture interface id: %s", run("ovs-vsctl", "get", "Interface", guestUplink, "_uuid"))
+				t.Logf("fixture port: %s", run("ovs-vsctl", "get", "Port", guestUplink, "external_ids", "vlan_mode", "tag", "trunks", "interfaces"))
 				t.Fatalf("inspection expected %q: %v\n%s", want, err, out)
 			}
 			if err := store.Authorize(ctx, previous); err != nil || revision() != before {

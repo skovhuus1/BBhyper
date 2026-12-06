@@ -6,16 +6,16 @@ const reasons: Record<string, [string, string]> = {
   source_unreachable: ["Kildeværtens VM-status er utilgængelig.", "The source host’s VM status is unavailable."],
   vm_not_running: ["VM’en skal køre for at se flyttemål.", "The VM must be running to view migration destinations."],
   vm_definition_unavailable: ["VM-konfigurationen kunne ikke læses.", "The VM configuration could not be read."],
-  quorum_unconfigured: ["Quorumadgang til liveflytning mangler.", "Quorum access for live migration has not been configured."],
-  quorum_unavailable: ["Quorum kunne ikke bekræfte værterne.", "Quorum could not confirm the hosts."],
-  vm_ownership_unregistered: ["VM’en har endnu ingen ejer i quorum.", "The VM has no owner registered in quorum."],
-  vm_owner_changed: ["Quorum registrerer en anden vært som ejer.", "Quorum records a different host as the owner."],
-  vm_handoff_pending: ["En overdragelse af VM’en er allerede reserveret.", "A handoff is already reserved for this VM."],
-  source_boot_unconfirmed: ["Kildeværtens aktuelle opstart er ubekræftet.", "The source host’s current boot is unconfirmed."],
+  quorum_unconfigured: ["Klyngen mangler quorumadgang til liveflytning.", "The cluster needs quorum access for live migration."],
+  quorum_unavailable: ["Klyngen kunne ikke bekræfte værterne. Opdatér status.", "The cluster could not confirm the hosts. Refresh the status."],
+  vm_ownership_unregistered: ["Klyngen har endnu ingen registreret ejer for VM’en.", "The cluster has no registered owner for this VM yet."],
+  vm_owner_changed: ["Klyngen har registreret en anden kildevært. Opdatér status.", "The cluster has registered a different source host. Refresh the status."],
+  vm_handoff_pending: ["Der er allerede reserveret en flytning af VM’en.", "A move is already reserved for this VM."],
+  source_boot_unconfirmed: ["Klyngen har endnu ikke bekræftet kildeværtens opstart.", "The cluster has yet to confirm the source host’s boot."],
   host_unreachable: ["Værten kan ikke kontaktes", "Host unreachable"],
   compute_unavailable: ["KVM eller QEMU er utilgængelig", "KVM or QEMU unavailable"],
-  host_boot_unconfirmed: ["Opstart ubekræftet i klyngen", "Boot unconfirmed in this cluster"],
-  cluster_confirmed: ["Opstart bekræftet i klyngen", "Boot confirmed in this cluster"],
+  host_boot_unconfirmed: ["Afventer bekræftelse fra klyngen", "Waiting for cluster confirmation"],
+  cluster_confirmed: ["Klar til kontrol", "Ready to check"],
   storage_network_confirmed: ["Systemdisken og VM’ens portgrupper er bekræftet.", "The system disk and the VM’s port groups are confirmed."],
   source_inspection_unavailable: ["Kildeværten kunne ikke kontrollere den kørende VM.", "The source host could not inspect the running VM."],
   destination_inspection_unavailable: ["Destinationsværten kunne ikke udføre kontrollen.", "The destination host could not complete the check."],
@@ -28,13 +28,14 @@ const reasons: Record<string, [string, string]> = {
   inspection_source_not_ready: ["Kildeværten kunne ikke bekræfte den kørende VM.", "The source host could not confirm the running VM."],
 };
 
+type Inspection = { status: string } | { error: unknown };
+
 export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: string; t: Translate }) {
   const [revision, setRevision] = useState(0);
   const [report, setReport] = useState<LiveMigrationDestinationView>();
   const [failure, setFailure] = useState<unknown>(null);
-  const [selected, setSelected] = useState<{ id: string; name: string }>();
-  const [inspection, setInspection] = useState<LiveMigrationDestination>();
-  const [inspectionFailure, setInspectionFailure] = useState<unknown>(null);
+  const [checking, setChecking] = useState<string>();
+  const [inspections, setInspections] = useState(() => new Map<string, Inspection>());
   const path = "/hosts/" + encodeURIComponent(host) + "/vms/" + encodeURIComponent(vm) + "/live-migration-destinations";
 
   useEffect(() => {
@@ -46,56 +47,60 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
   }, [path, revision]);
 
   useEffect(() => {
-    if (!selected) return;
+    if (!checking) return;
+    const id = checking;
     const request = new AbortController();
-    api<LiveMigrationDestination>(path + "/" + encodeURIComponent(selected.id), "GET", undefined, undefined, { signal: request.signal })
-      .then(result => { if (!request.signal.aborted) setInspection(result); })
-      .catch(error => { if (!request.signal.aborted) setInspectionFailure(error); });
+    function finish(inspection: Inspection) {
+      if (request.signal.aborted) return;
+      setInspections(previous => new Map(previous).set(id, inspection));
+      setChecking(undefined);
+    }
+    api<LiveMigrationDestination>(path + "/" + encodeURIComponent(id), "GET", undefined, undefined, { signal: request.signal })
+      .then(result => finish({ status: result.status }), error => finish({ error }));
     return () => request.abort();
-  }, [path, selected]);
+  }, [path, checking]);
 
   function refresh() {
     setReport(undefined);
     setFailure(null);
-    setSelected(undefined);
-    setInspection(undefined);
-    setInspectionFailure(null);
+    setChecking(undefined);
+    setInspections(new Map());
     setRevision(value => value + 1);
   }
 
   const reason = (status: string) => t(...(reasons[status] ?? ["Status ukendt", "Unknown status"]));
   const loading = !report && failure === null;
   return <>
-    {loading && <p role="status" className="muted">{t("Tjekker værterne i klyngen…", "Checking the hosts in quorum…")}</p>}
+    <div className="vm-migration-toolbar">
+      {report && !report.sourceIssue && report.destinations.length > 0 && <p className="field-note">
+        {t("Vælg en vært for at kontrollere systemdisk og netværk.", "Choose a host to check the system disk and network.")}
+      </p>}
+      <button type="button" className="secondary" disabled={loading} onClick={refresh}>{t("Opdatér status", "Refresh status")}</button>
+    </div>
+    {loading && <p role="status" className="muted">{t("Henter værterne i klyngen…", "Loading the cluster hosts…")}</p>}
     {failure !== null && <p role="alert" className="error">{errorText(failure, t)}</p>}
     {report?.sourceIssue && <p role="status">{reason(report.sourceIssue)}</p>}
-    {report && !report.sourceIssue && (report.destinations.length ? <>
-      <p className="field-note">{t("Kontrollér en vært for at bekræfte VM’ens systemdisk og portgrupper. CPU og migrationsforbindelse kræver særskilt kontrol.",
-        "Check a host to verify the VM’s disk and port groups. The CPU and migration connection require separate checks.")}</p>
-      <dl className="properties">
-        {report.destinations.map(host => <div key={host.id} className="vm-migration-host">
-          <dt>{host.name}</dt>
-          <dd><div className="vm-migration-host-actions">
-            <span className="status" data-state={host.status === "cluster_confirmed" ? "online" : "unknown"}>
-              <i aria-hidden="true" />{reason(host.status)}
+    {report && !report.sourceIssue && (report.destinations.length ? <ul className="vm-migration-hosts">
+      {report.destinations.map(host => {
+        const inspection = inspections.get(host.id);
+        const busy = checking === host.id;
+        const success = inspection && "status" in inspection && inspection.status === "storage_network_confirmed";
+        const requestFailed = inspection && "error" in inspection;
+        return <li key={host.id} className="vm-migration-host">
+          <strong>{host.name}</strong>
+          <div className="vm-migration-result" role={requestFailed && !busy ? "alert" : "status"}>
+            <span className="status" data-state={busy ? "unknown" : success ? "online" : inspection ? "offline" : "unknown"}>
+              <i aria-hidden="true" />{busy ? t("Kontrollerer systemdisk og netværk…", "Checking the system disk and network…") :
+                inspection ? "error" in inspection ? errorText(inspection.error, t) : reason(inspection.status) : reason(host.status)}
             </span>
-            {host.status === "cluster_confirmed" && <button className="secondary" type="button"
-              aria-label={t("Kontrollér", "Check") + " " + host.name}
-              disabled={selected?.id === host.id && !inspection && inspectionFailure === null}
-              onClick={() => {
-                setInspection(undefined);
-                setInspectionFailure(null);
-                setSelected({ id: host.id, name: host.name });
-              }}>{t("Kontrollér", "Check")}</button>}
-          </div></dd>
-        </div>)}
-      </dl>
-    </> : <p>{t("Der er ingen andre registrerede værter.", "There are no other registered hosts.")}</p>)}
-    {selected && <div role={inspectionFailure === null ? "status" : "alert"} className="vm-migration-inspection">
-      <strong>{selected.name}</strong>
-      <span>{inspectionFailure !== null ? errorText(inspectionFailure, t) :
-        inspection ? reason(inspection.status) : t("Kontrollerer VM’en på de to værter…", "Checking the VM on both hosts…")}</span>
-    </div>}
-    <div><button type="button" className="secondary" disabled={loading} onClick={refresh}>{t("Opdatér status", "Refresh status")}</button></div>
+            {success && !busy && <small className="muted">{t("CPU og migrationsforbindelse afventer kontrol.",
+              "CPU and the migration connection still need to be checked.")}</small>}
+          </div>
+          {host.status === "cluster_confirmed" && <button className="secondary" type="button"
+            aria-label={t("Kontrollér", "Check") + " " + host.name} aria-disabled={Boolean(checking)}
+            onClick={() => { if (!checking) setChecking(host.id); }}>{t("Kontrollér", "Check")}</button>}
+        </li>;
+      })}
+    </ul> : <p>{t("Der er ingen andre registrerede værter.", "There are no other registered hosts.")}</p>)}
   </>;
 }

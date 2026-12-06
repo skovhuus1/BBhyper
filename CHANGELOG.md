@@ -2,6 +2,9 @@
 
 ## Under udvikling
 
+- Følg netværksændringen direkte i VM’ens netværksfane og åbn opgaven ved behov.
+- Sammenlign systemdisk og netværk for flere flyttemål. Hvert resultat vises ved den vært, der blev kontrolleret.
+
 ## 0.1.0-dev.137
 
 - Vælg og tilslut det første netværk direkte på VM’ens netværksfane. Vælgeren er synlig, så snart en stoppet VM kan tilsluttes.

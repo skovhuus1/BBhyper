@@ -1,17 +1,18 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, RequestError, type Host, type Resource, type VMEditJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { useVMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkPolicy } from "./vm-network-policy";
 import { nicModelLabel } from "./vm-nic-model";
 import { VMAdditionalNetworkForm } from "./vm-additional-network";
+import { VMEdit } from "./vm-edit";
 
 const maxAdditionalSlot = 15;
 
-export function VMNetworkDetails({ vm, host, network, networkName, t, editConnection, rateCSRF, onQueued, editCSRF, onAdapterQueued }: {
+export function VMNetworkDetails({ vm, host, network, networkName, t, rateCSRF, onQueued, editCSRF, jobID, openJob, onSettled }: {
   vm: Resource; host?: Host; network: string; networkName?: string; t: Translate;
-  editConnection?: ReactNode; rateCSRF?: string; onQueued?: (id: string) => void;
-  editCSRF?: string; onAdapterQueued: (jobID: string) => void;
+  rateCSRF?: string; editCSRF?: string; onQueued: (id: string) => void;
+  jobID?: string; openJob?: (id: string) => void; onSettled: () => void;
 }) {
   const { report, state: agentState, status: agentStatus } = useVMGuestAgent(vm, host, t);
   const [editor, setEditor] = useState<{ kind: "rate" | "policy"; slot: number }>();
@@ -58,9 +59,46 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   };
   const unavailable = t("Utilgængelig", "Unavailable");
   const editBlocked = !reachable ? t("Værten skal kunne kontaktes", "The host must be reachable") :
-    !vm.configurationRevision ? t("VM-konfigurationen er utilgængelig", "The VM configuration is unavailable") :
+      !vm.configurationRevision ? t("VM-konfigurationen er utilgængelig", "The VM configuration is unavailable") :
       t("VM’en skal være stoppet", "The VM must be stopped");
   const canEditAdditional = Boolean(editCSRF && host?.capabilities.vmMultipleNetworkAdapters);
+  const [jobStatus, setJobStatus] = useState<{ id: string; status: string; errorCode?: string }>();
+  const status = jobStatus?.id === jobID ? jobStatus : undefined;
+  const canTrackJob = Boolean(openJob);
+  const pending = Boolean(jobID && canTrackJob && (!status || ["queued", "running", "retrying"].includes(status.status)));
+
+  useEffect(() => {
+    if (!jobID || !canTrackJob) return;
+    const request = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function read(id: string) {
+      try {
+        const job = await api<VMEditJob>("/jobs/" + encodeURIComponent(id), "GET", undefined, undefined, { signal: request.signal });
+        if (request.signal.aborted) return;
+        setJobStatus({ id, status: job.id === id && job.status ? job.status : "unavailable", errorCode: job.errorCode });
+        if (!["queued", "running", "retrying"].includes(job.status)) {
+          onSettled();
+          return;
+        }
+      } catch (error) {
+        if (request.signal.aborted) return;
+        setJobStatus({ id, status: "unavailable" });
+        if (error instanceof RequestError && error.status < 500 && ![408, 429].includes(error.status)) return;
+      }
+      timer = setTimeout(() => void read(id), 2000);
+    }
+    void read(jobID);
+    return () => { request.abort(); clearTimeout(timer); };
+  }, [jobID, canTrackJob, onSettled]);
+
+  const jobMessage = status?.status === "completed" ? t("Netværksændringen er gemt.", "The network change was saved.") :
+    status?.status === "recovery_required" ? t("Netværksændringen kræver kontrol.", "The network change needs review.") :
+    status?.status === "failed" ? t("Netværksændringen kunne ikke gemmes.", "The network change could not be saved.") :
+    status?.status === "canceled" ? t("Netværksændringen er annulleret.", "The network change was canceled.") :
+    status?.status === "unavailable" ? t("Netværksopgavens status er utilgængelig.", "The network task status is unavailable.") :
+    status?.status === "retrying" ? t("Netværksændringen prøves igen.", "Retrying the network change.") :
+    status?.status === "running" ? t("Gemmer netværksændringen…", "Saving the network change…") :
+    t("Netværksændringen er sat i kø.", "The network change is queued.");
 
   function closeEditor() {
     setEditor(undefined);
@@ -78,7 +116,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   }
 
   function editButton(slot: number, kind: "rate" | "policy", label: string, editable: boolean, supported: boolean) {
-    if (!supported || !rateCSRF || !onQueued) return null;
+    if (!supported || !rateCSRF) return null;
     const expanded = editor?.kind === kind && editor.slot === slot;
     return <button className="secondary vm-network-edit" type="button" disabled={!editable || Boolean(editedSettings)}
       title={!editable ? editBlocked : undefined} aria-expanded={expanded}
@@ -91,17 +129,25 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   }
 
   return <>
-    <div className="vm-network-table">
-      <div className="vm-network-header">
+    {jobID && <div className="vm-network-job">
+      <div role="status">
+        <p>{jobMessage}</p>
+        {status?.errorCode && <small className="muted">{errorText(new RequestError(409, status.errorCode), t)}</small>}
+      </div>
+      {openJob && <button className="secondary" type="button" onClick={() => openJob(jobID)}>{t("Se opgave", "View task")}</button>}
+    </div>}
+    <fieldset className="vm-network-table" aria-labelledby={editorID + "-adapters"} disabled={pending}>
+      <div className="vm-network-header" data-empty={!hasAdapters}>
         <div className="vm-network-summary">
           <h4 id={editorID + "-adapters"}>{t("Virtuelle netkort", "Virtual network adapters")}</h4>
           {!hasAdapters && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
             "No virtual network adapters are attached.")}</p>}
-          <p className="field-note">{agentLabel} · {agentStatus}</p>
+          {hasAdapters && <p className="field-note">{agentLabel} · {agentStatus}</p>}
         </div>
         <div className="vm-network-header-actions">
-          {editConnection ?? <p className="field-note">
-            {!host ? t("Værten er utilgængelig.", "The host is unreachable.") :
+          {host?.capabilities.vmEdit && editCSRF ?
+            <VMEdit vm={vm} host={host} csrf={editCSRF} t={t} onQueued={onQueued} networkOnly /> : <p className="field-note">
+            {!host || !reachable ? t("Værten er utilgængelig.", "The host is unreachable.") :
               !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
                 t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
           </p>}
@@ -158,7 +204,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
         </tbody>
       </table>}
       {adapterSlot !== undefined && host && editCSRF && <VMAdditionalNetworkForm key={adapterSlot} vm={vm} host={host}
-        adapter={selectedAdapter} slot={adapterSlot} csrf={editCSRF} t={t} onQueued={onAdapterQueued} onClose={closeAdapterForm} />}
+        adapter={selectedAdapter} slot={adapterSlot} csrf={editCSRF} t={t} onQueued={onQueued} onClose={closeAdapterForm} />}
       {hasAdapters && <details className="vm-network-advanced">
         <summary>{t("Avancerede netværksindstillinger", "Advanced network settings")}</summary>
         <div className="vm-network-advanced-content">
@@ -205,17 +251,17 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
                   </dd>
                 </div>
               </dl>
-              {editor?.kind === "rate" && editor.slot === adapter.slot && rateSupported && rateCSRF && onQueued &&
+              {editor?.kind === "rate" && editor.slot === adapter.slot && rateSupported && rateCSRF &&
                 <VMOutboundRate id={editorID} vm={vm} slot={adapter.slot} rate={adapter.egressKBps} t={t} csrf={rateCSRF}
                   mutable={rateMutable} onQueued={onQueued} onClose={closeEditor} />}
-              {editor?.kind === "policy" && editor.slot === adapter.slot && policySupported && rateCSRF && onQueued &&
+              {editor?.kind === "policy" && editor.slot === adapter.slot && policySupported && rateCSRF &&
                 <VMNetworkPolicy id={editorID} vm={vm} slot={adapter.slot} policy={adapter.policy} t={t} csrf={rateCSRF}
                   mutable={policyMutable} onQueued={onQueued} onClose={closeEditor} />}
             </section>;
           })}
         </div>
       </details>}
-    </div>
+    </fieldset>
     {otherAddresses.length > 0 && <dl className="properties">
       <dt>{t("Øvrige rapporterede IP-adresser", "Other reported IP addresses")}</dt>
       <dd><AddressList addresses={otherAddresses} /></dd>

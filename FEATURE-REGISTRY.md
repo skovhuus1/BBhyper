@@ -586,6 +586,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — CI 46556754130 verificerede omdøbning under drift, beskyttelse af VM-referencer og switchporte samt afvisning af ældre VM-anmodninger ved genbrug af et VLAN.
 - Verifikationsbevis — Chromium på BB i CI 47529502180 tilsluttede en portgruppe fra VM’ens netværksfane på dansk desktop og frakoblede den på engelsk mobil. Værtens simulerede API modtog den valgte generation og VM-revision. Genafsendelse brugte samme opgave-id.
 - Verifikationsbevis — Chromium på BB med produktionsbuild fra f1204a6 viste det første netværksvalg direkte i fanen på dansk og engelsk ved 390 og 1440 px. Et tastaturvalg sendte den valgte portgruppegeneration til det simulerede API, mens annullering nulstillede vælgeren uden at sende en ændring.
+- Verifikationsbevis — Chromium på BB viste kø, igangværende ændring og afslutning i VM’ens netværksfane med simuleret management-API. Brugeren kunne åbne opgaven og vende tilbage til samme netværksfane på dansk og engelsk ved 390 og 1440 px.
 - Verifikationsbevis — En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven.
 - Verifikationsbevis — En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet.
 
@@ -764,6 +765,7 @@ Flyt aktive VM'er mellem kompatible hosts.
 - Verifikationsbevis — På buildbærbaren genoptog controllerprøverne samme liveflytning fra de gemte JSON-trin efter afbrud ved forbindelsesstart, cutover, ejerskifte og aktivering. Kontrollerede værts- og quorumsvar viste, at forbindelsen åbnede én gang, kilden blev stoppet én gang, og destinationen først aktiverede efter gemt ejerskifte. Da agentens forbindelsesstatus gik tabt, måtte kilden bekræfte parathed, før controlleren fortsatte. De gemte trin indeholdt ikke adgangshemmeligheden.
 - Verifikationsbevis — En disponibel PostgreSQL 17 på buildbærbaren bevarede jobtrinnet ved overtagelse mellem arbejdere. Prøven afviste den udløbne lease, et spring i jobtrinnene, en destination fra en anden organisation og samtidige VM-ændringer under recovery. Kontrollerede værts- og quorumsvar lod det samme job fortsætte fra gemt tilstand med én forbindelse og én aktivering.
 - Verifikationsbevis — Tre etcd 3.6.16-vælgere på buildbærbaren accepterede reservation, godkendt skift og ejerskifte fra controllerens afgrænsede certifikat. Prøven brugte et testbevis for stoppet kilde. etcd afviste andre klynger og administrationskald, og værtsagentens observatørrolle beholdt læseadgang.
+- Verifikationsbevis — Chromium på BB viste hvert flyttemåls eget kontrolresultat. Med simulerede management-svar kunne en manglende portgruppe sammenlignes med en bekræftet disk og portgruppe på dansk og engelsk ved 320–1440 px.
 
 **Acceptkriterier**
 

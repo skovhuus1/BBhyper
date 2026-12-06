@@ -186,11 +186,21 @@
 .vm-workspace-panel > .section-heading { padding-inline: var(--vm-panel-pad); }
 .vm-workspace-panel-body { display: grid; align-content: start; gap: 1.15rem; flex: 1; min-width: 0; padding: var(--vm-panel-pad); }
 .vm-workspace-panel-body > .properties { padding-inline: 0; border-block: 0; grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr); }
-.vm-migration-host { display: contents; }
-.vm-migration-host dt, .vm-migration-host dd { min-width: 0; overflow-wrap: anywhere; }
+.vm-migration-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; }
+.vm-migration-toolbar p { margin: 0; }
+.vm-migration-toolbar > button { margin-inline-start: auto; }
+.vm-migration-hosts { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: .55rem; min-width: 0; container-type: inline-size; }
+.vm-migration-host { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr) auto; align-items: center; gap: .55rem 1rem; padding: .8rem 1rem; }
+.vm-migration-host + .vm-migration-host { border-top: 1px solid var(--line); }
+.vm-migration-host > strong, .vm-migration-result { min-width: 0; overflow-wrap: anywhere; }
+.vm-migration-result { display: grid; justify-items: start; gap: .25rem; }
 .vm-migration-host .status { white-space: normal; }
-.vm-migration-host-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .8rem; }
-.vm-migration-inspection { display: grid; gap: .25rem; overflow-wrap: anywhere; }
+.vm-migration-host .status i { flex: none; }
+.vm-migration-host button[aria-disabled="true"] { opacity: .6; cursor: default; }
+@container (max-width: 34rem) {
+  .vm-migration-host { grid-template-columns: minmax(0, 1fr) auto; }
+  .vm-migration-result { grid-column: 1 / -1; grid-row: 2; }
+}
 .vm-settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .vm-settings-section { min-width: 0; border: 1px solid var(--line); border-radius: .55rem; overflow: hidden; }
 .vm-settings-section > header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding-right: .9rem; }
@@ -204,8 +214,11 @@
 .vm-boot-devices li { padding: .55rem 0; overflow-wrap: anywhere; }
 .vm-boot-devices li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
 .vm-boot-devices small { display: block; }
-.vm-network-table { container-type: inline-size; min-width: 0; border: 1px solid var(--line); border-radius: .55rem; }
+.vm-network-table { container-type: inline-size; min-width: 0; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: .55rem; }
+.vm-network-job { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--soft); }
+.vm-network-job p { margin: 0; }
 .vm-network-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.15rem; padding: .85rem 1rem; }
+.vm-network-header[data-empty="true"] { display: grid; justify-content: stretch; }
 .vm-network-summary h4, .vm-network-header p { margin: 0; }
 .vm-network-summary p { margin-top: .3rem; font-size: .84rem; }
 .vm-network-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .75rem; min-width: 0; }

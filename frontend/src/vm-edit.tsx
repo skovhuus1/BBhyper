@@ -333,7 +333,8 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
               if (!editBase) setEditBase(base);
               setPickedVlan(Number(event.target.value));
             } : undefined} required>
-            <option value={0}>{firstConnection ? t("Vælg netværk", "Choose network") : t("Frakoblet", "Disconnected")}</option>
+            <option value={0} disabled={firstConnection}>{firstConnection ?
+              t("Vælg netværk…", "Choose a network…") : t("Frakoblet", "Disconnected")}</option>
             {base.networkVlan !== 0 && !groups.some(group => group.vlan === base.networkVlan) &&
               <option value={base.networkVlan} disabled>VLAN {base.networkVlan} · {t("Utilgængelig", "Unavailable")}</option>}
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}

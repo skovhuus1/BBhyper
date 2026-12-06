@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,37 +112,58 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff bool) {
 	ack(guest, 'B')
 	guestWrite(guest, 1)
 
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	address := listener.Addr().(*net.TCPAddr)
-	listenerFD, err := listener.File()
-	if err != nil {
-		t.Fatal(err)
-	}
+	bind := netip.MustParseAddr("127.0.0.1")
+	binding := strings.Repeat("a", 64)
 	wrongDisk := dstDisk
 	wrongDisk.disk.Volume = "53"
 	err = withMonitor(ctx, to, func(m *qmp) error {
-		return wrongDisk.startExport(m, listenerFD, serverTLS)
+		_, err := wrongDisk.offerExport(ctx, m, dir, bind, "", binding, func(*os.File) error {
+			t.Error("attempted to open a listener for a different disk")
+			return nil
+		})
+		return err
 	})
 	if !errors.Is(err, errDiskMirrorUnconfirmed) {
-		_ = listenerFD.Close()
 		t.Fatalf("export accepted another volume: %v", err)
 	}
-	err = withMonitor(ctx, to, func(m *qmp) error { return dstDisk.startExport(m, listenerFD, serverTLS) })
-	_ = listenerFD.Close()
-	if err != nil {
+
+	lostReply := errors.New("export reply lost")
+	err = withMonitor(ctx, to, func(m *qmp) error {
+		_, err := dstDisk.offerExport(ctx, m, dir, bind, "", binding, func(listener *os.File) error {
+			if err := dstDisk.startExport(m, listener, serverTLS); err != nil {
+				return err
+			}
+			return lostReply
+		})
+		return err
+	})
+	if !errors.Is(err, lostReply) {
 		t.Fatal(migrationDiskTestError(err))
 	}
-	if err := listener.Close(); err != nil {
+	var saved liveMigrationDiskOfferRecord
+	var reply LiveMigrationDiskOffer
+	if err := readPrivateJobRecord(dir, liveMigrationDiskOfferName(move.ID), &saved); err != nil {
 		t.Fatal(err)
+	}
+	err = withMonitor(ctx, to, func(m *qmp) error {
+		unexpectedStart := func(*os.File) error {
+			t.Error("retry attempted to replace the listener")
+			return errLiveMigrationDisk
+		}
+		if _, err := dstDisk.offerExport(ctx, m, dir, bind, "", strings.Repeat("b", 64), unexpectedStart); !errors.Is(err, errLiveMigrationDisk) {
+			return fmt.Errorf("listener accepted another peer binding: %v", err)
+		}
+		var err error
+		reply, err = dstDisk.offerExport(ctx, m, dir, bind, "", binding, unexpectedStart)
+		return err
+	})
+	if err != nil || saved.Confirmed || reply != saved.Offer || reply.Address.Addr() != bind || reply.Address.Port() == 0 {
+		t.Fatalf("retry did not return the saved listener: %+v, %v", reply, err)
 	}
 
 	start := func(keyDir, peerName string) error {
 		dialer := net.Dialer{Timeout: 2 * time.Second}
-		connection, err := dialer.DialContext(ctx, "tcp4", address.String())
+		connection, err := dialer.DialContext(ctx, "tcp4", reply.Address.String())
 		if err != nil {
 			return err
 		}
@@ -200,6 +222,19 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff bool) {
 	}
 	if err := withMonitor(ctx, to, dstDisk.stopExport); err != nil {
 		t.Fatal(migrationDiskTestError(err))
+	}
+	// A confirmed NBD endpoint must never open again after it has closed.
+	if !handoff {
+		err := withMonitor(ctx, to, func(m *qmp) error {
+			_, err := dstDisk.offerExport(ctx, m, dir, bind, "", binding, func(*os.File) error {
+				t.Error("attempted to reopen a finished export")
+				return nil
+			})
+			return err
+		})
+		if !errors.Is(err, errLiveMigrationDisk) {
+			t.Fatalf("reopened a finished export: %v", err)
+		}
 	}
 	digest := func(disk *os.File) [sha256.Size]byte {
 		t.Helper()

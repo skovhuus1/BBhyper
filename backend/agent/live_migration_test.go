@@ -73,7 +73,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
 	var sourceCalls, destinationCalls atomic.Int32
-	var inspections, diskCalls, receiverCalls atomic.Int32
+	var inspections, diskCalls, receiverCalls, diskOfferCalls atomic.Int32
 	acceptSource := func(_ context.Context, input compute.LiveMigrationVMRequest) error {
 		if input != source {
 			t.Error("source received another operation")
@@ -131,6 +131,11 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 				return compute.LiveMigrationDiskReservation{}, storage.ErrVMVolumeCapacity
 			}
 			return diskReceipt, nil
+		},
+		OfferDisk: func(_ context.Context, plan compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskOffer, error) {
+			diskOfferCalls.Add(1)
+			return compute.LiveMigrationDiskOffer{Address: netip.AddrPortFrom(plan.Destination, 12000),
+				Binding: plan.Binding()}, nil
 		},
 		PrepareTLS: func(_ context.Context, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {
 			if receiving {
@@ -316,6 +321,33 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if _, err := destClient.ReserveLiveMigrationDestinationDisk(ctx, move.Destination.NodeID, outOfSpace); !errors.As(err, &rejected) ||
 		rejected.Code != "vm_disk_capacity" {
 		t.Fatalf("the destination did not report insufficient capacity: %v", err)
+	}
+	diskSource, diskDestination := source, destination
+	diskSource.DefinitionRevision = diskPrep.DefinitionRevision
+	diskDestination.DefinitionRevision, diskDestination.DestinationDisk = diskPrep.DefinitionRevision, diskReceipt.Destination
+	diskPlan := compute.LiveMigrationPeerPlan{
+		Source: check.Network.Source.Address, Destination: check.Network.Destination.Address, Network: check.Network,
+		Stream: compute.LiveMigrationStream{Local: diskDestination, Peer: diskSource, Receiving: true,
+			TLS: compute.LiveMigrationTLSCertificate{Authority: []byte{1}, Certificate: []byte{2}}, PeerCertificate: []byte{3}},
+	}
+	var invalidDiskOffer compute.LiveMigrationDiskOffer
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/offer-disk",
+		diskPlan, &invalidDiskOffer); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+		t.Fatalf("source could offer the destination disk: %v", err)
+	}
+	if _, err := withoutToken.OfferLiveMigrationDisk(ctx, move.Destination.NodeID, diskPlan); !errors.As(err, &unauthorized) ||
+		unauthorized.Status != http.StatusUnauthorized {
+		t.Fatalf("a requester without the token could offer the disk: %v", err)
+	}
+	withoutNetwork := diskPlan
+	withoutNetwork.Network = compute.LiveMigrationNetwork{}
+	if _, err := destClient.OfferLiveMigrationDisk(ctx, move.Destination.NodeID, withoutNetwork); !errors.Is(err, ErrProtocol) ||
+		diskOfferCalls.Load() != 0 {
+		t.Fatalf("an invalid disk offer reached the destination: %v, %d", err, diskOfferCalls.Load())
+	}
+	if offer, err := destClient.OfferLiveMigrationDisk(ctx, move.Destination.NodeID, diskPlan); err != nil ||
+		!offer.ValidFor(diskPlan) || diskOfferCalls.Load() != 1 {
+		t.Fatalf("invalid disk offer receipt: %+v, %v", offer, err)
 	}
 	if _, err := anonymous.InspectLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err == nil {
 		t.Fatal("an unauthenticated caller inspected the source definition")

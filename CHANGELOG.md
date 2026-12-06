@@ -11,6 +11,7 @@
 - Tilføj en QEMU-prøve for krypteret systemdiskoverførsel under udviklingen af liveflytning uden delt lager.
 - Forbered flytning uden delt lager med en destinationsvolumen, der tilhører den enkelte flytning. Genforsøg og afbrydelse bruger den gemte volumenidentitet.
 - Klargør den ventende QEMU-modtager på flytningens særskilte OpenZFS-volumen og kontrollér diskens identitet ved opstart.
+- Gør den reserverede disk tilgængelig via gensidig TLS på destinationens migrationsinterface. Et genforsøg kan genfinde den samme adresse og port efter et mistet svar.
 
 ## 0.1.0-dev.137
 

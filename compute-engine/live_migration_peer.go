@@ -61,6 +61,29 @@ func (plan LiveMigrationPeerPlan) Binding() string {
 	return hex.EncodeToString(binding[:])
 }
 
+// LiveMigrationDiskOffer names the NBD listener for the exact certified peer
+// plan. QEMU admits connections using the operation's mutual TLS credentials.
+type LiveMigrationDiskOffer struct {
+	Address netip.AddrPort `json:"address"`
+	Binding string         `json:"binding"`
+}
+
+func (offer LiveMigrationDiskOffer) ValidFor(plan LiveMigrationPeerPlan) bool {
+	return plan.ValidDiskTransport() && offer.Address.Addr() == plan.Destination &&
+		offer.Address.Port() != 0 && offer.Binding == plan.Binding()
+}
+
+func (plan LiveMigrationPeerPlan) ValidDiskTransport() bool {
+	if !plan.Valid() || !plan.Network.Valid() {
+		return false
+	}
+	source, destination := plan.Stream.Local, plan.Stream.Peer
+	if plan.Stream.Receiving {
+		source, destination = destination, source
+	}
+	return !source.usesReservedDisk() && destination.usesReservedDisk()
+}
+
 // LiveMigrationPeerOffer is returned to the controller over its authenticated
 // channel. Its random admission secret is never sent on the peer connection.
 type LiveMigrationPeerOffer struct {

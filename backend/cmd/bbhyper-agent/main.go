@@ -152,6 +152,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			PrepareSource:        compute.PrepareLiveMigrationSource,
 			PrepareDestination:   compute.PrepareLiveMigrationDestination,
 			ReserveDisk:          compute.ReserveLiveMigrationDestinationDisk,
+			OfferDisk:            compute.OfferLiveMigrationDisk,
 			PrepareTLS:           compute.PrepareLiveMigrationTLS,
 			CheckSourceReady:     compute.CheckLiveMigrationSourceReady,
 			ContinueSource:       compute.ContinueLiveMigrationSource,

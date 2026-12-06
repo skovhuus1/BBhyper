@@ -248,18 +248,11 @@ func (d liveMigrationDisk) removeMirrorTarget(m *qmp) error {
 }
 
 func (d liveMigrationDisk) stopExport(m *qmp) error {
-	if err := d.verifyAttached(m); err != nil {
+	exported, err := d.exported(m)
+	if err != nil {
 		return err
 	}
-	var exports []struct {
-		ID   string `json:"id"`
-		Type string `json:"type"`
-		Node string `json:"node-name"`
-	}
-	if err := m.call("query-block-exports", &exports); err != nil {
-		return err
-	}
-	if len(exports) != 1 || exports[0].ID != d.exportID() || exports[0].Type != "nbd" || exports[0].Node != d.disk.Node {
+	if !exported {
 		return errLiveMigrationDisk
 	}
 	if err := m.callWith("block-export-del", map[string]string{"id": d.exportID(), "mode": "safe"}, nil); err != nil {
@@ -269,4 +262,27 @@ func (d liveMigrationDisk) stopExport(m *qmp) error {
 		return err
 	}
 	return m.callWith("object-del", map[string]string{"id": d.tlsID()}, nil)
+}
+
+func (d liveMigrationDisk) exported(m *qmp) (bool, error) {
+	if err := d.verifyAttached(m); err != nil {
+		return false, err
+	}
+	var exports []struct {
+		ID           string `json:"id"`
+		Type         string `json:"type"`
+		Node         string `json:"node-name"`
+		ShuttingDown bool   `json:"shutting-down"`
+	}
+	if err := m.call("query-block-exports", &exports); err != nil {
+		return false, err
+	}
+	if len(exports) == 0 {
+		return false, nil
+	}
+	if len(exports) != 1 || exports[0].ID != d.exportID() || exports[0].Type != "nbd" ||
+		exports[0].Node != d.disk.Node || exports[0].ShuttingDown {
+		return false, errLiveMigrationDisk
+	}
+	return true, nil
 }

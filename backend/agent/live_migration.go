@@ -21,6 +21,7 @@ type LiveMigrationOperations struct {
 	PrepareSource        func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
 	PrepareDestination   func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
 	ReserveDisk          func(context.Context, compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error)
+	OfferDisk            func(context.Context, compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskOffer, error)
 	PrepareTLS           func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
 	CheckSourceReady     func(context.Context, compute.LiveMigrationVMRequest) error
 	ContinueSource       func(context.Context, compute.LiveMigrationVMRequest) error
@@ -91,6 +92,15 @@ var (
 		},
 		confirm: func(input compute.LiveMigrationDiskTarget, result compute.LiveMigrationDiskReservation) bool {
 			return result.ValidFor(input)
+		},
+	}
+	migrationOfferDisk = migrationStep[compute.LiveMigrationPeerPlan, compute.LiveMigrationDiskOffer]{
+		path: "offer-disk", destination: true,
+		identify: func(plan compute.LiveMigrationPeerPlan) (cluster.Handoff, bool) {
+			return plan.Stream.Local.Handoff, plan.Stream.Receiving && plan.ValidDiskTransport()
+		},
+		confirm: func(plan compute.LiveMigrationPeerPlan, offer compute.LiveMigrationDiskOffer) bool {
+			return offer.ValidFor(plan)
 		},
 	}
 	migrationReady = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
@@ -212,6 +222,9 @@ func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) 
 	if ops.ReserveDisk != nil {
 		migrationReserveDisk.register(mux, agentID, slots, 1<<20, ops.ReserveDisk)
 	}
+	if ops.OfferDisk != nil {
+		migrationOfferDisk.register(mux, agentID, slots, 32<<10, ops.OfferDisk)
+	}
 	migrationSourceTLS.register(mux, agentID, slots, commandLimit,
 		func(ctx context.Context, input compute.LiveMigrationVMRequest) (compute.LiveMigrationTLSRequest, error) {
 			return ops.PrepareTLS(ctx, input, false)
@@ -298,6 +311,10 @@ func (c *Client) PrepareLiveMigrationDestination(ctx context.Context, agentID st
 
 func (c *Client) ReserveLiveMigrationDestinationDisk(ctx context.Context, agentID string, input compute.LiveMigrationDiskTarget) (compute.LiveMigrationDiskReservation, error) {
 	return migrationReserveDisk.send(ctx, c, agentID, input)
+}
+
+func (c *Client) OfferLiveMigrationDisk(ctx context.Context, agentID string, plan compute.LiveMigrationPeerPlan) (compute.LiveMigrationDiskOffer, error) {
+	return migrationOfferDisk.send(ctx, c, agentID, plan)
 }
 
 func (c *Client) PrepareLiveMigrationTLS(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {

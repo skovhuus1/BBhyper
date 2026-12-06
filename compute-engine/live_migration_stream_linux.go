@@ -55,7 +55,7 @@ func startLiveMigrationStream(ctx context.Context, input LiveMigrationStream, st
 	}
 	probe, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	return withMonitor(probe, socket, func(monitor *qmp) (result error) {
+	return withMonitor(probe, socket, func(monitor *qmp) error {
 		peer, err := liveMigrationMonitorPeer(monitor, unit.group)
 		if err != nil {
 			return err
@@ -67,23 +67,35 @@ func startLiveMigrationStream(ctx context.Context, input LiveMigrationStream, st
 		if err != nil {
 			return err
 		}
-		credentials := liveMigrationCredentialPath(runtime, input.Local.Handoff, input.Receiving)
-		if err := os.RemoveAll(credentials); err != nil {
-			return err
-		}
-		if err := os.Mkdir(credentials, 0700); err != nil {
-			return err
-		}
-		defer func() { result = errors.Join(result, os.RemoveAll(credentials)) }()
-		if err := installLiveMigrationQEMUCredentials(credentials, identity, input.TLS, peer); err != nil {
-			return err
-		}
-		endpoint := liveMigrationEndpoint{incoming: input.Receiving, operationID: input.Local.Handoff.ID, credentials: credentials}
-		if !input.Receiving {
-			endpoint.destinationName = remote.DNSName()
-		}
-		return monitor.startLiveMigration(stream, endpoint)
+		return withLiveMigrationQEMUCredentials(runtime, identity, input.TLS, peer, func(credentials string) error {
+			endpoint := liveMigrationEndpoint{incoming: input.Receiving, operationID: input.Local.Handoff.ID, credentials: credentials}
+			if !input.Receiving {
+				endpoint.destinationName = remote.DNSName()
+			}
+			return monitor.startLiveMigration(stream, endpoint)
+		})
 	})
+}
+
+func withLiveMigrationQEMUCredentials(runtime string, identity *LiveMigrationTLSIdentity, signed LiveMigrationTLSCertificate,
+	peer *unix.Ucred, action func(string) error,
+) (result error) {
+	if err := checkLiveMigrationDirectory(runtime, 0711); err != nil {
+		return err
+	}
+	request := identity.request
+	credentials := liveMigrationCredentialPath(runtime, request.VM.Handoff, request.Receiving)
+	if err := os.RemoveAll(credentials); err != nil {
+		return err
+	}
+	if err := os.Mkdir(credentials, 0700); err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, os.RemoveAll(credentials)) }()
+	if err := installLiveMigrationQEMUCredentials(credentials, identity, signed, peer); err != nil {
+		return err
+	}
+	return action(credentials)
 }
 
 func installLiveMigrationQEMUCredentials(path string, identity *LiveMigrationTLSIdentity,
@@ -129,6 +141,11 @@ func clearLiveMigrationTransport(move cluster.Handoff, receiving bool) error {
 	}
 	if err := os.RemoveAll(liveMigrationCredentialPath(liveMigrationRuntimeDirectory, move, receiving)); err != nil {
 		return err
+	}
+	if receiving {
+		if err := clearLiveMigrationDiskOffer(move.ID); err != nil {
+			return err
+		}
 	}
 	return clearLiveMigrationTLSKey(liveMigrationKeyDirectory, move, receiving)
 }

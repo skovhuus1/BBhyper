@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Tilføj en klyngeprøve, der følger en reel Linux-gæsts vedvarende diskskrivninger gennem liveflytning, værtsgenstarter og efterkontrol.
+
 - **Start klyngeopdatering** lader en administrator godkende opdateringsrækkefølgen og genstarterne. BBHyper gemmer forløbet, flytter egnede gæster og fortsætter først, når den aktuelle vært har bestået efterkontrollen. Panelet viser resultatet pr. vært.
 
 - **Efterkontrol** på en opstartsopgave verificerer det godkendte job og den nye Linux-opstart, kernel, systemtjenester, netværk, lager og klyngemedlemskab. Visningen forklarer, hvis management stadig afventer værten, eller et tjek kræver handling.

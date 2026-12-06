@@ -580,6 +580,8 @@ Ved succes viser sidste JSON-linje `result: passed`, VM- og opgave-id, de to pul
 
 [ISO-kørsel 47691258621](https://github.com/skovhuus1/BBhyper/actions/runs/47691258621) oprettede backupen, men den isolerede kopi svarede ikke gennem gæsteagenten inden tidsgrænsen. Labbets Debian-image giver nu den nye MAC-adresse en særskilt adresse i testnettet. Applikationskontrollen skal bekræfte testadressen, fravær af en IPv4-standardrute og at gæsten ikke bruger kildens MAC-adresse. Standardforløbet kontrollerer fortsat gæstetrafik og skrivninger på kildens oprindelige VLAN.
 
+[Den målrettede KVM-prøve 47695206636](https://github.com/skovhuus1/BBhyper/actions/runs/47695206636) bekræftede integritet, opstart, gæsteagent og oprydning. Applikationskontrollen fejlede fortsat. Labimaget bruger derfor systemd-networkd til begge Ethernet-profiler, og Cloud-init håndterer brugerdata uden at konfigurere netkortet. Kontrolkommandoen rapporterer særskilte exitkoder for operativsystem, adresse, standardrute og MAC-adresse.
+
 [ISO-kørsel 47673061955](https://github.com/skovhuus1/BBhyper/actions/runs/47673061955) bekræftede igen værterne og begge OpenZFS-spejle. Kørslens nye kontrol stoppede ved læsning af den private markør for managementrollen. Labbets SSH-kald bruger nu den eksisterende sudo-adgang til at læse markøren, før det aktiverer administratoren.
 
 [ISO-kørsel 47676149852](https://github.com/skovhuus1/BBhyper/actions/runs/47676149852) kom gennem førstegangsopsætningen, værtstilmeldingen og lagerkontrollerne. Opsætningen af det første compute-medlem stoppede ved validering af quorumkonfigurationen. Prøven aflæser nu hver gæsts ur og kontrollerer TLS-kæde, IP-adresse og certifikatformål ved den observerede tid før konfigurationen.

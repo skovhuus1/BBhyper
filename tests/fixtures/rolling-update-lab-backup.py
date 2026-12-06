@@ -13,18 +13,18 @@ from uuid import UUID, uuid4
 lab = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-enroll.py")))
 require = lab["require"]
 guest_fixture = runpy.run_path(str(Path(__file__).resolve().parents[1] / "build-rolling-guest.py"))
-RESTORE_PROBE = """grep -Fxq 'ID=debian' /etc/os-release
+RESTORE_PROBE = """grep -Fxq 'ID=debian' /etc/os-release || exit 10
 attempt=0
 until test "$(/usr/sbin/ip -o -4 addr show scope global | awk '{print $4}')" = "$1"; do
     attempt=$((attempt + 1))
-    test "$attempt" -le 15
+    test "$attempt" -le 15 || exit 11
     sleep 1
 done
-test -z "$(/usr/sbin/ip -4 route show default)"
+test -z "$(/usr/sbin/ip -4 route show default)" || exit 12
 for ethernet in /sys/class/net/*/address; do
     if test -f "$ethernet"; then
         read -r mac < "$ethernet"
-        test "$mac" != "$2"
+        test "$mac" != "$2" || exit 13
     fi
 done
 """

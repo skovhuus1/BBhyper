@@ -3,6 +3,7 @@ import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, 
 import { errorText, type Language, type Translate } from "./i18n";
 import { bootActionName, stateText } from "./vms";
 import { RollingUpdatePreflight } from "./rolling-update-preflight";
+import { BootUpdateHealth } from "./boot-update-health";
 
 const channels: Record<UpdateChannel, [string, string]> = {
   stable: ["Stabil", "Stable"],
@@ -95,6 +96,8 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
   const planRequests = useRef(new Map<string, string>());
   const [approval, setApproval] = useState<{ jobId: string; revision: string; config: boolean } | null>(null);
   const [restartApproval, setRestartApproval] = useState<{ hostId: string; revision: string } | null>(null);
+  const [healthJob, setHealthJob] = useState<{ id: string; host: string }>();
+  const healthOpener = useRef<HTMLButtonElement>(null);
   const focusedRow = useRef<HTMLTableRowElement>(null);
   const hasFocusedHost = !!focus && !!snapshot?.bootHosts?.some(host => host.hostId === focus.hostId && host.boot.update);
 
@@ -440,6 +443,12 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
               <BootObservation job={job} observation={bootHosts.get(job.hostId)} locale={locale} t={t} />,
               <div className="update-controls">
                 {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
+                {job.request.action === "reboot" && !["failed", "canceled"].includes(job.status) && <button type="button" className="secondary"
+                  onClick={event => {
+                    healthOpener.current = event.currentTarget;
+                    setHealthJob({ id: job.id, host: hostNames.get(job.hostId) ?? job.hostId });
+                  }}>
+                  {t("Efterkontrol", "Post-update health")}</button>}
                 {isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
                   {t("Annullér opgave", "Cancel job")}</button>}
                 {["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active", "update_boot_backup_active"].includes(job.errorCode ?? "") &&
@@ -449,6 +458,10 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
             ] };
           })} />
       </section>}
+      {healthJob && <BootUpdateHealth key={healthJob.id} operationId={healthJob.id} host={healthJob.host} t={t} onClose={() => {
+        setHealthJob(undefined);
+        requestAnimationFrame(() => healthOpener.current?.focus());
+      }} />}
       {!!snapshot?.installations?.length && <section className="surface">
         <header className="section-heading"><h2 id="update-installed-heading">{t("Bekræftede nodeopdateringer", "Confirmed node updates")}</h2></header>
         <UpdateTable labelledBy="update-installed-heading"

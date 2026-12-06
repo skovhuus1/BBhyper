@@ -30,6 +30,24 @@ func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/cancel-scheduled", s.submitBootCancel)
 	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/reboot", s.submitBootReboot)
 	mux.HandleFunc("POST /api/v1/updates/boot-jobs/{id}/{action}", s.changeBootJob)
+	mux.HandleFunc("GET /api/v1/updates/boot-jobs/{id}/health", s.updateBootHealth)
+}
+
+func (s *Server) updateBootHealth(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	target, err := s.jobs.BootUpdateHealthTarget(r.Context(), user.OrganizationID, r.PathValue("id"))
+	switch {
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "job_not_found", "The update reboot job was not found.")
+	case err != nil:
+		s.internalError(w, "read boot update health target", err)
+	default:
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, s.inventory.VerifyBootUpdateHealth(r.Context(), user.OrganizationID, target))
+	}
 }
 
 func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {

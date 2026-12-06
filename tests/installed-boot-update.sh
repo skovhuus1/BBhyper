@@ -141,6 +141,7 @@ LEGACY
         exit 1
     fi
     install -d -m 0700 "$menu_probe"
+    install -m 0600 "$cookiejar" "$menu_probe/session"
     printf '%s\n' "$version" > "$menu_probe/version"
     printf '%s\n' "$plan" > "$menu_probe/plan"
     dropin=/etc/systemd/system/bbh-system-update.service.d

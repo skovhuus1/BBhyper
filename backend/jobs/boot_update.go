@@ -86,10 +86,11 @@ func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, 
 		return job, err
 	}
 	var current update.BootNodeObservation
-	var canReboot bool
-	err = tx.QueryRow(ctx, `SELECT boot_update,capabilities @> '{"bootReboot":true}'::jsonb FROM host_connections WHERE id=$1 AND organization_id=$2
+	var capabilities agent.Capabilities
+	var kernel string
+	err = tx.QueryRow(ctx, `SELECT boot_update,capabilities,kernel FROM host_connections WHERE id=$1 AND organization_id=$2
 		AND status='reachable' AND capabilities @> '{"bootUpdates":true}'::jsonb AND boot_update IS NOT NULL
-		AND boot_update_seen_at>now()-interval '2 minutes'`, hostID, actor.OrganizationID).Scan(&current, &canReboot)
+		AND boot_update_seen_at>now()-interval '2 minutes'`, hostID, actor.OrganizationID).Scan(&current, &capabilities, &kernel)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrConflict
 	}
@@ -100,11 +101,17 @@ func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, 
 		return Job{}, ErrConflict
 	}
 	if request.Action == "cancel" || request.Action == "reboot" {
-		if current.Update == nil || !current.Update.CanRestart() || current.Update.PlanID != request.PlanID || (request.Action == "reboot" && !canReboot) {
+		if current.Update == nil || !current.Update.CanRestart() || current.Update.PlanID != request.PlanID || (request.Action == "reboot" && !capabilities.BootReboot) {
 			return Job{}, ErrConflict
 		}
 	} else if current.Update != nil && (current.Update.CanRestart() || current.Update.State == "rebooting") {
 		return Job{}, ErrConflict
+	}
+	if request.Action == "reboot" {
+		baseline := bootHealthBaseline(current.Update.ScheduledBoot, kernel, capabilities)
+		if _, err := tx.Exec(ctx, "UPDATE jobs SET boot_health_baseline=$2 WHERE id=$1", id, baseline); err != nil {
+			return Job{}, err
+		}
 	}
 	return job, nil
 }

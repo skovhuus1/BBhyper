@@ -152,6 +152,26 @@ if [[ -f $menu_probe/version ]]; then
         "$(< "$menu_probe/plan")" "$expected"
     confirm_guest_restart "$(< "$menu_probe/operation")" "$(< "$menu_probe/previous-boot")" update
     echo BBHYPER_OFFLINE_UPDATE_GUEST_RESTART_EVIDENCE_OK
+    install -m 0600 "$menu_probe/session" "$cookiejar"
+    rm -f -- "$menu_probe/session"
+    operation=$(< "$menu_probe/operation")
+    request -b "$cookiejar" "$origin/api/v1/updates/boot-jobs/$operation/health" > "$temp/update-health"
+    python3 - "$temp/update-health" "$operation" "$expected" "$(< /proc/sys/kernel/random/boot_id)" "$(< /proc/sys/kernel/osrelease)" <<'PY'
+import json
+import sys
+
+path, operation, version, boot, kernel = sys.argv[1:]
+with open(path) as source:
+    report = json.load(source)
+assert report["operationId"] == operation and report["bootId"] == boot, report
+assert report["version"] == version and report["kernel"] == kernel, report
+checks = {check["id"]: check.get("code") for check in report["checks"]}
+for check in ("reboot", "kernel", "services"):
+    assert check in checks and checks[check] is None, report
+# This lane can intentionally boot with no NIC.
+assert report["state"] == ("needs_attention" if any(checks.values()) else "ready"), report
+PY
+    echo BBHYPER_OFFLINE_UPDATE_POST_BOOT_HEALTH_OK
     rm -f -- /etc/bbhyper/update-keys/bbh-ci-boot-test.pem \
         /etc/systemd/system/bbh-system-update.service.d/99-bbh-ci-verify-menu.conf
     printf '\nBBHYPER_BOOT_MENU_UPDATED_BEFORE_RESTART\nBBHYPER_INSTALLED_SMOKE_OK\n'

@@ -305,6 +305,8 @@ Vælg **Opdateringer → Klyngeopdatering**, og vælg klyngen og den signerede p
 
 Forhåndskontrollen læser aktuel status. Selve opdateringen kan fortsat styres via den eksisterende godkendelse pr. vært.
 
+Vælg **Efterkontrol** på genstartsopgaven under **Opdateringer → Opstartopgaver**. BBHyper sammenligner installationskvitteringen og den nye opstart med det godkendte job. Efterkontrollen læser den kørende kernel, systemtjenester, aktive netkort, tidligere observerede lagerpuljer og klyngemedlemskab. Opstartsopgaver fra før ændringen kan mangle den gemte værtsstatus fra før genstart.
+
 ### Genstart en vært
 
 Vælg **Værtstilslutning → Genstart vært** ved den ønskede vært, og bekræft værtsnavnet. Handlingen kræver adgang til værtsadministration. Værten kontrollerer igangværende gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter under godkendelsen. Når en opdatering allerede har reserveret næste opstart, håndteres den under **Opdateringer**.

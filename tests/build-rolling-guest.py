@@ -43,6 +43,12 @@ def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
     mac = guest_mac(vm_id)
     public_key = host_key.with_suffix(".pub").read_text().strip()
     (seed / "meta-data").write_text(json.dumps({"instance-id": str(vm_id), "local-hostname": "bbh-rolling-guest"}))
+    (seed / "network-config").write_text(json.dumps({
+        "version": 2, "ethernets": {"bbhguest": {
+            "match": {"macaddress": mac}, "dhcp4": False, "dhcp6": False, "accept-ra": False,
+            "link-local": [], "addresses": [GUEST_IP + "/29"],
+        }},
+    }))
     user_data = seed / "user-data"
     user_data.write_text("#cloud-config\n" + json.dumps({
         "disable_root": True, "ssh_pwauth": False, "ssh_deletekeys": True,
@@ -53,16 +59,14 @@ def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
     user_data.chmod(0o600)
     (prepared / "known_hosts").write_text(f"{GUEST_IP} {public_key}\n")
     (prepared / "mac").write_text(mac + "\n")
-    (temp / "95-bbh-guest.cfg").write_text("datasource_list: [NoCloud]\nnetwork:\n  config: disabled\n")
-    for profile, interface_mac, address in (("09-bbh-source.network", mac, GUEST_IP + "/29"),
-                                            ("09-bbh-restore.network", "!" + mac, RESTORE_IP)):
-        settings = temp / profile
-        settings.write_text(
-            f"[Match]\nType=ether\nMACAddress={interface_mac}\n\n"
-            f"[Network]\nAddress={address}\nLinkLocalAddressing=no\nIPv6AcceptRA=no\n"
-        )
-        # virt-customize preserves the source mode, and networkd runs as a service user.
-        settings.chmod(0o644)
+    (temp / "95-bbh-guest.cfg").write_text("datasource_list: [NoCloud]\n")
+    settings = temp / "09-bbh-restore.network"
+    settings.write_text(
+        f"[Match]\nType=ether\nMACAddress=!{mac}\n\n"
+        f"[Network]\nAddress={RESTORE_IP}\nLinkLocalAddressing=no\nIPv6AcceptRA=no\n"
+    )
+    # virt-customize preserves the source mode, and networkd runs as a service user.
+    settings.chmod(0o644)
     return seed
 
 
@@ -88,7 +92,6 @@ def build(output, vm_id, client_public_key):
                         "--chmod", f"0700:{SEED}", "--chmod", f"0600:{SEED}/user-data",
                         "--upload", f"{temp / '95-bbh-guest.cfg'}:/etc/cloud/cloud.cfg.d/95-bbh-guest.cfg",
                         "--mkdir", "/etc/systemd/network",
-                        "--upload", f"{temp / '09-bbh-source.network'}:/etc/systemd/network/",
                         "--upload", f"{temp / '09-bbh-restore.network'}:/etc/systemd/network/",
                         "--run-command", "systemctl enable systemd-networkd.service",
                         "--upload", f"{agent}:/tmp/qemu-guest-agent.deb",

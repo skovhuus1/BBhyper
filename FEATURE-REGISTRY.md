@@ -1074,7 +1074,7 @@ Testbare failover-planer med opstartsafhængigheder.
 Forebyg split-brain og samtidige writes.
 
 - Implementering — In development
-- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. En dedikeret quorumvært kan vælges fra det samlede ISO. Den installerede værts stemme og opstart efter genstart, automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
+- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. Første ejer kan registreres med en lokal kommando, der binder den beskyttede VM-definition til en bekræftet værtsopstart. En dedikeret quorumvært kan vælges fra det samlede ISO. Den installerede værts stemme og opstart efter genstart, automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator

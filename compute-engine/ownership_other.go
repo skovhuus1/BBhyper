@@ -24,6 +24,10 @@ func InstallVMOwnershipEnrollment(context.Context, cluster.OwnershipEnrollment) 
 	return ErrVMOwnership
 }
 
+func RegisterVMOwnership(context.Context, string, string, string) (cluster.Claim, error) {
+	return cluster.Claim{}, ErrVMOwnership
+}
+
 func ConfigureLocalQuorumNode(context.Context, cluster.QuorumNodeBundle) error {
 	return ErrVMOwnership
 }

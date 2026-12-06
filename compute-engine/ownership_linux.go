@@ -71,6 +71,57 @@ func InstallVMOwnershipEnrollment(ctx context.Context, bundle cluster.OwnershipE
 	return cluster.InstallOwnershipEnrollment(ctx, clusterConfigDir, node.NodeID, bundle)
 }
 
+// RegisterVMOwnership protects an existing, stopped VM before registering its
+// first owner. Replaying a lost response uses the original definition revision.
+func RegisterVMOwnership(ctx context.Context, vmID, clusterID, revision string) (cluster.Claim, error) {
+	if os.Geteuid() != 0 || !ValidID(vmID) || !ValidID(clusterID) || !ValidMediaDigest(revision) {
+		return cluster.Claim{}, ErrVMOwnership
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.Claim{}, err
+	}
+	claim := cluster.Claim{VM: cluster.VM{ClusterID: clusterID, ID: vmID}, Owner: node, Generation: 1}
+	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		current, err := Load(DefinitionsDir, vmID)
+		if err != nil {
+			return err
+		}
+		if current.Clustered() && current.Ownership != claim {
+			return ErrVMOwnership
+		}
+		original := current
+		original.Ownership = cluster.Claim{}
+		if original.Revision() != revision && current.Revision() != revision {
+			return ErrFailoverDefinition
+		}
+		if err := checkUnreservedMigrationDestination(ctx, DefinitionsDir, vmID); err != nil {
+			return err
+		}
+		if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, vmID); err != nil {
+			return err
+		}
+		protected := current
+		protected.Ownership = claim
+		if err := validateFailoverConfiguration(protected); err != nil {
+			return err
+		}
+		if err := verifyFailoverDestination(ctx, protected); err != nil {
+			return err
+		}
+		return cluster.RegisterHostVMOwnership(ctx, claim, func() error {
+			if current.Ownership == claim {
+				return SyncDefinitions(DefinitionsDir)
+			}
+			return CommitEdit(DefinitionsDir, protected)
+		})
+	})
+	if err != nil {
+		return cluster.Claim{}, err
+	}
+	return claim, nil
+}
+
 func ConfigureLocalQuorumNode(ctx context.Context, bundle cluster.QuorumNodeBundle) error {
 	node, err := localOwnershipNode()
 	if err != nil {

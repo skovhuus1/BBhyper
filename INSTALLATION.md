@@ -819,6 +819,19 @@ Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
 
 Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag.
 
+### Registrér en VM’s første klyngeejer
+
+Kør på VM’ens nuværende vært som root. Værten skal være tilmeldt quorum, have publiceret sit aktuelle heartbeat og have [den lokale administrative quorumidentitet](#administrér-quorumets-stemmer). Værtens almindelige quorumidentitet skal kunne læse ejerskabet for VM’ens UUID. Stop VM’en og fjern eventuelt installationsmedie. Brug en VM med en administreret, skrivbar OpenZFS-systemdisk.
+
+```sh
+revision=$(bbhyper-compute definition-revision "$VM_UUID")
+bbhyper-compute vm-ownership-register --cluster "$CLUSTER_UUID" --vm "$VM_UUID" --revision "$revision"
+```
+
+Gem revisionen, til registreringen er bekræftet. BBHyper gemmer først en VM-definition, der kræver den udpegede ejerskabsgeneration. Quorum registrerer kun den første ejer, hvis værtens heartbeat stadig tilhører den samme opstart. Ved afbrudt svar gentages kommandoen med samme revision. Hvis definitionen blev gemt, men quorum endnu mangler, afviser BBHyper en VM-opstart, til registreringen er bekræftet.
+
+Start VM’en via panelet, og brug **Flyttemål**, når den kører. Ved et eksisterende ejerskab skal det normale overdragelsesforløb bruges.
+
 Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, deres virtualiseringsstatus og deres bekræftede opstart i quorum. Vælg **Kontrollér** ud for en bekræftet vært. Kilden læser CPU-profilen og revisionen fra VM’en. Destinationen afprøver CPU-profilen og kontrollerer den oprindelige skrivbare OpenZFS-enhed, portgrupperne og den lokale VM-tilstand. Hvis begge værter har et konfigureret migrationsnet, kontrollerer agenterne også forbindelsen.
 
 API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. Tilføj destinationsværtens id som sidste segment for at kontrollere den ene vært. `cluster_confirmed` angiver en bekræftet værtsopstart. `migration_checks_confirmed` angiver bekræftet CPU, systemdisk, portgrupper og migrationsforbindelse. Kaldet kan åbne en kortvarig testforbindelse uden at reservere eller flytte VM’en.

@@ -484,6 +484,9 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		t.Run("reserved live migration disk", func(t *testing.T) {
 			testNativeLiveMigrationDiskReceiver(t, ctx, store, configuration, compute, definitions, pool, guid, claim, revision())
 		})
+		t.Run("register first VM owner", func(t *testing.T) {
+			testNativeVMOwnershipRegistration(t, ctx, store, configuration, compute, definitions, guid, vm.ClusterID, destination, bootSector)
+		})
 	}
 	if ha {
 		state, err := store.Observe(ctx, vm)

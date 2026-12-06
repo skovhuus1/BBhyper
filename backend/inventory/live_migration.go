@@ -7,7 +7,14 @@ import (
 	"virtualization-platform/cluster-engine"
 )
 
-func (s *Service) LiveMigrationProvider(scope cluster.LiveMigrationQuorumScope, quorum cluster.OwnershipConnection) jobs.LiveMigrationFlowProvider {
+type liveMigrationQuorumConfig struct {
+	scope      cluster.LiveMigrationQuorumScope
+	connection cluster.OwnershipConnection
+}
+
+// ConfigureLiveMigration is called at service startup before serving requests.
+func (s *Service) ConfigureLiveMigration(scope cluster.LiveMigrationQuorumScope, quorum cluster.OwnershipConnection) jobs.LiveMigrationFlowProvider {
+	s.liveMigrationQuorum = &liveMigrationQuorumConfig{scope, quorum}
 	return func(ctx context.Context, organization, source, destination string, request jobs.LiveMigrationRequest) (jobs.LiveMigrationFlow, func(), error) {
 		var empty jobs.LiveMigrationFlow
 		move := request.Preparation.Handoff

@@ -102,6 +102,15 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeAuthority()
+	if _, err := authority.ObserveLiveMigrationHosts(ctx, vm.ID, foreign.ClusterID, nil); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("quorum accepted a host that does not own the VM: %v", err)
+	}
+	if _, err := authority.ObserveLiveMigrationHosts(ctx, vm.ID, source.NodeID, []string{source.NodeID}); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("the source appeared as its own destination: %v", err)
+	}
+	if _, err := authority.ObserveLiveMigrationHosts(ctx, vm.ID, source.NodeID, nil); !errors.Is(err, ErrLiveMigrationSourceBootUnconfirmed) {
+		t.Fatalf("quorum reported a source with no heartbeat: %v", err)
+	}
 	otherOperation := operation
 	otherOperation.Previous = otherClaim
 	if err := authority.ReserveLiveMigration(ctx, otherOperation); !errors.Is(err, ErrOwnershipConflict) {
@@ -116,7 +125,23 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	}
 	replacement := destination
 	replacement.BootID = fixtureID(28)
-	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, replacement)
+	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, destination)
+	foreignNode := NodeBoot{NodeID: fixtureID(506), BootID: fixtureID(507)}
+	publishTestLiveMigrationPresence(t, ctx, adminClient, foreign.ClusterID, foreignNode)
+	var candidates []string
+	for i := 600; i < 669; i++ {
+		candidates = append(candidates, fixtureID(i))
+	}
+	candidates = append(candidates, foreignNode.NodeID, destination.NodeID)
+	reader := &migrationSnapshotKV{KV: authority.store.kv, after: func() {
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, replacement)
+	}}
+	snapshot := &LiveMigrationAuthority{scope: scope, store: newOwnershipStore(reader, writer.ClusterID)}
+	hostView, err := snapshot.ObserveLiveMigrationHosts(ctx, vm.ID, source.NodeID, candidates)
+	if err != nil || reader.reads != 3 || hostView.Source != claim || len(hostView.Destinations) != 1 ||
+		hostView.Destinations[destination.NodeID] != destination {
+		t.Fatalf("wrong host observations across batches: %+v, %v", hostView, err)
+	}
 	if err := authority.ReserveLiveMigration(ctx, operation); !errors.Is(err, ErrLiveMigrationTargetBootUnconfirmed) {
 		t.Fatalf("a new migration accepted a different destination boot: %v", err)
 	}
@@ -139,6 +164,9 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	}
 	if err := authority.ReserveLiveMigration(ctx, operation); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := authority.ObserveLiveMigrationHosts(ctx, vm.ID, source.NodeID, candidates); !errors.Is(err, ErrOwnershipInHandoff) {
+		t.Fatalf("quorum offered destinations while a handoff was reserved: %v", err)
 	}
 	publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, replacement)
 	if err := authority.ReserveLiveMigration(ctx, operation); err != nil {
@@ -210,4 +238,37 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 	if err := GrantLiveMigrationQuorum(ctx, scope, administrator); !errors.Is(err, ErrLiveMigrationAuthority) {
 		t.Fatalf("provisioning accepted an existing role with excess privileges: %v", err)
 	}
+}
+
+type migrationSnapshotKV struct {
+	clientv3.KV
+	reads int
+	after func()
+}
+
+func (kv *migrationSnapshotKV) Txn(ctx context.Context) clientv3.Txn {
+	kv.reads++
+	txn := kv.KV.Txn(ctx)
+	if kv.reads != 2 {
+		return txn
+	}
+	return migrationSnapshotTxn{Txn: txn, after: kv.after}
+}
+
+type migrationSnapshotTxn struct {
+	clientv3.Txn
+	after func()
+}
+
+func (txn migrationSnapshotTxn) Then(operations ...clientv3.Op) clientv3.Txn {
+	txn.Txn = txn.Txn.Then(operations...)
+	return txn
+}
+
+func (txn migrationSnapshotTxn) Commit() (*clientv3.TxnResponse, error) {
+	result, err := txn.Txn.Commit()
+	if err == nil {
+		txn.after()
+	}
+	return result, err
 }

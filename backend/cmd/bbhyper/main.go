@@ -96,7 +96,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity, settings.MetricsRetention)
 	var liveMigration jobs.LiveMigrationFlowProvider
 	if settings.MigrationQuorum != nil {
-		liveMigration = inventoryService.LiveMigrationProvider(settings.MigrationQuorum.Scope, settings.MigrationQuorum.Connection)
+		liveMigration = inventoryService.ConfigureLiveMigration(settings.MigrationQuorum.Scope, settings.MigrationQuorum.Connection)
 	}
 	notificationService := notifications.New(db, vault, privateRelay)
 	updateService := updatecenter.Load()

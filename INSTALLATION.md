@@ -819,6 +819,10 @@ Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
 
 Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag. Oprettelse af flytteopgaver fra panelet er under udvikling.
 
+Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, om deres virtualisering er tilgængelig, og om quorum har bekræftet deres aktuelle opstart. **Opdatér status** aflæser quorum igen. Kompatibilitet med VM’ens CPU, lager og netværk kræver yderligere kontrol.
+
+API-klienter med `vms.migrate.live` kan hente samme status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. `sourceIssue` angiver en blokering på kilden, og `destinations` indeholder visningsnavn, værts-id og status. Status `cluster_confirmed` angiver bekræftet værtsopstart i kildeklyngens quorum. Opslaget ændrer hverken VM eller quorum.
+
 ## Klargør et reserveret medlem fra panelet
 
 Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke. Vælg en dedikeret quorumvært som destination, hvis den kun skal levere en stemme til klyngen. Tildel medlemmet stemmeret i **Klyngequorum**, når klargøringsopgaven har bekræftet det og medlemmet har indhentet lederen.

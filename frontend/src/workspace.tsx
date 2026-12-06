@@ -16,6 +16,7 @@ import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
 import { VMStorageMove } from "./vm-storage-move";
+import { VMMigrationDestinations } from "./vm-migration-destinations";
 import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
 import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
@@ -41,7 +42,7 @@ type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: st
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
-type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "history";
+type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "history" | "migration";
 type PowerRequest = { id: string; action: VMPowerAction };
 type ResourceMenuItem = { id: string; label: string; icon: string; run: () => void };
 
@@ -138,6 +139,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canResizeVMDisk = user.permissions.includes("vms.disk.resize");
   const canMoveVMStorage = user.permissions.includes("vms.storage.move");
   const canMoveLiveVMStorage = user.permissions.includes("vms.storage.live_move");
+  const canMigrateVM = user.permissions.includes("vms.migrate.live");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
   const canManageZFS = user.permissions.includes("storage.zfs.manage");
   const canManageMultipath = user.permissions.includes("storage.multipath.manage");
@@ -476,6 +478,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
+    if (mode === "migration" && canMigrateVM && selected?.kind === "vm") {
+      return <VMWorkspacePanel title={t("Destinationsværter", "Destination hosts")}>
+        <VMMigrationDestinations key={selected.hostId + "/" + selected.externalId}
+          host={selected.hostId} vm={selected.externalId} t={t} />
+      </VMWorkspacePanel>;
+    }
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
     const hostVMs = (selectedHost && guestsByHost.get(selectedHost.id) || []).filter(resource => resource.kind === "vm");
     const diskMove = storageMoveMode(selected, selectedHost);
@@ -553,6 +561,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     if (canEditVM && host?.capabilities.vmEdit) {
       items.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
     }
+    if (canMigrateVM) items.push(item("migration", t("Kontrollér flyttemål", "Check migration destinations"), "host"));
     const diskMove = storageMoveMode(vm, host);
     if (diskMove) {
       items.push(item("storage", diskMove === "live" ? t("Flyt systemdisk under drift", "Move system disk live") :
@@ -835,7 +844,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     {vmWindow && !jobID && <VMWindow key={vmWindow.id} title={windowVM?.name ?? t("Virtuel maskine", "Virtual machine")}
       t={t} onClose={() => { setResourceMenu(undefined); setVMWindow(undefined); }}
       view={vmWindow.view} status={windowVM && statusOf(windowVM)}
-      showConsole={canOpenConsole} showStats={canReadMetrics}
+      showConsole={canOpenConsole} showStats={canReadMetrics} showMigration={canMigrateVM}
       selectView={view => openVM(vmWindow.id, view)}
       onMenu={windowVM ? (event, anchored) => openVMMenu(event, windowVM, anchored) : undefined}>
       {windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power, true) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
@@ -884,10 +893,10 @@ function ResourceContextMenu({ name, x, y, close, choices }: {
   </div>;
 }
 
-function VMWindow({ title, children, t, onClose, onMenu, view, status, showConsole, showStats, selectView }: {
+function VMWindow({ title, children, t, onClose, onMenu, view, status, showConsole, showStats, showMigration, selectView }: {
   title: string; children: ReactNode; t: Translate; onClose: () => void;
   onMenu?: (event: MouseEvent, anchored?: boolean) => void;
-  view: VMView; status?: string; showConsole: boolean; showStats: boolean; selectView: (view: VMView) => void;
+  view: VMView; status?: string; showConsole: boolean; showStats: boolean; showMigration: boolean; selectView: (view: VMView) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pressedBackdrop = useRef(false);
@@ -902,6 +911,7 @@ function VMWindow({ title, children, t, onClose, onMenu, view, status, showConso
     { view: "network", label: t("Netværk", "Network"), icon: "link" },
     { view: "storage", label: t("Lager", "Storage"), icon: "storage" },
   );
+  if (showMigration) tabs.push({ view: "migration", label: t("Flyttemål", "Destinations"), icon: "host" });
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();

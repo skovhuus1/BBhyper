@@ -540,6 +540,10 @@ export interface VMLiveMigrationJob extends JobBase {
   request: { vmId: string; destinationHostId: string };
   phase?: "vm_live_migration_on_host";
 }
+export interface LiveMigrationDestinationView {
+  sourceIssue?: string;
+  destinations: { id: string; name: string; status: string }[];
+}
 export interface DiskLimits {
   readBytesPerSecond: number;
   writeBytesPerSecond: number;

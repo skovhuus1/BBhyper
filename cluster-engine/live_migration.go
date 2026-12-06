@@ -296,19 +296,13 @@ func (s *OwnershipStore) compareLiveMigrationHosts(ctx context.Context, move Han
 	}
 	probe, cancel := context.WithTimeout(ctx, hostPresenceProbe)
 	defer cancel()
-	result, err := s.kv.Txn(probe).Then(operations...).Commit()
+	result, err := s.readLiveMigrationHostRanges(probe, operations...)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
-	}
-	if result.Header == nil || result.Header.ClusterId != s.clusterID || len(result.Responses) != len(hosts) {
-		return nil, ErrConsensusIdentity
+		return nil, err
 	}
 	checks := make([]clientv3.Cmp, 0, len(hosts))
 	for i, host := range hosts {
 		response := result.Responses[i].GetResponseRange()
-		if response == nil {
-			return nil, ErrConsensusIdentity
-		}
 		observed, lease, err := decodeHostPresence(response.Kvs, keys[i], host.boot.NodeID)
 		if err != nil {
 			return nil, err

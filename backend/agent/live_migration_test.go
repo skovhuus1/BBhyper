@@ -268,7 +268,8 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if inspections.Load() != 4 || sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("inspection reached a preparation or power callback")
 	}
-	if _, err := sourceClient.OfferLiveMigrationNetwork(ctx, move.Previous.Owner.NodeID, check); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+	var wrongRoleOffer compute.LiveMigrationPeerOffer
+	if err := sourceClient.jsonOperation(ctx, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/network-offer", check, &wrongRoleOffer); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
 		t.Fatalf("source could listen for the destination: %v", err)
 	}
 	offer, err := destClient.OfferLiveMigrationNetwork(ctx, move.Destination.NodeID, check)

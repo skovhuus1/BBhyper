@@ -401,6 +401,7 @@ Lokal storage med checksums, komprimering og redundans.
 - Verifikationsbevis — CI 47031894105 afprøvede oprettelse og cacheimport af et OpenZFS-spejl, komprimering og data fra et snapshot. Scrub fandt og reparerede en korrumperet blok og bekræftede de reparerede bytes.
 - Verifikationsbevis — Den versionsbundne ISO-prøve i 47032343590 bestod for commit 1dc1c129d0644dfc57002445a19c6dec9a8bd1fb. Den signerede dev.97 til dev.98-opdatering blev installeret og verificeret på en disponibel Debian-systemrod.
 - Verifikationsbevis — Agentens mTLS-prøve bevarede puljens GUID og kapacitet og afprøvede en gyldig ældre agentbesked uden ZFS-felt.
+- Verifikationsbevis — CI 47671027964 installerede den signerede Debian-standardprofil med BBHypers offlineværktøj. Installationen leverede zpool og et OpenZFS-modul til 6.12.118+deb13-amd64 og bekræftede, at den nye kernel kræver en genstart.
 - Verifikationsbevis — Chrome-prøven mod et isoleret API-fixture viste pulje-GUID og kapacitet, bevarede ukendt kapacitet for en fejlramt pulje, skiftede sundhed til ukendt ved forældet værtskontakt og verificerede værtsfilter, dansk og engelsk samt skjult navigation for en rolle uden inventaradgang.
 
 **Acceptkriterier**

@@ -28,6 +28,8 @@ for kernel_image in /boot/vmlinuz-*; do
         *) printf 'OpenZFS does not match the installed kernel %s.\n' "$kernel" >&2; exit 1 ;;
     esac
 done
+# Debian generates a hostid at package setup. Each installation gets its own.
+rm -f -- /etc/hostid
 plymouth-set-default-theme bbhyper
 update-initramfs -u -k all
 # Keep the build machine's ephemeral DKMS signing identity off the appliance.
@@ -37,6 +39,7 @@ systemctl enable bbh-console.service bbh-local-console.service bbh-refresh-manag
 systemctl enable bbh-managed-join.timer
 systemctl enable openvswitch-switch.service
 systemctl enable zfs.target zfs-import-cache.service
+systemctl disable zfs-import-scan.service
 systemctl disable ssh.socket
 systemctl enable ssh.service
 # Generate a distinct server identity on each installed machine.

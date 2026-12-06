@@ -245,6 +245,8 @@ En baseline-ISO kan afprøves med den aktuelle management-binær via `BBHYPER_TE
 
 Den native ISO-prøve installerer en virtualiseringsvært offline. Ved første opstart skal værten kunne oprette et OpenZFS-spejl og et komprimeret datasæt. Efter genstart skal puljen være online med samme GUID og datasæt. De to prøvemarkører er `BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED` og `BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED`. Testen kontrollerer også, at ISO-buildets private DKMS-nøgle er fraværende på den installerede vært. Prøven bruger disponible lokale testfiler og almindelig BIOS- eller UEFI-opstart.
 
+`BBHYPER_INSTALLED_ZFS_HOST_IDS_DISTINCT` kræver et stabilt, særskilt OpenZFS-værts-id på de installerede compute-, backup- og quorumværter. Ved opstart indlæser BBHyper kendte puljer fra ZFS-cachen. Testen kontrollerer, at automatisk import via diskscanning er slået fra.
+
 GitHub-jobbet **Signerede Debian-afhængigheder** bygger standardprofilen fra Debians arkiver i en disponibel Debian 13-container. En midlertidig nøgle signerer manifestet. BBHypers installationsværktøj simulerer og installerer pakken i et isoleret netværksnavnerum med det lokale APT-indeks. `BBHYPER_SIGNED_DEBIAN_OPENZFS_PROFILE_OK` kræver det godkendte manifest og de forventede pakkemål. `BBHYPER_SIGNED_DEBIAN_OPENZFS_INSTALLED` kræver bekræftet pakkeinstallation, `zpool` og et OpenZFS-modul, der matcher den installerede kernel. Den native ISO-prøve kontrollerer indlæsning af driveren efter genstart.
 
 - `go test ./storage-engine -run '^TestZFSPoolInventory$'` dækker tomt inventar, puljenavne med mellemrum, usignerede 64-bit GUID’er, manglende værdier fra fejlramte puljer og dublerede identiteter.

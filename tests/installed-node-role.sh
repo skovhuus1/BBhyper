@@ -40,6 +40,11 @@ test -z "$(sed -n '/^Web /p' <<< "$summary")"
 
 boot_id=$(< /proc/sys/kernel/random/boot_id)
 receipt="/var/lib/bbhyper/bbh-ci-$role-boot"
+test "$(stat -c %s /etc/hostid)" -eq 4
+zfs_host_id=$(hostid)
+[[ $zfs_host_id =~ ^[0-9a-f]{8}$ && $zfs_host_id != 00000000 ]]
+test "$(systemctl show --property=UnitFileState --value zfs-import-scan.service)" = disabled
+printf 'BBHYPER_INSTALLED_ZFS_HOST_ID %s %s\n' "$role" "$zfs_host_id"
 if [[ $role == compute ]]; then
     test -c /dev/zfs
     test ! -e /var/lib/dkms/mok.key

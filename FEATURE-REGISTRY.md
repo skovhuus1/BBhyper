@@ -834,7 +834,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Distribution, klargøring og signeret installation er afprøvet på én Debian 13-node. Det automatiske klyngejob gemmer godkendt rækkefølge, evakuering, genstart og efterkontrol af kernel og bootfiler, tjenester, netværk, lager og klyngemedlemskab. Databaseprøven afprøver stop ved fejl og fortsættelse ved bekræftet helbred. Et ISO-baseret lab kan klargøre to disponible virtualiseringsværter med separate OpenZFS-spejle. Acceptprøven for samlede værtsgenstarter, gæstens diskskrivninger og stop ved fejl afventer kørsel.
+- Test — Distribution, klargøring og signeret installation er afprøvet på én Debian 13-node. Det automatiske klyngejob gemmer godkendt rækkefølge, evakuering, genstart og efterkontrol af kernel og bootfiler, tjenester, netværk, lager og klyngemedlemskab. Databaseprøven afprøver stop ved fejl og fortsættelse ved bekræftet helbred. Det ISO-baserede lab har disponibel management og to virtualiseringsværter med OpenZFS-spejle og normal værtsregistrering. Acceptprøven for samlede værtsgenstarter, gæstens diskskrivninger og stop ved fejl afventer kørsel.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator
@@ -842,6 +842,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — PGlite-prøven med simulerede værtsoperationer genoprettede arbejderen for hvert trin. Den kontrollerede, at et mistet pausesvar blev håndteret med samme operation, at evakueringen afsluttedes før opdateringen, og at en fejlet efterkontrol forhindrede næste værts genstart.
 - Verifikationsbevis — Chrome med simuleret management-API afprøvede dansk desktop og engelsk mobil, herunder godkendelse, genforsøg med samme id, tilbagevenden fra Opgaver, visning af en fejlramt tjeneste og en rolle uden startadgang.
 - Verifikationsbevis — Simulerede API- og SSH-svar afprøvede acceptprøvens forventede succes og stop, og fremprovokerede afvisning af forkert rækkefølge, tidlig evakuering, genstart efter fejl, ufuldstændig quorumkontrol og forkert gæsteejer.
+- Verifikationsbevis — Simulerede PXE- og SSH-svar afprøvede tilmelding af to værter, levering af registreringskode over stdin og afvisning af en forkert systemidentitet, klynge eller OpenZFS-pulje i labprøven.
 - Verifikationsbevis — En disponibel Debian 13-VM importerede opdateringspakken fra 0.1.0-dev.81 offline med en midlertidig signeringsnøgle. Prøven verificerede genbrug og afviste ændrede pakkebytes og en ældre version.
 - Verifikationsbevis — På Debian 13 valgte GitHub-klienten en signeret udgivelse fra flere HTTPS-sider og gemte pakken i den lokale cache. Prøven verificerede kanalvalg, tokenafgrænsning, genbrug og oprydning efter afbrudt hentning.
 - Verifikationsbevis — En lokal Chrome-prøve med HTTPS og PGlite kontrollerede rolle og CSRF, opslag af en signeret udgivelse, annullering, afvisning af en ændret pakke, genforsøg og cachegenbrug via Update Center og Opgaver.

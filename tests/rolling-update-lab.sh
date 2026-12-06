@@ -66,6 +66,7 @@ install_vm() {
     local node=$1 role=$2 dir=$work/$1 address=$subnet.$1 mac=52:54:00:bb:34:0$1
     mkdir "$dir"
     qemu-img create -q -f qcow2 "$dir/system.qcow2" 14G
+    cat /proc/sys/kernel/random/uuid > "$dir/system-uuid"
     ssh-keygen -q -t ed25519 -N '' -f "$dir/bbh-lab-host-key"
     printf '%s %s\n' "$address" "$(cut -d' ' -f1,2 "$dir/bbh-lab-host-key.pub")" >> "$work/known-hosts"
     cp -- "$work/client.pub" "$dir/bbh-lab-client.pub"
@@ -84,6 +85,7 @@ install_vm() {
 vm_args() {
     local node=$1 dir=$work/$1
     vm=(-machine q35 -accel kvm -cpu host -smp 2 -m 2304 -nic none -display none -monitor none \
+        -uuid "$(< "$dir/system-uuid")" \
         -drive "file=$dir/system.qcow2,if=none,format=qcow2,id=systemdisk" \
         -device virtio-blk-pci,drive=systemdisk,serial=bbh-ci-install,bootindex=1)
 }
@@ -149,20 +151,9 @@ export BBHYPER_LAB_FIRST_POOL BBHYPER_LAB_LAST_POOL
 ssh -F "$work/ssh-config" "$subnet.2" 'sudo -n cat /var/lib/bbhyper/credentials/tls.crt' > "$BBHYPER_LAB_CA"
 curl --silent --show-error --fail --noproxy '*' --cacert "$BBHYPER_LAB_CA" \
     --max-time 4 --retry 20 --retry-connrefused --retry-delay 2 "$BBHYPER_LAB_ORIGIN/health/ready" >/dev/null
-python3 -B - "$tests" <<'PY'
-import importlib.util
-import os
-from pathlib import Path
-import sys
-
-spec = importlib.util.spec_from_file_location("acceptance", Path(sys.argv[1]) / "live-migration-acceptance.py")
-acceptance = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(acceptance)
-api = acceptance.Management(os.environ["BBHYPER_LAB_ORIGIN"], os.environ["BBHYPER_LAB_CA"],
-                            os.environ["BBHYPER_LAB_USER"], Path(os.environ["BBHYPER_LAB_PASSWORD_FILE"]).read_text().strip())
-inventory, _ = api.request("/api/v1/inventory")
-assert len(inventory["hosts"]) == 1, inventory
-PY
+registration=$(python3 -B "$tests/fixtures/rolling-update-lab-enroll.py")
+read -r BBHYPER_LAB_CLUSTER_ID BBHYPER_LAB_FIRST_HOST BBHYPER_LAB_LAST_HOST <<< "$registration"
+export BBHYPER_LAB_CLUSTER_ID BBHYPER_LAB_FIRST_HOST BBHYPER_LAB_LAST_HOST
 
 printf '%s\n' BBHYPER_ROLLING_LAB_READY
 if [[ $# != 0 ]]; then "$@"; fi

@@ -299,6 +299,14 @@ func uplinkVLANList(groups []UplinkVLAN) string {
 	return strings.Join(values, ",")
 }
 
+func uplinkGroupRecord(groups []UplinkVLAN) string {
+	values := make([]string, len(groups))
+	for i, group := range groups {
+		values[i] = strconv.Itoa(int(group.VLAN)) + ":" + group.Generation
+	}
+	return strconv.Quote(strings.Join(values, ";"))
+}
+
 func validateUplinkGroups(ctx context.Context, port string, groups []UplinkVLAN) error {
 	for _, group := range groups {
 		if err := CheckVMGroup(GroupsDir, group.VLAN, group.Generation); err != nil {
@@ -366,17 +374,14 @@ func changeUplink(ctx context.Context, device UplinkDevice, before, after *Uplin
 		args = []string{"--", "add-port", Switch, name}
 	} else {
 		args = []string{"--", "wait-until", "Port", name, uplinkOwner + "=" + before.Operation,
-			uplinkMAC + "=" + device.MAC, "vlan_mode=trunk", "tag=[]", "trunks=[" + uplinkVLANList(before.Groups) + "]"}
+			uplinkMAC + "=" + strconv.Quote(device.MAC), uplinkGroups + "=" + uplinkGroupRecord(before.Groups),
+			"vlan_mode=trunk", "tag=[]", "trunks=[" + uplinkVLANList(before.Groups) + "]"}
 	}
 	if after == nil {
 		args = append(args, "--", "del-port", Switch, name)
 	} else {
-		encoded := make([]string, len(after.Groups))
-		for i, group := range after.Groups {
-			encoded[i] = strconv.Itoa(int(group.VLAN)) + ":" + group.Generation
-		}
 		args = append(args, "--", "set", "Port", name, uplinkOwner+"="+after.Operation,
-			uplinkMAC+"="+device.MAC, uplinkGroups+"="+strconv.Quote(strings.Join(encoded, ";")),
+			uplinkMAC+"="+strconv.Quote(device.MAC), uplinkGroups+"="+uplinkGroupRecord(after.Groups),
 			"vlan_mode=trunk", "tag=[]", "trunks="+uplinkVLANList(after.Groups))
 	}
 	_, err := ovs(ctx, args...)

@@ -101,6 +101,28 @@ func (plan UplinkPlan) Valid() bool {
 		(plan.Before == nil || plan.After == nil || plan.Before.Operation != plan.After.Operation || sameUplink(plan.Before, plan.After))
 }
 
+func (plan UplinkPlan) Equal(other UplinkPlan) bool {
+	return plan.Device == other.Device && sameUplink(plan.Before, other.Before) && sameUplink(plan.After, other.After)
+}
+
+func (plan UplinkPlan) Matches(operation string, change UplinkChange) bool {
+	if !plan.Valid() || !change.Valid() || plan.Device.Interface != change.Interface {
+		return false
+	}
+	if change.Remove {
+		return plan.After == nil
+	}
+	if plan.After == nil || plan.After.Operation != operation || len(plan.After.Groups) != len(change.VLANs) {
+		return false
+	}
+	for i, configured := range plan.After.Groups {
+		if configured.VLAN != change.VLANs[i] {
+			return false
+		}
+	}
+	return true
+}
+
 type UplinkObservation struct {
 	Device  UplinkDevice   `json:"device"`
 	Binding *UplinkBinding `json:"binding,omitempty"`

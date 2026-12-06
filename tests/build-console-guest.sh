@@ -39,7 +39,12 @@ mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys} "$boot/grub"
 mknod -m 0600 "$root/dev/console" c 5 1
 mknod -m 0666 "$root/dev/null" c 1 3
 install -m 0755 /usr/bin/busybox "$root/bin/busybox"
-cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
+if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
+    input_modules=(virtio_pci virtio_net)
+    touch "$root/etc/measure-network"
+else
+    cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
+fi
 if [[ ${BBHYPER_TEST_DISK_LIMITS:-0} == 1 ]]; then
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/disk-io" "$tests/fixtures/guest-disk-io.c"
 fi
@@ -53,10 +58,6 @@ if [[ ${BBHYPER_TEST_NESTED:-0} == 1 ]]; then
         exit 1
     fi
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/nested-kvm" "$tests/fixtures/guest-nested-kvm.c"
-fi
-if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
-    input_modules+=(virtio_pci virtio_net)
-    touch "$root/etc/measure-network"
 fi
 if [[ ${BBHYPER_TEST_MEMORY_BALLOON:-0} == 1 ]]; then
     input_modules+=(virtio_balloon)

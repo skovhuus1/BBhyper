@@ -147,6 +147,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		PreviewDiskImport:     provider.PreviewDiskImport, ImportVM: provider.ImportVM,
 		ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
 		LiveMigration: &agent.LiveMigrationOperations{
+			PrepareSource:       compute.PrepareLiveMigrationSource,
 			PrepareDestination:  compute.PrepareLiveMigrationDestination,
 			CheckSourceReady:    compute.CheckLiveMigrationSourceReady,
 			ContinueSource:      compute.ContinueLiveMigrationSource,

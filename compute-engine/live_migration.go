@@ -21,8 +21,8 @@ func (input LiveMigrationVMRequest) Valid() bool {
 		systemdInvocationID.MatchString(input.Invocation) && input.Invocation != "00000000000000000000000000000000"
 }
 
-// LiveMigrationPreparation identifies the staged destination before systemd
-// has created its invocation.
+// LiveMigrationPreparation identifies the VM and revision before its systemd
+// invocation has been confirmed on either host.
 type LiveMigrationPreparation struct {
 	Handoff            cluster.Handoff `json:"handoff"`
 	DefinitionRevision string          `json:"definitionRevision"`
@@ -34,6 +34,18 @@ func (input LiveMigrationPreparation) Valid() bool {
 
 func (input LiveMigrationPreparation) matchesDefinition(d Definition) bool {
 	return input.Valid() && d.Clustered() && d.Ownership == input.Handoff.Previous && d.Revision() == input.DefinitionRevision
+}
+
+// LiveMigrationSource describes the running source observed by the owning host.
+type LiveMigrationSource struct {
+	Request    LiveMigrationVMRequest `json:"request"`
+	Definition Definition             `json:"definition"`
+}
+
+func (source LiveMigrationSource) ValidFor(input LiveMigrationPreparation) bool {
+	return source.Request.Valid() && source.Request.Handoff == input.Handoff &&
+		source.Request.DefinitionRevision == input.DefinitionRevision &&
+		source.Definition.Validate() == nil && input.matchesDefinition(source.Definition)
 }
 
 // LiveMigrationTarget is the exact definition staged on the receiving host.

@@ -15,6 +15,7 @@ const liveMigrationPath = "/v1/vm-live-migrations/"
 // LiveMigrationOperations binds the controller endpoints to the compute
 // engine's typed operations. Each operation still checks quorum locally.
 type LiveMigrationOperations struct {
+	PrepareSource       func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
 	PrepareDestination  func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
 	CheckSourceReady    func(context.Context, compute.LiveMigrationVMRequest) error
 	ContinueSource      func(context.Context, compute.LiveMigrationVMRequest) error
@@ -25,16 +26,17 @@ type LiveMigrationOperations struct {
 }
 
 func (ops *LiveMigrationOperations) complete() bool {
-	return ops != nil && ops.PrepareDestination != nil && ops.CheckSourceReady != nil &&
+	return ops != nil && ops.PrepareSource != nil && ops.PrepareDestination != nil && ops.CheckSourceReady != nil &&
 		ops.ContinueSource != nil && ops.FenceSource != nil && ops.CancelSource != nil &&
 		ops.DiscardDestination != nil && ops.ActivateDestination != nil
 }
 
 type migrationStep[T, R any] struct {
-	path        string
-	destination bool
-	identify    func(T) (cluster.Handoff, bool)
-	confirm     func(T, R) bool
+	path          string
+	destination   bool
+	responseLimit int64
+	identify      func(T) (cluster.Handoff, bool)
+	confirm       func(T, R) bool
 }
 
 func migrationInvocation(input compute.LiveMigrationVMRequest) (cluster.Handoff, bool) {
@@ -44,6 +46,15 @@ func migrationInvocation(input compute.LiveMigrationVMRequest) (cluster.Handoff,
 func sameMigrationRequest[T comparable](input, result T) bool { return input == result }
 
 var (
+	migrationPrepareSource = migrationStep[compute.LiveMigrationPreparation, compute.LiveMigrationSource]{
+		path: "prepare-source", responseLimit: 64 << 10,
+		identify: func(input compute.LiveMigrationPreparation) (cluster.Handoff, bool) {
+			return input.Handoff, input.Valid()
+		},
+		confirm: func(input compute.LiveMigrationPreparation, result compute.LiveMigrationSource) bool {
+			return result.ValidFor(input)
+		},
+	}
 	migrationPrepare = migrationStep[compute.LiveMigrationTarget, compute.LiveMigrationVMRequest]{
 		path: "prepare", destination: true,
 		identify: func(input compute.LiveMigrationTarget) (cluster.Handoff, bool) {
@@ -138,6 +149,7 @@ func acknowledgeMigration[T any](run func(context.Context, T) error) func(contex
 func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) {
 	const commandLimit = 16 << 10
 	slots := make(chan struct{}, 2)
+	migrationPrepareSource.register(mux, agentID, slots, commandLimit, ops.PrepareSource)
 	migrationPrepare.register(mux, agentID, slots, 1<<20, ops.PrepareDestination)
 	migrationReady.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.CheckSourceReady))
 	migrationContinue.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.ContinueSource))
@@ -153,13 +165,21 @@ func (step migrationStep[T, R]) send(ctx context.Context, c *Client, agentID str
 	if !valid || !step.targets(move, agentID) {
 		return empty, ErrProtocol
 	}
-	if err := c.jsonOperation(ctx, agentID, liveMigrationPath+move.ID+"/"+step.path, input, &result); err != nil {
+	limit := step.responseLimit
+	if limit == 0 {
+		limit = 4096
+	}
+	if err := c.jsonOperationLimit(ctx, agentID, liveMigrationPath+move.ID+"/"+step.path, input, &result, limit); err != nil {
 		return empty, err
 	}
 	if !step.confirm(input, result) {
 		return empty, ErrProtocol
 	}
 	return result, nil
+}
+
+func (c *Client) PrepareLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error) {
+	return migrationPrepareSource.send(ctx, c, agentID, input)
 }
 
 func (c *Client) PrepareLiveMigrationDestination(ctx context.Context, agentID string, input compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error) {

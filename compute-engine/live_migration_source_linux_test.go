@@ -159,6 +159,56 @@ func readLiveMigrationFixture(t *testing.T, role string) liveMigrationFixture {
 	}
 }
 
+func TestNativeLiveMigrationPrepareSource(t *testing.T) {
+	fixture := readLiveMigrationFixture(t, "source")
+	claim := fixture.input.Handoff.Previous
+	d := Definition{Version: ClusterVersion, ID: claim.VM.ID, Name: "Disposable source",
+		VCPUs: 2, MemoryMiB: 192, DiskGiB: 1, Ownership: claim}
+	want := fixture.input
+	want.DefinitionRevision = d.Revision()
+	input := LiveMigrationPreparation{Handoff: want.Handoff, DefinitionRevision: want.DefinitionRevision}
+	capture := func(input LiveMigrationPreparation, dir string) (LiveMigrationVMRequest, error) {
+		return captureLiveMigrationSource(t.Context(), input, dir, fixture.socket, fixture.unit)
+	}
+	if fixture.action == "replay-at-cutover" {
+		if _, err := capture(input, t.TempDir()); !errors.Is(err, cluster.ErrLiveMigrationNotReady) {
+			t.Fatalf("adopted a previously unrecorded source during a transfer: %v", err)
+		}
+		if got, err := capture(input, fixture.journal); err != nil || got != want {
+			t.Fatalf("lost the prepared invocation during the transfer: %+v, %v", got, err)
+		}
+		return
+	}
+	if fixture.action != "prepare" {
+		t.Fatalf("unknown source preparation action %q", fixture.action)
+	}
+	if got, err := capture(input, fixture.journal); err != nil || got != want {
+		t.Fatalf("captured another source invocation: %+v, %v", got, err)
+	}
+	wrongRevision := input
+	wrongRevision.DefinitionRevision = strings.Repeat("b", 64)
+	if _, err := capture(wrongRevision, fixture.journal); !errors.Is(err, cluster.ErrOwnershipConflict) {
+		t.Fatalf("adopted another definition revision: %v", err)
+	}
+	name := liveMigrationSourcePreparationName(want.Handoff)
+	var saved liveMigrationSourceRecord
+	if err := readPrivateJobRecord(fixture.journal, name, &saved); err != nil {
+		t.Fatalf("the exact source was not recorded before responding: %v", err)
+	}
+	bad := saved
+	bad.PID++
+	otherJournal := t.TempDir()
+	if err := writePrivateJobRecord(otherJournal, name, bad); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := capture(input, otherJournal); !errors.Is(err, cluster.ErrOwnershipConflict) {
+		t.Fatalf("adopted another QEMU socket peer: %v", err)
+	}
+	if got, err := capture(input, fixture.journal); err != nil || got != want {
+		t.Fatalf("replay did not return the same source invocation: %+v, %v", got, err)
+	}
+}
+
 func TestNativeLiveMigrationSourceFenceProcess(t *testing.T) {
 	fixture := readLiveMigrationFixture(t, "source")
 	err := retireLiveMigrationSource(t.Context(), fixture.input, fixture.journal, fixture.socket, fixture.unit)

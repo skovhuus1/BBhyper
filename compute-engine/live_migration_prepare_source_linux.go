@@ -1,0 +1,106 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"errors"
+	"os"
+	"time"
+
+	"virtualization-platform/cluster-engine"
+)
+
+// PrepareLiveMigrationSource returns the stored configuration and records the
+// source QEMU that owns it for this reserved handoff.
+func PrepareLiveMigrationSource(ctx context.Context, input LiveMigrationPreparation) (LiveMigrationSource, error) {
+	var source LiveMigrationSource
+	err := withAuthorizedLiveMigrationDefinition(ctx, input, cluster.ConfirmHostLiveMigrationSourceReadiness,
+		func(d Definition, socket, unit string) error {
+			if err := validateFailoverConfiguration(d); err != nil {
+				return err
+			}
+			request, err := captureLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit)
+			if err != nil {
+				return err
+			}
+			source = LiveMigrationSource{Request: request, Definition: d}
+			return nil
+		})
+	return source, err
+}
+
+func liveMigrationSourcePreparationName(move cluster.Handoff) string {
+	return ".live-source-preparation-" + move.Previous.VM.ID + "-" + move.ID + ".json"
+}
+
+func captureLiveMigrationSource(ctx context.Context, input LiveMigrationPreparation, journal, socket, unitName string) (LiveMigrationVMRequest, error) {
+	var empty LiveMigrationVMRequest
+	if !input.Valid() || !trustedLiveMigrationJournal(journal) {
+		return empty, cluster.ErrOwnershipConflict
+	}
+	name := liveMigrationSourcePreparationName(input.Handoff)
+	var saved liveMigrationSourceRecord
+	err := readPrivateJobRecord(journal, name, &saved)
+	retrying := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return empty, err
+	}
+	unit, err := readLiveMigrationUnit(ctx, unitName)
+	if err != nil {
+		return empty, err
+	}
+	request := LiveMigrationVMRequest{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision, Invocation: unit.invocation}
+	if retrying && (saved.Request != request || saved.Group != unit.group || saved.PID <= 1) {
+		return empty, cluster.ErrOwnershipConflict
+	}
+	if !request.Valid() || unit.state != "active" || unit.pid <= 1 || !validLiveMigrationUnitGroup(unit.group, unitName) {
+		return empty, cluster.ErrLiveMigrationNotReady
+	}
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var peer int32
+	err = withMonitor(probe, socket, func(monitor *qmp) error {
+		pid, err := liveMigrationMonitorPID(monitor, unit.group)
+		if err != nil {
+			return err
+		}
+		peer = pid
+		if retrying {
+			if saved.PID != peer {
+				return cluster.ErrOwnershipConflict
+			}
+			return nil
+		}
+		var runtime Status
+		if err := monitor.call("query-status", &runtime); err != nil {
+			return err
+		}
+		var migration struct {
+			Status string `json:"status"`
+		}
+		if err := monitor.call("query-migrate", &migration); err != nil {
+			return err
+		}
+		if !runtime.Running || runtime.State != "running" {
+			return cluster.ErrLiveMigrationNotReady
+		}
+		switch migration.Status {
+		case "", "none", "failed", "cancelled":
+			return nil
+		default:
+			return cluster.ErrLiveMigrationNotReady
+		}
+	})
+	if err != nil {
+		return empty, err
+	}
+	if retrying {
+		if err := SyncDefinitions(journal); err != nil {
+			return empty, err
+		}
+	} else if err := writePrivateJobRecord(journal, name, liveMigrationSourceRecord{Request: request, Group: unit.group, PID: peer}); err != nil {
+		return empty, err
+	}
+	return request, nil
+}

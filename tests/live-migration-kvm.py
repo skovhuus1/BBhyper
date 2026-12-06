@@ -150,6 +150,10 @@ def run(scratch, scenario):
             run_unit_step("TestNativeLiveMigrationSourceFenceProcess", source_unit, source_invocation,
                           source_socket, action)
 
+        def prepare_source(action):
+            run_unit_step("TestNativeLiveMigrationPrepareSource", source_unit, source_invocation,
+                          source_socket, action)
+
         def cancel_source(action):
             run_unit_step("TestNativeLiveMigrationSourceCancellation", source_unit, source_invocation,
                           source_socket, action)
@@ -163,6 +167,8 @@ def run(scratch, scenario):
                           target_socket, action)
 
         before = writes(source_serial)[-1]
+        prepare_source("prepare")
+        print("BBH_MIGRATION_SOURCE_INVOCATION_CONFIRMED", flush=True)
         fence_source("before-completion")
         activate_target("before-completion")
         wait_for("source still runs before the cutover", lambda: writes(source_serial)[-1] > before)
@@ -222,6 +228,11 @@ def run(scratch, scenario):
         wait_for("migration reaches pre-switchover", lambda: migration_state(source).get("status") == "pre-switchover")
         assert not source.run("query-status")["running"]
         assert not target.run("query-status")["running"]
+        source.close()
+        prepare_source("replay-at-cutover")
+        print("BBH_MIGRATION_SOURCE_PREPARATION_REPLAY", flush=True)
+        source = QMP(source_socket)
+        stack.callback(source.close)
         cutover_start = time.monotonic()
         source_latest = writes(source_serial)[-1]
         if scenario == "cancel":

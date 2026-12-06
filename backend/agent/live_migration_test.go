@@ -8,12 +8,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/network-engine"
 )
 
 func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
@@ -25,10 +27,28 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		},
 		Destination: cluster.NodeBoot{NodeID: compute.NewID(), BootID: compute.NewID()},
 	}
-	d := compute.Definition{Version: compute.ClusterVersion, ID: move.Previous.VM.ID, Name: "Disposable VM",
+	d := compute.Definition{Version: compute.MultipleNetworkAdaptersVersion, ID: move.Previous.VM.ID, Name: "Disposable VM",
 		VCPUs: 2, MemoryMiB: 512, DiskGiB: 1, Ownership: move.Previous}
+	var adapters []compute.VMNetworkAdapter
+	for slot := uint8(1); slot <= 4; slot++ {
+		adapter := compute.VMNetworkAdapter{VMPort: network.VMPort{Slot: slot, VLAN: 20, Generation: network.GroupRevision(t.Name())}}
+		for i := range adapter.Policy.Rules {
+			adapter.Policy.Rules[i] = network.GuestRule{Direction: "out", Action: "allow", Protocol: "tcp",
+				Peer: netip.MustParsePrefix("2001:db8:1a2b:3c4d:5e6f:7a8b:9c0d:1234/128"), Port: uint16(8080 + i)}
+		}
+		adapters = append(adapters, adapter)
+	}
+	var err error
+	d.AdditionalNetworkAdapters, err = compute.NewVMAdditionalNetworkAdapters(adapters)
+	if err != nil {
+		t.Fatal(err)
+	}
 	prepare := compute.LiveMigrationPreparation{Handoff: move, DefinitionRevision: d.Revision()}
 	source := compute.LiveMigrationVMRequest{Handoff: move, DefinitionRevision: d.Revision(), Invocation: strings.Repeat("a", 32)}
+	sourceReceipt := compute.LiveMigrationSource{Request: source, Definition: d}
+	if body, err := json.Marshal(sourceReceipt); err != nil || len(body) <= 4096 {
+		t.Fatalf("source receipt does not exercise the definition response limit: %d bytes, %v", len(body), err)
+	}
 	destination := source
 	destination.Invocation = strings.Repeat("b", 32)
 	proof := cluster.FenceProof{Handoff: move, Evidence: "live-source-retired:" + source.Invocation}
@@ -46,6 +66,13 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		return nil
 	}
 	ops := &LiveMigrationOperations{
+		PrepareSource: func(_ context.Context, input compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error) {
+			sourceCalls.Add(1)
+			if input != prepare {
+				return compute.LiveMigrationSource{}, cluster.ErrOwnershipConflict
+			}
+			return sourceReceipt, nil
+		},
 		PrepareDestination: func(_ context.Context, input compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error) {
 			if input.Preparation != prepare || input.Definition.Revision() != d.Revision() {
 				t.Error("destination received another definition")
@@ -141,8 +168,21 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	incomplete := source
 	incomplete.Invocation = strings.Repeat("0", 32)
 	assertRejected(sourceClient, move.Previous.Owner.NodeID, path, incomplete, "invalid_live_migration")
+	var otherSource compute.LiveMigrationSource
+	var rejected VMError
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, liveMigrationPath+move.ID+"/prepare-source", prepare, &otherSource); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+		t.Fatalf("destination accepted a request for the source definition: %v", err)
+	}
 	if sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("an unauthorised or mismatched request reached the compute engine")
+	}
+	if result, err := sourceClient.PrepareLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err != nil || result != sourceReceipt {
+		t.Fatalf("prepare source returned another definition or invocation: %+v, %v", result.Request, err)
+	}
+	otherRevision := prepare
+	otherRevision.DefinitionRevision = strings.Repeat("d", 64)
+	if _, err := sourceClient.PrepareLiveMigrationSource(ctx, move.Previous.Owner.NodeID, otherRevision); !errors.As(err, &rejected) || rejected.Code != "live_migration_ownership_conflict" {
+		t.Fatalf("source accepted another definition revision: %v", err)
 	}
 
 	got, err := destClient.PrepareLiveMigrationDestination(ctx, move.Destination.NodeID,
@@ -171,7 +211,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if err := destClient.DiscardLiveMigrationDestination(ctx, move.Destination.NodeID, prepare); err != nil {
 		t.Fatal(err)
 	}
-	if sourceCalls.Load() != 4 || destinationCalls.Load() != 4 {
+	if sourceCalls.Load() != 6 || destinationCalls.Load() != 4 {
 		t.Fatalf("unexpected compute calls: %d source, %d destination", sourceCalls.Load(), destinationCalls.Load())
 	}
 

@@ -49,6 +49,18 @@ func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest)
 func withAuthorizedLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest,
 	authorize func(context.Context, string, cluster.NodeBoot, cluster.Handoff) error, action func(string, string) error,
 ) error {
+	if !input.Valid() {
+		return cluster.ErrOwnershipConflict
+	}
+	preparation := LiveMigrationPreparation{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision}
+	return withAuthorizedLiveMigrationDefinition(ctx, preparation, authorize, func(_ Definition, socket, unit string) error {
+		return action(socket, unit)
+	})
+}
+
+func withAuthorizedLiveMigrationDefinition(ctx context.Context, input LiveMigrationPreparation,
+	authorize func(context.Context, string, cluster.NodeBoot, cluster.Handoff) error, action func(Definition, string, string) error,
+) error {
 	if os.Geteuid() != 0 || !input.Valid() {
 		return cluster.ErrOwnershipConflict
 	}
@@ -62,7 +74,7 @@ func withAuthorizedLiveMigrationSource(ctx context.Context, input LiveMigrationV
 		if err != nil {
 			return err
 		}
-		if current.Revision() != input.DefinitionRevision || current.Ownership != input.Handoff.Previous {
+		if !input.matchesDefinition(current) {
 			return cluster.ErrOwnershipConflict
 		}
 		if err := EnsureVMStorageMoveIdle(DefinitionsDir, vm); err != nil {
@@ -71,7 +83,7 @@ func withAuthorizedLiveMigrationSource(ctx context.Context, input LiveMigrationV
 		if err := authorize(ctx, ownershipDirectory, node, input.Handoff); err != nil {
 			return err
 		}
-		return action(SocketPath(vm), "bbhyper-vm@"+vm+".service")
+		return action(current, SocketPath(vm), "bbhyper-vm@"+vm+".service")
 	})
 }
 

@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	clientv3 "go.etcd.io/etcd/client/v3"
+
 	"virtualization-platform/storage-engine"
 )
 
@@ -45,15 +47,6 @@ func testNativeLiveMigrationDiskReceiver(t *testing.T, ctx context.Context, stor
 	}
 	remote := NodeBoot{NodeID: fixtureID(1123), BootID: fixtureID(1124)}
 	inspection := Handoff{ID: fixtureID(1122), Previous: probe, Destination: remote, LiveMigration: true}
-	var source struct {
-		CPU json.RawMessage `json:"cpu"`
-	}
-	decode(must(compute, map[string]any{"handoff": inspection, "definitionRevision": probeRevision},
-		"vm-live-migration-inspect-source"), &source)
-	if len(source.CPU) == 0 {
-		t.Fatal("the running probe did not report its KVM CPU profile")
-	}
-
 	vm := VM{ClusterID: probe.VM.ClusterID, ID: fixtureID(1125)}
 	owner, err := store.Bootstrap(ctx, vm, remote)
 	if err != nil {
@@ -64,10 +57,32 @@ func testNativeLiveMigrationDiskReceiver(t *testing.T, ctx context.Context, stor
 		t.Fatal(err)
 	}
 	defer admin.Close()
+	move := Handoff{ID: fixtureID(1126), Previous: owner, Destination: probe.Owner, LiveMigration: true}
+	// Extend the HA test observer only to the records read by the two migration probes.
+	const role = "live-receiver-fixture-reader"
+	if _, err := admin.RoleAdd(ctx, role); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{vm.key(), inspection.liveMigrationKey(), move.liveMigrationKey()} {
+		if _, err := admin.RoleGrantPermission(ctx, role, key, "", clientv3.PermissionType(clientv3.PermRead)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := admin.UserGrantRole(ctx, probe.Owner.NodeID, role); err != nil {
+		t.Fatal(err)
+	}
+	var source struct {
+		CPU json.RawMessage `json:"cpu"`
+	}
+	decode(must(compute, map[string]any{"handoff": inspection, "definitionRevision": probeRevision},
+		"vm-live-migration-inspect-source"), &source)
+	if len(source.CPU) == 0 {
+		t.Fatal("the running probe did not report its KVM CPU profile")
+	}
+
 	publishTestLiveMigrationPresence(t, ctx, admin, vm.ClusterID, remote)
 	// The approved HA fixture already publishes the local boot. Reuse its
 	// exact identity and heartbeat for this separate live migration.
-	move := Handoff{ID: fixtureID(1126), Previous: owner, Destination: probe.Owner, LiveMigration: true}
 	if err := store.ReserveLiveMigration(ctx, move); err != nil {
 		t.Fatal(err)
 	}

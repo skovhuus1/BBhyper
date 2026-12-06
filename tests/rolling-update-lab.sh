@@ -186,8 +186,9 @@ done
 for node in 2 3 4; do
     deadline=$((SECONDS + 125))
     for (( ; SECONDS < deadline; )); do
+        # The minimal appliance exposes systemd's local control socket to root.
         if ssh -F "$work/ssh-config" "$subnet.$node" \
-            'systemctl is-active bbh-agent.service && cat /proc/sys/kernel/random/boot_id' \
+            'sudo -n systemctl is-active --quiet bbh-agent.service && cat /proc/sys/kernel/random/boot_id' \
             > "$work/$node/readiness.log" 2>&1; then
             tail -1 "$work/$node/readiness.log" > "$work/$node/boot-id"
             break

@@ -565,7 +565,7 @@ Ved succes viser sidste JSON-linje `result: passed`, VM- og opgave-id, de to pul
 
 Virtualiseringsværternes systemdisk og spejldiske er QEMU SATA-enheder med kendte serienumre. Management skal via det almindelige diskinventar bekræfte aktuel SMART-status for alle tre diske på hver virtualiseringsvært, inden labbet klargør quorum.
 
-Den disponerede installationsprofil aktiverer en systemd-tjeneste til managementnettet. Tjenesten finder den valgte MAC-adresse og sætter labbets statiske IPv4-adresse ved hver opstart. Labbet markerer hver vært klar, når SSH med fast værtsnøgle kan bekræfte både værtsagenten og opstarts-id'et. Ved afbrud logges sidste SSH-svar og tilstanden for det isolerede netværk.
+Den disponerede installationsprofil aktiverer en systemd-tjeneste til managementnettet. Tjenesten finder den valgte MAC-adresse og sætter labbets statiske IPv4-adresse ved hver opstart. Labbet markerer hver vært klar, når SSH med fast værtsnøgle kan bekræfte værtsagentens status gennem `sudo -n systemctl` og læse opstarts-id'et. Ved afbrud logges sidste SSH-svar og tilstanden for det isolerede netværk.
 
 `sudo bash tests/rolling-guest-smoke.sh` klargør en selvstændig Debian 13-disk med `virt-customize`, et fast SHA-512-tjek af den officielle basisdisk og et SHA-256-tjek af Debians QEMU-gæsteagentpakke. Cloud-init læser midlertidige SSH-nøgler og den statiske adresse fra gæstens egen disk. Prøven starter kun denne disk i KVM med et isoleret netværk, verificerer SSH-værtsnøglen og gæsteagenten og kræver to bekræftede skrivninger på gæstens ext4-filsystem.
 

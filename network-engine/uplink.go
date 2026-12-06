@@ -1,0 +1,109 @@
+package network
+
+import (
+	"errors"
+	"net"
+	"regexp"
+	"slices"
+)
+
+const MaxUplinkVLANs = 64
+
+var (
+	ErrUplinkProtected   = errors.New("the device is reserved for host networking or belongs to another switch")
+	ErrUplinkChanged     = errors.New("the uplink or its port groups changed after preview")
+	ErrUplinkVLANInUse   = errors.New("the VLAN already has an external path on this switch")
+	ErrUplinkUnsupported = errors.New("the host network configuration cannot be verified")
+)
+
+var uplinkName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
+var uplinkOperation = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+type UplinkChange struct {
+	Interface string   `json:"interface"`
+	VLANs     []uint16 `json:"vlans,omitempty"`
+	Remove    bool     `json:"remove,omitempty"`
+}
+
+func (change UplinkChange) Valid() bool {
+	if !uplinkName.MatchString(change.Interface) {
+		return false
+	}
+	if change.Remove {
+		return len(change.VLANs) == 0
+	}
+	if len(change.VLANs) == 0 || len(change.VLANs) > MaxUplinkVLANs {
+		return false
+	}
+	var last uint16
+	for _, vlan := range change.VLANs {
+		if vlan < 2 || vlan <= last || vlan > MaxVLAN {
+			return false
+		}
+		last = vlan
+	}
+	return true
+}
+
+type UplinkDevice struct {
+	Interface string `json:"interface"`
+	MAC       string `json:"mac"`
+	Index     int    `json:"index"`
+	MTU       int    `json:"mtu"`
+}
+
+func (device UplinkDevice) Valid() bool {
+	mac, err := net.ParseMAC(device.MAC)
+	return uplinkName.MatchString(device.Interface) && device.Index > 0 && device.MTU >= 68 && device.MTU <= 65535 &&
+		err == nil && len(mac) == 6 && mac[0]&1 == 0 && mac.String() == device.MAC && device.MAC != "00:00:00:00:00:00"
+}
+
+type UplinkVLAN struct {
+	VLAN       uint16 `json:"vlan"`
+	Generation string `json:"generation"`
+}
+
+type UplinkBinding struct {
+	Operation string       `json:"operation"`
+	Groups    []UplinkVLAN `json:"groups"`
+}
+
+func (binding UplinkBinding) Valid() bool {
+	if !uplinkOperation.MatchString(binding.Operation) || len(binding.Groups) == 0 || len(binding.Groups) > MaxUplinkVLANs {
+		return false
+	}
+	var last uint16
+	for _, group := range binding.Groups {
+		if group.VLAN < 2 || group.VLAN <= last || group.VLAN > MaxVLAN || !ValidRevision(group.Generation) {
+			return false
+		}
+		last = group.VLAN
+	}
+	return true
+}
+
+func sameUplink(a, b *UplinkBinding) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Operation == b.Operation && slices.Equal(a.Groups, b.Groups)
+}
+
+type UplinkPlan struct {
+	Device UplinkDevice   `json:"device"`
+	Before *UplinkBinding `json:"before,omitempty"`
+	After  *UplinkBinding `json:"after,omitempty"`
+}
+
+func (plan UplinkPlan) Valid() bool {
+	return plan.Device.Valid() && (plan.Before != nil || plan.After != nil) &&
+		(plan.Before == nil || plan.Before.Valid()) && (plan.After == nil || plan.After.Valid()) &&
+		(plan.Before == nil || plan.After == nil || plan.Before.Operation != plan.After.Operation || sameUplink(plan.Before, plan.After))
+}
+
+type UplinkObservation struct {
+	Device  UplinkDevice   `json:"device"`
+	Binding *UplinkBinding `json:"binding,omitempty"`
+	LinkUp  bool           `json:"linkUp"`
+	Blocked string         `json:"blocked,omitempty"`
+}

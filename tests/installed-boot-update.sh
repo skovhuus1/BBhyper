@@ -149,6 +149,15 @@ LEGACY
 [Service]
 ExecStartPost=/usr/lib/bbhyper/bbh-ci-boot-update --check-boot-menu
 UNIT
+    # Recreate an installed version from before the additional gateway files.
+    systemctl disable --now bbh-management-gateway.timer bbh-management-gateway.socket
+    for path in /usr/lib/bbhyper/bbhyper-management-gateway \
+        /etc/systemd/system/bbh-management-gateway.{service,timer,socket} \
+        /etc/systemd/system/bbh-management-gateway@.service; do
+        mv -- "$path" "$work/"
+        test ! -e "$path"
+    done
+    echo BBHYPER_INSTALLED_GATEWAY_LEGACY_LAYOUT
     keep_trust=true
     exit 0
 fi

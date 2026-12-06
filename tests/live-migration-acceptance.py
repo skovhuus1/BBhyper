@@ -140,6 +140,13 @@ class Management:
                 previous = state
             if state[0] == expected:
                 return job
+            if job["kind"] == "update.cluster" and state[0] in ("failed", "canceled", "recovery_required"):
+                hosts = (job.get("result") or {}).get("hosts", [])
+                summary = [{"hostId": host["id"], "phase": host["phase"],
+                            "checks": [{"id": check["id"], "code": check.get("code")} for check in host.get("checks", [])],
+                            **{key: host[key] for key in ("evacuationJobId", "scheduleJobId", "rebootJobId") if key in host}}
+                           for host in hosts]
+                print("BBHYPER_ROLLING_LAB_FAILURE", json.dumps({"jobId": job["id"], "code": state[2], "hosts": summary}), flush=True)
             require(state[0] in ("queued", "running", "retrying"), f"Job ended with {state}")
             time.sleep(0.5)
         raise TimeoutError(f"Job did not finish in time: {location}")
@@ -667,6 +674,36 @@ def run_rolling(args, api, source, target, operation):
                       "maxGuestWriteGapMs": round(witness.largest_gap * 1000)}), flush=True)
 
 
+def report_rolling_destination_failure(api, job, source, target):
+    hosts = (job.get("result") or {}).get("hosts", [])
+    if not any(host["id"] == source.id and any(check.get("code") == "evacuation_guest_blocked"
+               for check in host.get("checks", [])) for host in hosts):
+        return
+
+    path = source.path + "/live-migration-destinations"
+    report = {"jobId": job["id"], "sourceId": source.id, "targetId": target.id, "observations": []}
+    for phase in ("after-failure", "after-refresh"):
+        observation = {"phase": phase}
+        try:
+            if phase == "after-refresh":
+                api.refresh(target)
+                api.refresh(source)
+            view, _ = api.request(path)
+            observation["sourceIssue"] = view.get("sourceIssue")
+            observation["candidate"] = next((entry["status"] for entry in view["destinations"]
+                                             if entry["id"] == target.id), None)
+            checked, _ = api.request(path + "/" + target.id)
+            observation["inspection"] = checked["status"]
+            placement, _ = api.request(f"/api/v1/hosts/{target.id}/placement")
+            observation["placementPaused"] = placement["paused"]
+        except (RuntimeError, ValueError, KeyError, OSError) as error:
+            observation["error"] = type(error).__name__
+            if isinstance(error, ManagementError):
+                observation["httpStatus"] = error.status
+        report["observations"].append(observation)
+    print("BBHYPER_ROLLING_LAB_DESTINATION_FAILURE", json.dumps(report), flush=True)
+
+
 def rolling_evidence(args, api, source, target, before, operation, witness):
     ordered = [target, source]
     vm = source.vm
@@ -685,7 +722,16 @@ def rolling_evidence(args, api, source, target, before, operation, witness):
                 "revision": preflight["revision"], "approveReboots": True}
     location = api.queue("/api/v1/updates/rolling-jobs", approval, "update.cluster", "")
     expect_fault = args.expect_health_error
-    parent = api.await_job(location, args.timeout, witness.watch, during_restart=True, expected="failed" if expect_fault else "completed")
+    try:
+        parent = api.await_job(location, args.timeout, witness.watch, during_restart=True,
+                               expected="failed" if expect_fault else "completed")
+    except (RuntimeError, TimeoutError):
+        with contextlib.suppress(RuntimeError, ValueError, KeyError, OSError):
+            failed, _ = api.request(location)
+            report_rolling_destination_failure(api, failed, source, target)
+        raise
+    if expect_fault:
+        report_rolling_destination_failure(api, parent, source, target)
     request = parent["request"]
     plan = request["plan"]
     require(request["approval"] == approval and plan["clusterId"] == approval["clusterId"]

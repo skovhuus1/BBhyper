@@ -140,6 +140,13 @@ class Management:
                 previous = state
             if state[0] == expected:
                 return job
+            if job["kind"] == "update.cluster" and state[0] in ("failed", "canceled", "recovery_required"):
+                hosts = (job.get("result") or {}).get("hosts", [])
+                summary = [{"hostId": host["id"], "phase": host["phase"],
+                            "checks": [{"id": check["id"], "code": check.get("code")} for check in host.get("checks", [])],
+                            **{key: host[key] for key in ("evacuationJobId", "scheduleJobId", "rebootJobId") if key in host}}
+                           for host in hosts]
+                print("BBHYPER_ROLLING_LAB_FAILURE", json.dumps({"jobId": job["id"], "code": state[2], "hosts": summary}), flush=True)
             require(state[0] in ("queued", "running", "retrying"), f"Job ended with {state}")
             time.sleep(0.5)
         raise TimeoutError(f"Job did not finish in time: {location}")

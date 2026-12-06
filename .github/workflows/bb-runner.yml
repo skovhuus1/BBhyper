@@ -12,22 +12,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  rolling-guest-smoke:
+  rolling-update-lab:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Prøv begge netkort på den samme Linux-gæst
-    runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    name: Afprøv klyngeopdatering på Gamer-PC’en
+    runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
+    timeout-minutes: 75
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: e8f7d9dc860a48f448fe445c9c1ce11e0fb8be4c
-          persist-credentials: false
-      - name: Klargør Linux og KVM
+      - name: Byg og afprøv den godkendte testkilde i BBHyperBuild
+        shell: powershell
         run: |
+          $ErrorActionPreference = 'Stop'
+          $env:WSL_UTF8 = '1'
+          $program = @'
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = e8f7d9dc860a48f448fe445c9c1ce11e0fb8be4c
-          test -c /dev/kvm
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends guestfs-tools qemu-system-x86 qemu-utils
-      - name: Bekræft netværk og diskskrivninger over begge forbindelser
-        run: sudo bash tests/rolling-guest-smoke.sh
+          umask 077
+          export DEBIAN_FRONTEND=noninteractive
+          test -c /dev/kvm && test -c /dev/net/tun
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends docker-cli docker-buildx linux-image-amd64 mtools ovmf
+          systemctl start docker
+          docker version --format '{{.Server.Version}}'
+          work=$(mktemp -d /var/tmp/bbh-gamer-rolling.XXXXXXXX)
+          echo "Gamer-PC build workspace: $work"
+          revision=2389323186ebf542462895061efe07ca944920ee
+          git init -q "$work/source"
+          cd "$work/source"
+          git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$revision"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$revision"
+          go test ./backend/inventory ./backend/jobs -run 'Test(BootUpdateHealth|RollingUpdate)'
+          bash tests/rolling-guest-smoke.sh
+          export BBHYPER_VERSION=0.1.0-dev.9001
+          docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts \
+            --output "type=local,dest=$work/appliance" .
+          mkdir "$work/image"
+          docker build -f iso-builder/Dockerfile -t bbh-gamer-iso-builder .
+          docker run --rm --privileged --env BBHYPER_VERSION \
+            --mount "type=bind,src=$PWD,dst=/src,readonly" \
+            --mount "type=bind,src=$work/appliance,dst=/appliance,readonly" \
+            --mount "type=bind,src=$work/image,dst=/output" bbh-gamer-iso-builder
+          (cd "$work/image" && sha256sum --check SHA256SUMS)
+          bash tests/build-rolling-lab-update.sh "$work/appliance" "$work/package" "$BBHYPER_VERSION"
+          bash tests/rolling-update-lab.sh "$work/image/BBHyper-amd64.iso" --guest -- \
+            python3 -B tests/fixtures/rolling-update-lab-prepare.py "$work/package" --apply
+          bash tests/rolling-update-lab.sh "$work/image/BBHyper-amd64.iso" --guest -- \
+            python3 -B tests/fixtures/rolling-update-lab-prepare.py "$work/package" --expect-kernel-failure
+          '@
+          $program = $program.Replace([string][char]13, '')
+          $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($program))
+          & wsl.exe --distribution BBHyperBuild --user root --exec bash -c ('printf %s ' + $payload + ' | base64 -d | bash')
+          exit $LASTEXITCODE

@@ -967,7 +967,7 @@ Kommandoen bekræfter den afsluttede overdragelse i quorum, gemmer den nye ejers
 
 ## Registrér værters heartbeat i quorum
 
-Tilslut hver vært til quorum med dens eget klientcertifikat. Bevar værtens eksisterende læseadgang til VM-ejerskab og tildel en separat heartbeat-rolle. Rollen kan læse gruppens heartbeat-nøgler og opdatere nøglen med værtens eget node-id. Kør nedenstående med administrationsidentiteten på den etablerede etcd-klynge. [Rollebaseret adgang i etcd](https://etcd.io/docs/v3.6/op-guide/authentication/rbac/)
+Tilslut hver vært til quorum med dens eget klientcertifikat. Bevar værtens eksisterende læseadgang til VM-ejerskab og tildel en separat heartbeat-rolle. Rollen kan læse gruppens heartbeat-nøgler og opdatere værtens eget heartbeat og egne genstartsreservationer. Kør nedenstående med administrationsidentiteten på den etablerede etcd-klynge. [Rollebaseret adgang i etcd](https://etcd.io/docs/v3.6/op-guide/authentication/rbac/)
 
 ```sh
 prefix="/bbhyper/v1/liveness/$CLUSTER_UUID/"
@@ -975,6 +975,7 @@ role="bbhyper-heartbeat-$NODE_UUID"
 etcdctl role add "$role"
 etcdctl role grant-permission "$role" --prefix=true read "$prefix"
 etcdctl role grant-permission "$role" readwrite "$prefix$NODE_UUID"
+etcdctl role grant-permission "$role" --prefix=true readwrite "$prefix$NODE_UUID/restart/"
 etcdctl user grant-role "$NODE_UUID" "$role"
 ```
 
@@ -986,6 +987,8 @@ bbhyper-compute cluster-ha host-presence "$NODE_UUID"
 ```
 
 Den uprivilegerede systemd-tjeneste registrerer værtens aktuelle Linux-boot-id. En lease i etcd udløber, når heartbeat mangler. En aflæsning med `present: false` betyder, at quorum har bekræftet fraværet af en gyldig lease. Når adgangskontrollen eller quorum ikke kan bekræftes, returnerer kommandoen en fejl. Værtsstatus er et signal til HA. Fencing og VM-ejerskab kræver særskilte beviser.
+
+Ved genstart eller offlineopdatering reserverer en vært med aktiveret heartbeat tre minutter umiddelbart efter bekræftet stop af gæster. Quorum knytter reservationen til værtens aktuelle Linux-opstart. Hvis fristen udløber uden genregistrering, anvender HA igen den almindelige kontrol af fencing og ejerskab. Tildel også adgangen til `restart/` på eksisterende heartbeat-roller, før værterne bruger det nye genstartsforløb.
 
 Genstart `bbh-ha-heartbeat.service` efter rotation af værtens certifikat, så systemd indlæser de nye legitimationsoplysninger.
 

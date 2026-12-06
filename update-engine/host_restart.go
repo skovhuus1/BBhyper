@@ -39,7 +39,8 @@ func (r HostRestartReceipt) Valid() bool {
 		return r.NewBootID == "" && r.Code == ""
 	case "failed":
 		return r.NewBootID == "" && (r.Code == "host_restart_failed" ||
-			r.Code == "host_restart_workloads_active" || r.Code == "host_restart_backup_active" || r.Code == "host_restart_update_pending")
+			r.Code == "host_restart_workloads_active" || r.Code == "host_restart_backup_active" ||
+			r.Code == "host_restart_update_pending" || r.Code == "host_restart_ha_guard")
 	default:
 		return false
 	}

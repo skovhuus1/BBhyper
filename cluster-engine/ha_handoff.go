@@ -187,6 +187,7 @@ func (s *OwnershipStore) haHandoffAuthorization(ctx context.Context, move Handof
 	return []clientv3.Cmp{
 		clientv3.Compare(clientv3.ModRevision(key), "=", revision),
 		clientv3.Compare(clientv3.Version(source), "=", 0),
+		noHostRestartGuard(vm.ClusterID, move.Previous.Owner),
 		clientv3.Compare(clientv3.LeaseValue(destination), "=", int64(lease)),
 		clientv3.Compare(clientv3.Value(destination), "=", string(value)),
 	}, nil

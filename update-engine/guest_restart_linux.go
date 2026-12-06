@@ -3,14 +3,19 @@
 package update
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"strings"
+	"time"
+
+	"virtualization-platform/cluster-engine"
 )
 
 const guestRestartState = "var/lib/bbhyper/update-transactions/.guest-restart.json"
 const guestRestartNodeID = "etc/bbhyper-agent/agent-id"
+const guestRestartHeartbeatUnit = "etc/systemd/system/multi-user.target.wants/bbh-ha-heartbeat.service"
 
 type guestRestartJournal struct {
 	Pending   *GuestRestartWitness `json:"pending,omitempty"`
@@ -99,6 +104,20 @@ func recordGuestRestart(system *os.Root, operation, boot, kind string) error {
 	return saveGuestRestart(system, journal)
 }
 
+func protectGuestRestart(ctx context.Context, system *os.Root, operation string) error {
+	if _, err := system.Lstat(guestRestartHeartbeatUnit); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	journal, err := readGuestRestart(system)
+	if err != nil || journal.Pending == nil || journal.Pending.OperationID != operation {
+		return errors.Join(cluster.ErrHostRestartGuard, err)
+	}
+	node := cluster.NodeBoot{NodeID: journal.Pending.NodeID, BootID: journal.Pending.OldBootID}
+	return cluster.ReserveLocalHostRestart(ctx, node, operation)
+}
+
 func confirmGuestRestart(system *os.Root, nodeID, boot string) (*GuestRestartWitness, error) {
 	journal, err := readGuestRestart(system)
 	if err != nil || !journal.needsConfirmation(nodeID, boot) {
@@ -147,8 +166,18 @@ func revokeGuestRestart(system *os.Root, operation string) error {
 	if err != nil || journal.Pending == nil || journal.Pending.OperationID != operation {
 		return err
 	}
+	witness := *journal.Pending
 	journal.Pending = nil
-	return saveGuestRestart(system, journal)
+	if err := saveGuestRestart(system, journal); err != nil {
+		return err
+	}
+	if _, err := system.Lstat(guestRestartHeartbeatUnit); err == nil {
+		// If quorum cannot be reached the lease still expires on its own.
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		_ = cluster.CancelLocalHostRestart(ctx, cluster.NodeBoot{NodeID: witness.NodeID, BootID: witness.OldBootID}, operation)
+	}
+	return nil
 }
 
 func readGuestRestart(system *os.Root) (guestRestartJournal, error) {

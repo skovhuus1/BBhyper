@@ -172,8 +172,12 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 	if current.Claim != plan.Source || len(records[1]) != 0 {
 		return placement, nil, nil
 	}
+	waiting, err := s.hasHostRestartGuard(ctx, vm.ClusterID, plan.Source.Owner, state.Header.Revision)
+	if err != nil || waiting {
+		return placement, nil, err
+	}
 	checks := []clientv3.Cmp{approval, clientv3.Compare(clientv3.ModRevision(vm.key()), "=", ownerRevision),
-		clientv3.Compare(clientv3.Version(sourceKey), "=", 0)}
+		clientv3.Compare(clientv3.Version(sourceKey), "=", 0), noHostRestartGuard(vm.ClusterID, plan.Source.Owner)}
 	if pending := current.Pending; pending != nil {
 		holder := pending.Destination.NodeID
 		index := slices.Index(plan.Destinations, holder)

@@ -153,9 +153,19 @@ func (s *OwnershipStore) collectHAState(ctx context.Context, policy HAProtection
 		}
 	}
 	if pending != nil {
-		snapshot.PendingHandoffs = append(snapshot.PendingHandoffs, *pending)
-	} else {
+		if pending.SourcePresent {
+			snapshot.PendingHandoffs = append(snapshot.PendingHandoffs, *pending)
+			return nil
+		}
+	}
+	waiting, err := s.hasHostRestartGuard(ctx, vm.ClusterID, plan.Source.Owner, revision)
+	if err != nil || waiting {
+		return err
+	}
+	if pending == nil {
 		snapshot.Outages = append(snapshot.Outages, outage)
+	} else {
+		snapshot.PendingHandoffs = append(snapshot.PendingHandoffs, *pending)
 	}
 	return nil
 }

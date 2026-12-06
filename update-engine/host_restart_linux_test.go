@@ -154,6 +154,52 @@ func TestHostRestartPersistsHandoffWhenSystemdReplyIsLost(t *testing.T) {
 	}
 }
 
+func TestHostRestartDoesNotRequestSystemdWithoutHAGuard(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("host restart state requires Linux root")
+	}
+	system := testNodeRoot(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(system.MkdirAll(path.Dir(hostRestartState), 0700))
+	must(system.Mkdir("run", 0700))
+	writeNodeFixture(t, system, guestRestartNodeID, "920aaa92-5746-4eae-a309-f810dea0ba08\n", 0600)
+	must(system.MkdirAll(path.Dir(guestRestartHeartbeatUnit), 0755))
+	must(system.Symlink("../bbh-ha-heartbeat.service", guestRestartHeartbeatUnit))
+
+	boot, err := currentBootID()
+	must(err)
+	otherBoot := "56e05bb0-394d-48e9-82bb-53901b169d98"
+	if otherBoot == boot {
+		otherBoot = "6c78c863-e40c-41d9-bc8f-cae39f979220"
+	}
+	operation := "8a36dc70-2077-45ea-9b82-a4968a87fe16"
+	receipt := HostRestartReceipt{HostRestartCommand: HostRestartCommand{OperationID: operation, BootID: otherBoot},
+		ApprovedAt: time.Now().UTC(), State: "scheduled"}
+	must(lockGuestStarts(system, operation))
+	if err := handoffHostRestart(t.Context(), system, receipt, func(context.Context) error {
+		t.Fatal("systemd received a reboot request without a quorum reservation")
+		return nil
+	}); err == nil {
+		t.Fatal("the unconfirmed quorum reservation did not block the restart")
+	}
+	saved, err := readHostRestart(system)
+	if err != nil || saved == nil || saved.State != "failed" || saved.Code != "host_restart_ha_guard" {
+		t.Fatalf("the refusal was not recorded for the host restart task: %+v, %v", saved, err)
+	}
+	journal, err := readGuestRestart(system)
+	if err != nil || journal.Pending != nil {
+		t.Fatalf("the rejected reboot left usable restart evidence: %+v, %v", journal, err)
+	}
+	if _, err := system.Lstat(bootRebootGuard); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the rejected reboot kept the guest startup guard: %v", err)
+	}
+}
+
 func TestGuestRestartRevokesEvidenceBeforeReleasingGuard(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("guest restart evidence requires Linux root")

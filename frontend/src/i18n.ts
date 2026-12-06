@@ -150,6 +150,7 @@ export function errorText(error: unknown, t: Translate) {
     case "host_restart_workloads_active": return t("Aktive eller ventende gæster blokerer genstart. Luk gæsterne ned og opret en ny genstart.", "Active or pending guests prevent restarting. Shut them down and request a new restart.");
     case "host_restart_unconfirmed": return t("BBHyper afventer en bekræftet ny opstart fra værten.", "BBHyper is waiting for the host to confirm a new boot.");
     case "host_restart_failed": return t("Værten kunne ikke gennemføre genstarten.", "The host could not complete the restart.");
+    case "host_restart_ha_guard": return t("Klyngen kunne ikke reservere tid til genstarten. Kontrollér quorum og værtens heartbeat-rettigheder.", "The cluster could not reserve time for the restart. Check quorum and the host's heartbeat permissions.");
     case "host_restart_unavailable":
     case "host_restart_mtls_required": return t("Genstart fra panelet er utilgængelig for denne vært.", "Restarting from the panel is unavailable for this host.");
     case "update_boot_backup_active": return t("En backupoverførsel er i gang. Når den er færdig, kan du godkende genstart til opdateringen.", "A backup transfer is in progress. Approve the update reboot when it finishes.");

@@ -116,7 +116,7 @@ func hostRestartFailure(err error) (string, bool) {
 		case "host_unavailable", "host_restart_unconfirmed":
 			return "host_restart_unconfirmed", true
 		case "host_restart_changed", "host_restart_pending", "host_restart_update_pending", "host_restart_workloads_active", "host_restart_backup_active",
-			"host_restart_failed", "host_restart_mtls_required", "host_restart_unavailable", "host_identity", "host_not_found":
+			"host_restart_failed", "host_restart_ha_guard", "host_restart_mtls_required", "host_restart_unavailable", "host_identity", "host_not_found":
 			return failure.Code, false
 		}
 	}

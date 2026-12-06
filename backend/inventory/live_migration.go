@@ -2,19 +2,25 @@ package inventory
 
 import (
 	"context"
+	"maps"
 
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/compute-engine"
 )
 
 type liveMigrationQuorumConfig struct {
 	scope      cluster.LiveMigrationQuorumScope
 	connection cluster.OwnershipConnection
+	network    map[string]compute.LiveMigrationNetworkEndpoint
 }
 
 // ConfigureLiveMigration is called at service startup before serving requests.
-func (s *Service) ConfigureLiveMigration(scope cluster.LiveMigrationQuorumScope, quorum cluster.OwnershipConnection) jobs.LiveMigrationFlowProvider {
-	s.liveMigrationQuorum = &liveMigrationQuorumConfig{scope, quorum}
+func (s *Service) ConfigureLiveMigration(scope cluster.LiveMigrationQuorumScope, quorum cluster.OwnershipConnection,
+	endpoints map[string]compute.LiveMigrationNetworkEndpoint,
+) jobs.LiveMigrationFlowProvider {
+	migration := &liveMigrationQuorumConfig{scope: scope, connection: quorum, network: maps.Clone(endpoints)}
+	s.liveMigrationQuorum = migration
 	return func(ctx context.Context, organization, source, destination string, request jobs.LiveMigrationRequest) (jobs.LiveMigrationFlow, func(), error) {
 		var empty jobs.LiveMigrationFlow
 		move := request.Preparation.Handoff
@@ -48,4 +54,8 @@ func (s *Service) ConfigureLiveMigration(scope cluster.LiveMigrationQuorumScope,
 			_ = closeQuorum()
 		}, nil
 	}
+}
+
+func (config *liveMigrationQuorumConfig) networkFor(move cluster.Handoff) compute.LiveMigrationNetwork {
+	return compute.LiveMigrationNetwork{Source: config.network[move.Previous.Owner.NodeID], Destination: config.network[move.Destination.NodeID]}
 }

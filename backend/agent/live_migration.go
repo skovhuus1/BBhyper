@@ -156,6 +156,14 @@ func liveMigrationOperationError(err error) error {
 		return VMError{"live_migration_cpu_mismatch"}
 	case errors.Is(err, compute.ErrLiveMigrationCPUUnavailable):
 		return VMError{"live_migration_cpu_unavailable"}
+	case errors.Is(err, compute.ErrLiveMigrationNetworkAddress):
+		return VMError{"live_migration_network_address"}
+	case errors.Is(err, compute.ErrLiveMigrationNetworkVLAN):
+		return VMError{"live_migration_network_vlan"}
+	case errors.Is(err, compute.ErrLiveMigrationNetworkMTU):
+		return VMError{"live_migration_network_mtu"}
+	case errors.Is(err, compute.ErrLiveMigrationNetworkDown):
+		return VMError{"live_migration_network_unreachable"}
 	case errors.Is(err, cluster.ErrLiveMigrationNotReady):
 		return VMError{"live_migration_not_ready"}
 	default:

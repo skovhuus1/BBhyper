@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Service) InspectLiveMigrationDestination(ctx context.Context, organization, source, vm, destination string) (LiveMigrationDestination, error) {
-	probe, cancel := context.WithTimeout(ctx, 13*time.Second)
+	probe, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	observed, err := s.observeLiveMigrationDestinations(probe, organization, source, vm, destination)
 	if err != nil {
@@ -59,10 +59,25 @@ func (s *Service) inspectLiveMigrationHosts(ctx context.Context, organization, s
 	}); err != nil {
 		return liveMigrationInspectionStatus(err, "destination_inspection_unavailable")
 	}
-	if report.CPU.Valid() {
+	if !report.CPU.Valid() {
+		return "storage_network_confirmed"
+	}
+	network := s.liveMigrationQuorum.networkFor(input.Handoff)
+	if network.Source == (compute.LiveMigrationNetworkEndpoint{}) || network.Destination == (compute.LiveMigrationNetworkEndpoint{}) {
 		return "cpu_storage_network_confirmed"
 	}
-	return "storage_network_confirmed"
+	if !network.Valid() {
+		return "inspection_migration_network_incompatible"
+	}
+	check := compute.LiveMigrationNetworkCheck{Preparation: input, Network: network}
+	offer, err := to.OfferLiveMigrationNetwork(ctx, destinationID, check)
+	if err != nil {
+		return liveMigrationInspectionStatus(err, "inspection_migration_network_unverified")
+	}
+	if err := from.CheckLiveMigrationNetwork(ctx, sourceID, check, offer); err != nil {
+		return liveMigrationInspectionStatus(err, "inspection_migration_network_unverified")
+	}
+	return "migration_checks_confirmed"
 }
 
 func liveMigrationInspectionStatus(err error, fallback string) string {
@@ -73,7 +88,8 @@ func liveMigrationInspectionStatus(err error, fallback string) string {
 	switch failure.Code {
 	case "inspection_disk_unavailable", "inspection_guest_network_unavailable", "inspection_unsupported_vm",
 		"inspection_definition_conflict", "inspection_destination_busy", "live_migration_cpu_unsupported",
-		"live_migration_cpu_mismatch", "live_migration_cpu_unavailable":
+		"live_migration_cpu_mismatch", "live_migration_cpu_unavailable", "live_migration_network_address",
+		"live_migration_network_vlan", "live_migration_network_mtu", "live_migration_network_unreachable":
 		return failure.Code
 	case "inspection_handoff_pending":
 		return "vm_handoff_pending"

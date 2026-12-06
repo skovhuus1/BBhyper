@@ -53,7 +53,7 @@ func TestNativeLiveMigrationPeerTransport(t *testing.T) {
 
 func receiveNativeMigrationPeer(t *testing.T, ctx context.Context, plan LiveMigrationPeerPlan, directory string) (*os.File, error) {
 	t.Helper()
-	receiver, err := newLiveMigrationReceiver(plan)
+	receiver, err := newLiveMigrationReceiver(t.Context(), plan)
 	if err != nil {
 		return nil, err
 	}

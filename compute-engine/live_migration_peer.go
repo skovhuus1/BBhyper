@@ -24,13 +24,15 @@ const (
 var ErrLiveMigrationPeer = errors.New("the peer did not authenticate the reserved migration connection")
 
 type LiveMigrationPeerPlan struct {
-	Stream      LiveMigrationStream `json:"stream"`
-	Source      netip.Addr          `json:"source"`
-	Destination netip.Addr          `json:"destination"`
+	Stream      LiveMigrationStream  `json:"stream"`
+	Source      netip.Addr           `json:"source"`
+	Destination netip.Addr           `json:"destination"`
+	Network     LiveMigrationNetwork `json:"network,omitzero"`
 }
 
 func (plan LiveMigrationPeerPlan) Valid() bool {
-	return plan.Stream.Valid() && ValidLiveMigrationPeerAddresses(plan.Source, plan.Destination)
+	return plan.Stream.Valid() && ValidLiveMigrationPeerAddresses(plan.Source, plan.Destination) &&
+		(plan.Network == (LiveMigrationNetwork{}) || plan.Network.Matches(plan.Source, plan.Destination))
 }
 
 func ValidLiveMigrationPeerAddresses(source, destination netip.Addr) bool {
@@ -69,14 +71,18 @@ type LiveMigrationPeerOffer struct {
 }
 
 func (offer LiveMigrationPeerOffer) ValidFor(plan LiveMigrationPeerPlan) bool {
-	if !plan.Valid() || offer.Address.Addr() != plan.Destination || offer.Address.Port() == 0 ||
+	return plan.Valid() && offer.matches(plan.Destination, plan.Binding())
+}
+
+func (offer LiveMigrationPeerOffer) matches(address netip.Addr, binding string) bool {
+	if offer.Address.Addr() != address || offer.Address.Port() == 0 ||
 		offer.ExpiresAt.IsZero() || len(offer.Admission) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
 		return false
 	}
 	secret, err := base64.RawURLEncoding.Strict().DecodeString(offer.Admission)
 	validSecret := err == nil && len(secret) == sha256.Size
 	clear(secret)
-	return offer.Binding == plan.Binding() && validSecret
+	return offer.Binding == binding && validSecret
 }
 
 // LiveMigrationReceiver owns the temporary listener for one reserved VM. It
@@ -87,25 +93,34 @@ type LiveMigrationReceiver struct {
 	listener *net.TCPListener
 }
 
-func newLiveMigrationReceiver(plan LiveMigrationPeerPlan) (*LiveMigrationReceiver, error) {
+func newLiveMigrationReceiver(ctx context.Context, plan LiveMigrationPeerPlan) (*LiveMigrationReceiver, error) {
 	if !plan.Valid() || !plan.Stream.Receiving {
 		return nil, ErrLiveMigrationPeer
 	}
-	var secret [sha256.Size]byte
-	if _, err := rand.Read(secret[:]); err != nil {
-		return nil, err
-	}
-	defer clear(secret[:])
-	listener, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(netip.AddrPortFrom(plan.Destination, 0)))
+	listener, offer, err := listenMigrationSocket(ctx, plan.Destination, plan.Network.Destination.Interface, plan.Binding(), liveMigrationOfferLifetime)
 	if err != nil {
 		return nil, err
 	}
-	offer := LiveMigrationPeerOffer{
-		Address:   netip.AddrPortFrom(plan.Destination, uint16(listener.Addr().(*net.TCPAddr).Port)),
-		Binding:   plan.Binding(),
-		Admission: base64.RawURLEncoding.EncodeToString(secret[:]), ExpiresAt: time.Now().UTC().Add(liveMigrationOfferLifetime),
-	}
 	return &LiveMigrationReceiver{plan: plan, offer: offer, listener: listener}, nil
+}
+
+func listenMigrationSocket(ctx context.Context, address netip.Addr, device, binding string, lifetime time.Duration) (*net.TCPListener, LiveMigrationPeerOffer, error) {
+	var secret [sha256.Size]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return nil, LiveMigrationPeerOffer{}, err
+	}
+	defer clear(secret[:])
+	config := net.ListenConfig{Control: migrationSocketControl(device)}
+	listener, err := config.Listen(ctx, "tcp", netip.AddrPortFrom(address, 0).String())
+	if err != nil {
+		return nil, LiveMigrationPeerOffer{}, err
+	}
+	offer := LiveMigrationPeerOffer{
+		Address:   netip.AddrPortFrom(address, uint16(listener.Addr().(*net.TCPAddr).Port)),
+		Binding:   binding,
+		Admission: base64.RawURLEncoding.EncodeToString(secret[:]), ExpiresAt: time.Now().UTC().Add(lifetime),
+	}
+	return listener.(*net.TCPListener), offer, nil
 }
 
 func (receiver *LiveMigrationReceiver) Offer() LiveMigrationPeerOffer { return receiver.offer }
@@ -113,26 +128,29 @@ func (receiver *LiveMigrationReceiver) Offer() LiveMigrationPeerOffer { return r
 func (receiver *LiveMigrationReceiver) Close() error { return receiver.listener.Close() }
 
 func (receiver *LiveMigrationReceiver) accept(ctx context.Context) (*os.File, error) {
-	until, cancel := context.WithDeadline(ctx, receiver.offer.ExpiresAt)
+	return acceptMigrationSocket(ctx, receiver.listener, receiver.offer, receiver.plan.Source, receiver.plan.peerBinding())
+}
+
+func acceptMigrationSocket(ctx context.Context, listener *net.TCPListener, offer LiveMigrationPeerOffer, source netip.Addr, binding [sha256.Size]byte) (*os.File, error) {
+	until, cancel := context.WithDeadline(ctx, offer.ExpiresAt)
 	defer cancel()
-	defer receiver.Close()
-	stop := context.AfterFunc(until, func() { _ = receiver.Close() })
+	defer listener.Close()
+	stop := context.AfterFunc(until, func() { _ = listener.Close() })
 	defer stop()
-	key, err := base64.RawURLEncoding.Strict().DecodeString(receiver.offer.Admission)
+	key, err := base64.RawURLEncoding.Strict().DecodeString(offer.Admission)
 	if err != nil {
 		return nil, ErrLiveMigrationPeer
 	}
 	defer clear(key)
-	binding := receiver.plan.peerBinding()
 	for {
-		connection, err := receiver.listener.AcceptTCP()
+		connection, err := listener.AcceptTCP()
 		if err != nil {
 			if until.Err() != nil {
 				return nil, until.Err()
 			}
 			return nil, err
 		}
-		if connection.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap() != receiver.plan.Source {
+		if connection.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap() != source {
 			_ = connection.Close()
 			continue
 		}
@@ -150,9 +168,14 @@ func dialLiveMigrationReceiver(ctx context.Context, plan LiveMigrationPeerPlan, 
 	if plan.Stream.Receiving || !offer.ValidFor(plan) {
 		return nil, ErrLiveMigrationPeer
 	}
+	return dialMigrationSocket(ctx, offer, plan.Source, plan.Network.Source.Interface, plan.peerBinding())
+}
+
+func dialMigrationSocket(ctx context.Context, offer LiveMigrationPeerOffer, source netip.Addr, device string, binding [sha256.Size]byte) (*os.File, error) {
 	ctx, cancel := context.WithDeadline(ctx, offer.ExpiresAt)
 	defer cancel()
-	dialer := net.Dialer{Timeout: liveMigrationAdmissionTime, LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(plan.Source, 0))}
+	dialer := net.Dialer{Timeout: liveMigrationAdmissionTime, LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(source, 0)),
+		Control: migrationSocketControl(device)}
 	connection, err := dialer.DialContext(ctx, "tcp", offer.Address.String())
 	if err != nil {
 		return nil, err
@@ -163,7 +186,7 @@ func dialLiveMigrationReceiver(ctx context.Context, plan LiveMigrationPeerPlan, 
 		return nil, ErrLiveMigrationPeer
 	}
 	defer clear(key)
-	return passMigrationConnection(ctx, connection.(*net.TCPConn), false, key, plan.peerBinding())
+	return passMigrationConnection(ctx, connection.(*net.TCPConn), false, key, binding)
 }
 
 func passMigrationConnection(ctx context.Context, connection *net.TCPConn, receiving bool, key []byte, binding [sha256.Size]byte) (*os.File, error) {

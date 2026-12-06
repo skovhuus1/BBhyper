@@ -18,6 +18,9 @@ const reasons: Record<string, [string, string]> = {
   cluster_confirmed: ["Klar til kontrol", "Ready to check"],
   storage_network_confirmed: ["Systemdisken og VM’ens portgrupper er bekræftet.", "The system disk and the VM’s port groups are confirmed."],
   cpu_storage_network_confirmed: ["CPU, systemdisk og netværk er bekræftet.", "CPU, system disk and network are confirmed."],
+  migration_checks_confirmed: ["CPU, systemdisk, portgrupper og migrationsforbindelse er bekræftet.", "CPU, system disk, port groups and migration connection are confirmed."],
+  inspection_migration_network_incompatible: ["Værterne skal have samme VLAN, MTU og adressefamilie på migrationsnettet.", "The hosts need the same VLAN, MTU and address family on the migration network."],
+  inspection_migration_network_unverified: ["Migrationsforbindelsen kunne ikke kontrolleres.", "The migration connection could not be checked."],
   source_inspection_unavailable: ["Kildeværten kunne ikke kontrollere den kørende VM.", "The source host could not inspect the running VM."],
   destination_inspection_unavailable: ["Destinationsværten kunne ikke udføre kontrollen.", "The destination host could not complete the check."],
   inspection_disk_unavailable: ["Den oprindelige OpenZFS-systemdisk kunne ikke verificeres.", "The original OpenZFS system disk could not be verified."],
@@ -69,13 +72,13 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
     setRevision(value => value + 1);
   }
 
-  const reason = (status: string) => status.startsWith("live_migration_cpu_") ? errorText(new RequestError(409, status), t) :
+  const reason = (status: string) => status.startsWith("live_migration_cpu_") || status.startsWith("live_migration_network_") ? errorText(new RequestError(409, status), t) :
     t(...(reasons[status] ?? ["Status ukendt", "Unknown status"]));
   const loading = !report && failure === null;
   return <>
     <div className="vm-migration-toolbar">
       {report && !report.sourceIssue && report.destinations.length > 0 && <p className="field-note">
-        {t("Vælg en vært for at kontrollere CPU, systemdisk og netværk.", "Choose a host to check the CPU, system disk and network.")}
+        {t("Vælg en vært for at kontrollere VM’en og forbindelsen mellem værterne.", "Choose a host to check the VM and the connection between hosts.")}
       </p>}
       <button type="button" className="secondary" disabled={loading} onClick={refresh}>{t("Opdatér status", "Refresh status")}</button>
     </div>
@@ -88,7 +91,7 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
         const busy = checking === host.id;
         const status = inspection && "status" in inspection ? inspection.status : undefined;
         const cpuConfirmed = status === "cpu_storage_network_confirmed";
-        const success = cpuConfirmed || status === "storage_network_confirmed";
+        const success = cpuConfirmed || status === "storage_network_confirmed" || status === "migration_checks_confirmed";
         const requestFailed = inspection && "error" in inspection;
         return <li key={host.id} className="vm-migration-host">
           <strong>{host.name}</strong>
@@ -97,8 +100,8 @@ export function VMMigrationDestinations({ host, vm, t }: { host: string; vm: str
               <i aria-hidden="true" />{busy ? t("Kontrollerer VM’en på de to værter…", "Checking the VM on both hosts…") :
                 inspection ? "error" in inspection ? errorText(inspection.error, t) : reason(inspection.status) : reason(host.status)}
             </span>
-            {success && !busy && <small className="muted">{cpuConfirmed ?
-              t("Migrationsforbindelsen afventer kontrol.", "The migration connection still needs to be checked.") :
+            {success && !busy && status !== "migration_checks_confirmed" && <small className="muted">{cpuConfirmed ?
+              t("Der mangler et konfigureret migrationsnet mellem værterne.", "A migration network must be configured between the hosts.") :
               t("CPU og migrationsforbindelse afventer kontrol.", "CPU and the migration connection still need to be checked.")}</small>}
           </div>
           {host.status === "cluster_confirmed" && <button className="secondary" type="button"

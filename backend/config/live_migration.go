@@ -9,11 +9,13 @@ import (
 	"strings"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/compute-engine"
 )
 
 type MigrationQuorum struct {
 	Scope      cluster.LiveMigrationQuorumScope
 	Connection cluster.OwnershipConnection
+	Network    map[string]compute.LiveMigrationNetworkEndpoint
 }
 
 func migrationQuorumSettings() (*MigrationQuorum, error) {
@@ -27,11 +29,12 @@ func migrationQuorumSettings() (*MigrationQuorum, error) {
 	}
 	var bundle struct {
 		cluster.LiveMigrationQuorumScope
-		EtcdClusterID uint64   `json:"etcdClusterId"`
-		Endpoints     []string `json:"endpoints"`
-		CA            string   `json:"ca"`
-		Certificate   string   `json:"certificate"`
-		Key           string   `json:"key"`
+		EtcdClusterID uint64                                          `json:"etcdClusterId"`
+		Endpoints     []string                                        `json:"endpoints"`
+		CA            string                                          `json:"ca"`
+		Certificate   string                                          `json:"certificate"`
+		Key           string                                          `json:"key"`
+		Network       map[string]compute.LiveMigrationNetworkEndpoint `json:"migrationNetwork,omitempty"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -52,5 +55,12 @@ func migrationQuorumSettings() (*MigrationQuorum, error) {
 	if !bundle.LiveMigrationQuorumScope.ValidConnection(connection) {
 		return nil, invalid
 	}
-	return &MigrationQuorum{Scope: bundle.LiveMigrationQuorumScope, Connection: connection}, nil
+	addresses := make(map[string]bool, len(bundle.Network))
+	for node, endpoint := range bundle.Network {
+		if !compute.ValidID(node) || !endpoint.Valid() || addresses[endpoint.Address.String()] {
+			return nil, invalid
+		}
+		addresses[endpoint.Address.String()] = true
+	}
+	return &MigrationQuorum{Scope: bundle.LiveMigrationQuorumScope, Connection: connection, Network: bundle.Network}, nil
 }

@@ -58,6 +58,9 @@ func (s *Service) SubmitLiveMigration(ctx context.Context, actor auth.User, sour
 			if prior != nil {
 				return nil // enqueue verifies that the complete original request matches.
 			}
+			if !request.Network.Valid() {
+				return agent.VMError{Code: "live_migration_network_not_configured"}
+			}
 			return checkLiveMigrationInventory(ctx, tx, actor.OrganizationID, target, input)
 		})
 }
@@ -135,7 +138,7 @@ func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (
 	})
 	if err != nil {
 		var hardware agent.VMError
-		if errors.As(err, &hardware) && liveMigrationCPUFailure(hardware.Code) {
+		if errors.As(err, &hardware) && liveMigrationCompatibilityFailure(hardware.Code) {
 			return empty, hardware
 		}
 		if result.Phase == "" {
@@ -159,9 +162,10 @@ func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (
 	return result.Activation, nil
 }
 
-func liveMigrationCPUFailure(code string) bool {
+func liveMigrationCompatibilityFailure(code string) bool {
 	switch code {
-	case "live_migration_cpu_unsupported", "live_migration_cpu_mismatch", "live_migration_cpu_unavailable":
+	case "live_migration_cpu_unsupported", "live_migration_cpu_mismatch", "live_migration_cpu_unavailable",
+		"live_migration_network_address", "live_migration_network_vlan", "live_migration_network_mtu", "live_migration_network_unreachable":
 		return true
 	default:
 		return false

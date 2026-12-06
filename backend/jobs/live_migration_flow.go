@@ -37,10 +37,12 @@ type LiveMigrationRequest struct {
 	Preparation        compute.LiveMigrationPreparation `json:"preparation"`
 	SourceAddress      netip.Addr                       `json:"sourceAddress"`
 	DestinationAddress netip.Addr                       `json:"destinationAddress"`
+	Network            compute.LiveMigrationNetwork     `json:"network,omitzero"`
 }
 
 func (request LiveMigrationRequest) Valid() bool {
-	return request.Preparation.Valid() && compute.ValidLiveMigrationPeerAddresses(request.SourceAddress, request.DestinationAddress)
+	return request.Preparation.Valid() && compute.ValidLiveMigrationPeerAddresses(request.SourceAddress, request.DestinationAddress) &&
+		(request.Network == (compute.LiveMigrationNetwork{}) || request.Network.Matches(request.SourceAddress, request.DestinationAddress))
 }
 
 type LiveMigrationCertificates struct {
@@ -115,7 +117,7 @@ func matchesLiveMigrationClaim(request LiveMigrationRequest, claim cluster.Claim
 }
 
 func (checkpoint LiveMigrationCheckpoint) peerPlans(request LiveMigrationRequest) (compute.LiveMigrationPeerPlan, compute.LiveMigrationPeerPlan) {
-	source := compute.LiveMigrationPeerPlan{Source: request.SourceAddress, Destination: request.DestinationAddress}
+	source := compute.LiveMigrationPeerPlan{Source: request.SourceAddress, Destination: request.DestinationAddress, Network: request.Network}
 	destination := source
 	source.Stream = compute.LiveMigrationStream{Local: checkpoint.Source.Request, Peer: checkpoint.Destination,
 		TLS: checkpoint.Certificates.Source, PeerCertificate: checkpoint.Certificates.Destination.Certificate}

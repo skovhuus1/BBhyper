@@ -150,6 +150,10 @@ func newLiveMigrationFlowFixture(t *testing.T) *liveMigrationFlowFixture {
 		VCPUs: 2, MemoryMiB: 512, DiskGiB: 1, Ownership: move.Previous}
 	request := LiveMigrationRequest{Preparation: compute.LiveMigrationPreparation{Handoff: move, DefinitionRevision: definition.Revision()},
 		SourceAddress: netip.MustParseAddr("192.0.2.10"), DestinationAddress: netip.MustParseAddr("192.0.2.20")}
+	request.Network = compute.LiveMigrationNetwork{
+		Source:      compute.LiveMigrationNetworkEndpoint{Address: request.SourceAddress, Interface: "eth1.72", VLAN: 72, MTU: 1450},
+		Destination: compute.LiveMigrationNetworkEndpoint{Address: request.DestinationAddress, Interface: "enp4s0.72", VLAN: 72, MTU: 1450},
+	}
 	sourceVM := compute.LiveMigrationVMRequest{Handoff: move, DefinitionRevision: definition.Revision(), Invocation: strings.Repeat("a", 32)}
 	targetVM := sourceVM
 	targetVM.Invocation = strings.Repeat("b", 32)
@@ -252,7 +256,7 @@ func (fixture *liveMigrationFlowFixture) OfferLiveMigrationPeer(_ context.Contex
 	if fixture.forgetPeer {
 		return compute.LiveMigrationPeerOffer{}, agent.VMError{Code: "live_migration_not_ready"}
 	}
-	if fixture.phase != liveMigrationReserved || !plan.Valid() || !plan.Stream.Receiving ||
+	if fixture.phase != liveMigrationReserved || !plan.Valid() || !plan.Stream.Receiving || plan.Network != fixture.request.Network ||
 		plan.Stream.Local != fixture.destination || plan.Stream.Peer != fixture.source.Request || host != plan.Stream.Local.Handoff.Destination.NodeID {
 		return compute.LiveMigrationPeerOffer{}, cluster.ErrOwnershipConflict
 	}
@@ -265,7 +269,7 @@ func (fixture *liveMigrationFlowFixture) ConnectLiveMigrationPeer(_ context.Cont
 	input agent.LiveMigrationPeerConnection,
 ) (agent.LiveMigrationPeerStatus, error) {
 	plan := input.Plan
-	if fixture.offers != 1 || fixture.phase != liveMigrationReserved || !input.Offer.ValidFor(plan) || plan.Stream.Receiving ||
+	if fixture.offers != 1 || fixture.phase != liveMigrationReserved || !input.Offer.ValidFor(plan) || plan.Stream.Receiving || plan.Network != fixture.request.Network ||
 		plan.Stream.Local != fixture.source.Request || plan.Stream.Peer != fixture.destination || host != plan.Stream.Local.Handoff.Previous.Owner.NodeID {
 		return agent.LiveMigrationPeerStatus{}, cluster.ErrOwnershipConflict
 	}

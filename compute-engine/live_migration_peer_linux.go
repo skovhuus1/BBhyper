@@ -20,7 +20,7 @@ func ListenLiveMigrationPeer(ctx context.Context, plan LiveMigrationPeerPlan) (*
 	if err := authorizeLiveMigrationPeer(ctx, plan); err != nil {
 		return nil, err
 	}
-	return newLiveMigrationReceiver(plan)
+	return newLiveMigrationReceiver(ctx, plan)
 }
 
 func (receiver *LiveMigrationReceiver) Attach(ctx context.Context) error {
@@ -52,6 +52,15 @@ func authorizeLiveMigrationPeer(ctx context.Context, plan LiveMigrationPeerPlan)
 		return ErrLiveMigrationPeer
 	}
 	input := plan.Stream
+	if plan.Network.Valid() {
+		endpoint := plan.Network.Source
+		if input.Receiving {
+			endpoint = plan.Network.Destination
+		}
+		if err := checkMigrationLink(ctx, endpoint); err != nil {
+			return err
+		}
+	}
 	return withAuthorizedLiveMigrationTLSEndpoint(ctx, input.Local, input.Receiving, func(socket, unitName string, sourcePID int32) error {
 		unit, err := readLiveMigrationUnit(ctx, unitName)
 		if err != nil {

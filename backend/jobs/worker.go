@@ -202,7 +202,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
 			(job.Kind == FilesystemSnapshotRestore && reason == filesystemRestoreUnconfirmed) ||
 			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") ||
-			(job.Kind == LiveMigrateVM && (reason == liveMigrationResultUnconfirmed || liveMigrationCPUFailure(reason))) {
+			(job.Kind == LiveMigrateVM && (reason == liveMigrationResultUnconfirmed || liveMigrationCompatibilityFailure(reason))) {
 			status = "recovery_required"
 		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
@@ -585,7 +585,7 @@ func failure(kind string, err error) (code string, retry bool) {
 	var input agent.VMError
 	if errors.As(err, &input) {
 		if kind == LiveMigrateVM {
-			if liveMigrationCPUFailure(input.Code) {
+			if liveMigrationCompatibilityFailure(input.Code) {
 				return input.Code, false
 			}
 			switch input.Code {

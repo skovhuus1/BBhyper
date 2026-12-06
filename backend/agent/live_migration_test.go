@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
@@ -147,6 +148,27 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		return handler
 	}
 	peers := newMigrationPeerTestFixture(t)
+	check := compute.LiveMigrationNetworkCheck{Preparation: prepare, Network: compute.LiveMigrationNetwork{
+		Source:      compute.LiveMigrationNetworkEndpoint{Address: netip.MustParseAddr("192.0.2.10"), Interface: "net.72", VLAN: 72, MTU: 1450},
+		Destination: compute.LiveMigrationNetworkEndpoint{Address: netip.MustParseAddr("192.0.2.20"), Interface: "eth1.72", VLAN: 72, MTU: 1450},
+	}}
+	networkOffer := compute.LiveMigrationPeerOffer{Address: netip.AddrPortFrom(check.Network.Destination.Address, 12345), Binding: check.Binding(),
+		Admission: base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{22}, 32)), ExpiresAt: time.Now().Add(10 * time.Second)}
+	peers.destination.listenProbe = func(_ context.Context, request compute.LiveMigrationNetworkCheck) (migrationNetworkProbe, error) {
+		if request != check {
+			t.Error("destination received another migration network")
+		}
+		return testMigrationNetworkProbe{networkOffer}, nil
+	}
+	peers.source.checkProbe = func(_ context.Context, request compute.LiveMigrationNetworkCheck, offer compute.LiveMigrationPeerOffer) error {
+		if request != check || !request.ValidOffer(offer) {
+			t.Error("source received another migration network or offer")
+		}
+		if offer.Admission != networkOffer.Admission {
+			return compute.ErrLiveMigrationNetworkDown
+		}
+		return nil
+	}
 	sourceOperations, destinationOperations := *ops, *ops
 	sourceOperations.Peers = peers.source
 	destinationOperations.Peers = peers.destination
@@ -246,6 +268,24 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if inspections.Load() != 4 || sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("inspection reached a preparation or power callback")
 	}
+	if _, err := sourceClient.OfferLiveMigrationNetwork(ctx, move.Previous.Owner.NodeID, check); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+		t.Fatalf("source could listen for the destination: %v", err)
+	}
+	offer, err := destClient.OfferLiveMigrationNetwork(ctx, move.Destination.NodeID, check)
+	if err != nil || !check.ValidOffer(offer) {
+		t.Fatalf("destination did not offer the configured migration network: %v", err)
+	}
+	if err := anonymous.CheckLiveMigrationNetwork(ctx, move.Previous.Owner.NodeID, check, offer); err == nil {
+		t.Fatal("an unauthenticated controller could check the dedicated connection")
+	}
+	if err := sourceClient.CheckLiveMigrationNetwork(ctx, move.Previous.Owner.NodeID, check, offer); err != nil {
+		t.Fatalf("source could not check the accepted destination offer: %v", err)
+	}
+	changedOffer := offer
+	changedOffer.Admission = base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
+	if err := sourceClient.CheckLiveMigrationNetwork(ctx, move.Previous.Owner.NodeID, check, changedOffer); !errors.As(err, &rejected) || rejected.Code != "live_migration_network_unreachable" {
+		t.Fatalf("source did not report an unconfirmed migration connection: %v", err)
+	}
 	if result, err := sourceClient.PrepareLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err != nil || result != sourceReceipt {
 		t.Fatalf("prepare source returned another definition or invocation: %+v, %v", result.Request, err)
 	}
@@ -311,3 +351,10 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		t.Fatalf("the client accepted a receipt with another generation: %+v, %v", result, err)
 	}
 }
+
+type testMigrationNetworkProbe struct {
+	offer compute.LiveMigrationPeerOffer
+}
+
+func (probe testMigrationNetworkProbe) Offer() compute.LiveMigrationPeerOffer { return probe.offer }
+func (testMigrationNetworkProbe) Wait(context.Context) error                  { return nil }

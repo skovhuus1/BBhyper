@@ -76,16 +76,23 @@ type liveMigrationPeerSession struct {
 // individual controller requests. Once QEMU owns the stream the agent has no
 // data connection to keep open.
 type LiveMigrationPeerOperations struct {
-	ctx     context.Context
-	listen  func(context.Context, compute.LiveMigrationPeerPlan) (liveMigrationReceiver, error)
-	connect func(context.Context, compute.LiveMigrationPeerPlan, compute.LiveMigrationPeerOffer) error
-	mu      sync.Mutex
-	active  map[string]*liveMigrationPeerSession
+	ctx         context.Context
+	listen      func(context.Context, compute.LiveMigrationPeerPlan) (liveMigrationReceiver, error)
+	connect     func(context.Context, compute.LiveMigrationPeerPlan, compute.LiveMigrationPeerOffer) error
+	probeSlots  chan struct{}
+	listenProbe func(context.Context, compute.LiveMigrationNetworkCheck) (migrationNetworkProbe, error)
+	checkProbe  func(context.Context, compute.LiveMigrationNetworkCheck, compute.LiveMigrationPeerOffer) error
+	mu          sync.Mutex
+	active      map[string]*liveMigrationPeerSession
 }
 
 func NewLiveMigrationPeerOperations(ctx context.Context) *LiveMigrationPeerOperations {
 	return &LiveMigrationPeerOperations{
 		ctx: ctx, active: make(map[string]*liveMigrationPeerSession), connect: compute.ConnectLiveMigrationPeer,
+		probeSlots: make(chan struct{}, 8), checkProbe: compute.CheckLiveMigrationNetwork,
+		listenProbe: func(ctx context.Context, check compute.LiveMigrationNetworkCheck) (migrationNetworkProbe, error) {
+			return compute.ListenLiveMigrationNetwork(ctx, check)
+		},
 		listen: func(ctx context.Context, plan compute.LiveMigrationPeerPlan) (liveMigrationReceiver, error) {
 			return compute.ListenLiveMigrationPeer(ctx, plan)
 		},

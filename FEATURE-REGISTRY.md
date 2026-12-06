@@ -650,8 +650,8 @@ Active-backup og LACP.
 
 Separate management-, storage-, migrations- og backupnetværk.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Migrationsnettet kan konfigureres pr. værtsagent. Panelet kontrollerer lokal adresse, VLAN og MTU og prøver en autentificeret forbindelse bundet til de valgte interfaces. Samlet administration af management-, lager- og backupnet samt en fysisk klyngeprøve afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adskilte interfaces, VLAN eller VRF med dokumenteret routing
 - Rolle — Network Administrator
@@ -748,7 +748,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet viser værtsopstarter og resultat af kontrol af standard-CPU, systemdisk og portgrupper. Kontrol af migrationsforbindelsen, start fra VM-panelet og en samlet prøve mellem fysiske værter afventer.
+- Test — QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet viser værtsopstarter og resultat af kontrol af standard-CPU, systemdisk, portgrupper og forbindelsen over det valgte migrationsnet. Start fra VM-panelet og en samlet prøve mellem fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator

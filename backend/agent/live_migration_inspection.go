@@ -36,6 +36,9 @@ var migrationInspectDestination = migrationStep[compute.LiveMigrationTarget, mig
 }
 
 func (ops LiveMigrationOperations) registerInspections(mux *http.ServeMux, agentID string, slots chan struct{}) {
+	if ops.Peers != nil && ops.Peers.listenProbe != nil && ops.Peers.checkProbe != nil {
+		ops.Peers.registerNetworkChecks(mux, agentID, slots)
+	}
 	if ops.InspectSource != nil {
 		migrationInspectSource.register(mux, agentID, slots, 16<<10,
 			func(ctx context.Context, input compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error) {

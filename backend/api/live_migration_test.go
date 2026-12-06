@@ -136,7 +136,7 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 					"https://"+agentID+".example.test", capabilities, reachability)
 			}
 			scope := cluster.LiveMigrationQuorumScope{ClusterID: compute.NewID()}
-			server.inventory.ConfigureLiveMigration(scope, cluster.OwnershipConnection{})
+			server.inventory.ConfigureLiveMigration(scope, cluster.OwnershipConnection{}, nil)
 			unavailable := get(host, vm, "", http.StatusOK)
 			if err := json.Unmarshal(unavailable.Body.Bytes(), &body); err != nil ||
 				body.SourceIssue != "quorum_unavailable" || len(body.Destinations) != len(want) {

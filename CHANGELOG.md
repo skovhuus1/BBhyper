@@ -5,6 +5,7 @@
 - Følg netværksændringen direkte i VM’ens netværksfane og åbn opgaven ved behov.
 - Sammenlign systemdisk og netværk for flere flyttemål. Hvert resultat vises ved den vært, der blev kontrolleret.
 - Kontrollér også VM’ens CPU-profil, maskintype og ur under **Flyttemål**. BBHyper verificerer profilen igen ved klargøring af modtageren.
+- Afprøv det dedikerede migrationsnet under **Flyttemål**, og se, hvis en værts migrationsadresse, VLAN, MTU eller forbindelse kræver ændring.
 
 ## 0.1.0-dev.137
 

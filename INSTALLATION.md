@@ -819,9 +819,24 @@ Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
 
 Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag. Oprettelse af flytteopgaver fra panelet er under udvikling.
 
-Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, om deres virtualisering er tilgængelig, og om quorum har bekræftet deres aktuelle opstart. Vælg **Kontrollér** ud for en bekræftet vært. Kilden kontrollerer den kørende QEMU og VM-definitionen. Destinationen kontrollerer den oprindelige skrivbare OpenZFS-enhed, portgrupperne og den lokale VM-tilstand. CPU og migrationsforbindelse kræver yderligere kontrol.
+Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, deres virtualiseringsstatus og deres bekræftede opstart i quorum. Vælg **Kontrollér** ud for en bekræftet vært. Kilden læser CPU-profilen og revisionen fra VM’en. Destinationen afprøver CPU-profilen og kontrollerer den oprindelige skrivbare OpenZFS-enhed, portgrupperne og den lokale VM-tilstand. Hvis begge værter har et konfigureret migrationsnet, kontrollerer agenterne også forbindelsen.
 
-API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. Tilføj destinationsværtens id som sidste segment for at kontrollere den ene vært. `cluster_confirmed` angiver en bekræftet værtsopstart, og `storage_network_confirmed` angiver bekræftet systemdisk og portgrupper. Kaldet læser konfiguration og tilstand for den konkrete VM.
+API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. Tilføj destinationsværtens id som sidste segment for at kontrollere den ene vært. `cluster_confirmed` angiver en bekræftet værtsopstart. `migration_checks_confirmed` angiver bekræftet CPU, systemdisk, portgrupper og migrationsforbindelse. Kaldet kan åbne en kortvarig testforbindelse uden at reservere eller flytte VM’en.
+
+### Konfigurér det dedikerede migrationsnet
+
+Tildel en adresse til hver værts migrationsinterface. Tilføj objektet `migrationNetwork` til JSON-filen med managementservicens migreringsadgang. Brug agentens registrerede UUID som nøgle. Værdierne indeholder migrationsadressen, Linux-interfacet, VLAN-id og MTU. Erstat eksempelværdierne med de registrerede værters værdier i testmiljøet.
+
+```json
+{
+  "migrationNetwork": {
+    "26020a2e-bccd-4a05-8e61-023b79554f15": {"address": "192.0.2.10", "interface": "eth1.72", "vlan": 72, "mtu": 1450},
+    "02465c40-10c7-4ae3-96b5-fb481ae28060": {"address": "192.0.2.20", "interface": "enp4s0.72", "vlan": 72, "mtu": 1450}
+  }
+}
+```
+
+VLAN `0` angiver et interface uden en lokal Linux-VLAN-enhed. Et tagget migrationsnet bruger et Linux-interface af typen 802.1Q med det angivne VLAN. Begge værter skal have samme VLAN, samme MTU og samme adressefamilie. Tillad TCP mellem deres migrationsadresser, så destinationen kan åbne kortvarige modtagere på dynamiske porte. Genstart managementservicen efter ændring af konfigurationen, og prøv forbindelsen under **VM → Flyttemål**.
 
 ## Klargør et reserveret medlem fra panelet
 

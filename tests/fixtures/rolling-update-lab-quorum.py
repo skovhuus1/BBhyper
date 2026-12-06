@@ -148,6 +148,7 @@ for name, data in json.load(sys.stdin).items():
 """
     root(controller, "python3", "-c", install_admin, input=json.dumps(admin_bundle))
     root(controller, compute, "quorum-node", "migration-grant", "--cluster", cluster)
+    root(controller, "install", "-d", "-m", "0700", "-o", "root", "-g", "root", "/etc/bbhyper/credentials")
     key = "/etc/bbhyper/credentials/lab-migration.key.pem"
     request = root(controller, compute, "quorum-node", "migration-request", "--cluster", cluster, "--key", key)
     signer = directory / "bbhyper-compute"

@@ -392,7 +392,7 @@ Automatisk opstarts- og nedlukningsrækkefølge.
 Lokal storage med checksums, komprimering og redundans.
 
 - Implementering — Implemented
-- Test — Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. Den signerede dev.98-udgivelse bestod versionsbundet ISO-installation og opdatering fra dev.97. ISO med OpenZFS-driver og værktøjer afventer installations- og genstartsprøve.
+- Test — Verificeret med OpenZFS-spejl, cacheimport, komprimering, snapshot og reparation af en korrumperet spejlblok. En offline ISO-installation med OpenZFS oprettede et spejl, genimporterede samme pulje efter genstart og bekræftede særskilte værts-id'er på separat installerede roller.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OpenZFS og kompatibel redundant diskopsætning
 - Rolle — Storage Administrator
@@ -402,6 +402,7 @@ Lokal storage med checksums, komprimering og redundans.
 - Verifikationsbevis — Den versionsbundne ISO-prøve i 47032343590 bestod for commit 1dc1c129d0644dfc57002445a19c6dec9a8bd1fb. Den signerede dev.97 til dev.98-opdatering blev installeret og verificeret på en disponibel Debian-systemrod.
 - Verifikationsbevis — Agentens mTLS-prøve bevarede puljens GUID og kapacitet og afprøvede en gyldig ældre agentbesked uden ZFS-felt.
 - Verifikationsbevis — CI 47671027964 installerede den signerede Debian-standardprofil med BBHypers offlineværktøj. Installationen leverede zpool og et OpenZFS-modul til 6.12.118+deb13-amd64 og bekræftede, at den nye kernel kræver en genstart.
+- Verifikationsbevis — CI 47679359347 installerede og genstartede alle fire værtsroller offline. Alt-i-én-værten oprettede et OpenZFS-spejl med et komprimeret datasæt og genimporterede samme pulje-GUID. Prøven bekræftede forskellige OpenZFS-værts-id'er og RAID 1-opstart med hvert systemmedlem via BIOS og UEFI i QEMU.
 - Verifikationsbevis — Chrome-prøven mod et isoleret API-fixture viste pulje-GUID og kapacitet, bevarede ukendt kapacitet for en fejlramt pulje, skiftede sundhed til ukendt ved forældet værtskontakt og verificerede værtsfilter, dansk og engelsk samt skjult navigation for en rolle uden inventaradgang.
 
 **Acceptkriterier**
@@ -1238,6 +1239,7 @@ Automatisk gendannelse og opstartstest.
 - Verificerede versioner — 0.1.0-dev.118, 0.1.0-dev.119
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/66)
 - Verifikationsbevis — GitHub Actions 46891222618 afprøvede commit ad62c6e på Debian 13 med KVM og en BIOS-gæst med QEMU Guest Agent. Testgæsten havde ny MAC og kunne ikke nå en lyttende tjeneste på værten. En applikationsfejl bevarede den selvstændige status for bestået VM-gendannelse.
+- Verifikationsbevis — CI 47684615067 startede en isoleret KVM-testkopi fra en backup med gæsteagenten aktiveret. Den almindelige QEMU-kanal var tilgængelig til kontrol af gæst og applikation, og prøven bekræftede isolation og oprydning. Alle seks job i gendannelseskørslen bestod.
 - Verifikationsbevis — Samme kørsel afviste en beskadiget backup og afprøvede en intakt disk, hvor opstart og gæsteagent aldrig blev bekræftet. Arbejdsområdet blev tømt, og test-results læste gemte rapporter via den byggede CLI.
 - Verifikationsbevis — Managementprøven over mTLS med PGlite afprøvede adgang, CSRF, organisation, jobgentagelse og afvisning af en ekstra test på samme vært. Den bevarede en bestået opstart ved applikationsfejl. Chrome afprøvede indsendelse og opdatering af rapportlisten med testdata.
 - Verifikationsbevis — TestNativeBackupCheckJournal bestod på en disponibel Debian 13-node med systemd og indlejret KVM. Tjenesten afviste et ændret manifest, startede testgæster med QEMU Guest Agent, skelnede mellem bestået opstart og fejlet applikationskontrol, genbrugte den publicerede rapport og fjernede arbejdsfilerne.

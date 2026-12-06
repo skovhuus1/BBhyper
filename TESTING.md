@@ -575,6 +575,8 @@ Ved succes viser sidste JSON-linje `result: passed`, VM- og opgave-id, de to pul
 
 [ISO-kørsel 47678697198](https://github.com/skovhuus1/BBhyper/actions/runs/47678697198) bekræftede certifikater og aktive etcd-stemmer på alle tre installerede værter. Prøven kom gennem heartbeat-opsætningen. Den stoppede før managements signeringsanmodning, fordi den friske installation manglede mappen til den lokale migrationsnøgle. Prøven opretter nu mappen som root med adgang `0700`, før BBHyper genererer nøglen med adgang `0600`.
 
+[ISO-kørsel 47681840463](https://github.com/skovhuus1/BBhyper/actions/runs/47681840463) bestod quorum, portgruppeforberedelse, VM-oprettelse, ejerskabsregistrering og backup. Gendannelsesprøven fejlede. Koden opsatte to gæsteagentkanaler til samme socket, når den gemte VM allerede havde aktiveret gæsteagenten. Klyngelabbet bruger den rettede gendannelsestest og skriver den konkrete testenheds journal ved en ny fejl.
+
 [ISO-kørsel 47673061955](https://github.com/skovhuus1/BBhyper/actions/runs/47673061955) bekræftede igen værterne og begge OpenZFS-spejle. Kørslens nye kontrol stoppede ved læsning af den private markør for managementrollen. Labbets SSH-kald bruger nu den eksisterende sudo-adgang til at læse markøren, før det aktiverer administratoren.
 
 [ISO-kørsel 47676149852](https://github.com/skovhuus1/BBhyper/actions/runs/47676149852) kom gennem førstegangsopsætningen, værtstilmeldingen og lagerkontrollerne. Opsætningen af det første compute-medlem stoppede ved validering af quorumkonfigurationen. Prøven aflæser nu hver gæsts ur og kontrollerer TLS-kæde, IP-adresse og certifikatformål ved den observerede tid før konfigurationen.

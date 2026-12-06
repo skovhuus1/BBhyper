@@ -1,8 +1,11 @@
 """Verify an isolated restore of the rolling lab's guest before it starts."""
 
+from contextlib import suppress
 import re
 import runpy
 import shlex
+import subprocess
+import sys
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -48,10 +51,17 @@ def verify_guest_backup(api, source, address):
             and created["virtualBytes"] > 0 and created["storedBytes"] > 0,
             "The backup did not produce the expected recoverable guest disk")
     point_url = f"{location}/points/{point}"
-    report = complete_backup_job(api, point_url + "/checks", "backup.check", source.id, check, {
-        "manifestSha256": digest, "timeoutSeconds": 150,
-        "application": "/usr/bin/grep", "arguments": ["-Fx", "ID=debian", "/etc/os-release"],
-    })
+    try:
+        report = complete_backup_job(api, point_url + "/checks", "backup.check", source.id, check, {
+            "manifestSha256": digest, "timeoutSeconds": 150,
+            "application": "/usr/bin/grep", "arguments": ["-Fx", "ID=debian", "/etc/os-release"],
+        })
+    except (RuntimeError, TimeoutError):
+        with suppress(subprocess.SubprocessError):
+            unit = f"bbhyper-backup-check@{check}.service"
+            log = lab["ssh"](address, shlex.join(["sudo", "-n", "journalctl", "--no-pager", "-u", unit, "-n", "28"]))
+            print(log, file=sys.stderr, flush=True)
+        raise
     test_vm = str(UUID(report["testVmId"]))
     require(report["id"] == check and report["recoveryPointId"] == point and report["manifestSha256"] == digest
             and test_vm not in (source.vm, check) and not report.get("errorCode"),

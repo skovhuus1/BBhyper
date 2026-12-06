@@ -222,6 +222,8 @@ Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner,
 
 **Gæstenetværk** viser værtens lokale portgrupper. En netværksadministrator kan oprette, omdøbe og fjerne ubrugte grupper efter forhåndsvisning. Under en stoppet VM’s **Netværk** kan du tilslutte, skifte eller frakoble portgruppen og se VLAN’et. Tre KVM-gæster har verificeret trafik og VLAN-adskillelse på samme vært før og efter genstart. [Lokalt gæstenetværk](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk) [KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/46553399088/job/142322281801)
 
+På en fjernvært kan en administrator prøve en statisk IPv4-management-gateway under **Gæstenetværk → Management-gateway**. En ny godkendt forbindelse mellem managementserver og vært kræves for at gemme ændringen. Ved manglende bekræftelse gendanner værten den tidligere gateway. [Gatewayændring](INSTALLATION.md#skift-den-statiske-management-gateway-fra-værtskonsollen)
+
 I **Opret VM** viser feltet **Netværk** portgrupperne på den valgte vært. Du kan vælge **Uden netværk** og tilslutte netværk senere. Hvis værten mangler portgrupper, viser feltet næste trin. Skift af vært nulstiller netværksvalget.
 
 På en stoppet VM kan du vælge netværk direkte under **VM → Netværk** og trykke **Tilslut netværk**. Brug **Skift netværk**, når VM’en allerede har et primært netværk. Hvis værten mangler portgrupper, kan en netværksadministrator vælge **Klargør netværk** og oprette gruppen på den forvalgte vært, også mens VM’en kører. **Tilbage til VM-netværk** åbner den samme VM. Stop VM’en, før du tilslutter netværket.

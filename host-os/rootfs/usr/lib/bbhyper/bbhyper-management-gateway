@@ -128,10 +128,17 @@ def replace_config_gateway(data, device, before, after):
     return "".join(lines).encode("utf-8")
 
 
-def preview(gateway):
+def current_configuration():
     command("/usr/bin/systemctl", "is-active", "--quiet", "networking.service")
     before = read_route()
     identity = interface_identity(before["device"])
+    data, _ = safe_config(INTERFACES)
+    replace_config_gateway(data, before["device"], before["gateway"], before["gateway"])
+    return before, identity, data
+
+
+def preview(gateway):
+    before, identity, data = current_configuration()
     subnet = ipaddress.IPv4Interface(identity["address"])
     gateway = ipaddress.IPv4Address(gateway)
     reserved = {subnet.ip, ipaddress.IPv4Address(before["gateway"])}
@@ -140,7 +147,6 @@ def preview(gateway):
     if gateway not in subnet.network or gateway in reserved:
         raise ValueError("Choose a different gateway on the current management subnet.")
     after = {**before, "gateway": str(gateway)}
-    data, _ = safe_config(INTERFACES)
     candidate = replace_config_gateway(data, before["device"], before["gateway"], after["gateway"])
     plan = {"before": before, "after": after, "interface": identity, "configuration": digest(data),
             "candidate": digest(candidate), "boot": boot_id()}
@@ -188,8 +194,11 @@ def rollback(state):
 
 
 def reconcile(state):
-    if state["status"] == "pending" and (state["boot"] != boot_id() or boottime() >= state["deadline"]):
-        return rollback(state)
+    if state["status"] == "pending":
+        if state["boot"] != boot_id() or boottime() >= state["deadline"]:
+            return rollback(state)
+        if digest(safe_config(INTERFACES)[0]) == state["candidate"]:
+            return save({**state, "status": "confirmed"})
     return state
 
 
@@ -212,7 +221,17 @@ def manage(args):
         if args.action == "preview":
             return preview(args.gateway)
         if args.action == "apply":
-            if state.get("revision") == args.revision and state["after"]["gateway"] == args.gateway:
+            operation = getattr(args, "id", None)
+            origin = "controller" if operation else "local"
+            if (state.get("revision") == args.revision and state["after"]["gateway"] == args.gateway and
+                    state.get("origin", "local") == origin and (operation is None or state["id"] == operation)):
+                if state["status"] == "pending" and read_route() == state["before"]:
+                    data, _ = safe_config(INTERFACES)
+                    if (digest(data) != state["configuration"] or
+                            interface_identity(state["before"]["device"]) != state["interface"]):
+                        raise ValueError("The gateway configuration changed during the operation.")
+                    command("/usr/bin/systemctl", "is-active", "--quiet", TIMER)
+                    write_route(state["after"])
                 return state
             if state["status"] == "pending":
                 raise ValueError("A management gateway change is already awaiting confirmation.")
@@ -222,7 +241,8 @@ def manage(args):
             plan = preview(args.gateway)
             if plan["revision"] != args.revision:
                 raise ValueError("The management interface or configuration changed. Preview the change again.")
-            state = save({**plan, "id": str(uuid.uuid4()), "status": "pending", "deadline": boottime() + DEADLINE})
+            state = save({**plan, "id": operation or str(uuid.uuid4()), "origin": origin,
+                          "status": "pending", "deadline": boottime() + DEADLINE})
             try:
                 write_route(plan["after"])
             except (OSError, ValueError, subprocess.SubprocessError):
@@ -231,6 +251,8 @@ def manage(args):
             return state
         if state.get("id") != args.id:
             raise ValueError("The selected operation does not match the management gateway transaction.")
+        if getattr(args, "remote", False) and state.get("origin") != "controller":
+            raise ValueError("This gateway transaction was started from the local console.")
         if args.action == "confirm" and state["status"] == "confirmed":
             return state
         if args.action == "rollback" and state["status"] in {"pending", "needs_review", "rolled_back"}:
@@ -250,11 +272,53 @@ def manage(args):
         return save({**state, "status": "confirmed"})
 
 
+def serve():
+    fields = {"status": {"action", "id"}, "preview": {"action", "id", "gateway"},
+              "apply": {"action", "id", "gateway", "revision"}, "confirm": {"action", "id"}, "rollback": {"action", "id"}}
+    action = ""
+    try:
+        line = sys.stdin.buffer.readline(4097)
+        if len(line) > 4096 or not line.endswith(b"\n"):
+            raise ValueError("Invalid request length.")
+        request = json.loads(line)
+        if not isinstance(request["action"], str):
+            raise ValueError("Invalid command.")
+        action = request["action"]
+        if action not in fields or set(request) != fields[action] or str(uuid.UUID(request["id"])) != request["id"]:
+            raise ValueError("Invalid command.")
+        if action in {"preview", "apply"}:
+            ipaddress.IPv4Address(request["gateway"])
+        if action == "apply" and not re.fullmatch(r"[a-f0-9]{64}", request["revision"]):
+            raise ValueError("Invalid revision.")
+        state = manage(argparse.Namespace(**request, remote=True))
+        if action == "preview":
+            state = {**state, "id": request["id"], "status": "preview"}
+        if action == "status" and state["status"] == "idle":
+            try:
+                before, identity, _ = current_configuration()
+                state.update(before=before, interface=identity)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                state["reason"] = "unsupported"
+        result = {key: state[key] for key in ("id", "status", "before", "after", "interface", "revision", "origin", "reason")
+                  if key in state}
+        if state["status"] == "pending":
+            result["secondsRemaining"] = max(0, int(state["deadline"] - boottime()))
+        print(json.dumps({"result": result}), flush=True)
+    except BlockingIOError:
+        print('{"error":"host_busy"}', flush=True)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(str(error), file=sys.stderr)
+        code = {"preview": "management_gateway_unsupported", "apply": "management_gateway_changed",
+                "confirm": "management_gateway_unconfirmed", "rollback": "management_gateway_unconfirmed"}
+        print(json.dumps({"error": code.get(action, "host_unavailable")}), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("status")
     actions.add_parser("watchdog")
+    actions.add_parser("serve")
     actions.add_parser("preview").add_argument("gateway")
     apply = actions.add_parser("apply")
     apply.add_argument("gateway")
@@ -265,7 +329,11 @@ def main():
         if os.geteuid() != 0:
             raise ValueError("Run management gateway commands as root.")
         os.umask(0o077)
-        result = manage(parser.parse_args())
+        args = parser.parse_args()
+        if args.action == "serve":
+            serve()
+            return 0
+        result = manage(args)
         if result["status"] == "pending":
             result = {**result, "secondsRemaining": max(0, int(result["deadline"] - boottime()))}
         print(json.dumps(result, sort_keys=True))

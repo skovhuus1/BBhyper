@@ -35,6 +35,14 @@ export function errorText(error: unknown, t: Translate) {
     case "host_identity": return t("Forbindelsen svarede med en anden værtsidentitet.", "The connection returned a different host identity.");
     case "host_protocol": return t("Værtsagentens inventar kunne ikke læses. Kontrollér agentens version.", "The host agent returned an unsupported inventory. Check the agent version.");
     case "host_timeout": return t("Værtsagenten svarede ikke inden tidsgrænsen.", "The host agent did not respond before the deadline.");
+    case "management_gateway_unsupported": return t("Kontrollér, at værten understøtter gatewaystyring, og at gatewayen er gyldig på managementnettets subnet.",
+      "Check that the host supports gateway management and that the gateway is valid on the management subnet.");
+    case "management_gateway_changed": return t("Forhåndsvisningen er forældet, eller værten har allerede en ændring i gang. Hent status igen.",
+      "The preview expired or the host already has a change in progress. Refresh the status.");
+    case "management_gateway_unconfirmed": return t("Gatewayændringen kunne ikke bekræftes. Kontrollér status inden et nyt forsøg.",
+      "The gateway change could not be confirmed. Check its status before trying again.");
+    case "management_gateway_local_only": return t("Brug den lokale værtskonsol på denne vært.", "Use the local console on this host.");
+    case "management_gateway_unavailable": return t("Værtens gatewaystatus kunne ikke hentes.", "The host gateway status could not be retrieved.");
     case "quorum_status_unsupported": return t("Værtsagenten understøtter endnu ikke quorumstatus.", "This host agent does not support quorum status yet.");
     case "quorum_host_unavailable": return t("Værtsagentens quorumstatus kunne ikke hentes.", "The host agent could not provide its quorum status.");
     case "invalid_quorum_membership": return t("Kontrollér klynge, medlemsoplysninger og bekræftelse.", "Check the cluster, member details and confirmation.");

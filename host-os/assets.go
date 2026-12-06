@@ -45,4 +45,5 @@ var ManagedJoinUnits embed.FS
 // ManagementGateway ships the local recovery runtime inside the signed compute binary.
 //
 //go:embed rootfs/usr/lib/bbhyper/bbhyper-management-gateway rootfs/etc/systemd/system/bbh-management-gateway.service rootfs/etc/systemd/system/bbh-management-gateway.timer
+//go:embed rootfs/etc/systemd/system/bbh-management-gateway.socket rootfs/etc/systemd/system/bbh-management-gateway@.service
 var ManagementGateway embed.FS

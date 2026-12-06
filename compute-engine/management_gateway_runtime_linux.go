@@ -18,6 +18,8 @@ const managementGatewayHelper = "usr/lib/bbhyper/bbhyper-management-gateway"
 var managementGatewayUnits = []string{
 	"bbh-management-gateway.service",
 	"bbh-management-gateway.timer",
+	"bbh-management-gateway.socket",
+	"bbh-management-gateway@.service",
 }
 
 // PrepareManagementGatewayRuntime installs new runtime files on existing hosts
@@ -35,7 +37,7 @@ func PrepareManagementGatewayRuntime(ctx context.Context) error {
 		if err := installManagementGatewayRuntime("/"); err != nil {
 			return err
 		}
-		cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", "enable", "--now", "bbh-management-gateway.timer")
+		cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", "enable", "--now", "bbh-management-gateway.timer", "bbh-management-gateway.socket")
 		if output, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("activate management gateway recovery: %w: %s", err, output)
 		}

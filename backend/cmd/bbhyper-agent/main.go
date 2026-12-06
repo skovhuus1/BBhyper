@@ -133,6 +133,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		SnapshotRestore:    provider.RestoreFilesystemSnapshot,
 		SnapshotCatalog:    provider.FilesystemSnapshotCatalog,
 		HostRestart:        hostRestart,
+		ManagementGateway:  agent.ControlManagementGateway,
 		HostConsole:        hostConsole,
 		QuorumObservation:  cluster.ObserveLocalQuorum,
 		QuorumMembership:   cluster.ChangeHostMembership,
@@ -159,10 +160,11 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	newHandler := func(token string, control *tls.Config) (http.Handler, *tls.Config, error) {
 		if !guestRuntime {
 			nodeOperations := agent.NativeOperations{
-				HostRestart:    operations.HostRestart,
-				HostConsole:    operations.HostConsole,
-				SSHAccess:      operations.SSHAccess,
-				UpdateReceiver: operations.UpdateReceiver,
+				HostRestart:       operations.HostRestart,
+				ManagementGateway: operations.ManagementGateway,
+				HostConsole:       operations.HostConsole,
+				SSHAccess:         operations.SSHAccess,
+				UpdateReceiver:    operations.UpdateReceiver,
 			}
 			switch role {
 			case hostos.RoleBackup:

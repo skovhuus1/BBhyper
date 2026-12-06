@@ -1519,6 +1519,8 @@ Kanalindstillinger krypteres ved lagring, og URL'er, adgangskoder og signeringsn
 
 ### Skift den statiske management-gateway fra værtskonsollen
 
+For en fjernvært kan en administrator med adgang til værtsforbindelser vælge værten under **Gæstenetværk** og åbne **Management-gateway**. Brug **Forhåndsvis** til at kontrollere den aktuelle og den nye gateway, og vælg derefter **Prøv gateway i 90 sekunder**. **Gem gateway** sender bekræftelsen gennem en ny godkendt TLS-forbindelse fra managementserveren til værten. Hvis forbindelsen afbrydes, henter panelet status igen, når værten vender tilbage.
+
 Brug den lokale administrator-shell på en installeret vært med én statisk IPv4-default route via ifupdown. Den nye gateway skal ligge på samme subnet. Ændringen bevarer værtens management-IP og agentens certifikat.
 
 1. Kør `sudo /usr/lib/bbhyper/bbhyper-management-gateway preview 192.0.2.1` med den ønskede gateway. Kontrollér enheden, den aktuelle gateway og den nye gateway i svaret. Kopiér værdien under `revision`.

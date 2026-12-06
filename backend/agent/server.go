@@ -40,6 +40,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
+	ManagementGateway        ManagementGatewayControl
 	SSHAccess                func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
 	QuorumObservation        func(context.Context, string) cluster.QuorumObservation
 	QuorumMembership         func(context.Context, string, cluster.MembershipRequest, bool) (cluster.MembershipReceipt, error)
@@ -123,6 +124,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		operations = native[0]
 	}
 	mux := http.NewServeMux()
+	if operations.ManagementGateway != nil {
+		mux.HandleFunc("PUT /v1/management-gateway/{id}", managementGatewayHandler(agentID, operations.ManagementGateway))
+	}
 	if operations.RestoreBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-restores/{id}", backupRestoreHandler(agentID, operations.RestoreBackup))
 	}

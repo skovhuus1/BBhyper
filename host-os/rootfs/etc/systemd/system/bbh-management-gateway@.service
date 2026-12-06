@@ -1,0 +1,21 @@
+[Unit]
+Description=Apply a BBHyper management gateway operation
+ConditionKernelCommandLine=!boot=live
+After=networking.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/bbhyper/bbhyper-management-gateway serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=25s
+StateDirectory=bbhyper/management-gateway
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/network
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_CHOWN
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK

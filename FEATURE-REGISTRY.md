@@ -733,7 +733,7 @@ Kopiér virtuel netværkstrafik til autoriseret analyse.
 Valider VLAN, MTU, uplinks og netværksforbindelser.
 
 - Implementering — In development
-- Test — VXLAN-status, rute-MTU, transportlink og pakketal verificeret i KVM. Lokal klargøring og watchdog for statisk IPv4-management-gateway er implementeret. Afprøvning på installerede værter og bekræftelse fra managementpanelet afventer.
+- Test — VXLAN-status, rute-MTU, transportlink og pakketal verificeret i KVM. Statisk management-gateway kan prøves i panelet og bekræftes over en fjern mTLS-forbindelse. Afprøvning på installerede værter og skift af management-IP afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller
 - Rolle — Network Administrator

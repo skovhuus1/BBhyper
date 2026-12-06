@@ -2,10 +2,12 @@ import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { VXLANConnections } from "./vxlan";
+import { ManagementGateway } from "./management-gateway";
 
-export function GuestNetworks({ hosts, canManage, csrf, t, onQueued, initialHostID = "", onReturn }: {
+export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQueued, initialHostID = "", onReturn }: {
   hosts: Host[];
   canManage: boolean;
+  canManageGateway?: boolean;
   csrf?: string;
   t: Translate;
   onQueued: (id: string) => void;
@@ -138,6 +140,7 @@ export function GuestNetworks({ hosts, canManage, csrf, t, onQueued, initialHost
         </div>
       </form>}
     </div>}
+    {host && canManageGateway && !onReturn && <ManagementGateway key={host.id} host={host} csrf={csrf} t={t} />}
     <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
   </>;
 }

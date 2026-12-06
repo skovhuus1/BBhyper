@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/management-gateway.yml'
       - 'host-os/rootfs/etc/systemd/system/bbh-management-gateway.*'
+      - 'host-os/rootfs/etc/systemd/system/bbh-management-gateway@.service'
       - 'host-os/rootfs/usr/lib/bbhyper/bbhyper-management-gateway'
       - 'tests/*management-gateway*'
   workflow_dispatch:
@@ -23,6 +24,6 @@ jobs:
       - name: Kontrollér lokal recovery-timer
         run: |
           systemd-analyze calendar '*-*-* *:*:00/5'
-          systemd-analyze verify host-os/rootfs/etc/systemd/system/bbh-management-gateway.{service,timer}
+          systemd-analyze verify host-os/rootfs/etc/systemd/system/bbh-management-gateway.{service,timer,socket} host-os/rootfs/etc/systemd/system/bbh-management-gateway@.service
       - name: Afbryd managementnet og verificér tilbagerulning
         run: sudo bash tests/native-management-gateway.sh --systemd

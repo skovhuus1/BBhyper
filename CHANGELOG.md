@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Kommende
+
+- Isolerede gendannelsestests starter testkopier med én QEMU Guest Agent-kanal, også når gæsteagenten allerede er aktiveret i den gemte VM-konfiguration.
+
 ## 0.1.0-dev.142
 
 - Under **VM → Netværk** åbner **Tilføj netkort** formularen over netkortlisten. Hvis en portgruppe er genskabt på samme VLAN, kan du vælge den aktuelle gruppe igen. Panelet beder om et nyt valg, hvis portgruppen ændrer sig, mens formularen er åben.

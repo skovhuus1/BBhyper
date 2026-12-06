@@ -182,7 +182,7 @@ Backupjob for stoppede QCOW2-gæster læser QEMUs ændringskort med værtens eks
 
 Backupadministratorer kan nulstille ændringssporingen for en lokal QCOW2-systemdisk under VM’ens **Lager**. Nulstillingen bevarer eksisterende gendannelsespunkter og udløser en fuld læsning ved næste backup. [Nulstil ændringssporing](INSTALLATION.md#nulstil-ændringssporing)
 
-En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontrollerer opstart og QEMU Guest Agent og kan køre en applikationskontrol. Rapporten gemmer resultaterne særskilt. [Gendannelsestest på værten](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
+En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontrollerer opstart og QEMU Guest Agent og kan køre en applikationskontrol. Testkopien bruger én gæsteagentkanal, også når gæsteagenten allerede er aktiveret i backupen. Rapporten gemmer resultaterne særskilt. [Gendannelsestest på værten](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
 **Backup og gendannelse** viser værtens registrerede backupmål, fri plads, gendannelsespunkter og gemte testrapporter. En backupadministrator kan sætte lokal backup, integritetskontrol, gendannelse som ny VM og en isoleret opstartstest i kø på samme vært. En testplan kan løbende vælge det seneste læsbare gendannelsespunkt for en VM på et bestemt backupmål. [Registrér og vis et backupmål](INSTALLATION.md#vis-lokale-backupmål-i-management)
 

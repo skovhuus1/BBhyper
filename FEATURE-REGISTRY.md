@@ -1239,13 +1239,14 @@ Gendan VM, virtuel disk eller enkelte filer.
 Automatisk gendannelse og opstartstest.
 
 - Implementering — Implemented
-- Test — Planlægning, isoleret opstart, gæsteagent, applikationskontrol og oprydning er verificeret. Rapporten viser hvert trin separat.
+- Test — Planlægning, isoleret opstart, gæsteagent, applikationskontrol og oprydning er verificeret. Rapporten viser hvert trin separat. Den udvidede regressionsprøve dækker backup med en allerede aktiveret QEMU Guest Agent.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, isolated-test-network
 - Kompatibilitet — Isoleret testnetværk, kompatibel VM og helbredskontrol
 - Rolle — Backup Administrator
 - Verificerede versioner — 0.1.0-dev.118, 0.1.0-dev.119
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/66)
 - Verifikationsbevis — GitHub Actions 46891222618 afprøvede commit ad62c6e på Debian 13 med KVM og en BIOS-gæst med QEMU Guest Agent. Testgæsten havde ny MAC og kunne ikke nå en lyttende tjeneste på værten. En applikationsfejl bevarede den selvstændige status for bestået VM-gendannelse.
+- Verifikationsbevis — CI 47684615067 startede en isoleret KVM-testkopi fra en backup med gæsteagenten aktiveret. Den almindelige QEMU-kanal var tilgængelig til kontrol af gæst og applikation, og prøven bekræftede isolation og oprydning. Alle seks job i gendannelseskørslen bestod.
 - Verifikationsbevis — Samme kørsel afviste en beskadiget backup og afprøvede en intakt disk, hvor opstart og gæsteagent aldrig blev bekræftet. Arbejdsområdet blev tømt, og test-results læste gemte rapporter via den byggede CLI.
 - Verifikationsbevis — Managementprøven over mTLS med PGlite afprøvede adgang, CSRF, organisation, jobgentagelse og afvisning af en ekstra test på samme vært. Den bevarede en bestået opstart ved applikationsfejl. Chrome afprøvede indsendelse og opdatering af rapportlisten med testdata.
 - Verifikationsbevis — TestNativeBackupCheckJournal bestod på en disponibel Debian 13-node med systemd og indlejret KVM. Tjenesten afviste et ændret manifest, startede testgæster med QEMU Guest Agent, skelnede mellem bestået opstart og fejlet applikationskontrol, genbrugte den publicerede rapport og fjernede arbejdsfilerne.

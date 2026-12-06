@@ -1126,7 +1126,10 @@
       "supportedVersions": [],
       "status": "In development",
       "testStatus": "Migrationsnettet kan konfigureres pr. værtsagent. Panelet kontrollerer lokal adresse, VLAN og MTU og prøver en autentificeret forbindelse bundet til de valgte interfaces. Samlet administration af management-, lager- og backupnet samt en fysisk klyngeprøve afventer.",
-      "validationEvidence": [],
+      "validationEvidence": [
+        "GitHub-kørsel 47610913408 afprøvede autentificeret TCP via VLAN 72 og MTU 1450 mellem to isolerede Linux-netværksrum med IPv4 og IPv6. Prøven afviste manglende adresse, forkert VLAN, forkert MTU, forkert adgangsbevis og genbrug af en lukket modtager.",
+        "Browserprøven med simuleret management-API viste en bekræftet migrationsforbindelse, manglende netværkskonfiguration og separate afslag for VLAN og MTU på dansk og engelsk ved 320–1440 px."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Adskilte interfaces, VLAN eller VRF med dokumenteret routing",
       "acceptanceCriteria": [

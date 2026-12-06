@@ -656,6 +656,8 @@ Separate management-, storage-, migrations- og backupnetværk.
 - Kompatibilitet — Adskilte interfaces, VLAN eller VRF med dokumenteret routing
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/36)
+- Verifikationsbevis — GitHub-kørsel 47610913408 afprøvede autentificeret TCP via VLAN 72 og MTU 1450 mellem to isolerede Linux-netværksrum med IPv4 og IPv6. Prøven afviste manglende adresse, forkert VLAN, forkert MTU, forkert adgangsbevis og genbrug af en lukket modtager.
+- Verifikationsbevis — Browserprøven med simuleret management-API viste en bekræftet migrationsforbindelse, manglende netværkskonfiguration og separate afslag for VLAN og MTU på dansk og engelsk ved 320–1440 px.
 
 **Acceptkriterier**
 

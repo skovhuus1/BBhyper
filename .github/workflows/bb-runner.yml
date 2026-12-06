@@ -57,8 +57,17 @@ jobs:
             python3 -B tests/fixtures/rolling-update-lab-prepare.py "$work/package" --apply
           bash tests/rolling-update-lab.sh "$work/image/BBHyper-amd64.iso" --guest -- \
             python3 -B tests/fixtures/rolling-update-lab-prepare.py "$work/package" --expect-kernel-failure
+          echo BBHYPER_GAMER_ROLLING_LAB_COMPLETED
           '@
           $program = $program.Replace([string][char]13, '')
           $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($program))
-          & wsl.exe --distribution BBHyperBuild --user root --exec bash -c ('printf %s ' + $payload + ' | base64 -d | bash')
-          exit $LASTEXITCODE
+          $launcher = 'set -eu; bash -c "$(printf %s "$1" | base64 -d)" </dev/null'
+          $encodedLauncher = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($launcher))
+          $execution = 'printf %s ' + $encodedLauncher + ' | base64 -d | bash -s -- ' + $payload
+          $confirmed = $false
+          & wsl.exe --distribution BBHyperBuild --user root --exec bash -c $execution | ForEach-Object {
+              if ($_ -ceq 'BBHYPER_GAMER_ROLLING_LAB_COMPLETED') { $confirmed = $true }
+              Write-Output $_
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!$confirmed) { throw 'The cluster test did not report completion.' }

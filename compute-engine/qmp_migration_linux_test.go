@@ -240,7 +240,7 @@ func testNativeLiveMigrationStream(t *testing.T, stream *os.File, socket, bundle
 	unit := os.Getenv("BBHYPER_TEST_QMP_MIGRATION_UNIT")
 	keys := filepath.Join(journal, "host-keys")
 	start := func(request LiveMigrationStream) error {
-		return startLiveMigrationStream(t.Context(), request, stream, runtime, keys, socket, unit, prepared.PID)
+		return startLiveMigrationStream(t.Context(), request, stream, runtime, keys, socket, unit, prepared.PID, nil)
 	}
 	wrongPeer := input
 	wrongPeer.Peer.Invocation = strings.Repeat("d", 32)

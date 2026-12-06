@@ -24,13 +24,15 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_QEMU") != "1" {
 		t.Skip("run with BBHYPER_TEST_QEMU=1 on Linux with QEMU and binutils")
 	}
-	t.Run("seal-disk", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, false, false) })
-	t.Run("move-running-guest", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, true, false) })
-	t.Run("cancel-source", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, false, true) })
+	for _, mode := range []string{"seal-disk", "move-running-guest", "recover-seal", "cancel-source"} {
+		t.Run(mode, func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, mode) })
+	}
 }
 
-func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff, abort bool) {
+func testNativeLiveMigrationEncryptedDisk(t *testing.T, mode string) {
 	t.Helper()
+	handoff := mode == "move-running-guest" || mode == "recover-seal"
+	abort := mode == "cancel-source"
 	dir, err := os.MkdirTemp("/tmp", "bbh-disk-tls-")
 	if err != nil {
 		t.Fatal(err)
@@ -258,28 +260,53 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff, abort bool) {
 		verifyMirrorDisk(t, target, lastTargetValue, seed, 4<<20)
 		return
 	}
-	if err := srcDisk.sealMirror(ctx, from); !errors.Is(err, errLiveMigrationDisk) {
+	tryUnexpectedIntent := func() error {
+		t.Error("recorded a disk seal without a verified pause")
+		return errLiveMigrationDisk
+	}
+	err = withMonitor(ctx, from, func(m *qmp) error {
+		return srcDisk.drainPausedMirror(ctx, m, false, tryUnexpectedIntent)
+	})
+	if !errors.Is(err, errLiveMigrationDisk) {
 		t.Fatalf("sealed disk while the source was still running: %v", err)
 	}
 	guestWrite(guest, 2)
 	if handoff {
+		if err := withMonitor(ctx, from, func(m *qmp) error {
+			return verifyLiveMigrationSourceMirrorReady(m, dir, sourceVM, nil)
+		}); err != nil {
+			t.Fatal(migrationDiskTestError(err))
+		}
 		startNativeDiskMigrationMemory(t, ctx, from, to, move.ID, clientTLS, serverTLS, dstName)
 		waitNativeDiskMigrationState(t, ctx, from, "pre-switchover")
 	} else {
 		command(from, "stop")
 	}
 	pauseObserved := time.Now()
-	if err := srcDisk.sealMirror(ctx, from); err != nil {
-		t.Fatal(migrationDiskTestError(err))
-	}
-	if err := withMonitor(ctx, from, srcDisk.closeMirror); err != nil {
-		t.Fatal(migrationDiskTestError(err))
-	}
-	if err := withMonitor(ctx, to, dstDisk.stopExport); err != nil {
-		t.Fatal(migrationDiskTestError(err))
+	switch {
+	case mode == "recover-seal":
+		testNativeLiveMigrationSealReplay(t, ctx, srcDisk, from, dir, sourceVM)
+	case handoff:
+		if err := withMonitor(ctx, from, func(m *qmp) error {
+			return sealLiveMigrationSourceDisk(ctx, m, dir, sourceVM)
+		}); err != nil {
+			t.Fatal(migrationDiskTestError(err))
+		}
+	default:
+		if err := withMonitor(ctx, from, func(m *qmp) error {
+			if err := srcDisk.drainPausedMirror(ctx, m, false, func() error { return nil }); err != nil {
+				return err
+			}
+			return srcDisk.removeCancelledMirror(m, true)
+		}); err != nil {
+			t.Fatal(migrationDiskTestError(err))
+		}
 	}
 	// A confirmed NBD endpoint must never open again after it has closed.
 	if !handoff {
+		if err := withMonitor(ctx, to, dstDisk.stopExport); err != nil {
+			t.Fatal(migrationDiskTestError(err))
+		}
 		err := withMonitor(ctx, to, func(m *qmp) error {
 			_, err := dstDisk.offerExport(ctx, m, dir, bind, "", binding, func(*os.File) error {
 				t.Error("attempted to reopen a finished export")
@@ -312,13 +339,21 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff, abort bool) {
 		return
 	}
 
-	if err := withMonitor(ctx, from, func(m *qmp) error { return advanceQEMUOutgoingCutover(ctx, m) }); err != nil {
+	if err := withMonitor(ctx, from, func(m *qmp) error {
+		if err := sealLiveMigrationSourceDisk(ctx, m, dir, sourceVM); err != nil {
+			return err
+		}
+		return advanceQEMUOutgoingCutover(ctx, m)
+	}); err != nil {
 		t.Fatal(migrationDiskTestError(err))
 	}
 	waitNativeDiskMigrationState(t, ctx, to, "completed")
 	receiverState, err := State(ctx, to)
 	if err != nil || receiverState.Running || (receiverState.State != "paused" && receiverState.State != "prelaunch") {
 		t.Fatalf("destination ran before the source exited: %+v, %v", receiverState, err)
+	}
+	if err := withMonitor(ctx, to, dstDisk.stopExport); err != nil {
+		t.Fatal(migrationDiskTestError(err))
 	}
 	command(from, "quit")
 	select {
@@ -339,6 +374,51 @@ func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff, abort bool) {
 	t.Logf("destination acknowledged the next guest write %s after the observed source pause", time.Since(pauseObserved).Round(time.Millisecond))
 	verifyMirrorDisk(t, source, 2, seed, 4<<20)
 	verifyMirrorDisk(t, target, 3, seed, 4<<20)
+}
+
+func testNativeLiveMigrationSealReplay(t *testing.T, ctx context.Context, disk liveMigrationDisk, socket, dir string, source LiveMigrationVMRequest) {
+	t.Helper()
+	name := liveMigrationDiskSourceName(source.Handoff.ID)
+	var record liveMigrationDiskSourceRecord
+	if err := readPrivateJobRecord(dir, name, &record); err != nil || !record.Confirmed {
+		t.Fatalf("missing source disk receipt: %+v, %v", record, err)
+	}
+	record.SealState = liveMigrationDiskSealing
+	if err := savePrivateJobRecord(dir, name, record, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := withMonitor(ctx, socket, func(m *qmp) error {
+		return m.callWith("block-job-cancel", map[string]any{"device": mirrorJobID(disk.operation), "force": false}, nil)
+	}); err != nil {
+		t.Fatal(migrationDiskTestError(err))
+	}
+	// Lose the seal reply before the controller receives or records it.
+	job := systemDiskMirror{Job: disk.operation}
+	if err := observeMirror(ctx, socket, func(m *qmp) (bool, error) {
+		active, err := job.currentJob(m)
+		return active.Status == "concluded", err
+	}); err != nil {
+		t.Fatal(migrationDiskTestError(err))
+	}
+	err := withMonitor(ctx, socket, func(m *qmp) error {
+		return disk.drainPausedMirror(ctx, m, false, func() error {
+			t.Error("accepted a concluded disk job without a saved seal intent")
+			return nil
+		})
+	})
+	if !errors.Is(err, errLiveMigrationDisk) {
+		t.Fatalf("an unrecorded seal was accepted: %v", err)
+	}
+	for range 2 {
+		if err := withMonitor(ctx, socket, func(m *qmp) error {
+			return sealLiveMigrationSourceDisk(ctx, m, dir, source)
+		}); err != nil {
+			t.Fatal(migrationDiskTestError(err))
+		}
+	}
+	if err := readPrivateJobRecord(dir, name, &record); err != nil || record.SealState != liveMigrationDiskSealed {
+		t.Fatalf("source did not persist the verified seal: %+v, %v", record, err)
+	}
 }
 
 func migrationDiskTestError(err error) error {

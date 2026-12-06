@@ -1674,11 +1674,12 @@ Diskkryptering og central nøglestyring.
 Krypteret overførsel af VM-data.
 
 - Implementering — In development
-- Test — QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. Destinationsagenten klargør den præcise disk, og kildeagenten kan starte, aflæse og afbryde den tilhørende spejling over migrationsnettet. Det samlede klyngejob med overdragelse af disken og prøver mellem fysiske værter afventer.
+- Test — QEMU-prøven har overført den aktive gæst og systemdisken med gensidigt verificeret TLS. For en særskilt disk kræver hukommelsesforbindelsen den synkroniserede disk og det matchede måldisktilbud. Kildeagenten gemmer en bekræftet afslutning af de sidste diskskrivninger før de sidste hukommelsesdata. Det samlede klyngejob med overdragelse af disken og prøver mellem fysiske værter afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
+- Verifikationsbevis — GitHub-kørsel 47620809353 bekræftede genforsøg efter en delvis eller fuldført start af kildens spejling. Ved annullering kunne gæsten skrive videre på sin egen disk.
 - Verifikationsbevis — GitHub-kørsel 47619982664 genfandt destinationens NBD-port efter mistet kvittering og afviste et ændret tilbud og genåbning af en lukket port. Den samme kørsel bestod systemd-prøven på den reserverede OpenZFS-disk.
 - Verifikationsbevis — GitHub-kørsel 47619027185 startede modtageren via systemd med KVM og OpenZFS. QMP viste den reserverede disk ved den ventende proces, quorum beholdt kildeejeren, og annullering fjernede den særskilte VM-definition og volumen.
 - Verifikationsbevis — GitHub-kørsel 47617184755 genfandt samme OpenZFS-GUID efter mistet kvittering, afviste sletning af en udskiftet målvolumen og bevarede en ordinær VM-disk under annulleringen.

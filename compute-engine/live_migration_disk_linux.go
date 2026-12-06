@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -202,63 +203,66 @@ func (d liveMigrationDisk) mirrorTargetPresent(m *qmp) (bool, error) {
 	return false, nil
 }
 
-// sealMirror takes a synchronized copy while the source is paused. QEMU's
-// graceful cancellation of a ready mirror drains its final writes and keeps
-// the source disk attached. The caller must own the source pause.
-func (d liveMigrationDisk) sealMirror(ctx context.Context, socket string) error {
-	requested := false
-	job := systemDiskMirror{Job: d.operation}
-	return observeMirror(ctx, socket, func(m *qmp) (bool, error) {
-		if err := d.verifyAttached(m); err != nil {
-			return false, err
-		}
-		var status Status
-		if err := m.call("query-status", &status); err != nil {
-			return false, err
-		}
-		if status.Running || (status.State != "paused" && status.State != "finish-migrate") {
-			return false, errLiveMigrationDisk
-		}
-		current, err := job.currentJob(m)
-		if err != nil {
-			return false, err
-		}
-		if current.Error != "" {
-			return false, errLiveMigrationDisk
-		}
-		if requested {
-			return current.Status == "concluded", nil
-		}
-		if current.Status != "ready" {
-			return false, errLiveMigrationDisk
-		}
-		if err := d.verifyMirrorTarget(m); err != nil {
-			return false, err
-		}
-		requested = true
-		return false, m.callWith("block-job-cancel", map[string]any{"device": mirrorJobID(d.operation), "force": false}, nil)
-	})
-}
-
-func (d liveMigrationDisk) closeMirror(m *qmp) error {
-	if err := d.verifyAttached(m); err != nil {
+// drainPausedMirror leaves the original disk attached. A concluded job is
+// evidence only after the caller has durably recorded its graceful stop.
+func (d liveMigrationDisk) drainPausedMirror(ctx context.Context, monitor *qmp, sealing bool, recordIntent func() error) error {
+	if err := d.verifyAttached(monitor); err != nil {
 		return err
 	}
-	job := systemDiskMirror{Job: d.operation}
-	current, err := job.currentJob(m)
-	if err != nil {
+	var status Status
+	if err := monitor.call("query-status", &status); err != nil {
 		return err
 	}
-	if current.Status != "concluded" || current.Error != "" {
+	if status.Running || (status.State != "paused" && status.State != "finish-migrate") {
 		return errLiveMigrationDisk
 	}
-	if err := d.verifyMirrorTarget(m); err != nil {
+	if err := d.verifyMirrorTarget(monitor); err != nil {
 		return err
 	}
-	if err := m.callWith("job-dismiss", map[string]string{"id": mirrorJobID(d.operation)}, nil); err != nil {
-		return err
+	job := systemDiskMirror{Job: d.operation}
+	requested := false
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		current, err := job.currentJob(monitor)
+		if err != nil {
+			return err
+		}
+		if current.Error != "" {
+			return ErrLiveMigrationTransferFailed
+		}
+		switch current.Status {
+		case "ready":
+			if !sealing {
+				if err := recordIntent(); err != nil {
+					return err
+				}
+				sealing = true
+			}
+			if !requested {
+				if err := monitor.callWith("block-job-cancel", map[string]any{"device": mirrorJobID(d.operation), "force": false}, nil); err != nil {
+					return err
+				}
+				requested = true
+			}
+		case "aborting", "waiting", "pending":
+			if !sealing {
+				return errLiveMigrationDisk
+			}
+		case "concluded":
+			if !sealing {
+				return errLiveMigrationDisk
+			}
+			return d.verifyAttached(monitor)
+		default:
+			return errLiveMigrationDisk
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
 	}
-	return d.removeMirrorTarget(m)
 }
 
 func (d liveMigrationDisk) removeMirrorTarget(m *qmp) error {

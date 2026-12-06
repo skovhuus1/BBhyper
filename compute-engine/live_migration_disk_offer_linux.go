@@ -28,23 +28,12 @@ func OfferLiveMigrationDisk(ctx context.Context, plan LiveMigrationPeerPlan) (Li
 		return offer, err
 	}
 	err := withAuthorizedLiveMigrationTLSEndpoint(ctx, input.Local, true, func(socket, unitName string, _ int32) error {
-		vm, err := Load(DefinitionsDir, input.Local.Handoff.Previous.VM.ID)
-		if err != nil {
-			return err
-		}
-		preparation := LiveMigrationPreparation{Handoff: input.Local.Handoff, DefinitionRevision: input.Local.DefinitionRevision}
-		reserved, err := loadReservedMigrationDisk(DefinitionsDir, vm, preparation, input.Local.DestinationDisk)
-		if err != nil {
-			return err
-		}
-		return withCertifiedMigrationMonitor(ctx, input, socket, unitName, 0,
+		return withCertifiedMigrationMonitor(ctx, input, liveMigrationKeyDirectory, socket, unitName, 0,
 			func(probe context.Context, monitor *qmp, peer *unix.Ucred, identity *LiveMigrationTLSIdentity, _ LiveMigrationTLSRequest) error {
-				medium, err := qmpSystemDisk(monitor)
+				disk, err := captureLiveMigrationDestinationDisk(monitor, input.Local)
 				if err != nil {
 					return err
 				}
-				disk := liveMigrationDisk{operation: input.Local.Handoff.ID, size: reserved.SizeBytes,
-					disk: mirrorDisk{Node: medium.Name, Set: zfsSystemDiskFDSet, Volume: reserved.VolumeGUID}}
 				offer, err = disk.offerExport(probe, monitor, liveMigrationKeyDirectory, endpoint.Address, endpoint.Interface,
 					plan.Binding(), func(listener *os.File) error {
 						return withLiveMigrationQEMUCredentials(liveMigrationRuntimeDirectory, identity, input.TLS, peer,

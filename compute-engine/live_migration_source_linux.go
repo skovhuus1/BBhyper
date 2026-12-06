@@ -39,6 +39,11 @@ type liveMigrationUnit struct {
 // process exit.
 func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest) (cluster.FenceProof, error) {
 	err := withAuthorizedLiveMigrationSource(ctx, input, cluster.ConfirmHostLiveMigrationCutover, func(socket, unit string) error {
+		// The separate-disk path still needs destination adoption before
+		// it can retire the only VM that was allowed to write the disk.
+		if err := checkNoLiveMigrationSourceMirror(DefinitionsDir, input.Handoff.ID); err != nil {
+			return err
+		}
 		if err := retireLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit); err != nil {
 			return err
 		}

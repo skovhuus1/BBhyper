@@ -37,7 +37,7 @@ func ConnectLiveMigrationDisk(ctx context.Context, input LiveMigrationDiskConnec
 		if err != nil {
 			return err
 		}
-		return withCertifiedMigrationMonitor(ctx, stream, socket, unit, sourcePID,
+		return withCertifiedMigrationMonitor(ctx, stream, liveMigrationKeyDirectory, socket, unit, sourcePID,
 			func(probe context.Context, monitor *qmp, peer *unix.Ucred, identity *LiveMigrationTLSIdentity, remote LiveMigrationTLSRequest) error {
 				disk, err := captureLiveMigrationSourceDisk(monitor, vm, stream.Local.Handoff.ID)
 				if err != nil {
@@ -94,6 +94,7 @@ type liveMigrationDiskSourceRecord struct {
 	Disk      mirrorDisk
 	SizeBytes uint64
 	Confirmed bool
+	SealState string
 }
 
 func liveMigrationDiskSourceName(operation string) string {
@@ -125,6 +126,9 @@ func (d liveMigrationDisk) connectMirror(monitor *qmp, journal string, source Li
 	err = readPrivateJobRecord(journal, name, &saved)
 	existing := err == nil
 	if existing {
+		if saved.SealState != "" {
+			return progress, ErrLiveMigrationTransferFailed
+		}
 		want.Confirmed = saved.Confirmed
 		if saved != want {
 			return progress, cluster.ErrOwnershipConflict
@@ -202,11 +206,10 @@ func cancelLiveMigrationSourceMirror(ctx context.Context, monitor *qmp, journal 
 		}
 		return err
 	}
-	if record.Source != input {
+	if record.Source != input || record.SealState != "" {
 		return cluster.ErrOwnershipConflict
 	}
-	disk := liveMigrationDisk{operation: input.Handoff.ID, disk: record.Disk, size: record.SizeBytes}
-	return disk.cancelMirror(ctx, monitor)
+	return record.mirror().cancelMirror(ctx, monitor)
 }
 
 // Stop the copy without pivoting the source. Keep retrying only while QEMU

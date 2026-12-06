@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: b8b008c76600d90375588e8eccc0307d226a32e1
+          ref: 03f3215cb9069a5e9259cc5965469971f26367fc
           persist-credentials: false
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Klargør Linux og byg det præcise værtsprogram
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = b8b008c76600d90375588e8eccc0307d226a32e1
+          test "$(git rev-parse HEAD)" = 03f3215cb9069a5e9259cc5965469971f26367fc
           test -c /dev/kvm
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends bubblewrap guestfs-tools qemu-system-x86 qemu-utils

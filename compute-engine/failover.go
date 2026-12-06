@@ -37,6 +37,7 @@ type HAFailoverRecovery struct {
 	HandoffID        string
 	RequirePlacement bool
 	automatic        bool
+	expectedRevision string
 }
 
 func (r HAFailoverRecovery) Valid() bool {
@@ -56,6 +57,24 @@ func failoverDefinition(staged Definition, move cluster.Handoff, claim cluster.C
 		return Definition{}, err
 	}
 	staged.Ownership = claim
+	return staged, nil
+}
+
+// rebaseHAStagedDefinition applies a quorum-authorized owner-only change to
+// the original staging. It leaves the stored definition intact until the
+// destination has fenced the source and confirmed the transfer.
+func rebaseHAStagedDefinition(staged Definition, plan cluster.HAPlan) (Definition, error) {
+	anchor := plan.Staging
+	if anchor == nil || staged.Ownership != anchor.Source {
+		return staged, nil
+	}
+	if !anchor.ValidFor(plan.Source) || staged.Revision() != anchor.Revision {
+		return Definition{}, ErrFailoverDefinition
+	}
+	staged.Ownership = plan.Source
+	if staged.Revision() != plan.DefinitionRevision {
+		return Definition{}, ErrFailoverDefinition
+	}
 	return staged, nil
 }
 

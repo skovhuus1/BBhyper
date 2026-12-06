@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	ErrPlannedVMRestartHA     = errors.New("the VM has an active HA plan that must be preserved through takeover")
+	ErrPlannedVMRestartHA     = errors.New("the witnessed VM revision does not match the active HA plan")
 	ErrPlannedVMRestartAccess = errors.New("the quorum identity must be able to read HA protection for planned restart")
 )
 
@@ -20,14 +20,16 @@ const plannedVMRestartEvidence = "planned-restart:"
 // PlannedVMRestart is reviewed by the enrolled agent using its journal of
 // drained and sealed guest starts. The handoff ID is the restart operation ID.
 type PlannedVMRestart struct {
-	Handoff  Handoff `json:"handoff"`
-	Revision string  `json:"revision"`
+	Handoff      Handoff `json:"handoff"`
+	Revision     string  `json:"revision"`
+	NextRevision string  `json:"nextRevision,omitempty"`
 }
 
 func (plan PlannedVMRestart) Valid() bool {
 	move := plan.Handoff
 	return move.valid() && !move.LiveMigration && move.HAApproval == "" &&
-		move.Previous.Owner.NodeID == move.Destination.NodeID && ownershipDefinitionRevision.MatchString(plan.Revision)
+		move.Previous.Owner.NodeID == move.Destination.NodeID && ownershipDefinitionRevision.MatchString(plan.Revision) &&
+		(plan.NextRevision == "" || (plan.NextRevision != plan.Revision && ownershipDefinitionRevision.MatchString(plan.NextRevision)))
 }
 
 func (plan PlannedVMRestart) Claim() Claim {
@@ -35,12 +37,13 @@ func (plan PlannedVMRestart) Claim() Claim {
 }
 
 func (plan PlannedVMRestart) matches(entry Ownership) bool {
-	return entry.completed(plan.Handoff) && entry.Fenced.Evidence == plannedVMRestartEvidence+plan.Revision
+	return entry.completed(plan.Handoff) && entry.Fenced.Evidence == plannedVMRestartEvidence+plan.Revision &&
+		(entry.HARestart == nil || entry.HARestart.Revision == plan.NextRevision)
 }
 
 // CommitPlannedVMRestart consumes a plan verified through the host's mTLS
 // agent. Quorum pins the VM record, the replacement boot and its lease, and the
-// inactive HA policy in a single transaction.
+// reviewed HA policy in a single transaction.
 func (authority *LiveMigrationAuthority) CommitPlannedVMRestart(ctx context.Context, plan PlannedVMRestart) (Claim, error) {
 	move := plan.Handoff
 	vm := move.Previous.VM
@@ -70,8 +73,19 @@ func (authority *LiveMigrationAuthority) CommitPlannedVMRestart(ctx context.Cont
 	if err != nil {
 		return Claim{}, err
 	}
+	next := Ownership{Claim: plan.Claim()}
 	if policy.Plan != nil {
-		return Claim{}, ErrPlannedVMRestartHA
+		effective := policy.forOwnership(current)
+		if plan.NextRevision == "" || effective.Plan.Source != move.Previous || effective.Plan.DefinitionRevision != plan.Revision {
+			return Claim{}, ErrPlannedVMRestartHA
+		}
+		next.HARestart = &haRestartBinding{
+			ApprovalID: policy.OperationID, ApprovalGeneration: policy.Generation,
+			Source: next.Claim, Revision: plan.NextRevision,
+		}
+		if next.HARestart.Revision == policy.Plan.DefinitionRevision {
+			return Claim{}, ErrPlannedVMRestartHA
+		}
 	}
 	boot, lease, err := store.registrationBoot(ctx, vm, move.Destination.NodeID)
 	if err != nil {
@@ -82,8 +96,7 @@ func (authority *LiveMigrationAuthority) CommitPlannedVMRestart(ctx context.Cont
 	}
 	key := hostPresenceKey(vm.ClusterID, boot.NodeID)
 	heartbeat, _ := json.Marshal(boot)
-	proof := FenceProof{Handoff: move, Evidence: plannedVMRestartEvidence + plan.Revision}
-	next := Ownership{Claim: plan.Claim(), Fenced: &proof}
+	next.Fenced = &FenceProof{Handoff: move, Evidence: plannedVMRestartEvidence + plan.Revision}
 	written, err := store.write(ctx, next, ownershipRevision,
 		clientv3.Compare(clientv3.ModRevision(policyKey), "=", policyRevision),
 		clientv3.Compare(clientv3.LeaseValue(key), "=", int64(lease)),

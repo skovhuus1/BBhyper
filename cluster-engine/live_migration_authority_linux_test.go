@@ -211,6 +211,119 @@ func TestNativeLiveMigrationQuorumAuthority(t *testing.T) {
 			t.Fatalf("the planned successor could not use ownership: %v", err)
 		}
 	})
+	t.Run("planned restarts preserve the approved HA staging and failover", func(t *testing.T) {
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		old := NodeBoot{NodeID: fixtureID(560), BootID: fixtureID(561)}
+		vm := VM{ClusterID: scope.ClusterID, ID: fixtureID(562)}
+		previous, err := store.Bootstrap(ctx, vm, old)
+		check(err)
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, old)
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, destination)
+		original := HAPlan{Source: previous, DefinitionRevision: strings.Repeat("a", 64),
+			Volume: storage.VMVolumeRef{PoolGUID: "1", VolumeGUID: "2"}, DiskBytes: 1 << 30,
+			Destinations: []string{destination.NodeID}, Automatic: true, Resources: HAResources{VCPUs: 2, MemoryMiB: 512}}
+		policy, err := store.changeHAProtection(ctx, HAProtectionChange{
+			VM: vm, OperationID: fixtureID(563), Plan: &original,
+		})
+		check(err)
+		lease, err := adminClient.Grant(ctx, 600)
+		check(err)
+		ready := HAReadiness{VM: vm, Destination: destination, ApprovalID: policy.OperationID, DefinitionRevision: original.DefinitionRevision}
+		check(store.recordHAReadiness(ctx, ready, lease.ID))
+
+		plan := PlannedVMRestart{Handoff: Handoff{ID: fixtureID(564), Previous: previous,
+			Destination: NodeBoot{NodeID: old.NodeID, BootID: fixtureID(565)}},
+			Revision: original.DefinitionRevision, NextRevision: strings.Repeat("b", 64)}
+		publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, plan.Handoff.Destination)
+		wrong := plan
+		wrong.Revision = strings.Repeat("f", 64)
+		if _, err := authority.CommitPlannedVMRestart(ctx, wrong); !errors.Is(err, ErrPlannedVMRestartHA) {
+			t.Fatalf("the active approval was reused for different hardware: %v", err)
+		}
+		claim, err := authority.CommitPlannedVMRestart(ctx, plan)
+		check(err)
+		if claim != plan.Claim() {
+			t.Fatalf("unexpected restart claim: %+v", claim)
+		}
+		wrong = plan
+		wrong.NextRevision = strings.Repeat("f", 64)
+		if _, err := authority.CommitPlannedVMRestart(ctx, wrong); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the restart receipt was reused for a different successor definition: %v", err)
+		}
+
+		plan = PlannedVMRestart{Handoff: Handoff{ID: fixtureID(566), Previous: claim,
+			Destination: NodeBoot{NodeID: old.NodeID, BootID: fixtureID(567)}},
+			Revision: plan.NextRevision, NextRevision: strings.Repeat("c", 64)}
+		sourceLease := publishTestLiveMigrationPresence(t, ctx, adminClient, scope.ClusterID, plan.Handoff.Destination)
+		claim, err = authority.CommitPlannedVMRestart(ctx, plan)
+		check(err)
+		replayed, err := authority.CommitPlannedVMRestart(ctx, plan)
+		check(err)
+		if claim != plan.Claim() || replayed != claim {
+			t.Fatalf("restart retry created a different ownership generation: %+v, %+v", claim, replayed)
+		}
+		raw, _, err := store.readHAProtection(ctx, vm, haProtectionKey(vm))
+		check(err)
+		if !raw.matches(policy) {
+			t.Fatalf("management modified the original approval: %+v", raw)
+		}
+		effective, _, err := store.readEffectiveHAProtection(ctx, vm)
+		check(err)
+		want := original
+		want.Source, want.DefinitionRevision = claim, plan.NextRevision
+		if effective.Plan == nil || effective.Plan.Staging == nil ||
+			*effective.Plan.Staging != (HAStagingAnchor{Source: previous, Revision: original.DefinitionRevision}) ||
+			!effective.matches(HAProtection{VM: vm, Generation: policy.Generation, OperationID: policy.OperationID, Plan: &want}) {
+			t.Fatalf("the original authorization or staged definition was lost: %+v", effective.Plan)
+		}
+		forged := HAProtectionChange{VM: vm, OperationID: fixtureID(568), ExpectedGeneration: policy.Generation, Plan: effective.Plan}
+		if _, err := store.changeHAProtection(ctx, forged); !errors.Is(err, ErrHAProtectionInvalid) {
+			t.Fatalf("an operator could publish an arbitrary staging anchor: %v", err)
+		}
+		if err := store.recordHAReadiness(ctx, ready, lease.ID); !errors.Is(err, ErrHAProtectionConflict) {
+			t.Fatalf("stale readiness was renewed: %v", err)
+		}
+		_, err = adminClient.Revoke(ctx, sourceLease)
+		check(err)
+		placement, _, err := store.chooseHAPlacement(ctx, vm, true)
+		check(err)
+		if placement.Destination != nil {
+			t.Fatal("an old readiness lease became eligible after the source restart")
+		}
+		ready.DefinitionRevision = plan.NextRevision
+		check(store.recordHAReadiness(ctx, ready, lease.ID))
+		move := Handoff{ID: fixtureID(569), Previous: claim, Destination: destination, HAApproval: policy.OperationID,
+			HAPlacement: true, HAAutomatic: true}
+		check(store.reserveHAHandoff(ctx, move))
+		fenced := false
+		fencer := testFencer(func(_ context.Context, requested Handoff) (FenceProof, error) {
+			fenced = requested == move
+			return FenceProof{Handoff: requested, Evidence: "native-fixture-fence"}, nil
+		})
+		taken, err := store.Transfer(ctx, move, fencer)
+		check(err)
+		if !fenced || taken != move.nextClaim() {
+			t.Fatalf("the resumed policy did not fence the latest source boot: %+v", taken)
+		}
+		snapshot, err := store.observeHADestination(ctx, vm.ClusterID, destination.NodeID)
+		check(err)
+		found := false
+		for _, activation := range snapshot.PendingActivations {
+			found = found || (activation.Handoff == move && activation.DefinitionRevision == plan.NextRevision && activation.DestinationPresent)
+		}
+		if !found {
+			t.Fatal("the target could not resume activation for the transferred definition")
+		}
+		check(store.confirmHAStart(ctx, move, nil))
+		if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the fenced source retained ownership: %v", err)
+		}
+	})
 	if _, err := authority.ObserveLiveMigrationHosts(ctx, vm.ID, foreign.ClusterID, nil); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("quorum accepted a host that does not own the VM: %v", err)
 	}

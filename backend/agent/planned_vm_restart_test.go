@@ -17,7 +17,7 @@ import (
 
 func TestPlannedVMRestartTransportBindsVMAndController(t *testing.T) {
 	node, vm := compute.NewID(), compute.NewID()
-	plan := cluster.PlannedVMRestart{Revision: strings.Repeat("a", 64),
+	plan := cluster.PlannedVMRestart{Revision: strings.Repeat("a", 64), NextRevision: strings.Repeat("b", 64),
 		Handoff: cluster.Handoff{ID: compute.NewID(), Previous: cluster.Claim{
 			VM: cluster.VM{ClusterID: compute.NewID(), ID: vm}, Generation: 1,
 			Owner: cluster.NodeBoot{NodeID: node, BootID: compute.NewID()},
@@ -78,7 +78,7 @@ func TestPlannedVMRestartTransportBindsVMAndController(t *testing.T) {
 		t.Fatalf("a different VM could adopt the plan: %v", err)
 	}
 	old := plan
-	old.Revision = strings.Repeat("b", 64)
+	old.NextRevision = strings.Repeat("c", 64)
 	var vmErr VMError
 	if err := client.AdoptPlannedVMRestart(ctx, node, old); !errors.As(err, &vmErr) || vmErr.Code != "vm_ownership_conflict" {
 		t.Fatalf("a changed plan could be adopted: %v", err)

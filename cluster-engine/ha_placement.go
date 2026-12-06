@@ -58,12 +58,13 @@ func (s *OwnershipStore) recordHAReadiness(ctx context.Context, ready HAReadines
 	if err != nil {
 		return err
 	}
-	if !ready.matches(policy) {
-		return ErrHAProtectionConflict
-	}
 	current, ownershipRevision, err := s.read(ctx, vm)
 	if err != nil {
 		return err
+	}
+	policy = policy.forOwnership(current)
+	if !ready.matches(policy) {
+		return ErrHAProtectionConflict
 	}
 	if current.Claim != policy.Plan.Source {
 		return ErrOwnershipConflict
@@ -166,6 +167,8 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 	if err != nil {
 		return HAPlacement{}, nil, err
 	}
+	policy = policy.forOwnership(current)
+	plan = policy.Plan
 	if current.Claim != plan.Source || len(records[1]) != 0 {
 		return placement, nil, nil
 	}
@@ -215,7 +218,7 @@ func (s *OwnershipStore) chooseHAPlacement(ctx context.Context, vm VM, automatic
 func (s *OwnershipStore) compareFreshHAReadiness(ctx context.Context, move Handoff) ([]clientv3.Cmp, error) {
 	vm := move.Previous.VM
 	key := haProtectionKey(vm)
-	policy, revision, err := s.readHAProtection(ctx, vm, key)
+	policy, revision, err := s.readEffectiveHAProtection(ctx, vm)
 	if err != nil {
 		return nil, err
 	}

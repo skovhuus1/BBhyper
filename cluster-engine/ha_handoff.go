@@ -161,7 +161,7 @@ func (s *OwnershipStore) haHandoffConditions(ctx context.Context, move Handoff) 
 func (s *OwnershipStore) haHandoffAuthorization(ctx context.Context, move Handoff) ([]clientv3.Cmp, error) {
 	vm := move.Previous.VM
 	key := haProtectionKey(vm)
-	policy, revision, err := s.readHAProtection(ctx, vm, key)
+	policy, revision, err := s.readEffectiveHAProtection(ctx, vm)
 	if err != nil {
 		return nil, err
 	}

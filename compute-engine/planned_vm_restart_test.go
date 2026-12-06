@@ -27,11 +27,17 @@ func TestAdoptRestartDefinitionPreservesReviewedVM(t *testing.T) {
 	}
 	expected := vm
 	expected.Ownership = plan.Claim()
+	plan.NextRevision = expected.Revision()
 	if !reflect.DeepEqual(adopted, expected) {
 		t.Fatal("restart changed more than the owner of the verified definition")
 	}
 	if replay, err := adoptRestartDefinition(adopted, plan); err != nil || !reflect.DeepEqual(replay, adopted) {
 		t.Fatalf("restart adoption could not be replayed: %v", err)
+	}
+	altered := plan
+	altered.NextRevision = clusteredVMFixture().Revision()
+	if _, err := adoptRestartDefinition(vm, altered); !errors.Is(err, ErrFailoverDefinition) {
+		t.Fatalf("an unreviewed new revision was accepted: %v", err)
 	}
 	adopted.ZFSVolume.VolumeGUID = "3"
 	if _, err := adoptRestartDefinition(adopted, plan); !errors.Is(err, ErrFailoverDefinition) {

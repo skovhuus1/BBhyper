@@ -66,6 +66,7 @@ type Ownership struct {
 	Fenced           *FenceProof                   `json:"fenced,omitempty"`
 	HAStartConfirmed bool                          `json:"haStartConfirmed,omitempty"`
 	Registration     *InitialOwnershipRegistration `json:"registration,omitempty"`
+	HARestart        *haRestartBinding             `json:"haRestart,omitempty"`
 }
 
 type Fencer interface {
@@ -189,7 +190,11 @@ func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer F
 			return Claim{}, err
 		}
 	}
-	committed, err := s.write(ctx, Ownership{Claim: claim, Fenced: &proof}, revision, checks...)
+	next := Ownership{Claim: claim, Fenced: &proof}
+	if binding := current.HARestart; binding != nil && moveUsesHARestart(handoff, binding) {
+		next.HARestart = binding
+	}
+	committed, err := s.write(ctx, next, revision, checks...)
 	if err != nil {
 		return Claim{}, err
 	}
@@ -302,6 +307,9 @@ func (entry Ownership) valid(vm VM) bool {
 		return false
 	}
 	if entry.Registration != nil && (entry.Claim.Generation != 1 || entry.Fenced != nil || !entry.Registration.valid()) {
+		return false
+	}
+	if entry.HARestart != nil && !entry.HARestart.valid(entry) {
 		return false
 	}
 	return entry.Pending == nil || (entry.Pending.valid() && entry.Pending.Previous == entry.Claim &&

@@ -1,6 +1,6 @@
 # Versionshistorik
 
-## Kommende
+## 0.1.0-dev.143
 
 - Den lokale værtskonsol kan prøve en ny statisk IPv4-gateway. Værten vender selv tilbage til den tidligere rute, hvis ændringen afbryder managementadgangen og aldrig bekræftes.
 - Under **Gæstenetværk → Management-gateway** kan en administrator forhåndsvise, prøve og gemme gatewayen på en fjernvært. Panelet viser resultatet, når værten kan kontaktes igen.

@@ -23,3 +23,6 @@ ip -n "$router" address add 192.0.2.1/24 dev bbhm1
 ip -n "$router" address add 192.0.2.3/24 dev bbhm1
 ip -n "$router" link set bbhm1 up
 ip netns exec "$node" python3 -B "$root/management-gateway-linux.py"
+if [[ ${1:-} == --systemd ]]; then
+    bash "$root/management-gateway-timer.sh" "$node"
+fi

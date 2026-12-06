@@ -25,4 +25,4 @@ jobs:
           systemd-analyze calendar '*-*-* *:*:00/5'
           systemd-analyze verify host-os/rootfs/etc/systemd/system/bbh-management-gateway.{service,timer}
       - name: Afbryd managementnet og verificér tilbagerulning
-        run: sudo bash tests/native-management-gateway.sh
+        run: sudo bash tests/native-management-gateway.sh --systemd

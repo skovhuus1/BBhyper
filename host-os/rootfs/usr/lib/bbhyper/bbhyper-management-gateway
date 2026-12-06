@@ -97,7 +97,8 @@ def interface_identity(device):
     address = records[0]["addr_info"][0]
     if address.get("dynamic"):
         raise ValueError("Management gateway changes require a static management address.")
-    mac = Path("/sys/class/net", device, "address").read_text().strip()
+    link, = json.loads(command("/usr/sbin/ip", "-j", "link", "show", "dev", device))
+    mac = link.get("address", "")
     if not re.fullmatch(r"(?:[a-f0-9]{2}:){5}[a-f0-9]{2}", mac) or mac == "00:00:00:00:00:00":
         raise ValueError("The management interface has no stable Ethernet identity.")
     assigned = ipaddress.IPv4Interface(f'{address["local"]}/{address["prefixlen"]}')

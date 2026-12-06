@@ -333,6 +333,9 @@ for ((waited=0; waited<810; waited+=2)); do
         fi
         grep -F 'BBHYPER_BOOT_UPDATE_WITHOUT_DBUS_OK' "$work/installed.log"
         grep -F 'BBHYPER_BOOT_MENU_UPDATED_BEFORE_RESTART' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_GATEWAY_READY' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_GATEWAY_LEGACY_LAYOUT' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_GATEWAY_RESTORED_AFTER_UPDATE' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_LANGUAGE_OK' "$work/installed.log"

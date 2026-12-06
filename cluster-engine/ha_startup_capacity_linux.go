@@ -86,6 +86,7 @@ func (s *OwnershipStore) readHAStartupPolicy(ctx context.Context, snapshot haAdm
 		if ownership.Claim.Owner != node {
 			continue
 		}
+		policy = policy.forOwnership(ownership)
 		proof := ownership.Fenced
 		if ownership.Claim == policy.Plan.Source || (proof != nil && proof.Handoff.HAApproval == policy.OperationID && proof.Handoff.Previous == policy.Plan.Source) {
 			if !policy.Plan.Resources.valid() {

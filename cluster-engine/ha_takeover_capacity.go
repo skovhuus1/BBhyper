@@ -96,6 +96,7 @@ func (s *OwnershipStore) readHATakeoverCapacity(ctx context.Context, vm VM) (*ha
 }
 
 func (capacity *haTakeoverCapacity) account(policy HAProtection, ownership Ownership) error {
+	policy = policy.forOwnership(ownership)
 	owner, known := capacity.hosts[ownership.Claim.Owner.NodeID]
 	if !known {
 		return takeoverCapacityDenied(policy.VM.ID, "unknown_owner_budget")

@@ -94,6 +94,8 @@ func (s *OwnershipStore) collectHAState(ctx context.Context, policy HAProtection
 	if err != nil {
 		return err
 	}
+	policy = policy.forOwnership(current)
+	plan = policy.Plan
 	if current.Claim != plan.Source {
 		if current.Pending != nil || current.Fenced == nil || current.HAStartConfirmed {
 			return nil

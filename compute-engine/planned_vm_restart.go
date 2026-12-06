@@ -24,5 +24,8 @@ func adoptRestartDefinition(current Definition, plan cluster.PlannedVMRestart) (
 		return Definition{}, ErrFailoverDefinition
 	}
 	current.Ownership = claim
+	if plan.NextRevision != "" && current.Revision() != plan.NextRevision {
+		return Definition{}, ErrFailoverDefinition
+	}
 	return current, current.Validate()
 }

@@ -39,6 +39,8 @@ func InspectPlannedVMRestart(ctx context.Context, id string, witness PlannedRest
 		}
 		plan = &cluster.PlannedVMRestart{Handoff: cluster.Handoff{ID: operation,
 			Previous: definition.Ownership, Destination: node}, Revision: definition.Revision()}
+		definition.Ownership = plan.Claim()
+		plan.NextRevision = definition.Revision()
 		if !plan.Valid() {
 			return ErrVMOwnership
 		}

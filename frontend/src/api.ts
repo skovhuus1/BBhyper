@@ -542,8 +542,9 @@ export interface VMLiveMigrationJob extends JobBase {
 }
 export interface LiveMigrationDestinationView {
   sourceIssue?: string;
-  destinations: { id: string; name: string; status: string }[];
+  destinations: LiveMigrationDestination[];
 }
+export interface LiveMigrationDestination { id: string; name: string; status: string }
 export interface DiskLimits {
   readBytesPerSecond: number;
   writeBytesPerSecond: number;

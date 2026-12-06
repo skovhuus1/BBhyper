@@ -30,6 +30,30 @@ func PrepareLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 	return source, err
 }
 
+// InspectLiveMigrationSource reads the current definition and checks the
+// running QEMU process while the source still owns the VM.
+func InspectLiveMigrationSource(ctx context.Context, input LiveMigrationPreparation) (LiveMigrationSource, error) {
+	var source LiveMigrationSource
+	err := withAuthorizedLiveMigrationDefinition(ctx, input,
+		func(ctx context.Context, directory string, node cluster.NodeBoot, move cluster.Handoff) error {
+			return cluster.ConfirmHostLiveMigrationInspection(ctx, directory, node, move, false)
+		}, func(d Definition, socket, unitName string) error {
+			if err := validateFailoverConfiguration(d); err != nil {
+				return err
+			}
+			unit, request, err := readLiveMigrationSourceRuntime(ctx, input, unitName, nil)
+			if err != nil {
+				return err
+			}
+			if _, err := inspectLiveMigrationSourceQMP(ctx, socket, unit, 0); err != nil {
+				return err
+			}
+			source = LiveMigrationSource{Request: request, Definition: d}
+			return nil
+		})
+	return source, err
+}
+
 func liveMigrationSourcePreparationName(move cluster.Handoff) string {
 	return ".live-source-preparation-" + move.Previous.VM.ID + "-" + move.ID + ".json"
 }
@@ -46,28 +70,55 @@ func captureLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return empty, err
 	}
-	unit, err := readLiveMigrationUnit(ctx, unitName)
+	var prior *liveMigrationSourceRecord
+	if retrying {
+		prior = &saved
+	}
+	unit, request, err := readLiveMigrationSourceRuntime(ctx, input, unitName, prior)
 	if err != nil {
 		return empty, err
 	}
+	peer, err := inspectLiveMigrationSourceQMP(ctx, socket, unit, saved.PID)
+	if err != nil {
+		return empty, err
+	}
+	if retrying {
+		if err := SyncDefinitions(journal); err != nil {
+			return empty, err
+		}
+	} else if err := writePrivateJobRecord(journal, name, liveMigrationSourceRecord{Request: request, Group: unit.group, PID: peer}); err != nil {
+		return empty, err
+	}
+	return request, nil
+}
+
+func readLiveMigrationSourceRuntime(ctx context.Context, input LiveMigrationPreparation, unitName string, prior *liveMigrationSourceRecord) (liveMigrationUnit, LiveMigrationVMRequest, error) {
+	unit, err := readLiveMigrationUnit(ctx, unitName)
+	if err != nil {
+		return liveMigrationUnit{}, LiveMigrationVMRequest{}, err
+	}
 	request := LiveMigrationVMRequest{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision, Invocation: unit.invocation}
-	if retrying && (saved.Request != request || saved.Group != unit.group || saved.PID <= 1) {
-		return empty, cluster.ErrOwnershipConflict
+	if prior != nil && (prior.Request != request || prior.Group != unit.group || prior.PID <= 1) {
+		return liveMigrationUnit{}, LiveMigrationVMRequest{}, cluster.ErrOwnershipConflict
 	}
 	if !request.Valid() || unit.state != "active" || unit.pid <= 1 || !validLiveMigrationUnitGroup(unit.group, unitName) {
-		return empty, cluster.ErrLiveMigrationNotReady
+		return liveMigrationUnit{}, LiveMigrationVMRequest{}, cluster.ErrLiveMigrationNotReady
 	}
+	return unit, request, nil
+}
+
+func inspectLiveMigrationSourceQMP(ctx context.Context, socket string, unit liveMigrationUnit, previousPID int32) (int32, error) {
 	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var peer int32
-	err = withMonitor(probe, socket, func(monitor *qmp) error {
+	err := withMonitor(probe, socket, func(monitor *qmp) error {
 		pid, err := liveMigrationMonitorPID(monitor, unit.group)
 		if err != nil {
 			return err
 		}
 		peer = pid
-		if retrying {
-			if saved.PID != peer {
+		if previousPID != 0 {
+			if previousPID != peer {
 				return cluster.ErrOwnershipConflict
 			}
 			return nil
@@ -92,15 +143,5 @@ func captureLiveMigrationSource(ctx context.Context, input LiveMigrationPreparat
 			return cluster.ErrLiveMigrationNotReady
 		}
 	})
-	if err != nil {
-		return empty, err
-	}
-	if retrying {
-		if err := SyncDefinitions(journal); err != nil {
-			return empty, err
-		}
-	} else if err := writePrivateJobRecord(journal, name, liveMigrationSourceRecord{Request: request, Group: unit.group, PID: peer}); err != nil {
-		return empty, err
-	}
-	return request, nil
+	return peer, err
 }

@@ -26,6 +26,70 @@ type liveMigrationPreparationRecord struct {
 
 func incomingMigrationIntentName(id string) string { return ".migration-incoming-" + id + ".json" }
 
+// InspectLiveMigrationDestination verifies the selected boot, the original
+// volume, the port groups and the VM's local slot under the definition lock.
+func InspectLiveMigrationDestination(ctx context.Context, target LiveMigrationTarget) error {
+	input, staged := target.Preparation, target.Definition
+	if os.Geteuid() != 0 || !target.Valid() || !trustedLiveMigrationJournal(DefinitionsDir) {
+		return ErrLiveMigrationDestination
+	}
+	if err := validateFailoverConfiguration(staged); err != nil {
+		return err
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return err
+	}
+	return WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
+		if err := cluster.ConfirmHostLiveMigrationInspection(ctx, ownershipDirectory, node, input.Handoff, true); err != nil {
+			return err
+		}
+		if _, err := liveMigrationDefinitionMissing(staged, input); err != nil {
+			return err
+		}
+		if err := checkUnreservedMigrationDestination(ctx, DefinitionsDir, staged.ID); err != nil {
+			return err
+		}
+		return verifyFailoverDestination(ctx, staged)
+	})
+}
+
+func checkUnreservedMigrationDestination(ctx context.Context, directory, vmID string) error {
+	var pending liveMigrationPreparationRecord
+	switch err := readPrivateJobRecord(directory, incomingMigrationIntentName(vmID), &pending); {
+	case err == nil:
+		return ErrLiveMigrationDestinationBusy
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	unit, err := readLiveMigrationUnit(ctx, "bbhyper-vm@"+vmID+".service")
+	if err != nil {
+		return err
+	}
+	if !liveMigrationDestinationIdle(unit) {
+		return ErrLiveMigrationDestinationBusy
+	}
+	return nil
+}
+
+func liveMigrationDefinitionMissing(staged Definition, input LiveMigrationPreparation) (bool, error) {
+	current, err := Load(DefinitionsDir, staged.ID)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return true, nil
+	case err != nil:
+		return false, err
+	case !input.matchesDefinition(current):
+		return false, ErrFailoverDefinition
+	default:
+		return false, nil
+	}
+}
+
+func liveMigrationDestinationIdle(unit liveMigrationUnit) bool {
+	return unit.pid == 0 && (unit.state == "inactive" || unit.state == "failed")
+}
+
 // PrepareLiveMigrationDestination stages the unchanged source VM configuration
 // and starts its receiving invocation only while quorum reserves this boot.
 func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTarget) (LiveMigrationVMRequest, error) {
@@ -51,14 +115,10 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		if err := verifyFailoverDestination(ctx, staged); err != nil {
 			return err
 		}
-		current, err := Load(DefinitionsDir, staged.ID)
-		if err == nil && !input.matchesDefinition(current) {
-			return ErrFailoverDefinition
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		missingDefinition, err := liveMigrationDefinitionMissing(staged, input)
+		if err != nil {
 			return err
 		}
-		missingDefinition := errors.Is(err, os.ErrNotExist)
 		var saved liveMigrationPreparationRecord
 		name := incomingMigrationIntentName(staged.ID)
 		err = readPrivateJobRecord(DefinitionsDir, name, &saved)
@@ -78,7 +138,7 @@ func PrepareLiveMigrationDestination(ctx context.Context, target LiveMigrationTa
 		if err != nil {
 			return err
 		}
-		if unit.pid != 0 || (unit.state != "inactive" && unit.state != "failed") {
+		if !liveMigrationDestinationIdle(unit) {
 			return ErrLiveMigrationDestination
 		}
 		if newPreparation {

@@ -102,6 +102,29 @@ func ConfirmHostLiveMigrationPreparation(ctx context.Context, directory string, 
 	return confirmPendingHostLiveMigration(ctx, directory, node, move.Destination, move, liveMigrationReserved)
 }
 
+// ConfirmHostLiveMigrationInspection binds an inspection to the current
+// owner and the exact local boot before the VM is reserved.
+func ConfirmHostLiveMigrationInspection(ctx context.Context, directory string, node NodeBoot, move Handoff, receiving bool) error {
+	expected := move.Previous.Owner
+	if receiving {
+		expected = move.Destination
+	}
+	if !move.ValidForLiveMigration() || node != expected {
+		return ErrOwnershipConflict
+	}
+	state, err := readHostLiveMigration(ctx, directory, move)
+	if err != nil {
+		return err
+	}
+	if state.ownership.Claim != move.Previous || state.record.Phase != "" {
+		return ErrOwnershipConflict
+	}
+	if state.ownership.Pending != nil {
+		return ErrOwnershipInHandoff
+	}
+	return nil
+}
+
 // ConfirmHostLiveMigrationCancellation permits the reserved receiving boot to
 // discard its local preparation after quorum has closed the cutover path.
 func ConfirmHostLiveMigrationCancellation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {

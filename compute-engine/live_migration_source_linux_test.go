@@ -182,6 +182,17 @@ func TestNativeLiveMigrationPrepareSource(t *testing.T) {
 	if fixture.action != "prepare" {
 		t.Fatalf("unknown source preparation action %q", fixture.action)
 	}
+	unit, inspected, err := readLiveMigrationSourceRuntime(t.Context(), input, fixture.unit, nil)
+	if err != nil || inspected != want {
+		t.Fatalf("source inspection saw another invocation: %+v, %v", inspected, err)
+	}
+	if _, err := inspectLiveMigrationSourceQMP(t.Context(), fixture.socket, unit, 0); err != nil {
+		t.Fatalf("source inspection could not confirm the running guest: %v", err)
+	}
+	var inspectionRecord liveMigrationSourceRecord
+	if err := readPrivateJobRecord(fixture.journal, liveMigrationSourcePreparationName(want.Handoff), &inspectionRecord); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("source inspection created a preparation record: %v", err)
+	}
 	if got, err := capture(input, fixture.journal); err != nil || got != want {
 		t.Fatalf("captured another source invocation: %+v, %v", got, err)
 	}

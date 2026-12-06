@@ -81,9 +81,13 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 			_, err = db.Exec(ctx, "INSERT INTO sessions (token_digest,user_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')", digest[:], account)
 			must(t, err)
 			token := base64.RawURLEncoding.EncodeToString(raw)
-			get := func(host, vm string, status int) *httptest.ResponseRecorder {
+			get := func(host, vm, target string, status int) *httptest.ResponseRecorder {
 				t.Helper()
-				request := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/"+host+"/vms/"+vm+"/live-migration-destinations", nil)
+				path := "/api/v1/hosts/" + host + "/vms/" + vm + "/live-migration-destinations"
+				if target != "" {
+					path += "/" + target
+				}
+				request := httptest.NewRequest(http.MethodGet, path, nil)
 				request.AddCookie(&http.Cookie{Name: server.cookieName(), Value: token})
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, request)
@@ -93,13 +97,16 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 				return response
 			}
 			if role != "super-admin" && role != "cluster-admin" {
-				get(host, vm, http.StatusForbidden)
+				get(host, vm, "", http.StatusForbidden)
+				get(host, vm, foreign, http.StatusForbidden)
 				return
 			}
-			get(host, "invalid", http.StatusBadRequest)
-			get(foreign, foreignVM, http.StatusNotFound)
-			get(host, foreignVM, http.StatusNotFound)
-			valid := get(host, vm, http.StatusOK)
+			get(host, "invalid", "", http.StatusBadRequest)
+			get(foreign, foreignVM, "", http.StatusNotFound)
+			get(host, foreignVM, "", http.StatusNotFound)
+			get(host, vm, foreign, http.StatusNotFound)
+			get(host, vm, host, http.StatusBadRequest)
+			valid := get(host, vm, "", http.StatusOK)
 			var body inventory.LiveMigrationDestinationView
 			if err := json.Unmarshal(valid.Body.Bytes(), &body); err != nil || body.SourceIssue != "quorum_unconfigured" ||
 				body.Destinations == nil || len(body.Destinations) != 0 || valid.Header().Get("Cache-Control") != "no-store" {
@@ -130,7 +137,7 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 			}
 			scope := cluster.LiveMigrationQuorumScope{ClusterID: compute.NewID()}
 			server.inventory.ConfigureLiveMigration(scope, cluster.OwnershipConnection{})
-			unavailable := get(host, vm, http.StatusOK)
+			unavailable := get(host, vm, "", http.StatusOK)
 			if err := json.Unmarshal(unavailable.Body.Bytes(), &body); err != nil ||
 				body.SourceIssue != "quorum_unavailable" || len(body.Destinations) != len(want) {
 				t.Fatalf("invalid quorum outage response: %s (%v)", unavailable.Body, err)
@@ -139,6 +146,12 @@ func TestLiveMigrationDestinationsAccess(t *testing.T) {
 				if candidate != want[i] {
 					t.Fatalf("destination %d = %+v, want %+v", i, candidate, want[i])
 				}
+			}
+			destination := get(host, vm, want[2].ID, http.StatusOK)
+			var check inventory.LiveMigrationDestination
+			if err := json.Unmarshal(destination.Body.Bytes(), &check); err != nil ||
+				check.ID != want[2].ID || check.Name != want[2].Name || check.Status != "quorum_unavailable" {
+				t.Fatalf("invalid selected destination response: %s (%v)", destination.Body, err)
 			}
 		})
 	}

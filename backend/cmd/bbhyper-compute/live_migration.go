@@ -11,6 +11,26 @@ import (
 	"virtualization-platform/compute-engine"
 )
 
+func runLiveMigrationSourceInspection(ctx context.Context, args []string) error {
+	var input compute.LiveMigrationPreparation
+	if err := readLiveMigrationCommand(args, &input, 16<<10); err != nil {
+		return err
+	}
+	source, err := compute.InspectLiveMigrationSource(ctx, input)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(source)
+}
+
+func runLiveMigrationDestinationInspection(ctx context.Context, args []string) error {
+	var target compute.LiveMigrationTarget
+	if err := readLiveMigrationCommand(args, &target, 1<<20); err != nil {
+		return err
+	}
+	return compute.InspectLiveMigrationDestination(ctx, target)
+}
+
 func runLiveMigrationSourcePreparation(ctx context.Context, args []string) error {
 	var input compute.LiveMigrationPreparation
 	if err := readLiveMigrationCommand(args, &input, 16<<10); err != nil {

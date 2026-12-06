@@ -15,6 +15,8 @@ const liveMigrationPath = "/v1/vm-live-migrations/"
 // LiveMigrationOperations binds the controller endpoints to the compute
 // engine's typed operations. Each operation still checks quorum locally.
 type LiveMigrationOperations struct {
+	InspectSource       func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
+	InspectDestination  func(context.Context, compute.LiveMigrationTarget) error
 	PrepareSource       func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
 	PrepareDestination  func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
 	PrepareTLS          func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
@@ -164,6 +166,7 @@ func acknowledgeMigration[T any](run func(context.Context, T) error) func(contex
 func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) {
 	const commandLimit = 16 << 10
 	slots := make(chan struct{}, 2)
+	ops.registerInspections(mux, agentID, slots)
 	migrationPrepareSource.register(mux, agentID, slots, commandLimit, ops.PrepareSource)
 	migrationPrepare.register(mux, agentID, slots, 1<<20, ops.PrepareDestination)
 	migrationSourceTLS.register(mux, agentID, slots, commandLimit,

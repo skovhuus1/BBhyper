@@ -1295,7 +1295,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet viser bekræftede værtsopstarter, og opgavevisningen viser kilde, destination og trin. Kontrol af CPU, lager og netværk, start fra VM-panelet og en samlet prøve mellem fysiske værter afventer.",
+      "testStatus": "QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet viser bekræftede værtsopstarter og resultat af en særskilt kontrol af systemdisk og portgrupper. Kontrol af CPU og migrationsforbindelse, start fra VM-panelet og en samlet prøve mellem fysiske værter afventer.",
       "validationEvidence": [
         "Den native prøve på buildbærbaren fortsatte den samme gæstes skriveforløb fra sekvens 94 til 95 over TLS. Kildens QEMU-proces var afsluttet før destinationens første skrivning. Prøven målte 159 ms fra observeret pause og kontrollerede 64 blokke på den delte prøvedisk.",
         "Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke.",

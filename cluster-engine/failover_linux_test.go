@@ -4,6 +4,7 @@ package cluster
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -162,6 +163,45 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		return strings.TrimSpace(string(run(compute, "definition-revision", vm.ID)))
 	}
 	before := revision()
+	if checkAdapters {
+		move := Handoff{ID: fixtureID(1121), Previous: previous, Destination: destination, LiveMigration: true}
+		spec := quorumFixtureJSON(t, map[string]any{
+			"preparation": map[string]any{"handoff": move, "definitionRevision": before},
+			"definition":  machine,
+		})
+		inspect := func(want string) {
+			t.Helper()
+			command := exec.CommandContext(ctx, compute, "vm-live-migration-inspect-destination")
+			command.Stdin = bytes.NewReader(spec)
+			out, err := command.CombinedOutput()
+			if (want == "" && err != nil) || (want != "" && (err == nil || !strings.Contains(string(out), want))) {
+				t.Fatalf("inspection expected %q: %v\n%s", want, err, out)
+			}
+			if err := store.Authorize(ctx, previous); err != nil || revision() != before {
+				t.Fatalf("inspection altered the owner or definition: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(definitions, ".migration-incoming-"+vm.ID+".json")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("inspection created an incoming VM record: %v", err)
+			}
+			if pid := strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", unit))); pid != "0" {
+				t.Fatalf("inspection started a VM with PID %s", pid)
+			}
+		}
+		inspect("")
+		run("zfs", "set", "readonly=on", volume.Dataset)
+		inspect("original verified writable OpenZFS volume")
+		run("zfs", "set", "readonly=off", volume.Dataset)
+		groupContent, err := os.ReadFile(groupFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(groupFile); err != nil {
+			t.Fatal(err)
+		}
+		inspect("destination port group")
+		writeQuorumFixture(t, groupFile, groupContent)
+		inspect("")
+	}
 	handoff := Handoff{ID: fixtureID(76), Previous: previous, Destination: destination}
 	args := []string{"vm-ownership-activate", "--vm", vm.ID, "--cluster", vm.ClusterID, "--handoff", handoff.ID, "--previous-revision"}
 	reject := func(want string, rev string) {

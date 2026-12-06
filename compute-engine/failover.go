@@ -11,6 +11,7 @@ var (
 	ErrFailoverDefinition = errors.New("the local VM definition does not match the recorded source revision or ownership")
 	ErrFailoverStorage    = errors.New("failover requires the original verified writable OpenZFS volume")
 	ErrFailoverState      = errors.New("failover requires a VM prepared without attached installation media or host-local firmware state")
+	ErrFailoverNetwork    = errors.New("the destination port group for a VM adapter could not be verified")
 )
 
 type FailoverActivation struct {

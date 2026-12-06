@@ -58,6 +58,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{27}, 32))
 	var sourceCalls, destinationCalls atomic.Int32
+	var inspections atomic.Int32
 	acceptSource := func(_ context.Context, input compute.LiveMigrationVMRequest) error {
 		if input != source {
 			t.Error("source received another operation")
@@ -66,6 +67,22 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 		return nil
 	}
 	ops := &LiveMigrationOperations{
+		InspectSource: func(_ context.Context, input compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error) {
+			inspections.Add(1)
+			if input != prepare {
+				return compute.LiveMigrationSource{}, cluster.ErrOwnershipConflict
+			}
+			return sourceReceipt, nil
+		},
+		InspectDestination: func(_ context.Context, input compute.LiveMigrationTarget) error {
+			if input.Preparation != prepare || input.Definition.Revision() != d.Revision() {
+				t.Error("inspection received a different definition")
+			}
+			if inspections.Add(1) == 3 {
+				return compute.ErrFailoverNetwork
+			}
+			return nil
+		},
 		PrepareSource: func(_ context.Context, input compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error) {
 			sourceCalls.Add(1)
 			if input != prepare {
@@ -200,6 +217,26 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	}
 	if sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
 		t.Fatal("an unauthorised or mismatched request reached the compute engine")
+	}
+	if _, err := anonymous.InspectLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err == nil {
+		t.Fatal("an unauthenticated caller inspected the source definition")
+	}
+	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, liveMigrationPath+move.ID+"/inspect-source",
+		prepare, &otherSource); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
+		t.Fatalf("the destination could answer for the source: %v", err)
+	}
+	if result, err := sourceClient.InspectLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err != nil || result != sourceReceipt {
+		t.Fatalf("source inspection: %+v, %v", result.Request, err)
+	}
+	inspection := compute.LiveMigrationTarget{Preparation: prepare, Definition: d}
+	if err := destClient.InspectLiveMigrationDestination(ctx, move.Destination.NodeID, inspection); err != nil {
+		t.Fatalf("destination inspection: %v", err)
+	}
+	if err := destClient.InspectLiveMigrationDestination(ctx, move.Destination.NodeID, inspection); !errors.As(err, &rejected) || rejected.Code != "inspection_guest_network_unavailable" {
+		t.Fatalf("destination did not report an invalid port group: %v", err)
+	}
+	if inspections.Load() != 3 || sourceCalls.Load() != 0 || destinationCalls.Load() != 0 {
+		t.Fatal("inspection reached a preparation or power callback")
 	}
 	if result, err := sourceClient.PrepareLiveMigrationSource(ctx, move.Previous.Owner.NodeID, prepare); err != nil || result != sourceReceipt {
 		t.Fatalf("prepare source returned another definition or invocation: %+v, %v", result.Request, err)

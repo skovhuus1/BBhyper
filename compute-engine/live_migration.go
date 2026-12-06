@@ -9,7 +9,10 @@ import (
 
 var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-var ErrLiveMigrationTransferFailed = errors.New("QEMU reported a terminal failure for the live migration transfer")
+var (
+	ErrLiveMigrationTransferFailed  = errors.New("QEMU reported a terminal failure for the live migration transfer")
+	ErrLiveMigrationDestinationBusy = errors.New("the VM is in use on the destination host")
+)
 
 // LiveMigrationVMRequest binds the named migration to one VM definition and
 // systemd invocation. The host command determines its role in the handoff.

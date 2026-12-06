@@ -819,9 +819,9 @@ Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
 
 Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag. Oprettelse af flytteopgaver fra panelet er under udvikling.
 
-Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, om deres virtualisering er tilgængelig, og om quorum har bekræftet deres aktuelle opstart. **Opdatér status** aflæser quorum igen. Kompatibilitet med VM’ens CPU, lager og netværk kræver yderligere kontrol.
+Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, om deres virtualisering er tilgængelig, og om quorum har bekræftet deres aktuelle opstart. Vælg **Kontrollér** ud for en bekræftet vært. Kilden kontrollerer den kørende QEMU og VM-definitionen. Destinationen kontrollerer den oprindelige skrivbare OpenZFS-enhed, portgrupperne og den lokale VM-tilstand. CPU og migrationsforbindelse kræver yderligere kontrol.
 
-API-klienter med `vms.migrate.live` kan hente samme status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. `sourceIssue` angiver en blokering på kilden, og `destinations` indeholder visningsnavn, værts-id og status. Status `cluster_confirmed` angiver bekræftet værtsopstart i kildeklyngens quorum. Opslaget ændrer hverken VM eller quorum.
+API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. Tilføj destinationsværtens id som sidste segment for at kontrollere den ene vært. `cluster_confirmed` angiver en bekræftet værtsopstart, og `storage_network_confirmed` angiver bekræftet systemdisk og portgrupper. Kaldet læser konfiguration og tilstand for den konkrete VM.
 
 ## Klargør et reserveret medlem fra panelet
 

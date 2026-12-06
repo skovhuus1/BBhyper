@@ -2,12 +2,12 @@ package agent
 
 import (
 	"context"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -24,12 +24,12 @@ type UpdateServiceHealth struct {
 }
 
 type UpdateHostHealth struct {
-	AgentID       string                `json:"agentId"`
-	BootID        string                `json:"bootId"`
-	Kernel        string                `json:"kernel"`
-	KernelModules bool                  `json:"kernelModules"`
-	NetworkLinks  []string              `json:"networkLinks"`
-	Services      []UpdateServiceHealth `json:"services"`
+	AgentID         string                `json:"agentId"`
+	BootID          string                `json:"bootId"`
+	Kernel          string                `json:"kernel"`
+	KernelBootFiles bool                  `json:"kernelBootFiles"`
+	NetworkLinks    []string              `json:"networkLinks"`
+	Services        []UpdateServiceHealth `json:"services"`
 }
 
 var kernelRelease = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$`)
@@ -69,7 +69,6 @@ func (l Linux) UpdateHealth(ctx context.Context, agentID string) (UpdateHostHeal
 	if !ValidID(boot) || !kernelRelease.MatchString(kernel) {
 		return UpdateHostHealth{}, ErrProtocol
 	}
-	modules, _ := os.Stat(filepath.Join("/lib/modules", kernel))
 	links, err := updateNetworkLinks()
 	if err != nil {
 		return UpdateHostHealth{}, err
@@ -79,8 +78,14 @@ func (l Linux) UpdateHealth(ctx context.Context, agentID string) (UpdateHostHeal
 	if _, err := os.Stat("/etc/bbhyper/quorum/member.json"); err == nil && role != hostos.RoleQuorum {
 		units = append(units, "bbh-quorum.service")
 	}
-	result := UpdateHostHealth{AgentID: l.AgentID, BootID: boot, Kernel: kernel, KernelModules: modules != nil && modules.IsDir(),
-		NetworkLinks: links, Services: make([]UpdateServiceHealth, len(units))}
+	result := UpdateHostHealth{
+		AgentID:         l.AgentID,
+		BootID:          boot,
+		Kernel:          kernel,
+		KernelBootFiles: kernelBootFilesReady(os.DirFS("/boot"), kernel),
+		NetworkLinks:    links,
+		Services:        make([]UpdateServiceHealth, len(units)),
+	}
 	for index, unit := range units {
 		query, cancel := context.WithTimeout(ctx, 2*time.Second)
 		output, _ := exec.CommandContext(query, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", "--", unit).Output()
@@ -88,6 +93,18 @@ func (l Linux) UpdateHealth(ctx context.Context, agentID string) (UpdateHostHeal
 		result.Services[index] = UpdateServiceHealth{Unit: unit, State: updateServiceState(string(output))}
 	}
 	return result, nil
+}
+
+// The agent's ProtectKernelModules sandbox hides the module tree. Check the
+// boot artifacts corresponding to the kernel observed through procfs.
+func kernelBootFilesReady(boot fs.FS, kernel string) bool {
+	for _, prefix := range []string{"vmlinuz-", "initrd.img-"} {
+		info, err := fs.Stat(boot, prefix+kernel)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func updateRoleUnits(role string) []string {

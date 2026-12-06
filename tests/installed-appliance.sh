@@ -156,6 +156,7 @@ if [[ -f $menu_probe/version ]]; then
     rm -f -- "$menu_probe/session"
     operation=$(< "$menu_probe/operation")
     test "$(/usr/lib/bbhyper/bbhyper-agent --version)" = "$expected"
+    test "$(systemctl show --property=ProtectKernelModules --value bbh-agent.service)" = yes
     for ((waited=0; waited<20; waited++)); do
         request -b "$cookiejar" "$origin/api/v1/updates/boot-jobs/$operation/health" > "$temp/update-health"
         if ! grep -Fq '"state":"waiting"' "$temp/update-health"; then break; fi
@@ -177,6 +178,26 @@ for check in ("reboot", "kernel", "services"):
 assert report["state"] == ("needs_attention" if any(checks.values()) else "ready"), report
 PY
     echo BBHYPER_OFFLINE_UPDATE_POST_BOOT_HEALTH_OK
+    (
+        initramfs=/boot/initrd.img-$(< /proc/sys/kernel/osrelease)
+        hidden="$initramfs.bbh-ci-hidden"
+        test -s "$initramfs"
+        test ! -e "$hidden"
+        mv -T -- "$initramfs" "$hidden"
+        trap 'mv -T -- "$hidden" "$initramfs"' EXIT
+        request -b "$cookiejar" "$origin/api/v1/updates/boot-jobs/$operation/health" > "$temp/update-health-missing-initramfs"
+        python3 - "$temp/update-health-missing-initramfs" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    report = json.load(source)
+assert report["state"] == "needs_attention", report
+checks = {check["id"]: check.get("code") for check in report["checks"]}
+assert checks.get("kernel") == "update_health_kernel_unconfirmed", report
+PY
+    )
+    echo BBHYPER_OFFLINE_UPDATE_POST_BOOT_MISSING_INITRAMFS_OK
     rm -f -- /etc/bbhyper/update-keys/bbh-ci-boot-test.pem \
         /etc/systemd/system/bbh-system-update.service.d/99-bbh-ci-verify-menu.conf
     printf '\nBBHYPER_BOOT_MENU_UPDATED_BEFORE_RESTART\nBBHYPER_INSTALLED_SMOKE_OK\n'

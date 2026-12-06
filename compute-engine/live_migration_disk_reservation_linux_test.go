@@ -146,7 +146,21 @@ func TestNativeLiveMigrationDiskReservation(t *testing.T) {
 	if got := run("zfs", "get", "-Hp", "-o", "value", "guid", name); got != replacement {
 		t.Fatalf("discard modified the replacement zvol: got %s, want %s", got, replacement)
 	}
-	run("zfs", "destroy", name)
+	// udev can briefly hold the replacement zvol open. Retry removal only
+	// while the disposable volume still has the recorded replacement GUID.
+	for attempt := 0; ; attempt++ {
+		if got := run("zfs", "get", "-Hp", "-o", "value", "guid", name); got != replacement {
+			t.Fatalf("replacement zvol identity changed before cleanup: %s", got)
+		}
+		out, err := exec.CommandContext(ctx, "zfs", "destroy", name).CombinedOutput()
+		if err == nil {
+			break
+		}
+		if attempt == 10 || !strings.Contains(string(out), "dataset is busy") {
+			t.Fatalf("remove replacement zvol: %v: %s", err, out)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
 	run("zfs", "rename", kept, name)
 	ordinary, err := storage.CreateVMVolume(ctx, id, poolGUID, 1<<30)
 	if err != nil {

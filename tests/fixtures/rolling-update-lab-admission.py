@@ -34,7 +34,10 @@ def set_admission(controller, cluster, expected, budgets):
     response = json.loads(lab["ssh"](controller, shlex.join([
         *command, "set-admission", "--cluster", cluster, "--operation", operation, "--expect-generation", str(expected),
     ]), input=json.dumps(plan) + "\n"))
-    require(response == {"clusterId": cluster, "generation": expected + 1, "operationId": operation, "plan": plan},
+    # Quorum persists host budgets in node ID order. Keep the fixture's
+    # source/target order separate from the canonical admission receipt.
+    canonical_plan = {"failures": plan["failures"], "hosts": sorted(budgets, key=lambda budget: budget["nodeId"])}
+    require(response == {"clusterId": cluster, "generation": expected + 1, "operationId": operation, "plan": canonical_plan},
             "Quorum did not confirm the requested HA admission policy")
     observed = json.loads(lab["ssh"](controller, shlex.join([*command, "admission", cluster])))
     report = observed["report"]

@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 lab = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-enroll.py")))
 backup = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-backup.py")))
+admission = runpy.run_path(str(Path(__file__).with_name("rolling-update-lab-admission.py")))
 acceptance = lab["acceptance"]
 Host = acceptance["Host"]
 GuestWitness = acceptance["GuestWitness"]
@@ -54,7 +55,8 @@ def prepare_network(api, host, address):
     api.refresh(host)
 
 
-def create_linux_guest(api, source, address, image):
+def create_linux_guest(api, hosts, addresses, image):
+    source = hosts[0]
     info = json.loads(subprocess.check_output(
         ["qemu-img", "info", "--output=json", "-f", "qcow2", image], text=True, timeout=10,
     ))
@@ -75,9 +77,8 @@ def create_linux_guest(api, source, address, image):
             and seeded["sha256"] == digest, "The Linux disk was not written and verified on the intended source")
     api.refresh(source)
     acceptance["confirm_registration"](api, source, 80)
-    backup["verify_guest_backup"](api, source, address)
-    power = {"id": str(uuid4()), "action": "start"}
-    api.await_job(api.queue(source.path + "/power", power, "vm.power", source.id), 80)
+    backup["verify_guest_backup"](api, source, addresses[0])
+    admission["prove_reserve_and_start"](api, hosts, addresses, request)
 
 
 def confirm_guest(api, source, target, destination_pool, ssh_config):
@@ -119,7 +120,7 @@ def main(image):
     destination_pool = acceptance["confirm_hosts"](api, source, target)
     for host, address in zip(hosts, addresses, strict=True):
         prepare_network(api, host, address)
-    create_linux_guest(api, source, addresses[0], image)
+    create_linux_guest(api, hosts, addresses, image)
     confirm_guest(api, source, target, destination_pool, config)
 
 

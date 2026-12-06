@@ -167,6 +167,20 @@ def confirm_votes(api, host, cluster, voters, visible):
     wait_until(observe, f"Unexpected visible quorum votes on {host}: expected {sorted(visible)}")
 
 
+def stabilize_lab_leader(ctl, endpoint):
+    def observe():
+        return {row["Endpoint"]: row["Status"] for row in json.loads(ctl("--write-out=json", "endpoint", "status"))}
+
+    states = observe()
+    wanted = states[endpoint]["header"]["member_id"]
+    leaders = {state["leader"] for state in states.values()}
+    require(len(leaders) == 1 and 0 not in leaders, "The voters did not agree on an elected leader")
+    if wanted not in leaders:
+        ctl("move-leader", f"{wanted:x}")
+    wait_until(lambda: {state["leader"] for state in observe().values()} == {wanted},
+               "The management quorum member did not become the leader")
+
+
 def management_ready():
     try:
         return lab["management"]()
@@ -229,6 +243,7 @@ def main():
         finally:
             root(first, "systemctl", "start", "bbh-quorum.service")
         confirm_votes(api, last_host, cluster, voters, voters)
+        stabilize_lab_leader(ctl, endpoints[0])
     print("BBHYPER_ROLLING_LAB_QUORUM_OK", flush=True)
 
 

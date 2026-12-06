@@ -1,5 +1,6 @@
 """Import one signed update and prepare it on both installed lab hosts."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -7,9 +8,9 @@ from pathlib import Path
 import runpy
 import shlex
 import subprocess
-import sys
 import tarfile
 from tempfile import TemporaryFile
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -101,7 +102,21 @@ def prepare(api, host, manifest, installed, version):
             f"Preparation changed the reviewed plan for {host}")
 
 
-def main(directory):
+def run_rollout(api, members, manifest):
+    acceptance = lab["acceptance"]
+    cluster = str(UUID(os.environ["BBHYPER_LAB_CLUSTER_ID"]))
+    vm = str(UUID(os.environ["BBHYPER_LAB_GUEST_ID"]))
+    config = Path(os.environ["BBHYPER_LAB_SSH_CONFIG"])
+    hosts = [acceptance["Host"](address, host, vm, os.environ[f"BBHYPER_LAB_{role}_POOL"], config)
+             for (address, host), role in zip(members, ("FIRST", "LAST"), strict=True)]
+    args = SimpleNamespace(cluster=cluster, manifest=manifest, channel=CHANNEL, ssh_config=config,
+                           guest_ssh=os.environ["BBHYPER_LAB_GUEST_SSH"], guest_max_gap=30,
+                           timeout=360, expect_health_error=None)
+    acceptance["run_rolling"](args, api, *hosts, str(uuid4()))
+    print("BBHYPER_ROLLING_LAB_UPDATE_APPLIED", manifest, flush=True)
+
+
+def main(directory, apply):
     payload = (directory / MANIFEST).read_bytes()
     release = json.loads(payload)
     manifest = hashlib.sha256(payload).hexdigest()
@@ -122,7 +137,13 @@ def main(directory):
     for _, host in members:
         prepare(api, host, manifest, status["installedVersion"], release["version"])
     print("BBHYPER_ROLLING_LAB_UPDATE_PREPARED", manifest, flush=True)
+    if apply:
+        run_rollout(api, members, manifest)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--apply", action="store_true", help="Run the authorized two-host lab update")
+    args = parser.parse_args()
+    main(args.directory, args.apply)

@@ -227,6 +227,13 @@ export function errorText(error: unknown, t: Translate) {
     case "port_group_preview_required": return t("Forhåndsvis ændringen igen før oprettelse.", "Preview the change again before creating it.");
     case "network_job_conflict": return t("Opgavens id er allerede i brug.", "The job identifier is already in use.");
     case "network_apply_unconfirmed": return t("Ændringen kunne ikke bekræftes. Kontrollér værtens portgrupper.", "The change could not be confirmed. Check the host's port groups.");
+    case "invalid_uplink": return t("Vælg en fysisk port og mindst én gyldig portgruppe.", "Select a physical port and at least one valid port group.");
+    case "uplink_protected": return t("Porten er i brug af værten eller en anden switch.", "The port is in use by the host or another switch.");
+    case "uplink_unsupported": return t("Værtens netværkskonfiguration kunne ikke verificeres.", "The host network configuration could not be verified.");
+    case "uplink_changed": return t("Porten eller dens portgrupper er ændret. Hent portene igen.", "The port or its port groups changed. Refresh the port list.");
+    case "uplink_vlan_in_use": return t("Et valgt VLAN har allerede en ekstern forbindelse på denne switch.", "A selected VLAN already has an external connection on this switch.");
+    case "uplink_preview_required": return t("Forhåndsvis ændringen igen før godkendelse.", "Preview the change again before approving it.");
+    case "uplink_unconfirmed": return t("Ændringen kunne ikke bekræftes. Hent de fysiske porte igen, før du prøver en ny ændring.", "The change could not be confirmed. Refresh the physical ports before making another change.");
     case "invalid_vxlan": return t("Kontrollér værter, portgrupper, VNI og transportadresser.", "Check the hosts, port groups, VNI and underlay addresses.");
     case "vxlan_preview_required": return t("Forhåndsvis begge værter igen.", "Preview both hosts again.");
     case "vxlan_endpoints_busy": return t("En anden VXLAN-opgave har reserveret en af portgrupperne.", "Another VXLAN job has reserved one of the port groups.");

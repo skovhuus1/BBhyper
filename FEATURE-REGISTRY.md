@@ -577,7 +577,7 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Fælles oprettelse og opgavestatus pr. vært er implementeret. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter.
+- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Fælles oprettelse og administration af dedikerede fysiske porte er implementeret. Den native trunkprøve brugte et disponibelt veth-par. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -587,6 +587,10 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — CI 46554611352 oprettede en portgruppe over HTTPS på en offline-installeret vært og valgte den i en katalogbaseret KVM-gæst.
 - Verifikationsbevis — CI 46556754130 verificerede omdøbning under drift, beskyttelse af VM-referencer og switchporte samt afvisning af ældre VM-anmodninger ved genbrug af et VLAN.
 - Verifikationsbevis — CI 47674987291 verificerede i en Linux-vært med Open vSwitch og KVM, at agenten genkender den oprindelige fælles portgruppe, afviser et andet opgave-id med samme VLAN og navn og bevarer den eksisterende adfærd for lokale portgrupper.
+- Verifikationsbevis — CI 47679309514 verificerede en begrænset Open vSwitch-trunk via et disponibelt veth-par, gæstetrafik på det tilladte VLAN og bekræftet frakobling. Den almindelige forhåndsvisning afviste det virtuelle interface som fysisk port.
+- Verifikationsbevis — Open vSwitch-trinnet i CI 47683578655 aktiverede en oprindeligt slukket, disponibel port. Den tilladte VLAN-trafik kom igennem både efter første aktivering og efter at linket var sænket og aktiveret igen.
+- Verifikationsbevis — ISO-prøven i CI 47684583148 afprøvede en separat virtio-Ethernet-port via HTTPS. Agentgenstart lod den beskyttede port med værts-IP være slukket. Efter fjernelse af adressen gendannede næste agentopstart den godkendte VLAN-trunk.
+- Verifikationsbevis — Chrome med simuleret management-API kontrollerede beskyttede porte, forhåndsvisning af tilslutning og frakobling samt genafsendelse med samme identitet. Prøverne dækkede dansk desktop, engelsk mobil ved 320 px og skrivebeskyttet visning.
 - Verifikationsbevis — Chromium med simuleret management-API forhåndsviste og godkendte en fælles portgruppe på dansk desktop og engelsk mobil. Jobvisningen viste delvis bekræftelse og efter genoptagelse bekræftelse på begge værter.
 - Verifikationsbevis — Chromium på BB i CI 47529502180 tilsluttede en portgruppe fra VM’ens netværksfane på dansk desktop og frakoblede den på engelsk mobil. Værtens simulerede API modtog den valgte generation og VM-revision. Genafsendelse brugte samme opgave-id.
 - Verifikationsbevis — Chromium på BB med produktionsbuild fra f1204a6 viste det første netværksvalg direkte i fanen på dansk og engelsk ved 390 og 1440 px. Et tastaturvalg sendte den valgte portgruppegeneration til det simulerede API, mens annullering nulstillede vælgeren uden at sende en ændring.

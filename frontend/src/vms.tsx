@@ -794,6 +794,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "network.portgroup.create-shared") return t("Opret fælles portgruppe", "Create shared port group");
   if (job.kind === "network.portgroup.rename") return t("Omdøb portgruppe", "Rename port group");
   if (job.kind === "network.portgroup.remove") return t("Fjern portgruppe", "Remove port group");
+  if (job.kind === "network.uplink.change") return job.request.after ? t("Konfigurér fysisk port", "Configure physical port") : t("Frakobl fysisk port", "Disconnect physical port");
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
   if (job.kind === "iso.delete") return t("Slet ISO", "Delete ISO");
   if (job.kind === "vm.import") return t("VM-import", "VM import");
@@ -912,6 +913,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     .map(resource => [resource.hostId + "/" + resource.externalId, resource.name]));
   const title = (job: Job) => {
     if (job.kind === "host.restart") return byID.get(job.hostId) ?? job.hostId;
+    if (job.kind === "network.uplink.change") return job.request.device.interface;
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
@@ -1476,6 +1478,12 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
               {t("Genoptag portgruppeopgaven", "Resume port group task")}
             </button>}
         </>}
+        {detail.kind === "network.uplink.change" && <dl className="properties">
+          <dt>{t("Fysisk port", "Physical port")}</dt><dd>{detail.request.device.interface}</dd>
+          <dt>{t("MAC-adresse", "MAC address")}</dt><dd className="mono">{detail.request.device.mac}</dd>
+          <dt>{t("VLAN efter ændringen", "VLANs after the change")}</dt>
+          <dd>{detail.request.after?.groups.map(group => group.vlan).join(", ") ?? t("Frakoblet", "Disconnected")}</dd>
+        </dl>}
         {portGroupJob(detail) && <dl className="properties">
           <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
           {detail.request.previousName && <><dt>{t("Tidligere navn", "Previous name")}</dt><dd>{detail.request.previousName}</dd></>}

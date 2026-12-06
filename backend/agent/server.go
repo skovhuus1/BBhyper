@@ -95,6 +95,7 @@ type NativeOperations struct {
 	ISOPeer                  *ISOPeer
 	ContainerJob             func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN                    VXLANOperations
+	Uplinks                  UplinkOperations
 	ReadZFSDatasets          func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
 	ChangeMultipathPath      func(context.Context, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
 	ChangeZFSDataset         func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
@@ -357,6 +358,19 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("GET /v1/host-console", hostConsoleHandler(agentID, operations.HostConsole))
 	}
 	networkSlot := make(chan struct{}, 1)
+	if operations.Uplinks.Read != nil && operations.Uplinks.Preview != nil && operations.Uplinks.Apply != nil {
+		mux.HandleFunc("PUT /v1/network/uplinks/{id}/status",
+			operationHandler(agentID, networkSlot, "invalid_uplink", operations.Uplinks.Read,
+				func(string, struct{}) bool { return true }))
+		mux.HandleFunc("PUT /v1/network/uplinks/{id}/preview",
+			operationHandler(agentID, networkSlot, "invalid_uplink", operations.Uplinks.Preview,
+				func(_ string, input network.UplinkChange) bool { return input.Valid() }))
+		mux.HandleFunc("PUT /v1/network/uplinks/{id}",
+			operationHandler(agentID, networkSlot, "invalid_uplink", operations.Uplinks.Apply,
+				func(id string, input network.UplinkPlan) bool {
+					return input.Valid() && (input.After == nil || input.After.Operation == id)
+				}))
+	}
 	if planPortGroup != nil && applyPortGroup != nil {
 		mux.HandleFunc("PUT /v1/network/port-groups/{id}/preview",
 			operationHandler(agentID, networkSlot, "invalid_port_group", planPortGroup,

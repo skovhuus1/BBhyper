@@ -5,6 +5,7 @@ dialog
 e2fsprogs
 fonts-dejavu-core
 gpgv
+ifupdown
 iproute2
 iputils-ping
 kbd

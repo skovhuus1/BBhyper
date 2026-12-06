@@ -152,7 +152,8 @@ func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, opti
 		return err
 	}
 	monitor := filepath.Join(work, "qmp.sock")
-	agent := filepath.Join(work, "guest-agent.sock")
+	agent := guestAgentSocket(monitor)
+	vm.GuestAgentEnabled = true
 	args, err := qemuArguments(vm, filepath.Join(work, backup.DiskName), monitor, "", "kvm")
 	if err != nil {
 		return err
@@ -161,9 +162,6 @@ func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, opti
 	args = append(args,
 		"-netdev", "user,id=bbh-test,restrict=on,net=192.0.2.0/24,ipv6=off",
 		"-device", "virtio-net-pci,id=bbh-test-nic,netdev=bbh-test,mac="+mac,
-		"-device", "virtio-serial-pci,id=bbh-test-serial",
-		"-chardev", "socket,id=bbh-test-agent,path="+agent+",server=on,wait=off",
-		"-device", "virtserialport,bus=bbh-test-serial.0,chardev=bbh-test-agent,name=org.qemu.guest_agent.0",
 		"-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
 	)
 	command := func(ctx context.Context, executable string, arguments ...string) *exec.Cmd {

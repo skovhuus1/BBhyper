@@ -22,7 +22,7 @@ func TestNativeRestoreHealthCheck(t *testing.T) {
 		t.Skip("requires root on a disposable KVM system with the restore check guest disk")
 	}
 	work := t.TempDir()
-	point := recoveryTestPoint(t, work, guest)
+	point := recoveryTestPointWithDefinition(t, work, guest, func(vm *Definition) { vm.GuestAgentEnabled = true })
 	repository, err := backup.OpenRepository(filepath.Join(work, "repository"))
 	if err != nil {
 		t.Fatal(err)

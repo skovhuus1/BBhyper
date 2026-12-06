@@ -2,8 +2,13 @@
 
 ## Kommende
 
+- **VM → Netværk** viser næste trin, når værten mangler netværk. Netværksadministratoren kan klargøre netværket, mens VM’en kører. Ved tilslutning viser fanen, om ændringen er gemt, og netkortoversigten forklarer, hvornår gæstens IP-adresser kan vises.
+
+## 0.1.0-dev.139
+
 - **Opret VM** viser netværksvalget blandt de grundlæggende felter. Hvis værten mangler portgrupper, viser feltet, at VM’en oprettes uden netværk, og hvor du kan tilslutte det bagefter.
-- **VM → Netværk** viser næste trin, når værten mangler portgrupper. En netværksadministrator kan klargøre netværket, mens VM’en kører, og stoppe den, når den skal tilsluttes. Brugere uden opgavelæseadgang får en kvittering for afsendelsen.
+- En eksisterende VM uden netværk kan åbne den rigtige værts portgrupper og vende tilbage til samme VM. Netværksfanen viser, hvad der blokerer tilslutning, og lader dig følge ændringen på samme fane.
+- Installationsprøven for tidslåst S3-backup opdaterer værtsstatus efter agentgenstart og viser fejltrin og API-fejlkode ved et afvist kald.
 
 ## 0.1.0-dev.138
 

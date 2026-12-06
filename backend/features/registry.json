@@ -2159,6 +2159,7 @@
         "TestNativeImmutableS3Backup afviste sletning og forkortelse af retention for arkiv, gendannelsesreference og repository-id. Efter nyere versioner og slettemarkører kunne samme backup verificeres og gendannes med det oprindelige manifest. En bucket uden Object Lock blev afvist.",
         "GitHub Actions 47365250185 installerede BBHyper, registrerede MinIO og kopierede et faktisk VM-gendannelsespunkt. Prøven afviste direkte sletning af tre objektversioner med COMPLIANCE-lås.",
         "Den versionsbundne ISO-prøve i dev.119 kontrollerede, at sletning af de låste versioner blev afvist. [Installeret MinIO-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47405431323/job/145294822880).",
+        "En lokal prøve af S3-fixturens HTTP-kontrol verificerede en accepteret kopi, en struktureret 409-fejlkode og en afvisning uden JSON. Loggen medtog fejltrin og kode og bevarede selve svarteksten i fixturens midlertidige arbejdsmappe.",
         "Den native OpenSSH-prøve gennemførte en almindelig kopiering og bekræftede, at kvitteringen var uden beskyttelsesdato. [SFTP-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47399527313/job/145273879162)."
       ],
       "deliveryTrack": "Product",

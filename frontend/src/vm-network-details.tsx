@@ -39,9 +39,14 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
     vm.paused ? ["paused", t("Pause", "Paused")] :
     linkUp === true ? ["online", t("Forbindelse oppe", "Link up")] :
     linkUp === false ? ["offline", t("Forbindelse nede", "Link down")] : ["configured", t("Konfigureret", "Configured")];
+  const addressMessages: Partial<Record<typeof agentState, string>> = {
+    checking: t("Henter IP-adresser…", "Checking IP addresses…"),
+    disabled: t("Gæsteagenten er deaktiveret", "Guest agent is disabled"),
+    inactive: t("Vises, når VM’en kører", "Shown while the VM is running"),
+    paused: t("Vises, når VM’en fortsætter", "Shown when the VM resumes"),
+  };
   const addressStatus = report?.addressesKnown ? t("Ingen IP rapporteret for dette netkort", "No IP reported for this adapter") :
-    agentState === "checking" ? t("Henter IP-adresser…", "Checking IP addresses…") :
-      t("IP-adresser utilgængelige", "IP addresses unavailable");
+    addressMessages[agentState] ?? t("IP-adresser utilgængelige", "IP addresses unavailable");
   const agentLabel = t("Gæsteagent", "Guest agent");
   const rateSupported = !!host?.capabilities.vmNetworkRate;
   const policySupported = !!host?.capabilities.vmGuestPolicy;

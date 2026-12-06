@@ -222,7 +222,9 @@ Et S3-mål med Object Lock kan kræve en COMPLIANCE-lås på de objektversioner,
 
 I **Opret VM** viser feltet **Netværk** portgrupperne på den valgte vært. Du kan vælge **Uden netværk** og tilslutte netværk senere. Hvis værten mangler portgrupper, viser feltet næste trin. Skift af vært nulstiller netværksvalget.
 
-På en stoppet VM uden primært netværk ligger netværksvælgeren direkte under **VM → Netværk**. Vælg en portgruppe og tryk **Tilslut netværk**. Hvis værten mangler portgrupper, kan en netværksadministrator vælge **Åbn portgrupper** og oprette gruppen på den forvalgte vært, også mens VM’en kører. **Tilbage til VM-netværk** åbner den samme VM. Stop VM’en, når netværket skal tilsluttes. Brug **Skift netværk**, når VM’en allerede har et primært netværk. Netkortets model, portgruppe, VLAN, MAC, IP-adresser og linkstatus vises samlet. På mobil vises de som felter under netkortet. Udvid **Avancerede netværksindstillinger** for at se switch, værts-MTU, udgående grænse, kilde-IP’er og trafikregler.
+På en stoppet VM kan du vælge netværk direkte under **VM → Netværk** og trykke **Tilslut netværk**. Brug **Skift netværk**, når VM’en allerede har et primært netværk. Hvis værten mangler portgrupper, kan en netværksadministrator vælge **Klargør netværk** og oprette gruppen på den forvalgte vært, også mens VM’en kører. **Tilbage til VM-netværk** åbner den samme VM. Stop VM’en, før du tilslutter netværket.
+
+Netkortets model, portgruppe, VLAN, MAC, IP-adresser og linkstatus vises samlet. På mobil vises de som felter under netkortet. IP-feltet viser blandt andet, om gæsteagenten er deaktiveret, eller om VM’en skal startes. Udvid **Avancerede netværksindstillinger** for at se switch, værts-MTU, udgående grænse, kilde-IP’er og trafikregler.
 
 På en stoppet VM med et netkort kan du vælge **Tilføj netkort** og vælge endnu en portgruppe. Brug **Redigér netkort** på rækken til at skifte portgruppe eller frakoble det valgte netkort. Netkortene beholder deres MAC-adresser mellem opstarter, og IP-adresser vises pr. netkort, når gæsteagenten rapporterer dem.
 

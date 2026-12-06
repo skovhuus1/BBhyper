@@ -56,10 +56,13 @@ def configure_seed(temp, prepared, vm_id, authorized_key, host_key):
     (temp / "95-bbh-guest.cfg").write_text("datasource_list: [NoCloud]\nnetwork:\n  config: disabled\n")
     for profile, interface_mac, address in (("09-bbh-source.network", mac, GUEST_IP + "/29"),
                                             ("09-bbh-restore.network", "!" + mac, RESTORE_IP)):
-        (temp / profile).write_text(
+        settings = temp / profile
+        settings.write_text(
             f"[Match]\nType=ether\nMACAddress={interface_mac}\n\n"
             f"[Network]\nAddress={address}\nLinkLocalAddressing=no\nIPv6AcceptRA=no\n"
         )
+        # virt-customize preserves the source mode, and networkd runs as a service user.
+        settings.chmod(0o644)
     return seed
 
 

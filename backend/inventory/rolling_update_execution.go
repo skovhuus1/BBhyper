@@ -59,5 +59,33 @@ func (s *Service) InspectRollingUpdateHost(ctx context.Context, org string, plan
 
 func (s *Service) ObserveRollingUpdateHealth(ctx context.Context, org string, target jobs.BootUpdateHealthTarget) jobs.RollingHealth {
 	health := s.VerifyBootUpdateHealth(ctx, org, target)
-	return jobs.RollingHealth{State: health.State, Checks: health.Checks}
+	result := jobs.RollingHealth{State: health.State, Checks: health.Checks}
+	if result.State != "ready" {
+		return result
+	}
+	// Placement and migration read the persisted inventory. Make the verified
+	// boot visible there before the worker resumes placement on this host.
+	check := jobs.RollingUpdateCheck{ID: "inventory"}
+	if !s.confirmUpdatedHostInventory(ctx, org, target, health) {
+		result.State = "waiting"
+		check.Code = "update_health_inventory_unconfirmed"
+	}
+	result.Checks = append(result.Checks, check)
+	return result
+}
+
+func (s *Service) confirmUpdatedHostInventory(ctx context.Context, org string, target jobs.BootUpdateHealthTarget, health BootUpdateHealthReport) bool {
+	work, cancel := context.WithTimeout(ctx, 19*time.Second)
+	defer cancel()
+	if err := s.refresh(work, org, target.HostID, nil); err != nil {
+		return false
+	}
+	// A newer concurrent refresh can supersede this one. Check the inventory
+	// consumers will actually read instead of relying on the refresh result.
+	var confirmed bool
+	err := s.db.QueryRow(work, `SELECT EXISTS (SELECT 1 FROM host_connections
+		WHERE organization_id=$1 AND id=$2 AND agent_id=$3 AND status='reachable'
+		AND capabilities->>'hostRestartBootId'=$4 AND version=$5)`,
+		org, target.HostID, target.AgentID, health.BootID, health.Version).Scan(&confirmed)
+	return err == nil && confirmed
 }

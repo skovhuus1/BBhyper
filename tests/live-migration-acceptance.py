@@ -633,6 +633,8 @@ def verify_rolling_boot(api, host, baseline, step, approved, operation, expect_h
                 f"The after-check did not report the expected lab failure: {checks}")
     else:
         require(health["state"] == "ready" and all(code is None for code in checks.values()), f"Host health checks failed: {checks}")
+        require(any(check["id"] == "inventory" and not check.get("code") for check in step["checks"]),
+                "Placement resumed without confirming the new boot in management inventory")
     return {"hostId": host.id, "rebootId": reboot_id, "bootId": boot, "version": expected_version, "kernel": health["kernel"],
             "checks": checks}, schedule, reboot
 

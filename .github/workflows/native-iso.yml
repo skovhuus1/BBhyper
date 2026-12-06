@@ -104,7 +104,7 @@ jobs:
       - name: Afprøv signeret klyngeopdatering med en aktiv Linux-gæst
         if: github.event_name == 'pull_request'
         run: |
-          if git diff --quiet HEAD^1 HEAD -- tests/rolling-update-lab.sh tests/build-rolling-lab-update.sh tests/fixtures/rolling-update-lab-*.sh tests/fixtures/rolling-update-lab-*.py tests/live-migration-acceptance.py tests/fixtures/live-migration-host.py; then exit 0; fi
+          if git diff --quiet HEAD^1 HEAD -- backend/inventory/rolling_update_execution.go backend/jobs/rolling_update_worker.go tests/rolling-update-lab.sh tests/build-rolling-lab-update.sh tests/fixtures/rolling-update-lab-*.sh tests/fixtures/rolling-update-lab-*.py tests/live-migration-acceptance.py tests/fixtures/live-migration-host.py; then exit 0; fi
           sudo apt-get install -y --no-install-recommends etcd-client guestfs-tools
           fixture=$(mktemp -d "$RUNNER_TEMP/rolling-package.XXXXXXXX")
           trap 'rm -rf -- "$fixture"' EXIT

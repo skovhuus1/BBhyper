@@ -114,7 +114,7 @@ Med **Planlæg til næste genstart** kan en administrator reservere en allerede 
 
 Med **Genstart og installér** kan en administrator godkende genstart af den valgte vært i panelet. Værten kontrollerer sine gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter, mens genstarten behandles. [Godkend genstart fra webpanelet](INSTALLATION.md#godkend-genstart-fra-webpanelet)
 
-**Klyngeopdatering** gennemgår en signeret pakke og værternes parathed. Efter godkendelse gemmer BBHyper opgaven, flytter egnede gæster og opdaterer én vært ad gangen. Adgang til nye klyngeplaceringer åbnes igen, efter at samme værts nye opstart og helbred er bekræftet. Hele klyngeforløbet afventer en samlet prøve på fysiske værter. [Start en klyngeopdatering](INSTALLATION.md#start-en-klyngeopdatering)
+**Klyngeopdatering** gennemgår en signeret pakke og værternes parathed. Efter godkendelse gemmer BBHyper opgaven, flytter egnede gæster og opdaterer én vært ad gangen. Adgang til nye klyngeplaceringer åbnes igen, efter at værtens helbred er bekræftet, og managements inventar viser den nye opstart. Hele klyngeforløbet afventer en samlet prøve på fysiske værter. [Start en klyngeopdatering](INSTALLATION.md#start-en-klyngeopdatering)
 
 Opdateringscentret viser værtens seneste observation og dens tidspunkt ved hver opstartopgave. Administratoren kan følge opgaven og den aktive reservation på mobil, hvor hver tabelrække vises med sine feltoverskrifter. [Planlæg opdatering fra webpanelet](INSTALLATION.md#planlæg-opdatering-fra-webpanelet)
 

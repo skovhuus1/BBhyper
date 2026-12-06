@@ -1,12 +1,15 @@
 package compute
 
 import (
+	"errors"
 	"regexp"
 
 	"virtualization-platform/cluster-engine"
 )
 
 var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+var ErrLiveMigrationTransferFailed = errors.New("QEMU reported a terminal failure for the live migration transfer")
 
 // LiveMigrationVMRequest binds the named migration to one VM definition and
 // systemd invocation. The host command determines its role in the handoff.

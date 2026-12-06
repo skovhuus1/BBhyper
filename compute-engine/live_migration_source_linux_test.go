@@ -246,6 +246,10 @@ func TestNativeLiveMigrationSourceCancellation(t *testing.T) {
 func TestNativeLiveMigrationSourceCutover(t *testing.T) {
 	fixture := readLiveMigrationFixture(t, "source")
 	switch fixture.action {
+	case "transfer-failed":
+		if err := checkLiveMigrationSourceReady(t.Context(), fixture.input, fixture.socket, fixture.unit); !errors.Is(err, ErrLiveMigrationTransferFailed) {
+			t.Fatalf("a terminal migration failure was not recognized: %v", err)
+		}
 	case "not-ready", "ready":
 		err := checkLiveMigrationSourceReady(t.Context(), fixture.input, fixture.socket, fixture.unit)
 		if fixture.action == "ready" && err != nil {

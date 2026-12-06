@@ -129,6 +129,7 @@ type liveMigrationFlowFixture struct {
 	admission   string
 	phase       string
 	ready       bool
+	readyError  error
 	continued   bool
 	fenced      bool
 	forgetPeer  bool
@@ -296,6 +297,9 @@ func (fixture *liveMigrationFlowFixture) peerStatus(plan compute.LiveMigrationPe
 func (fixture *liveMigrationFlowFixture) CheckLiveMigrationSourceReady(_ context.Context, host string, input compute.LiveMigrationVMRequest) error {
 	if fixture.phase != liveMigrationReserved || input != fixture.source.Request || host != input.Handoff.Previous.Owner.NodeID {
 		return cluster.ErrOwnershipConflict
+	}
+	if fixture.readyError != nil {
+		return fixture.readyError
 	}
 	if !fixture.ready || fixture.connections != 1 {
 		return cluster.ErrLiveMigrationNotReady

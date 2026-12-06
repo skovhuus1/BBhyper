@@ -46,6 +46,9 @@ func checkLiveMigrationSourceReady(ctx context.Context, input LiveMigrationVMReq
 		if err := monitor.call("query-migrate", &migration); err != nil {
 			return err
 		}
+		if migration.Status == "failed" || migration.Status == "cancelled" {
+			return ErrLiveMigrationTransferFailed
+		}
 		if migration.Status != "pre-switchover" {
 			return cluster.ErrLiveMigrationNotReady
 		}

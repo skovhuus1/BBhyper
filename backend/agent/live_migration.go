@@ -146,6 +146,8 @@ func liveMigrationOperationError(err error) error {
 		return err
 	case errors.Is(err, cluster.ErrOwnershipConflict):
 		return VMError{"live_migration_ownership_conflict"}
+	case errors.Is(err, compute.ErrLiveMigrationTransferFailed):
+		return VMError{"live_migration_transfer_failed"}
 	case errors.Is(err, cluster.ErrLiveMigrationNotReady):
 		return VMError{"live_migration_not_ready"}
 	default:

@@ -103,6 +103,7 @@ type Service struct {
 	controlHostRestart func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
 	quorumMembership   func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
 	quorumProvision    func(context.Context, string, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
+	liveMigration      LiveMigrationFlowProvider
 }
 
 type NativeWorkerOperations struct {
@@ -138,6 +139,7 @@ type NativeWorkerOperations struct {
 	ControlHostRestart func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
 	QuorumMembership   func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
 	QuorumProvision    func(context.Context, string, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
+	LiveMigration      LiveMigrationFlowProvider
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -182,6 +184,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.controlHostRestart = native[0].ControlHostRestart
 		s.quorumMembership = native[0].QuorumMembership
 		s.quorumProvision = native[0].QuorumProvision
+		s.liveMigration = native[0].LiveMigration
 		s.copyPeerISO = native[0].CopyPeerISO
 		s.deleteISO = native[0].DeleteISO
 	}

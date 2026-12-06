@@ -1,0 +1,198 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/cluster-engine"
+	"virtualization-platform/compute-engine"
+)
+
+const (
+	LiveMigrateVM                  = "vm.host.live_migrate"
+	liveMigrationOnHost            = "vm_live_migration_on_host"
+	liveMigrationResultUnconfirmed = "vm_live_migration_unconfirmed"
+	liveMigrationAwaitingSource    = "vm_live_migration_waiting_for_source"
+	liveMigrationContinuing        = "vm_live_migration_continuing"
+)
+
+var (
+	ErrLiveMigrationUnavailable  = errors.New("the live migration job worker is not configured")
+	ErrLiveMigrationCannotResume = errors.New("the live migration job does not await recovery")
+	errLiveMigrationLeaseLost    = errors.New("the live migration job lease is no longer held")
+)
+
+// LiveMigrationFlowProvider resolves the scoped agents and quorum authority
+// used by a migration job. The returned cleanup releases those connections.
+type LiveMigrationFlowProvider func(ctx context.Context, organization, source, destination string,
+	request LiveMigrationRequest,
+) (flow LiveMigrationFlow, cleanup func(), err error)
+
+type queuedLiveMigration struct {
+	LiveMigrationRequest
+	VMID              string `json:"vmId"`
+	DestinationHostID string `json:"destinationHostId"`
+}
+
+func (s *Service) SubmitLiveMigration(ctx context.Context, actor auth.User, sourceHost, destinationHost string,
+	request LiveMigrationRequest,
+) (Job, error) {
+	if s.liveMigration == nil {
+		return Job{}, ErrLiveMigrationUnavailable
+	}
+	if !request.Valid() || !agent.ValidID(sourceHost) || !agent.ValidID(destinationHost) || sourceHost == destinationHost {
+		return Job{}, ErrInvalid
+	}
+	move := request.Preparation.Handoff
+	input := queuedLiveMigration{LiveMigrationRequest: request, VMID: move.Previous.VM.ID, DestinationHostID: destinationHost}
+	return s.submitPreparedVMChange(ctx, actor, sourceHost, move.ID, input.VMID, LiveMigrateVM, "vmPower", input,
+		func(tx pgx.Tx, target string, prior json.RawMessage) error {
+			if prior != nil {
+				return nil // enqueue verifies that the complete original request matches.
+			}
+			return checkLiveMigrationInventory(ctx, tx, actor.OrganizationID, target, input)
+		})
+}
+
+func checkLiveMigrationInventory(ctx context.Context, tx pgx.Tx, organization, source string, input queuedLiveMigration) error {
+	move := input.Preparation.Handoff
+	var sourceID, destinationID string
+	var vm agent.Resource
+	err := tx.QueryRow(ctx, `SELECT source.agent_id::text,destination.agent_id::text,r.observed_state
+		FROM host_connections source JOIN host_resources r ON r.host_id=source.id
+		JOIN host_connections destination ON destination.organization_id=source.organization_id AND destination.id=$3
+		WHERE source.id=$1 AND source.organization_id=$2 AND source.status='reachable' AND destination.status='reachable'
+		AND COALESCE(destination.capabilities->>'vmCreate','false')='true'
+		AND r.external_id=$4 AND r.kind='vm' AND r.present AND r.observation_valid`,
+		source, organization, input.DestinationHostID, input.VMID).Scan(&sourceID, &destinationID, &vm)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if sourceID != move.Previous.Owner.NodeID || destinationID != move.Destination.NodeID {
+		return cluster.ErrOwnershipConflict
+	}
+	if vm.Status != "running" || vm.ConfigurationRevision != input.Preparation.DefinitionRevision {
+		return agent.VMError{Code: "vm_revision_changed"}
+	}
+	return nil
+}
+
+func (s *Service) ResumeLiveMigration(ctx context.Context, actor auth.User, id string) error {
+	if s.liveMigration == nil {
+		return ErrLiveMigrationUnavailable
+	}
+	return s.resumeRecoverableHostJob(ctx, actor, id, LiveMigrateVM, "", ErrLiveMigrationCannotResume)
+}
+
+type liveMigrationPending struct{ code string }
+
+func (pending liveMigrationPending) Error() string { return pending.code }
+
+func (s *Service) runLiveMigration(ctx context.Context, job Job, lease string) (compute.LiveMigrationActivation, error) {
+	var empty compute.LiveMigrationActivation
+	var input queuedLiveMigration
+	if err := json.Unmarshal(job.Request, &input); err != nil || !input.Valid() || input.Preparation.Handoff.ID != job.ID ||
+		input.VMID != input.Preparation.Handoff.Previous.VM.ID || !agent.ValidID(input.DestinationHostID) || input.DestinationHostID == job.HostID {
+		return empty, agent.VMError{Code: "invalid_live_migration"}
+	}
+	if s.liveMigration == nil {
+		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
+	}
+	work, cancel := context.WithTimeout(ctx, 48*time.Second)
+	defer cancel()
+	checkpoint, err := s.loadLiveMigrationCheckpoint(work, job, lease)
+	if err != nil || !checkpoint.ValidFor(input.LiveMigrationRequest) {
+		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
+	}
+	if checkpoint.Phase == LiveMigrationCompleted {
+		return checkpoint.Activation, nil
+	}
+	flow, cleanup, err := s.liveMigration(work, job.OrganizationID, job.HostID, input.DestinationHostID, input.LiveMigrationRequest)
+	if err != nil {
+		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
+	}
+	if cleanup != nil {
+		defer cleanup()
+	}
+	previous := checkpoint.Phase
+	result, err := flow.Run(work, input.LiveMigrationRequest, checkpoint, func(ctx context.Context, next LiveMigrationCheckpoint) error {
+		if err := s.saveLiveMigrationCheckpoint(ctx, job, lease, previous, next); err != nil {
+			return err
+		}
+		previous = next.Phase
+		return nil
+	})
+	if err != nil {
+		if result.Phase == liveMigrationTransferQueued && liveMigrationWaitsForSource(err) {
+			return empty, liveMigrationPending{code: liveMigrationAwaitingSource}
+		}
+		if errors.Is(err, context.DeadlineExceeded) && work.Err() != nil && previous != checkpoint.Phase {
+			// The worker reached its execution window after making durable
+			// progress. A new lease resumes the same operation.
+			return empty, liveMigrationPending{code: liveMigrationContinuing}
+		}
+		return empty, agent.VMError{Code: liveMigrationResultUnconfirmed}
+	}
+	return result.Activation, nil
+}
+
+func liveMigrationWaitsForSource(err error) bool {
+	var host agent.VMError
+	if errors.As(err, &host) {
+		return host.Code == "live_migration_not_ready"
+	}
+	return errors.Is(err, cluster.ErrLiveMigrationNotReady) && !errors.Is(err, cluster.ErrConsensusUnavailable) &&
+		!errors.Is(err, cluster.ErrOwnershipConflict) && !errors.Is(err, compute.ErrLiveMigrationTransferFailed)
+}
+
+func (s *Service) loadLiveMigrationCheckpoint(ctx context.Context, job Job, lease string) (LiveMigrationCheckpoint, error) {
+	var checkpoint LiveMigrationCheckpoint
+	err := s.db.QueryRow(ctx, `UPDATE jobs SET lease_until=clock_timestamp()+interval '60 seconds'
+		WHERE id=$1 AND organization_id=$2 AND kind=$3 AND status='running' AND lease_token=$4 AND lease_until>clock_timestamp()
+		RETURNING COALESCE(live_migration_checkpoint,'{}'::jsonb)`, job.ID, job.OrganizationID, LiveMigrateVM, lease).Scan(&checkpoint)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return checkpoint, errLiveMigrationLeaseLost
+	}
+	return checkpoint, err
+}
+
+func (s *Service) saveLiveMigrationCheckpoint(ctx context.Context, job Job, lease, previous string, next LiveMigrationCheckpoint) error {
+	position := slices.Index(liveMigrationFlowStages[:], previous)
+	if position < 0 || position+1 >= len(liveMigrationFlowStages) || liveMigrationFlowStages[position+1] != next.Phase {
+		return ErrConflict
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		change, err := tx.Exec(ctx, `UPDATE jobs SET live_migration_checkpoint=$5,phase=$6,lease_until=clock_timestamp()+interval '60 seconds'
+			WHERE id=$1 AND organization_id=$2 AND kind=$3 AND status='running' AND lease_token=$4 AND lease_until>clock_timestamp()
+			AND COALESCE(live_migration_checkpoint->>'phase','')=$7`, job.ID, job.OrganizationID, LiveMigrateVM, lease, next, liveMigrationOnHost, previous)
+		if err != nil {
+			return err
+		}
+		if change.RowsAffected() == 0 {
+			return errLiveMigrationLeaseLost
+		}
+		return event(ctx, tx, job.ID, "live_migration_phase", next.Phase)
+	})
+}
+
+func (s *Service) deferLiveMigration(ctx context.Context, job Job, lease string, pending liveMigrationPending) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		change, err := tx.Exec(ctx, `UPDATE jobs SET status='retrying',error_code=$4,attempts=greatest(attempts-1,0),
+			available_at=clock_timestamp()+interval '2 seconds',lease_token=NULL,lease_until=NULL
+			WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>clock_timestamp() AND kind=$3`,
+			job.ID, lease, LiveMigrateVM, pending.code)
+		if err != nil || change.RowsAffected() == 0 || job.ErrorCode == pending.code {
+			return err
+		}
+		return event(ctx, tx, job.ID, "retrying", pending.code)
+	})
+}

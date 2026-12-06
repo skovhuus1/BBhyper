@@ -279,6 +279,7 @@ def run(scratch, scenario):
             assert not writes(target_serial)
             print(f"BBH_MIGRATION_TLS_IDENTITY_REJECTED {tls_fault} {failure}", flush=True)
             source.close()
+            cutover_source("transfer-failed")
             subprocess.run(["systemctl", "stop", target_unit], check=True, timeout=10)
             target_process, target_socket, target_serial, target_unit, target_invocation = start("target", "retry-target")
             connect(target_socket, target_unit, target_invocation, replacement=True)

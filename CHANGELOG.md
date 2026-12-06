@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Kommende
+
+- **VM → Netværk** viser næste trin, når værten mangler netværk. Netværksadministratoren kan klargøre netværket, mens VM’en kører. Ved tilslutning viser fanen, om ændringen er gemt, og netkortoversigten forklarer, hvornår gæstens IP-adresser kan vises.
+
 ## 0.1.0-dev.139
 
 - **Opret VM** viser netværksvalget blandt de grundlæggende felter. Hvis værten mangler portgrupper, viser feltet, at VM’en oprettes uden netværk, og hvor du kan tilslutte det bagefter.

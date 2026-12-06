@@ -21,10 +21,13 @@ until test "$(/usr/sbin/ip -o -4 addr show scope global | awk '{print $4}')" = "
     sleep 1
 done
 test -z "$(/usr/sbin/ip -4 route show default)" || exit 12
+shift
 for ethernet in /sys/class/net/*/address; do
     if test -f "$ethernet"; then
         read -r mac < "$ethernet"
-        test "$mac" != "$2" || exit 13
+        for source_mac; do
+            test "$mac" != "$source_mac" || exit 13
+        done
     fi
 done
 """
@@ -72,7 +75,7 @@ def verify_guest_backup(api, source, address):
             "manifestSha256": digest, "timeoutSeconds": 150,
             "application": "/bin/sh", "arguments": [
                 "-ec", RESTORE_PROBE, "bbh-restore-probe",
-                guest_fixture["RESTORE_IP"], guest_fixture["guest_mac"](source.vm),
+                guest_fixture["RESTORE_IP"], guest_fixture["guest_mac"](source.vm), guest_fixture["guest_mac"](source.vm, 1),
             ],
         })
     except (RuntimeError, TimeoutError):

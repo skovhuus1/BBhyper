@@ -68,6 +68,9 @@ if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
     ip link add link bbh-guest name bbh-guest.204 type vlan id 204
     ip addr add 10.77.35.1/29 dev bbh-guest.204
     ip link set bbh-guest.204 up
+    ip link add link bbh-guest name bbh-guest.205 type vlan id 205
+    ip addr add 10.77.36.1/29 dev bbh-guest.205
+    ip link set bbh-guest.205 up
 fi
 
 ssh-keygen -q -t ed25519 -N '' -f "$work/client"
@@ -85,7 +88,7 @@ Host $subnet.2 $subnet.3 $subnet.4
 CONFIG
 if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
     cat >> "$work/ssh-config" <<GUEST
-Host 10.77.35.2
+Host 10.77.35.2 10.77.36.2
     User bbh-guest
     IdentityFile $BBHYPER_LAB_GUEST_DIR/client
     UserKnownHostsFile $BBHYPER_LAB_GUEST_DIR/disk/known_hosts

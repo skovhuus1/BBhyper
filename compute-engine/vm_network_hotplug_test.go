@@ -64,4 +64,10 @@ func TestQEMUNetworkHotplugTopology(t *testing.T) {
 	if !slices.Contains(arguments(vm), "e1000,netdev=guestnet,mac="+network.MAC(vm.ID)+",bootindex=1") {
 		t.Fatal("the legacy NIC model moved off the original PCI bus")
 	}
+
+	vm.BootOrder = "disk,cdrom,network"
+	vm.NICModel = NICVirtIO
+	if !slices.Contains(arguments(vm), strings.TrimSuffix(want, "1")+"3") || hotplugNetworkBootIndex(vm, 0) != 3 {
+		t.Fatal("cold and live attachment must reserve the same CD and PXE positions after ejection")
+	}
 }

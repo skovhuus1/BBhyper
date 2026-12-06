@@ -291,7 +291,10 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		order = ""
 	}
 	adapters := d.NetworkAdapters()
-	bootIndexes := order.indexes(iso != "", d.HasConnectedNetworkAdapters() || d.NetworkHotplug)
+	// A hotplug-capable VM keeps explicit boot indexes across CD ejection
+	// and live network attachment.
+	reserveBootSlots := d.NetworkHotplug && order != ""
+	bootIndexes := order.indexes(iso != "" || reserveBootSlots, d.HasConnectedNetworkAdapters() || reserveBootSlots)
 	machine := "q35"
 	if d.GuestFirmware.SecureBoot {
 		machine += ",smm=on"

@@ -159,7 +159,7 @@ func hotplugNetworkBootIndex(vm Definition, slot uint8) int {
 	for _, adapter := range vm.NetworkAdapters() {
 		if adapter.Connected() {
 			if adapter.Slot == slot {
-				index, _ := strconv.Atoi(vm.BootOrder.indexes(vm.AttachedISO().Valid(), true)[BootPXE])
+				index, _ := strconv.Atoi(vm.BootOrder.indexes(true, true)[BootPXE])
 				return index
 			}
 			break

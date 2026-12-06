@@ -707,6 +707,34 @@ def report_rolling_destination_failure(api, job, source, target):
     print("BBHYPER_ROLLING_LAB_DESTINATION_FAILURE", json.dumps(report), flush=True)
 
 
+def report_rolling_evacuations(api, job):
+    def job_state(entry):
+        return {key: entry.get(key) for key in ("id", "kind", "status", "phase", "errorCode")} | {
+            "events": [{key: event.get(key) for key in ("status", "detail")}
+                       for event in entry.get("events", [])[-12:]],
+        }
+
+    for step in (job.get("result") or {}).get("hosts", []):
+        operation = step.get("evacuationJobId")
+        if not operation:
+            continue
+        report = {"hostId": step["id"], "evacuationId": operation, "migrations": []}
+        try:
+            evacuation, _ = api.request(f"/api/v1/jobs/{uuid.UUID(operation)}")
+            report["evacuation"] = job_state(evacuation)
+            for move in (evacuation.get("result") or {}).get("moves", []):
+                migration_id = uuid.UUID(move["jobId"])
+                migration, _ = api.request(f"/api/v1/jobs/{migration_id}")
+                report["migrations"].append(job_state(migration) | {
+                    "destinationHostId": move.get("destinationHostId"),
+                    "vmId": move.get("vmId"),
+                    "state": move.get("state"),
+                })
+        except (RuntimeError, ValueError, KeyError, OSError) as error:
+            report["observationError"] = type(error).__name__
+        print("BBHYPER_ROLLING_LAB_EVACUATION_FAILURE", json.dumps(report), flush=True)
+
+
 def report_rolling_storage_failure(api, job, hosts):
     for step in (job.get("result") or {}).get("hosts", []):
         if not any(check["id"] == "storage" and check.get("code") for check in step.get("checks", [])):
@@ -760,6 +788,7 @@ def rolling_evidence(args, api, source, target, before, operation, witness):
     except (RuntimeError, TimeoutError):
         with contextlib.suppress(RuntimeError, ValueError, KeyError, OSError):
             failed, _ = api.request(location)
+            report_rolling_evacuations(api, failed)
             report_rolling_destination_failure(api, failed, source, target)
             report_rolling_storage_failure(api, failed, {host.id: host for host in ordered})
         raise

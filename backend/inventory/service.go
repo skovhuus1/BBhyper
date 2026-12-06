@@ -75,10 +75,11 @@ type Inventory struct {
 }
 
 type Service struct {
-	db              *pgxpool.Pool
-	vault           *secrets.Vault
-	identity        *tls.Certificate
-	metricRetention time.Duration
+	db                  *pgxpool.Pool
+	vault               *secrets.Vault
+	identity            *tls.Certificate
+	metricRetention     time.Duration
+	liveMigrationQuorum *liveMigrationQuorumConfig
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault, identity *tls.Certificate, metricRetention time.Duration) *Service {

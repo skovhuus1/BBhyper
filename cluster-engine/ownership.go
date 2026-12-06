@@ -44,12 +44,13 @@ type Claim struct {
 }
 
 type Handoff struct {
-	ID          string   `json:"id"`
-	Previous    Claim    `json:"previous"`
-	Destination NodeBoot `json:"destination"`
-	HAApproval  string   `json:"haApproval,omitempty"`
-	HAPlacement bool     `json:"haPlacement,omitempty"`
-	HAAutomatic bool     `json:"haAutomatic,omitempty"`
+	ID            string   `json:"id"`
+	Previous      Claim    `json:"previous"`
+	Destination   NodeBoot `json:"destination"`
+	HAApproval    string   `json:"haApproval,omitempty"`
+	HAPlacement   bool     `json:"haPlacement,omitempty"`
+	HAAutomatic   bool     `json:"haAutomatic,omitempty"`
+	LiveMigration bool     `json:"liveMigration,omitempty"`
 }
 
 // FenceProof belongs to one handoff, including the previous owner's Linux boot.
@@ -133,7 +134,7 @@ func (s *OwnershipStore) Authorize(ctx context.Context, claim Claim) error {
 // owner until the previous writer is proven isolated. An interrupted or
 // unsuccessful attempt is recovered using the same handoff ID.
 func (s *OwnershipStore) Transfer(ctx context.Context, handoff Handoff, fencer Fencer) (Claim, error) {
-	if !handoff.valid() || fencer == nil {
+	if !handoff.valid() || handoff.LiveMigration || fencer == nil {
 		return Claim{}, ErrOwnershipConflict
 	}
 	current, revision, err := s.read(ctx, handoff.Previous.VM)
@@ -277,6 +278,7 @@ func (move Handoff) valid() bool {
 	return uuidPattern.MatchString(move.ID) && move.Previous.Valid() && move.Previous.Generation < math.MaxUint64 &&
 		move.Destination.valid() && move.Destination != move.Previous.Owner && (!move.HAAutomatic || move.HAPlacement) &&
 		(!move.HAPlacement || move.HAApproval != "") &&
+		(!move.LiveMigration || (move.HAApproval == "" && move.Destination.NodeID != move.Previous.Owner.NodeID)) &&
 		(move.HAApproval == "" || (uuidPattern.MatchString(move.HAApproval) && move.Destination.NodeID != move.Previous.Owner.NodeID))
 }
 

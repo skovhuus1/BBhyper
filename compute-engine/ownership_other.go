@@ -50,3 +50,7 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, _ string) error {
 func checkVMOwnershipPermit(d Definition, _ string) error {
 	return CheckVMOwnership(context.Background(), d)
 }
+
+func incomingMigrationLaunch(d Definition, directory string) (*LiveMigrationVMRequest, error) {
+	return nil, checkVMOwnershipPermit(d, directory)
+}

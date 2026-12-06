@@ -2,6 +2,13 @@
 
 ## Under udvikling
 
+- Følg netværksændringen direkte i VM’ens netværksfane og åbn opgaven ved behov.
+- Sammenlign systemdisk og netværk for flere flyttemål. Hvert resultat vises ved den vært, der blev kontrolleret.
+- Kontrollér også VM’ens CPU-profil, maskintype og ur under **Flyttemål**. BBHyper verificerer profilen igen ved klargøring af modtageren.
+- Afprøv det dedikerede migrationsnet under **Flyttemål**, og se, hvis en værts migrationsadresse, VLAN, MTU eller forbindelse kræver ændring.
+- Start liveflytning fra **Flyt VM** efter kontrol og bekræftelse af destinationen. Følg opgaven og genoptag den fra opgaveforløbet, hvis den kræver kontrol.
+- Afbryd en liveflytning fra **Opgaver**, inden overdragelsen begynder. Samme visning viser, om afbrydelsen afventer værterne, kan genoptages eller er afsluttet.
+
 ## 0.1.0-dev.137
 
 - Vælg og tilslut det første netværk direkte på VM’ens netværksfane. Vælgeren er synlig, så snart en stoppet VM kan tilsluttes.

@@ -1,0 +1,177 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"virtualization-platform/cluster-engine"
+)
+
+var (
+	ErrLiveMigrationDestination       = errors.New("the live migration destination could not be activated")
+	ErrLiveMigrationActivationUnknown = errors.New("the receiving VM activation was issued but its outcome is still unconfirmed")
+)
+
+type liveMigrationDestinationRecord struct {
+	Request   LiveMigrationVMRequest `json:"request"`
+	Group     string                 `json:"group"`
+	PID       int32                  `json:"pid"`
+	Confirmed bool                   `json:"confirmed,omitempty"`
+}
+
+// ActivateLiveMigrationDestination adopts a staged VM after quorum confirms
+// source fencing. It resumes the same receiving QEMU instead of starting another
+// process with the new owner's claim.
+func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVMRequest) (LiveMigrationActivation, error) {
+	if os.Geteuid() != 0 || !input.Valid() {
+		return LiveMigrationActivation{}, ErrLiveMigrationDestination
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return LiveMigrationActivation{}, err
+	}
+	move := input.Handoff
+	vm := move.Previous.VM.ID
+	var result LiveMigrationActivation
+	err = WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		claim, err := cluster.ReadHostLiveMigrationDestination(ctx, ownershipDirectory, node, move)
+		if err != nil {
+			return err
+		}
+		current, err := Load(DefinitionsDir, vm)
+		if err != nil {
+			return err
+		}
+		adopted, err := failoverDefinition(current, move, claim, input.DefinitionRevision)
+		if err != nil {
+			return err
+		}
+		if err := verifyFailoverHostLayout(adopted); err != nil {
+			return err
+		}
+		adopt := func(monitor *qmp) error {
+			original := current
+			original.Ownership = move.Previous
+			permit, err := readIncomingMigrationPermit(original, filepath.Dir(SocketPath(vm)), input.Invocation)
+			if err != nil {
+				return err
+			}
+			if permit != input {
+				return ErrLiveMigrationDestination
+			}
+			disk := systemDiskLocation{volume: adopted.ZFSVolume.VolumeGUID}
+			if _, _, err := managedSystemDisk(monitor, disk); err != nil {
+				return err
+			}
+			if current.Ownership == adopted.Ownership {
+				return SyncDefinitions(DefinitionsDir)
+			}
+			return CommitEdit(DefinitionsDir, adopted)
+		}
+		if err := resumeLiveMigrationDestination(ctx, input, DefinitionsDir, SocketPath(vm),
+			"bbhyper-vm@"+vm+".service", adopt); err != nil {
+			return err
+		}
+		if err := removeIncomingMigrationIntent(DefinitionsDir, LiveMigrationPreparation{
+			Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision,
+		}); err != nil {
+			return err
+		}
+		if err := clearLiveMigrationTransport(move, true); err != nil {
+			return err
+		}
+		result = LiveMigrationActivation{HandoffID: move.ID, Invocation: input.Invocation, Ownership: claim, Revision: adopted.Revision()}
+		return nil
+	})
+	if err != nil {
+		return LiveMigrationActivation{}, fmt.Errorf("%w: %w", ErrLiveMigrationDestination, err)
+	}
+	return result, nil
+}
+
+// resumeLiveMigrationDestination records the authorization before issuing cont.
+// A retry can confirm the same running process, but must never start that
+// invocation again after a later shutdown or pause.
+func resumeLiveMigrationDestination(ctx context.Context, input LiveMigrationVMRequest, journal, socket, unitName string,
+	adopt func(*qmp) error,
+) error {
+	if !input.Valid() || !trustedLiveMigrationJournal(journal) {
+		return ErrLiveMigrationDestination
+	}
+	name := ".live-destination-" + input.Handoff.Previous.VM.ID + "-" + input.Handoff.ID + ".json"
+	var record liveMigrationDestinationRecord
+	err := readPrivateJobRecord(journal, name, &record)
+	switch {
+	case err == nil:
+		if record.Request != input || record.PID <= 1 || !validLiveMigrationUnitGroup(record.Group, unitName) {
+			return ErrLiveMigrationDestination
+		}
+		if record.Confirmed {
+			return nil
+		}
+	case errors.Is(err, os.ErrNotExist):
+	default:
+		return err
+	}
+	unit, err := readLiveMigrationUnit(ctx, unitName)
+	if err != nil {
+		return err
+	}
+	if unit.state != "active" || unit.invocation != input.Invocation || unit.pid <= 1 ||
+		!validLiveMigrationUnitGroup(unit.group, unitName) {
+		return ErrLiveMigrationDestination
+	}
+	return withMonitor(ctx, socket, func(monitor *qmp) error {
+		pid, err := liveMigrationMonitorPID(monitor, unit.group)
+		if err != nil {
+			return err
+		}
+		var runtime Status
+		var migration struct {
+			Status string `json:"status"`
+		}
+		if err := monitor.call("query-status", &runtime); err != nil {
+			return err
+		}
+		if err := monitor.call("query-migrate", &migration); err != nil {
+			return err
+		}
+		identity, err := qemuMigrationTLSIdentity(monitor)
+		if err != nil {
+			return err
+		}
+		if migration.Status != "completed" || identity != liveMigrationTLSPrefix+input.Handoff.ID {
+			return ErrLiveMigrationDestination
+		}
+		if record.PID == 0 {
+			if runtime.Running || (runtime.State != "paused" && runtime.State != "prelaunch") {
+				return ErrLiveMigrationDestination
+			}
+			if err := adopt(monitor); err != nil {
+				return err
+			}
+			record = liveMigrationDestinationRecord{Request: input, Group: unit.group, PID: pid}
+			if err := writePrivateJobRecord(journal, name, record); err != nil {
+				return err
+			}
+			if err := monitor.call("cont", nil); err != nil {
+				return fmt.Errorf("%w: %w", ErrLiveMigrationActivationUnknown, err)
+			}
+			if err := monitor.call("query-status", &runtime); err != nil {
+				return fmt.Errorf("%w: %w", ErrLiveMigrationActivationUnknown, err)
+			}
+		} else if record.Group != unit.group || record.PID != pid {
+			return ErrLiveMigrationDestination
+		}
+		if !runtime.Running || runtime.State != "running" {
+			return ErrLiveMigrationActivationUnknown
+		}
+		record.Confirmed = true
+		return savePrivateJobRecord(journal, name, record, true)
+	})
+}

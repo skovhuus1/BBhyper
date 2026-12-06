@@ -136,7 +136,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != storageMoveOnHost &&
 			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost &&
 			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != hostRestartWaiting &&
-			job.Phase != filesystemSnapshotOnHost && job.Phase != filesystemRestoreOnHost {
+			job.Phase != filesystemSnapshotOnHost && job.Phase != filesystemRestoreOnHost && job.Phase != liveMigrationOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
 		return nil
@@ -174,12 +174,16 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 	if errors.As(err, &moveWaiting) {
 		return s.pauseStorageMove(record, job, lease, moveWaiting)
 	}
+	var migrationWaiting liveMigrationPending
+	if errors.As(err, &migrationWaiting) {
+		return s.deferLiveMigration(record, job, lease, migrationWaiting)
+	}
 	var pendingScrub zfsScrubPending
 	if errors.As(err, &pendingScrub) {
 		return s.deferZFSScrub(record, job, lease, pendingScrub.status)
 	}
 	status, reason := "completed", ""
-	if errors.Is(err, errStorageMoveCanceled) {
+	if errors.Is(err, errStorageMoveCanceled) || errors.Is(err, errLiveMigrationCanceled) {
 		status = "canceled"
 		result = nil
 	} else if err != nil {
@@ -197,7 +201,8 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			(job.Kind == RetainBackups && reason == "backup_retention_unknown") ||
 			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
 			(job.Kind == FilesystemSnapshotRestore && reason == filesystemRestoreUnconfirmed) ||
-			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") {
+			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") ||
+			(job.Kind == LiveMigrateVM && (reason == liveMigrationResultUnconfirmed || reason == liveMigrationCancelUnconfirmed || liveMigrationCompatibilityFailure(reason))) {
 			status = "recovery_required"
 		} else if retry && (job.Attempts < maxAttempts || allowBusyRetry) {
 			status = "retrying"
@@ -209,6 +214,11 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		}
 	}
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
+		if job.Kind == LiveMigrateVM && (status == "failed" || status == "recovery_required") && reason != liveMigrationCancelUnconfirmed {
+			if queued, err := requeueLiveMigrationCancellation(record, tx, job, lease); err != nil || queued {
+				return err
+			}
+		}
 		// An uncertain quorum RPC leaves a 45-second Raft lock. Recover
 		// after that window so the next attempt can inspect durable state.
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,
@@ -218,8 +228,10 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			attempts=CASE WHEN kind IN ('iso.download','iso.delete','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
 				WHEN kind IN ('vm.power','vm.edit','vm.delete','vm.disk.resize','vm.disk.limits') AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
 				ELSE attempts END,
-			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL
-			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
+			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL,
+			live_migration_cancel_requested=CASE WHEN kind='vm.host.live_migrate' AND $3='canceled' THEN false ELSE live_migration_cancel_requested END
+			WHERE id=$1 AND lease_token=$2 AND status='running'
+			AND (kind <> 'vm.host.live_migrate' OR lease_until>clock_timestamp())`, job.ID, lease, status, reason, result)
 		if err != nil || change.RowsAffected() == 0 {
 			return err
 		}
@@ -283,6 +295,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == MoveVMStorage {
 		return s.runVMStorageMove(ctx, job)
+	}
+	if job.Kind == LiveMigrateVM {
+		return s.runLiveMigration(ctx, job, lease)
 	}
 	if job.Kind == VerifyBackup {
 		return s.runBackupVerification(ctx, job)
@@ -434,6 +449,9 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 }
 
 func unknownResult(kind string) string {
+	if kind == LiveMigrateVM {
+		return liveMigrationResultUnconfirmed
+	}
 	if kind == ProvisionQuorumMember {
 		return "quorum_provision_unconfirmed"
 	}
@@ -572,6 +590,15 @@ func failure(kind string, err error) (code string, retry bool) {
 	}
 	var input agent.VMError
 	if errors.As(err, &input) {
+		if kind == LiveMigrateVM {
+			if liveMigrationCompatibilityFailure(input.Code) {
+				return input.Code, false
+			}
+			switch input.Code {
+			case "invalid_live_migration", liveMigrationResultUnconfirmed, liveMigrationCancelUnconfirmed, liveMigrationSourceBootMissing, liveMigrationTargetBootMissing:
+				return input.Code, false
+			}
+		}
 		if kind == VerifyBackup && backup.VerificationFailure(input.Code) {
 			return input.Code, false
 		}

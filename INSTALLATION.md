@@ -781,6 +781,71 @@ bbhyper-compute cluster-membership remove --cluster "$CLUSTER_UUID" \
 
 Fjernelse af en stemme kræver mindst tre tilbageværende stemmeberettigede medlemmer. Ved et afbrudt svar kan listen vise en ventende ændring. Genoptag den samme kommando med samme operations-id og mål. Klyngen gemmer en kvittering for den accepterede ændring.
 
+## Klargør quorumadgang til liveflytning i testmiljøet
+
+Brug et etcd-quorum med aktiv adgangskontrol og en eksisterende [quorumadministrator](#administrér-quorumets-stemmer). Klargør et særskilt klientcertifikat til management. Brug BBHypers klynge-UUID i de tre kommandoer.
+
+1. På managementværten oprettes nøglen og den offentlige anmodning. Brug private placeringer, og vælg en ny filsti til nøglen.
+
+   ```sh
+   umask 077
+   bbhyper-compute quorum-node migration-request --cluster "$CLUSTER_UUID" \
+     --key /root/live-migration.key.pem > /root/live-migration.csr.pem
+   ```
+
+2. På den betroede signeringsmaskine underskrives den offentlige anmodning med quorumets klient-CA. Returnér certifikatkæden til managementværten. Signeringsnøglen bliver på signeringsmaskinen.
+
+   ```sh
+   bbhyper-compute quorum-node migration-sign --cluster "$CLUSTER_UUID" \
+     --ca /sti/til/quorum-client-ca.pem --ca-key /sti/til/quorum-client-ca-key.pem \
+     < live-migration.csr.pem > live-migration.cert.pem
+   ```
+
+3. På quorumets administrationsvært tildeles klientcertifikatet skriveadgang til klyngens ejerskabs- og migrationsposter og læseadgang til værternes heartbeat. Kør kommandoen som root. Gentag den ved opgradering fra en udviklingsversion, hvor rollen allerede er oprettet uden læseadgang til heartbeat.
+
+   ```sh
+   bbhyper-compute quorum-node migration-grant --cluster "$CLUSTER_UUID"
+   ```
+
+Gem et root-ejet JSON-dokument med rettighed `0600` i `/etc/bbhyper/credentials/live-migration-quorum.json`. Brug felterne `clusterId` (BBHyper-klyngens UUID), `etcdClusterId` (quorum-id som decimalt heltal) og `endpoints` (en liste med quorumets HTTPS-klientadresser). Felterne `ca`, `certificate` og `key` indeholder henholdsvis den betroede CA til etcd-serverne, den signerede klientkæde og managementværtens private nøgle i PEM-format. Klientkæden og nøglen stammer fra trin 1 og 2. Management skal desuden have sin sædvanlige mTLS-agentidentitet for at kunne kontakte værterne.
+
+Indlæs filen via en systemd-drop-in til `bbh-manager.service`, og genstart managementservicen. Klargør et nyt klientcertifikat, før det eksisterende udløber.
+
+```ini
+[Service]
+LoadCredential=live-migration-quorum:/etc/bbhyper/credentials/live-migration-quorum.json
+Environment=BBHYPER_LIVE_MIGRATION_QUORUM_FILE=%d/live-migration-quorum
+```
+
+Klargøringen aktiverer jobarbejderen for den valgte klynge. Begge værter skal [registrere heartbeat i quorum](#registrér-værters-heartbeat-i-quorum), før workeren kan reservere en flytning. **Opgaver** viser de valgte værter, de bekræftede trin og eventuelle afslag.
+
+Åbn **VM → Flyttemål** med rollen Cluster Administrator eller Super Administrator. Panelet viser organisationens øvrige registrerede værter, deres virtualiseringsstatus og deres bekræftede opstart i quorum. Vælg **Kontrollér** ud for en bekræftet vært. Kilden læser CPU-profilen og revisionen fra VM’en. Destinationen afprøver CPU-profilen og kontrollerer den oprindelige skrivbare OpenZFS-enhed, portgrupperne og den lokale VM-tilstand. Hvis begge værter har et konfigureret migrationsnet, kontrollerer agenterne også forbindelsen.
+
+API-klienter med `vms.migrate.live` kan hente status via `GET /api/v1/hosts/{id}/vms/{vm}/live-migration-destinations`. Tilføj destinationsværtens id som sidste segment for at kontrollere den ene vært. `cluster_confirmed` angiver en bekræftet værtsopstart. `migration_checks_confirmed` angiver bekræftet CPU, systemdisk, portgrupper og migrationsforbindelse. Kaldet kan åbne en kortvarig testforbindelse uden at reservere eller flytte VM’en.
+
+Efter en godkendt kontrol vælger du **Flyt hertil** og bekræfter med **Flyt VM**. Når opgaven er accepteret, åbner panelet opgavens forløb, hvis rollen har adgang til **Opgaver**. Ved **Kræver kontrol** kan en administrator bruge **Genoptag flytning** til at fortsætte fra det gemte trin.
+
+Inden overdragelsen kan du vælge **Afbryd flytning** fra samme opgave og bekræfte. Panelet viser, når afbrydelsen er anmodet og bekræftet. Hvis værterne endnu mangler at bekræfte oprydningen, vises **Genoptag afbrydelsen**. VM’en bliver på kildeværten ved en bekræftet afbrydelse. Er overdragelsen begyndt, fortsætter flytningen, og opgaven viser afslaget.
+
+API-klienter sender `id` som et nyt UUID, `sourceHostId`, `destinationHostId` og `reviewRevision` fra den godkendte kontrol til `POST /api/v1/vms/{vm}/migrate`. Bevar alle fire felter og samme VM-id ved et afbrudt svar. Serveren returnerer `202 Accepted` og opgavens adresse i `Location`. Hvis planen er ændret, skal klienten kontrollere destinationen igen. `POST /api/v1/jobs/{id}/resume-live-migration` genoptager en opgave, der kræver kontrol.
+
+`POST /api/v1/jobs/{id}/cancel-live-migration` bruger samme opgave-id. `202 Accepted` bekræfter anmodningen. Læs opgaven for at se resultatet. Et gentaget kald bevarer anmodningen, og en påbegyndt overdragelse kan give `409 Conflict`.
+
+### Konfigurér det dedikerede migrationsnet
+
+Tildel en adresse til hver værts migrationsinterface. Tilføj objektet `migrationNetwork` til JSON-filen med managementservicens migreringsadgang. Brug agentens registrerede UUID som nøgle. Værdierne indeholder migrationsadressen, Linux-interfacet, VLAN-id og MTU. Erstat eksempelværdierne med de registrerede værters værdier i testmiljøet.
+
+```json
+{
+  "migrationNetwork": {
+    "26020a2e-bccd-4a05-8e61-023b79554f15": {"address": "192.0.2.10", "interface": "eth1.72", "vlan": 72, "mtu": 1450},
+    "02465c40-10c7-4ae3-96b5-fb481ae28060": {"address": "192.0.2.20", "interface": "enp4s0.72", "vlan": 72, "mtu": 1450}
+  }
+}
+```
+
+VLAN `0` angiver et interface uden en lokal Linux-VLAN-enhed. Et tagget migrationsnet bruger et Linux-interface af typen 802.1Q med det angivne VLAN. Begge værter skal have samme VLAN, samme MTU og samme adressefamilie. Tillad TCP mellem deres migrationsadresser, så destinationen kan åbne kortvarige modtagere på dynamiske porte. Genstart managementservicen efter ændring af konfigurationen, og prøv forbindelsen under **VM → Flyttemål**.
+
 ## Klargør et reserveret medlem fra panelet
 
 Åbn den afsluttede opgave **Tilføj medlem uden stemmeret**, vælg **Klargør quorum-medlem**, og vælg destinationsværten. Værten skal være registreret i BBHyper og have quorumprogrammet fra ISO’en eller den signerede offlinepakke. Vælg en dedikeret quorumvært som destination, hvis den kun skal levere en stemme til klyngen. Tildel medlemmet stemmeret i **Klyngequorum**, når klargøringsopgaven har bekræftet det og medlemmet har indhentet lederen.

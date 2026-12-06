@@ -55,7 +55,7 @@ type redfishResetAction struct {
 }
 
 func newRedfishFencer(store *OwnershipStore, move Handoff, target redfishTarget, trust *x509.CertPool, secret string) (*redfishFencer, error) {
-	if store == nil || !move.valid() || move.Previous.Owner.NodeID == move.Destination.NodeID ||
+	if store == nil || !move.valid() || move.LiveMigration || move.Previous.Owner.NodeID == move.Destination.NodeID ||
 		target.ClusterID != move.Previous.VM.ClusterID || trust == nil {
 		return nil, ErrOwnershipConflict
 	}

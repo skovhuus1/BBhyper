@@ -94,6 +94,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	inventoryService := inventory.New(db, vault, settings.AgentIdentity, settings.MetricsRetention)
+	var liveMigration jobs.LiveMigrationFlowProvider
+	if settings.MigrationQuorum != nil {
+		liveMigration = inventoryService.ConfigureLiveMigration(settings.MigrationQuorum.Scope, settings.MigrationQuorum.Connection, settings.MigrationQuorum.Network)
+	}
 	notificationService := notifications.New(db, vault, privateRelay)
 	updateService := updatecenter.Load()
 	bmcInstaller := bmcinstall.New(db, vault, updateService, inventoryService)
@@ -103,6 +107,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			ImportVM:           inventoryService.ImportVM,
 			ExportVM:           inventoryService.ExportVM,
 			MoveVMStorage:      inventoryService.MoveVMStorage,
+			LiveMigration:      liveMigration,
 			VerifyBackup:       inventoryService.VerifyBackup,
 			RetainBackups:      inventoryService.RunBackupRetention,
 			CreateBackup:       inventoryService.CreateBackup,
@@ -150,6 +155,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			jobs.BootUpdate, jobs.RestartHost, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup,
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath)
 	})
+	if liveMigration != nil {
+		workers.Go(func() { jobService.Run(pollContext, logger, jobs.LiveMigrateVM) })
+	}
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.RunStorageBalancing(pollContext, logger) })
 	workers.Go(func() { jobService.RunBackupCheckSchedules(pollContext, logger, inventoryService.BackupCatalog) })

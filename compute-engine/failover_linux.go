@@ -321,5 +321,8 @@ func verifyFailoverHostLayout(vm Definition) error {
 	if err != nil || state.Disk {
 		return errors.Join(ErrVMStateLayout, err)
 	}
-	return vm.CheckNetworkGroups(network.GroupsDir)
+	if err := vm.CheckNetworkGroups(network.GroupsDir); err != nil {
+		return fmt.Errorf("%w: %w", ErrFailoverNetwork, err)
+	}
+	return nil
 }

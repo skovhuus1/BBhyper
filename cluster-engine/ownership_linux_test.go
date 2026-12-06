@@ -278,6 +278,13 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 func newOwnershipTestClusterWithObserver(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string, OwnershipConnection, tls.Certificate) {
 	t.Helper()
 	trust, certificate, tlsOptions, ca, observer := ownershipTestCertificates(t)
+	return startOwnershipTestCluster(t, binary, trust, certificate, tlsOptions, ca, observer)
+}
+
+func startOwnershipTestCluster(t *testing.T, binary string, trust *x509.CertPool, certificate tls.Certificate, tlsOptions []string,
+	ca []byte, observer tls.Certificate,
+) (*OwnershipStore, []*os.Process, []*testPeerRelay, string, OwnershipConnection, tls.Certificate) {
+	t.Helper()
 	var names, peers, clients, advertised, membership []string
 	var relays []*testPeerRelay
 	var reservations [][2]net.Listener

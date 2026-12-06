@@ -498,9 +498,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Liveflytning sammenligner den kørende KVM-gæsts standardprofil med en faktisk QEMU-proces på destinationsværten. Kontrollen omfatter CPU-identitet, CPUID, versioneret Q35-maskintype og TSC-frekvens. Fælles profilstyring og samlet flytning mellem forskellige fysiske processorer afventer.",
+      "validationEvidence": [
+        "GitHub-kørsel 47609792433 bestod TestNativeLiveMigrationCPU på KVM med pc-q35-8.2 og en målt TSC-frekvens på 2596129000 Hz. Destinationen genskabte profilen og afviste en ændret SSSE3-funktion, softwareemulering, værtsgennemgang og en manglende maskintype. Prøven bekræftede modtagerens genererede QEMU-argumenter.",
+        "Chromium med simuleret management-API viste verificeret CPU, et konkret CPU-afslag og et ældre disk- og netværkssvar uden CPU-bekræftelse. Dansk og engelsk bestod med tastatur og uden vandret rulning ved 320–1440 px."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Værter med kompatibel CPU-model, microcode og gæstemaskintype",
       "acceptanceCriteria": [
@@ -1004,6 +1007,7 @@
         "CI 46556754130 verificerede omdøbning under drift, beskyttelse af VM-referencer og switchporte samt afvisning af ældre VM-anmodninger ved genbrug af et VLAN.",
         "Chromium på BB i CI 47529502180 tilsluttede en portgruppe fra VM’ens netværksfane på dansk desktop og frakoblede den på engelsk mobil. Værtens simulerede API modtog den valgte generation og VM-revision. Genafsendelse brugte samme opgave-id.",
         "Chromium på BB med produktionsbuild fra f1204a6 viste det første netværksvalg direkte i fanen på dansk og engelsk ved 390 og 1440 px. Et tastaturvalg sendte den valgte portgruppegeneration til det simulerede API, mens annullering nulstillede vælgeren uden at sende en ændring.",
+        "Chromium på BB viste kø, igangværende ændring og afslutning i VM’ens netværksfane med simuleret management-API. Brugeren kunne åbne opgaven og vende tilbage til samme netværksfane på dansk og engelsk ved 390 og 1440 px.",
         "En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven.",
         "En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet."
       ],
@@ -1120,9 +1124,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Migrationsnettet kan konfigureres pr. værtsagent. Panelet kontrollerer lokal adresse, VLAN og MTU og prøver en autentificeret forbindelse bundet til de valgte interfaces. Samlet administration af management-, lager- og backupnet samt en fysisk klyngeprøve afventer.",
+      "validationEvidence": [
+        "GitHub-kørsel 47610913408 afprøvede autentificeret TCP via VLAN 72 og MTU 1450 mellem to isolerede Linux-netværksrum med IPv4 og IPv6. Prøven afviste manglende adresse, forkert VLAN, forkert MTU, forkert adgangsbevis og genbrug af en lukket modtager.",
+        "Browserprøven med simuleret management-API viste en bekræftet migrationsforbindelse, manglende netværkskonfiguration og separate afslag for VLAN og MTU på dansk og engelsk ved 320–1440 px."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Adskilte interfaces, VLAN eller VRF med dokumenteret routing",
       "acceptanceCriteria": [
@@ -1295,13 +1302,32 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "QEMU-trinnene er afprøvet med KVM, og controllerens afgrænsede skriveadgang er afprøvet med tre etcd-vælgere. PostgreSQL-jobarbejderen genoptager de gemte trin med kontrollerede værts- og quorumsvar. VM-panelet kan kontrollere et flyttemål, starte flytningen og åbne opgaveforløbet. Opgaven kan afbrydes inden overdragelsen og genoptage en uafklaret afbrydelse. En samlet prøve mellem forskellige fysiske værter afventer.",
+      "validationEvidence": [
+        "GitHub-kørsel 47611971130 bestod API-prøven med PostgreSQL. Den afviste forkert rolle, manglende CSRF, en anden organisation og en forældet bekræftelse. Den accepterede den godkendte plan og returnerede samme job efter et ændret inventar. Genoptagelse satte det samme job i kø igen.",
+        "Chromium med simuleret management-API bestod VM-menu, destinationsbekræftelse med tastatur, nyt tjek, genafsendelse med samme opgave-id og åbning af samme opgaveforløb på dansk og engelsk ved 320–1440 px.",
+        "Chrome med simuleret management-API fulgte afbrydelsen i Opgaver på dansk og engelsk ved 320–1440 px. Bekræftelsen bevarede tastaturfokus ved Tilbage. Panelet viste ventetid, genoptog den samme afbrydelse og fjernede handlingen efter afslutning eller afslag ved overdragelse.",
+        "Den native prøve på buildbærbaren fortsatte den samme gæstes skriveforløb fra sekvens 94 til 95 over TLS. Kildens QEMU-proces var afsluttet før destinationens første skrivning. Prøven målte 159 ms fra observeret pause og kontrollerede 64 blokke på den delte prøvedisk.",
+        "Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke.",
+        "Tre etcd-vælgere på buildbærbaren accepterede kun én af to samtidige beslutninger om annullering og overdragelse. En afbrudt forbindelse efter testfencing gav ingen ny skriver, før samme overdragelse var bekræftet af quorum. Prøven afviste et bevis fra et forkert kilde-boot og genbrug af et annulleret opgave-id.",
+        "På buildbærbaren afviste den native prøve tidlig lukning, forkert systemd-invocation og forkert migrations-id. Ved korrekt job blev kildens QEMU-proces afsluttet og dens cgroup bekræftet tom før destinationens første skrivning. Gentagelse genlæste den private kvittering. En separat trevælgerprøve bekræftede, at quorum gav tilladelse til det forseglede job for det præcise kilde-boot.",
+        "På buildbærbaren afviste den native destinationsprøve tidlig aktivering, forkert systemd-invocation og forkert migrations-id. Den modtagende QEMU fortsatte den samme gæsts skrivninger fra sekvens 88 til 89, efter at kildeprocessen var afsluttet. Genafspilning af kvitteringen genstartede hverken en pauset eller en afsluttet modtager. De 64 diskblokke matchede. Den særskilte trevælgerprøve afviste aktivering før kildeafslutning og med et forkert destinations-boot.",
+        "På buildbærbaren startede BBHypers QEMU-launcher den modtagende proces i venteposition. Startprøven afviste et bevis fra forkert procesopstart, ændret VM-definition og en ikke-root-ejet fil. Den almindelige ejerskabsbaserede start fungerede fortsat. Quorum reserverede den præcise destinationsopstart og afviste yderligere klargøring efter cutover.",
+        "Tre etcd-vælgere godkendte kun oprydning under annullering for den reserverede destinationsopstart. I en separat KVM-prøve stoppede modtageren med det rigtige procesbevis, mens kilden fortsatte med at skrive. Genforsøg efter afbrudt oprydning fjernede journalen, og en eksisterende VM-definition blev bevaret.",
+        "KVM-prøven på buildbærbaren afviste annullering fra forkert procesopstart, forkert job og efter overdragelse. Kilden gik fra skrivning 93 til 95 efter annulleringen, og kvitteringen kunne genlæses efter et senere QEMU-stop. Tre etcd-vælgere fastholdt reservationen ved manglende svar fra hver af værterne og frigav den efter begge testbekræftelser.",
+        "BBHypers Go-kommando konstaterede, at QEMU var pauset ved skiftet, og gennemførte den afsluttende overførsel på buildbærbaren. Prøven afviste forkert migrations-id og forkert procesopstart, genfandt den gennemførte overførsel uden en lokal kvittering og genlæste den gemte kvittering efter processtop. Destinationen fortsatte sekvens 90 med 91, og 64 diskblokke matchede. Tre etcd-vælgere krævede bekræftet parathed og lod den gemte annullering stå, da svaret om parathed kom for sent.",
+        "På buildbærbaren udvekslede to HTTP-testagenter over mTLS otte migrationskommandoer med disponible compute-operationer. Prøven afviste manglende certifikat, forkert token, en anden vært eller rolle, et andet job, en forkert VM-revision og en forkert procesopstart. Controllerklienten modtog kildens fulde konfiguration på over 4 KiB og afviste en kvittering med forkert ejerskabsgeneration.",
+        "Den native KVM-prøve registrerede kilde-VM’ens aktive systemd-opstart og QEMU-PID, afviste en ændret revision og en anden PID og genlæste samme opstart, mens QEMU var pauset ved skiftet. En ny klargøring uden gemt kilde blev afvist under overførslen. Den særskilte prøve med tre etcd-vælgere bestod.",
+        "På buildbærbaren genoptog controllerprøverne samme liveflytning fra de gemte JSON-trin efter afbrud ved forbindelsesstart, cutover, ejerskifte og aktivering. Kontrollerede værts- og quorumsvar viste, at forbindelsen åbnede én gang, kilden blev stoppet én gang, og destinationen først aktiverede efter gemt ejerskifte. Da agentens forbindelsesstatus gik tabt, måtte kilden bekræfte parathed, før controlleren fortsatte. De gemte trin indeholdt ikke adgangshemmeligheden.",
+        "En disponibel PostgreSQL 17 på buildbærbaren bevarede jobtrinnet ved overtagelse mellem arbejdere. Prøven afviste den udløbne lease, et spring i jobtrinnene, en destination fra en anden organisation og samtidige VM-ændringer under recovery. Kontrollerede værts- og quorumsvar lod det samme job fortsætte fra gemt tilstand med én forbindelse og én aktivering.",
+        "Tre etcd 3.6.16-vælgere på buildbærbaren accepterede reservation, godkendt skift og ejerskifte fra controllerens afgrænsede certifikat. Prøven brugte et testbevis for stoppet kilde. etcd afviste andre klynger og administrationskald, og værtsagentens observatørrolle beholdt læseadgang.",
+        "Chromium på BB viste hvert flyttemåls eget kontrolresultat. Med simulerede management-svar kunne en manglende portgruppe sammenlignes med en bekræftet disk og portgruppe på dansk og engelsk ved 320–1440 px."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine",
       "acceptanceCriteria": [
-        "Flyt en aktiv VM under læse-/skrivebelastning. Mål afbrydelsen, bekræft integritet og kontrollér, at kun destinationsværten fortsætter med skriveadgang."
+        "Åbn Flyt VM fra VM’ens handlingsmenu. Vælg en destination med tastatur eller mus på dansk og engelsk, på desktop og mobil. Vis årsagen ved en blokeret destination og følg status og den eventuelle annullering i Opgaver. Flyt en aktiv VM under læse-/skrivebelastning. Mål afbrydelsen, bekræft integritet og kontrollér, at kun destinationsværten fortsætter med skriveadgang."
       ],
       "githubIssue": "https://github.com/skovhuus1/BBhyper/issues/42"
     },
@@ -2856,9 +2882,17 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Compute-motoren har etableret direkte IPv4- og IPv6-forbindelser i isolerede netværk og overført gæstens tilstand med gensidigt verificeret TLS. Værtsagentens styring af forbindelsen over mTLS er afprøvet. Krypteret diskoverførsel og det samlede klyngejob afventer.",
+      "validationEvidence": [
+        "Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager.",
+        "På buildbærbaren afleverede den native Go-kode en tilsluttet TCP-socket til hver isoleret QEMU-proces via Unix QMP. En rettet TLS-identitet kunne genbruge den samme kørende kilde. Sekvens 98 fortsatte med 99, og diskprøvens 64 blokke matchede. Den særskilte prøve af annullering bevarede kildens skrivninger.",
+        "Go-prøven afviste ændret migrations-id, værtsrolle, boot, VM-revision og QEMU-opstart samt ændret signatur, forkert privat nøgle og et certifikat med en anden sessions CA. På buildbærbaren brugte de native QEMU-processer BBHypers tidsbegrænsede certifikater. Forkert destinationsnavn og en anden CA blev afvist, og efter begge afslag fortsatte den samme kildegæst.",
+        "På buildbærbaren lå de lokale nøgler i private filer. De native KVM-prøver genlæste samme certifikatanmodning for hver QEMU-proces, afviste en anden kilde-PID og afviste en ny destinationsopstart ved forsøg på at genbruge en eksisterende nøgle. Vellykket overdragelse og annullering blev fulgt af gentagelig oprydning. To mTLS-testagenter med disponible compute-operationer afviste forkerte værtsroller eller forkert procesopstart, og controlleren dannede et certifikatpar fra de offentlige anmodninger.",
+        "Den native KVM-prøve overdrog en tilsluttet TCP-socket med de lokale nøgler til begge reserverede QEMU-processer. Prøven afviste en anden lokal opstart og andre peeroplysninger. Et uprivilegeret bruger-id fik adgang til sin egen certifikatfil, mens et andet bruger-id blev afvist. De midlertidige QEMU-nøglefiler blev fjernet efter overdragelsen. Skrivninger fortsatte fra 95 til 96, og 64 blokke på den delte prøvedisk matchede.",
+        "På buildbærbaren etablerede Go-processerne direkte IPv4- og IPv6-forbindelser i to adskilte netværksnavnerum. En anden kildeadresse blev lukket før godkendelse, og en forkert adgangshemmelighed blev afvist. Efter korrekte svar fra begge ender overtog QEMU-forbindelserne med gensidig TLS. IPv4 fortsatte fra skrivning 92 til 93, og IPv6 fra 100 til 101. Begge prøver verificerede 64 blokke på deres delte disk.",
+        "To mTLS-testagenter på buildbærbaren afprøvede styring af den direkte forbindelse med disponible compute-operationer. Da controlleren annullerede sin HTTP-forespørgsel, genfandt den samme modtagertilbud uden ny lytter. Genforsøg på kilden åbnede kun én forbindelse. Agenterne afviste en anden plan og et andet tilbud, genoptog opsætning efter en tidlig quorumfejl og lukkede en ventende modtager, der forblev lukket ved genforsøg."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible migrationsværter med betroede certifikater",
       "acceptanceCriteria": [

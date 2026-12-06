@@ -16,6 +16,9 @@ ExecStart=/usr/lib/bbhyper/bbhyper-agent
 ExecStartPost=-+/usr/bin/systemd-run --quiet --no-block --collect --unit=bbhyper-boot-vm-plan --property=Type=oneshot --property=TimeoutStartSec=5min /usr/lib/bbhyper/bbhyper-compute vm-autostart
 Restart=on-failure
 UMask=0077
+RuntimeDirectory=bbhyper-migration
+RuntimeDirectoryMode=0711
+RuntimeDirectoryPreserve=restart
 StateDirectory=bbhyper/node-updates bbhyper/update-transactions bbhyper/zfs-scrubs bbhyper/zfs-pool-creates bbhyper/backup-node
 StateDirectoryMode=0700
 NoNewPrivileges=yes

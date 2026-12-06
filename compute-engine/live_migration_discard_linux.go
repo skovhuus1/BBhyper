@@ -31,7 +31,10 @@ func DiscardLiveMigrationDestination(ctx context.Context, input LiveMigrationPre
 		if err := cluster.ConfirmHostLiveMigrationCancellation(ctx, ownershipDirectory, node, input.Handoff); err != nil {
 			return err
 		}
-		return discardIncomingMigration(ctx, DefinitionsDir, "bbhyper-vm@"+vm+".service", input)
+		if err := discardIncomingMigration(ctx, DefinitionsDir, "bbhyper-vm@"+vm+".service", input); err != nil {
+			return err
+		}
+		return clearLiveMigrationTLSKey(liveMigrationKeyDirectory, input.Handoff, true)
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrLiveMigrationDiscard, err)

@@ -199,10 +199,13 @@ def run(scratch, scenario):
                             "-test.run=^TestNativeQMPMigrationEndpoint$"],
                            env=environment, pass_fds=(descriptor,), timeout=15, check=True)
 
-        def connect(target_monitor, target_invocation, fault=""):
+        def connect(target_monitor, target_unit, target_invocation, fault="", *, replacement=False):
             run_unit_step("TestNativeLiveMigrationTLSCredentials", source_unit, source_invocation, source_socket,
                           "issue-tls", BBHYPER_TEST_MIGRATION_TARGET_INVOCATION=target_invocation,
-                          BBHYPER_TEST_MIGRATION_WRONG_AUTHORITY="1" if fault == "wrong-ca" else "0")
+                          BBHYPER_TEST_MIGRATION_TARGET_UNIT=target_unit, BBHYPER_TEST_MIGRATION_TARGET_MONITOR=str(target_monitor),
+                          BBHYPER_TEST_MIGRATION_WRONG_AUTHORITY="1" if fault == "wrong-ca" else "0",
+                          BBHYPER_TEST_MIGRATION_TLS_REPLACEMENT="1" if replacement else "0")
+            print("BBH_MIGRATION_TLS_KEYS_BOUND_TO_HOST_PROCESSES", flush=True)
             credentials = scratch / f"tls-{target_invocation}"
             name = "wrong-target" if fault == "wrong-name" else (credentials / "target-name").read_text()
             client = "other-client" if fault == "wrong-ca" else "client"
@@ -215,7 +218,7 @@ def run(scratch, scenario):
                         start_endpoint("source", outgoing.fileno(), source_socket, credentials / client, name)
 
         tls_fault = scenario if scenario in ("wrong-name", "wrong-ca") else ""
-        connect(target_socket, target_invocation, tls_fault)
+        connect(target_socket, target_unit, target_invocation, tls_fault)
         source = QMP(source_socket)
         stack.callback(source.close)
         if tls_fault:
@@ -228,8 +231,9 @@ def run(scratch, scenario):
             assert not writes(target_serial)
             print(f"BBH_MIGRATION_TLS_IDENTITY_REJECTED {tls_fault} {failure}", flush=True)
             source.close()
+            subprocess.run(["systemctl", "stop", target_unit], check=True, timeout=10)
             target_process, target_socket, target_serial, target_unit, target_invocation = start("target", "retry-target")
-            connect(target_socket, target_invocation)
+            connect(target_socket, target_unit, target_invocation, replacement=True)
             source = QMP(source_socket)
             stack.callback(source.close)
         target = QMP(target_socket)
@@ -264,6 +268,8 @@ def run(scratch, scenario):
             assert source_process.wait(timeout=5) == 0
             cancel_source("replay")
             print("BBH_MIGRATION_SOURCE_CANCELLATION_REPLAY", flush=True)
+            run_unit_step("TestNativeLiveMigrationTLSCleanup", source_unit, source_invocation, source_socket, "clean-tls")
+            print("BBH_MIGRATION_TLS_KEYS_REMOVED", flush=True)
             return
 
         source.close()
@@ -321,6 +327,8 @@ def run(scratch, scenario):
         assert_disk_integrity(disk, destination_writes[-1])
         fence_source("replay")
         print("BBH_MIGRATION_SOURCE_EXIT_FENCE_REPLAY", flush=True)
+        run_unit_step("TestNativeLiveMigrationTLSCleanup", source_unit, source_invocation, source_socket, "clean-tls")
+        print("BBH_MIGRATION_TLS_KEYS_REMOVED", flush=True)
         if tls_fault:
             print("BBH_MIGRATION_TLS_RETRY_SAME_SOURCE", flush=True)
         print(f"BBH_MIGRATION_SHARED_DISK_INTEGRITY tls {source_latest} {first_destination} {destination_writes[-1]} {elapsed_ms}ms", flush=True)

@@ -25,6 +25,10 @@ func PrepareLiveMigrationSource(context.Context, LiveMigrationPreparation) (Live
 	return LiveMigrationSource{}, errors.New("live migration source preparation requires Linux")
 }
 
+func PrepareLiveMigrationTLS(context.Context, LiveMigrationVMRequest, bool) (LiveMigrationTLSRequest, error) {
+	return LiveMigrationTLSRequest{}, errors.New("live migration TLS preparation requires Linux")
+}
+
 func DiscardLiveMigrationDestination(context.Context, LiveMigrationPreparation) error {
 	return errors.New("discarding live migration preparation requires Linux")
 }

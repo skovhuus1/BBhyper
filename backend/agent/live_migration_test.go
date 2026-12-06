@@ -80,6 +80,24 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 			destinationCalls.Add(1)
 			return destination, nil
 		},
+		PrepareTLS: func(_ context.Context, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {
+			if receiving {
+				if input != destination {
+					return compute.LiveMigrationTLSRequest{}, cluster.ErrOwnershipConflict
+				}
+				destinationCalls.Add(1)
+			} else {
+				if input != source {
+					return compute.LiveMigrationTLSRequest{}, cluster.ErrOwnershipConflict
+				}
+				sourceCalls.Add(1)
+			}
+			identity, err := compute.NewLiveMigrationTLSIdentity(input, receiving)
+			if err != nil {
+				return compute.LiveMigrationTLSRequest{}, err
+			}
+			return identity.Request(), nil
+		},
 		CheckSourceReady: acceptSource,
 		ContinueSource:   acceptSource,
 		FenceSource: func(ctx context.Context, input compute.LiveMigrationVMRequest) (cluster.FenceProof, error) {
@@ -168,6 +186,9 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	incomplete := source
 	incomplete.Invocation = strings.Repeat("0", 32)
 	assertRejected(sourceClient, move.Previous.Owner.NodeID, path, incomplete, "invalid_live_migration")
+	assertRejected(destClient, move.Destination.NodeID, liveMigrationPath+move.ID+"/source-tls", source, "invalid_live_migration")
+	assertRejected(sourceClient, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/destination-tls", destination, "invalid_live_migration")
+	assertRejected(sourceClient, move.Previous.Owner.NodeID, liveMigrationPath+move.ID+"/source-tls", destination, "live_migration_ownership_conflict")
 	var otherSource compute.LiveMigrationSource
 	var rejected VMError
 	if err := destClient.jsonOperation(ctx, move.Destination.NodeID, liveMigrationPath+move.ID+"/prepare-source", prepare, &otherSource); !errors.As(err, &rejected) || rejected.Code != "invalid_live_migration" {
@@ -190,6 +211,17 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if err != nil || got != destination {
 		t.Fatalf("prepare destination: %+v, %v", got, err)
 	}
+	sourceTLS, err := sourceClient.PrepareLiveMigrationTLS(ctx, move.Previous.Owner.NodeID, source, false)
+	if err != nil || !sourceTLS.ValidFor(source, false) {
+		t.Fatalf("source TLS: %v", err)
+	}
+	targetTLS, err := destClient.PrepareLiveMigrationTLS(ctx, move.Destination.NodeID, destination, true)
+	if err != nil || !targetTLS.ValidFor(destination, true) {
+		t.Fatalf("destination TLS: %v", err)
+	}
+	if _, _, err := compute.SignLiveMigrationTLS(sourceTLS, targetTLS); err != nil {
+		t.Fatalf("public requests did not form an authorized pair: %v", err)
+	}
 	if err := sourceClient.CheckLiveMigrationSourceReady(ctx, move.Previous.Owner.NodeID, source); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +243,7 @@ func TestLiveMigrationAgentBindsControllerHostAndOperation(t *testing.T) {
 	if err := destClient.DiscardLiveMigrationDestination(ctx, move.Destination.NodeID, prepare); err != nil {
 		t.Fatal(err)
 	}
-	if sourceCalls.Load() != 6 || destinationCalls.Load() != 4 {
+	if sourceCalls.Load() != 7 || destinationCalls.Load() != 5 {
 		t.Fatalf("unexpected compute calls: %d source, %d destination", sourceCalls.Load(), destinationCalls.Load())
 	}
 

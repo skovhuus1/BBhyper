@@ -38,7 +38,10 @@ type liveMigrationUnit struct {
 // process exit.
 func FenceLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest) (cluster.FenceProof, error) {
 	err := withAuthorizedLiveMigrationSource(ctx, input, cluster.ConfirmHostLiveMigrationCutover, func(socket, unit string) error {
-		return retireLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit)
+		if err := retireLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit); err != nil {
+			return err
+		}
+		return clearLiveMigrationTLSKey(liveMigrationKeyDirectory, input.Handoff, false)
 	})
 	if err != nil {
 		return cluster.FenceProof{}, fmt.Errorf("%w: %w", ErrLiveMigrationSource, err)

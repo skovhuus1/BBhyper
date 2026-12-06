@@ -17,6 +17,7 @@ const liveMigrationPath = "/v1/vm-live-migrations/"
 type LiveMigrationOperations struct {
 	PrepareSource       func(context.Context, compute.LiveMigrationPreparation) (compute.LiveMigrationSource, error)
 	PrepareDestination  func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
+	PrepareTLS          func(context.Context, compute.LiveMigrationVMRequest, bool) (compute.LiveMigrationTLSRequest, error)
 	CheckSourceReady    func(context.Context, compute.LiveMigrationVMRequest) error
 	ContinueSource      func(context.Context, compute.LiveMigrationVMRequest) error
 	FenceSource         func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
@@ -26,7 +27,7 @@ type LiveMigrationOperations struct {
 }
 
 func (ops *LiveMigrationOperations) complete() bool {
-	return ops != nil && ops.PrepareSource != nil && ops.PrepareDestination != nil && ops.CheckSourceReady != nil &&
+	return ops != nil && ops.PrepareSource != nil && ops.PrepareDestination != nil && ops.PrepareTLS != nil && ops.CheckSourceReady != nil &&
 		ops.ContinueSource != nil && ops.FenceSource != nil && ops.CancelSource != nil &&
 		ops.DiscardDestination != nil && ops.ActivateDestination != nil
 }
@@ -45,8 +46,19 @@ func migrationInvocation(input compute.LiveMigrationVMRequest) (cluster.Handoff,
 
 func sameMigrationRequest[T comparable](input, result T) bool { return input == result }
 
+func migrationTLSPreparation(path string, receiving bool) migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationTLSRequest] {
+	return migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationTLSRequest]{
+		path: path, destination: receiving, responseLimit: 8 << 10, identify: migrationInvocation,
+		confirm: func(input compute.LiveMigrationVMRequest, result compute.LiveMigrationTLSRequest) bool {
+			return result.ValidFor(input, receiving)
+		},
+	}
+}
+
 var (
-	migrationPrepareSource = migrationStep[compute.LiveMigrationPreparation, compute.LiveMigrationSource]{
+	migrationSourceTLS      = migrationTLSPreparation("source-tls", false)
+	migrationDestinationTLS = migrationTLSPreparation("destination-tls", true)
+	migrationPrepareSource  = migrationStep[compute.LiveMigrationPreparation, compute.LiveMigrationSource]{
 		path: "prepare-source", responseLimit: 64 << 10,
 		identify: func(input compute.LiveMigrationPreparation) (cluster.Handoff, bool) {
 			return input.Handoff, input.Valid()
@@ -151,6 +163,14 @@ func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) 
 	slots := make(chan struct{}, 2)
 	migrationPrepareSource.register(mux, agentID, slots, commandLimit, ops.PrepareSource)
 	migrationPrepare.register(mux, agentID, slots, 1<<20, ops.PrepareDestination)
+	migrationSourceTLS.register(mux, agentID, slots, commandLimit,
+		func(ctx context.Context, input compute.LiveMigrationVMRequest) (compute.LiveMigrationTLSRequest, error) {
+			return ops.PrepareTLS(ctx, input, false)
+		})
+	migrationDestinationTLS.register(mux, agentID, slots, commandLimit,
+		func(ctx context.Context, input compute.LiveMigrationVMRequest) (compute.LiveMigrationTLSRequest, error) {
+			return ops.PrepareTLS(ctx, input, true)
+		})
 	migrationReady.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.CheckSourceReady))
 	migrationContinue.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.ContinueSource))
 	migrationFence.register(mux, agentID, slots, commandLimit, ops.FenceSource)
@@ -184,6 +204,13 @@ func (c *Client) PrepareLiveMigrationSource(ctx context.Context, agentID string,
 
 func (c *Client) PrepareLiveMigrationDestination(ctx context.Context, agentID string, input compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error) {
 	return migrationPrepare.send(ctx, c, agentID, input)
+}
+
+func (c *Client) PrepareLiveMigrationTLS(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest, receiving bool) (compute.LiveMigrationTLSRequest, error) {
+	if receiving {
+		return migrationDestinationTLS.send(ctx, c, agentID, input)
+	}
+	return migrationSourceTLS.send(ctx, c, agentID, input)
 }
 
 func (c *Client) CheckLiveMigrationSourceReady(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) error {

@@ -149,6 +149,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		LiveMigration: &agent.LiveMigrationOperations{
 			PrepareSource:       compute.PrepareLiveMigrationSource,
 			PrepareDestination:  compute.PrepareLiveMigrationDestination,
+			PrepareTLS:          compute.PrepareLiveMigrationTLS,
 			CheckSourceReady:    compute.CheckLiveMigrationSourceReady,
 			ContinueSource:      compute.ContinueLiveMigrationSource,
 			FenceSource:         compute.FenceLiveMigrationSource,

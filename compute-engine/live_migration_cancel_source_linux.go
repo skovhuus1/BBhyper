@@ -18,7 +18,10 @@ var ErrLiveMigrationSourceCancellation = errors.New("the source did not confirm 
 // original source, while the source retains its claim and quorum bars cutover.
 func CancelLiveMigrationSource(ctx context.Context, input LiveMigrationVMRequest) error {
 	err := withAuthorizedLiveMigrationSource(ctx, input, cluster.ConfirmHostLiveMigrationSourceCancellation, func(socket, unit string) error {
-		return cancelLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit)
+		if err := cancelLiveMigrationSource(ctx, input, DefinitionsDir, socket, unit); err != nil {
+			return err
+		}
+		return clearLiveMigrationTLSKey(liveMigrationKeyDirectory, input.Handoff, false)
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrLiveMigrationSourceCancellation, err)

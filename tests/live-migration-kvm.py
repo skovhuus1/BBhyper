@@ -150,6 +150,10 @@ def run(scratch, scenario):
             run_unit_step("TestNativeLiveMigrationSourceFenceProcess", source_unit, source_invocation,
                           source_socket, action)
 
+        def cancel_source(action):
+            run_unit_step("TestNativeLiveMigrationSourceCancellation", source_unit, source_invocation,
+                          source_socket, action)
+
         def activate_target(action):
             run_unit_step("TestNativeLiveMigrationDestinationActivation", target_unit, target_invocation,
                           target_socket, action)
@@ -159,6 +163,7 @@ def run(scratch, scenario):
         activate_target("before-completion")
         wait_for("source still runs before the cutover", lambda: writes(source_serial)[-1] > before)
         if scenario == "discard":
+            cancel_source("without-transfer")
             before_discard = writes(source_serial)[-1]
             run_unit_step("TestNativeLiveMigrationDestinationDiscard", target_unit, target_invocation,
                           target_socket, "discard")
@@ -215,11 +220,25 @@ def run(scratch, scenario):
         cutover_start = time.monotonic()
         source_latest = writes(source_serial)[-1]
         if scenario == "cancel":
-            source.run("migrate_cancel")
-            wait_for("cancel acknowledged", lambda: migration_state(source).get("status") == "cancelled")
+            source.close()
+            cancel_source("wrong-invocation")
+            cancel_source("wrong-operation")
+            source = QMP(source_socket)
+            stack.callback(source.close)
+            assert migration_state(source).get("status") == "pre-switchover"
+            source.close()
+            cancel_source("cancel")
+            source = QMP(source_socket)
+            stack.callback(source.close)
+            assert migration_state(source).get("status") == "cancelled"
             wait_for("cancelled source resumes writing", lambda: writes(source_serial)[-1] > source_latest)
             assert not writes(target_serial)
             print(f"BBH_MIGRATION_CANCEL_SOURCE_WRITES {source_latest} {writes(source_serial)[-1]}", flush=True)
+            source.run("quit")
+            source.close()
+            assert source_process.wait(timeout=5) == 0
+            cancel_source("replay")
+            print("BBH_MIGRATION_SOURCE_CANCELLATION_REPLAY", flush=True)
             return
 
         source.run("migrate-continue", state="pre-switchover")
@@ -230,6 +249,7 @@ def run(scratch, scenario):
         assert not writes(target_serial)
         assert_disk_integrity(disk, source_latest)
         source.close()
+        cancel_source("after-cutover")
         fence_source("wrong-invocation")
         fence_source("wrong-operation")
         assert source_process.poll() is None

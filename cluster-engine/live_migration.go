@@ -15,6 +15,8 @@ var (
 	ErrLiveMigrationCancelling = errors.New("the live migration is being cancelled")
 	ErrLiveMigrationCancelled  = errors.New("the live migration operation was cancelled")
 	ErrLiveMigrationCutover    = errors.New("the live migration has entered cutover")
+
+	ErrLiveMigrationCancellationUnconfirmed = errors.New("both hosts must confirm live migration cancellation")
 )
 
 const liveMigrationPrefix = "/bbhyper/v1/live-migrations/"
@@ -129,9 +131,10 @@ func (s *OwnershipStore) BeginLiveMigrationCancellation(ctx context.Context, mov
 	return ErrOwnershipConflict
 }
 
-// CancelLiveMigration releases the reservation after the paused destination is
-// discarded. It retains the operation ID so an old request cannot start again.
-func (s *OwnershipStore) CancelLiveMigration(ctx context.Context, move Handoff) error {
+// CancelLiveMigration releases the reservation after the trusted source and
+// destination adapters confirm cancellation for the exact operation. It retains
+// the operation ID so an old request cannot start again.
+func (s *OwnershipStore) CancelLiveMigration(ctx context.Context, move Handoff, cancelSource, discardDestination func(context.Context, Handoff) error) error {
 	state, err := s.readLiveMigration(ctx, move)
 	if err != nil {
 		return err
@@ -143,6 +146,15 @@ func (s *OwnershipStore) CancelLiveMigration(ctx context.Context, move Handoff) 
 		return ErrLiveMigrationCutover
 	case liveMigrationCancelling:
 		if state.pending(move) {
+			if cancelSource == nil || discardDestination == nil {
+				return ErrLiveMigrationCancellationUnconfirmed
+			}
+			if err := cancelSource(ctx, move); err != nil {
+				return fmt.Errorf("%w: source: %w", ErrLiveMigrationCancellationUnconfirmed, err)
+			}
+			if err := discardDestination(ctx, move); err != nil {
+				return fmt.Errorf("%w: destination: %w", ErrLiveMigrationCancellationUnconfirmed, err)
+			}
 			state.ownership.Pending = nil
 			return s.writeLiveMigration(ctx, state, move, liveMigrationCancelled)
 		}

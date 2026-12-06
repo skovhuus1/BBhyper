@@ -31,6 +31,14 @@ func runLiveMigrationDiscard(ctx context.Context, args []string) error {
 	return compute.DiscardLiveMigrationDestination(ctx, input)
 }
 
+func runLiveMigrationCancelSource(ctx context.Context, args []string) error {
+	input, err := readLiveMigrationVMRequest(args)
+	if err != nil {
+		return err
+	}
+	return compute.CancelLiveMigrationSource(ctx, input)
+}
+
 func runLiveMigrationFenceSource(ctx context.Context, args []string) error {
 	input, err := readLiveMigrationVMRequest(args)
 	if err != nil {

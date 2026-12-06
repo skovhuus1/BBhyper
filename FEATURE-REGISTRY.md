@@ -744,7 +744,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-start i venteposition, quorumbeskyttet skriveejerskab, kildeafslutning, destinationsaktivering og destinationsoprydning er afprøvet. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.
+- Test — QEMU-start i venteposition, quorumbeskyttet skriveejerskab, kildeafslutning, destinationsaktivering og annullering på begge sider er afprøvet. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
@@ -756,6 +756,7 @@ Flyt aktive VM'er mellem kompatible hosts.
 - Verifikationsbevis — På buildbærbaren afviste den native destinationsprøve tidlig aktivering, forkert systemd-invocation og forkert migrations-id. Den modtagende QEMU fortsatte den samme gæsts skrivninger fra sekvens 88 til 89, efter at kildeprocessen var afsluttet. Genafspilning af kvitteringen genstartede hverken en pauset eller en afsluttet modtager. De 64 diskblokke matchede. Den særskilte trevælgerprøve afviste aktivering før kildeafslutning og med et forkert destinations-boot.
 - Verifikationsbevis — På buildbærbaren startede BBHypers QEMU-launcher den modtagende proces i venteposition. Startprøven afviste et bevis fra forkert procesopstart, ændret VM-definition og en ikke-root-ejet fil. Den almindelige ejerskabsbaserede start fungerede fortsat. Quorum reserverede den præcise destinationsopstart og afviste yderligere klargøring efter cutover.
 - Verifikationsbevis — Tre etcd-vælgere godkendte kun oprydning under annullering for den reserverede destinationsopstart. I en separat KVM-prøve stoppede modtageren med det rigtige procesbevis, mens kilden fortsatte med at skrive. Genforsøg efter afbrudt oprydning fjernede journalen, og en eksisterende VM-definition blev bevaret.
+- Verifikationsbevis — KVM-prøven på buildbærbaren afviste annullering fra forkert procesopstart, forkert job og efter overdragelse. Kilden gik fra skrivning 93 til 95 efter annulleringen, og kvitteringen kunne genlæses efter et senere QEMU-stop. Tre etcd-vælgere fastholdt reservationen ved manglende svar fra hver af værterne og frigav den efter begge testbekræftelser.
 
 **Acceptkriterier**
 

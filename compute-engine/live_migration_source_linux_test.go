@@ -176,6 +176,23 @@ func TestNativeLiveMigrationSourceFenceProcess(t *testing.T) {
 	}
 }
 
+func TestNativeLiveMigrationSourceCancellation(t *testing.T) {
+	fixture := readLiveMigrationFixture(t, "source")
+	err := cancelLiveMigrationSource(t.Context(), fixture.input, fixture.journal, fixture.socket, fixture.unit)
+	switch fixture.action {
+	case "wrong-invocation", "wrong-operation", "after-cutover":
+		if !errors.Is(err, ErrLiveMigrationSourceCancellation) {
+			t.Fatalf("unsafe source cancellation was not rejected: %v", err)
+		}
+	case "cancel", "without-transfer", "replay":
+		if err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("unknown source cancellation fixture action %q", fixture.action)
+	}
+}
+
 func TestNativeLiveMigrationDestinationActivation(t *testing.T) {
 	fixture := readLiveMigrationFixture(t, "target")
 	adopted := false

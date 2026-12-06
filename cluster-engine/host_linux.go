@@ -119,7 +119,17 @@ func ConfirmHostLiveMigrationPreparation(ctx context.Context, directory string, 
 // ConfirmHostLiveMigrationCancellation permits the reserved receiving boot to
 // discard its local preparation after quorum has closed the cutover path.
 func ConfirmHostLiveMigrationCancellation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
-	if !move.LiveMigration || !move.valid() || move.Destination != node {
+	return confirmHostLiveMigrationCancellation(ctx, directory, node, move.Destination, move)
+}
+
+// ConfirmHostLiveMigrationSourceCancellation permits cancellation at the
+// original running boot once quorum has closed the cutover path.
+func ConfirmHostLiveMigrationSourceCancellation(ctx context.Context, directory string, node NodeBoot, move Handoff) error {
+	return confirmHostLiveMigrationCancellation(ctx, directory, node, move.Previous.Owner, move)
+}
+
+func confirmHostLiveMigrationCancellation(ctx context.Context, directory string, actual, expected NodeBoot, move Handoff) error {
+	if !move.LiveMigration || !move.valid() || actual != expected {
 		return ErrOwnershipConflict
 	}
 	state, err := readHostLiveMigration(ctx, directory, move)

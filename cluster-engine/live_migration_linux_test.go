@@ -52,6 +52,9 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		if err := ConfirmHostLiveMigrationCancellation(ctx, authority, destination, first); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("the reserved receiver could be discarded before blocking cutover: %v", err)
 		}
+		if err := ConfirmHostLiveMigrationSourceCancellation(ctx, authority, source, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the source could cancel before blocking cutover: %v", err)
+		}
 	}
 	if err := store.ReserveLiveMigration(ctx, other); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("competing operation reservation: %v", err)
@@ -71,13 +74,21 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if err := store.Authorize(ctx, first.nextClaim()); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("reserved migration authorized the destination: %v", err)
 	}
-	if err := store.CancelLiveMigration(ctx, first); !errors.Is(err, ErrOwnershipConflict) {
+	if err := store.CancelLiveMigration(ctx, first, nil, nil); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("cancel completed without locking out cutover: %v", err)
 	}
 	if err := store.BeginLiveMigrationCancellation(ctx, first); err != nil {
 		t.Fatal(err)
 	}
 	if authority != "" {
+		if err := ConfirmHostLiveMigrationSourceCancellation(ctx, authority, source, first); err != nil {
+			t.Fatalf("the exact source could not cancel the migration: %v", err)
+		}
+		newSourceBoot := source
+		newSourceBoot.BootID = fixtureID(32)
+		if err := ConfirmHostLiveMigrationSourceCancellation(ctx, authority, newSourceBoot, first); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("a new source boot could cancel the old process: %v", err)
+		}
 		if err := ConfirmHostLiveMigrationCancellation(ctx, authority, destination, first); err != nil {
 			t.Fatalf("the exact destination could not discard its reservation: %v", err)
 		}
@@ -97,10 +108,43 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipInHandoff) {
 		t.Fatalf("the source was allowed to start before cleanup completed: %v", err)
 	}
-	if err := store.CancelLiveMigration(ctx, first); err != nil {
+	if err := store.CancelLiveMigration(ctx, first, nil, nil); !errors.Is(err, ErrLiveMigrationCancellationUnconfirmed) {
+		t.Fatalf("unconfirmed cancellation released ownership: %v", err)
+	}
+	lostReply := errors.New("lost cancellation acknowledgement")
+	unconfirmed := func(context.Context, Handoff) error { return lostReply }
+	unexpectedDestination := func(context.Context, Handoff) error {
+		t.Fatal("destination cleanup ran before the source confirmed cancellation")
+		return nil
+	}
+	if err := store.CancelLiveMigration(ctx, first, unconfirmed, unexpectedDestination); !errors.Is(err, lostReply) {
+		t.Fatalf("the source's lost reply did not stop cancellation: %v", err)
+	}
+	sourceConfirmed := false
+	confirmSource := func(_ context.Context, move Handoff) error {
+		if move != first {
+			t.Fatalf("source received another operation: %v", move)
+		}
+		sourceConfirmed = true
+		return nil
+	}
+	if err := store.CancelLiveMigration(ctx, first, confirmSource, unconfirmed); !sourceConfirmed || !errors.Is(err, lostReply) {
+		t.Fatalf("the destination's lost reply did not stop cancellation: %v", err)
+	}
+	if err := store.Authorize(ctx, claim); !errors.Is(err, ErrOwnershipInHandoff) {
+		t.Fatalf("one acknowledgement unlocked the VM: %v", err)
+	}
+	sourceConfirmed = false
+	confirmDestination := func(_ context.Context, move Handoff) error {
+		if !sourceConfirmed || move != first {
+			t.Fatal("destination confirmation was not bound to the confirmed source operation")
+		}
+		return nil
+	}
+	if err := store.CancelLiveMigration(ctx, first, confirmSource, confirmDestination); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CancelLiveMigration(ctx, first); err != nil {
+	if err := store.CancelLiveMigration(ctx, first, unexpectedDestination, unexpectedDestination); err != nil {
 		t.Fatalf("cancel replay: %v", err)
 	}
 	if err := store.Authorize(ctx, claim); err != nil {
@@ -133,6 +177,9 @@ func TestNativeLiveMigrationOwnership(t *testing.T) {
 		}
 		if err := ConfirmHostLiveMigrationCancellation(ctx, authority, destination, other); !errors.Is(err, ErrOwnershipConflict) {
 			t.Fatalf("the receiver could be discarded after cutover: %v", err)
+		}
+		if err := ConfirmHostLiveMigrationSourceCancellation(ctx, authority, source, other); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the source could abort after cutover: %v", err)
 		}
 	}
 	if err := store.BeginLiveMigrationCancellation(ctx, other); !errors.Is(err, ErrLiveMigrationCutover) {

@@ -77,19 +77,39 @@ post() {
     request -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
         --data-binary "@$input" "$@" "$url"
 }
+post_expected() {
+    local input=$1 url=$2 output=$3 expected=$4 status code
+    status=$(post "$input" "$url" --no-fail -o "$output" -w '%{http_code}') || return
+    if [[ $status == "$expected" ]]; then return 0; fi
+    code=$(python3 - "$output" <<'PY'
+import json
+import re
+import sys
+
+try:
+    with open(sys.argv[1]) as source:
+        code = json.load(source).get("code", "")
+except (OSError, ValueError, AttributeError):
+    code = ""
+print(code if isinstance(code, str) and re.fullmatch(r"[a-z0-9_]{1,80}", code) else "unavailable")
+PY
+)
+    printf 'S3 fixture %s returned HTTP %s, expected %s, API code %s.\n' "${input##*/}" "$status" "$expected" "$code" >&2
+    return 1
+}
 base="$origin/api/v1/hosts/$host/backup-repositories"
 registry=/etc/bbhyper/backup-repositories
 test "$(stat -c '%u:%g %a' "$registry")" = '0:0 700'
 test "$(post "$work/invalid" "$base/s3/test" --no-fail -o "$work/rejected" -w '%{http_code}')" = 409
 grep -q '"code":"backup_s3_connection_failed"' "$work/rejected"
-post "$work/test" "$base/s3/test" > "$work/tested"
+post_expected "$work/test" "$base/s3/test" "$work/tested" 200
 test ! -e "$registry/$repository.s3.json"
 test ! -e "$registry/.$repository.s3-key"
 test "$(request --no-fail -o "$work/csrf-denied" -w '%{http_code}' -H "Origin: $origin" \
     -H 'Content-Type: application/json' --data-binary "@$work/register" "$base/s3")" = 403
 grep -q '"code":"csrf_rejected"' "$work/csrf-denied"
-post "$work/register" "$base/s3" > "$work/registered"
-post "$work/register" "$base/s3" > "$work/retried"
+post_expected "$work/register" "$base/s3" "$work/registered" 200
+post_expected "$work/register" "$base/s3" "$work/retried" 200
 for file in "$registry/$repository.s3.json" "$registry/.$repository.s3-key" "$registry/.$repository.s3-age" "$registry/.$repository.s3-ca"; do
     test "$(stat -c '%u:%g %a' "$file")" = '0:0 600'
 done
@@ -137,11 +157,14 @@ PYTHON
 
 test "$(post "$work/plain-lock" "$base/s3/test" --no-fail -o "$work/plain-rejected" -w '%{http_code}')" = 409
 grep -q '"code":"backup_s3_object_lock"' "$work/plain-rejected"
-post "$work/locked-test" "$base/s3/test" > "$work/locked-test-result"
+post_expected "$work/locked-test" "$base/s3/test" "$work/locked-test-result" 200
 grep -q '"objectLockEnabled":true' "$work/locked-test-result"
-post "$work/locked-register" "$base/s3" > "$work/locked-register-result"
+post_expected "$work/locked-register" "$base/s3" "$work/locked-register-result" 200
 grep -q '"objectLockEnabled":true' "$work/locked-register-result"
-post "$work/locked-copy" "$base/$source_repository/points/$source_point/copies" > "$work/queued"
+# Queueing a copy depends on the stored host inventory. Refresh it after the
+# deliberate agent restart above before submitting the fixture's copy.
+request -X POST -H "Origin: $origin" -H "X-CSRF-Token: $csrf" "$origin/api/v1/hosts/$host/refresh" >/dev/null
+post_expected "$work/locked-copy" "$base/$source_repository/points/$source_point/copies" "$work/queued" 202
 for attempt in $(seq 1 50); do
     request "$origin/api/v1/jobs/$copy_job" > "$work/copy-job"
     if grep -Fq '"status":"completed"' "$work/copy-job"; then break; fi

@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Under udvikling
+
+- Installationsprøven for tidslåst S3-backup opdaterer værtsstatus efter agentgenstart og viser fejltrin og API-fejlkode ved et afvist kald.
+
 ## 0.1.0-dev.138
 
 - Hvis en VM mangler netværk og værten ingen portgrupper har, kan netværksadministratoren åbne den rigtige værts portgrupper direkte og vende tilbage til samme VM.

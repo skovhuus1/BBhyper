@@ -127,7 +127,7 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	err = withMonitor(ctx, to, func(m *qmp) error { return dstDisk.startExport(m, listenerFD, serverTLS) })
 	_ = listenerFD.Close()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal(migrationDiskTestError(err))
 	}
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
@@ -154,15 +154,16 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 		{badClientTLS, dstName},
 	} {
 		err := start(invalid.path, invalid.hostname)
-		if err == nil || (!strings.Contains(strings.ToLower(err.Error()), "certificate") && !strings.Contains(strings.ToLower(err.Error()), "tls")) {
-			t.Fatalf("mirror did not reject invalid peer credentials through TLS: %v", err)
+		var rejection qmpRejection
+		if !errors.As(err, &rejection) || rejection.command != "blockdev-add" {
+			t.Fatalf("mirror did not reject invalid peer credentials during the connection: %v", migrationDiskTestError(err))
 		}
 		if got := readMirrorGuestValue(t, target); got != 0 {
 			t.Fatalf("rejected connection wrote %d to the destination", got)
 		}
 	}
 	if err := start(clientTLS, dstName); err != nil {
-		t.Fatal(err)
+		t.Fatal(migrationDiskTestError(err))
 	}
 	job := systemDiskMirror{Job: move.ID}
 	if err := observeMirror(ctx, from, func(m *qmp) (bool, error) {
@@ -180,13 +181,13 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	guestWrite(2)
 	command(from, "stop")
 	if err := srcDisk.sealMirror(ctx, from); err != nil {
-		t.Fatal(err)
+		t.Fatal(migrationDiskTestError(err))
 	}
 	if err := withMonitor(ctx, from, srcDisk.closeMirror); err != nil {
-		t.Fatal(err)
+		t.Fatal(migrationDiskTestError(err))
 	}
 	if err := withMonitor(ctx, to, dstDisk.stopExport); err != nil {
-		t.Fatal(err)
+		t.Fatal(migrationDiskTestError(err))
 	}
 	digest := func(disk *os.File) [sha256.Size]byte {
 		t.Helper()
@@ -205,6 +206,14 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	guestWrite(3)
 	verifyMirrorDisk(t, source, 3, seed, 4<<20)
 	verifyMirrorDisk(t, target, 2, seed, 4<<20)
+}
+
+func migrationDiskTestError(err error) error {
+	var rejection qmpRejection
+	if errors.As(err, &rejection) {
+		return fmt.Errorf("%w: %s", err, rejection.description)
+	}
+	return err
 }
 
 func writeNativeMigrationDiskTLS(t *testing.T, path string, identity *LiveMigrationTLSIdentity, signed LiveMigrationTLSCertificate) string {

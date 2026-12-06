@@ -48,9 +48,7 @@ func (d liveMigrationDisk) addTLS(m *qmp, credentials, role string) error {
 	if !filepath.IsAbs(credentials) {
 		return errLiveMigrationDisk
 	}
-	return m.callWith("object-add", map[string]any{
-		"qom-type": "tls-creds-x509", "id": d.tlsID(), "dir": credentials, "endpoint": role, "verify-peer": true,
-	}, nil)
+	return m.addMigrationTLS(d.tlsID(), credentials, role)
 }
 
 // startExport accepts an already bound migration listener. Only the reserved

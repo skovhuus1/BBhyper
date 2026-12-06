@@ -60,10 +60,7 @@ func (monitor *qmp) startLiveMigration(stream *os.File, endpoint liveMigrationEn
 		role, command = "server", "migrate-incoming"
 	}
 	tlsID := liveMigrationTLSPrefix + endpoint.operationID
-	if err := monitor.callWith("object-add", map[string]any{
-		"qom-type": "tls-creds-x509", "id": tlsID, "dir": endpoint.credentials,
-		"endpoint": role, "verify-peer": true,
-	}, nil); err != nil {
+	if err := monitor.addMigrationTLS(tlsID, endpoint.credentials, role); err != nil {
 		return err
 	}
 	parameters := map[string]string{"tls-creds": tlsID}
@@ -83,6 +80,16 @@ func (monitor *qmp) startLiveMigration(stream *os.File, endpoint liveMigrationEn
 	// If the reply is lost, the caller must reconcile query-migrate before
 	// closing the endpoint or attempting a different operation.
 	return monitor.callWith(command, map[string]string{"uri": "fd:" + liveMigrationFD}, nil)
+}
+
+func (monitor *qmp) addMigrationTLS(id, directory, role string) error {
+	// BBHyper validates its own per-invocation chain and key before installing
+	// them. Some QEMU versions also require key encipherment in their local
+	// sanity check, which is not a usage for these ECDSA signing keys.
+	return monitor.callWith("object-add", map[string]any{
+		"qom-type": "tls-creds-x509", "id": id, "dir": directory, "endpoint": role,
+		"verify-peer": true, "sanity-check": false,
+	}, nil)
 }
 
 func (monitor *qmp) prepareMigrationStream(receiving bool) (bool, error) {

@@ -23,6 +23,12 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_QEMU") != "1" {
 		t.Skip("run with BBHYPER_TEST_QEMU=1 on Linux with QEMU and binutils")
 	}
+	t.Run("seal-disk", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, false) })
+	t.Run("move-running-guest", func(t *testing.T) { testNativeLiveMigrationEncryptedDisk(t, true) })
+}
+
+func testNativeLiveMigrationEncryptedDisk(t *testing.T, handoff bool) {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "bbh-disk-tls-")
 	if err != nil {
 		t.Fatal(err)
@@ -74,8 +80,8 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	from, srcDisk := launchMigrationDiskVM(t, ctx, dir, "source", source, move.ID, "51", diskSize, false)
-	to, dstDisk := launchMigrationDiskVM(t, ctx, dir, "target", target, move.ID, "52", diskSize, true)
+	from, srcDisk, sourceExited := launchMigrationDiskVM(t, ctx, dir, "source", source, move.ID, "51", diskSize, false)
+	to, dstDisk, _ := launchMigrationDiskVM(t, ctx, dir, "target", target, move.ID, "52", diskSize, true)
 	command := func(socket, name string) {
 		t.Helper()
 		if err := withMonitor(ctx, socket, func(m *qmp) error { return m.call(name, nil) }); err != nil {
@@ -87,23 +93,23 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	if err := guest.SetDeadline(time.Now().Add(40 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	ack := func(expected byte) {
+	ack := func(connection net.Conn, expected byte) {
 		t.Helper()
 		var reply [1]byte
-		if _, err := io.ReadFull(guest, reply[:]); err != nil || reply[0] != expected {
+		if _, err := io.ReadFull(connection, reply[:]); err != nil || reply[0] != expected {
 			t.Fatalf("guest write acknowledgement %d, want %d: %v", reply[0], expected, err)
 		}
 	}
-	guestWrite := func(value byte) {
+	guestWrite := func(connection net.Conn, value byte) {
 		t.Helper()
-		if _, err := guest.Write([]byte{value}); err != nil {
+		if _, err := connection.Write([]byte{value}); err != nil {
 			t.Fatal(err)
 		}
-		ack(value)
+		ack(connection, value)
 	}
 	command(from, "cont")
-	ack('B')
-	guestWrite(1)
+	ack(guest, 'B')
+	guestWrite(guest, 1)
 
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -178,8 +184,14 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	if err := srcDisk.sealMirror(ctx, from); !errors.Is(err, errLiveMigrationDisk) {
 		t.Fatalf("sealed disk while the source was still running: %v", err)
 	}
-	guestWrite(2)
-	command(from, "stop")
+	guestWrite(guest, 2)
+	if handoff {
+		startNativeDiskMigrationMemory(t, ctx, from, to, move.ID, clientTLS, serverTLS, dstName)
+		waitNativeDiskMigrationState(t, ctx, from, "pre-switchover")
+	} else {
+		command(from, "stop")
+	}
+	pauseObserved := time.Now()
 	if err := srcDisk.sealMirror(ctx, from); err != nil {
 		t.Fatal(migrationDiskTestError(err))
 	}
@@ -202,10 +214,41 @@ func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
 	}
 	verifyMirrorDisk(t, target, 2, seed, 4<<20)
 
-	command(from, "cont")
-	guestWrite(3)
-	verifyMirrorDisk(t, source, 3, seed, 4<<20)
-	verifyMirrorDisk(t, target, 2, seed, 4<<20)
+	if !handoff {
+		command(from, "cont")
+		guestWrite(guest, 3)
+		verifyMirrorDisk(t, source, 3, seed, 4<<20)
+		verifyMirrorDisk(t, target, 2, seed, 4<<20)
+		return
+	}
+
+	if err := withMonitor(ctx, from, func(m *qmp) error { return advanceQEMUOutgoingCutover(ctx, m) }); err != nil {
+		t.Fatal(migrationDiskTestError(err))
+	}
+	waitNativeDiskMigrationState(t, ctx, to, "completed")
+	receiverState, err := State(ctx, to)
+	if err != nil || receiverState.Running || (receiverState.State != "paused" && receiverState.State != "prelaunch") {
+		t.Fatalf("destination ran before the source exited: %+v, %v", receiverState, err)
+	}
+	command(from, "quit")
+	select {
+	case err := <-sourceExited:
+		if err != nil {
+			t.Fatalf("source did not shut down cleanly: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	destinationGuest := dialMirrorGuest(t, ctx, serialSocketForMonitor(to))
+	defer destinationGuest.Close()
+	if err := destinationGuest.SetDeadline(time.Now().Add(8 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	command(to, "cont")
+	guestWrite(destinationGuest, 3)
+	t.Logf("destination acknowledged the next guest write %s after the observed source pause", time.Since(pauseObserved).Round(time.Millisecond))
+	verifyMirrorDisk(t, source, 2, seed, 4<<20)
+	verifyMirrorDisk(t, target, 3, seed, 4<<20)
 }
 
 func migrationDiskTestError(err error) error {
@@ -232,7 +275,7 @@ func writeNativeMigrationDiskTLS(t *testing.T, path string, identity *LiveMigrat
 	return path
 }
 
-func launchMigrationDiskVM(t *testing.T, ctx context.Context, dir, name string, file *os.File, operation, volume string, size uint64, incoming bool) (string, liveMigrationDisk) {
+func launchMigrationDiskVM(t *testing.T, ctx context.Context, dir, name string, file *os.File, operation, volume string, size uint64, incoming bool) (string, liveMigrationDisk, <-chan error) {
 	t.Helper()
 	runtime := filepath.Join(dir, name)
 	if err := os.Mkdir(runtime, 0700); err != nil {
@@ -260,11 +303,67 @@ func launchMigrationDiskVM(t *testing.T, ctx context.Context, dir, name string, 
 		cancel()
 		t.Fatal(err)
 	}
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+		close(done)
+	}()
 	t.Cleanup(func() {
 		cancel()
-		_ = cmd.Wait()
+		<-done
 	})
 	ready := dialMirrorGuest(t, ctx, socket)
 	_ = ready.Close()
-	return socket, disk
+	return socket, disk, done
+}
+
+func startNativeDiskMigrationMemory(t *testing.T, ctx context.Context, from, to, operation, clientTLS, serverTLS, peerName string) {
+	t.Helper()
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := net.DialTCP("tcp4", nil, listener.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server, err := listener.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	start := func(socket string, connection *net.TCPConn, endpoint liveMigrationEndpoint) {
+		t.Helper()
+		file, err := connection.File()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if err := withMonitor(ctx, socket, func(m *qmp) error { return m.startLiveMigration(file, endpoint) }); err != nil {
+			t.Fatal(migrationDiskTestError(err))
+		}
+	}
+	start(to, server, liveMigrationEndpoint{incoming: true, operationID: operation, credentials: serverTLS})
+	start(from, client, liveMigrationEndpoint{operationID: operation, credentials: clientTLS, destinationName: peerName})
+}
+
+func waitNativeDiskMigrationState(t *testing.T, ctx context.Context, socket, expected string) {
+	t.Helper()
+	if err := observeMirror(ctx, socket, func(m *qmp) (bool, error) {
+		var migration struct {
+			Status string `json:"status"`
+			Error  string `json:"error-desc"`
+		}
+		if err := m.call("query-migrate", &migration); err != nil {
+			return false, err
+		}
+		if migration.Status == "failed" || migration.Status == "cancelled" {
+			return false, fmt.Errorf("migration ended with %s: %s", migration.Status, migration.Error)
+		}
+		return migration.Status == expected, nil
+	}); err != nil {
+		t.Fatalf("waiting for migration state %s: %v", expected, migrationDiskTestError(err))
+	}
 }

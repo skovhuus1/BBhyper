@@ -1679,6 +1679,7 @@ Krypteret overførsel af VM-data.
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
+- Verifikationsbevis — GitHub-kørsel 47615529519 spejlede en 32 MiB-systemdisk over NBD med TLS mellem to QEMU-processer. Forkert destinationsnavn og en klient med certifikat fra en anden CA blev afvist. Efter det sidste gæstesvar matchede hele diskens SHA-256 på begge sider. Kilden skrev videre til sin egen disk efter afsluttet spejling.
 - Verifikationsbevis — Den native prøve brugte særskilte netværksnavnerum og en disponibel CA. Forkert destinationsnavn blev afvist, mens den rigtige destination fortsatte gæstens skriveforløb på delt lager.
 - Verifikationsbevis — På buildbærbaren afleverede den native Go-kode en tilsluttet TCP-socket til hver isoleret QEMU-proces via Unix QMP. En rettet TLS-identitet kunne genbruge den samme kørende kilde. Sekvens 98 fortsatte med 99, og diskprøvens 64 blokke matchede. Den særskilte prøve af annullering bevarede kildens skrivninger.
 - Verifikationsbevis — Go-prøven afviste ændret migrations-id, værtsrolle, boot, VM-revision og QEMU-opstart samt ændret signatur, forkert privat nøgle og et certifikat med en anden sessions CA. På buildbærbaren brugte de native QEMU-processer BBHypers tidsbegrænsede certifikater. Forkert destinationsnavn og en anden CA blev afvist, og efter begge afslag fortsatte den samme kildegæst.

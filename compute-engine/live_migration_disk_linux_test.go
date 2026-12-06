@@ -293,7 +293,7 @@ func launchMigrationDiskVM(t *testing.T, ctx context.Context, dir, name string, 
 		"-device", "ide-hd,bus=ide.0,drive=disk0,id=" + systemDiskDevice + ",bootindex=1",
 	}
 	if incoming {
-		args = append(args, "-incoming", "defer")
+		args = incomingQEMUArguments(args)
 	} else {
 		args = append(args, "-S")
 	}

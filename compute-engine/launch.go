@@ -277,8 +277,10 @@ func runQEMU(ctx context.Context, args []string, files ...*os.File) error {
 
 // Incoming guests wait for migration and the explicit destination activation.
 func runIncomingQEMU(ctx context.Context, args []string, files ...*os.File) error {
-	return runQEMU(ctx, append(args, "-incoming", "defer", "-S"), files...)
+	return runQEMU(ctx, incomingQEMUArguments(args), files...)
 }
+
+func incomingQEMUArguments(args []string) []string { return append(args, "-incoming", "defer", "-S") }
 
 func qemuCommand(ctx context.Context, args []string) *exec.Cmd {
 	command := exec.CommandContext(ctx, QEMU, args...)

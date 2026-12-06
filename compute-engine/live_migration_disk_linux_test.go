@@ -1,0 +1,261 @@
+//go:build linux
+
+package compute
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"virtualization-platform/cluster-engine"
+)
+
+func TestNativeLiveMigrationEncryptedDisk(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_QEMU") != "1" {
+		t.Skip("run with BBHYPER_TEST_QEMU=1 on Linux with QEMU and binutils")
+	}
+	dir, err := os.MkdirTemp("/tmp", "bbh-disk-tls-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	const diskSize = 32 << 20
+	source := createMirrorDisk(t, filepath.Join(dir, "source.raw"))
+	target := createMirrorDisk(t, filepath.Join(dir, "target.raw"))
+	if _, err := source.WriteAt(buildDiskMirrorGuest(t), 0); err != nil {
+		t.Fatal(err)
+	}
+	seed := bytes.Repeat([]byte{0x3c, 0x11, 0x7f, 0xf0}, 16*1024)
+	if _, err := source.WriteAt(seed, 4<<20); err != nil {
+		t.Fatal(err)
+	}
+	move := cluster.Handoff{ID: NewID(), LiveMigration: true,
+		Previous: cluster.Claim{VM: cluster.VM{ClusterID: NewID(), ID: NewID()}, Generation: 1,
+			Owner: cluster.NodeBoot{NodeID: NewID(), BootID: NewID()}},
+		Destination: cluster.NodeBoot{NodeID: NewID(), BootID: NewID()}}
+	sourceVM := LiveMigrationVMRequest{Handoff: move, DefinitionRevision: strings.Repeat("a", 64), Invocation: strings.Repeat("b", 32)}
+	targetVM := sourceVM
+	targetVM.Invocation = strings.Repeat("c", 32)
+	sender, receiver := newMigrationTLSFixture(t, sourceVM, targetVM)
+	client, server, err := SignLiveMigrationTLS(sender.Request(), receiver.Request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	untrustedClient, _, err := SignLiveMigrationTLS(sender.Request(), receiver.Request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials := func(path string, identity *LiveMigrationTLSIdentity, signed LiveMigrationTLSCertificate) string {
+		t.Helper()
+		return writeNativeMigrationDiskTLS(t, filepath.Join(dir, path), identity, signed)
+	}
+	clientTLS := credentials("client", sender, client)
+	badClientTLS := credentials("wrong-ca", sender, untrustedClient)
+	serverTLS := credentials("server", receiver, server)
+	dstName := receiver.Request().DNSName()
+	// This credential set trusts the correct server but has a client leaf
+	// issued by a different CA.
+	trustedCA, err := os.ReadFile(filepath.Join(clientTLS, "ca-cert.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badClientTLS, "ca-cert.pem"), trustedCA, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	from, srcDisk := launchMigrationDiskVM(t, ctx, dir, "source", source, move.ID, "51", diskSize, false)
+	to, dstDisk := launchMigrationDiskVM(t, ctx, dir, "target", target, move.ID, "52", diskSize, true)
+	command := func(socket, name string) {
+		t.Helper()
+		if err := withMonitor(ctx, socket, func(m *qmp) error { return m.call(name, nil) }); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	guest := dialMirrorGuest(t, ctx, serialSocketForMonitor(from))
+	defer guest.Close()
+	if err := guest.SetDeadline(time.Now().Add(40 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	ack := func(expected byte) {
+		t.Helper()
+		var reply [1]byte
+		if _, err := io.ReadFull(guest, reply[:]); err != nil || reply[0] != expected {
+			t.Fatalf("guest write acknowledgement %d, want %d: %v", reply[0], expected, err)
+		}
+	}
+	guestWrite := func(value byte) {
+		t.Helper()
+		if _, err := guest.Write([]byte{value}); err != nil {
+			t.Fatal(err)
+		}
+		ack(value)
+	}
+	command(from, "cont")
+	ack('B')
+	guestWrite(1)
+
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := listener.Addr().(*net.TCPAddr)
+	listenerFD, err := listener.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongDisk := dstDisk
+	wrongDisk.disk.Volume = "53"
+	err = withMonitor(ctx, to, func(m *qmp) error {
+		return wrongDisk.startExport(m, listenerFD, serverTLS)
+	})
+	if !errors.Is(err, errDiskMirrorUnconfirmed) {
+		_ = listenerFD.Close()
+		t.Fatalf("export accepted another volume: %v", err)
+	}
+	err = withMonitor(ctx, to, func(m *qmp) error { return dstDisk.startExport(m, listenerFD, serverTLS) })
+	_ = listenerFD.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	start := func(keyDir, peerName string) error {
+		dialer := net.Dialer{Timeout: 2 * time.Second}
+		connection, err := dialer.DialContext(ctx, "tcp4", address.String())
+		if err != nil {
+			return err
+		}
+		defer connection.Close()
+		stream, err := connection.(*net.TCPConn).File()
+		if err != nil {
+			return err
+		}
+		defer stream.Close()
+		return withMonitor(ctx, from, func(m *qmp) error {
+			return srcDisk.startMirror(m, stream, keyDir, peerName)
+		})
+	}
+	for _, invalid := range []struct{ path, hostname string }{
+		{clientTLS, "different-receiver.migration.bbhyper"},
+		{badClientTLS, dstName},
+	} {
+		err := start(invalid.path, invalid.hostname)
+		if err == nil || (!strings.Contains(strings.ToLower(err.Error()), "certificate") && !strings.Contains(strings.ToLower(err.Error()), "tls")) {
+			t.Fatalf("mirror did not reject invalid peer credentials through TLS: %v", err)
+		}
+		if got := readMirrorGuestValue(t, target); got != 0 {
+			t.Fatalf("rejected connection wrote %d to the destination", got)
+		}
+	}
+	if err := start(clientTLS, dstName); err != nil {
+		t.Fatal(err)
+	}
+	job := systemDiskMirror{Job: move.ID}
+	if err := observeMirror(ctx, from, func(m *qmp) (bool, error) {
+		current, err := job.currentJob(m)
+		if err != nil || current.Error != "" {
+			return false, fmt.Errorf("mirror status %q: %v", current.Error, err)
+		}
+		return current.Status == "ready", nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srcDisk.sealMirror(ctx, from); !errors.Is(err, errLiveMigrationDisk) {
+		t.Fatalf("sealed disk while the source was still running: %v", err)
+	}
+	guestWrite(2)
+	command(from, "stop")
+	if err := srcDisk.sealMirror(ctx, from); err != nil {
+		t.Fatal(err)
+	}
+	if err := withMonitor(ctx, from, srcDisk.closeMirror); err != nil {
+		t.Fatal(err)
+	}
+	if err := withMonitor(ctx, to, dstDisk.stopExport); err != nil {
+		t.Fatal(err)
+	}
+	digest := func(disk *os.File) [sha256.Size]byte {
+		t.Helper()
+		hash := sha256.New()
+		if _, err := io.Copy(hash, io.NewSectionReader(disk, 0, diskSize)); err != nil {
+			t.Fatal(err)
+		}
+		return [sha256.Size]byte(hash.Sum(nil))
+	}
+	if digest(source) != digest(target) {
+		t.Fatal("source and destination disks differ after the paused seal")
+	}
+	verifyMirrorDisk(t, target, 2, seed, 4<<20)
+
+	command(from, "cont")
+	guestWrite(3)
+	verifyMirrorDisk(t, source, 3, seed, 4<<20)
+	verifyMirrorDisk(t, target, 2, seed, 4<<20)
+}
+
+func writeNativeMigrationDiskTLS(t *testing.T, path string, identity *LiveMigrationTLSIdentity, signed LiveMigrationTLSCertificate) string {
+	t.Helper()
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := identity.writeCredentials(root, signed); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func launchMigrationDiskVM(t *testing.T, ctx context.Context, dir, name string, file *os.File, operation, volume string, size uint64, incoming bool) (string, liveMigrationDisk) {
+	t.Helper()
+	runtime := filepath.Join(dir, name)
+	if err := os.Mkdir(runtime, 0700); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(runtime, "qmp.sock")
+	disk := liveMigrationDisk{operation: operation, size: size, disk: mirrorDisk{Node: systemDiskNode, Set: zfsSystemDiskFDSet, Volume: volume}}
+	block, err := fileBlock(disk.disk.Node, "raw", disk.disk.path(), false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-machine", "q35", "-accel", "tcg", "-m", "96", "-nodefaults", "-display", "none", "-monitor", "none",
+		"-serial", "unix:" + serialSocketForMonitor(socket) + ",server=on,wait=off", "-qmp", "unix:" + socket + ",server=on,wait=off",
+		"-add-fd", fmt.Sprintf("fd=3,set=%d,opaque=%s", disk.disk.Set, disk.disk.Volume), "-blockdev", block,
+		"-device", "ide-hd,bus=ide.0,drive=disk0,id=" + systemDiskDevice + ",bootindex=1",
+	}
+	if incoming {
+		args = append(args, "-incoming", "defer")
+	} else {
+		args = append(args, "-S")
+	}
+	work, cancel := context.WithCancel(ctx)
+	cmd, err := startQEMU(work, args, file)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		_ = cmd.Wait()
+	})
+	ready := dialMirrorGuest(t, ctx, socket)
+	_ = ready.Close()
+	return socket, disk
+}

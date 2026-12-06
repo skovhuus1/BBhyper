@@ -1674,7 +1674,7 @@ Diskkryptering og central nøglestyring.
 Krypteret overførsel af VM-data.
 
 - Implementering — In development
-- Test — Compute-motoren har etableret direkte IPv4- og IPv6-forbindelser i isolerede netværk og overført gæstens tilstand med gensidigt verificeret TLS. Værtsagentens styring af forbindelsen over mTLS er afprøvet. Krypteret diskoverførsel og det samlede klyngejob afventer.
+- Test — Compute-motoren har overført gæstens tilstand med gensidigt verificeret TLS over IPv4 og IPv6. Værtsagentens styring af forbindelsen over mTLS er afprøvet. En særskilt QEMU-prøve dækker NBD-disktransport og begge værters certifikater. Disktransporten skal stadig kobles til klyngejobbet og afprøves mellem fysiske værter.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator

@@ -8,6 +8,7 @@
 - Afprøv det dedikerede migrationsnet under **Flyttemål**, og se, hvis en værts migrationsadresse, VLAN, MTU eller forbindelse kræver ændring.
 - Start liveflytning fra **Flyt VM** efter kontrol og bekræftelse af destinationen. Følg opgaven og genoptag den fra opgaveforløbet, hvis den kræver kontrol.
 - Afbryd en liveflytning fra **Opgaver**, inden overdragelsen begynder. Samme visning viser, om afbrydelsen afventer værterne, kan genoptages eller er afsluttet.
+- Tilføj en QEMU-prøve for krypteret systemdiskoverførsel under udviklingen af liveflytning uden delt lager.
 
 ## 0.1.0-dev.137
 

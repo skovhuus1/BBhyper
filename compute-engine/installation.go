@@ -24,6 +24,7 @@ type blockMedium struct {
 	Bitmaps  []runtimeDiskBitmap `json:"dirty-bitmaps"`
 	Image    struct {
 		Format    string          `json:"format"`
+		Size      uint64          `json:"virtual-size"`
 		Backing   *struct{}       `json:"backing-image"`
 		Snapshots []blockSnapshot `json:"snapshots"`
 	} `json:"image"`
